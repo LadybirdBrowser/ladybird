@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 9 tests
+
+6 Pass
+3 Fail
+Fail	A button using aria-owns to specify its label
+Fail	A link using aria-owns to concatenate extra text
+Pass	Ignore aria-owns when on an element that is hidden from all users
+Pass	Computed name of parent heading persists when aria-owns fails to relocate its contents
+Fail	Computed name of parent heading excludes content relocated by aria-owns
+Pass	Ignore aria-owns when on an element with aria-hidden
+Pass	Ignore aria-owns when it targets an element that is hidden from all users
+Pass	Ignore aria-owns when it targets an element with an ancestor that is hidden from all users
+Pass	aria-hidden remains in effect on an element after it is relocated using aria-owns

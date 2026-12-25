@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	fieldset expecting name from 2 aria-labelledby refs
+Pass	fieldset expecting name from 1 aria-labelledby ref
+Pass	fieldset expecting name from aria-label
+Pass	fieldset expecting name from first legend
+Pass	fieldset expecting name from title
+Pass	fieldset expecting name to be empty

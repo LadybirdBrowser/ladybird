@@ -43,7 +43,9 @@ use crate::html::accessibility_data::{
     PRESSED_STATE_NOT_PRESSED, PRESSED_STATE_PRESSED, PackedTextGeometry, TextControlSelection, TextGeometry,
     TextStyle,
 };
-use crate::html::accessible_name::{accessible_description, accessible_name};
+use crate::html::accessible_name::{
+    TextSources, accessible_description, accessible_name, accessible_name_with_sources,
+};
 use crate::html::aria_attributes::has_global_aria_attribute;
 use crate::html::aria_role::{AriaRole, is_abstract_role, role_name, role_or_default};
 use crate::html::document_accessibility::{AccessibleText, DocumentAccessibility, GeometrySources, is_consumed};
@@ -319,7 +321,7 @@ fn row_span(main_thread: &MainThread<'_>, cell: NodeRef) -> i32 {
 /// The offset in the mask of the password `password` that is at `offset` in the password. The mask has one mark for
 /// each grapheme cluster, see text_transform.rs, and an offset inside of a cluster is at the start of its mark, which
 /// is where the caret is painted.
-fn password_mask_offset(password: &[u16], offset: usize) -> usize {
+pub(crate) fn password_mask_offset(password: &[u16], offset: usize) -> usize {
     let segmenter = GraphemeSegmenter::new(password);
     let mut mask_offset = 0;
     let mut boundary = 0;
@@ -947,7 +949,8 @@ impl Build<'_, '_> {
                 let (name, name_used_title) = accessible_name(self.main_thread, node);
                 push_json_string(&mut out, units_iter(name.as_units()));
                 push_ascii(&mut out, r#","description":"#);
-                let description = accessible_description(self.main_thread, node, name_used_title);
+                let description =
+                    accessible_description(self.main_thread, node, name_used_title, &mut TextSources::default());
                 push_json_string(&mut out, units_iter(description.as_units()));
                 push_ascii(&mut out, r#","role":"#);
                 let role = match role {
@@ -1703,9 +1706,10 @@ impl Build<'_, '_> {
         let text = kept
             .and_then(|kept| kept.text(self.main_thread, element))
             .unwrap_or_else(|| {
-                let text = accessible_text(self.main_thread, element);
+                let mut sources = TextSources::default();
+                let text = accessible_text(self.main_thread, element, &mut sources);
                 if let Some(kept) = kept {
-                    kept.keep_text(self.main_thread, element, text.clone());
+                    kept.keep_text(self.main_thread, element, text.clone(), sources);
                 }
                 text
             });
@@ -2132,8 +2136,12 @@ impl Build<'_, '_> {
     }
 }
 
-/// The name and description that the accessibility tree reports for `element`.
-pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef) -> AccessibleText {
+/// The name and description that the accessibility tree reports for `element`. Notes in `sources` what they depend on.
+pub(crate) fn accessible_text(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    sources: &mut TextSources,
+) -> AccessibleText {
     let mut name_used_title = false;
     let name = match element.class_id() {
         // NB: aria-label and aria-labelledby win over an option's own label/text, and accessible_name() resolves them
@@ -2144,7 +2152,7 @@ pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef
                 || has_attribute(main_thread, element, ak::fly_string_raw!("aria-labelledby"))
             {
                 let name;
-                (name, name_used_title) = accessible_name(main_thread, element);
+                (name, name_used_title) = accessible_name_with_sources(main_thread, element, sources);
                 name
             } else {
                 let label = option::label(main_thread, element);
@@ -2161,7 +2169,7 @@ pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef
         }
         _ => {
             let name;
-            (name, name_used_title) = accessible_name(main_thread, element);
+            (name, name_used_title) = accessible_name_with_sources(main_thread, element, sources);
             name
         }
     };
@@ -2174,7 +2182,7 @@ pub(crate) fn accessible_text(main_thread: &mut MainThread<'_>, element: NodeRef
             ak::Utf16String::from_utf16(stripped)
         }
     };
-    let description = accessible_description(main_thread, element, name_used_title);
+    let description = accessible_description(main_thread, element, name_used_title, sources);
     AccessibleText { name, description }
 }
 

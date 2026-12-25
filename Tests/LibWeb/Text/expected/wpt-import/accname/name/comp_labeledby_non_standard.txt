@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	div group with aria-labeledby
+Pass	div group with aria-label and aria-labeledby
+Pass	div group with aria-labeledby and aria-labelledby

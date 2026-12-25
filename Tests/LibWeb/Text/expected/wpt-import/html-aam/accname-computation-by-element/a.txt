@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	a expecting name from 2 aria-labelledby refs
+Pass	a expecting name from 1 aria-labelledby ref
+Pass	a expecting name from aria-label
+Pass	a expecting name from subtree
+Pass	a expecting name from title
+Pass	a expecting name to be empty

@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	summary expecting name from 2 aria-labelledby refs
+Pass	summary expecting name from 1 aria-labelledby ref
+Pass	summary expecting name from aria-label
+Pass	summary expecting name from subtree
+Pass	summary expecting name from title

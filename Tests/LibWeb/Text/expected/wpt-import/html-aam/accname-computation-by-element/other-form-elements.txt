@@ -1,0 +1,89 @@
+Harness status: OK
+
+Found 83 tests
+
+82 Pass
+1 Fail
+Pass	input[type="checkbox"] expecting name from 2 aria-labelledby refs
+Pass	input[type="checkbox"] expecting name from 1 aria-labelledby ref
+Pass	input[type="checkbox"] expecting name from aria-label
+Pass	input[type="checkbox"] expecting name from 2 labels
+Pass	input[type="checkbox"] expecting name from 1 label
+Pass	input[type="checkbox"] expecting name from title
+Pass	input[type="checkbox"] expecting name to be empty
+Pass	input[type="radio"] expecting name from 2 aria-labelledby refs
+Pass	input[type="radio"] expecting name from 1 aria-labelledby ref
+Pass	input[type="radio"] expecting name from aria-label
+Pass	input[type="radio"] expecting name from 2 labels
+Pass	input[type="radio"] expecting name from 1 label
+Pass	input[type="radio"] expecting name from title
+Pass	input[type="radio"] expecting name to be empty
+Pass	select expecting name from 2 aria-labelledby refs
+Pass	select expecting name from 1 aria-labelledby ref
+Pass	select expecting name from aria-label
+Pass	select expecting name from 2 labels
+Pass	select expecting name from 1 label
+Pass	select expecting name from title
+Pass	select expecting name to be empty
+Pass	input[type="color"] expecting name from 2 aria-labelledby refs
+Pass	input[type="color"] expecting name from 1 aria-labelledby ref
+Pass	input[type="color"] expecting name from aria-label
+Pass	input[type="color"] expecting name from 2 labels
+Pass	input[type="color"] expecting name from 1 label
+Pass	input[type="color"] expecting name from title
+Pass	input[type="color"] expecting name to be empty
+Pass	input[type="date"] expecting name from 2 aria-labelledby refs
+Pass	input[type="date"] expecting name from 1 aria-labelledby ref
+Pass	input[type="date"] expecting name from aria-label
+Pass	input[type="date"] expecting name from 2 labels
+Pass	input[type="date"] expecting name from 1 label
+Pass	input[type="date"] expecting name from title
+Pass	input[type="date"] expecting name to be empty
+Pass	input[type="datetime-local"] expecting name from 2 aria-labelledby refs
+Pass	input[type="datetime-local"] expecting name from 1 aria-labelledby ref
+Pass	input[type="datetime-local"] expecting name from aria-label
+Pass	input[type="datetime-local"] expecting name from 2 labels
+Pass	input[type="datetime-local"] expecting name from 1 label
+Pass	input[type="datetime-local"] expecting name from title
+Pass	input[type="datetime-local"] expecting name to be empty
+Pass	input[type="file"] expecting name from 2 aria-labelledby refs
+Pass	input[type="file"] expecting name from 1 aria-labelledby ref
+Pass	input[type="file"] expecting name from aria-label
+Pass	input[type="file"] expecting name from 2 labels
+Pass	input[type="file"] expecting name from 1 label
+Pass	input[type="file"] expecting name from title
+Pass	input[type="file"] expecting name to be empty
+Pass	input[type="month"] expecting name from 2 aria-labelledby refs
+Pass	input[type="month"] expecting name from 1 aria-labelledby ref
+Pass	input[type="month"] expecting name from aria-label
+Pass	input[type="month"] expecting name from 2 labels
+Pass	input[type="month"] expecting name from 1 label
+Pass	input[type="month"] expecting name from title
+Pass	input[type="month"] expecting name to be empty
+Pass	input[type="range"] expecting name from 2 aria-labelledby refs
+Pass	input[type="range"] expecting name from 1 aria-labelledby ref
+Pass	input[type="range"] expecting name from aria-label
+Pass	input[type="range"] expecting name from 2 labels
+Pass	input[type="range"] expecting name from 1 label
+Pass	input[type="range"] expecting name from title
+Pass	input[type="range"] expecting name to be empty
+Pass	input[type="time"] expecting name from 2 aria-labelledby refs
+Pass	input[type="time"] expecting name from 1 aria-labelledby ref
+Pass	input[type="time"] expecting name from aria-label
+Pass	input[type="time"] expecting name from 2 labels
+Pass	input[type="time"] expecting name from 1 label
+Pass	input[type="time"] expecting name from title
+Pass	input[type="time"] expecting name to be empty
+Pass	input[type="week"] expecting name from 2 aria-labelledby refs
+Pass	input[type="week"] expecting name from 1 aria-labelledby ref
+Pass	input[type="week"] expecting name from aria-label
+Pass	input[type="week"] expecting name from 2 labels
+Pass	input[type="week"] expecting name from 1 label
+Pass	input[type="week"] expecting name from title
+Pass	input[type="week"] expecting name to be empty
+Pass	optgroup expecting name from 2 aria-labelledby refs
+Pass	optgroup expecting name from 1 aria-labelledby ref
+Pass	optgroup expecting name from aria-label
+Fail	optgroup expecting name from label attribute
+Pass	optgroup expecting name from title
+Pass	optgroup expecting name to be empty

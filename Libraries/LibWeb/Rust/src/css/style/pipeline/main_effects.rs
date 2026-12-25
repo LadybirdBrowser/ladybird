@@ -325,6 +325,9 @@ impl RetainedState {
                 record_change = record_change.without(MainEffects::TIMELINES);
             }
         }
+        let hides_its_contents = |values: ComputedValuesView<'_>| {
+            values.content_visibility() == crate::css::css_enums::content_visibility::HIDDEN
+        };
         let was_none = old_values.is_none_or(is_none);
         let native_appearance =
             |values: ComputedValuesView<'_>| (values.appearance(), values.native_appearance_disabled());
@@ -372,6 +375,10 @@ impl RetainedState {
                     old.visibility() != new_values.visibility()
                         || (old.effects().opacity == 0.0) != (new_values.effects().opacity == 0.0)
                 }),
+            )
+            .with(
+                MainEffects::CONTENT_VISIBILITY_HIDDEN_FLIP,
+                old_values.is_some_and(|old| hides_its_contents(old) != hides_its_contents(new_values)),
             )
             // NB: An element's environment is the store its record holds. The host has something to do only where
             //     another lies over that: what animations sample, on the element or a parent it inherits them from.

@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Fail
+Fail	orphan summary has generic role
+Fail	descendant summary of details, that is not the first descendant summary, has generic role
+Fail	descendant summary of details with intervening element, has generic role

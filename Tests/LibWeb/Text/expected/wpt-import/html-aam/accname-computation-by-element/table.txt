@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	table expecting name from 2 aria-labelledby refs
+Pass	table expecting name from 1 aria-labelledby ref
+Pass	table expecting name from aria-label
+Pass	table expecting name from first caption
+Pass	table expecting name from title
+Pass	table expecting name to be empty

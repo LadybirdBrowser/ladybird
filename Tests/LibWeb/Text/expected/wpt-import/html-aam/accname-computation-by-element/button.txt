@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	button expecting name from 2 aria-labelledby refs
+Pass	button expecting name from 1 aria-labelledby ref
+Pass	button expecting name from aria-label
+Pass	button expecting name from 2 labels
+Pass	button expecting name from 1 label
+Pass	button expecting name from encapsulating label
+Pass	button expecting name from subtree
+Pass	button expecting name from title
+Pass	button expecting name to be empty

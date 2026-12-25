@@ -1,0 +1,16 @@
+Harness status: OK
+
+Found 10 tests
+
+2 Pass
+8 Fail
+Fail	name from ul > listitem with default ::marker
+Fail	name from ul > listitem with custom ASCII ::marker
+Fail	name from ul > listitem with custom emoji ::marker
+Fail	name from ul > listitem with custom ::marker with explicit alt text
+Pass	name from ul > listitem with custom ::marker with explicit empty alt text
+Fail	name from ol > listitem with default ::marker
+Fail	name from ol > listitem with custom ASCII ::marker
+Fail	name from ol > listitem with custom emoji ::marker
+Fail	name from ol > listitem with custom ::marker with explicit alt text
+Pass	name from ol > listitem with custom ::marker with empty alt text

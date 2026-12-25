@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Fail
+Fail	label attribute
+Fail	first element child legend
+Fail	first element child legend takes precedence over the label attribute
+Fail	legend that is not the first element child is ignored

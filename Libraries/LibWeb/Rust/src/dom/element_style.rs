@@ -992,8 +992,8 @@ pub(crate) fn apply_style_main_effects(
     }
 
     // A style change that needs a relayout can change which nodes render and what generated content they have, and so
-    // the accessible names that come from them. Of the changes that need just a repaint, only one of visibility can:
-    // Content that isn't visible is left out of a name that comes from content.
+    // the accessible names that come from them. Of the changes that need just a repaint, only one that hides or shows
+    // content can: Hidden content is left out of a name that comes from content.
     if document.document_core().accessibility_interested() {
         let visibility_changed = || {
             old_style.is_some_and(|old_style| {
@@ -1003,8 +1003,13 @@ pub(crate) fn apply_style_main_effects(
                 old_style.computed_values().visibility() != style.computed_values().visibility()
             })
         };
-        if invalidation.needs_relayout() || visibility_changed() {
+        let hides_or_shows_its_subtree =
+            effects.intersects(MainEffects::DISPLAY_NONE_FLIP | MainEffects::CONTENT_VISIBILITY_HIDDEN_FLIP);
+        if invalidation.needs_relayout() || hides_or_shows_its_subtree || visibility_changed() {
             document_accessibility::invalidate_node(main_thread, element);
+        }
+        if hides_or_shows_its_subtree {
+            document_accessibility::invalidate_names_from_subtree(main_thread, element);
         }
     }
 

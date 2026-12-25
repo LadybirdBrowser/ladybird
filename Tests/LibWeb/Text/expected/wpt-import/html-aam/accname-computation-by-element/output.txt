@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	output expecting name from 2 aria-labelledby refs
+Pass	output expecting name from 1 aria-labelledby ref
+Pass	output expecting name from aria-label
+Pass	output expecting name from 2 labels
+Pass	output expecting name from 1 label
+Pass	output expecting name from title
+Pass	output expecting name to be empty

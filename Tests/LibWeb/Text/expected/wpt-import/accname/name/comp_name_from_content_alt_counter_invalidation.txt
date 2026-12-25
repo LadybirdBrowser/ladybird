@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Fail
+Fail	button with alt counter on ::before
+Fail	heading with alt counter on ::before
+Fail	link with alt counter on ::before

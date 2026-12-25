@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a document remembers for its accessibility tree: which elements its ARIA attributes refer to, and, while an
-//! assistive technology consumes the tree, what each node's data holds, from one build of the tree to the next, until a
-//! change could alter it. The document's core allocates a DocumentAccessibility once something asks for one, which most
-//! documents never see.
+//! What a document remembers for its accessibility tree while an assistive technology consumes the tree: what each
+//! node's data holds, from one build of the tree to the next, until a change could alter it. The document's core
+//! allocates a DocumentAccessibility once something asks for one, which most documents never see.
 
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
+use core::hash::Hash;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -19,12 +19,9 @@ use std::sync::Arc;
 
 use ak::Utf16FlyString;
 use ak::Utf16String;
-use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 use crate::dom::element::as_element;
-use crate::dom::element::is_custom;
 use crate::dom::hooks;
-use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::node_from_unique_id;
 use crate::dom::node_directory::unique_id;
@@ -35,29 +32,17 @@ use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::slots::assigned_node;
 use crate::dom::slots::assigned_node_count;
 use crate::dom::tree::shadow_including_inclusive_descendants;
-use crate::dom::tree_version::dom_tree_version;
 use crate::html::accessibility_changes::ChangeTracker;
 use crate::html::accessibility_data::KeptNodeData;
 use crate::html::accessibility_data::PackedTextGeometry;
 use crate::html::accessibility_data::TextStyle;
 use crate::html::accessibility_testing::TrackedTree;
-use crate::html::attr_associated::ReflectedElementsAttribute;
-use crate::html::attr_associated::ReflectedTarget;
-use crate::html::attr_associated::with_explicitly_set_attr_elements;
-use crate::html::label::is_labelable;
+use crate::html::accessible_name::TextSources;
+use crate::html::label;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute;
 use crate::layout::inline_content::InlineContent;
 use crate::stage::MainThread;
-
-/// The elements that the aria-labelledby and aria-describedby attributes of one tree refer to, as of a version of the
-/// tree.
-struct ElementsReferencedFromAria {
-    dom_tree_version: u64,
-    ids: HashSet<Utf16FlyString>,
-    /// The unique ids of the elements set through ariaLabelledByElements and ariaDescribedByElements.
-    explicitly_set_elements: HashSet<i64>,
-}
 
 /// The name and description that the accessibility tree reports for an element.
 #[derive(Clone, PartialEq)]
@@ -91,6 +76,11 @@ struct KeptTextGeometry {
     geometry: Rc<PackedTextGeometry>,
 }
 
+struct KeptText {
+    text: AccessibleText,
+    sources: TextSources,
+}
+
 struct Record {
     data: KeptNodeData,
     version: u64,
@@ -101,13 +91,13 @@ struct Record {
 /// kept gets a new version, so the same version means the same data.
 #[derive(Default)]
 struct KeptData {
-    texts: HashMap<i64, AccessibleText>,
-    // The elements whose kept text can depend on nodes other than their inclusive ancestors and descendants: on label
-    // elements, on the elements whose IDs `ids_referenced_by_texts` holds, or on any node.
-    texts_depending_on_labels: HashSet<i64>,
-    texts_depending_on_referenced_ids: HashSet<i64>,
+    texts: HashMap<i64, KeptText>,
+    // The elements whose kept text can depend on nodes other than their inclusive ancestors and descendants: on which
+    // labels a control has, on the content of a label, on the element with an ID, or on any node.
+    texts_by_labeled_control: HashMap<i64, HashSet<i64>>,
+    texts_by_label: HashMap<i64, HashSet<i64>>,
+    texts_by_referenced_id: HashMap<Utf16FlyString, HashSet<i64>>,
     texts_depending_on_any_node: HashSet<i64>,
-    ids_referenced_by_texts: HashSet<Utf16FlyString>,
 
     records: HashMap<i64, Record>,
     last_version: u64,
@@ -125,8 +115,6 @@ struct KeptData {
 
 #[derive(Default)]
 pub(crate) struct DocumentAccessibility {
-    /// By the unique id of the root of the tree.
-    elements_referenced_from_aria: RefCell<HashMap<i64, ElementsReferencedFromAria>>,
     kept: RefCell<KeptData>,
     /// What the page's client was last handed of the tree.
     pub(crate) change_tracker: RefCell<ChangeTracker>,
@@ -171,72 +159,14 @@ impl DocumentAccessibilityField {
     }
 }
 
-fn elements_referenced_from_aria(main_thread: &mut MainThread<'_>, root: NodeRef) -> ElementsReferencedFromAria {
-    let mut entry = ElementsReferencedFromAria {
-        dom_tree_version: dom_tree_version(root),
-        ids: HashSet::new(),
-        explicitly_set_elements: HashSet::new(),
-    };
-    let mut next = Some(root);
-    while let Some(node) = next {
-        next = node.next_in_subtree(root);
-        if !node.is_element() {
-            continue;
-        }
-        for reference in [
-            ReflectedElementsAttribute::AriaLabelledBy,
-            ReflectedElementsAttribute::AriaDescribedBy,
-        ] {
-            let ids = attribute(as_element(main_thread, node), reference.local_name().raw_identity());
-            if let Some(ids) = ids {
-                for id in split_on_ascii_whitespace(ids.units()) {
-                    let referenced = get_an_element_by_id(root, id);
-                    if let Some(id) = referenced.and_then(|element| as_element(main_thread, element).id()) {
-                        entry.ids.insert(id.to_fly_string());
-                    }
-                }
-            }
-            // NB: Elements set through ariaLabelledByElements and ariaDescribedByElements are referenced too.
-            with_explicitly_set_attr_elements(node, ReflectedTarget::Element, reference, |elements| {
-                for element in elements {
-                    entry.explicitly_set_elements.insert(unique_id(main_thread, element));
-                }
-            });
+/// Takes `text` out of the texts that depend on `source`.
+fn remove_dependent<Source: Eq + Hash>(texts: &mut HashMap<Source, HashSet<i64>>, source: &Source, text: i64) {
+    if let Some(dependents) = texts.get_mut(source) {
+        dependents.remove(&text);
+        if dependents.is_empty() {
+            texts.remove(source);
         }
     }
-    entry
-}
-
-/// Whether an aria-labelledby or aria-describedby in the tree of `element` refers to it.
-pub(crate) fn is_referenced_from_aria(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    let document = element.document();
-    let root = element.root();
-    let root_id = unique_id(main_thread, root);
-    let entries = &document
-        .document_core()
-        .accessibility()
-        .ensure()
-        .elements_referenced_from_aria;
-    // OPTIMIZATION: A document finds the elements that the attributes of a tree refer to once per change to the tree.
-    let is_current = entries
-        .borrow()
-        .get(&root_id)
-        .is_some_and(|entry| entry.dom_tree_version == dom_tree_version(root));
-    if !is_current {
-        let entry = elements_referenced_from_aria(main_thread, root);
-        let mut entries = entries.borrow_mut();
-        // NB: The entries of trees that are gone go when the map would grow, so that finding them stays amortized.
-        if entries.len() == entries.capacity() {
-            entries.retain(|&id, _| node_from_unique_id(main_thread, id).is_some());
-        }
-        entries.insert(root_id, entry);
-    }
-    let entries = entries.borrow();
-    let entry = &entries[&root_id];
-    unique_id_if_named(main_thread, element).is_some_and(|id| entry.explicitly_set_elements.contains(&id))
-        || as_element(main_thread, element)
-            .id()
-            .is_some_and(|id| entry.ids.contains(&id.to_fly_string()))
 }
 
 impl KeptData {
@@ -252,8 +182,26 @@ impl KeptData {
         self.text_styles_size_after_trim = 0;
     }
 
+    fn drop_text(&mut self, id: i64) {
+        let Some(KeptText { sources, .. }) = self.texts.remove(&id) else {
+            return;
+        };
+        for control in &sources.labeled_controls {
+            remove_dependent(&mut self.texts_by_labeled_control, control, id);
+        }
+        for label in &sources.labels {
+            remove_dependent(&mut self.texts_by_label, label, id);
+        }
+        for referenced_id in &sources.ids {
+            remove_dependent(&mut self.texts_by_referenced_id, referenced_id, id);
+        }
+        if sources.any_node {
+            self.texts_depending_on_any_node.remove(&id);
+        }
+    }
+
     fn drop_text_and_record(&mut self, id: i64) {
-        self.texts.remove(&id);
+        self.drop_text(id);
         self.records.remove(&id);
     }
 
@@ -293,7 +241,7 @@ impl KeptData {
     /// The names and descriptions that `ids` lists go, along with the records of their elements' subtrees: a dependent
     /// element's name can decide its role (a region needs one), and its descendants' roles can follow its role (a
     /// header inside a region isn't a banner).
-    fn drop_dependents(&mut self, main_thread: &mut MainThread<'_>, ids: HashSet<i64>) {
+    fn drop_dependents(&mut self, main_thread: &mut MainThread<'_>, ids: impl IntoIterator<Item = i64>) {
         for id in ids {
             self.drop_text_and_record(id);
             if let Some(dependent) = node_from_unique_id(main_thread, id) {
@@ -302,11 +250,47 @@ impl KeptData {
         }
     }
 
-    fn references_id_of(&self, main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-        !self.ids_referenced_by_texts.is_empty()
-            && as_element(main_thread, element)
-                .id()
-                .is_some_and(|id| self.ids_referenced_by_texts.contains(&id.to_fly_string()))
+    /// The ID of `element`, where a kept text refers to it.
+    fn referenced_id_of(&self, main_thread: &MainThread<'_>, element: NodeRef) -> Option<Utf16FlyString> {
+        if self.texts_by_referenced_id.is_empty() {
+            return None;
+        }
+        let id = as_element(main_thread, element).id()?.to_fly_string();
+        self.texts_by_referenced_id.contains_key(&id).then_some(id)
+    }
+
+    /// Drops the names and descriptions that the content of `root` can supply, for a change to whether `root` hides it.
+    fn drop_texts_from_subtree(&mut self, main_thread: &mut MainThread<'_>, root: NodeRef) {
+        if self.texts.is_empty() {
+            return;
+        }
+        let mut touched = Touched::default();
+        for descendant in shadow_including_inclusive_descendants(root).filter(|node| node.is_element()) {
+            if let Some(id) = unique_id_if_named(main_thread, descendant) {
+                self.drop_text_and_record(id);
+            }
+            touched.note_text_source(main_thread, self, descendant);
+        }
+        self.drop_touched_dependents(main_thread, &mut touched);
+    }
+
+    /// Drops the names and descriptions that come from the labels and the referenced elements that a change touches.
+    fn drop_touched_dependents(&mut self, main_thread: &mut MainThread<'_>, touched: &mut Touched) {
+        for control in touched.labeled_controls.drain(..) {
+            if let Some(dependents) = self.texts_by_labeled_control.remove(&control) {
+                self.drop_dependents(main_thread, dependents);
+            }
+        }
+        for label in touched.labels.drain(..) {
+            if let Some(dependents) = self.texts_by_label.remove(&label) {
+                self.drop_dependents(main_thread, dependents);
+            }
+        }
+        for id in touched.referenced_ids.drain(..) {
+            if let Some(dependents) = self.texts_by_referenced_id.remove(&id) {
+                self.drop_dependents(main_thread, dependents);
+            }
+        }
     }
 
     /// The nearest inclusive ancestor of `node` in its tree with the class `class` drops the records of its subtree.
@@ -322,46 +306,42 @@ impl DocumentAccessibility {
     /// The name and description kept for `element`.
     pub(crate) fn text(&self, main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<AccessibleText> {
         let id = unique_id_if_named(main_thread, element)?;
-        self.kept.borrow().texts.get(&id).cloned()
+        self.kept.borrow().texts.get(&id).map(|kept| kept.text.clone())
     }
 
     /// The unique ID of each element whose name and description are kept, with them.
     pub(crate) fn texts(&self) -> Vec<(i64, AccessibleText)> {
         let kept = self.kept.borrow();
-        kept.texts.iter().map(|(&id, text)| (id, text.clone())).collect()
+        kept.texts.iter().map(|(&id, kept)| (id, kept.text.clone())).collect()
     }
 
-    pub(crate) fn keep_text(&self, main_thread: &mut MainThread<'_>, element: NodeRef, text: AccessibleText) {
+    /// Keeps `text` as the name and description of `element`, which depend on `sources`.
+    pub(crate) fn keep_text(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        element: NodeRef,
+        text: AccessibleText,
+        sources: TextSources,
+    ) {
         let id = unique_id(main_thread, element);
         let kept = &mut *self.kept.borrow_mut();
-        kept.texts.insert(id, text);
-
-        // NB: An element's name and description can come from nodes other than its inclusive ancestors and descendants.
-        //     A labelable element's come from its label elements.
-        if is_labelable(element) {
-            kept.texts_depending_on_labels.insert(id);
+        kept.drop_text(id);
+        for &control in &sources.labeled_controls {
+            kept.texts_by_labeled_control.entry(control).or_default().insert(id);
         }
-
-        // NB: An element's come from the elements it references by ID with aria-labelledby or aria-describedby. And the
-        //     elements set through element reflection or ElementInternals can be anywhere, so the text goes on any
-        //     change at all.
-        let mut depends_on_any_node = is_custom(element);
-        for reference in [
-            ReflectedElementsAttribute::AriaLabelledBy,
-            ReflectedElementsAttribute::AriaDescribedBy,
-        ] {
-            let ids = attribute(as_element(main_thread, element), reference.local_name().raw_identity());
-            for id_reference in ids.iter().flat_map(|ids| split_on_ascii_whitespace(ids.units())) {
-                kept.ids_referenced_by_texts
-                    .insert(Utf16FlyString::from_utf16(&code_units(id_reference)));
-                kept.texts_depending_on_referenced_ids.insert(id);
-            }
-            depends_on_any_node |=
-                with_explicitly_set_attr_elements(element, ReflectedTarget::Element, reference, |_| ()).is_some();
+        for &label in &sources.labels {
+            kept.texts_by_label.entry(label).or_default().insert(id);
         }
-        if depends_on_any_node {
+        for referenced_id in &sources.ids {
+            kept.texts_by_referenced_id
+                .entry(referenced_id.clone())
+                .or_default()
+                .insert(id);
+        }
+        if sources.any_node {
             kept.texts_depending_on_any_node.insert(id);
         }
+        kept.texts.insert(id, KeptText { text, sources });
     }
 
     /// The data that the record of `node` keeps, and the version of the record.
@@ -504,20 +484,32 @@ pub(crate) fn default_semantics_changed(main_thread: &mut MainThread<'_>, elemen
 /// Which parts of what other nodes report a change touches.
 #[derive(Default)]
 struct Touched {
-    labels: bool,
-    referenced_ids: bool,
+    // The unique IDs of labels, and of the controls they have after the change.
+    labels: Vec<i64>,
+    labeled_controls: Vec<i64>,
+    referenced_ids: Vec<Utf16FlyString>,
     table_structure: bool,
     base_url: bool,
     legend: bool,
 }
 
 impl Touched {
+    /// Notes an element that others can take text from: one that's inserted or removed, that a change is in, or that's
+    /// hidden or shown.
+    fn note_text_source(&mut self, main_thread: &mut MainThread<'_>, kept: &KeptData, element: NodeRef) {
+        if element.class_id() == NodeClassId::HTMLLabelElement {
+            self.labels.extend(unique_id_if_named(main_thread, element));
+            if let Some(control) = label::control(main_thread, element) {
+                self.labeled_controls.extend(unique_id_if_named(main_thread, control));
+            }
+        }
+        self.referenced_ids.extend(kept.referenced_id_of(main_thread, element));
+    }
+
     /// Notes an element that is inserted or removed.
-    fn note_element(&mut self, main_thread: &MainThread<'_>, kept: &KeptData, element: NodeRef) {
-        self.labels |= is_labelable(element);
-        self.referenced_ids |= kept.references_id_of(main_thread, element);
+    fn note_element(&mut self, main_thread: &mut MainThread<'_>, kept: &KeptData, element: NodeRef) {
+        self.note_text_source(main_thread, kept, element);
         match element.class_id() {
-            NodeClassId::HTMLLabelElement => self.labels = true,
             NodeClassId::HTMLTableElement
             | NodeClassId::HTMLTableSectionElement
             | NodeClassId::HTMLTableRowElement
@@ -558,18 +550,21 @@ fn invalidate_kept_data(
             kept.drop_text_and_record(id);
         }
         if ancestor.is_element() {
-            touched.labels |= ancestor.class_id() == NodeClassId::HTMLLabelElement;
-            touched.referenced_ids |= kept.references_id_of(main_thread, ancestor);
+            touched.note_text_source(main_thread, kept, ancestor);
         }
         next = flat_tree_parent(ancestor).or_else(|| ancestor.parent_or_shadow_host());
     }
 
     if attribute_name != 0 {
         let is_any_of = |names: &[usize]| names.contains(&attribute_name);
-        // NB: Changing an ID or a label's for attribute can change which element a label or a reference goes to.
-        if is_any_of(&[ak::fly_string_raw!("id"), ak::fly_string_raw!("for")]) {
-            touched.labels = true;
-            touched.referenced_ids = true;
+        // NB: Changing an ID can change which element a label or a reference goes to. The element still has its former ID
+        //     here, which the walk above noted.
+        if is_any_of(&[ak::fly_string_raw!("id")])
+            && let Some(id) = attribute(as_element(main_thread, node), attribute_name)
+        {
+            touched
+                .referenced_ids
+                .push(Utf16FlyString::from_utf16(&code_units(id.units())));
         }
         // NB: Some of an element's attributes can change the data of its descendants too: their roles (which can follow
         //     the element's role, and its name), whether they're disabled, whether they're editable, and a details
@@ -586,6 +581,9 @@ fn invalidate_kept_data(
         ]) {
             kept.drop_records_of_subtree(main_thread, node);
         }
+        if is_any_of(&[ak::fly_string_raw!("aria-hidden")]) {
+            kept.drop_texts_from_subtree(main_thread, node);
+        }
         if is_any_of(&[
             ak::fly_string_raw!("colspan"),
             ak::fly_string_raw!("rowspan"),
@@ -600,7 +598,7 @@ fn invalidate_kept_data(
         }
     }
 
-    // NB: And so can inserting or removing a label, a labelable element, or an element with a referenced ID.
+    // NB: Names can come from an inserted or removed label or element with a referenced ID too.
     for descendant in added_nodes
         .iter()
         .flat_map(|&added| shadow_including_inclusive_descendants(added))
@@ -616,24 +614,13 @@ fn invalidate_kept_data(
         // NB: The data of a removed node is never asked for again (until it's inserted somewhere, as if new), so drop it.
         if let Some(id) = unique_id_if_named(main_thread, descendant) {
             kept.drop_text_and_record(id);
-            kept.texts_depending_on_labels.remove(&id);
-            kept.texts_depending_on_referenced_ids.remove(&id);
-            kept.texts_depending_on_any_node.remove(&id);
         }
         if descendant.is_element() {
             touched.note_element(main_thread, kept, descendant);
         }
     }
 
-    if touched.labels {
-        let dependents = core::mem::take(&mut kept.texts_depending_on_labels);
-        kept.drop_dependents(main_thread, dependents);
-    }
-    if touched.referenced_ids {
-        let dependents = core::mem::take(&mut kept.texts_depending_on_referenced_ids);
-        kept.drop_dependents(main_thread, dependents);
-        kept.ids_referenced_by_texts.clear();
-    }
+    kept.drop_touched_dependents(main_thread, &mut touched);
     let dependents = core::mem::take(&mut kept.texts_depending_on_any_node);
     kept.drop_dependents(main_thread, dependents);
 
@@ -648,6 +635,14 @@ fn invalidate_kept_data(
     // NB: Link URLs resolve against the document's base URL.
     if touched.base_url {
         kept.forget_records();
+    }
+}
+
+/// Drops the names and descriptions that the content of `element` can supply, for a new style that hides or shows it,
+/// in a document whose tree an assistive technology consumes.
+pub(crate) fn invalidate_names_from_subtree(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if let Some(state) = element.document_core().accessibility().get() {
+        state.kept.borrow_mut().drop_texts_from_subtree(main_thread, element);
     }
 }
 

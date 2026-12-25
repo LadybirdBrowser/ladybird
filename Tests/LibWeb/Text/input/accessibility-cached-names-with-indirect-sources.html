@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .part {
+        display: inline-block;
+    }
+</style>
+<div id="root">
+    <label for="labeled">Label <span role="img" aria-labelledby="caption"></span></label><input id="labeled">
+    <button id="button"><span role="img" aria-labelledby="caption"></span></button>
+    <button id="reflecting"><span id="reflector" role="img"></span></button>
+    <button id="custom"><custom-image></custom-image></button>
+    <button id="styled">One <span class="part">Two</span></button>
+    <button id="styled-reflecting"></button>
+    <h2 id="heading"><input id="inner" type="checkbox"></h2>
+    <button id="waiting" aria-labelledby="missing">Button</button>
+    <p id="described" aria-describedby="description">Paragraph</p>
+</div>
+<p class="reflected">Three <span class="part">Four</span></p>
+<p id="caption">caption</p>
+<p id="other">other</p>
+<p id="description"><input id="described-inner" type="checkbox"></p>
+<label id="inner-label" for="inner">inner</label>
+<label id="described-label" for="described-inner">described</label>
+<div id="label-parent" aria-hidden="true"><label for="parented">Parented</label></div><input id="parented">
+<label for="around">Flash <input id="typed"> times</label><input id="around" type="checkbox">
+<script>
+    customElements.define("custom-image", class extends HTMLElement {
+        constructor() {
+            super();
+            this.internals = this.attachInternals();
+            this.internals.role = "img";
+            this.internals.ariaLabelledByElements = [document.getElementById("caption")];
+        }
+    });
+
+    test(() => {
+        internals.setAccessibilityInterested();
+        document.getElementById("reflector").ariaLabelledByElements = [document.getElementById("caption")];
+        document.getElementById("styled-reflecting").ariaLabelledByElements = [document.querySelector(".reflected")];
+        const step = (label, change) => {
+            change();
+            // Printing adds to the DOM, so read everything before printing anything.
+            const tracking = internals.accessibilityChangeTrackingMismatches();
+            internals.dumpAccessibilityNodeData(document.body);
+            const stale = internals.accessibilityCachedTextMismatches() + internals.accessibilityCachedRecordMismatches() + tracking;
+            const names = ["labeled", "button", "reflecting", "custom", "heading", "around", "parented", "styled", "styled-reflecting", "waiting"]
+                .map(id => `${id} "${internals.getComputedLabel(document.getElementById(id))}"`);
+            println(`${label}: ${names.join(", ")}`);
+            println(stale ? `stale:\n${stale}` : "nothing stale");
+        };
+
+        step("initial", () => {});
+        step("caption text changed", () => document.getElementById("caption").firstChild.data = "changed");
+        step("label of a control in the heading changed", () => document.getElementById("inner-label").textContent = "new inner");
+        step("label of a control in the description changed", () => document.getElementById("described-label").textContent = "new described");
+        step("value typed into an embedded control", () => document.getElementById("typed").value = "3");
+        step("reflected element changed", () => document.getElementById("reflector").ariaLabelledByElements = [document.getElementById("other")]);
+        step("text of the new reflected element changed", () => document.getElementById("other").textContent = "new other");
+        step("caption removed", () => document.getElementById("caption").remove());
+        step("caption inserted again", () => {
+            const caption = document.createElement("p");
+            caption.id = "caption";
+            caption.textContent = "inserted";
+            document.body.append(caption);
+        });
+        const labelParent = document.getElementById("label-parent");
+        step("parent of a label without aria-hidden", () => labelParent.removeAttribute("aria-hidden"));
+        step("parent of a label not displayed", () => labelParent.style.display = "none");
+        step("parent of a label displayed", () => labelParent.style.display = "");
+        step("parent of a label with content-visibility: hidden", () => labelParent.style.contentVisibility = "hidden");
+        step("parent of a label with visible content", () => labelParent.style.contentVisibility = "");
+        const partStyle = document.styleSheets[0].cssRules[0].style;
+        step("rule with content-visibility: hidden", () => partStyle.contentVisibility = "hidden");
+        step("rule without content-visibility", () => partStyle.contentVisibility = "");
+        step("rule with display: none", () => partStyle.display = "none");
+        step("rule with display: inline-block", () => partStyle.display = "inline-block");
+        const innerLabel = document.getElementById("inner-label");
+        step("label of a control in the heading moved to another control", () => innerLabel.htmlFor = "typed");
+        step("label moved back to the control in the heading", () => innerLabel.htmlFor = "inner");
+        const caption = document.getElementById("caption");
+        step("caption ID changed", () => caption.id = "former-caption");
+        step("caption ID changed back", () => caption.id = "caption");
+        const paragraph = document.querySelector("#root p");
+        step("ID that a button refers to added", () => document.querySelector(".reflected").id = "missing");
+        step("same ID given to an element before it", () => paragraph.id = "missing");
+        step("ID removed from the first element", () => paragraph.removeAttribute("id"));
+        step("ID removed from the other element", () => document.querySelector(".reflected").removeAttribute("id"));
+    });
+</script>

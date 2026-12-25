@@ -721,6 +721,8 @@ impl MainEffects {
     pub(crate) const TRANSITION_STEP: Self = Self(1 << 18);
     /// The style update could decide the transition step from the element's records alone.
     pub(crate) const DECIDED_TRANSITION_STEP: Self = Self(1 << 19);
+    /// The element enters or leaves content-visibility:hidden.
+    pub(crate) const CONTENT_VISIBILITY_HIDDEN_FLIP: Self = Self(1 << 20);
 
     pub(crate) fn with(self, other: Self, condition: bool) -> Self {
         if condition { self | other } else { self }

@@ -1,0 +1,86 @@
+Harness status: OK
+
+Found 80 tests
+
+64 Pass
+16 Fail
+Pass	input[type="email"] expecting name from 2 aria-labelledby refs
+Pass	input[type="email"] expecting name from 1 aria-labelledby ref
+Pass	input[type="email"] expecting name from aria-label
+Pass	input[type="email"] expecting name from 2 labels
+Pass	input[type="email"] expecting name from 1 label
+Pass	input[type="email"] expecting name from encapsulating label
+Pass	input[type="email"] expecting name from title
+Fail	input[type="email"] expecting name from placeholder
+Fail	input[type="email"] expecting name from aria-placeholder
+Pass	input[type="email"] expecting name to be empty
+Pass	input[type="number"] expecting name from 2 aria-labelledby refs
+Pass	input[type="number"] expecting name from 1 aria-labelledby ref
+Pass	input[type="number"] expecting name from aria-label
+Pass	input[type="number"] expecting name from 2 labels
+Pass	input[type="number"] expecting name from 1 label
+Pass	input[type="number"] expecting name from encapsulating label
+Pass	input[type="number"] expecting name from title
+Fail	input[type="number"] expecting name from placeholder
+Fail	input[type="number"] expecting name from aria-placeholder
+Pass	input[type="number"] expecting name to be empty
+Pass	input[type="password"] expecting name from 2 aria-labelledby refs
+Pass	input[type="password"] expecting name from 1 aria-labelledby ref
+Pass	input[type="password"] expecting name from aria-label
+Pass	input[type="password"] expecting name from 2 labels
+Pass	input[type="password"] expecting name from 1 label
+Pass	input[type="password"] expecting name from encapsulating label
+Pass	input[type="password"] expecting name from title
+Fail	input[type="password"] expecting name from placeholder
+Fail	input[type="password"] expecting name from aria-placeholder
+Pass	input[type="password"] expecting name to be empty
+Pass	input[type="search"] expecting name from 2 aria-labelledby refs
+Pass	input[type="search"] expecting name from 1 aria-labelledby ref
+Pass	input[type="search"] expecting name from aria-label
+Pass	input[type="search"] expecting name from 2 labels
+Pass	input[type="search"] expecting name from 1 label
+Pass	input[type="search"] expecting name from encapsulating label
+Pass	input[type="search"] expecting name from title
+Fail	input[type="search"] expecting name from placeholder
+Fail	input[type="search"] expecting name from aria-placeholder
+Pass	input[type="search"] expecting name to be empty
+Pass	input[type="tel"] expecting name from 2 aria-labelledby refs
+Pass	input[type="tel"] expecting name from 1 aria-labelledby ref
+Pass	input[type="tel"] expecting name from aria-label
+Pass	input[type="tel"] expecting name from 2 labels
+Pass	input[type="tel"] expecting name from 1 label
+Pass	input[type="tel"] expecting name from encapsulating label
+Pass	input[type="tel"] expecting name from title
+Fail	input[type="tel"] expecting name from placeholder
+Fail	input[type="tel"] expecting name from aria-placeholder
+Pass	input[type="tel"] expecting name to be empty
+Pass	input[type="text"] expecting name from 2 aria-labelledby refs
+Pass	input[type="text"] expecting name from 1 aria-labelledby ref
+Pass	input[type="text"] expecting name from aria-label
+Pass	input[type="text"] expecting name from 2 labels
+Pass	input[type="text"] expecting name from 1 label
+Pass	input[type="text"] expecting name from encapsulating label
+Pass	input[type="text"] expecting name from title
+Fail	input[type="text"] expecting name from placeholder
+Fail	input[type="text"] expecting name from aria-placeholder
+Pass	input[type="text"] expecting name to be empty
+Pass	input[type="url"] expecting name from 2 aria-labelledby refs
+Pass	input[type="url"] expecting name from 1 aria-labelledby ref
+Pass	input[type="url"] expecting name from aria-label
+Pass	input[type="url"] expecting name from 2 labels
+Pass	input[type="url"] expecting name from 1 label
+Pass	input[type="url"] expecting name from encapsulating label
+Pass	input[type="url"] expecting name from title
+Fail	input[type="url"] expecting name from placeholder
+Fail	input[type="url"] expecting name from aria-placeholder
+Pass	input[type="url"] expecting name to be empty
+Pass	textarea expecting name from 2 aria-labelledby refs
+Pass	textarea expecting name from 1 aria-labelledby ref
+Pass	textarea expecting name from aria-label
+Pass	textarea expecting name from 2 labels
+Pass	textarea expecting name from 1 label
+Pass	textarea expecting name from encapsulating label
+Pass	textarea expecting name from title
+Fail	textarea expecting name from placeholder
+Fail	textarea expecting name from aria-placeholder
+Pass	textarea expecting name to be empty
