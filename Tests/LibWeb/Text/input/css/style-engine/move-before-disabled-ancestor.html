@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    :enabled {
+        z-index: 1;
+    }
+
+    :disabled {
+        z-index: 2;
+    }
+
+    :read-write {
+        order: 1;
+    }
+
+    :read-only {
+        order: 2;
+    }
+</style>
+<fieldset id="fieldset" disabled><legend id="legend"></legend></fieldset>
+<div id="outside"><p><input><textarea></textarea><button></button><select></select></p></div>
+<fieldset id="nested"><input readonly></fieldset>
+<select><optgroup id="disabled-group" disabled></optgroup><optgroup id="enabled-group"><option id="option"></option></optgroup></select>
+<script>
+    test(() => {
+        function report(label, elements) {
+            println(label);
+            for (const element of elements) {
+                const style = getComputedStyle(element);
+                const enabled = { auto: "neither", 1: "enabled", 2: "disabled" }[style.zIndex];
+                const writable = { 0: "neither", 1: "read-write", 2: "read-only" }[style.order];
+                println(`  ${element.localName}: ${enabled} ${writable}`);
+            }
+        }
+
+        const fieldset = document.getElementById("fieldset");
+        const legend = document.getElementById("legend");
+        const outside = document.getElementById("outside");
+        const paragraph = outside.firstChild;
+        const controls = [...paragraph.children];
+        report("outside", controls);
+        fieldset.moveBefore(paragraph, null);
+        report("in the disabled fieldset", controls);
+        legend.moveBefore(paragraph, null);
+        report("in its first legend", controls);
+        fieldset.moveBefore(paragraph, null);
+        report("in the disabled fieldset again", controls);
+        outside.moveBefore(paragraph, null);
+        report("outside again", controls);
+
+        const nested = document.getElementById("nested");
+        const readOnlyInput = nested.firstChild;
+        report("nested fieldset outside", [nested, readOnlyInput]);
+        fieldset.moveBefore(nested, null);
+        report("nested fieldset in the disabled fieldset", [nested, readOnlyInput]);
+
+        const option = document.getElementById("option");
+        report("option in the enabled group", [option]);
+        document.getElementById("disabled-group").moveBefore(option, null);
+        report("option in the disabled group", [option]);
+        document.getElementById("enabled-group").moveBefore(option, null);
+        report("option in the enabled group again", [option]);
+    });
+</script>
