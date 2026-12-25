@@ -307,6 +307,8 @@ function(_cargo_replay_generate)
             "${CARGO_REPLAY_DIR}/commands.cmake" "${CARGO_REPLAY_DIR}/commands" "${driver}"
             # What a build script that gets it reads.
             "--file-variable=LADYBIRD_STATIC_FLY_STRINGS"
+            # What runs rustc, as cargo runs it through the RUSTC_WRAPPER that the crates are imported with.
+            "--rustc-wrapper=${RUSTC_WRAPPER}"
         RESULT_VARIABLE result
     )
     if (NOT result EQUAL 0)
