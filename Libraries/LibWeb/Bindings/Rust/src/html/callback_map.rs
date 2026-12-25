@@ -38,6 +38,14 @@ impl<T: Trace + 'static> CallbackMap<T> {
         self.callbacks.len()
     }
 
+    pub(crate) fn keys(&self) -> Vec<u32> {
+        self.order
+            .iter()
+            .copied()
+            .filter(|handle| self.callbacks.contains_key(handle))
+            .collect()
+    }
+
     pub(crate) fn push(&mut self, handle: u32, callback: T) {
         if self.callbacks.insert(handle, callback).is_none() {
             self.order.push_back(handle);

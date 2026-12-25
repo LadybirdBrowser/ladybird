@@ -21,7 +21,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::html::animation_frame_callbacks::run_the_animation_frame_callbacks;
+use crate::html::animation_frame_callbacks::animation_frame_callbacks_if_any;
 use crate::html::event_loop::responsible_event_loop;
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::structured_serialize::TransferListEntry;
@@ -124,7 +124,12 @@ impl DedicatedWorkerGlobalScope {
         let global_scope = this.worker_global_scope.event_target().as_ptr();
         let global_scope = NonNull::new(global_scope).expect("a CppEventTarget holds a cell");
         // SAFETY: The global scope is live.
-        let callback_count = unsafe { run_the_animation_frame_callbacks(vm, global_scope, now) };
+        let callback_count = if let Some(target) = unsafe { animation_frame_callbacks_if_any(global_scope) } {
+            target.run_the_animation_frame_callbacks(vm, now);
+            target.callback_count()
+        } else {
+            0
+        };
 
         // 3. Update the rendering of that dedicated worker to reflect the current state.
         // NOTE: This presents the frames of placeholder-linked OffscreenCanvases that were drawn to.
