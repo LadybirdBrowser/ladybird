@@ -70,7 +70,6 @@ pub static MODULE_NAMESPACE_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_define_own_property: Some(ModuleNamespaceObject::internal_define_own_property),
     internal_has_property: Some(ModuleNamespaceObject::internal_has_property),
     internal_get: Some(ModuleNamespaceObject::internal_get),
-    is_cacheable_for_property_absence: false,
     internal_set: Some(ModuleNamespaceObject::internal_set),
     internal_delete: Some(ModuleNamespaceObject::internal_delete),
     internal_own_property_keys: Some(ModuleNamespaceObject::internal_own_property_keys),
@@ -113,16 +112,20 @@ impl ModuleNamespaceObject {
             }
         });
 
-        realm.create_object(vm, |_| ModuleNamespaceObject {
-            base: Object::new_with_prototype(
+        realm.create_object(vm, |_| {
+            let base = Object::new_with_prototype(
                 vm,
                 Self::CLASS,
                 realm,
                 Some(realm.object_prototype()),
                 MayInterfereWithIndexedPropertyAccess::Yes,
-            ),
-            module,
-            exports: Exports(exports.into_iter().map(|name| (name, Cell::new(None))).collect()),
+            );
+            base.set_has_properties_beyond_shape();
+            ModuleNamespaceObject {
+                base,
+                module,
+                exports: Exports(exports.into_iter().map(|name| (name, Cell::new(None))).collect()),
+            }
         })
     }
 

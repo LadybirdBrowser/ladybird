@@ -145,9 +145,11 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
     if hooks.preserve_identity.is_some() {
         methods.preserve_identity = Some(preserve_identity_through_hook);
     }
-    if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE) {
-        methods.is_cacheable_for_property_absence = false;
-    } else if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE) {
+    // NB: The objects of a class that is not cacheable for the absence of any property have a flag for that (see
+    //     copy_host_class_flags_into_object()).
+    if !table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE)
+        && table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE)
+    {
         methods.is_cacheable_for_absence_of = |_, _, property_key| !property_key.is_number();
     }
     if hooks.is_cacheable_for_inherited_property.is_some() {

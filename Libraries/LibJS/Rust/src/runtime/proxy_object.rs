@@ -127,7 +127,6 @@ pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_define_own_property: Some(ProxyObject::internal_define_own_property),
     internal_has_property: Some(ProxyObject::internal_has_property),
     internal_get: Some(ProxyObject::internal_get),
-    is_cacheable_for_property_absence: false,
     internal_set: Some(ProxyObject::internal_set),
     internal_delete: Some(ProxyObject::internal_delete),
     internal_own_property_keys: Some(ProxyObject::internal_own_property_keys),
@@ -233,6 +232,8 @@ impl ProxyObject {
             handler: Member::new(handler),
             is_revoked: Cell::new(false),
         };
+
+        proxy_object.set_has_properties_beyond_shape();
 
         // A Proxy is callable iff its target is callable.
         if !target.is_function() {

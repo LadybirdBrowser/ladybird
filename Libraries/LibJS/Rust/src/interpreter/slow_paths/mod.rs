@@ -197,14 +197,6 @@ pub(crate) fn try_add_own_property(encoded_base: u64, entry_address: u64) -> u64
         .expose_provenance() as u64
 }
 
-pub(crate) fn can_cache_property_absence(encoded_base: u64) -> u64 {
-    u64::from(
-        Value::from_bits(encoded_base)
-            .as_object()
-            .is_cacheable_for_property_absence(),
-    )
-}
-
 pub(crate) fn try_get_by_id_cache(encoded_base: u64, cache_address: u64) -> u64 {
     // SAFETY: The interpreter passes the address of one of the running executable's property lookup caches.
     let cache = unsafe { &*core::ptr::with_exposed_provenance::<PropertyLookupCache>(cache_address as usize) };
