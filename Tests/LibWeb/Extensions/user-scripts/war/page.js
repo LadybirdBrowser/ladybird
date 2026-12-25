@@ -15,4 +15,4 @@ addEventListener("message", async event => {
     }
     parent.postMessage({ answer }, "*");
 });
-parent.postMessage({ ready: true }, "*");
+parent.postMessage({ ready: true, apiScript: browser.runtime.getManifest().user_scripts.api_script }, "*");

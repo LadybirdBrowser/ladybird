@@ -26,7 +26,8 @@
         const extensionPage = document.createElement("iframe");
         extensionPage.src = `moz-extension://${uuid}/war/page.html`;
         document.body.appendChild(extensionPage);
-        await nextMessage(message => message.ready);
+        const { apiScript } = await nextMessage(message => message.ready);
+        println(`API script URL: ${apiScript === `moz-extension://${uuid}/api.js`}`);
         try {
             extensionPage.contentWindow.postMessage(
                 {

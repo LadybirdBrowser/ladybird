@@ -842,13 +842,33 @@ impl Extension {
                 *file = Value::String(url.as_str().to_owned());
             }
         };
+        let resolve_files = |entry: &mut Value, key: &str| {
+            if let Some(files) = entry.get_mut(key).and_then(Value::as_array_mut) {
+                files.iter_mut().for_each(resolve_file);
+            }
+        };
         if let Some(background) = self.manifest_json.get_mut("background") {
             if let Some(page) = background.get_mut("page") {
                 resolve_file(page);
             }
-            if let Some(scripts) = background.get_mut("scripts").and_then(Value::as_array_mut) {
-                scripts.iter_mut().for_each(resolve_file);
+            resolve_files(background, "scripts");
+        }
+        if let Some(entries) = self
+            .manifest_json
+            .get_mut("content_scripts")
+            .and_then(Value::as_array_mut)
+        {
+            for entry in entries {
+                resolve_files(entry, "js");
+                resolve_files(entry, "css");
             }
+        }
+        if let Some(script) = self
+            .manifest_json
+            .get_mut("user_scripts")
+            .and_then(|entry| entry.get_mut("api_script"))
+        {
+            resolve_file(script);
         }
     }
 

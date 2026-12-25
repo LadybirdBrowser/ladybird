@@ -1,3 +1,4 @@
+API script URL: true
 register: registered
 onBeforeScript: {"name":"m"} true true
 user script: undefined 5
