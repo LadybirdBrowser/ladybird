@@ -2460,62 +2460,150 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         fragment.block_length = font_box_size;
     }
 
-    /// One fragment of text directly in the block aligns on the baseline of the block's strut.
-    /// When both have the same layout bounds, the strut already gives the whole line's height.
-    fn try_align_text_on_strut(&self, line_index: usize, inline_offset: CssPixels) -> Option<LineAlignment> {
-        let mut line = self.line_mut(line_index);
-        if line.fragments.len() != 1
-            || !line.inline_box_struts.is_empty()
-            || line.direction != direction::LTR
-            || self.outside_marker_line.is_some()
-            || !self.ruby_columns.is_empty()
-            || self.context().atomic_items_are_right_to_left
-            || self.dominant_baseline_is_central()
-            || self.context().pass.is_discarded_run()
-        {
-            return None;
-        }
-        let fragment = &mut line.fragments[0];
-        let containing_block = self.context().containing_block;
-        if fragment.style_source != containing_block
-            || fragment.is_atomic_inline
+    fn text_bounds_for_strut(
+        &self,
+        fragment: &line_box_fragment::LineBoxFragmentData,
+        style: StyleValues,
+    ) -> Option<TextLayoutBounds> {
+        if fragment.is_atomic_inline
             || fragment.is_text_overflow_ellipsis
             || fragment.is_block_ellipsis
             || !fragment.takes_part_in_line_alignment()
             || fragment.border_box_block_start != CssPixels::default()
             || !self.facts(fragment.layout_node).is_text_node()
+        {
+            return None;
+        }
+        Some(self.text_layout_bounds(style, Some(&fragment.glyphs.as_ref()?.font)))
+    }
+
+    /// Check the inline boxes and their text before changing any fragments. An already checked
+    /// box implies the rest of its ancestor chain has been checked and recorded too.
+    fn inline_boxes_on_strut(
+        &self,
+        line: &line_box::LineBoxData,
+        baseline: CssPixels,
+        matches_strut: impl Fn(TextLayoutBounds) -> bool,
+    ) -> Option<HashMap<Node, line_box::InlineBoxBaseline>> {
+        let containing_block = self.context().containing_block;
+        let style = self.containing_style();
+        let mut baselines = HashMap::default();
+        for fragment in &line.fragments {
+            let mut node = fragment.style_source;
+            if node.is_invalid() {
+                return None;
+            }
+            let fragment_style = if node == containing_block {
+                style
+            } else {
+                self.style(node)
+            };
+            if fragment_style.font_ascent() != style.font_ascent()
+                || fragment_style.font_descent() != style.font_descent()
+                || !matches_strut(self.text_bounds_for_strut(fragment, fragment_style)?)
+            {
+                return None;
+            }
+            while node != containing_block {
+                let std::collections::hash_map::Entry::Vacant(entry) = baselines.entry(node) else {
+                    break;
+                };
+                if node.is_invalid() || !self.facts(node).is_fragmented_inline() {
+                    return None;
+                }
+                let box_style = self.style(node);
+                if !box_style.vertical_align_is_keyword()
+                    || box_style.vertical_align_keyword() != vertical_align::BASELINE
+                    || !matches_strut(self.text_layout_bounds(box_style, None))
+                {
+                    return None;
+                }
+                entry.insert(line_box::InlineBoxBaseline {
+                    baseline,
+                    accumulated_vertical_shift: CssPixels::default(),
+                });
+                node = self.context().parent_node(node);
+            }
+        }
+        // An empty inline can contribute its own strut without being an ancestor of any text.
+        if line
+            .inline_box_struts
+            .iter()
+            .any(|strut| !baselines.contains_key(&strut.box_))
+        {
+            return None;
+        }
+        Some(baselines)
+    }
+
+    /// When the text and all its inline boxes align on the alphabetic baseline and have the same
+    /// layout bounds as the block's strut, the strut already gives the whole line's height. Record
+    /// each inline box on the way out to the block once, without solving for vertical shifts.
+    fn try_align_text_on_strut(&self, line_index: usize, inline_offset: CssPixels) -> Option<LineAlignment> {
+        let marker = self
+            .outside_marker_line
+            .and_then(|_| self.outside_marker_line(line_index));
+        let mut line = self.line_mut(line_index);
+        let containing_block = self.context().containing_block;
+        if line.fragments.is_empty()
+            || line.text_overflow_elision.is_some()
+            || line.has_block_level_box
+            || line.direction != direction::LTR
+            || !line.inline_box_baselines.is_empty()
+            || !self.ruby_columns.is_empty()
+            || self.context().atomic_items_are_right_to_left
+            || self.dominant_baseline_is_central()
+            || self.context().pass.is_discarded_run()
             || self.facts(containing_block).document_in_line_height_quirks_mode()
         {
             return None;
         }
         let style = self.containing_style();
-        let bounds = self.text_layout_bounds(style, Some(&fragment.glyphs.as_ref()?.font));
         let line_box_baseline = Self::baseline_for_style(style, style.line_height());
+        let font_baseline = Self::baseline_for_style(style, content_area_block_size(style));
         let earliest = self.current_block_offset;
         let latest = earliest + style.line_height();
         let baseline = earliest + line_box_baseline;
+        let fragment_block_offset = earliest + (line_box_baseline - font_baseline);
         // NB: Match the arithmetic in extent_above_line_box_baseline and the placement pass.
         //     Adding or subtracting the ascent can saturate at large offsets.
-        if bounds.ascent != line_box_baseline
-            || baseline + bounds.descent != latest
-            || baseline - bounds.ascent != earliest
-            || earliest - (earliest - bounds.ascent) != line_box_baseline
+        if baseline - line_box_baseline != earliest
+            || earliest - (earliest - line_box_baseline) != line_box_baseline
+            || fragment_block_offset + font_baseline != baseline
+            || marker.is_some_and(|marker| marker.ascent > line_box_baseline || baseline + marker.descent > latest)
         {
             return None;
         }
 
-        fragment.inline_offset += inline_offset;
-        fragment.block_offset = earliest;
-        fragment.accumulated_vertical_shift = CssPixels::default();
-        fragment.baseline = bounds.ascent;
-        Self::set_text_fragment_font_box(fragment, style);
+        let matches_strut =
+            |bounds: TextLayoutBounds| bounds.ascent == line_box_baseline && baseline + bounds.descent == latest;
+        let place = |fragment: &mut line_box_fragment::LineBoxFragmentData| {
+            fragment.inline_offset += inline_offset;
+            fragment.block_offset = earliest;
+            fragment.accumulated_vertical_shift = CssPixels::default();
+            fragment.baseline = line_box_baseline;
+            Self::set_text_fragment_font_box(fragment, style);
+        };
+        // Don't build a baseline map for one fragment directly in the block.
+        if line.inline_box_struts.is_empty()
+            && let [fragment] = &mut line.fragments[..]
+            && fragment.style_source == containing_block
+        {
+            if !matches_strut(self.text_bounds_for_strut(fragment, style)?) {
+                return None;
+            }
+            place(fragment);
+        } else {
+            line.inline_box_baselines = self.inline_boxes_on_strut(&line, baseline, matches_strut)?;
+            line.fragments.iter_mut().for_each(place);
+        }
         Some(LineAlignment {
             earliest,
             latest,
             line_box_baseline,
             has_line_relative_aligned_subtree: false,
             aligned_subtrees: Vec::new(),
-            first_unshifted_text_baseline: Some(fragment.block_offset + fragment.baseline - earliest),
+            first_unshifted_text_baseline: Some(baseline - earliest),
         })
     }
 

@@ -1,0 +1,5 @@
+normal height 20, text tops 5,5,5
+empty height 40, text tops 15,15,15
+shifted height 30, text tops 15,5,15
+marker height 40, text tops 15,15,15
+normal height 20, text tops 5,5,5
