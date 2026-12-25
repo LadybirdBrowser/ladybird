@@ -1128,7 +1128,7 @@ pub(crate) fn last_modified(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
     }
     let time = local_time(milliseconds_since_epoch as f64);
     Ok(Utf16String::from_utf8(&format!(
-        "{:02}/{:02}/{} {:02}:{:02}:{:02}",
+        "{:02}/{:02}/{:04} {:02}:{:02}:{:02}",
         month_from_time(time) + 1,
         date_from_time(time),
         year_from_time(time),

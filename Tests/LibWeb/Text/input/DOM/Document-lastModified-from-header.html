@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const url = await httpTestServer().createEcho("GET", `/document-last-modified-${uniqueID()}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Last-Modified": "Sat, 15 Jun 2024 12:00:00 GMT" },
+            body: `<!DOCTYPE html><script>parent.postMessage(document.lastModified, "*");<\/script>`,
+        });
+        const message = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+        const frame = document.createElement("iframe");
+        frame.src = url;
+        document.body.append(frame);
+        // The time of day depends on the time zone.
+        println((await message).data.split(" ")[0]);
+    });
+</script>
