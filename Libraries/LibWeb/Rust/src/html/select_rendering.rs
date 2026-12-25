@@ -309,12 +309,6 @@ pub(crate) fn clone_selected_option_into_select_button(main_thread: &mut MainThr
     });
 }
 
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-select-element
-/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
-    !is_disabled_form_control(main_thread, select) && meets_focusable_area_rendering_requirements(main_thread, select)
-}
-
 pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, select: NodeRef, has_focus: bool) {
     if has_focus {
         hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None);

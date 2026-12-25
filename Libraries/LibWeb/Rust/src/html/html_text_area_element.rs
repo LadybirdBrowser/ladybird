@@ -59,7 +59,7 @@ use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
-use crate::html::focus::{FocusTrigger, last_focus_trigger, meets_focusable_area_rendering_requirements};
+use crate::html::focus::{FocusTrigger, last_focus_trigger};
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::non_negative_attribute;
 use crate::html::html_element::set_attribute_value;
@@ -573,14 +573,6 @@ unsafe extern "C" {
 fn text_area_step(_: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
     // SAFETY: The element is live.
     unsafe { web_html_text_area_step(text_area, step) };
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-textarea-element
-/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> bool {
-    !is_disabled_form_control(main_thread, text_area)
-        && meets_focusable_area_rendering_requirements(main_thread, text_area)
 }
 
 pub(crate) fn focus_change_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef, has_focus: bool) {
