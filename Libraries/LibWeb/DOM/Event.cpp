@@ -81,7 +81,7 @@ void Event::prevent_default()
 
 enum class EventWindowValue : u8 {
     TargetOrComposedPath,
-    CurrentTarget,
+    OtherTarget,
 };
 
 // Called by Bindings/Rust/src/dom/event.rs.
@@ -89,13 +89,13 @@ extern "C" HTML::WindowProxy* web_dom_event_window_proxy(EventTarget&, EventWind
 
 // NB: The WindowProxy that the bindings convert a Window to for an event, which they map into the world of the realm of
 //     the call: that of its browsing context. A Window without one is its own wrapper as the target or in the composed
-//     path, and its WindowProxy as the currentTarget.
+//     path, and its WindowProxy as any other target.
 HTML::WindowProxy* web_dom_event_window_proxy(EventTarget& target, EventWindowValue which)
 {
     auto& window = as<HTML::Window>(target);
     if (auto browsing_context = window.browsing_context())
         return browsing_context->window_proxy();
-    if (which == EventWindowValue::CurrentTarget)
+    if (which == EventWindowValue::OtherTarget)
         return window.window().ptr();
     // NB: The Rust bindings wrap the Window.
     return nullptr;

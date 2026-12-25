@@ -12,10 +12,10 @@ use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::event::{EventWindowValue, event_target_to_js};
 
 /// The dictionary TouchInit of UIEvents/Touch.idl.
 pub(crate) struct TouchInit {
@@ -103,8 +103,8 @@ impl Touch {
 
     pub(crate) fn target(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<CppInterface> {
         let target = NonNull::new(self.target.as_ptr()).expect("an EventTarget is a cell");
-        // SAFETY: The Touch keeps its target alive, an EventTarget, which is a Bindings::GCAllocatedWrappable.
-        Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, target)) })
+        // SAFETY: The Touch keeps its target alive, an EventTarget.
+        Ok(unsafe { CppInterface::from_wrapper(event_target_to_js(cx, target.cast(), EventWindowValue::OtherTarget)) })
     }
 
     pub(crate) fn screen_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
