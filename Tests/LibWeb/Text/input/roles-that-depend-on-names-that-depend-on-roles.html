@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div data-case="region named by an orphaned listitem" role="region" aria-labelledby="listitem"><div id="listitem" role="listitem">Name</div></div>
+<div data-case="form named by an orphaned tab" role="form" aria-labelledby="tab"><div id="tab" role="tab">Name</div></div>
+<section data-case="section named by an orphaned listitem" aria-labelledby="section-listitem"><div id="section-listitem" role="listitem">Name</div></section>
+<article><aside data-case="aside named by an orphaned option" aria-labelledby="option"><div id="option" role="option">Name</div></aside></article>
+<section data-case="section named by an li" aria-labelledby="li"><li id="li">Name</li></section>
+<div data-case="region named by a header" role="region" aria-labelledby="header"><header id="header">Name</header></div>
+<div data-case="region named by a listitem of a list" role="region" aria-labelledby="list-listitem"><div role="list"><div id="list-listitem" role="listitem">Name</div></div></div>
+<div data-case="region around a region it is named by" role="region" aria-labelledby="inner"><div id="inner" data-case="that region, named by a listitem" role="region" aria-labelledby="inner-listitem"><div id="inner-listitem" role="listitem">Name</div></div></div>
+<div id="first" data-case="region named by the next region" role="region" aria-labelledby="second">First</div>
+<div id="second" data-case="region named by the previous region" role="region" aria-labelledby="first">Second</div>
+<label>Label <section data-case="section in a label, named by the control" aria-labelledby="in-section"><input id="in-section" data-case="that control"></section></label>
+<label>Label <div data-case="region in a label, named by the control" role="region" aria-labelledby="after-region">Text</div><input id="after-region" data-case="that control"></label>
+<div data-case="region around a label, named by the control" role="region" aria-labelledby="with-listitem"><label>Label <div data-case="listitem in that label" role="listitem">Text</div><input id="with-listitem" data-case="that control"></label></div>
+<div id="host" data-case="region host named by its slotted listitem" role="region" aria-labelledby="slotted"><div id="slotted" role="listitem">Name</div></div>
+<nav data-case="nav with a region role and no name" role="region">Text</nav>
+<nav data-case="nav with a region role, named by an empty element" role="region" aria-labelledby="empty">Text<span id="empty"></span></nav>
+<div data-case="button with a region role before it and no name" role="region button">Text</div>
+<div data-case="button with a region role before it and a title" role="region button" title="Title">Text</div>
+<h2 data-case="heading with a region role and no name" role="region">Text</h2>
+<script>
+    test(() => {
+        host.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>";
+        for (const element of document.querySelectorAll("[data-case]"))
+            println(`${element.dataset.case}: ${internals.getComputedRole(element)} "${internals.getComputedLabel(element)}"`);
+    });
+</script>

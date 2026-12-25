@@ -211,7 +211,7 @@ use super::xml_serialization::serialize_to_string as xml_serialization_serialize
 pub use crate::dom::hooks::MediaStep;
 pub use crate::dom::trace::InterfaceObjectRef;
 use crate::html::accessibility_testing;
-use crate::html::accessible_name::{self, ShouldComputeRole};
+use crate::html::accessible_name;
 use crate::html::all_collection;
 use crate::html::aria_attributes;
 use crate::html::aria_role;
@@ -1619,7 +1619,7 @@ pub fn computed_role(cx: impl OnMainThread, this: &NodeCell) -> Option<&'static 
 /// https://www.w3.org/TR/accname-1.2/#mapping_additional_nd_name
 pub fn accessible_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (mut main_thread, node) = main_thread_and_node(cx, this);
-    accessible_name::accessible_name(&mut main_thread, node, ShouldComputeRole::Yes).0
+    accessible_name::accessible_name(&mut main_thread, node).0
 }
 
 /// The aria-level of the element `this` or its default semantics for it, as it serializes: its integer value, or the
