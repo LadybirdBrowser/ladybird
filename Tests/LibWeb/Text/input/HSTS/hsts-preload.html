@@ -18,6 +18,13 @@
             return;
         }
 
+        for (const host of ["accounts.google.com.", "anything.dev."]) {
+            if (!(await internals.isKnownHSTSHost(host))) {
+                println(`FAIL - preloaded host should be HSTS-known with a trailing dot: ${host}`);
+                return;
+            }
+        }
+
         if (await internals.isKnownHSTSHost("example.test")) {
             println("FAIL - non-preloaded host should not be HSTS-known on a fresh profile");
             return;
