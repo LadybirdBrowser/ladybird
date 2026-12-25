@@ -625,6 +625,7 @@ fn lower_blocks(
     super::optimize::select_copy_add_immediates(&mut body);
     super::optimize::fuse_indexed_offset_stores(&mut body);
     super::optimize::fuse_adjacent_sequence_stores(&mut body);
+    super::optimize::fuse_adjacent_zero_stores(&mut body);
     super::optimize::select_zero_moves(&mut body);
     super::optimize::fuse_or32_sign_branches(&mut body);
     Ok(body)

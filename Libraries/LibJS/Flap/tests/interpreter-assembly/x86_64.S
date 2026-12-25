@@ -5965,12 +5965,8 @@ asm_handler_Call:
     mov QWORD PTR [rax + 168], rcx
     mov DWORD PTR [rax + 64], 0
     mov QWORD PTR [rax + 56], 0
-    mov BYTE PTR [rax + 76], 0
-    mov BYTE PTR [rax + 77], 0
-    mov BYTE PTR [rax + 124], 0
-    mov BYTE PTR [rax + 125], 0
-    mov BYTE PTR [rax + 126], 0
-    mov BYTE PTR [rax + 127], 0
+    mov WORD PTR [rax + 76], 0
+    mov DWORD PTR [rax + 124], 0
     bt r8, 38
     jnc .Lasm_Call.ssa_block_26
     mov BYTE PTR [rax + 76], 1
@@ -6102,12 +6098,8 @@ asm_handler_Call:
     mov QWORD PTR [rax + 88], r9
     mov DWORD PTR [rax + 64], 0
     mov QWORD PTR [rax + 56], 0
-    mov BYTE PTR [rax + 76], 0
-    mov BYTE PTR [rax + 77], 0
-    mov BYTE PTR [rax + 124], 0
-    mov BYTE PTR [rax + 125], 0
-    mov BYTE PTR [rax + 126], 0
-    mov BYTE PTR [rax + 127], 0
+    mov WORD PTR [rax + 76], 0
+    mov DWORD PTR [rax + 124], 0
     movabs rdi, 9222809086901354496
     mov QWORD PTR [rax + 128], rdi
     lea rdi, [rsi + 7]
@@ -13284,12 +13276,8 @@ asm_handler_GetById_cold:
     mov QWORD PTR [rax + 88], r8
     mov DWORD PTR [rax + 64], 0
     mov QWORD PTR [rax + 56], 0
-    mov BYTE PTR [rax + 76], 0
-    mov BYTE PTR [rax + 77], 0
-    mov BYTE PTR [rax + 124], 0
-    mov BYTE PTR [rax + 125], 0
-    mov BYTE PTR [rax + 126], 0
-    mov BYTE PTR [rax + 127], 0
+    mov WORD PTR [rax + 76], 0
+    mov DWORD PTR [rax + 124], 0
     movabs rcx, 9222809086901354496
     mov QWORD PTR [rax + 128], rcx
     mov ecx, r13d

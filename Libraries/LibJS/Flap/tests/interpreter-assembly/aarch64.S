@@ -5753,12 +5753,8 @@ asm_handler_Call:
     stp x2, x2, [x0, #160]
     str wzr, [x0, #64]
     str xzr, [x0, #56]
-    strb wzr, [x0, #76]
-    strb wzr, [x0, #77]
-    strb wzr, [x0, #124]
-    strb wzr, [x0, #125]
-    strb wzr, [x0, #126]
-    strb wzr, [x0, #127]
+    strh wzr, [x0, #76]
+    str wzr, [x0, #124]
     tbz x5, #38, .Lasm_Call.ssa_block_26
     mov w9, #1
     strb w9, [x0, #76]
@@ -5877,12 +5873,8 @@ asm_handler_Call:
     stp x3, x5, [x0, #80]
     str wzr, [x0, #64]
     str xzr, [x0, #56]
-    strb wzr, [x0, #76]
-    strb wzr, [x0, #77]
-    strb wzr, [x0, #124]
-    strb wzr, [x0, #125]
-    strb wzr, [x0, #126]
-    strb wzr, [x0, #127]
+    strh wzr, [x0, #76]
+    str wzr, [x0, #124]
     movz x3, #0x7ffe, lsl #48
     str x3, [x0, #128]
     add x3, x1, #7
@@ -13284,12 +13276,8 @@ asm_handler_GetById_cold:
     stp x1, x4, [x0, #80]
     str wzr, [x0, #64]
     str xzr, [x0, #56]
-    strb wzr, [x0, #76]
-    strb wzr, [x0, #77]
-    strb wzr, [x0, #124]
-    strb wzr, [x0, #125]
-    strb wzr, [x0, #126]
-    strb wzr, [x0, #127]
+    strh wzr, [x0, #76]
+    str wzr, [x0, #124]
     movz x1, #0x7ffe, lsl #48
     str x1, [x0, #128]
     sub w1, w21, w26
