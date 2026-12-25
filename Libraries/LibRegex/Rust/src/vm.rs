@@ -732,6 +732,9 @@ pub fn execute_into_with_scratch<I: Input>(
     if let Some(ref scan) = hints.simple_scan {
         return write_whole_match(find_simple_scan(program, input, start_pos, scan), out);
     }
+    if let Some(loop_to_end) = &hints.loop_to_end {
+        return write_whole_match(loop_to_end.find(input, start_pos), out);
+    }
 
     execute_into_impl(program, input, start_pos, hints, out, scratch)
 }
@@ -777,6 +780,12 @@ pub(crate) fn find_all_with_scratch<I: Input>(
     // Fast path for simple single-matcher patterns: use specialized scan.
     if let Some(ref scan) = hints.simple_scan {
         find_all_simple_scan(program, input, start_pos, scan, sink);
+        return Ok(());
+    }
+    if let Some(loop_to_end) = &hints.loop_to_end {
+        if let Some(found) = loop_to_end.find(input, start_pos) {
+            sink.push(found);
+        }
         return Ok(());
     }
 
@@ -1261,11 +1270,63 @@ pub struct PatternHints {
     trailing_literal: Option<Vec<u16>>,
     /// The ASCII characters that the input can end with if a match has to end with a character at its end.
     trailing_characters: Option<u128>,
+    /// The pattern is a single greedy loop up to the end of the input, like `\s+$`.
+    loop_to_end: Option<LoopToEnd>,
     /// Literal substring that every match must contain.
     required_literal: Option<RequiredLiteralHint>,
     /// Simple pattern: just a single matcher (Save(0) + matcher + Save(1) + Match).
     /// Can be executed with a fast scan without the full VM.
     simple_scan: Option<SimpleScan>,
+}
+
+struct LoopToEnd {
+    matcher: SimpleMatch,
+    /// At least 1.
+    min: usize,
+}
+
+impl LoopToEnd {
+    fn from_program(program: &Program) -> Option<Self> {
+        let [
+            Instruction::Save(0),
+            Instruction::GreedyLoop { index, .. },
+            Instruction::AssertEnd { multiline: false },
+            Instruction::Save(1),
+            Instruction::Match,
+        ] = program.instructions.as_slice()
+        else {
+            return None;
+        };
+        let simple_loop = program.simple_loop(*index);
+        if program.unicode
+            || program.ignore_case
+            || program.multiline
+            || simple_loop.min == 0
+            || simple_loop.max.is_some()
+        {
+            return None;
+        }
+        // NB: The loop goes to the end in one step if it takes any character.
+        if matches!(simple_loop.matcher, SimpleMatch::AnyChar { dot_all: true }) {
+            return None;
+        }
+        Some(Self {
+            matcher: simple_loop.matcher.clone(),
+            min: simple_loop.min as usize,
+        })
+    }
+
+    /// The only match from `start_pos` on.
+    // OPTIMIZATION: Only the last run of matching characters reaches the end, so look for it from there, and not at each
+    //               run on the way.
+    fn find<I: Input>(&self, input: I, start_pos: usize) -> Option<MatchPair> {
+        let end = input.len();
+        let mut start = end;
+        while start > start_pos && match_simple_match(&self.matcher, u32::from(input.code_unit(start - 1))) {
+            start -= 1;
+        }
+        (end - start >= self.min).then_some(MatchPair { start, end })
+    }
 }
 
 pub(crate) struct RequiredLiteralHint {
@@ -1808,6 +1869,7 @@ pub(crate) fn analyze_pattern(
         anchor_multiline,
         trailing_literal,
         trailing_characters: None,
+        loop_to_end: LoopToEnd::from_program(program),
         required_literal,
         simple_scan,
     }
