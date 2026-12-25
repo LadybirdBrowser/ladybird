@@ -151,7 +151,16 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsO
     // 3. Set this’s fetch controller to the result of fetching req with processResponseConsumeBody set to processResponseConsumeBody and useParallelQueue set to true.
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::SyncAccumulate };
     fetch_algorithms_input.process_response_consume_body = process_response_consume_body;
-    return Fetch::Fetching::fetch(settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes).ptr();
+    auto fetch_controller = Fetch::Fetching::fetch(settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
+
+    // AD-HOC: Stopping the fetch, as aborting the document does, discards it without a response. Hand this a network
+    //         error instead, so that send() throws rather than waiting for good.
+    fetch_controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, sync_send_cell), [](auto& xhr, auto& sync_send) {
+        auto response = Fetch::Infrastructure::ResponseView::network_error("The request was stopped"_string);
+        web_rust_xhr_process_response_consume_body(xhr.ptr(), sync_send.ptr(), response.ptr(), 0, {});
+    }));
+
+    return fetch_controller.ptr();
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
