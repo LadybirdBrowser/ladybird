@@ -1,3 +1,4 @@
+create without an ID: menus.create requires an id for non-persistent background scripts.
 page: Page, All
 button: Box, First (checked), Second, ---, Parent, Child (child), Off (disabled)
     of other extensions: false
