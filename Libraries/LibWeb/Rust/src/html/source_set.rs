@@ -370,22 +370,31 @@ fn sizes_attribute_auto_width(main_thread: &mut MainThread<'_>, img: Option<Node
     last_auto_sizes_width.get().map(CssPixels::to_double)
 }
 
-/// The source size that parsing `sizes` with `img` gives, for the node document of `node`, in CSS pixels.
+/// The source size that parsing `sizes` with `img` gives, for the node document of `node`, in CSS pixels, if any of
+/// `sources` has a width descriptor, which only those read.
 /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
 fn parse_a_sizes_attribute(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     sizes: &ak::Utf16String,
     img: Option<NodeRef>,
-) -> f64 {
+    sources: &ImageSources,
+) -> Option<f64> {
     let auto_width = sizes_attribute_auto_width(main_thread, img);
-    hooks::image_step(
+    // OPTIMIZATION: Most images have no source with a width descriptor, so nothing reads their source size.
+    if !sources
+        .iter()
+        .any(|source| matches!(source.descriptor, Descriptor::Width(_)))
+    {
+        return None;
+    }
+    Some(hooks::image_step(
         main_thread,
         node,
         ImageStep::SourceSizeInPixels,
         sizes.raw_identity(),
         auto_width.as_ref(),
-    )
+    ))
 }
 
 /// The value of a width descriptor as CSS pixels, which saturate.
@@ -399,17 +408,19 @@ fn width_in_css_pixels(width: i32) -> f64 {
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#normalise-the-source-densities
-fn normalize_the_source_densities(sources: &mut ImageSources, source_size: f64) {
+fn normalize_the_source_densities(sources: &mut ImageSources, source_size: Option<f64>) {
     // 1. Let source size be source set's source size.
+    // NB: A source size of zero gives no density.
+    let source_size = source_size.filter(|&source_size| source_size != 0.0);
 
     // 2. For each image source in source set:
     for image_source in sources.iter_mut() {
-        image_source.descriptor = match image_source.descriptor {
+        image_source.descriptor = match (image_source.descriptor, source_size) {
             // 1. If the image source has a pixel density descriptor, continue to the next image source.
-            Descriptor::PixelDensity(density) => Descriptor::PixelDensity(density),
+            (Descriptor::PixelDensity(density), _) => Descriptor::PixelDensity(density),
             // 2. Otherwise, if the image source has a width descriptor, replace the width descriptor with a pixel
             //    density descriptor with a value of the width descriptor value divided by source size and a unit of x.
-            Descriptor::Width(width) if source_size != 0.0 => {
+            (Descriptor::Width(width), Some(source_size)) => {
                 Descriptor::PixelDensity(width_in_css_pixels(width) / source_size)
             }
             // 3. Otherwise, give the image source a pixel density descriptor of 1x.
@@ -435,7 +446,7 @@ fn create_a_source_set(
     let mut sources = parse_a_srcset_attribute(srcset.as_units());
 
     // 3. Set source set's source size to the result of parsing sizes with img.
-    let source_size = parse_a_sizes_attribute(main_thread, node, sizes, img);
+    let source_size = parse_a_sizes_attribute(main_thread, node, sizes, img, &sources);
 
     // 4. If default source is not the empty string and source set does not contain an image source with a pixel
     //    density descriptor value of 1, and no image source with a width descriptor, append default source to source
@@ -672,7 +683,8 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
         if sizes.is_none() && image::allows_auto_sizes(main_thread, element) {
             sizes = Some(ak::Utf16String::from_ascii(b"auto"));
         }
-        let source_size = parse_a_sizes_attribute(main_thread, element, &sizes.unwrap_or_else(empty_string), img);
+        let source_size =
+            parse_a_sizes_attribute(main_thread, element, &sizes.unwrap_or_else(empty_string), img, &sources);
 
         // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next
         //    child.
