@@ -1798,10 +1798,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let facts = NodeFacts::new(&run.pass, run.box_);
         let style = facts.style();
         let is_line_clamp_container = is_line_clamp_container(&facts);
-        // AD-HOC: Content after a -webkit-legacy clamp point stays scrollable overflow, matching other engines. Sites
-        //         detect clamped text by comparing scrollHeight with clientHeight.
-        let clamped_content_is_scrollable_overflow =
-            is_line_clamp_container && style.continue_() == continue_value::_WEBKIT_LEGACY;
+        // AD-HOC: Content after the clamp point of a vertical -webkit-box stays scrollable overflow, matching other
+        //         engines. Sites detect clamped text by comparing scrollHeight with clientHeight.
+        let clamped_content_is_scrollable_overflow = is_line_clamp_container && is_vertical_webkit_box(*style);
         Self {
             fieldset_subgrid_parent: None,
             run: run.clone(),
@@ -10356,6 +10355,11 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 }
 
+pub(crate) fn is_vertical_webkit_box(style: ComputedValuesView<'_>) -> bool {
+    style.display_before_box_type_transformation().is_webkit_box_inside()
+        && style.webkit_box_orient() == webkit_box_orient::VERTICAL
+}
+
 pub(crate) fn is_line_clamp_container(facts: &NodeFacts<'_>) -> bool {
     let style = facts.style();
     let computed_continue = style.continue_();
@@ -10367,9 +10371,7 @@ pub(crate) fn is_line_clamp_container(facts: &NodeFacts<'_>) -> bool {
     // value of the display property is -webkit-box or -webkit-inline-box and the value of the -webkit-box-orient
     // property is vertical.
     (computed_continue == continue_value::COLLAPSE
-        || (computed_continue == continue_value::_WEBKIT_LEGACY
-            && style.display_before_box_type_transformation().is_webkit_box_inside()
-            && style.webkit_box_orient() == webkit_box_orient::VERTICAL))
+        || (computed_continue == continue_value::_WEBKIT_LEGACY && is_vertical_webkit_box(*style)))
         && !facts.lays_out_in_columns()
 }
 

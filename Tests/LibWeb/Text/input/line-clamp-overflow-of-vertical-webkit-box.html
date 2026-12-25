@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    div {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        width: 100px;
+        font: 16px / 20px monospace;
+    }
+</style>
+<div data-name="-webkit-line-clamp" style="-webkit-line-clamp: 2">1<br>2<br>3<br>4</div>
+<div data-name="line-clamp" style="line-clamp: 2">1<br>2<br>3<br>4</div>
+<div data-name="-webkit-line-clamp, then line-clamp" style="-webkit-line-clamp: 2; line-clamp: 2">1<br>2<br>3<br>4</div>
+<div data-name="line-clamp of a block container" style="display: block; line-clamp: 2">1<br>2<br>3<br>4</div>
+<script>
+    test(() => {
+        for (const box of document.querySelectorAll("div"))
+            println(`${box.dataset.name}: clientHeight ${box.clientHeight}, scrollHeight ${box.scrollHeight}`);
+    });
+</script>

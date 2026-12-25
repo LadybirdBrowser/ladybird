@@ -1,0 +1,4 @@
+-webkit-line-clamp: clientHeight 40, scrollHeight 80
+line-clamp: clientHeight 40, scrollHeight 80
+-webkit-line-clamp, then line-clamp: clientHeight 40, scrollHeight 80
+line-clamp of a block container: clientHeight 40, scrollHeight 40
