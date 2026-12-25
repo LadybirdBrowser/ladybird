@@ -113,3 +113,19 @@ test("sticky and global flag set", () => {
     expect(string.match(/a/g)).toEqual(["a", "a", "a"]);
     expect(string.match(/a/gy)).toEqual(["a", "a"]);
 });
+
+test("global matches of any number", () => {
+    for (const count of [0, 1, 2, 15, 16, 17, 40]) {
+        const words = Array.from({ length: count }, (_, index) => `word${index}`);
+        const text = words.join(" ");
+        const matches = text.match(/\w+/g);
+        if (count === 0) {
+            expect(matches).toBeNull();
+            continue;
+        }
+        expect(matches).toEqual(words);
+        matches.push("more");
+        expect(matches).toHaveLength(count + 1);
+        expect(text.split(" ")).toEqual(words);
+    }
+});
