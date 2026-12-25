@@ -6,6 +6,7 @@
 
 #include <AK/ByteString.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/ScopeGuard.h>
 #include <AK/Time.h>
 #include <LibCore/Process.h>
 #include <LibCore/Socket.h>
@@ -91,14 +92,18 @@ private:
     explicit UIProcessClient(NonnullOwnPtr<IPC::Transport>);
 };
 
-#if !defined(AK_OS_WINDOWS)
-// How long another process that is starting on the profile gets to finish. That takes it no longer than a handover to
-// a browser that is still starting and the end of an unresponsive browser do.
-static constexpr auto startup_lock_timeout = AK::Duration::from_seconds(40);
+// How long a browser that is ending gets until it is gone.
 static constexpr auto browser_exit_timeout = AK::Duration::from_seconds(5);
 
 static bool process_is_gone(pid_t pid)
 {
+#if defined(AK_OS_WINDOWS)
+    auto process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (process == nullptr)
+        return GetLastError() == ERROR_INVALID_PARAMETER;
+    ScopeGuard close_process = [&] { CloseHandle(process); };
+    return WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+#else
     if (kill(pid, 0) < 0 && errno == ESRCH)
         return true;
 
@@ -120,7 +125,24 @@ static bool process_is_gone(pid_t pid)
     }
 #    endif
     return false;
+#endif
 }
+
+static bool wait_for_process_to_be_gone(pid_t pid, AK::Duration timeout)
+{
+    auto deadline = MonotonicTime::now() + timeout;
+    while (!process_is_gone(pid)) {
+        if (MonotonicTime::now() >= deadline)
+            return false;
+        (void)Core::System::sleep_ms(10);
+    }
+    return true;
+}
+
+#if !defined(AK_OS_WINDOWS)
+// How long another process that is starting on the profile gets to finish. That takes it no longer than a handover to
+// a browser that is still starting and the end of an unresponsive browser do.
+static constexpr auto startup_lock_timeout = AK::Duration::from_seconds(40);
 
 #    if defined(AK_OS_MACOS)
 // Whether the process with this PID was there when the file was written. A browser writes its PID file after it
@@ -175,17 +197,6 @@ static ErrorOr<bool> lock_until(int fd, MonotonicTime deadline)
             return false;
         usleep(10'000);
     }
-}
-
-static bool wait_for_process_to_be_gone(pid_t pid, AK::Duration timeout)
-{
-    auto deadline = MonotonicTime::now() + timeout;
-    while (!process_is_gone(pid)) {
-        if (MonotonicTime::now() >= deadline)
-            return false;
-        usleep(10'000);
-    }
-    return true;
 }
 
 // Whether the browser is gone after this. One that is not still has the profile.
@@ -316,6 +327,9 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
             result.handover = Handover::BrowserIsGone;
         if (result.handover == Handover::BrowserIsGone && !result.browser_pid.has_value() && process_may_be_a_browser(*pid))
             result.browser_pid = *pid;
+#    else
+        if (result.handover == Handover::BrowserIsGone)
+            result.browser_pid = *pid;
 #    endif
 #endif
         if (result.handover == Handover::Done)
@@ -354,14 +368,12 @@ ErrorOr<BrowserProcess::ProcessDisposition> BrowserProcess::connect(Vector<ByteS
 #endif
         }
 
-#if !defined(AK_OS_WINDOWS)
         // NB: A browser that turned us away without ending still has the profile, and nothing may start on it then.
         //     One that is ending takes a moment from closing its connections until it is gone.
         if (result.handover == Handover::BrowserIsGone && result.browser_pid.has_value()) {
             if (!wait_for_process_to_be_gone(*result.browser_pid, browser_exit_timeout))
                 return Error::from_string_literal("The browser that is already running did not take what it was asked to open");
         }
-#endif
 
         if (!has_startup_lock) {
             TRY(wait_for_startup_lock());
@@ -463,12 +475,6 @@ ErrorOr<BrowserProcess::HandoverResult> BrowserProcess::connect_as_client(ByteSt
     auto transport = TRY(IPC::Transport::from_socket(socket.release_value()));
     auto client = UIProcessClient::construct(move(transport));
     auto handover = hand_over(*client, raw_urls, new_window, handover_timeout);
-#    if defined(AK_OS_WINDOWS)
-    // FIXME: Find out whether a browser that turned us away is gone, as on the other platforms. Until then, nothing
-    //        starts on its profile.
-    if (handover == Handover::BrowserIsGone)
-        return Error::from_string_literal("The browser that is already running did not take what it was asked to open");
-#    endif
     return HandoverResult { handover, browser_pid };
 }
 #endif
@@ -520,7 +526,8 @@ void BrowserProcess::accept_transport(NonnullOwnPtr<IPC::Transport> transport)
 BrowserProcess::~BrowserProcess()
 {
 #if defined(AK_OS_MACOS)
-    Application::the().set_browser_process_transport_handler({});
+    if (Application::is_initialized())
+        Application::the().set_browser_process_transport_handler({});
 #endif
 
 #if !defined(AK_OS_WINDOWS)

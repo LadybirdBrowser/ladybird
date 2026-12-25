@@ -8,11 +8,13 @@
 
 #include <LibCore/EventLoop.h>
 #include <LibCore/StandardPaths.h>
+#include <LibCore/System.h>
 #include <LibCore/ThreadEventQueue.h>
 #include <LibDatabase/Database.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Settings.h>
@@ -20,13 +22,20 @@
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebUI.h>
+#include <filesystem>
 
 class TestApplication : public WebView::Application {
     WEB_VIEW_APPLICATION(TestApplication)
 
 public:
-    explicit TestApplication(Optional<ByteString> ladybird_binary_path)
+    enum class CoordinateBrowserProcess {
+        No,
+        Yes,
+    };
+
+    explicit TestApplication(Optional<ByteString> ladybird_binary_path, CoordinateBrowserProcess coordinate_browser_process)
         : WebView::Application(move(ladybird_binary_path))
+        , m_coordinate_browser_process(coordinate_browser_process)
     {
     }
 
@@ -37,13 +46,16 @@ public:
     }
 
     virtual Core::EventLoop& create_platform_event_loop() override { return Core::EventLoop::current(); }
-    virtual bool should_coordinate_browser_process() const override { return false; }
+    virtual bool should_coordinate_browser_process() const override { return m_coordinate_browser_process == CoordinateBrowserProcess::Yes; }
+
+private:
+    CoordinateBrowserProcess m_coordinate_browser_process;
 };
 
 class TestEnvironment {
 public:
     TestEnvironment()
-        : m_test_directory(ByteString::formatted("{}/Ladybird-TestApplicationDestruction-{}", Core::StandardPaths::tempfile_directory(), generate_random_uuid()))
+        : m_test_directory(ByteString::formatted("{}/Ladybird-TestApplication-{}", Core::StandardPaths::tempfile_directory(), generate_random_uuid()))
     {
     }
 
@@ -54,7 +66,7 @@ public:
             (void)FileSystem::remove(m_test_directory, FileSystem::RecursionMode::Allowed);
     }
 
-    ErrorOr<NonnullOwnPtr<TestApplication>> create_application(bool test_mode = true)
+    ErrorOr<NonnullOwnPtr<TestApplication>> create_application(bool test_mode = true, TestApplication::CoordinateBrowserProcess coordinate_browser_process = TestApplication::CoordinateBrowserProcess::No)
     {
         auto profile_path = LexicalPath::join(m_test_directory, "profile"sv).string();
         Vector<StringView> argument_strings { "ladybird"sv };
@@ -73,9 +85,9 @@ public:
         };
 
 #if defined(LADYBIRD_BINARY_PATH)
-        return TestApplication::create(arguments, LADYBIRD_BINARY_PATH);
+        return TestApplication::create(arguments, LADYBIRD_BINARY_PATH, coordinate_browser_process);
 #else
-        return TestApplication::create(arguments, OptionalNone {});
+        return TestApplication::create(arguments, OptionalNone {}, coordinate_browser_process);
 #endif
     }
 
@@ -106,6 +118,26 @@ TEST_CASE(hsts_store_synchronized_on_destruction)
     auto database = TRY_OR_FAIL(Database::Database::create(database_path, "Ladybird"sv));
     auto hsts_store = TRY_OR_FAIL(WebView::HSTSStore::create(database));
     VERIFY(hsts_store->is_known_hsts_host("example.test"_string));
+}
+
+TEST_CASE(profile_is_given_up_after_the_last_write_to_it)
+{
+    TestEnvironment environment;
+    OwnPtr<TestApplication> app = TRY_OR_FAIL(environment.create_application(false, TestApplication::CoordinateBrowserProcess::Yes));
+    auto paths = app->profile().paths();
+    auto pid_path = LexicalPath::join(paths.runtime, "Ladybird.pid"sv).string();
+    auto wal_path = LexicalPath::join(paths.data, "Ladybird.db-wal"sv).string();
+    app->default_session().hsts_store->store_policy("example.test"_string, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::from_seconds(3600), false });
+    EXPECT(FileSystem::exists(pid_path));
+    EXPECT(FileSystem::exists(wal_path));
+
+    app = nullptr;
+    EXPECT(!FileSystem::exists(pid_path));
+    EXPECT(!FileSystem::exists(wal_path));
+
+    // Removing a file changes the time of its directory, and closing the database removes its write-ahead log.
+    auto time_of = [](ByteString const& directory) { return std::filesystem::last_write_time(directory.characters()); };
+    EXPECT(time_of(paths.data) <= time_of(paths.runtime));
 }
 
 TEST_CASE(closing_a_page_drops_its_web_ui)

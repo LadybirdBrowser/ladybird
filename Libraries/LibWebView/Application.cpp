@@ -413,7 +413,6 @@ Application::~Application()
 #endif
     }
     m_process_manager = nullptr;
-    m_browser_process = nullptr;
 
     s_the = nullptr;
 }

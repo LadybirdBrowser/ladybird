@@ -9,8 +9,10 @@
 #include <AK/ScopeGuard.h>
 #include <AK/Time.h>
 #include <LibCore/Directory.h>
+#include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibCore/Process.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
 #include <LibDatabase/Database.h>
@@ -99,6 +101,63 @@ TEST_CASE(startup_recovers_when_stale_pid_matches_current_process)
     WebView::BrowserProcess browser_process;
     auto disposition = TRY_OR_FAIL(browser_process.connect({}, WebView::NewWindow::No, runtime.path().string(), "test-profile"sv, {}, {}));
     EXPECT_EQ(disposition, WebView::BrowserProcess::ProcessDisposition::ContinueMainProcess);
+}
+#endif
+
+#if !defined(AK_OS_MACOS)
+static constexpr auto closing_browser_runtime_variable = "TEST_PROFILE_CLOSING_BROWSER_RUNTIME"sv;
+
+static bool wait_for_file_with_content(ByteString const& path)
+{
+    for (size_t i = 0; i < 3000; ++i) {
+        if (auto size = FileSystem::size_from_stat(path); !size.is_error() && size.value() > 0)
+            return true;
+        MUST(Core::System::sleep_ms(10));
+    }
+    return false;
+}
+
+// Does nothing unless startup_waits_for_a_closing_browser starts it as the browser that is closing.
+TEST_CASE(closing_browser_process)
+{
+    auto runtime = Core::Environment::get(closing_browser_runtime_variable);
+    if (!runtime.has_value())
+        return;
+
+    Core::EventLoop loop;
+    {
+        WebView::BrowserProcess browser_process;
+        TRY_OR_FAIL(browser_process.connect({}, WebView::NewWindow::No, *runtime, "test-profile"sv, {}, {}));
+        EXPECT(wait_for_file_with_content(LexicalPath::join(*runtime, "other-browser-starts"sv).string()));
+        // A browser that is closing still has the profile, but no longer answers.
+        TRY_OR_FAIL(Core::System::sleep_ms(2000));
+    }
+    // It drops its connections a while before its process is gone.
+    TRY_OR_FAIL(Core::System::sleep_ms(500));
+    auto end_file = TRY_OR_FAIL(Core::File::open(LexicalPath::join(*runtime, "closing-browser-ends"sv).string(), Core::File::OpenMode::Write));
+    end_file->close();
+}
+
+TEST_CASE(startup_waits_for_a_closing_browser)
+{
+    Test::TemporaryDirectory runtime { "TestProfile"sv };
+    auto runtime_path = runtime.path().string();
+
+    TRY_OR_FAIL(Core::Environment::set(closing_browser_runtime_variable, runtime_path, Core::Environment::Overwrite::Yes));
+    auto closing_browser = TRY_OR_FAIL(Core::Process::spawn(TRY_OR_FAIL(Core::System::current_executable_path()), Array { "--suite"sv, "TestProfile"sv, "closing_browser_process"sv }));
+    TRY_OR_FAIL(Core::Environment::unset(closing_browser_runtime_variable));
+
+    EXPECT(wait_for_file_with_content(runtime.path().append("Ladybird.pid"sv).string()));
+    auto start_file = TRY_OR_FAIL(Core::File::open(runtime.path().append("other-browser-starts"sv).string(), Core::File::OpenMode::Write));
+    TRY_OR_FAIL(start_file->write_until_depleted("1"sv));
+    start_file->close();
+
+    Core::EventLoop loop;
+    WebView::BrowserProcess browser_process;
+    auto disposition = TRY_OR_FAIL(browser_process.connect({}, WebView::NewWindow::No, runtime_path, "test-profile"sv, {}, {}));
+    EXPECT_EQ(disposition, WebView::BrowserProcess::ProcessDisposition::ContinueMainProcess);
+    EXPECT(FileSystem::exists(runtime.path().append("closing-browser-ends"sv).string()));
+    EXPECT_EQ(TRY_OR_FAIL(closing_browser.wait_for_termination()), 0);
 }
 #endif
 
