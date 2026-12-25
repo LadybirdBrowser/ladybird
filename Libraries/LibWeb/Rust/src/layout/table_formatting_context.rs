@@ -1184,6 +1184,12 @@ impl TableFormattingContext<'_> {
             .count()
     }
 
+    fn visible_spanned_rows(&self, cell: TableCell) -> usize {
+        (cell.row_index..cell.row_index + cell.row_span)
+            .filter(|&index| !self.rows[index].is_collapsed)
+            .count()
+    }
+
     fn visible_column_count(&self) -> usize {
         self.columns.iter().filter(|column| !column.is_collapsed).count()
     }
@@ -3886,8 +3892,7 @@ impl<'pass> TableFormattingContext<'pass> {
         // The logical size is the sum of:
         // - the inline/block sizes of all spanned visible columns/rows
         // - the inline/block border spacing times the amount of spanned visible columns/rows minus one
-        // FIXME: Account for visibility.
-        span + self.border_spacing_block() * (cell.row_span - 1)
+        span + self.border_spacing_block() * self.visible_spanned_rows(cell).saturating_sub(1)
     }
 
     fn anonymous_cell_wraps_flex_or_grid(&self, cell: TableCell) -> bool {
