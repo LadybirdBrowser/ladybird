@@ -3062,6 +3062,10 @@ impl<'pass> GridFormattingContext<'pass> {
                 let item = self.items[index];
                 let style = self.item_style(item);
                 self.item_inline_size_follows_row_size(item)
+                    // NB: The lines of an item in an orthogonal flow wrap to its row, which is now sized.
+                    || (self.item_establishes_orthogonal_flow(item)
+                        && self.item_facts(item).children_are_inline()
+                        && self.fixed_track_span_size(item, Axis::Row).is_none())
                     || ((style.height().contains_percentage()
                         || style.min_height().contains_percentage()
                         || style.max_height().contains_percentage())
