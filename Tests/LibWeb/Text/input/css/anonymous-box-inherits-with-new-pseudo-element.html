@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .host { width: 300px; font: 16px/20px monospace }
+    .container { container-type: inline-size; width: 300px }
+</style>
+<style id="rules"></style>
+<body>
+<script>
+    test(() => {
+        const properties = {
+            "direction": "rtl", "font-size": "24px", "letter-spacing": "5px", "line-height": "40px", "text-align": "right",
+            "text-indent": "50px", "white-space": "pre", "word-break": "break-all", "word-spacing": "9px",
+        };
+        const pseudoElements = {
+            "none": "",
+            "::before, block": "X::before { content: ''; display: block }",
+            "::before, inline": "X::before { content: 'z' }",
+            "::before, absolute": "X::before { content: ''; position: absolute }",
+            "::before, contents": "X::before { content: 'z'; display: contents }",
+            "::after, block": "X::after { content: ''; display: block }",
+            "::after, inline": "X::after { content: 'z' }",
+            "::marker": "X { display: list-item; list-style: inside disc }",
+        };
+        const text = "a  b\tcc dd " + "wwwww ".repeat(8);
+        const contents = [`<div></div>${text}`, `${text}<div></div>`, `<div></div><span>${text}</span>`];
+        const sheet = document.getElementById("rules").sheet;
+        let count = 0;
+
+        function makeHost(name, html) {
+            const host = document.createElement("div");
+            host.className = `host ${name}`;
+            host.innerHTML = html;
+            document.body.append(host);
+            return host;
+        }
+
+        function geometry(host) {
+            const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+            const range = document.createRange();
+            range.selectNodeContents(walker.nextNode());
+            const origin = host.getBoundingClientRect();
+            const rects = [...range.getClientRects()].map(rect => [rect.x - origin.x, rect.y - origin.y, rect.width, rect.height]);
+            return JSON.stringify([origin.height, rects]);
+        }
+
+        for (const [label, pseudoElement] of Object.entries(pseudoElements)) {
+            const failures = new Set();
+            for (const [property, value] of Object.entries(properties)) {
+                for (const html of contents) {
+                    const name = `case${++count}`;
+                    sheet.insertRule(`@media all { .${name}.on { ${property}: ${value} } ${pseudoElement.replaceAll("X", `.${name}.on`)} }`);
+                    const changed = makeHost(name, html);
+                    const fresh = makeHost(`${name} on`, html);
+                    geometry(changed);
+                    changed.classList.add("on");
+                    if (geometry(changed) !== geometry(fresh))
+                        failures.add(property);
+                    changed.remove();
+                    fresh.remove();
+                }
+            }
+            println(`${label}: ${failures.size ? `FAIL (${[...failures].join(", ")})` : "PASS"}`);
+        }
+
+        sheet.insertRule(`@container (min-width: 250px) {
+            .contained { text-align: right; line-height: 40px }
+            .contained::before { content: ""; display: block }
+        }`);
+        const container = makeHost("container", `<div class="contained"><div></div>text</div>`);
+        const contained = container.firstChild;
+        const range = document.createRange();
+        range.selectNodeContents(contained.lastChild);
+        const rect = range.getBoundingClientRect();
+        println(`@container: right edge at ${Math.round(rect.right - contained.getBoundingClientRect().x)}, height ${contained.offsetHeight}`);
+        container.remove();
+    });
+</script>

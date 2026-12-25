@@ -50,16 +50,20 @@ pub(super) fn update_child_list(
         );
     });
     // NB: The list is planned from the box's style, which a style change of the element left to the build.
+    let reasons = host.arena().layout_tree_update_reuse_reasons(element);
+    let restyled = reasons
+        & (layout_tree_update_reuse_reason::PSEUDO_ELEMENT_CHANGE | layout_tree_update_reuse_reason::RESTYLE)
+        != 0;
     if is_element {
         let host_calls = host.host_calls();
-        host.arena_mut()
-            .install_published_style_in_kept_box(host_calls, element, root);
+        let arena = host.arena_mut();
+        // NB: The host may have installed the style in the list's box alone, and left the anonymous boxes to the build.
+        if !arena.install_published_style_in_kept_box(host_calls, element, root) && restyled {
+            arena.reinherit_anonymous_descendants(host_calls, root);
+        }
     }
-    let reasons = host.arena().layout_tree_update_reuse_reasons(element);
     let mut unit = UnitPlanning {
-        keeps_pseudo_element_boxes: reasons
-            & (layout_tree_update_reuse_reason::PSEUDO_ELEMENT_CHANGE | layout_tree_update_reuse_reason::RESTYLE)
-            == 0,
+        keeps_pseudo_element_boxes: !restyled,
         fresh_from_entry: u32::MAX,
         verifies_kept_boxes: cfg!(debug_assertions) || kept_box_verification_is_enabled(),
         window: bounded_window(host, root, element, reasons, &place.marked_children),
@@ -141,9 +145,6 @@ pub(super) fn update_child_list(
         .collect();
     let changed_at_or_before = reconcile(host, state, root, plan, unit.window, &first_letters);
     // NB: A style change of the list's box, or of its pseudo-elements, may change the style the first letter derives.
-    let restyled = reasons
-        & (layout_tree_update_reuse_reason::PSEUDO_ELEMENT_CHANGE | layout_tree_update_reuse_reason::RESTYLE)
-        != 0;
     for (owner, changed) in first_letter_owners.into_iter().zip(changed_at_or_before) {
         if restyled || changed {
             state.first_letter_owners_to_split_again.push(owner);
