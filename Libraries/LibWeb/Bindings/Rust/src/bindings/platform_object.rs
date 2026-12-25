@@ -43,7 +43,7 @@ use crate::bindings::with_custom_element_reactions;
 use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::wrapper::{
-    preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
+    preserve_wrapper, preserve_wrapper_and_allow_cached_additions, web_bindings_preserve_identity_of_platform_object,
     wrap_wrappable_in_realm,
 };
 use crate::html::html_select_element::options_exception;
@@ -899,7 +899,7 @@ pub(crate) fn ordinary_define_own_property_and_preserve_wrapper_if_needed(
     let already_had_own_property = own_property.is_some();
     let result = wrapper.ordinary_define_own_property(vm, property_key, property_descriptor, Some(&own_property))?;
     if result && !already_had_own_property {
-        preserve_wrapper_after_adding_an_own_property(vm, wrapper);
+        preserve_wrapper_and_allow_cached_additions(vm, wrapper);
     }
     Ok(result)
 }

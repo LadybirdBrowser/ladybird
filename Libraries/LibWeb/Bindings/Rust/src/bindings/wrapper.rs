@@ -504,12 +504,12 @@ pub unsafe extern "C" fn web_bindings_invalidate_property_lookup_caches_of_main_
 pub(crate) unsafe extern "C" fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject) {
     // SAFETY: Guaranteed by the caller.
     let (wrapper, vm) = unsafe { (object_from_abi(wrapper), vm_of_cell(wrapper.cast_const().cast())) };
-    preserve_wrapper(vm, wrapper);
+    preserve_wrapper_and_allow_cached_additions(vm, wrapper);
 }
 
-/// Preserves the wrapper so that an own property that script added to it stays alive as long as the object it wraps
-/// does.
-pub(crate) fn preserve_wrapper_after_adding_an_own_property(vm: &Vm, wrapper: Gc<Object>) {
+/// Preserves the wrapper so that the own properties that script adds to it stay alive as long as the object it wraps
+/// does, which lets them be added through inline caches.
+pub(crate) fn preserve_wrapper_and_allow_cached_additions(vm: &Vm, wrapper: Gc<Object>) {
     if wrapper_world_if_set_up(vm, wrapper.shape().realm()).is_none() || wrapped_cell(wrapper).is_none() {
         return;
     }

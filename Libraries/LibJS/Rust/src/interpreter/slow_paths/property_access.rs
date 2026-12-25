@@ -25,8 +25,8 @@ use crate::bytecode::operand::NO_CACHE_INDEX;
 use crate::bytecode::property_access::{
     self, AccessorCalls, CachedPut, CallAccessors, GetByIdMode, Got, Put, Strict, TakeAccessors, base_object_for_get,
     call_cached_getter, get_by_value_with_keyed_cache, get_by_value_with_keyed_cache_as, get_cached_property_value,
-    get_with_property_lookup_cache, property_addition_is_cacheable, put_by_property_key, put_by_property_key_as,
-    put_through_cache, throw_if_nullish_put_base,
+    get_with_property_lookup_cache, lets_embedder_keep_object_for_added_property, property_addition_is_cacheable,
+    put_by_property_key, put_by_property_key_as, put_through_cache, throw_if_nullish_put_base,
 };
 use crate::gc::class::GcCell;
 use crate::gc::class::class_of;
@@ -738,6 +738,7 @@ fn put_by_value_with_keyed_store_cache(
                     && entry
                         .prototype_chain_validity
                         .is_none_or(|validity| validity.is_valid())
+                    && lets_embedder_keep_object_for_added_property(&object)
                 {
                     object.unsafe_set_shape(new_shape);
                     object.initialize_direct(entry.property_offset, value);
@@ -1213,7 +1214,9 @@ pub fn define_field(
 /// the field has the same name for every evaluation of the class.
 fn field_addition_is_cacheable(receiver: &Object, cache_key: u64) -> bool {
     // NB: The embedder has a say in what gets private elements.
-    (cache_key == 0 || !receiver.is_platform_object()) && property_addition_is_cacheable(receiver, None)
+    (cache_key == 0 || !receiver.is_platform_object())
+        && !receiver.requires_slow_add_own_property()
+        && property_addition_is_cacheable(receiver, None)
 }
 
 /// What a fast for-in snapshot is built from.
