@@ -100,7 +100,7 @@ TEST_CASE(content_blocking_policy_isolated_between_pages)
     auto site = URL::Parser::basic_parse("https://example.com:8443/"sv).value();
     first_document.relevant_settings_object().top_level_creation_url = site;
     second_document.relevant_settings_object().top_level_creation_url = site;
-    first_page->set_content_blocking_policy(true, { { "EXAMPLE.COM."_string } });
+    first_page->set_content_blocking_policy(true, { { "example.com"_string } });
     EXPECT(!first_page->content_blocking_enabled_for_url(site));
     EXPECT(second_page->content_blocking_enabled_for_url(site));
     EXPECT(first_document.content_blocker_style_sheet().is_empty());

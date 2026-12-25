@@ -14,6 +14,5 @@
 namespace Web {
 
 WEBCOMMON_API Optional<String> content_blocking_site(URL::URL const&);
-WEBCOMMON_API Optional<String> canonical_content_blocking_host(StringView);
 
 }

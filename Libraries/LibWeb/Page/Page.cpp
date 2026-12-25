@@ -2050,10 +2050,8 @@ void Page::set_content_blocking_policy(bool enabled, ReadonlySpan<String> disabl
     HashTable<String> sites;
     sites.ensure_capacity(disabled_sites.size());
 
-    for (auto const& site : disabled_sites) {
-        if (auto host = canonical_content_blocking_host(site); host.has_value())
-            sites.set(host.release_value());
-    }
+    for (auto const& site : disabled_sites)
+        sites.set(site);
 
     m_content_blocking_enabled = enabled;
     m_content_blocking_disabled_sites = move(sites);
