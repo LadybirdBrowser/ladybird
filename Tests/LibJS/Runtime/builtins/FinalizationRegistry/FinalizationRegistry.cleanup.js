@@ -109,7 +109,7 @@ test("held values are kept alive until cleanup", () => {
     expect(heldValue.marker).toBe(1);
 });
 
-test("unregister tokens are kept alive", () => {
+test("unregister tokens are held weakly", () => {
     var registry = new FinalizationRegistry(() => {});
     var target = {};
     evaluateSource("var __finalizationRegistryUnregisterToken = {};");
@@ -120,8 +120,59 @@ test("unregister tokens are kept alive", () => {
     clearKeptObjects();
     gc();
 
-    expect(tokenRef.deref()).not.toBe(undefined);
-    expect(registry.unregister(tokenRef.deref())).toBeTrue();
+    expect(tokenRef.deref()).toBe(undefined);
+});
+
+test("a target that is its own unregister token can die", () => {
+    var heldValues = [];
+    var registry = new FinalizationRegistry(value => {
+        heldValues.push(value);
+    });
+
+    evaluateSource("var __finalizationRegistryOwnToken = {};");
+    registry.register(
+        globalThis.__finalizationRegistryOwnToken,
+        "held value",
+        globalThis.__finalizationRegistryOwnToken
+    );
+    markAsGarbage("__finalizationRegistryOwnToken");
+    clearKeptObjects();
+    gc();
+
+    cleanupFinalizationRegistry(registry);
+    expect(heldValues).toEqual(["held value"]);
+});
+
+test("unregistering works after other tokens died", () => {
+    var heldValues = [];
+    var registry = new FinalizationRegistry(value => {
+        heldValues.push(value);
+    });
+
+    // NB: So many records have the registry index them by their tokens.
+    var tokens = [];
+    var targets = [];
+    (function () {
+        for (var i = 0; i < 100; ++i) {
+            var token = {};
+            var target = {};
+            targets.push(target);
+            registry.register(target, i, token);
+            if (i % 2 === 0) tokens.push(token);
+        }
+    })();
+    expect(registry.unregister(tokens[0])).toBeTrue();
+    clearKeptObjects();
+    gc();
+
+    expect(registry.unregister(tokens[0])).toBeFalse();
+    for (var i = 1; i < 25; ++i) expect(registry.unregister(tokens[i])).toBeTrue();
+    var lateToken = {};
+    registry.register(targets[0], "late", lateToken);
+    expect(registry.unregister(lateToken)).toBeTrue();
+    for (var i = 25; i < 50; ++i) expect(registry.unregister(tokens[i])).toBeTrue();
+    cleanupFinalizationRegistry(registry);
+    expect(heldValues).toEqual([]);
 });
 
 test("automatic cleanup continues after a callback throws", () => {

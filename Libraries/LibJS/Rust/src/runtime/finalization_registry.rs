@@ -30,6 +30,7 @@ struct FinalizationRecord {
     target: Option<Gc<CellHeader>>,
     /// Empty only for a removed record.
     held_value: Value,
+    /// Held weakly, and cleared once it died: nothing can pass it to unregister() anymore.
     unregister_token: Option<Gc<CellHeader>>,
 }
 
@@ -126,6 +127,8 @@ impl TokenIndex {
 struct FinalizationRecords {
     entries: Vec<FinalizationRecord>,
     index: Option<Box<TokenIndex>>,
+    /// Whether a token that the index has died.
+    index_is_stale: bool,
     removed: usize,
     next_cleanup: usize,
 }
@@ -138,7 +141,16 @@ impl FinalizationRecords {
         self.entries.capacity() * size_of::<FinalizationRecord>() + index_size
     }
 
+    /// Forgets the index if a token in it died. A sweep leaves this to the next change of the records, which accounts
+    /// for the memory it frees.
+    fn drop_stale_index(&mut self) {
+        if core::mem::take(&mut self.index_is_stale) {
+            self.index = None;
+        }
+    }
+
     fn push(&mut self, record: FinalizationRecord) {
+        self.drop_stale_index();
         let position = self.entries.len();
         self.entries.push(record);
         if let Some(index) = &mut self.index {
@@ -148,6 +160,7 @@ impl FinalizationRecords {
 
     fn compact(&mut self) {
         self.index = None;
+        self.index_is_stale = false;
         self.entries.retain(|record| !record.held_value.is_empty());
         self.removed = 0;
         self.next_cleanup = 0;
@@ -161,6 +174,7 @@ impl FinalizationRecords {
     }
 
     fn take_pending_value(&mut self) -> Option<Value> {
+        self.drop_stale_index();
         let position = self.pending_record()?;
         if let Some(index) = &mut self.index {
             index.remove_record(&self.entries, position);
@@ -178,6 +192,7 @@ impl FinalizationRecords {
 
     fn remove_by_token(&mut self, token: Gc<CellHeader>) -> bool {
         const MIN_INDEXED_RECORD_COUNT: usize = 32;
+        self.drop_stale_index();
         if self.entries.len() < MIN_INDEXED_RECORD_COUNT {
             let old_count = self.entries.len();
             self.entries.retain(|record| record.unregister_token != Some(token));
@@ -200,13 +215,12 @@ impl FinalizationRecords {
     }
 }
 
-// SAFETY: Visits the held value and the unregister token of every record. The targets are held weakly, and cleared in
+// SAFETY: Visits the held value of every record. The targets and the unregister tokens are held weakly, and cleared in
 // remove_dead_cells() once they die, which also hands the slots of those that survived to a collection that moves cells.
 unsafe impl Trace for FinalizationRecords {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         for record in &self.entries {
             record.held_value.trace(visitor);
-            record.unregister_token.trace(visitor);
         }
     }
 }
@@ -341,21 +355,30 @@ impl FinalizationRegistry {
             .expect("the weak container is a FinalizationRegistry");
         let mut any_cells_were_removed = false;
         let moves_cells = sweep.moves_cells();
-        for record in &mut finalization_registry.records.borrow_mut_in_sweep(sweep).entries {
-            let Some(target) = &record.target else {
-                continue;
+        let mut any_tokens_were_removed = false;
+        // Clears the slot if its cell died, and returns whether it did.
+        let clear_if_dead = |slot: &mut Option<Gc<CellHeader>>| {
+            let Some(cell) = slot else {
+                return false;
             };
-            if !sweep.is_dead(*target) {
-                if moves_cells {
-                    // SAFETY: Only the registry's own methods change its records, and none runs until the collection
-                    //         is over.
-                    unsafe { sweep.record_slot(target) };
-                }
-                continue;
+            if sweep.is_dead(*cell) {
+                *slot = None;
+                return true;
             }
-            record.target = None;
-            any_cells_were_removed = true;
+            if moves_cells {
+                // SAFETY: Only the registry's own methods change its records, and none runs until the collection is
+                //         over.
+                unsafe { sweep.record_slot(cell) };
+            }
+            false
+        };
+        let mut records = finalization_registry.records.borrow_mut_in_sweep(sweep);
+        for record in &mut records.entries {
+            any_cells_were_removed |= clear_if_dead(&mut record.target);
+            any_tokens_were_removed |= clear_if_dead(&mut record.unregister_token);
         }
+        records.index_is_stale |= any_tokens_were_removed;
+        drop(records);
         if any_cells_were_removed {
             // A collection during a callback can clear a target the walk already passed.
             finalization_registry.records.borrow_mut_in_sweep(sweep).next_cleanup = 0;
