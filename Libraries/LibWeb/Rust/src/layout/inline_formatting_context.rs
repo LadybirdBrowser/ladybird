@@ -6173,31 +6173,29 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
         {
             self.lines.finish();
         }
-        let last_cluster_index = cluster_inline_sizes.len() - 1;
-        for (index, cluster_inline_size) in cluster_inline_sizes.into_iter().enumerate() {
-            let leading = if index == 0 {
-                // NB: Lines take no space from text-autospace at their start.
-                let autospace_gap = if self.lines.has_fragments {
-                    CssPixels::default()
-                } else {
-                    item.autospace_gap(prepared)
-                };
-                margin_start - autospace_gap + border_and_padding_start
-            } else {
-                CssPixels::default()
-            };
-            if index < last_cluster_index {
-                self.lines
-                    .append(leading + cluster_inline_size, false, CssPixels::default());
+        // NB: Lines take no space from text-autospace at their start.
+        let autospace_gap = if self.lines.has_fragments {
+            CssPixels::default()
+        } else {
+            item.autospace_gap(prepared)
+        };
+        let mut leading = margin_start - autospace_gap + border_and_padding_start;
+        if let Some(first) = cluster_inline_sizes.first {
+            self.lines.append(leading + first, false, CssPixels::default());
+            self.lines.finish();
+            leading = CssPixels::default();
+            // After the first break each interior grapheme is alone on a line with the
+            // same indentation, so only the widest can affect the min-content size.
+            if let Some(widest) = cluster_inline_sizes.widest_middle {
+                self.lines.append(widest, false, CssPixels::default());
                 self.lines.finish();
-            } else {
-                self.lines.append(
-                    leading + cluster_inline_size + border_and_padding_end + item.margin_end,
-                    item.ends_in_ascii_space(context),
-                    trailing_whitespace_inline_size,
-                );
             }
         }
+        self.lines.append(
+            leading + cluster_inline_sizes.last + border_and_padding_end + item.margin_end,
+            item.ends_in_ascii_space(context),
+            trailing_whitespace_inline_size,
+        );
     }
 }
 

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Test; src: url("../../../Assets/Lato-Bold.ttf"); }
+    div { width: min-content; font: 32px/40px Test; font-kerning: none; overflow-wrap: anywhere; }
+</style>
+<div id="narrow">i</div>
+<div id="wide">W</div>
+<div id="accented">W&#x301;</div>
+<div id="combining">iiiW&#x301;ii</div>
+<div id="middle">iiiWii</div>
+<div id="first" style="text-indent: 50px">iiiWii</div>
+<div id="hanging" style="text-indent: 8px hanging">iiiWii</div>
+<div id="last"><span style="padding-right: 60px">iiiWii</span></div>
+<div id="pair"><span style="padding: 0 10px 0 20px">ii</span></div>
+<div id="single"><span style="padding: 0 10px 0 20px">i</span></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("32px Test");
+        const width = id => document.getElementById(id).getBoundingClientRect().width;
+        const narrow = width("narrow");
+        const wide = width("wide");
+        function check(id, expected) {
+            const actual = width(id);
+            println(`${id} ${Math.abs(actual - expected) < 0.05 ? "PASS" : `expected ${expected}, got ${actual}`}`);
+        }
+        check("middle", wide);
+        check("combining", width("accented"));
+        check("first", narrow + 50);
+        check("hanging", wide + 8);
+        check("last", narrow + 60);
+        check("pair", narrow + 20);
+        check("single", narrow + 30);
+    });
+</script>
