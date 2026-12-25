@@ -30,6 +30,8 @@ invalid query: TypeError: Type error for parameter queryInfo (Unexpected propert
 invalid query: TypeError: Type error for parameter queryInfo (Unexpected properties: a, z) for tabs.query.
 invalid query: TypeError: Type error for parameter queryInfo (Unexpected property "openerTabId") for tabs.query.
 invalid query: TypeError: Incorrect argument types for tabs.query.
+tab defaults: group -1, split view -1, autoDiscardable true, frozen false
+SPLIT_VIEW_ID_NONE: -1
 visible tabs: true, hidden tabs: 0
 unexpected callback: TypeError
 unexpected callback: TypeError

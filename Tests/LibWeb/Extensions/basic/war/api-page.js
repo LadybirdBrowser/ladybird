@@ -66,7 +66,18 @@
             report(`invalid query: ${error.name}: ${error.message}`);
         }
     }
-    const visible = await browser.tabs.query({ hidden: false, groupId: -1, screen: false });
+    const visible = await browser.tabs.query({
+        hidden: false,
+        groupId: -1,
+        splitViewId: -1,
+        autoDiscardable: true,
+        frozen: false,
+        screen: false,
+    });
+    report(
+        `tab defaults: group ${visible[0].groupId}, split view ${visible[0].splitViewId}, autoDiscardable ${visible[0].autoDiscardable}, frozen ${visible[0].frozen}`
+    );
+    report(`SPLIT_VIEW_ID_NONE: ${browser.tabs.SPLIT_VIEW_ID_NONE}`);
     report(`visible tabs: ${visible.length > 0}, hidden tabs: ${(await browser.tabs.query({ hidden: true })).length}`);
     for (const invoke of [
         () => browser.runtime.getManifest(() => {}),
