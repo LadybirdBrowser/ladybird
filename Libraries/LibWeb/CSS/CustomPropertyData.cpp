@@ -116,21 +116,9 @@ NonnullRefPtr<CustomPropertyData> CustomPropertyData::create(
     return adopt_store(create_store(own_values, declared_count, parent, inheritance_parent));
 }
 
-NonnullRefPtr<CustomPropertyData> CustomPropertyData::create_animation_overlay(
-    OrderedHashMap<Utf16FlyString, StyleProperty> animated_values,
-    RefPtr<CustomPropertyData const> base)
+NonnullRefPtr<CustomPropertyData> CustomPropertyData::animation_overlay_laid_over(RefPtr<CustomPropertyData const> const& base) const
 {
-    Vector<ComputedValuesFFI::FfiCustomPropertyStoreEntry> entries;
-    entries.ensure_capacity(animated_values.size());
-    for (auto const& [name, property] : animated_values) {
-        entries.unchecked_append({
-            .name_raw = name.to_raw_leaked(),
-            .important = property.important == Important::Yes,
-            .data = StyleValueFFI::rust_style_value_retain(property.value->rust_style_value_data()),
-        });
-    }
-    return adopt_store(ComputedValuesFFI::rust_custom_property_store_create_animation_overlay(
-        entries.data(), entries.size(), base ? base->rust_store() : nullptr));
+    return adopt_store(ComputedValuesFFI::rust_custom_property_store_lay_animation_overlay_over(rust_store(), base ? base->rust_store() : nullptr));
 }
 
 static StyleProperty property_of_store_value(bool important, void const* data)
@@ -161,11 +149,6 @@ Optional<StyleProperty> CustomPropertyData::get(Utf16FlyString const& name) cons
 void CustomPropertyData::for_each_own_value(StoreValueCallback const& callback) const
 {
     ComputedValuesFFI::rust_custom_property_store_for_each_own_value(rust_store(), const_cast<StoreValueCallback*>(&callback), call_with_store_value);
-}
-
-void CustomPropertyData::for_each_declared_value(StoreValueCallback const& callback) const
-{
-    ComputedValuesFFI::rust_custom_property_store_for_each_own_entry(rust_store(), const_cast<StoreValueCallback*>(&callback), call_with_store_value);
 }
 
 size_t CustomPropertyData::declared_count() const

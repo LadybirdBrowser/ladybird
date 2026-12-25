@@ -246,6 +246,18 @@ thread_local! {
         const { RefCell::new([const { None }; COMPARED_STORE_SLOTS]) };
 }
 
+/// What a store holds beside the environments an element's style resolves to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OverlayKind {
+    /// It is such an environment, and no overlay.
+    None,
+    /// The values an element's animations sample.
+    Sampled,
+    /// The values that follow the font an element's animations set. They lie over the sampled ones where there are any,
+    /// and over the environment otherwise.
+    FollowingAnimatedFont,
+}
+
 pub struct CustomPropertyStore {
     /// The values the store holds itself: those it declares, each knowing where among its
     /// declarations, and those it took in from the chain above it.
@@ -255,6 +267,8 @@ pub struct CustomPropertyStore {
     /// For the values an element's animations sample, the store of the environment they lie over,
     /// whose values this one copies.
     animation_overlay_base: Option<Arc<CustomPropertyStore>>,
+    /// NB: An overlay may lie over no environment at all, so `animation_overlay_base` does not tell what it is.
+    overlay_kind: OverlayKind,
     ancestor_count: u8,
 }
 
@@ -977,13 +991,94 @@ impl CustomPropertyStore {
             parent,
             inheritance_parent,
             animation_overlay_base: base,
+            overlay_kind: OverlayKind::Sampled,
         }
+    }
+
+    /// The values of an element's own custom properties that follow the font its animations set, laid over `base`: the
+    /// overlay of the custom properties those animations sample, or the element's own environment.
+    pub(crate) fn overlay_following_animated_font(
+        following: impl ExactSizeIterator<Item = (usize, CustomPropertyEntry)>,
+        base: Option<Arc<Self>>,
+    ) -> Self {
+        Self {
+            overlay_kind: OverlayKind::FollowingAnimatedFont,
+            ..Self::animation_overlay(following, base)
+        }
+    }
+
+    pub(crate) fn follows_animated_font(&self) -> bool {
+        self.overlay_kind == OverlayKind::FollowingAnimatedFont
+    }
+
+    /// The store without the values that follow the font the element's animations set. Keyframes and the element's own
+    /// style read this one, since what they compute decides that font.
+    ///
+    /// # Safety
+    /// `store` must be null or a live store.
+    pub(crate) unsafe fn beneath_animated_font_of(store: *const c_void) -> *const c_void {
+        // SAFETY: Guaranteed by the caller.
+        match unsafe { store.cast::<Self>().as_ref() } {
+            Some(held) if held.follows_animated_font() => held
+                .animation_overlay_base
+                .as_ref()
+                .map_or(std::ptr::null(), |beneath| Arc::as_ptr(beneath).cast()),
+            _ => store,
+        }
+    }
+
+    /// The overlay of the custom properties the element's animations sample that this one, of those following the font
+    /// they set, lies over.
+    pub(crate) fn sampled_beneath_animated_font(&self) -> Option<&Arc<Self>> {
+        self.animation_overlay_base
+            .as_ref()
+            .filter(|base| self.follows_animated_font() && base.overlay_kind == OverlayKind::Sampled)
+    }
+
+    /// The environment the values an element's animations sample lie over, for an animation overlay.
+    fn environment_beneath_animations(&self) -> Option<&Arc<Self>> {
+        self.sampled_beneath_animated_font()
+            .map_or(self.animation_overlay_base.as_ref(), |sampled| {
+                sampled.animation_overlay_base.as_ref()
+            })
+    }
+
+    /// The entries the store declares itself, in declaration order.
+    fn declared_entries(&self) -> SmallVec<[(usize, CustomPropertyEntry); 8]> {
+        let mut declared: SmallVec<[(usize, CustomPropertyEntry); 8]> = self
+            .own_values
+            .iter()
+            .filter(|(_, entry)| entry.declared.is_some())
+            .map(|(name_raw, entry)| (name_raw, entry.clone()))
+            .collect();
+        declared.sort_unstable_by_key(|(_, entry)| entry.declared);
+        declared
+    }
+
+    /// The values this animation overlay declares, laid over `base` in place of the environment beneath them.
+    fn laid_over(&self, base: Option<Arc<Self>>) -> Arc<Self> {
+        let declared = self.declared_entries().into_iter();
+        if !self.follows_animated_font() {
+            return Arc::new(Self::animation_overlay(declared, base));
+        }
+        let base = match self.sampled_beneath_animated_font() {
+            Some(sampled) => Some(sampled.laid_over(base)),
+            None => base,
+        };
+        Arc::new(Self::overlay_following_animated_font(declared, base))
     }
 
     /// This animation overlay's animated values over `base`, the custom properties a pass resolved
     /// beneath the element's animations, which the host sampled over the ones before: the names the
-    /// element inherits read what the pass resolved.
+    /// element inherits read what the pass resolved. The values that follow an animated font are left out, as the
+    /// element's style computes against the font beneath its animations.
     pub(crate) fn animation_overlay_over(self: &Arc<Self>, base: Option<&Arc<Self>>) -> Arc<Self> {
+        if self.follows_animated_font() {
+            return match self.sampled_beneath_animated_font() {
+                Some(sampled) => sampled.animation_overlay_over(base),
+                None => Arc::new(Self::animation_overlay(std::iter::empty(), base.cloned())),
+            };
+        }
         let sampled_over = self.animation_overlay_base.as_ref();
         if Self::absent_or_holding_the_same_values(sampled_over, base) {
             return self.clone();
@@ -1092,6 +1187,7 @@ impl CustomPropertyStore {
             parent: self.parent.clone(),
             inheritance_parent: self.inheritance_parent.clone(),
             animation_overlay_base: None,
+            overlay_kind: OverlayKind::None,
             ancestor_count: self.ancestor_count,
         }))
     }
@@ -1239,6 +1335,7 @@ impl CustomPropertyStore {
             inheritance_parent,
             parent,
             animation_overlay_base: None,
+            overlay_kind: OverlayKind::None,
             ancestor_count,
         })
     }
@@ -5076,48 +5173,27 @@ pub unsafe extern "C" fn rust_custom_property_store_create(
         parent,
         inheritance_parent,
         animation_overlay_base: None,
+        overlay_kind: OverlayKind::None,
     }))
     .cast()
 }
 
-/// Creates a store holding an element's animated custom property values on top of the element's
-/// own environment store. Transfers one strong reference per entry value and returns one strong
-/// store reference.
+/// The values of `overlay`, an animation overlay an element holds, laid over `base`, the environment the element's style
+/// resolved to anew, with one reference to the store.
 ///
 /// # Safety
-/// `entries` must point to `entry_count` valid entries whose `data` pointers are retained
-/// style value references. `base` must be null or a live store reference.
+/// `base` must be null or a live store.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_store_create_animation_overlay(
-    entries: *const FfiCustomPropertyStoreEntry,
-    entry_count: usize,
-    base: *const c_void,
-) -> *const c_void {
-    let entries = if entry_count == 0 {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(entries, entry_count) }
-    };
-    let base = (!base.is_null()).then(|| {
-        let base = base.cast::<CustomPropertyStore>();
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            Arc::increment_strong_count(base);
-            Arc::from_raw(base)
-        }
+pub unsafe extern "C" fn rust_custom_property_store_lay_animation_overlay_over(
+    overlay: &CustomPropertyStore,
+    base: *const CustomPropertyStore,
+) -> *const CustomPropertyStore {
+    // SAFETY: Guaranteed by the caller: a store lives in an Arc.
+    let base = (!base.is_null()).then(|| unsafe {
+        Arc::increment_strong_count(base);
+        Arc::from_raw(base)
     });
-    let animated = entries.iter().map(|entry| {
-        (
-            entry.name_raw,
-            CustomPropertyEntry {
-                name: unsafe { Utf16FlyString::from_raw_owned(entry.name_raw) },
-                value: unsafe { RetainedStyleValueData::from_retained_pointer(entry.data.cast()) },
-                important: entry.important,
-                declared: None,
-            },
-        )
-    });
-    Arc::into_raw(Arc::new(CustomPropertyStore::animation_overlay(animated, base))).cast()
+    Arc::into_raw(overlay.laid_over(base))
 }
 
 /// Releases one store reference returned by `rust_custom_property_store_create`.
@@ -5150,8 +5226,7 @@ pub extern "C" fn rust_custom_property_store_ancestor_count(store: &CustomProper
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_custom_property_store_chain_parent(store: &CustomPropertyStore) -> *const c_void {
     store
-        .animation_overlay_base
-        .as_ref()
+        .environment_beneath_animations()
         .or(store.parent.as_ref())
         .map_or(std::ptr::null(), |parent| Arc::as_ptr(parent).cast())
 }
@@ -5215,10 +5290,14 @@ pub unsafe extern "C" fn rust_custom_property_store_for_each_own_value(
     }
 }
 
-/// How many custom properties `store` declares itself.
+/// How many custom properties `store` declares itself, for an animation overlay both those the animations sample and
+/// those that follow the font they set.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_custom_property_store_declared_count(store: &CustomPropertyStore) -> usize {
     store.declared_count()
+        + store
+            .sampled_beneath_animated_font()
+            .map_or(0, |sampled| sampled.declared_count())
 }
 
 /// How many custom properties `store` holds a value of itself.

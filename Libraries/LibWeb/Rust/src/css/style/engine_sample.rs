@@ -771,8 +771,15 @@ impl super::StyleEngine {
             transform_reference_box,
             timeline_samples,
         )?;
-        if !self.follow_animated_font(node, None, record, overlay) {
-            return Err(NeedsHost);
+        // NB: Only the host publishes custom properties, here those that follow the font, or no longer do.
+        let holds_following = self
+            .retained
+            .sampled_custom_property_store(node)
+            .flatten()
+            .is_some_and(|store| store.follows_animated_font());
+        match self.follow_animated_font(node, None, record, overlay) {
+            Some(following) if following.is_empty() && !holds_following => {}
+            _ => return Err(NeedsHost),
         }
         Ok(result)
     }

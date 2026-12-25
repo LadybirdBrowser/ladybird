@@ -5687,6 +5687,11 @@ impl FfiHostAnimationSample {
                 crate::css::style::bridge::retain_host_record(self.inheritance_parent_record),
             )
         };
+        // NB: What keyframes compute decides the font, so they read no value that follows it.
+        // SAFETY: Guaranteed by the caller: a store lives in the Arc its holders count.
+        let custom_property_store = unsafe {
+            crate::css::custom_properties::CustomPropertyStore::beneath_animated_font_of(self.custom_property_store)
+        };
         AnimationSampleInput {
             style_node: self.style_node,
             record_dependencies: true,
@@ -5697,7 +5702,7 @@ impl FfiHostAnimationSample {
             current_color: working_set_current_color(longhands, working_set.overlay()),
             style_record,
             stores: crate::css::animation::KeyframeStores {
-                substitution: self.custom_property_store,
+                substitution: custom_property_store,
                 base: self.base_custom_property_store,
                 inheritance: self.inheritance_custom_property_store,
             },
@@ -6120,12 +6125,20 @@ fn sample_in_engine(
     if discarded_write {
         step.follow_discarded_write();
     }
-    let result = finish_sample_in_engine(input, host, engine, reference_box, step);
+    let mut result = finish_sample_in_engine(input, host, engine, reference_box, step);
     if result.outcome == FfiHostAnimationSampleOutcome::Evaluated
         && let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(input.style_node)
     {
         let record = host.record().clone();
-        engine.follow_animated_font(node, input.pseudo(), &record, host.overlay_for_mutation());
+        let following = engine
+            .follow_animated_font(node, input.pseudo(), &record, host.overlay_for_mutation())
+            .unwrap_or_default();
+        host.set_custom_properties_following_font(following);
+        // NB: The sample gave the element's other values that follow the font already. Only the end of an animation of
+        //     its custom properties leaves some to compute.
+        if !host.animates_custom_properties() && std::ptr::eq(input.stores.substitution, input.stores.base) {
+            result.custom_properties_trigger_restyle = false;
+        }
     }
     result
 }

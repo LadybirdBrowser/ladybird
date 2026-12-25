@@ -42,10 +42,6 @@ public:
         RefPtr<CustomPropertyData const> parent,
         // Transfers one strong Rust store reference when non-null, which holds the values in place of `own_values`.
         void const* prebuilt_rust_store = nullptr);
-    // The values an element's animations sample over `base`, the environment it holds beneath them.
-    static NonnullRefPtr<CustomPropertyData> create_animation_overlay(
-        OrderedHashMap<Utf16FlyString, StyleProperty> animated_values,
-        RefPtr<CustomPropertyData const> base);
     // The environment whose store is `rust_store`, a live store, taking a reference to it.
     static NonnullRefPtr<CustomPropertyData const> of_store(void const* rust_store);
 
@@ -60,8 +56,6 @@ public:
     // The values this node holds itself: the ones its own cascade declared, in declaration order, then the ones it took
     // in from the chain above it.
     void for_each_own_value(Function<void(Utf16FlyString const&, StyleProperty const&)> const& callback) const;
-    // The values this node's own cascade declared, in declaration order.
-    void for_each_declared_value(Function<void(Utf16FlyString const&, StyleProperty const&)> const& callback) const;
     [[nodiscard]] size_t own_value_count() const;
 
     // How many of the own values this element's own cascade declared. The rest were absorbed from
@@ -76,6 +70,9 @@ public:
     // lie over. An environment the style engine resolved names the one it was resolved over as its parent instead,
     // instead.
     RefPtr<CustomPropertyData const> parent() const;
+    // The values an element's animations sample, which this node holds, over `base` in place of the environment they
+    // lie over.
+    NonnullRefPtr<CustomPropertyData> animation_overlay_laid_over(RefPtr<CustomPropertyData const> const& base) const;
 
     // The environment's identity: the address of its store, which the style engine's catalogs keep alive for as long
     // as they name it, so no other store takes the address while they do.

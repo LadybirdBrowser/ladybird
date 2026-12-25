@@ -40,6 +40,8 @@ pub struct AnimationWorkingSet {
     display_before_box_type_transformation: u32,
     had_post_compute_adjusted_property: bool,
     animated_custom_properties: Vec<(RetainedUtf16FlyString, RetainedStyleValueData)>,
+    /// The element's own custom properties whose values follow the font its effects set.
+    custom_properties_following_font: Vec<(usize, CustomPropertyEntry)>,
     custom_properties_trigger_restyle: bool,
 }
 
@@ -96,6 +98,7 @@ impl AnimationWorkingSet {
 
     fn clear_animated_properties(&mut self) {
         self.animated_custom_properties.clear();
+        self.custom_properties_following_font.clear();
         self.custom_properties_trigger_restyle = true;
         // NB: Ending this element's effects must preserve animated values inherited from its parent.
         self.overlay = self
@@ -104,6 +107,22 @@ impl AnimationWorkingSet {
             .map(|(_, overlay)| overlay.clone_inherited())
             .filter(|overlay| !overlay.is_empty())
             .map(|overlay| (next_overlay_identity(), overlay));
+    }
+
+    /// Has `following`, the element's own custom properties as they compute against the font its effects set, join what
+    /// the effects composed. An animation of a property wins over what the font makes of it.
+    pub(super) fn set_custom_properties_following_font(&mut self, mut following: Vec<(usize, CustomPropertyEntry)>) {
+        following.retain(|(name_raw, _)| {
+            !self
+                .animated_custom_properties
+                .iter()
+                .any(|(name, _)| name.raw() == *name_raw)
+        });
+        self.custom_properties_following_font = following;
+    }
+
+    pub(super) fn animates_custom_properties(&self) -> bool {
+        !self.animated_custom_properties.is_empty()
     }
 
     /// Records what a sample that answered `result` found, and answers what the working set holds now: how many custom
@@ -119,7 +138,8 @@ impl AnimationWorkingSet {
             }
         }
         result.custom_properties_trigger_restyle = self.custom_properties_trigger_restyle;
-        result.animated_custom_property_count = self.animated_custom_properties.len();
+        result.animated_custom_property_count =
+            self.animated_custom_properties.len() + self.custom_properties_following_font.len();
         result.requires_post_compute_adjustments = self.requires_post_compute_adjustments();
     }
 }
@@ -190,6 +210,7 @@ pub unsafe extern "C" fn rust_animation_working_set_create(installed: &FfiStyleR
         display_before_box_type_transformation,
         had_post_compute_adjusted_property,
         animated_custom_properties: Vec::new(),
+        custom_properties_following_font: Vec::new(),
         custom_properties_trigger_restyle: true,
     }))
 }
@@ -246,8 +267,9 @@ pub extern "C" fn rust_animation_working_set_animated_custom_property(
         .map_or(std::ptr::null(), |(_, value)| value.pointer())
 }
 
-/// A store of the custom properties the working set's effects composed, as an animation overlay over `base`, with one
-/// reference to it, or null where `held`, the animation overlay the element holds, declares the same values.
+/// A store of the custom properties the working set's effects composed and those following the font they set, as an
+/// animation overlay over `base`, with one reference to it, or null where `held`, the animation overlay the element
+/// holds, declares the same values.
 ///
 /// # Safety
 /// `held` and `base` must each be null or a live store.
@@ -258,16 +280,35 @@ pub unsafe extern "C" fn rust_animation_working_set_custom_property_overlay(
     base: *const CustomPropertyStore,
 ) -> *const CustomPropertyStore {
     let animated = &working_set.animated_custom_properties;
+    let following = &working_set.custom_properties_following_font;
     // SAFETY: Guaranteed by the caller.
-    if let Some(held) = unsafe { held.as_ref() }
-        && held.declared_count() == animated.len()
-        && animated.iter().all(|(name, value)| {
-            held.own_values
-                .get(&name.raw())
+    if let Some(held) = unsafe { held.as_ref() } {
+        let declares = |store: &CustomPropertyStore, name_raw: usize, value: &RetainedStyleValueData| {
+            store
+                .own_values
+                .get(&name_raw)
                 .is_some_and(|entry| entry.declared.is_some() && entry.value.data() == value.data())
-        })
-    {
-        return std::ptr::null();
+        };
+        let holds_animated = |store: &CustomPropertyStore| {
+            store.declared_count() == animated.len()
+                && animated.iter().all(|(name, value)| declares(store, name.raw(), value))
+        };
+        let holds_both = if following.is_empty() {
+            !held.follows_animated_font() && holds_animated(held)
+        } else {
+            held.follows_animated_font()
+                && held.declared_count() == following.len()
+                && following
+                    .iter()
+                    .all(|(name_raw, entry)| declares(held, *name_raw, &entry.value))
+                && match held.sampled_beneath_animated_font() {
+                    Some(sampled) => holds_animated(sampled),
+                    None => animated.is_empty(),
+                }
+        };
+        if holds_both {
+            return std::ptr::null();
+        }
     }
     // SAFETY: Guaranteed by the caller: a store lives in an Arc.
     let base = (!base.is_null()).then(|| unsafe {
@@ -286,5 +327,16 @@ pub unsafe extern "C" fn rust_animation_working_set_custom_property_overlay(
             },
         )
     });
-    Arc::into_raw(Arc::new(CustomPropertyStore::animation_overlay(entries, base)))
+    let sampled = if animated.is_empty() && !following.is_empty() {
+        base
+    } else {
+        Some(Arc::new(CustomPropertyStore::animation_overlay(entries, base)))
+    };
+    if following.is_empty() {
+        return Arc::into_raw(sampled.expect("a sample without values that follow a font composed some"));
+    }
+    Arc::into_raw(Arc::new(CustomPropertyStore::overlay_following_animated_font(
+        following.iter().cloned(),
+        sampled,
+    )))
 }

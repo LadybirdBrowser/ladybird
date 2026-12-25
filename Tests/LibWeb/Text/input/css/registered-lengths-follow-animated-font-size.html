@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @property --own { syntax: "<length>"; inherits: false; initial-value: 0px; }
+    @property --down { syntax: "<length>"; inherits: true; initial-value: 0px; }
+    .parent { font-size: 10px; --own: 1em; --down: 2em; --chain: var(--down); margin-left: var(--own); }
+    .important { --own: 1em !important; }
+    .transition { transition: font-size 1000s linear, margin-left 1000s linear; }
+    .transition.big { font-size: 30px; }
+    .pseudo::before { content: "a"; font-size: 10px; --own: 1em; }
+    .child { font-size: 5px; margin-left: var(--down); }
+</style>
+<div class="parent" id="plain"><p class="child"></p></div>
+<div class="parent important" id="important"><p class="child"></p></div>
+<div class="parent transition" id="transitioned"><p class="child"></p></div>
+<div class="parent" id="feedback"><p class="child"></p></div>
+<div class="pseudo" id="pseudo"></div>
+<div id="emptied" style="font-size: 10px; --down: 2em"><p class="child"></p></div>
+<script>
+    test(() => {
+        const show = (label, element) => {
+            const style = getComputedStyle(element);
+            const child = getComputedStyle(element.firstElementChild);
+            const values = ["font-size", "--own", "--down", "--chain", "margin-left"].map(name => `${name}: ${style.getPropertyValue(name)}`);
+            println(`${label}: ${values.join(", ")}; child --down: ${child.getPropertyValue("--down")}, margin-left: ${child.marginLeft}`);
+        };
+        const pausedAt = (element, keyframes, time, options = {}) => {
+            const animation = element.animate(keyframes, { duration: 1000, ...options });
+            animation.pause();
+            animation.currentTime = time;
+            return animation;
+        };
+        for (const element of [plain, important]) {
+            show(`${element.id} before`, element);
+            const font = pausedAt(element, { fontSize: ["10px", "30px"] }, 500);
+            show(`${element.id} at half`, element);
+            font.currentTime = 750;
+            show(`${element.id} later`, element);
+            const own = pausedAt(element, { "--own": ["100px", "200px"] }, 500);
+            show(`${element.id} with --own animated`, element);
+            font.currentTime = 500;
+            show(`${element.id} with only the font moved`, element);
+            own.cancel();
+            show(`${element.id} with --own no longer animated`, element);
+            element.style.setProperty("--down", "3em");
+            show(`${element.id} with --down declared anew`, element);
+            font.currentTime = 0;
+            show(`${element.id} back at the start`, element);
+            font.currentTime = 500;
+            show(`${element.id} at half again`, element);
+            font.cancel();
+            show(`${element.id} after`, element);
+        }
+
+        show("transition before", transitioned);
+        transitioned.classList.add("big");
+        show("transition started", transitioned);
+        for (const transition of transitioned.getAnimations()) {
+            transition.pause();
+            transition.currentTime = 500000;
+        }
+        show("transition at half", transitioned);
+        transitioned.style.color = "red";
+        show("transition restyled", transitioned);
+        println(`transitions: ${transitioned.getAnimations().map(transition => transition.transitionProperty).join(", ")}`);
+        for (const transition of transitioned.getAnimations())
+            transition.finish();
+        show("transition finished", transitioned);
+
+        // A keyframe decides the font from the value beneath it, so the font does not grow with each sample.
+        const looped = pausedAt(feedback, { fontSize: ["var(--down)", "var(--down)"] }, 100);
+        for (const time of [200, 300, 400]) {
+            looped.currentTime = time;
+            show(`font from --down at ${time}`, feedback);
+        }
+
+        // An animation composes over what is beneath it, also once the element declares no custom property any more.
+        const emptiedFont = pausedAt(emptied, { fontSize: ["10px", "30px"] }, 500);
+        const emptiedOwn = pausedAt(emptied, { "--own": "200px" }, 500);
+        show("composing over its own", emptied);
+        emptied.style.removeProperty("--down");
+        show("composing over none", emptied);
+        for (const time of [600, 500]) {
+            emptiedOwn.currentTime = time;
+            show(`composing over none at ${time}`, emptied);
+        }
+        emptiedOwn.cancel();
+        show("with only the font animated", emptied);
+        emptiedFont.cancel();
+
+        const before = pausedAt(pseudo, { fontSize: ["10px", "30px"] }, 500, { pseudoElement: "::before" });
+        println(`pseudo-element --own: ${getComputedStyle(pseudo, "::before").getPropertyValue("--own")}`);
+        before.cancel();
+        println(`pseudo-element --own after: ${getComputedStyle(pseudo, "::before").getPropertyValue("--own")}`);
+    });
+</script>

@@ -1215,7 +1215,7 @@ impl RetainedState {
 
     /// The custom properties the animations of `node` sampled, where the host sampled them over
     /// the environment of the record the element holds, borrowed.
-    fn sampled_custom_property_store(
+    pub(in super::super) fn sampled_custom_property_store(
         &self,
         node: StyleNodeID,
     ) -> Option<Option<&Arc<crate::css::custom_properties::CustomPropertyStore>>> {
