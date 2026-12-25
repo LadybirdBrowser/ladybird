@@ -21,8 +21,6 @@ class History final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(History, history)
 
 public:
-    [[nodiscard]] static GC::Ref<History> create(DOM::Document&);
-
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-index
     u64 index() const;
     void set_index(u64);

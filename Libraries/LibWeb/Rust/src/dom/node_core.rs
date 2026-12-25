@@ -32,6 +32,7 @@ use super::strings::FlyStringField;
 use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::subtree_insertion_scope::SubtreeInsertionScopeField;
+use super::trace::ForeignCellMember;
 use super::trace::WrappableMember;
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
@@ -324,6 +325,16 @@ impl WindowMember {
 #[derive(Trace)]
 #[repr(transparent)]
 pub struct SelectionMember(WrappableMember);
+
+/// Laid out as C++'s GC::Member<HTML::DOMStringList>.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct DomStringListMember(WrappableMember);
+
+/// Laid out as C++'s GC::Member<NavigationTiming::PerformanceNavigationTiming>.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct PerformanceNavigationTimingMember(WrappableMember);
 
 /// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid out
 /// as the pointer C++ sees it as. C++ sets it as the engine starts tracking the tree, and the host lives as long as the
@@ -684,6 +695,17 @@ pub enum DocumentLifecycleFlag {
     WillDeclarativelyRefresh = 1 << 4,
 }
 
+#[derive(Clone, Copy)]
+pub enum DocumentCell {
+    AncestorOriginsList,
+    SessionStorageHolder,
+    LocalStorageHolder,
+    NavigationTimingEntry,
+    IntersectionObservers,
+    ResizeObservers,
+    ViewTransitions,
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
 /// NB: Laid out as C++'s HTML::DocumentReadyState.
 #[repr(u8)]
@@ -809,6 +831,20 @@ pub struct DocumentCore {
     encoding: OptionalStringField,
     /// In milliseconds since the epoch, where has_last_modified is set.
     last_modified: Cell<i64>,
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
+    ancestor_origins_list: DomStringListMember,
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#session-storage-holder
+    session_storage_holder: WrappableMember,
+    /// https://html.spec.whatwg.org/multipage/webstorage.html#local-storage-holder
+    local_storage_holder: WrappableMember,
+    /// https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry
+    navigation_timing_entry: PerformanceNavigationTimingMember,
+    /// See Bindings/Rust/src/intersection_observer/document_intersection_observers.rs.
+    intersection_observers: ForeignCellMember,
+    /// https://drafts.csswg.org/resize-observer-1/#dom-document-resizeobservers-slot
+    resize_observers: ForeignCellMember,
+    /// https://drafts.csswg.org/css-view-transitions-1/#additions-to-document
+    view_transitions: ForeignCellMember,
     /// The stamp of the last change to the set of style sheets of the document or of any of its shadow roots.
     style_sheet_set_generation: Cell<u64>,
     /// The stamp of the last change to what the style environment of the document gives the rules of its sheets.
@@ -896,7 +932,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 536);
+const _: () = assert!(size_of::<DocumentCore>() == 568);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -960,6 +996,13 @@ impl DocumentCore {
             content_type: FlyStringField::from_owned(ak::Utf16FlyString::from_utf8("application/xml")),
             encoding: OptionalStringField::none(),
             last_modified: Cell::new(0),
+            ancestor_origins_list: DomStringListMember(WrappableMember::null()),
+            session_storage_holder: WrappableMember::null(),
+            local_storage_holder: WrappableMember::null(),
+            navigation_timing_entry: PerformanceNavigationTimingMember(WrappableMember::null()),
+            intersection_observers: ForeignCellMember::null(),
+            resize_observers: ForeignCellMember::null(),
+            view_transitions: ForeignCellMember::null(),
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
@@ -1042,6 +1085,33 @@ impl DocumentCore {
 
     pub(crate) fn last_modified(&self) -> Option<i64> {
         self.has_last_modified.get().then(|| self.last_modified.get())
+    }
+
+    pub(crate) fn cell(&self, which: DocumentCell) -> Option<NonNull<core::ffi::c_void>> {
+        match which {
+            DocumentCell::AncestorOriginsList => self.ancestor_origins_list.0.get(),
+            DocumentCell::SessionStorageHolder => self.session_storage_holder.get(),
+            DocumentCell::LocalStorageHolder => self.local_storage_holder.get(),
+            DocumentCell::NavigationTimingEntry => self.navigation_timing_entry.0.get(),
+            DocumentCell::IntersectionObservers => self.intersection_observers.get(),
+            DocumentCell::ResizeObservers => self.resize_observers.get(),
+            DocumentCell::ViewTransitions => self.view_transitions.get(),
+        }
+    }
+
+    /// # Safety
+    ///
+    /// `cell` must be the start of a live cell of the kind that `which` names.
+    pub(crate) unsafe fn set_cell(&self, which: DocumentCell, cell: NonNull<core::ffi::c_void>) {
+        match which {
+            DocumentCell::AncestorOriginsList => self.ancestor_origins_list.0.set(cell),
+            DocumentCell::SessionStorageHolder => self.session_storage_holder.set(cell),
+            DocumentCell::LocalStorageHolder => self.local_storage_holder.set(cell),
+            DocumentCell::NavigationTimingEntry => self.navigation_timing_entry.0.set(cell),
+            DocumentCell::IntersectionObservers => self.intersection_observers.set(cell),
+            DocumentCell::ResizeObservers => self.resize_observers.set(cell),
+            DocumentCell::ViewTransitions => self.view_transitions.set(cell),
+        }
     }
 
     /// The heap the document was allocated in.

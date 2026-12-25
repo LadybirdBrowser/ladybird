@@ -36,8 +36,6 @@ void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element
 u64 web_intersection_observer_first_rendering_update(DOM::Document*);
 void web_intersection_observer_observe_layout_in_flight(DOM::Document*);
 HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document*);
-GC::ForeignCell* web_dom_document_intersection_observers(DOM::Document*);
-void web_dom_document_set_intersection_observers(DOM::Document*, GC::ForeignCell*);
 }
 
 GC::Ref<IntersectionObserver> IntersectionObserver::create_internal(DOM::Document& document, GC::Ref<WebIDL::CallbackType> callback, Utf16String root_margin, Utf16String scroll_margin)
@@ -120,16 +118,6 @@ DOM::Node* intersection_observation_facts(DOM::Node* node, DOM::Node* observer_d
         facts->viewport_intersection_height = intersection->height().raw_value();
     }
     return navigable->local_root()->active_document().ptr();
-}
-
-GC::ForeignCell* web_dom_document_intersection_observers(DOM::Document* document)
-{
-    return document->intersection_observers().ptr();
-}
-
-void web_dom_document_set_intersection_observers(DOM::Document* document, GC::ForeignCell* intersection_observers)
-{
-    document->set_intersection_observers(*intersection_observers);
 }
 
 }

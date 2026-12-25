@@ -19,7 +19,6 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/history.rs.
-void* web_rust_history_create(DOM::Document*);
 u64 web_rust_history_index(void* history);
 void web_rust_history_set_index(void* history, u64);
 u64 web_rust_history_length(void* history);
@@ -38,11 +37,6 @@ void web_html_history_set_scroll_restoration(DOM::Document*, bool is_auto);
 static void* to_abi(History const* history)
 {
     return const_cast<History*>(history);
-}
-
-GC::Ref<History> History::create(DOM::Document& document)
-{
-    return *static_cast<History*>(web_rust_history_create(&document));
 }
 
 u64 History::index() const

@@ -116,6 +116,7 @@ use super::node_core::DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P;
 use super::node_core::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::DOCUMENT_OPEN_WRITE_LIMIT_REACHED;
+use super::node_core::DocumentCell;
 use super::node_core::DocumentLoadingFlag;
 use super::node_core::DocumentReadyState;
 use super::node_core::NodeType;
@@ -2514,6 +2515,20 @@ pub fn document_last_modified(cx: impl OnMainThread, this: &NodeCell) -> Option<
 pub fn document_design_mode_enabled(cx: impl OnMainThread, this: &NodeCell) -> bool {
     let (main_thread, document) = main_thread_and_node(cx, this);
     document.read(&main_thread).core().is_in_editable_subtree()
+}
+
+#[inline(always)]
+pub fn document_cell(cx: impl OnMainThread, this: &NodeCell, which: DocumentCell) -> Option<NonNull<c_void>> {
+    node(cx, this).document_core().cell(which)
+}
+
+/// # Safety
+///
+/// `cell` must be the start of a live cell of the kind that `which` names.
+#[inline(always)]
+pub unsafe fn set_document_cell(cx: impl OnMainThread, this: &NodeCell, which: DocumentCell, cell: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { node(cx, this).document_core().set_cell(which, cell) };
 }
 
 /// https://dom.spec.whatwg.org/#concept-child-text-content
