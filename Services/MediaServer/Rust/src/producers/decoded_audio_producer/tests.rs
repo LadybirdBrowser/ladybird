@@ -765,6 +765,8 @@ enum HandlerCall {
 #[test]
 fn a_decoding_error_is_dispatched_before_the_wake_that_reports_it() {
     let _installed_decoders = lock_installed_decoders_for_test();
+    // NB: The producer converts what it decodes with FFmpeg, even if no FFmpeg decoder is installed.
+    load_bundled_ffmpeg().unwrap();
     static CORRUPTING_DECODER: [AudioDecoderRegistration; 1] = [AudioDecoderRegistration::Functions {
         capabilities: |_| {
             Some(DecoderCapabilities {
