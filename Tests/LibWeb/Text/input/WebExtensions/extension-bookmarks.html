@@ -5,7 +5,7 @@
     promiseTest(async () => {
         const items = [
             { id: "b1", type: "bookmark", url: "https://one.example/", title: "First page", dateAdded: 10, lastModified: 10 },
-            { id: "f1", type: "folder", title: "Folder", dateAdded: 20, lastModified: 40, children: [
+            { id: "f1", type: "folder", title: "Folder", dateAdded: 5, lastModified: 40, children: [
                 { id: "b2", type: "bookmark", url: "https://two.example/path", title: "Second", dateAdded: 30, lastModified: 30 },
             ] },
         ];
@@ -41,6 +41,9 @@
         println(`get: ${await call("get", ["b2", "b1"])}`);
         println(`get missing: ${await call("get", "missing")}`);
         println(`search: ${await call("search", "two path")}`);
+        // "First page" comes before "Folder" on the toolbar, but was created later.
+        const matches = JSON.parse(await call("search", "f"));
+        println(`search in creation order: ${matches.map(node => node.title).join(", ")}`);
         println(`search title: ${await call("search", { title: "Folder" })}`);
         println(`getRecent: ${await call("getRecent", 1)}`);
         println(`getRecent 0: ${await call("getRecent", 0)}`);
