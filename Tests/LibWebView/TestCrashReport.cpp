@@ -700,8 +700,7 @@ static ByteString assertion_report(AK::AssertionFailureKind kind, char const* me
             VERIFY(dup2(stderr_pipe[1], STDERR_FILENO) == STDERR_FILENO);
             close(stderr_pipe[1]);
         }
-        struct rlimit limit { 0, 0 };
-        setrlimit(RLIMIT_CORE, &limit);
+        prevent_core_dump();
         MUST(Core::CrashHandler::initialize(report->fd()));
         if (kind == AK::AssertionFailureKind::Verification)
             ak_verification_failed(message);
