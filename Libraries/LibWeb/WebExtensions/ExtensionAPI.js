@@ -3436,9 +3436,13 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
     function buildMenus(isChrome) {
         const menusFunction = hubFunctions("menus");
+        // Menu items can outlive a nonpersistent background page. They need explicit IDs and an
+        // onClicked listener. Manifest V3 requires this even without a background page.
+        const nonPersistent =
+            bootstrap.manifest.manifest_version !== 2 || bootstrap.manifest.background?.persistent === false;
         // A copy of the properties of an item without its onclick, which the page keeps itself, and with the ID that the
         // page chose for an item without one.
-        const propertiesOf = (properties, onclickOf) => {
+        const propertiesOf = (method, properties, onclickOf) => {
             if (properties === null || typeof properties !== "object")
                 throw new TypeErrorConstructor("The properties are not an object");
             const copy = {};
@@ -3449,10 +3453,9 @@
             const onclick = properties.onclick;
             if (onclick !== undefined && onclick !== null) {
                 if (typeof onclick !== "function") throw new TypeErrorConstructor("onclick is not a function");
-                // NB: As in the other browser, only a persistent background page of Manifest V2 keeps onclick.
-                if (bootstrap.manifest.manifest_version !== 2)
+                if (nonPersistent)
                     throw new ErrorConstructor(
-                        'Property "onclick" cannot be used in menus.create, replace with an "onClicked" event listener.'
+                        `Property "onclick" cannot be used in menus.${method}, replace with an "onClicked" event listener.`
                     );
             }
             onclickOf(onclick);
@@ -3460,8 +3463,6 @@
             if (onclick !== undefined) copy.onclick = typeof onclick === "function";
             return copy;
         };
-        // A Manifest V3 extension must supply IDs even when it declares no background page.
-        const needsIds = bootstrap.manifest.manifest_version !== 2 || bootstrap.manifest.background?.persistent === false;
         // NB: The Hub answers requests in their order, so the onclick of an item is set and deleted in that order, and
         //     only for requests that succeed.
         const setOnclick = (id, onclick) => {
@@ -3473,10 +3474,10 @@
             // NB: create() returns the ID of the item, and calls its callback once the Hub made the item.
             create(createProperties, callback) {
                 let onclick;
-                const properties = propertiesOf(createProperties, value => (onclick = value));
+                const properties = propertiesOf("create", createProperties, value => (onclick = value));
                 let created;
                 if (properties.id === undefined || properties.id === null) {
-                    if (needsIds)
+                    if (nonPersistent)
                         created = new PromiseConstructor((resolve, reject) =>
                             reject(
                                 new ErrorConstructor(
@@ -3504,7 +3505,7 @@
             },
             update: promiseFunction(takesCallbacks, args => {
                 let onclick;
-                const properties = propertiesOf(args[1], value => (onclick = value));
+                const properties = propertiesOf("update", args[1], value => (onclick = value));
                 return call(PromisePrototypeThen, request("menus", "update", [args[0], properties]), () => {
                     if (onclick !== undefined) setOnclick(args[0], onclick);
                 });

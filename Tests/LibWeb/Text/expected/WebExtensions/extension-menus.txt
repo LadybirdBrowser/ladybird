@@ -1,3 +1,5 @@
+Property "onclick" cannot be used in menus.create, replace with an "onClicked" event listener.
+Property "onclick" cannot be used in menus.update, replace with an "onClicked" event listener.
 same API: true
 page: page
 separator ID: number

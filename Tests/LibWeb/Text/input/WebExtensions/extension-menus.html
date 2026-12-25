@@ -19,7 +19,7 @@
             const iframe = frame(`moz-extension://${uuid}/war/menus-page.html`);
             await nextMessage(message => message.ready);
             frame(`moz-extension://${other.uuid}/page.html`);
-            await nextMessage(message => message.ready);
+            for (const line of (await nextMessage(message => message.ready)).lines) println(line);
             const run = async (command, target = iframe) => {
                 target.contentWindow.postMessage({ command }, "*");
                 const answer = await nextMessage(message => message.command === command);
