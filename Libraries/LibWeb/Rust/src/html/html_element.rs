@@ -10,6 +10,7 @@
 //! of heading elements, and the steps that every HTML element runs before those of its class.
 //! https://html.spec.whatwg.org/multipage/dom.html#htmlelement
 
+use crate::css::state_invalidation::record_disabled_state;
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -1112,6 +1113,11 @@ pub(crate) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef
         //     its constraints move between forms and fieldsets like on a removal and an insertion.
         invalidate_style_after_form_control_left(main_thread, moved_node, old_ancestor);
         hooks::invalidate_style_after_validity_change(main_thread, moved_node);
+    }
+
+    // NB: A disabled fieldset, optgroup or select element disables elements under it, which a move can change.
+    if moved_node.is_connected() {
+        record_disabled_state(main_thread, moved_node);
     }
 
     // 3. If movedNode is an Element with an ID:

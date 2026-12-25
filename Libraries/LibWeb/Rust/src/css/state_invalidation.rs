@@ -191,6 +191,22 @@ fn can_be_read_write(element: NodeRef) -> bool {
         || element.class_id().is_a(NodeClassId::HTMLTextAreaElement)
 }
 
+/// Has the style engine hear the states of `element` that whether it is disabled decides. Answers whether it has any.
+pub(crate) fn record_disabled_state(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    let matches_disabled = element_matches_state(main_thread, element, StateFact::Disabled);
+    let matches_enabled = element_matches_state(main_thread, element, StateFact::Enabled);
+    if !matches_disabled && !matches_enabled {
+        return false;
+    }
+    record_element_state_changed(element, FfiStateFact::Disabled, matches_disabled);
+    record_element_state_changed(element, FfiStateFact::Enabled, matches_enabled);
+    if can_be_read_write(element) && !has_attribute(as_element(main_thread, element), ak::fly_string_raw!("readonly")) {
+        let is_read_write = element_matches_state(main_thread, element, StateFact::ReadWrite);
+        invalidate_after_read_write_state_change(main_thread, element, !is_read_write);
+    }
+    true
+}
+
 // An attribute is not only something selectors test by name: some of them decide a pseudo-class,
 // and the engine that owns state invalidation has to hear that as a state fact rather than infer it
 // from an attribute name. Each fact is published as the truth the element now has.
@@ -211,20 +227,9 @@ fn record_states_implied_by_attribute(
             if !descendant.is_element() {
                 continue;
             }
-            let matches_disabled = element_matches_state(main_thread, descendant, StateFact::Disabled);
-            let matches_enabled = element_matches_state(main_thread, descendant, StateFact::Enabled);
-            if !matches_disabled && !matches_enabled {
-                continue;
+            if record_disabled_state(main_thread, descendant) {
+                hooks::invalidate_style_after_validity_change(main_thread, descendant);
             }
-            record_element_state_changed(descendant, FfiStateFact::Disabled, matches_disabled);
-            record_element_state_changed(descendant, FfiStateFact::Enabled, matches_enabled);
-            if can_be_read_write(descendant)
-                && !has_attribute(as_element(main_thread, descendant), ak::fly_string_raw!("readonly"))
-            {
-                let is_read_write = element_matches_state(main_thread, descendant, StateFact::ReadWrite);
-                invalidate_after_read_write_state_change(main_thread, descendant, !is_read_write);
-            }
-            hooks::invalidate_style_after_validity_change(main_thread, descendant);
         }
     } else if named(ak::fly_string_raw!("placeholder")) {
         record_current_state(main_thread, element, FfiStateFact::PlaceholderShown);

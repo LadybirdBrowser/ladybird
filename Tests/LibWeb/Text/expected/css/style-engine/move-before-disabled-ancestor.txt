@@ -1,0 +1,37 @@
+outside
+  input: enabled read-write
+  textarea: enabled read-write
+  button: enabled read-only
+  select: enabled read-only
+in the disabled fieldset
+  input: disabled read-only
+  textarea: disabled read-only
+  button: disabled read-only
+  select: disabled read-only
+in its first legend
+  input: enabled read-write
+  textarea: enabled read-write
+  button: enabled read-only
+  select: enabled read-only
+in the disabled fieldset again
+  input: disabled read-only
+  textarea: disabled read-only
+  button: disabled read-only
+  select: disabled read-only
+outside again
+  input: enabled read-write
+  textarea: enabled read-write
+  button: enabled read-only
+  select: enabled read-only
+nested fieldset outside
+  fieldset: enabled read-only
+  input: enabled read-only
+nested fieldset in the disabled fieldset
+  fieldset: disabled read-only
+  input: disabled read-only
+option in the enabled group
+  option: enabled read-only
+option in the disabled group
+  option: disabled read-only
+option in the enabled group again
+  option: enabled read-only
