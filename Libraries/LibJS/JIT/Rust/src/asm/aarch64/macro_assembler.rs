@@ -145,6 +145,14 @@ fn arithmetic_immediate(imm: u64) -> Option<(u32, bool)> {
     }
 }
 
+/// The mask with every bit of a value of `width`.
+const fn all_ones(width: Width) -> u64 {
+    match width {
+        W32 => u32::MAX as u64,
+        W64 => u64::MAX,
+    }
+}
+
 /// How an integer operation uses an immediate.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ArithmeticOp {
@@ -466,6 +474,9 @@ impl MacroAssembler<'_> {
     fn branch_test(&mut self, width: Width, condition: Condition, value: Gpr, mask: u64, target: Label) {
         let zero_test = matches!(condition, Condition::Zero | Condition::Equal);
         let non_zero_test = matches!(condition, Condition::NonZero | Condition::NotEqual);
+        if mask == all_ones(width) && (zero_test || non_zero_test) {
+            return self.branch_compare_imm(width, condition, value, 0, target);
+        }
         if mask.is_power_of_two() && (zero_test || non_zero_test) {
             let bit = mask.trailing_zeros() as u8;
             if zero_test {
@@ -480,11 +491,7 @@ impl MacroAssembler<'_> {
     }
 
     fn test_mask(&mut self, width: Width, value: Gpr, mask: u64) {
-        let all_ones = match width {
-            W32 => u64::from(u32::MAX),
-            W64 => u64::MAX,
-        };
-        if mask == all_ones {
+        if mask == all_ones(width) {
             self.assembler.tst(width, value, value);
         } else if encode_logical_immediate(mask, width).is_some() {
             self.assembler.tst_imm(width, value, mask);
@@ -1049,8 +1056,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn branch32_memory_imm(&mut self, condition: Condition, address: &Address, imm: i32, target: Label) {
         self.load_store(MemOp::LdrW, ADDRESS_SCRATCH.0, address);
-        self.compare_imm(W32, ADDRESS_SCRATCH, i64::from(imm));
-        self.assembler.b_cond(condition_code(condition), target);
+        self.branch_compare_imm(W32, condition, ADDRESS_SCRATCH, i64::from(imm), target);
     }
 
     fn branch32_memory_cell(
@@ -1082,8 +1088,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn branch16_memory_imm(&mut self, condition: Condition, address: &Address, imm: u16, target: Label) {
         self.load_store(MemOp::Ldrh, ADDRESS_SCRATCH.0, address);
-        self.compare_imm(W32, ADDRESS_SCRATCH, i64::from(imm));
-        self.assembler.b_cond(condition_code(condition), target);
+        self.branch_compare_imm(W32, condition, ADDRESS_SCRATCH, i64::from(imm), target);
     }
 
     fn branch32_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label) {
@@ -1100,8 +1105,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn branch64_memory_imm(&mut self, condition: Condition, address: &Address, imm: i64, target: Label) {
         self.load_store(MemOp::LdrX, ADDRESS_SCRATCH.0, address);
-        self.compare_imm(W64, ADDRESS_SCRATCH, imm);
-        self.assembler.b_cond(condition_code(condition), target);
+        self.branch_compare_imm(W64, condition, ADDRESS_SCRATCH, imm, target);
     }
 
     fn branch_test32(&mut self, condition: Condition, value: Gpr, mask: u32, target: Label) {
