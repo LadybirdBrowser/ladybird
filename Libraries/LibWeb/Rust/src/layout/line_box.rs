@@ -204,6 +204,9 @@ impl LineBoxData {
         self.fragments.push(fragment);
     }
 
+    // The text loop calls this once per word or space. Let it discard
+    // the checks for edges, bidi and justification it knows are absent.
+    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     pub(super) fn add_fragment(
         &mut self,
