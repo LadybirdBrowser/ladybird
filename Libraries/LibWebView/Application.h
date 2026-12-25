@@ -368,7 +368,7 @@ public:
     void did_disconnect_request_server_client(int client_id);
     // Installs what every RequestServer asks the UI process for: cookies, and where to put the HSTS policies and
     // cookies of responses.
-    void configure_request_server_control_client(Requests::RequestControlClient&);
+    void configure_request_server_control_client(Requests::RequestControlClient&, RequestServerInstance&);
     RefPtr<BrowsingSession> session_for_request_server_client(int client_id) const;
     Vector<int> request_server_client_ids_for_testing(BrowsingSession const&) const;
 

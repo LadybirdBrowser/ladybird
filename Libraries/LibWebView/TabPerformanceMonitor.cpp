@@ -53,7 +53,7 @@ TabPerformanceMonitor& TabPerformanceMonitor::the()
     return *s_monitor;
 }
 
-void TabPerformanceMonitor::configure(Requests::RequestControlClient& requests)
+void TabPerformanceMonitor::configure(Requests::RequestControlClient& requests, RequestServerInstance& instance)
 {
     if (!s_monitor)
         return;
@@ -62,11 +62,14 @@ void TabPerformanceMonitor::configure(Requests::RequestControlClient& requests)
         requests.on_network_usage = nullptr;
         return;
     }
-    requests.on_network_usage = [](Vector<Requests::NetworkUsage> usage, u64 interval_microseconds) {
-        if (!s_monitor || !s_monitor->m_enabled)
+    requests.on_network_usage = [weak_instance = instance.make_weak_ptr()](Vector<Requests::NetworkUsage> usage, u64 interval_microseconds) {
+        auto instance = weak_instance.strong_ref();
+        if (!instance || !s_monitor || !s_monitor->m_enabled)
             return;
         auto now = MonotonicTime::now();
         for (auto const& entry : usage) {
+            if (!instance->has_client_or_ui_client(entry.client_id))
+                continue;
             // RequestServer names the client and its process names the page, so a process only charges its own pages.
             auto* process = process_holding_request_server_client(entry.client_id);
             if (!process) {
@@ -109,7 +112,7 @@ void TabPerformanceMonitor::config_variable_changed(ConfigVariableID id)
         m_tabs.clear();
     }
     Application::request_server_manager().for_each_instance([](RequestServerInstance& instance) {
-        configure(instance.control_client());
+        configure(instance.control_client(), instance);
         return IterationDecision::Continue;
     });
     if (!m_enabled)
