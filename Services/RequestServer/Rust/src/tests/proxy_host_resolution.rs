@@ -66,6 +66,26 @@ fn no_proxy_needs_no_lookup_or_pin() {
 }
 
 #[test]
+fn loopback_hosts_use_no_proxy() {
+    run_test(default_options(), async |mut service| {
+        let client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        set_http_proxy(&mut service, Some(("proxy.example", 3128))).await;
+        let urls = [
+            "http://127.0.0.1:2/",
+            "http://[::1]:2/",
+            "http://localhost:2/",
+            "http://a.localhost:2/",
+        ];
+        for (request_id, url) in (1..).zip(urls) {
+            assert!(
+                !looks_a_name_up_to_connect(&mut service, &client, request_id, url).await,
+                "{url}"
+            );
+        }
+    });
+}
+
+#[test]
 fn proxy_given_as_an_address_needs_no_lookup_or_pin() {
     run_test(default_options(), async |mut service| {
         let client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;

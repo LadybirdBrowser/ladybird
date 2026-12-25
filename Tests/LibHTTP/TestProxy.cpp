@@ -121,3 +121,14 @@ TEST_CASE(no_proxy_matching)
     configuration = configuration_from({ { "all_proxy"sv, "http://proxy"sv }, { "NO_PROXY"sv, "*"sv } });
     EXPECT(!is_proxied("https://example.com/"sv));
 }
+
+TEST_CASE(loopback_hosts_use_no_proxy)
+{
+    auto configuration = configuration_from({ { "all_proxy"sv, "http://proxy"sv } });
+    auto is_proxied = [&](StringView string) { return configuration.proxy_for(url(string)).has_value(); };
+
+    for (auto string : { "http://localhost/"sv, "http://LOCALHOST./"sv, "https://a.localhost/"sv, "ws://127.0.0.1/"sv, "wss://127.255.255.255/"sv, "http://[::1]/"sv })
+        EXPECT(!is_proxied(string));
+    for (auto string : { "http://notlocalhost/"sv, "http://localhost.example/"sv, "http://126.0.0.1/"sv, "http://0.0.0.0/"sv, "http://[::2]/"sv })
+        EXPECT(is_proxied(string));
+}

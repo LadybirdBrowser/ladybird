@@ -121,6 +121,19 @@ fn ipv6_address_matches(address: Ipv6Addr, entry: &str) -> bool {
     u128::from(address) & mask == u128::from(network_address) & mask
 }
 
+/// Whether a serialized host is the user's own computer, which a proxy would take to mean itself.
+fn is_loopback(host: &str) -> bool {
+    if let Some(address) = host.strip_prefix('[').and_then(|host| host.strip_suffix(']')) {
+        return address.parse::<Ipv6Addr>().is_ok_and(|address| address.is_loopback());
+    }
+    if let Ok(address) = host.parse::<Ipv4Addr>() {
+        return address.is_loopback();
+    }
+    let name = host.strip_suffix('.').unwrap_or(host);
+    let last_label = name.rsplit('.').next().unwrap_or(name);
+    last_label.eq_ignore_ascii_case("localhost")
+}
+
 impl ProxyConfiguration {
     pub fn is_empty(&self) -> bool {
         self.http_proxy.is_none() && self.https_proxy.is_none()
@@ -134,7 +147,8 @@ impl ProxyConfiguration {
             _ => return None,
         };
         let proxy = proxy.as_ref()?;
-        if self.is_excluded(host?) {
+        let host = host?;
+        if is_loopback(host) || self.is_excluded(host) {
             return None;
         }
         Some(proxy)
@@ -272,5 +286,32 @@ mod tests {
         assert!(is_proxied("[2001:db8::1]"));
 
         assert!(configuration(&["*"]).proxy_for("https", Some("a.example")).is_none());
+    }
+
+    #[test]
+    fn loopback_hosts() {
+        let configuration = configuration(&[]);
+        for host in [
+            "localhost",
+            "LOCALHOST.",
+            "a.localhost",
+            "127.0.0.1",
+            "127.255.255.255",
+            "[::1]",
+        ] {
+            for scheme in ["http", "https", "ws", "wss"] {
+                assert_eq!(configuration.proxy_for(scheme, Some(host)), None, "{scheme}://{host}");
+            }
+        }
+        for host in [
+            "notlocalhost",
+            "localhost.example",
+            "126.0.0.1",
+            "128.0.0.1",
+            "0.0.0.0",
+            "[::2]",
+        ] {
+            assert!(configuration.proxy_for("http", Some(host)).is_some(), "{host}");
+        }
     }
 }
