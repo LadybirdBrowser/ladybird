@@ -209,9 +209,7 @@ impl AnimationEffectRecord {
             end_delay: timing.end_delay,
             iteration_duration: timing.iteration_duration,
             description: Arc::new(EffectDescription::new(id)),
-            timing_function_serialization: RetainedUtf16FlyString::from_utf16(
-                &"linear".encode_utf16().collect::<Vec<_>>(),
-            ),
+            timing_function_serialization: RetainedUtf16FlyString::from_fly_string(ak::fly_string!("linear")),
             associated_animation: WeakAnimationHandle::default(),
             target_element: None,
             pseudo_element_serialization: RetainedUtf16FlyString::none(),
