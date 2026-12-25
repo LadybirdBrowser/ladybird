@@ -823,14 +823,20 @@ pub extern "C" fn web_html_window_create(window: &LentCppCell<cpp_class::Window>
     state
 }
 
-/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_window_set_associated_document(
     window: &LentCppCell<cpp_class::Window>,
     document: &LentCppCell<cpp_class::Document>,
 ) {
-    let vm = window.vm();
-    let (window, document) = (CppWindow::from_lent(window), CppDocument::from_lent(document));
+    set_associated_document(
+        window.vm(),
+        &CppWindow::from_lent(window),
+        &CppDocument::from_lent(document),
+    );
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window
+pub(crate) fn set_associated_document(vm: &Vm, window: &CppWindow, document: &CppDocument) {
     if window
         .associated_document_if_any()
         .is_none_or(|associated_document| associated_document.as_ptr() != document.as_ptr())

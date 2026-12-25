@@ -277,7 +277,7 @@ pub(crate) struct ElementDefinitionOptions {
 }
 
 impl CustomElementRegistry {
-    fn create(vm: &Vm, global_document: Option<CppDocument>, is_scoped: bool) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, global_document: Option<CppDocument>, is_scoped: bool) -> Ref<Self> {
         allocate(vm, |_| Self {
             global_document,
             is_scoped,

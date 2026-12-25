@@ -14,7 +14,6 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16String;
 use ak::Utf16StringUnits;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
@@ -53,7 +52,7 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
-pub(super) fn shared_declarative_refresh_steps(
+pub(crate) fn shared_declarative_refresh_steps(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     input: Utf16StringUnits<'_>,
@@ -243,19 +242,6 @@ pub(super) fn shared_declarative_refresh_steps(
     if meta.is_some() && core.has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded) {
         run(main_thread, document, Operation::StartActiveRefreshTimer);
     }
-}
-
-/// Runs the shared declarative refresh steps for a `Refresh` header, whose value `input` is the raw word of.
-///
-/// # Safety
-///
-/// `input` must be the raw word of a string that lives for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_shared_declarative_refresh_steps(document: EntryNode<'_>, input: usize) {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let input = unsafe { Utf16String::from_raw_borrowed(input) };
-    shared_declarative_refresh_steps(&mut main_thread, document, input.as_units(), None);
 }
 
 fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_record: Url, meta_is_given: bool) {

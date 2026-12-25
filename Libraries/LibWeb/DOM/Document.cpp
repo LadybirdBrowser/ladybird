@@ -34,7 +34,6 @@
 #include <LibGC/RootVector.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
-#include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
@@ -125,7 +124,6 @@
 #include <LibWeb/HTML/HTMLTitleElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/History.h>
-#include <LibWeb/HTML/LinkHeaders.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
 #include <LibWeb/HTML/MessageEvent.h>
@@ -141,8 +139,6 @@
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
-#include <LibWeb/HTML/Scripting/WindowRealm.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
@@ -175,6 +171,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
+#include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/TagNames.h>
@@ -281,293 +278,127 @@ static CSS::ComputedValuesFFI::FfiUtf16View ffi_utf16_view(Utf16View view)
     };
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialise-the-document-object
-WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type, Utf16FlyString content_type, HTML::NavigationParams const& navigation_params, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery)
+static RustFFI::OriginList* origin_list_to_rust(Vector<URL::Origin> const& origins)
 {
-    // 1. Let unsafeNavigationStartTime be the unsafe shared current time.
-    // AD-HOC: Taken before navigable's active document unloads, as the document is created after that.
-    auto unsafe_navigation_start_time = navigation_params.unsafe_navigation_start_time.value_or(HighResolutionTime::unsafe_shared_current_time());
+    auto* list = RustFFI::rust_dom_create_origin_list();
+    for (auto const& origin : origins)
+        URL::RustIntegration::lend_origin_to_ffi(origin, [&](auto const& ffi_origin) { RustFFI::rust_dom_origin_list_append(list, &ffi_origin); });
+    return list;
+}
 
-    // 3. Let browsingContext be the result of obtaining a browsing context to use for a navigation response given navigationParams.
-    // NB: The navigation obtained the browsing context during population.
-    GC::Ref browsing_context = *navigation_params.browsing_context;
+namespace {
 
+// NB: Laid out as DocumentInitializationAbi in Bindings/Rust/src/dom/document.rs.
+struct DocumentInitializationABI {
+    double const* unsafe_navigation_start_time;
+    URL::FFI::RustUrl const* creation_url;
+    URL::FFI::RustUrl const* about_base_url;
+    URL::FFI::RustUrl const* referrer;
+    URL::FFI::FfiOrigin const* origin;
+    RustFFI::OriginList* internal_ancestor_origin_objects_list;
+    Fetch::Infrastructure::FetchTimingInfo* fetch_timing_info;
+    ResourceTiming::ResponseBodyInfoABI body_info;
+    HTML::SandboxingFlagSet sandboxing_flags;
+    u16 redirect_count;
+    u8 navigation_timing_type;
+    bool agent_cluster_is_origin_keyed;
+    bool text_directive_user_activation;
+};
+
+}
+
+extern "C" {
+// Defined in Bindings/Rust/src/dom/document.rs.
+Document* web_dom_document_create_and_initialize(HTML::NavigationParams const&, HTML::Window* window_to_reuse, bool is_html_document, FlatPtr content_type, DocumentInitializationABI);
+
+// Called by Bindings/Rust/src/dom/document.rs.
+Document* web_dom_document_create_for_navigation(HTML::NavigationParams const&, HTML::Window&, bool is_html_document);
+void web_dom_document_initialize_from_navigation_params(Document&, HTML::NavigationParams const&);
+}
+
+GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString const& content_type, HTML::NavigationParams const& navigation_params, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery)
+{
     auto const& initialization = navigation_params.initialization;
-
-    // 4. Let permissionsPolicy be the result of creating a permissions policy from a response given navigable's
-    //    container, navigationParams's origin, and navigationParams's response.
-    // 5. Let creationURL be navigationParams's response's URL.
-    // 6. If navigationParams's request is non-null, then set creationURL to navigationParams's request's current URL.
-    // NB: These steps ran when navigationParams's initialization was prepared.
-    auto const& creation_url = initialization.creation_url;
-
-    // 7. Let fetchTimingInfo be null.
-    // 8. If navigationParams's fetch controller is not null, then set fetchTimingInfo to the result of extracting the
-    //    full timing info from navigationParams's fetch controller.
+    auto to_rust = [](URL::URL const& url) { return url.to_rust(); };
+    auto creation_url = initialization.creation_url.to_rust();
+    auto about_base_url = navigation_params.about_base_url.map(to_rust);
+    auto referrer = initialization.referrer.map(to_rust);
     auto fetch_timing_info = navigation_params.fetch_timing_info;
 
-    // 9. Let window be null.
-    // 10. If browsingContext's active document's is initial about:blank is true, and browsingContext's active
-    //     document's origin is same origin-domain with navigationParams's origin, then set window to browsingContext's
-    //     active window.
-    // NB: These steps ran when navigationParams was prepared.
-    auto window = navigation_params.window_to_reuse;
-
-    // 11. Otherwise:
-    if (!window) {
-        auto const& new_window = initialization.window.get<HTML::NewWindow>();
-
-        // 1. Let oacHeader be the result of getting a structured field value given `Origin-Agent-Cluster` and "item"
-        //    from navigationParams's response's header list.
-        // 2. Let requestsOAC be true if oacHeader is not null and oacHeader[0] is the boolean true; otherwise false.
-        // 3. If navigationParams's reserved environment is a non-secure context, then set requestsOAC to false.
-        // 4. Let agent be the result of obtaining a similar-origin window agent given navigationParams's origin,
-        //    browsingContext's group, and requestsOAC.
-        // NB: These steps ran when navigationParams's initialization was prepared.
-
-        // 5. Let realmExecutionContext be the result of creating a new realm given agent and the following customizations:
-        auto realm_execution_context = HTML::create_window_realm(window, *browsing_context, new_window.cross_origin_isolation_mode);
-
-        // 6. Set window to the global object of realmExecutionContext's Realm component.
-        window = as_if<HTML::Window>(Bindings::global_of_realm_execution_context(realm_execution_context));
-        VERIFY(window);
-
-        // 7. Let topLevelCreationURL be creationURL.
-        // 8. Let topLevelOrigin be navigationParams's origin.
-        // 9. If navigable's container is not null:
-        //    1. Let parentEnvironment be navigable's container's relevant settings object.
-        //    2. Set topLevelCreationURL to parentEnvironment's top-level creation URL.
-        //    3. Set topLevelOrigin to parentEnvironment's top-level origin.
-        // NB: These steps ran when navigationParams's initialization was prepared.
-
-        // 10. Set up a window environment settings object with creationURL, realmExecutionContext,
-        //     navigationParams's reserved environment, topLevelCreationURL, and topLevelOrigin.
-        HTML::WindowEnvironmentSettingsObject::setup(
-            browsing_context->page(),
-            creation_url,
-            move(realm_execution_context),
-            new_window.top_level_creation_url,
-            new_window.top_level_origin,
-            new_window.agent_cluster_id,
-            new_window.cross_origin_isolation_mode,
-            initialization.environment_id);
-    }
-    // AD-HOC: The spec leaves the reused window's environment settings object with the creation URL of the initial
-    //         about:blank document, so CookieStore and the Clients API would see about:blank in place of the URL of
-    //         the document that replaced it. See https://github.com/whatwg/html/issues/2456
-    else {
-        HTML::relevant_settings_object(*window).set_creation_url(creation_url);
-    }
-
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
-    // 4.1. Set settings object's id to reservedEnvironment's id, target browsing context to reservedEnvironment's
-    //      target browsing context, and active service worker to reservedEnvironment's active service worker.
-    // 5. Otherwise, set settings object's id to a new unique opaque string, settings object's target browsing context
-    //    to null, and settings object's active service worker to null.
-    // https://w3c.github.io/ServiceWorker/#control-and-use-window-client
-    // NOTE: For an initial replacement navigation, the initial window client that was created when the browsing context
-    //       was created is reused, but the active service worker is determined by the same behavior as above.
-    // NB: The Hub holds the reserved environment's active service worker, and names it for either window.
-    HTML::relevant_settings_object(*window).active_service_worker = initialization.active_service_worker;
-
-    as<HTML::WindowEnvironmentSettingsObject>(HTML::relevant_settings_object(*window)).set_agent_cluster_is_origin_keyed(initialization.agent_cluster_is_origin_keyed);
-
-    // 12. Let loadTimingInfo be a new document load timing info.
-    RustFFI::DocumentLoadTimingInfo load_timing_info {};
-
-    // NB: Steps 15 and 16 run before document is created, as document copies loadTimingInfo.
-    // 15. If fetchTimingInfo is not null, then set loadTimingInfo's navigation start time to fetchTimingInfo's start
-    //     time.
-    if (fetch_timing_info) {
-        load_timing_info.navigation_start_time = fetch_timing_info->start_time();
-    }
-    // 16. Otherwise, set loadTimingInfo's navigation start time to the result of coarsening unsafeNavigationStartTime
-    //     given window's relevant settings object's cross-origin isolated capability.
-    else {
-        load_timing_info.navigation_start_time = HighResolutionTime::coarsen_time(unsafe_navigation_start_time, HTML::relevant_settings_object(*window).cross_origin_isolated_capability());
-    }
-
-    // 13. Let document be a new Document, with
-    //     type: type
-    //     content type: contentType
-    //     origin: navigationParams's origin
-    //     browsing context: browsingContext
-    //     policy container: navigationParams's policy container
-    //     permissions policy: permissionsPolicy
-    //     active sandboxing flag set: navigationParams's final sandboxing flag set
-    //     opener policy: navigationParams's cross-origin opener policy
-    //     load timing info: loadTimingInfo
-    //     was created via cross-origin redirects: true if navigationParams's response's redirect taint is not
-    //     "same-origin"; otherwise false
-    //     during-loading navigation ID for WebDriver BiDi: navigationParams's id
-    //     URL: creationURL
-    //     current document readiness: "loading"
-    //     about base URL: navigationParams's about base URL
-    //     allow declarative shadow roots: true
-    //     custom element registry: A new CustomElementRegistry object.
-    auto document = Document::create<HTML::HTMLDocument>(browsing_context->page(), *window);
-    document->set_window(*window);
-    document->set_document_type(type);
-    document->set_content_type(move(content_type));
-    document->set_origin(initialization.origin);
-    document->set_browsing_context(browsing_context);
-    RustFFI::rust_dom_document_set_navigable_awaiting_activation(document.ptr(), navigation_params.navigable.ptr());
-    document->set_policy_container(*navigation_params.policy_container);
-    document->set_opener_policy(initialization.opener_policy);
-    document->m_permissions_policy = initialization.permissions_policy;
-    document->set_active_sandboxing_flag_set(initialization.sandboxing_flags);
-    document->m_navigation_id = navigation_params.id;
-
-    // INTEROP: A document that a reload or a traversal populates has no navigation ID, and other engines give its load
-    //          one for WebDriver BiDi.
-    if (!document->m_navigation_id.has_value() && WebDriver::BiDi::is_active())
-        document->m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
-    document->set_load_timing_info(load_timing_info);
-    document->m_document_core.was_created_via_cross_origin_redirects = navigation_params.response->redirect_taint() != Fetch::Infrastructure::RedirectTaint::SameOrigin;
-    document->set_about_base_url(navigation_params.about_base_url);
-    document->set_url(creation_url);
-    document->set_id(initialization.document_id);
-
-    // AD-HOC: Record when the readiness becomes "loading" for PerformanceTiming's domLoading. The window is not yet
-    //         associated with document, so relate the time to loadTimingInfo directly.
-    document->load_timing_info().dom_loading_time = HighResolutionTime::coarsen_time(HighResolutionTime::unsafe_shared_current_time() - load_timing_info.navigation_start_time, HTML::relevant_settings_object(*window).cross_origin_isolated_capability());
-    document->m_document_core.readiness = RustFFI::DocumentReadyState::Loading;
-    document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-    document->set_custom_element_registry(HTML::CustomElementRegistry::create_global(*document));
-
-    // NOTE: Non-standard: Pull out the Last-Modified header for use in the lastModified property.
-    if (auto maybe_last_modified = navigation_params.response->header_list()->get("Last-Modified"sv); maybe_last_modified.has_value()) {
-        // rfc9110, 8.8.2: The Last-Modified header field must be in GMT time zone.
-        if (auto last_modified = AK::UnixDateTime::parse("%a, %d %b %Y %H:%M:%S GMT"sv, maybe_last_modified.value(), true); last_modified.has_value()) {
-            document->m_document_core.last_modified = last_modified->milliseconds_since_epoch();
-            document->m_document_core.has_last_modified = true;
-        }
-    }
-
-    // NOTE: Non-standard: Pull out the Content-Language header to determine the document's language.
-    if (auto maybe_http_content_language = navigation_params.response->header_list()->get("Content-Language"sv); maybe_http_content_language.has_value()) {
-        if (auto maybe_content_language = Utf16String::try_from_utf8(maybe_http_content_language->view()); !maybe_content_language.is_error())
-            document->m_document_core.http_content_language = maybe_content_language.release_value();
-    }
-
-    // 14. Set window's associated Document to document.
-    window->set_associated_document(*document);
-
-    // https://w3c.github.io/webappsec-upgrade-insecure-requests/#nesting
-    // AD-HOC: A Document in a child navigable inherits the insecure requests policy of its container's node document
-    //         when it is created, as Chromium and WebKit do, instead of through its browsing context.
-    if (navigation_params.navigable->parent()) {
-        auto container_state = navigation_params.navigable->container_state();
-        document->policy_container()->inherit_insecure_requests_policy(container_state.document.policy_container.insecure_requests_policy, container_state.document.policy_container.upgrade_insecure_navigations_set);
-    }
-
-    // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
-    //     objects list creation steps given document and navigationParams's iframe element referrer policy.
-    // NB: The steps ran where navigationParams's document initialization was prepared.
-    document->set_internal_ancestor_origin_objects_list(navigation_params.initialization.internal_ancestor_origin_objects_list);
-    document->set_container_document_origins(navigation_params.initialization.container_document_origins);
-
-    // 18. Set document's ancestor origins list to the result of running the ancestor origins list creation steps given
-    //     document.
-    document->set_ancestor_origins_list(document->ancestor_origins_list_creation_steps());
-
-    // 19. Run CSP initialization for a Document given document.
-    // NB: No directive has an initialization algorithm that does anything for a Document. The sandbox directive sets
-    //     its flags as the navigation params are created.
-
-    // AD-HOC: A document of a WebExtension's origin gets the extension's API before any script of it runs.
-    WebExtensions::document_was_created(*document);
-
-    // AD-HOC: The document gets the content scripts of extensions that the Hub chose for it, which run once it is active.
-    WebExtensions::document_has_content_scripts(*document, navigation_params.initialization.content_scripts);
-
-    // 20. If navigationParams's request is non-null:
-    //     1. Set document's referrer to the empty string.
-    //     2. Let referrer be navigationParams's request's referrer.
-    //     3. If referrer is a URL record, then set document's referrer to the serialization of referrer.
-    // NB: initialization holds the referrer only if the request is non-null and its referrer is a URL.
-    if (initialization.referrer.has_value())
-        document->set_referrer(utf16_string_from_url_ascii(initialization.referrer->serialize()));
-
-    if (initialization.text_directive_user_activation)
-        RustFFI::rust_html_set_text_directive_user_activation(document.ptr());
-    document->m_browsing_context_group_has_remote_contexts = initialization.browsing_context_group_has_multiple_contexts;
-    if (initialization.navigation_cache_mode.has_value()) {
-        document->m_navigation_cache_mode = *initialization.navigation_cache_mode;
-    } else if (navigation_params.navigable->parent()) {
-        // AD-HOC: A document with no navigation request inherits its container's cache mode while loading.
-        document->m_navigation_cache_mode = navigation_params.navigable->container_state().document.cache_mode_while_loading;
-    }
-    document->m_created_for_a_history_traversal = navigation_params.navigation_timing_type == Bindings::NavigationTimingType::BackForward;
-
-    // 21. If fetchTimingInfo is not null:
-    if (fetch_timing_info) {
-        // 1. Let redirectCount be 0.
-        // 2. If navigationParams's response's redirect taint is "same-origin", or all of the following are true:
-        //    - navigationParams's request's client is null, or navigationParams's request's referrer is not
-        //      "no-referrer", and
-        //    - navigation TAO check given navigationParams's response and navigationParams's origin returns success,
-        //    then set redirectCount to navigationParams's request's redirect count.
-        // NB: These steps ran when navigationParams's initialization was prepared.
-
-        // 3. Create the navigation timing entry for document, given fetchTimingInfo, redirectCount, navigationParams's
-        //    navigation timing type, navigationParams's response's service worker timing info, navigationParams's
-        //    response's cache state, 0, and navigationParams's response's body info.
-        NavigationTiming::create_the_navigation_timing_entry(
-            *document,
-            fetch_timing_info.release_nonnull(),
-            initialization.redirect_count,
-            navigation_params.navigation_timing_type,
-            navigation_params.response->cache_state(),
-            navigation_params.response->body_info(),
-            navigation_params.response->status());
-    }
-    // 22. Otherwise:
-    else {
-        // 1. Let fallbackTimingInfo be a new fetch timing info whose start time is loadTimingInfo's navigation start
-        //    time.
-        auto fallback_timing_info = Fetch::Infrastructure::FetchTimingInfo::create();
-        fallback_timing_info->set_start_time(load_timing_info.navigation_start_time);
-
-        // 2. Create the navigation timing entry for document, given fallbackTimingInfo, 0, navigationParams's navigation
-        //    timing type, navigationParams's response's service worker timing info, navigationParams's response's cache
-        //    state, 0, and navigationParams's response's body info.
-        NavigationTiming::create_the_navigation_timing_entry(
-            *document,
-            fallback_timing_info,
-            0,
-            navigation_params.navigation_timing_type,
-            navigation_params.response->cache_state(),
-            navigation_params.response->body_info(),
-            navigation_params.response->status());
-    }
+    GC::Ptr<Document> document;
+    URL::RustIntegration::lend_origin_to_ffi(initialization.origin, [&](URL::FFI::FfiOrigin const& origin) {
+        document = web_dom_document_create_and_initialize(navigation_params, navigation_params.window_to_reuse.ptr(), type == Type::HTML, content_type.raw_identity(),
+            {
+                .unsafe_navigation_start_time = navigation_params.unsafe_navigation_start_time.has_value() ? &navigation_params.unsafe_navigation_start_time.value() : nullptr,
+                .creation_url = &creation_url,
+                .about_base_url = about_base_url.has_value() ? &about_base_url.value() : nullptr,
+                .referrer = referrer.has_value() ? &referrer.value() : nullptr,
+                .origin = &origin,
+                .internal_ancestor_origin_objects_list = origin_list_to_rust(initialization.internal_ancestor_origin_objects_list),
+                .fetch_timing_info = fetch_timing_info.leak_ref(),
+                .body_info = ResourceTiming::response_body_info_to_abi(navigation_params.response->body_info()),
+                .sandboxing_flags = initialization.sandboxing_flags,
+                .redirect_count = initialization.redirect_count,
+                .navigation_timing_type = to_underlying(navigation_params.navigation_timing_type),
+                .agent_cluster_is_origin_keyed = initialization.agent_cluster_is_origin_keyed,
+                .text_directive_user_activation = initialization.text_directive_user_activation,
+            });
+    });
 
     // AD-HOC: Retain the transport of the adopted response body, so aborting the document cancels its main resource,
     //         which is not in its fetch group.
     document->m_ongoing_navigation_fetch = inline_content_body_delivery ? move(inline_content_body_delivery) : navigation_params.body_delivery();
+    return *document;
+}
 
-    // 23. If navigationParams's response has a `Refresh` header:
-    if (auto maybe_refresh = navigation_params.response->header_list()->get("Refresh"sv); maybe_refresh.has_value()) {
-        // 1. Let value be the isomorphic decoding of the value of the header.
-        auto value = TextCodec::isomorphic_decode_to_utf16(maybe_refresh.value());
+Document* web_dom_document_create_for_navigation(HTML::NavigationParams const& navigation_params, HTML::Window& window, bool is_html_document)
+{
+    auto document = Document::create<HTML::HTMLDocument>(navigation_params.browsing_context->page(), window);
+    document->set_window(window);
+    document->set_document_type(is_html_document ? Document::Type::HTML : Document::Type::XML);
+    return document.ptr();
+}
 
-        // 2. Run the shared declarative refresh steps with document and value.
-        RustFFI::rust_html_shared_declarative_refresh_steps(document.ptr(), value.raw_identity());
+void web_dom_document_initialize_from_navigation_params(Document& document, HTML::NavigationParams const& navigation_params)
+{
+    document.initialize_from_navigation_params(navigation_params);
+}
+
+void Document::initialize_from_navigation_params(HTML::NavigationParams const& navigation_params)
+{
+    auto const& initialization = navigation_params.initialization;
+
+    set_browsing_context(navigation_params.browsing_context);
+    set_policy_container(*navigation_params.policy_container);
+    set_opener_policy(initialization.opener_policy);
+    set_permissions_policy(initialization.permissions_policy);
+    m_navigation_id = navigation_params.id;
+
+    // INTEROP: A document that a reload or a traversal populates has no navigation ID, and other engines give its load
+    //          one for WebDriver BiDi.
+    if (!m_navigation_id.has_value() && WebDriver::BiDi::is_active())
+        m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
+    set_id(initialization.document_id);
+
+    set_container_document_origins(initialization.container_document_origins);
+
+    m_browsing_context_group_has_remote_contexts = initialization.browsing_context_group_has_multiple_contexts;
+    m_created_for_a_history_traversal = navigation_params.navigation_timing_type == Bindings::NavigationTimingType::BackForward;
+    if (initialization.navigation_cache_mode.has_value())
+        m_navigation_cache_mode = *initialization.navigation_cache_mode;
+
+    if (navigation_params.navigable->parent()) {
+        auto container_document = navigation_params.navigable->container_state().document;
+
+        // https://w3c.github.io/webappsec-upgrade-insecure-requests/#nesting
+        // AD-HOC: A Document in a child navigable inherits the insecure requests policy of its container's node
+        //         document when it is created, as Chromium and WebKit do, instead of through its browsing context.
+        policy_container()->inherit_insecure_requests_policy(container_document.policy_container.insecure_requests_policy, container_document.policy_container.upgrade_insecure_navigations_set);
+
+        // AD-HOC: A document with no navigation request inherits its container's cache mode while loading.
+        if (!initialization.navigation_cache_mode.has_value())
+            m_navigation_cache_mode = container_document.cache_mode_while_loading;
     }
-
-    // FIXME: 24. If navigationParams's commit early hints is not null, then call navigationParams's commit early hints
-    //        with document.
-
-    // 25. Process link headers given document, navigationParams's response, and "pre-media".
-    HTML::process_link_headers(*document, navigation_params.response->header_list(), creation_url, HTML::LinkHeaderPhase::PreMedia);
-
-    // FIXME: 26. If navigable is a top-level traversable, then process the `Speculation-Rules` header given document
-    //        and navigationParams's response.
-
-    // FIXME: 27. Potentially free deferred fetch quota for document.
-
-    // 28. Return document.
-    return document;
 }
 
 bool Document::check_if_a_text_directive_can_be_scrolled(Optional<URL::Origin> const& initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
@@ -5785,14 +5616,6 @@ void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL con
 
     page().client().page_did_request_document_cookie_version_index(relevant_settings_object(), unique_id(), *new_domain);
     m_cookie_version_index = {};
-}
-
-static RustFFI::OriginList* origin_list_to_rust(Vector<URL::Origin> const& origins)
-{
-    auto* list = RustFFI::rust_dom_create_origin_list();
-    for (auto const& origin : origins)
-        URL::RustIntegration::lend_origin_to_ffi(origin, [&](auto const& ffi_origin) { RustFFI::rust_dom_origin_list_append(list, &ffi_origin); });
-    return list;
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list

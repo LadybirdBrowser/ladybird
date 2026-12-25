@@ -84,7 +84,6 @@ use crate::html::form_owner;
 use crate::html::html_image_element::republish_presentational_hints;
 use crate::html::navigable::LocalNavigableRef;
 use crate::html::navigable::NavigableRef;
-use crate::html::navigable::RawLocalNavigableRef;
 use crate::html::navigable::RawNullableNavigableRef;
 use crate::html::navigable::ReceiveLentValue;
 use crate::html::navigable::ReceiveNavigable;
@@ -575,7 +574,7 @@ impl OriginList {
     /// # Safety
     ///
     /// `list` must be a list of rust_dom_create_origin_list() that C++ hands over.
-    unsafe fn into_origins(list: NonNull<Self>) -> Vec<Origin> {
+    pub unsafe fn into_origins(list: NonNull<Self>) -> Vec<Origin> {
         // SAFETY: Guaranteed by the caller.
         unsafe { Box::from_raw(list.as_ptr()) }.0
     }
@@ -1020,18 +1019,6 @@ pub extern "C" fn rust_dom_document_set_node_navigable(document: EntryNode<'_>, 
             navigable.map(|navigable| *navigable).into(),
         );
     };
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_set_navigable_awaiting_activation(
-    document: EntryNode<'_>,
-    navigable: RawLocalNavigableRef,
-) {
-    let (main_thread, document) = document.enter();
-    document
-        .document_core()
-        .navigable_awaiting_activation()
-        .set(&main_thread, Some(navigable));
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-navigables

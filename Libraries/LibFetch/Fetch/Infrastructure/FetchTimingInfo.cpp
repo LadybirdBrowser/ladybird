@@ -168,6 +168,7 @@ struct FetchTimingInfoABI {
 };
 
 extern "C" {
+FETCH_API FetchTimingInfo* web_fetch_timing_info_create(HighResolutionTime::DOMHighResTimeStamp start_time);
 FETCH_API void web_fetch_timing_info_read(FetchTimingInfo const*, FetchTimingInfoABI*);
 FETCH_API void web_fetch_timing_info_alpn_negotiated_protocol(FetchTimingInfo const*, void* context, void (*callback)(void*, ReadonlyBytes));
 FETCH_API void web_fetch_timing_info_for_each_server_timing_header(FetchTimingInfo const*, void* context, void (*callback)(void*, ReadonlyBytes));
@@ -175,6 +176,13 @@ FETCH_API void web_fetch_timing_info_unref(FetchTimingInfo*);
 }
 
 extern "C" {
+
+FetchTimingInfo* web_fetch_timing_info_create(HighResolutionTime::DOMHighResTimeStamp start_time)
+{
+    auto timing_info = FetchTimingInfo::create();
+    timing_info->set_start_time(start_time);
+    return &timing_info.leak_ref();
+}
 
 void web_fetch_timing_info_read(FetchTimingInfo const* timing_info, FetchTimingInfoABI* values)
 {

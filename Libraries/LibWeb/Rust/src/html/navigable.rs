@@ -331,6 +331,13 @@ impl NavigableRef {
         unsafe { web_html_navigable_is_local(self) }.then_some(LocalNavigableRef(self))
     }
 
+    /// # Safety
+    ///
+    /// The navigable must be an HTML::LocalNavigable.
+    pub unsafe fn as_local_unchecked(self) -> LocalNavigableRef {
+        LocalNavigableRef(self)
+    }
+
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-parent
     pub fn parent(self) -> Option<NavigableRef> {
         self.core().parent.get()

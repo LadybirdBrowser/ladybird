@@ -14,6 +14,8 @@
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
+#include <LibWeb/HTML/Scripting/WindowRealm.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -27,6 +29,9 @@ extern "C" {
 // Called by Bindings/Rust/src/html/navigation_params.rs.
 LocalNavigable* web_html_navigation_params_navigable(NavigationParams const&);
 Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(NavigationParams const&);
+GC::Cell* web_html_navigation_params_create_window_realm(NavigationParams const&);
+void web_html_navigation_params_set_up_a_window_environment_settings_object(NavigationParams const&, GC::Cell* realm_execution_context);
+void web_html_navigation_params_set_active_service_worker(NavigationParams const&, EnvironmentSettingsObject&);
 
 // Called by Bindings/Rust/src/html/navigable.rs.
 DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
@@ -82,6 +87,32 @@ LocalNavigable* web_html_navigation_params_navigable(NavigationParams const& nav
 Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(NavigationParams const& navigation_params)
 {
     return navigation_params.response.ptr();
+}
+
+GC::Cell* web_html_navigation_params_create_window_realm(NavigationParams const& navigation_params)
+{
+    GC::Ptr<Window> window;
+    return create_window_realm(window, *navigation_params.browsing_context, navigation_params.initialization.window.get<NewWindow>().cross_origin_isolation_mode).ptr();
+}
+
+void web_html_navigation_params_set_up_a_window_environment_settings_object(NavigationParams const& navigation_params, GC::Cell* realm_execution_context)
+{
+    auto const& initialization = navigation_params.initialization;
+    auto const& new_window = initialization.window.get<NewWindow>();
+    WindowEnvironmentSettingsObject::setup(
+        navigation_params.browsing_context->page(),
+        initialization.creation_url,
+        *realm_execution_context,
+        new_window.top_level_creation_url,
+        new_window.top_level_origin,
+        new_window.agent_cluster_id,
+        new_window.cross_origin_isolation_mode,
+        initialization.environment_id);
+}
+
+void web_html_navigation_params_set_active_service_worker(NavigationParams const& navigation_params, EnvironmentSettingsObject& settings_object)
+{
+    settings_object.active_service_worker = navigation_params.initialization.active_service_worker;
 }
 
 DOM::Document* web_html_navigable_container_document(LocalNavigable const& navigable)

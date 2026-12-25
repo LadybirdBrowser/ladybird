@@ -371,7 +371,7 @@ pub(crate) fn set_custom_element_registry(
 
 /// Sets the custom element registry of `document` to `registry`.
 /// https://dom.spec.whatwg.org/#document-custom-element-registry
-fn set_custom_element_registry_of_document(document: NodeRef, registry: Option<CustomElementRegistry>) {
+pub(crate) fn set_custom_element_registry_of_document(document: NodeRef, registry: Option<CustomElementRegistry>) {
     let core = document.document_core();
     core.custom_element_registry().set(registry);
     core.set_custom_element_registry_is_global(is_a_global_custom_element_registry(registry));

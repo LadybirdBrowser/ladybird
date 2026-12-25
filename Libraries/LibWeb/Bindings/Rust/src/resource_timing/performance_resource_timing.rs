@@ -10,6 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libfetch_rust::infrastructure::http::response;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
@@ -73,6 +74,15 @@ impl ResponseBodyInfoAbi {
             decoded_size: self.decoded_size,
             // SAFETY: The caller hands over the string.
             content_type: unsafe { Utf16String::from_raw_owned(self.content_type) },
+        }
+    }
+}
+
+impl From<response::CacheState> for CacheState {
+    fn from(cache_state: response::CacheState) -> Self {
+        match cache_state {
+            response::CacheState::Local => Self::Local,
+            response::CacheState::Validated => Self::Validated,
         }
     }
 }

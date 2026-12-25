@@ -10,6 +10,8 @@ use core::ptr::NonNull;
 use ak::Span;
 
 unsafe extern "C" {
+    /// Returns a reference to a new fetch timing info with the start time, which the caller takes over.
+    fn web_fetch_timing_info_create(start_time: f64) -> *mut c_void;
     fn web_fetch_timing_info_read(timing_info: *mut c_void, values: *mut FetchTimingInfo);
     fn web_fetch_timing_info_alpn_negotiated_protocol(
         timing_info: *mut c_void,
@@ -64,6 +66,12 @@ impl FetchTimingInfo {
 pub(crate) struct CppFetchTimingInfo(NonNull<c_void>);
 
 impl CppFetchTimingInfo {
+    /// A new fetch timing info whose start time is `start_time`.
+    pub(crate) fn with_start_time(start_time: f64) -> Self {
+        // SAFETY: LibWeb hands over a reference to the timing info.
+        unsafe { Self::adopt(web_fetch_timing_info_create(start_time)) }
+    }
+
     /// # Safety
     ///
     /// `timing_info` must be a fetch timing info that LibWeb hands over a reference to.

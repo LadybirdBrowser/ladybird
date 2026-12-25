@@ -100,7 +100,7 @@ fn parse_delta_seconds(value: &[u8]) -> Option<Duration> {
 }
 
 // https://httpwg.org/specs/rfc9110.html#field.date
-fn parse_http_date(date: &[u8]) -> Option<UnixDateTime> {
+pub fn parse_http_date(date: &[u8]) -> Option<UnixDateTime> {
     const SHORT_DAY_NAMES: [&[u8]; 7] = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
     const SHORT_MONTH_NAMES: [&[u8]; 12] = [
         b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",

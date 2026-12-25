@@ -1196,6 +1196,18 @@ impl DocumentCore {
         &self.referrer
     }
 
+    /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
+    pub(crate) fn set_referrer(&self, referrer: ak::Utf16String) {
+        // SAFETY: The field holds a live AK::Utf16String, whose code units nothing borrows across a write.
+        drop(unsafe { self.referrer.replace(referrer) });
+    }
+
+    pub(crate) fn set_http_content_language(&self, language: ak::Utf16String) {
+        // SAFETY: The field holds a live AK::Optional<AK::Utf16String>, whose code units nothing borrows across a
+        //         write.
+        drop(unsafe { self.http_content_language.replace(Some(language)) });
+    }
+
     /// https://dom.spec.whatwg.org/#concept-document-content-type
     pub(crate) fn content_type(&self) -> &FlyStringField {
         &self.content_type
@@ -1229,6 +1241,16 @@ impl DocumentCore {
         self.active_sandboxing_flag_set.get()
     }
 
+    /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
+    pub(crate) fn set_active_sandboxing_flag_set(&self, sandboxing_flag_set: SandboxingFlagSet) {
+        self.active_sandboxing_flag_set.set(sandboxing_flag_set);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
+    pub(crate) fn set_was_created_via_cross_origin_redirects(&self, value: bool) {
+        self.was_created_via_cross_origin_redirects.set(value);
+    }
+
     /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
     pub(crate) fn was_created_via_cross_origin_redirects(&self) -> bool {
         self.was_created_via_cross_origin_redirects.get()
@@ -1243,9 +1265,19 @@ impl DocumentCore {
         self.has_last_modified.get().then(|| self.last_modified.get())
     }
 
+    pub(crate) fn set_last_modified(&self, milliseconds_since_epoch: i64) {
+        self.last_modified.set(milliseconds_since_epoch);
+        self.has_last_modified.set(true);
+    }
+
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     pub(crate) fn load_timing_info(&self) -> DocumentLoadTimingInfo {
         self.load_timing_info.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
+    pub(crate) fn set_load_timing_info(&self, load_timing_info: DocumentLoadTimingInfo) {
+        self.load_timing_info.set(load_timing_info);
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
