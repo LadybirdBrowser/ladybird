@@ -633,14 +633,11 @@ impl HostObject {
         let host_object = HostObject {
             base,
             host_class: table,
-            wrappable: ForeignCellSlot::empty(),
-            host_data: ForeignCellSlot::empty(),
+            // SAFETY: The caller passes absent or live cells, which the slots then keep alive.
+            wrappable: unsafe { ForeignCellSlot::new(wrappable) },
+            // SAFETY: As above.
+            host_data: unsafe { ForeignCellSlot::new(host_data) },
         };
-        // SAFETY: The caller passes absent or live cells, which the slots then keep alive.
-        unsafe {
-            host_object.wrappable.set(wrappable);
-            host_object.host_data.set(host_data);
-        }
         // NB: The class of a host class table of this kind has the ordinary initialize method (see
         //     host_object_methods()), which does nothing, so the object is not initialized through its class.
         // SAFETY: The allocator's class extends HostObject and has cells of its size, as the allocators of host class

@@ -25,6 +25,15 @@ impl ForeignCellSlot {
         Self(Cell::new(None))
     }
 
+    /// The slot of a new cell that is not in the heap yet, which needs no write barrier.
+    ///
+    /// # Safety
+    ///
+    /// As for set().
+    pub const unsafe fn new(cell: Option<NonNull<c_void>>) -> Self {
+        Self(Cell::new(cell))
+    }
+
     #[inline]
     pub fn get(&self) -> Option<NonNull<c_void>> {
         self.0.get()
