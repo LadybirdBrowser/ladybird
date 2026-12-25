@@ -178,17 +178,15 @@ fn builtin_inlining_candidate(
 
 /// The intrinsic the compiler knows an object as, if it is one.
 fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
-    let cell = cell?;
-    if let Some(intrinsic) = constructor_intrinsic(cell) {
+    // NB: Every intrinsic is a native function, while most of the cells asked about are not.
+    let function = cell?.downcast::<NativeFunction>()?;
+    if let Some(intrinsic) = constructor_intrinsic(function) {
         return Some(intrinsic);
     }
-    if cell
-        .downcast::<Object>()
-        .is_some_and(|object| typed_array_constructor_kind(&object).is_some())
-    {
+    if typed_array_constructor_kind(&function).is_some() {
         return Some(Intrinsic::TypedArrayConstructor);
     }
-    let function = cell.downcast::<RawNativeFunction>()?;
+    let function = function.downcast::<RawNativeFunction>()?;
     if let Some(intrinsic) = function.builtin().and_then(builtin_intrinsic) {
         return Some(intrinsic);
     }
