@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="outer"><div id="inner"><details><summary>summary</summary><p id="target" style="border: 5px solid; zoom: 2">text <b>bold</b></p></details></div></div>
+<style>@keyframes hide { from, to { display: none; } }</style>
+<script>
+    // What an element below a display: none one answers does not depend on whether it was rendered before.
+    const show = name => println(`${name}: innerText ${JSON.stringify(target.innerText)}, client ${target.clientLeft} ${target.clientTop}, zoom ${target.currentCSSZoom}`);
+
+    test(() => {
+        show("in a closed details");
+        inner.style.display = "none";
+        show("below display: none");
+        outer.style.display = "none";
+        show("below two of them");
+        inner.style.display = "";
+        show("below the outer one");
+        outer.style.display = "";
+        show("in a closed details again");
+        document.querySelector("details").open = true;
+        show("in an open details");
+        inner.style.display = "none";
+        show("below display: none again");
+        inner.style.display = "";
+        target.style.animation = "hide 1000s";
+        println(`hidden by an animation: client ${target.clientLeft} ${target.clientTop}, zoom ${target.currentCSSZoom}`);
+    });
+</script>

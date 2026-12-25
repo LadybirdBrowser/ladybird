@@ -1312,7 +1312,10 @@ int Element::client_top() const
     //    ignoring any transforms that apply to the element and its ancestors.
     // NB: Only the side's style and width are read, so its color resolves against nothing.
     auto const border_top = style_group<CSS::ComputedValues::BorderValues>()->border_top_value(Color::Transparent);
-    if (border_top.line_style == CSS::LineStyle::None || border_top.line_style == CSS::LineStyle::Hidden)
+    if (border_top.width == 0 || border_top.line_style == CSS::LineStyle::None || border_top.line_style == CSS::LineStyle::Hidden)
+        return 0;
+    // NB: The element has no box either where a display: none ancestor hides it, which its own style does not tell.
+    if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
         return 0;
     return CSS::unscaled(border_top.width, CSS::effective_zoom(*this)).to_int();
 }
@@ -1338,7 +1341,10 @@ int Element::client_left() const
     //    ignoring any transforms that apply to the element and its ancestors.
     // NB: Only the side's style and width are read, so its color resolves against nothing.
     auto const border_left = style_group<CSS::ComputedValues::BorderValues>()->border_left_value(Color::Transparent);
-    if (border_left.line_style == CSS::LineStyle::None || border_left.line_style == CSS::LineStyle::Hidden)
+    if (border_left.width == 0 || border_left.line_style == CSS::LineStyle::None || border_left.line_style == CSS::LineStyle::Hidden)
+        return 0;
+    // NB: The element has no box either where a display: none ancestor hides it, which its own style does not tell.
+    if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
         return 0;
     return CSS::unscaled(border_left.width, CSS::effective_zoom(*this)).to_int();
 }
@@ -1351,6 +1357,9 @@ double Element::current_css_zoom() const
     const_cast<Document&>(document()).update_style_for_element(AbstractElement { const_cast<Element&>(*this) }, Document::StyleUpdateMode::OnlyIfNeeded);
     auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
     if (!box_values || CSS::display_from_ffi_display(box_values->display).is_none())
+        return 1.0;
+    // NB: Nor is it rendered where a display: none ancestor hides it, which its own style does not tell.
+    if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
         return 1.0;
     return CSS::effective_zoom(*this);
 }
