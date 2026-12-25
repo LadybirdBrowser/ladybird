@@ -15,8 +15,6 @@
 
 namespace Web::HTML {
 
-struct StorageSerializationRecord;
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface
 // The state of History and its algorithms are in Bindings/Rust/src/html/history.rs.
 class History final : public Bindings::RustInterfaceCell {
@@ -35,10 +33,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
     void set_state_to_null();
-
-    // Steps 2 and 3 of https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state,
-    // which deserialize the state in targetRealm, the relevant realm of the document.
-    void restore_state(StorageSerializationRecord const& classic_history_api_state, DOM::Document const&);
 };
 
 }

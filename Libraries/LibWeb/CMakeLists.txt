@@ -175,7 +175,6 @@ set(SOURCES
     HTML/FormControlInfrastructure.cpp
     HTML/FormDataEvent.cpp
     HTML/GlobalScopeBindingsExports.cpp
-    HTML/HashChangeEvent.cpp
     HTML/History.cpp
     HTML/HistoryExecutor.cpp
     HTML/HTMLCanvasElement.cpp
@@ -221,7 +220,6 @@ set(SOURCES
     HTML/Parser/TokenDump.cpp
     HTML/PolicyContainerFromFetchResponse.cpp
     HTML/PreparedNavigationDescriptor.cpp
-    HTML/PopStateEvent.cpp
     HTML/RemoteNavigable.cpp
     HTML/RemoteWindow.cpp
     HTML/SanitizerConfiguration.cpp

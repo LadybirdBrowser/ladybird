@@ -1161,7 +1161,7 @@ public:
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }
 
-    void update_for_history_step_application(NonnullRefPtr<HTML::SessionHistoryEntry>, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> entries_for_navigation_api = {}, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation = {}, bool previous_entry_for_activation_document_is_initial_about_blank = false, bool allow_text_directive_scroll = false, Optional<URL::Origin> initiator_origin = {}, Optional<HTML::UserNavigationInvolvement> user_involvement = {});
+    void update_for_history_step_application(HTML::SessionHistoryEntry&, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> const& entries_for_navigation_api = {}, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation = {}, bool previous_entry_for_activation_document_is_initial_about_blank = false, Optional<URL::Origin> const& initiator_origin = {}, Optional<HTML::UserNavigationInvolvement> user_involvement = {});
 
     HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>>& shared_resource_requests();
     HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> const& shared_resource_requests() const;
@@ -1173,7 +1173,7 @@ public:
     void remove_unused_css_image_resources();
     void prune_image_resource_caches();
 
-    void restore_the_history_object_state(NonnullRefPtr<HTML::SessionHistoryEntry> entry);
+    void restore_the_history_object_state(HTML::SessionHistoryEntry&);
 
     // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
     Animations::TimelineView timeline();
@@ -1200,6 +1200,7 @@ public:
 
     bool ready_to_run_scripts() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts); }
     void set_ready_to_run_scripts();
+    void set_ready_to_run_scripts_unless_parser_start_is_held();
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
     bool has_deferred_parser_start() const { return !!m_deferred_parser_start; }
     // The embedder may hold the parser start of a new document past its activation: scripts may run for it once the

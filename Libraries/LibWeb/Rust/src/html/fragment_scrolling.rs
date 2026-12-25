@@ -233,7 +233,7 @@ fn dismiss_text_fragment_indication(main_thread: &mut MainThread<'_>, document: 
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#check-if-a-text-directive-can-be-scrolled
-fn check_if_a_text_directive_can_be_scrolled(
+pub(crate) fn check_if_a_text_directive_can_be_scrolled(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     initiator_origin: Option<&Origin>,
@@ -680,7 +680,7 @@ fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, document:
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#try-to-scroll-to-the-fragment
-fn try_to_scroll_to_the_fragment(
+pub(crate) fn try_to_scroll_to_the_fragment(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     allow_text_directive_scroll: bool,
@@ -865,13 +865,15 @@ pub extern "C" fn rust_html_clear_pending_text_directives(document: EntryNode<'_
 
 /// Sets the pending text directives of `document` to the result of parsing `fragment_directive`, and drops the ranges
 /// that the ones before indicated.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_set_pending_text_directives(document: EntryNode<'_>, fragment_directive: ak::Span<'_, u8>) {
-    let (mut main_thread, document) = document.enter();
-    set_text_fragment_ranges(&mut main_thread, document, &[]);
-    let text_directives = parse_the_fragment_directive(fragment_directive.as_slice());
+pub(crate) fn set_pending_text_directives(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    fragment_directive: &[u8],
+) {
+    set_text_fragment_ranges(main_thread, document, &[]);
+    let text_directives = parse_the_fragment_directive(fragment_directive);
     if !text_directives.is_empty() || document_fragment(document).is_some() {
-        ensure_document_fragment(&mut main_thread, document)
+        ensure_document_fragment(main_thread, document)
             .pending_text_directives
             .replace(Some(text_directives.into()));
     }

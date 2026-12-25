@@ -17,12 +17,9 @@ use libjs_rust::api::{Trace, Value, Vm};
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
-};
-use crate::bindings::world::with_call_context;
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::document::CppDocument;
 use crate::html::navigate_event::dom_exception;
@@ -31,7 +28,6 @@ use crate::html::navigation::{
     perform_url_and_history_update_steps, structured_serialize_session_history_state,
 };
 use crate::html::navigation_type::NavigationType;
-use crate::html::structured_serialize::exports::structured_deserialize_storage_bytes;
 
 unsafe extern "C" {
     fn web_html_history_document_window(document: *mut c_void) -> *mut c_void;
@@ -83,6 +79,26 @@ impl History {
             length: Cell::new(0),
             state: Cell::new(StoredValue::NULL),
         })
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-index
+    pub(crate) fn set_index(&self, index: u64) {
+        self.index.set(index);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-length
+    pub(crate) fn set_length(&self, length: u64) {
+        self.length.set(length);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
+    pub(crate) fn stored_state(&self) -> StoredValue {
+        self.state.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
+    pub(crate) fn set_state(&self, state: StoredValue) {
+        self.state.set(state);
     }
 
     fn navigation_or_history_update_is_blocked(&self) -> bool {
@@ -361,7 +377,7 @@ pub extern "C" fn web_rust_history_index(history: &InterfaceCell) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_history_set_index(history: &InterfaceCell, index: u64) {
-    history.implementation::<History>().index.set(index);
+    history.implementation::<History>().set_index(index);
 }
 
 #[unsafe(no_mangle)]
@@ -371,41 +387,11 @@ pub extern "C" fn web_rust_history_length(history: &InterfaceCell) -> u64 {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_history_set_length(history: &InterfaceCell, length: u64) {
-    history.implementation::<History>().length.set(length);
-}
-
-/// The history object's state, https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
-pub(crate) fn history_state(history: &InterfaceCell) -> StoredValue {
-    history.implementation::<History>().state.get()
+    history.implementation::<History>().set_length(length);
 }
 
 /// Sets the history object's state to null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_history_set_state_to_null(history: &InterfaceCell) {
-    history.implementation::<History>().state.set(StoredValue::NULL);
-}
-
-/// Steps 2 and 3 of restore the history object state, given the bytes of entry's classic history API state and
-/// targetRealm.
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_restore_state(
-    history: &InterfaceCell,
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    classic_history_api_state: ak::Span<'_, u8>,
-) {
-    let vm = settings.vm();
-    // NB: The target realm is the realm of the relevant settings object of the document.
-    let target_realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    with_call_context(vm, target_realm, |cx| {
-        // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an
-        //    exception, catch it and let state be null.
-        let state = with_temporary_execution_context(target_realm, || {
-            structured_deserialize_storage_bytes(cx, classic_history_api_state.as_slice())
-        })
-        .unwrap_or(Value::NULL);
-
-        // 3. Set document's history object's state to state.
-        history.implementation::<History>().state.set(state.into());
-    });
+    history.implementation::<History>().set_state(StoredValue::NULL);
 }

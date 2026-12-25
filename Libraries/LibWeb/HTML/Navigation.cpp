@@ -37,10 +37,8 @@ void web_rust_navigation_set_was_initial_about_blank_opened(void* navigation);
 bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement, bool has_paused_traversal_check_id, u64 check_namespace_id, u64 check_local_id);
 bool web_rust_navigation_fire_a_push_replace_reload_navigate_event(void* navigation, u8 navigation_type, URL::FFI::RustUrl const* destination_url, bool is_same_document, u8 user_involvement, DOM::Element* source_element, void* form_data, bool has_navigation_api_state, ReadonlyBytes navigation_api_state, bool has_classic_history_api_state, ReadonlyBytes classic_history_api_state, NavigationAPIMethodTracker* api_method_tracker);
 bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation, URL::FFI::RustUrl const* destination_url, u8 user_involvement, DOM::Element* source_element, FlatPtr filename);
-void web_rust_navigation_initialize_the_navigation_api_entries_for_a_new_document(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_navigation(void* navigation, SessionHistoryEntry* destination_she, u8 navigation_type);
-void web_rust_navigation_update_the_activation(void* navigation, SessionHistoryEntry* previous_entry_for_activation, u8 navigation_type, bool previous_entry_for_activation_document_is_initial_about_blank);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
 
@@ -52,6 +50,9 @@ FlatPtr web_html_session_history_entry_navigation_api_id(SessionHistoryEntry*);
 URL::FFI::RustUrl web_html_session_history_entry_url(SessionHistoryEntry*);
 size_t web_html_session_history_entry_navigation_api_state(SessionHistoryEntry*, u8 const** data);
 void web_html_session_history_entry_set_navigation_api_state(SessionHistoryEntry*, ReadonlyBytes);
+size_t web_html_session_history_entry_classic_history_api_state(SessionHistoryEntry*, u8 const** data);
+bool web_html_session_history_entry_shares_directive_state_with(SessionHistoryEntry*, SessionHistoryEntry*);
+size_t web_html_session_history_entry_fragment_directive(SessionHistoryEntry*, u8 const** data);
 bool web_html_session_history_entry_document_is(SessionHistoryEntry*, DOM::Document*);
 bool web_html_session_history_entry_request_referrer_policy_hides_url(SessionHistoryEntry*);
 bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEntry*, DOM::Document*);
@@ -178,12 +179,6 @@ static Vector<SessionHistoryEntry*> raw_entries(Vector<NonnullRefPtr<SessionHist
     return raw;
 }
 
-void Navigation::initialize_the_navigation_api_entries_for_a_new_document(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she)
-{
-    auto entries = raw_entries(new_shes);
-    web_rust_navigation_initialize_the_navigation_api_entries_for_a_new_document(to_abi(this), entries.span(), &initial_she);
-}
-
 void Navigation::initialize_the_navigation_api_entries_for_reconstructed_session_history(Vector<NonnullRefPtr<SessionHistoryEntry>> const& new_shes, SessionHistoryEntry& initial_she)
 {
     auto entries = raw_entries(new_shes);
@@ -193,11 +188,6 @@ void Navigation::initialize_the_navigation_api_entries_for_reconstructed_session
 void Navigation::update_the_navigation_api_entries_for_a_same_document_navigation(SessionHistoryEntry& destination_she, NavigationType navigation_type)
 {
     web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_navigation(to_abi(this), &destination_she, to_underlying(navigation_type));
-}
-
-void Navigation::update_the_activation(SessionHistoryEntry& previous_entry_for_activation, NavigationType navigation_type, bool previous_entry_for_activation_document_is_initial_about_blank)
-{
-    web_rust_navigation_update_the_activation(to_abi(this), &previous_entry_for_activation, to_underlying(navigation_type), previous_entry_for_activation_document_is_initial_about_blank);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#history-handling-behavior
@@ -253,6 +243,28 @@ size_t web_html_session_history_entry_navigation_api_state(SessionHistoryEntry* 
 void web_html_session_history_entry_set_navigation_api_state(SessionHistoryEntry* entry, ReadonlyBytes state)
 {
     entry->set_navigation_api_state(storage_serialization_record_from(state));
+}
+
+size_t web_html_session_history_entry_classic_history_api_state(SessionHistoryEntry* entry, u8 const** data)
+{
+    auto bytes = entry->classic_history_api_state().data.bytes();
+    *data = bytes.data();
+    return bytes.size();
+}
+
+bool web_html_session_history_entry_shares_directive_state_with(SessionHistoryEntry* entry, SessionHistoryEntry* other)
+{
+    return entry->directive_state().ptr() == other->directive_state().ptr();
+}
+
+size_t web_html_session_history_entry_fragment_directive(SessionHistoryEntry* entry, u8 const** data)
+{
+    auto const& fragment_directive = entry->directive_state()->value();
+    if (!fragment_directive.has_value())
+        return 0;
+    auto bytes = fragment_directive->bytes();
+    *data = bytes.data();
+    return bytes.size();
 }
 
 bool web_html_session_history_entry_document_is(SessionHistoryEntry* entry, DOM::Document* document)
