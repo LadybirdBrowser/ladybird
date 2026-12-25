@@ -1626,16 +1626,7 @@ asm_handler_fallback:
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_fallback_handler)
-    test rax, rax
-    js .Lexit
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx + 0]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
+    jmp .Lslow_path_transfer
 asm_handler_fallback_hot_end:
 asm_handler_fallback_cold:
 asm_handler_fallback_cold_end:
@@ -8384,19 +8375,8 @@ asm_handler_Add_cold:
     jmp [r12 + rax * 8]
 .Lasm_Add.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Add.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Add.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8502,19 +8482,8 @@ asm_handler_Sub_cold:
     jmp [r12 + rax * 8]
 .Lasm_Sub.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Sub.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Sub.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8626,19 +8595,8 @@ asm_handler_Mul_cold:
     jmp [r12 + rax * 8]
 .Lasm_Mul.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Mul.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Mul.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8675,19 +8633,8 @@ asm_handler_Exp:
     jmp [r12 + rax * 8]
 .Lasm_Exp.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Exp.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Exp.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8740,19 +8687,8 @@ asm_handler_ConcatString:
 .Lasm_ConcatString.values_restore_stack_3:
     add rsp, 16
 .Lasm_ConcatString.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ConcatString.slow_path_transfer_7
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ConcatString.slow_path_transfer_7:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8830,19 +8766,8 @@ asm_handler_CopyObjectExcludingProperties:
 .Lasm_CopyObjectExcludingProperties.values_restore_stack_8:
     mov rsp, QWORD PTR [rsp]
 .Lasm_CopyObjectExcludingProperties.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CopyObjectExcludingProperties.slow_path_transfer_11
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CopyObjectExcludingProperties.slow_path_transfer_11:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8877,19 +8802,8 @@ asm_handler_ImportCall:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ImportCall.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ImportCall.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ImportCall.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8916,19 +8830,8 @@ asm_handler_GetClassFieldInitializerName:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetClassFieldInitializerName.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetClassFieldInitializerName.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetClassFieldInitializerName.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -8959,19 +8862,8 @@ asm_handler_GetClassProtoParent:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetClassProtoParent.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetClassProtoParent.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetClassProtoParent.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9073,19 +8965,8 @@ asm_handler_NewClass:
 .Lasm_NewClass.values_restore_stack_11:
     mov rsp, QWORD PTR [rsp]
 .Lasm_NewClass.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewClass.slow_path_transfer_14
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewClass.slow_path_transfer_14:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9161,19 +9042,8 @@ asm_handler_JumpLessThan_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThan.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThan.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9218,19 +9088,8 @@ asm_handler_JumpGreaterThan_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThan.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThan.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9275,19 +9134,8 @@ asm_handler_JumpLessThanEquals_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanEquals.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanEquals.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9332,19 +9180,8 @@ asm_handler_JumpGreaterThanEquals_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanEquals.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanEquals.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9382,19 +9219,8 @@ asm_handler_JumpLooselyEquals_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_loosely_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLooselyEquals.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLooselyEquals.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9508,19 +9334,8 @@ asm_handler_JumpLessThanLoop_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanLoop.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanLoop.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9565,19 +9380,8 @@ asm_handler_JumpGreaterThanLoop_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanLoop.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanLoop.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9622,19 +9426,8 @@ asm_handler_JumpLessThanEqualsLoop_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanEqualsLoop.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanEqualsLoop.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9679,19 +9472,8 @@ asm_handler_JumpGreaterThanEqualsLoop_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanEqualsLoop.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanEqualsLoop.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9729,19 +9511,8 @@ asm_handler_JumpLooselyEqualsLoop_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_loosely_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLooselyEqualsLoop.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLooselyEqualsLoop.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9846,19 +9617,8 @@ asm_handler_Increment_cold:
 .Lasm_Increment.values_restore_stack_2:
     add rsp, 16
 .Lasm_Increment.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Increment.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Increment.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9918,19 +9678,8 @@ asm_handler_Decrement_cold:
 .Lasm_Decrement.values_restore_stack_2:
     add rsp, 16
 .Lasm_Decrement.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Decrement.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Decrement.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -9981,19 +9730,8 @@ asm_handler_GetImportMeta:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetImportMeta.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetImportMeta.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetImportMeta.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10020,19 +9758,8 @@ asm_handler_GetImport:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetImport.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetImport.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetImport.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10059,19 +9786,8 @@ asm_handler_GetNewTarget:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetNewTarget.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetNewTarget.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetNewTarget.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10098,19 +9814,8 @@ asm_handler_GetSuperConstructor:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetSuperConstructor.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetSuperConstructor.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetSuperConstructor.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10140,19 +9845,8 @@ asm_handler_GetBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetBinding.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetBinding.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetBinding.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10177,19 +9871,8 @@ asm_handler_DynamicGetBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DynamicGetBinding.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DynamicGetBinding.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DynamicGetBinding.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10219,19 +9902,8 @@ asm_handler_DynamicInitializeLexicalBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DynamicInitializeLexicalBinding.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DynamicInitializeLexicalBinding.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DynamicInitializeLexicalBinding.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10257,19 +9929,8 @@ asm_handler_SetLexicalBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SetLexicalBinding.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SetLexicalBinding.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SetLexicalBinding.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10297,19 +9958,8 @@ asm_handler_DynamicSetLexicalBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DynamicSetLexicalBinding.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DynamicSetLexicalBinding.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DynamicSetLexicalBinding.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10334,19 +9984,8 @@ asm_handler_SetVariableBindingOfBlockFunction:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SetVariableBindingOfBlockFunction.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SetVariableBindingOfBlockFunction.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SetVariableBindingOfBlockFunction.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10373,19 +10012,8 @@ asm_handler_ResolveBinding:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ResolveBinding.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ResolveBinding.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ResolveBinding.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10412,19 +10040,8 @@ asm_handler_ResolveSuperBase:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ResolveSuperBase.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ResolveSuperBase.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ResolveSuperBase.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10455,19 +10072,8 @@ asm_handler_GetResolvedBinding:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetResolvedBinding.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetResolvedBinding.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetResolvedBinding.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10499,19 +10105,8 @@ asm_handler_SetResolvedBinding:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SetResolvedBinding.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SetResolvedBinding.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SetResolvedBinding.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10538,19 +10133,8 @@ asm_handler_DynamicTypeofBinding:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DynamicTypeofBinding.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DynamicTypeofBinding.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DynamicTypeofBinding.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10577,19 +10161,8 @@ asm_handler_TypeofGlobal:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_TypeofGlobal.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_TypeofGlobal.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_TypeofGlobal.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10620,19 +10193,8 @@ asm_handler_HasPrivateId:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_HasPrivateId.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_HasPrivateId.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_HasPrivateId.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10664,19 +10226,8 @@ asm_handler_SetFunctionName:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SetFunctionName.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SetFunctionName.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SetFunctionName.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10707,19 +10258,8 @@ asm_handler_NewArrayWithLength:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewArrayWithLength.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewArrayWithLength.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewArrayWithLength.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10751,19 +10291,8 @@ asm_handler_ArrayAppend:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ArrayAppend.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ArrayAppend.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ArrayAppend.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10794,19 +10323,8 @@ asm_handler_EnterObjectEnvironment:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_EnterObjectEnvironment.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_EnterObjectEnvironment.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_EnterObjectEnvironment.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10873,19 +10391,8 @@ asm_handler_PostfixIncrement_cold:
 .Lasm_PostfixIncrement.values_restore_stack_2:
     add rsp, 16
 .Lasm_PostfixIncrement.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PostfixIncrement.slow_path_transfer_7
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PostfixIncrement.slow_path_transfer_7:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10917,19 +10424,8 @@ asm_handler_Div_cold:
     jmp [r12 + rax * 8]
 .Lasm_Div.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Div.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Div.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -10993,19 +10489,8 @@ asm_handler_LessThan_cold:
     jmp [r12 + rax * 8]
 .Lasm_LessThan.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LessThan.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LessThan.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11066,19 +10551,8 @@ asm_handler_LessThanEquals_cold:
     jmp [r12 + rax * 8]
 .Lasm_LessThanEquals.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LessThanEquals.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LessThanEquals.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11139,19 +10613,8 @@ asm_handler_GreaterThan_cold:
     jmp [r12 + rax * 8]
 .Lasm_GreaterThan.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GreaterThan.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GreaterThan.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11212,19 +10675,8 @@ asm_handler_GreaterThanEquals_cold:
     jmp [r12 + rax * 8]
 .Lasm_GreaterThanEquals.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GreaterThanEquals.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GreaterThanEquals.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11290,19 +10742,8 @@ asm_handler_BitwiseXor_cold:
     jmp [r12 + rax * 8]
 .Lasm_BitwiseXor.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseXor.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseXor.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11345,19 +10786,8 @@ asm_handler_UnaryPlus_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_UnaryPlus.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_UnaryPlus.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_UnaryPlus.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11389,19 +10819,8 @@ asm_handler_ThrowIfTDZ_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ThrowIfTDZ.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ThrowIfTDZ.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ThrowIfTDZ.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11427,19 +10846,8 @@ asm_handler_ThrowIfNotObject_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ThrowIfNotObject.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ThrowIfNotObject.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ThrowIfNotObject.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11465,19 +10873,8 @@ asm_handler_ThrowIfNullish_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ThrowIfNullish.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ThrowIfNullish.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ThrowIfNullish.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11498,19 +10895,8 @@ asm_handler_ThrowConstAssignment:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ThrowConstAssignment.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ThrowConstAssignment.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ThrowConstAssignment.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11538,19 +10924,8 @@ asm_handler_ThrowNotAFunction:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ThrowNotAFunction.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ThrowNotAFunction.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ThrowNotAFunction.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11584,19 +10959,8 @@ asm_handler_GetArgument_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetArgument.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetArgument.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetArgument.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11621,19 +10985,8 @@ asm_handler_Throw:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_Throw.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Throw.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Throw.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11657,19 +11010,8 @@ asm_handler_Debugger:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_Debugger.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Debugger.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Debugger.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11697,19 +11039,8 @@ asm_handler_Await:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_Await.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Await.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Await.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11737,19 +11068,8 @@ asm_handler_Yield:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_Yield.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Yield.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Yield.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11777,19 +11097,8 @@ asm_handler_YieldIteratorResult:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_YieldIteratorResult.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_YieldIteratorResult.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_YieldIteratorResult.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11820,19 +11129,8 @@ asm_handler_ToString:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ToString.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ToString.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ToString.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11864,19 +11162,8 @@ asm_handler_ToPrimitiveWithStringHint_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ToPrimitiveWithStringHint.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ToPrimitiveWithStringHint.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ToPrimitiveWithStringHint.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11904,19 +11191,8 @@ asm_handler_ToObject:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ToObject.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ToObject.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ToObject.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11947,19 +11223,8 @@ asm_handler_ToLength:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ToLength.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ToLength.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ToLength.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -11991,19 +11256,8 @@ asm_handler_BitwiseNot_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_BitwiseNot.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseNot.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseNot.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12069,19 +11323,8 @@ asm_handler_BitwiseAnd_cold:
     jmp [r12 + rax * 8]
 .Lasm_BitwiseAnd.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseAnd.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseAnd.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12158,19 +11401,8 @@ asm_handler_BitwiseOr_cold:
     jmp [r12 + rax * 8]
 .Lasm_BitwiseOr.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseOr.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseOr.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12213,19 +11445,8 @@ asm_handler_LeftShift_cold:
     jmp [r12 + rax * 8]
 .Lasm_LeftShift.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LeftShift.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LeftShift.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12257,19 +11478,8 @@ asm_handler_RightShift_cold:
     jmp [r12 + rax * 8]
 .Lasm_RightShift.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_RightShift.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_RightShift.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12309,19 +11519,8 @@ asm_handler_UnsignedRightShift_cold:
     jmp [r12 + rax * 8]
 .Lasm_UnsignedRightShift.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_UnsignedRightShift.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_UnsignedRightShift.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12439,19 +11638,8 @@ asm_handler_Mod_cold:
     jmp [r12 + rax * 8]
 .Lasm_Mod.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Mod.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Mod.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12564,19 +11752,8 @@ asm_handler_DynamicGetCalleeAndThisFromEnvironment_cold:
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.values_restore_stack_2:
     add rsp, 16
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.values_call_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DynamicGetCalleeAndThisFromEnvironment.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DynamicGetCalleeAndThisFromEnvironment.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12626,19 +11803,8 @@ asm_handler_LooselyEquals_cold:
     jmp [r12 + rax * 8]
 .Lasm_LooselyEquals.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LooselyEquals.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LooselyEquals.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12695,19 +11861,8 @@ asm_handler_LooselyInequals_cold:
     jmp [r12 + rax * 8]
 .Lasm_LooselyInequals.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LooselyInequals.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LooselyInequals.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12746,19 +11901,8 @@ asm_handler_UnaryMinus_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_UnaryMinus.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_UnaryMinus.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_UnaryMinus.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12788,8 +11932,8 @@ asm_handler_UnaryMinus_cold:
 .Lasm_UnaryMinus.ssa_box_number_15_not_integer:
     movq rax, xmm0
     ucomisd xmm0, xmm0
-    jp .Lasm_UnaryMinus.canon_nan_3
-.Lasm_UnaryMinus.canon_nan_3_ret:
+    jp .Lasm_UnaryMinus.canon_nan_2
+.Lasm_UnaryMinus.canon_nan_2_ret:
 .Lasm_UnaryMinus.ssa_box_number_15_done:
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
@@ -12813,9 +11957,9 @@ asm_handler_UnaryMinus_cold:
     add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_UnaryMinus.canon_nan_3:
+.Lasm_UnaryMinus.canon_nan_2:
     movabs rax, 9221120237041090560
-    jmp .Lasm_UnaryMinus.canon_nan_3_ret
+    jmp .Lasm_UnaryMinus.canon_nan_2_ret
 asm_handler_UnaryMinus_cold_end:
 asm_handler_PostfixDecrement_cold:
 # Cold paths for PostfixDecrement
@@ -12876,19 +12020,8 @@ asm_handler_PostfixDecrement_cold:
 .Lasm_PostfixDecrement.values_restore_stack_2:
     add rsp, 16
 .Lasm_PostfixDecrement.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PostfixDecrement.slow_path_transfer_7
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PostfixDecrement.slow_path_transfer_7:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12936,19 +12069,8 @@ asm_handler_ToInt32_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ToInt32.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ToInt32.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ToInt32.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13044,19 +12166,8 @@ asm_handler_PutByValue_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_PutByValue.scalar_result_done_15:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PutByValue.slow_path_transfer_16
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutByValue.slow_path_transfer_16:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13065,41 +12176,30 @@ asm_handler_PutByValue_cold:
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 3]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.scalar_value_ready_17:
+.Lasm_PutByValue.scalar_value_ready_16:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.scalar_value_ready_18:
+.Lasm_PutByValue.scalar_value_ready_17:
     mov r8, rax
     movzx r10d, BYTE PTR [r11 + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.scalar_value_ready_19:
+.Lasm_PutByValue.scalar_value_ready_18:
     mov r9, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_put_by_value)
     test rax, rax
-    js .Lasm_PutByValue.scalar_result_done_20
+    js .Lasm_PutByValue.scalar_result_done_19
     bt rax, 32
-    jnc .Lasm_PutByValue.scalar_result_done_20
+    jnc .Lasm_PutByValue.scalar_result_done_19
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_PutByValue.scalar_result_done_20:
-    test rax, rax
-    js .Lexit
+.Lasm_PutByValue.scalar_result_done_19:
     bt rax, 32
-    jnc .Lasm_PutByValue.slow_path_transfer_21
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutByValue.slow_path_transfer_21:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13108,24 +12208,24 @@ asm_handler_PutByValue_cold:
     sub rsp, 32
     movzx r10d, BYTE PTR [rcx + 3]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.value_ready_23:
+.Lasm_PutByValue.value_ready_21:
     mov QWORD PTR [rsp], rax
     movzx r10d, BYTE PTR [rcx + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.value_ready_24:
+.Lasm_PutByValue.value_ready_22:
     mov QWORD PTR [rsp + 8], rax
     movzx r10d, BYTE PTR [rcx + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.value_ready_25:
+.Lasm_PutByValue.value_ready_23:
     mov QWORD PTR [rsp + 16], rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     lea rcx, [rsp]
     call CSYM(asm_try_put_by_value_cache)
-.Lasm_PutByValue.values_restore_stack_26:
+.Lasm_PutByValue.values_restore_stack_24:
     add rsp, 32
-.Lasm_PutByValue.values_call_done_22:
+.Lasm_PutByValue.values_call_done_20:
     test eax, eax
     jnz .Lasm_PutByValue.ssa_block_1
     add r13d, 9
@@ -13136,24 +12236,24 @@ asm_handler_PutByValue_cold:
     sub rsp, 32
     movzx r10d, BYTE PTR [rcx + 3]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.value_ready_28:
+.Lasm_PutByValue.value_ready_26:
     mov QWORD PTR [rsp], rax
     movzx r10d, BYTE PTR [rcx + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.value_ready_29:
+.Lasm_PutByValue.value_ready_27:
     mov QWORD PTR [rsp + 8], rax
     movzx r10d, BYTE PTR [rcx + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutByValue.value_ready_30:
+.Lasm_PutByValue.value_ready_28:
     mov QWORD PTR [rsp + 16], rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     lea rcx, [rsp]
     call CSYM(asm_try_put_by_value_holey_array)
-.Lasm_PutByValue.values_restore_stack_31:
+.Lasm_PutByValue.values_restore_stack_29:
     add rsp, 32
-.Lasm_PutByValue.values_call_done_27:
+.Lasm_PutByValue.values_call_done_25:
     test eax, eax
     jnz .Lasm_PutByValue.ssa_block_1
     add r13d, 9
@@ -13449,19 +12549,8 @@ asm_handler_GetById_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetById.scalar_result_done_18:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetById.slow_path_transfer_19
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetById.slow_path_transfer_19:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13502,7 +12591,7 @@ asm_handler_GetById_cold:
     mov rax, QWORD PTR [rbx - 48]
     mov rdx, QWORD PTR [rax + 152]
     test rdx, rdx
-    jz .Lasm_GetById.assert_failure_20
+    jz .Lasm_GetById.assert_failure_19
     movzx eax, WORD PTR [r14 + r13 + 5]
     movzx ecx, BYTE PTR [r14 + r13 + 2]
     mov rcx, QWORD PTR [rbx + rcx * 8]
@@ -13553,7 +12642,7 @@ asm_handler_GetById_cold:
     jz .Lasm_GetById.assert_predicate_failure_46
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
-    jz .Lasm_GetById.assert_failure_21
+    jz .Lasm_GetById.assert_failure_20
     mov r13d, DWORD PTR [rbx - 72]
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13562,36 +12651,25 @@ asm_handler_GetById_cold:
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 2]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetById.scalar_value_ready_22:
+.Lasm_GetById.scalar_value_ready_21:
     mov rcx, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_get_by_id_cached_accessor)
     test rax, rax
-    js .Lasm_GetById.scalar_result_done_23
+    js .Lasm_GetById.scalar_result_done_22
     bt rax, 32
-    jnc .Lasm_GetById.scalar_result_done_23
+    jnc .Lasm_GetById.scalar_result_done_22
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 1]
     mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetById.scalar_result_done_23:
-    test rax, rax
-    js .Lexit
+.Lasm_GetById.scalar_result_done_22:
     bt rax, 32
-    jnc .Lasm_GetById.slow_path_transfer_24
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetById.slow_path_transfer_24:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13634,19 +12712,8 @@ asm_handler_GetByIdWithThis_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetByIdWithThis.scalar_result_done_5:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetByIdWithThis.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetByIdWithThis.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13711,19 +12778,8 @@ asm_handler_PutById_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_PutById.scalar_result_done_7:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PutById.slow_path_transfer_8
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutById.slow_path_transfer_8:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13732,20 +12788,20 @@ asm_handler_PutById_cold:
     sub rsp, 16
     movzx r10d, BYTE PTR [rcx + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutById.value_ready_10:
+.Lasm_PutById.value_ready_9:
     mov QWORD PTR [rsp], rax
     movzx r10d, BYTE PTR [rcx + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutById.value_ready_11:
+.Lasm_PutById.value_ready_10:
     mov QWORD PTR [rsp + 8], rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     lea rcx, [rsp]
     call CSYM(asm_try_put_by_id_cache)
-.Lasm_PutById.values_restore_stack_12:
+.Lasm_PutById.values_restore_stack_11:
     add rsp, 16
-.Lasm_PutById.values_call_done_9:
+.Lasm_PutById.values_call_done_8:
     test eax, eax
     jnz .Lasm_PutById.ssa_block_1
     add r13d, 8
@@ -13780,19 +12836,8 @@ asm_handler_PutByIdWithThis:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_PutByIdWithThis.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PutByIdWithThis.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutByIdWithThis.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13925,19 +12970,8 @@ asm_handler_GetByValue_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetByValue.scalar_result_done_18:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetByValue.slow_path_transfer_19
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetByValue.slow_path_transfer_19:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13953,40 +12987,29 @@ asm_handler_GetByValue_cold:
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetByValue.scalar_value_ready_20:
+.Lasm_GetByValue.scalar_value_ready_19:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetByValue.scalar_value_ready_21:
+.Lasm_GetByValue.scalar_value_ready_20:
     mov r8, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_get_by_value_uncached)
     test rax, rax
-    js .Lasm_GetByValue.scalar_result_done_22
+    js .Lasm_GetByValue.scalar_result_done_21
     bt rax, 32
-    jnc .Lasm_GetByValue.scalar_result_done_22
+    jnc .Lasm_GetByValue.scalar_result_done_21
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 3]
     mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetByValue.scalar_result_done_22:
-    test rax, rax
-    js .Lexit
+.Lasm_GetByValue.scalar_result_done_21:
     bt rax, 32
-    jnc .Lasm_GetByValue.slow_path_transfer_23
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetByValue.slow_path_transfer_23:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -13995,40 +13018,29 @@ asm_handler_GetByValue_cold:
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetByValue.scalar_value_ready_24:
+.Lasm_GetByValue.scalar_value_ready_22:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetByValue.scalar_value_ready_25:
+.Lasm_GetByValue.scalar_value_ready_23:
     mov r8, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_get_by_value)
     test rax, rax
-    js .Lasm_GetByValue.scalar_result_done_26
+    js .Lasm_GetByValue.scalar_result_done_24
     bt rax, 32
-    jnc .Lasm_GetByValue.scalar_result_done_26
+    jnc .Lasm_GetByValue.scalar_result_done_24
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 3]
     mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetByValue.scalar_result_done_26:
-    test rax, rax
-    js .Lexit
+.Lasm_GetByValue.scalar_result_done_24:
     bt rax, 32
-    jnc .Lasm_GetByValue.slow_path_transfer_27
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetByValue.slow_path_transfer_27:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14037,11 +13049,11 @@ asm_handler_GetByValue_cold:
     sub rsp, 32
     movzx r10d, BYTE PTR [rcx + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetByValue.value_ready_29:
+.Lasm_GetByValue.value_ready_26:
     mov QWORD PTR [rsp + 8], rax
     movzx r10d, BYTE PTR [rcx + 5]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetByValue.value_ready_30:
+.Lasm_GetByValue.value_ready_27:
     mov QWORD PTR [rsp + 16], rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
@@ -14052,19 +13064,19 @@ asm_handler_GetByValue_cold:
     mov r10, QWORD PTR [r10]
     add r10, 136
     cmp r10, rbx
-    jne .Lasm_GetByValue.values_restore_stack_31
+    jne .Lasm_GetByValue.values_restore_stack_28
     test rax, rax
-    jne .Lasm_GetByValue.values_exceptional_outputs_32
+    jne .Lasm_GetByValue.values_exceptional_outputs_29
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 3]
     mov r11, QWORD PTR [rsp]
     mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_GetByValue.skip_output_value_33:
-    jmp .Lasm_GetByValue.values_restore_stack_31
-.Lasm_GetByValue.values_exceptional_outputs_32:
-.Lasm_GetByValue.values_restore_stack_31:
+.Lasm_GetByValue.skip_output_value_30:
+    jmp .Lasm_GetByValue.values_restore_stack_28
+.Lasm_GetByValue.values_exceptional_outputs_29:
+.Lasm_GetByValue.values_restore_stack_28:
     add rsp, 32
-.Lasm_GetByValue.values_call_done_28:
+.Lasm_GetByValue.values_call_done_25:
     test eax, eax
     jnz .Lasm_GetByValue.ssa_block_1
     add r13d, 8
@@ -14105,19 +13117,8 @@ asm_handler_GetByValueWithThis:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetByValueWithThis.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetByValueWithThis.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetByValueWithThis.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14159,19 +13160,8 @@ asm_handler_PutByValueWithThis:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_PutByValueWithThis.scalar_result_done_4:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PutByValueWithThis.slow_path_transfer_5
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutByValueWithThis.slow_path_transfer_5:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14203,19 +13193,8 @@ asm_handler_PutBySpread:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_PutBySpread.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PutBySpread.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutBySpread.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14255,19 +13234,8 @@ asm_handler_GetLength_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetLength.scalar_result_done_4:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetLength.slow_path_transfer_5
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetLength.slow_path_transfer_5:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14295,19 +13263,8 @@ asm_handler_GetMethod:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetMethod.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetMethod.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetMethod.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14354,19 +13311,8 @@ asm_handler_GetIterator:
 .Lasm_GetIterator.values_restore_stack_2:
     add rsp, 32
 .Lasm_GetIterator.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetIterator.slow_path_transfer_7
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetIterator.slow_path_transfer_7:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14394,19 +13340,8 @@ asm_handler_GetGlobal_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetGlobal.scalar_result_done_4:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetGlobal.slow_path_transfer_5
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetGlobal.slow_path_transfer_5:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14431,19 +13366,8 @@ asm_handler_ResolveGlobalBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ResolveGlobalBinding.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ResolveGlobalBinding.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ResolveGlobalBinding.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14469,19 +13393,8 @@ asm_handler_SetGlobal_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SetGlobal.scalar_result_done_7:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SetGlobal.slow_path_transfer_8
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SetGlobal.slow_path_transfer_8:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14582,19 +13495,8 @@ asm_handler_Call_cold:
 .Lasm_Call.values_restore_stack_35:
     mov rsp, QWORD PTR [rsp]
 .Lasm_Call.values_call_done_26:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Call.slow_path_transfer_38
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Call.slow_path_transfer_38:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14636,19 +13538,8 @@ asm_handler_GetObjectPropertyIterator:
 .Lasm_GetObjectPropertyIterator.values_restore_stack_2:
     add rsp, 32
 .Lasm_GetObjectPropertyIterator.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetObjectPropertyIterator.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetObjectPropertyIterator.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14714,19 +13605,8 @@ asm_handler_ObjectPropertyIteratorNext_cold:
 .Lasm_ObjectPropertyIteratorNext.values_restore_stack_5:
     add rsp, 64
 .Lasm_ObjectPropertyIteratorNext.values_call_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ObjectPropertyIteratorNext.slow_path_transfer_11
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ObjectPropertyIteratorNext.slow_path_transfer_11:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14763,19 +13643,8 @@ asm_handler_IteratorClose_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IteratorClose.scalar_result_done_4:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorClose.slow_path_transfer_5
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_IteratorClose.slow_path_transfer_5:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14838,19 +13707,8 @@ asm_handler_IteratorStep:
 .Lasm_IteratorStep.values_restore_stack_4:
     add rsp, 48
 .Lasm_IteratorStep.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorStep.slow_path_transfer_10
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_IteratorStep.slow_path_transfer_10:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14921,19 +13779,8 @@ asm_handler_IteratorNextUnpack_cold:
 .Lasm_IteratorNextUnpack.values_restore_stack_4:
     add rsp, 48
 .Lasm_IteratorNextUnpack.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorNextUnpack.slow_path_transfer_11
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_IteratorNextUnpack.slow_path_transfer_11:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -14969,19 +13816,8 @@ asm_handler_IteratorToArray:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IteratorToArray.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorToArray.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_IteratorToArray.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15059,19 +13895,8 @@ asm_handler_CallConstruct:
 .Lasm_CallConstruct.values_restore_stack_8:
     mov rsp, QWORD PTR [rsp]
 .Lasm_CallConstruct.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallConstruct.slow_path_transfer_11
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallConstruct.slow_path_transfer_11:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15153,19 +13978,8 @@ asm_handler_CallDirectEval:
 .Lasm_CallDirectEval.values_restore_stack_9:
     mov rsp, QWORD PTR [rsp]
 .Lasm_CallDirectEval.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallDirectEval.slow_path_transfer_12
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallDirectEval.slow_path_transfer_12:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15204,19 +14018,8 @@ asm_handler_CallWithArgumentArray:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CallWithArgumentArray.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallWithArgumentArray.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallWithArgumentArray.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15255,19 +14058,8 @@ asm_handler_CallWithRestArguments:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CallWithRestArguments.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallWithRestArguments.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallWithRestArguments.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15306,19 +14098,8 @@ asm_handler_CallDirectEvalWithArgumentArray:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CallDirectEvalWithArgumentArray.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallDirectEvalWithArgumentArray.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallDirectEvalWithArgumentArray.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15353,19 +14134,8 @@ asm_handler_CallConstructWithArgumentArray:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CallConstructWithArgumentArray.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallConstructWithArgumentArray.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallConstructWithArgumentArray.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15400,19 +14170,8 @@ asm_handler_SuperCallWithArgumentArray:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SuperCallWithArgumentArray.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SuperCallWithArgumentArray.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SuperCallWithArgumentArray.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15490,19 +14249,8 @@ asm_handler_SuperCall:
 .Lasm_SuperCall.values_restore_stack_8:
     mov rsp, QWORD PTR [rsp]
 .Lasm_SuperCall.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SuperCall.slow_path_transfer_11
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SuperCall.slow_path_transfer_11:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15533,19 +14281,8 @@ asm_handler_SuperCallWithForwardedArguments:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_SuperCallWithForwardedArguments.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SuperCallWithForwardedArguments.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SuperCallWithForwardedArguments.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15573,19 +14310,8 @@ asm_handler_BindThisFromSuperCall:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_BindThisFromSuperCall.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BindThisFromSuperCall.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BindThisFromSuperCall.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15612,19 +14338,8 @@ asm_handler_NewObject:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewObject.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewObject.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewObject.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15651,19 +14366,8 @@ asm_handler_NewObjectWithNoPrototype:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewObjectWithNoPrototype.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewObjectWithNoPrototype.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewObjectWithNoPrototype.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15696,19 +14400,8 @@ asm_handler_InitObjectLiteralProperty_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_InitObjectLiteralProperty.scalar_result_done_6:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_InitObjectLiteralProperty.slow_path_transfer_7
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_InitObjectLiteralProperty.slow_path_transfer_7:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15779,19 +14472,8 @@ asm_handler_NewArray:
 .Lasm_NewArray.values_restore_stack_7:
     mov rsp, QWORD PTR [rsp]
 .Lasm_NewArray.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewArray.slow_path_transfer_10
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewArray.slow_path_transfer_10:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15818,19 +14500,8 @@ asm_handler_NewPrimitiveArray:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewPrimitiveArray.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewPrimitiveArray.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewPrimitiveArray.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15857,19 +14528,8 @@ asm_handler_NewRegExp:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewRegExp.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewRegExp.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewRegExp.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15896,19 +14556,8 @@ asm_handler_NewReferenceError:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewReferenceError.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewReferenceError.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewReferenceError.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15935,19 +14584,8 @@ asm_handler_NewTypeError:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewTypeError.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewTypeError.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewTypeError.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15982,19 +14620,8 @@ asm_handler_InstanceOf:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_InstanceOf.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_InstanceOf.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_InstanceOf.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16030,19 +14657,8 @@ asm_handler_In_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_In.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_In.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_In.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16072,19 +14688,8 @@ asm_handler_IsConstructor:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IsConstructor.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_IsConstructor.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_IsConstructor.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16108,19 +14713,8 @@ asm_handler_AddPrivateName:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_AddPrivateName.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_AddPrivateName.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_AddPrivateName.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16159,19 +14753,8 @@ asm_handler_CreateAsyncFromSyncIterator:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CreateAsyncFromSyncIterator.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateAsyncFromSyncIterator.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreateAsyncFromSyncIterator.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16208,19 +14791,8 @@ asm_handler_CreateDataPropertyOrThrow_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CreateDataPropertyOrThrow.scalar_result_done_4:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16244,19 +14816,8 @@ asm_handler_CreateRestParams:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CreateRestParams.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateRestParams.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreateRestParams.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16293,19 +14854,8 @@ asm_handler_CreateArguments:
 .Lasm_CreateArguments.values_restore_stack_1:
     add rsp, 16
 .Lasm_CreateArguments.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateArguments.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreateArguments.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16336,19 +14886,8 @@ asm_handler_CreateLexicalEnvironment:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CreateLexicalEnvironment.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateLexicalEnvironment.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreateLexicalEnvironment.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16372,19 +14911,8 @@ asm_handler_CreatePrivateEnvironment:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CreatePrivateEnvironment.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreatePrivateEnvironment.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreatePrivateEnvironment.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16411,19 +14939,8 @@ asm_handler_CreateVariableEnvironment:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CreateVariableEnvironment.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CreateVariableEnvironment.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CreateVariableEnvironment.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16454,19 +14971,8 @@ asm_handler_DeleteById:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DeleteById.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DeleteById.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DeleteById.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16501,19 +15007,8 @@ asm_handler_DeleteByValue:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DeleteByValue.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DeleteByValue.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DeleteByValue.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16540,19 +15035,8 @@ asm_handler_DeleteVariable:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DeleteVariable.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DeleteVariable.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DeleteVariable.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16579,19 +15063,8 @@ asm_handler_NewDisposableResourceStack:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewDisposableResourceStack.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewDisposableResourceStack.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewDisposableResourceStack.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16623,19 +15096,8 @@ asm_handler_AddDisposableResource:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_AddDisposableResource.scalar_result_done_2:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_AddDisposableResource.slow_path_transfer_3
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_AddDisposableResource.slow_path_transfer_3:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16671,19 +15133,8 @@ asm_handler_DisposeResources:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DisposeResources.scalar_result_done_3:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DisposeResources.slow_path_transfer_4
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DisposeResources.slow_path_transfer_4:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16742,19 +15193,8 @@ asm_handler_AsyncDisposeResourcesStep:
 .Lasm_AsyncDisposeResourcesStep.values_restore_stack_6:
     add rsp, 96
 .Lasm_AsyncDisposeResourcesStep.values_call_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_AsyncDisposeResourcesStep.slow_path_transfer_10
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_AsyncDisposeResourcesStep.slow_path_transfer_10:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16781,19 +15221,8 @@ asm_handler_GetTemplateObject:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetTemplateObject.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetTemplateObject.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetTemplateObject.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16827,19 +15256,8 @@ asm_handler_NewFunction:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewFunction.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewFunction.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewFunction.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16873,19 +15291,8 @@ asm_handler_NewFunctionWide:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_NewFunctionWide.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_NewFunctionWide.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_NewFunctionWide.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16916,19 +15323,8 @@ asm_handler_Typeof:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_Typeof.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_Typeof.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_Typeof.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16955,19 +15351,8 @@ asm_handler_ResolveThisBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_ResolveThisBinding.scalar_result_done_0:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ResolveThisBinding.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ResolveThisBinding.slow_path_transfer_1:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -16996,19 +15381,8 @@ asm_handler_GetPrivateById_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_GetPrivateById.scalar_result_done_4:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GetPrivateById.slow_path_transfer_5
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GetPrivateById.slow_path_transfer_5:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17038,19 +15412,8 @@ asm_handler_PutPrivateById_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_PutPrivateById.scalar_result_done_6:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_PutPrivateById.slow_path_transfer_7
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_PutPrivateById.slow_path_transfer_7:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17075,19 +15438,8 @@ asm_handler_AddPrivateMethods:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_AddPrivateMethods.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_AddPrivateMethods.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_AddPrivateMethods.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17118,19 +15470,8 @@ asm_handler_CallFieldInitializer:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_CallFieldInitializer.scalar_result_done_1:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_CallFieldInitializer.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_CallFieldInitializer.slow_path_transfer_2:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17163,19 +15504,8 @@ asm_handler_DefineField_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_DefineField.scalar_result_done_5:
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DefineField.slow_path_transfer_6
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DefineField.slow_path_transfer_6:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17184,37 +15514,26 @@ asm_handler_DefineField_cold:
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_DefineField.scalar_value_ready_7:
+.Lasm_DefineField.scalar_value_ready_6:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 6]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_DefineField.scalar_value_ready_8:
+.Lasm_DefineField.scalar_value_ready_7:
     mov r8, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_define_field)
     test rax, rax
-    js .Lasm_DefineField.scalar_result_done_9
+    js .Lasm_DefineField.scalar_result_done_8
     bt rax, 32
-    jnc .Lasm_DefineField.scalar_result_done_9
+    jnc .Lasm_DefineField.scalar_result_done_8
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_DefineField.scalar_result_done_9:
-    test rax, rax
-    js .Lexit
+.Lasm_DefineField.scalar_result_done_8:
     bt rax, 32
-    jnc .Lasm_DefineField.slow_path_transfer_10
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DefineField.slow_path_transfer_10:
-    mov rcx, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [rcx]
-    add rbx, 136
-    mov rcx, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [rcx + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17254,19 +15573,8 @@ asm_handler_AddLhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_AddLhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_AddLhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_AddLhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17298,8 +15606,8 @@ asm_handler_AddLhsInt32_cold:
 .Lasm_AddLhsInt32.ssa_box_number_6_not_integer:
     movq rax, xmm0
     ucomisd xmm0, xmm0
-    jp .Lasm_AddLhsInt32.canon_nan_2
-.Lasm_AddLhsInt32.canon_nan_2_ret:
+    jp .Lasm_AddLhsInt32.canon_nan_1
+.Lasm_AddLhsInt32.canon_nan_1_ret:
 .Lasm_AddLhsInt32.ssa_box_number_6_done:
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
@@ -17318,9 +15626,9 @@ asm_handler_AddLhsInt32_cold:
     add r13d, 9
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_AddLhsInt32.canon_nan_2:
+.Lasm_AddLhsInt32.canon_nan_1:
     movabs rax, 9221120237041090560
-    jmp .Lasm_AddLhsInt32.canon_nan_2_ret
+    jmp .Lasm_AddLhsInt32.canon_nan_1_ret
 asm_handler_AddLhsInt32_cold_end:
 asm_handler_AddRhsInt32_cold:
 # Cold paths for AddRhsInt32
@@ -17403,19 +15711,8 @@ asm_handler_AddRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_AddRhsInt32.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_AddRhsInt32.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_AddRhsInt32.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17504,19 +15801,8 @@ asm_handler_SubRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_SubRhsInt32.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_SubRhsInt32.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_SubRhsInt32.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17556,19 +15842,8 @@ asm_handler_MulRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_MulRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_MulRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_MulRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17600,8 +15875,8 @@ asm_handler_MulRhsInt32_cold:
 .Lasm_MulRhsInt32.ssa_box_number_8_not_integer:
     movq rax, xmm0
     ucomisd xmm0, xmm0
-    jp .Lasm_MulRhsInt32.canon_nan_2
-.Lasm_MulRhsInt32.canon_nan_2_ret:
+    jp .Lasm_MulRhsInt32.canon_nan_1
+.Lasm_MulRhsInt32.canon_nan_1_ret:
 .Lasm_MulRhsInt32.ssa_box_number_8_done:
     movzx r11d, BYTE PTR [r14 + r13 + 3]
     mov QWORD PTR [rbx + r11 * 8], rax
@@ -17627,9 +15902,9 @@ asm_handler_MulRhsInt32_cold:
     add r13d, 9
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_MulRhsInt32.canon_nan_2:
+.Lasm_MulRhsInt32.canon_nan_1:
     movabs rax, 9221120237041090560
-    jmp .Lasm_MulRhsInt32.canon_nan_2_ret
+    jmp .Lasm_MulRhsInt32.canon_nan_1_ret
 asm_handler_MulRhsInt32_cold_end:
 .p2align 4
 asm_handler_ExpRhsInt32:
@@ -17661,19 +15936,8 @@ asm_handler_ExpRhsInt32:
     jmp [r12 + rax * 8]
 .Lasm_ExpRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ExpRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ExpRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17710,19 +15974,8 @@ asm_handler_DivRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_DivRhsInt32.binary_result_restore_1:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_DivRhsInt32.slow_path_transfer_2
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_DivRhsInt32.slow_path_transfer_2:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17796,19 +16049,8 @@ asm_handler_BitwiseXorRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_BitwiseXorRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseXorRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseXorRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17890,19 +16132,8 @@ asm_handler_BitwiseAndRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_BitwiseAndRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseAndRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseAndRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -17984,19 +16215,8 @@ asm_handler_BitwiseOrRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_BitwiseOrRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_BitwiseOrRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_BitwiseOrRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18042,19 +16262,8 @@ asm_handler_LeftShiftRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_LeftShiftRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LeftShiftRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LeftShiftRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18089,19 +16298,8 @@ asm_handler_RightShiftRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_RightShiftRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_RightShiftRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_RightShiftRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18144,19 +16342,8 @@ asm_handler_UnsignedRightShiftRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_UnsignedRightShiftRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_UnsignedRightShiftRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_UnsignedRightShiftRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18257,19 +16444,8 @@ asm_handler_ModRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_ModRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_ModRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_ModRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18306,19 +16482,8 @@ asm_handler_LessThanRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_LessThanRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LessThanRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LessThanRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18363,19 +16528,8 @@ asm_handler_LessThanEqualsRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_LessThanEqualsRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LessThanEqualsRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LessThanEqualsRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18420,19 +16574,8 @@ asm_handler_GreaterThanRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_GreaterThanRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GreaterThanRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GreaterThanRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18477,19 +16620,8 @@ asm_handler_GreaterThanEqualsRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_GreaterThanEqualsRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_GreaterThanEqualsRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_GreaterThanEqualsRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18522,19 +16654,8 @@ asm_handler_JumpLessThanRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18567,19 +16688,8 @@ asm_handler_JumpLessThanEqualsRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanEqualsRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanEqualsRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18612,19 +16722,8 @@ asm_handler_JumpGreaterThanRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18657,19 +16756,8 @@ asm_handler_JumpGreaterThanEqualsRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanEqualsRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanEqualsRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18815,19 +16903,8 @@ asm_handler_LooselyEqualsRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_LooselyEqualsRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LooselyEqualsRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LooselyEqualsRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18888,19 +16965,8 @@ asm_handler_LooselyInequalsRhsInt32_cold:
     jmp [r12 + rax * 8]
 .Lasm_LooselyInequalsRhsInt32.binary_result_restore_0:
     add rsp, 16
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_LooselyInequalsRhsInt32.slow_path_transfer_1
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_LooselyInequalsRhsInt32.slow_path_transfer_1:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -18991,19 +17057,8 @@ asm_handler_JumpLooselyEqualsRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_loosely_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLooselyEqualsRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLooselyEqualsRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -19035,19 +17090,8 @@ asm_handler_JumpLessThanLoopRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanLoopRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanLoopRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -19080,19 +17124,8 @@ asm_handler_JumpLessThanEqualsLoopRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_less_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLessThanEqualsLoopRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLessThanEqualsLoopRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -19125,19 +17158,8 @@ asm_handler_JumpGreaterThanLoopRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanLoopRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanLoopRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -19170,19 +17192,8 @@ asm_handler_JumpGreaterThanEqualsLoopRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_greater_than_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpGreaterThanEqualsLoopRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpGreaterThanEqualsLoopRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -19274,19 +17285,8 @@ asm_handler_JumpLooselyEqualsLoopRhsInt32_cold:
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     call CSYM(asm_slow_path_jump_loosely_equals_values)
-    test rax, rax
-    js .Lexit
     bt rax, 32
-    jnc .Lasm_JumpLooselyEqualsLoopRhsInt32.slow_path_transfer_0
-    mov r13d, eax
-    movzx eax, BYTE PTR [r14 + r13]
-    jmp [r12 + rax * 8]
-.Lasm_JumpLooselyEqualsLoopRhsInt32.slow_path_transfer_0:
-    mov r11, QWORD PTR [rbp - 48]
-    mov rbx, QWORD PTR [r11]
-    add rbx, 136
-    mov r11, QWORD PTR [rbx + -48]
-    mov r14, QWORD PTR [r11 + 40]
+    jnc .Lslow_path_transfer
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -19474,13 +17474,13 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_GetById.assert_failure_11:
     ud2
-.Lasm_GetById.assert_failure_20:
+.Lasm_GetById.assert_failure_19:
     ud2
 .Lasm_GetById.assert_predicate_failure_40:
     ud2
 .Lasm_GetById.assert_predicate_failure_46:
     ud2
-.Lasm_GetById.assert_failure_21:
+.Lasm_GetById.assert_failure_20:
     ud2
 .Lasm_GetByIdWithThis.assert_failure_0:
     ud2
@@ -19696,6 +17696,18 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_JumpStrictlyEqualsLoopRhsInt32.assert_predicate_failure_7:
     ud2
+.Lslow_path_transfer:
+    test rax, rax
+    js .Lexit
+    mov rcx, QWORD PTR [rbp - 48]
+    mov rbx, QWORD PTR [rcx + 0]
+    add rbx, 136
+    mov rcx, QWORD PTR [rbx + -48]
+    mov r14, QWORD PTR [rcx + 40]
+    mov r13d, eax
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+
 .Lexit:
     add rsp, 8
     pop r15

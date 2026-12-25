@@ -121,7 +121,7 @@ enum Section {
 
 enum Target {
     Label(Label),
-    Exit,
+    SlowPathTransfer,
 }
 
 struct BitBranch {
@@ -150,7 +150,9 @@ impl BitBranch {
                 Target::Label(label) => {
                     instruction(Opcode::BranchCondition(condition), vec![MachineOperand::Label(label)])
                 }
-                Target::Exit => instruction(Opcode::BranchConditionToExit(condition), Vec::new()),
+                Target::SlowPathTransfer => {
+                    instruction(Opcode::BranchConditionToSlowPathTransfer(condition), Vec::new())
+                }
             },
         ]
     }
@@ -167,7 +169,9 @@ fn bit_branch(instruction: &MachineInstruction) -> Option<BitBranch> {
             (bit, condition, label(2))
         }
         Opcode::BranchOnBit31(condition) => (31, condition.select(TestCondition::Set, TestCondition::Clear), label(1)),
-        Opcode::BranchBitSetToExit(bit) => (u32::from(bit), TestCondition::Set, Target::Exit),
+        Opcode::BranchBitClearToSlowPathTransfer(bit) => {
+            (u32::from(bit), TestCondition::Clear, Target::SlowPathTransfer)
+        }
         _ => return None,
     };
     Some(BitBranch {
@@ -235,7 +239,7 @@ impl Layout {
 
     fn distance(&self, function: usize, position: usize, target: &Target) -> usize {
         let target = match target {
-            Target::Exit => self.end,
+            Target::SlowPathTransfer => self.end,
             // NB: Labels of other functions are not known here, and may be anywhere.
             Target::Label(label) => match self.labels.get(&(function, label.clone())) {
                 Some(position) => *position,

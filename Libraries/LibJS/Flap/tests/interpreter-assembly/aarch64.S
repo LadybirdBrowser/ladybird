@@ -1646,16 +1646,7 @@ asm_handler_fallback:
     str w1, [x28, #64]
     mov x2, x21
     bl CSYM(asm_fallback_handler)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
+    b .Lslow_path_transfer
 asm_handler_fallback_hot_end:
 asm_handler_fallback_cold:
 asm_handler_fallback_cold_end:
@@ -6177,8 +6168,7 @@ asm_handler_In:
     cmp x22, x0, lsr #48
     b.ne .Lasm_In.ssa_block_1
     sxtw x0, w0
-    tst x0, #0x80000000
-    b.ne .Lasm_In.ssa_block_1
+    tbnz w0, #31, .Lasm_In.ssa_block_1
     ldrb w1, [x21, #3]
     ldr x1, [x27, x1, lsl #3]
     mov w9, #65529
@@ -6187,10 +6177,8 @@ asm_handler_In:
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
     ldrh w2, [x1, #12]
-    tst x2, #0x4
-    b.eq .Lasm_In.ssa_block_1
-    tst x2, #0x10
-    b.ne .Lasm_In.ssa_block_1
+    tbz x2, #2, .Lasm_In.ssa_block_1
+    tbnz x2, #4, .Lasm_In.ssa_block_1
     ldr w2, [x1, #16]
     cmp x0, x2
     b.hs .Lasm_In.ssa_block_1
@@ -6262,13 +6250,10 @@ asm_handler_CreateDataPropertyOrThrow:
     and x1, x1, #0x7ffffffff
     add x1, x1, x24
     ldrh w2, [x1, #12]
-    tst x2, #0x4
-    b.eq .Lasm_CreateDataPropertyOrThrow.ssa_block_1
-    tst x2, #0x10
-    b.ne .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    tbz x2, #2, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    tbnz x2, #4, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     ldr w3, [x1, #16]
-    tst x2, #0x1
-    b.eq .Lasm_CreateDataPropertyOrThrow.ssa_block_1
+    tbz x2, #0, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     ldrb w9, [x1, #15]
     cbnz w9, .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     ldrb w9, [x1, #14]
@@ -6499,8 +6484,7 @@ asm_handler_DefineField:
     cmp x0, x3
     b.ne .Lasm_DefineField.ssa_block_1
     ldrh w0, [x2, #12]
-    tst x0, #0x200
-    b.ne .Lasm_DefineField.ssa_block_1
+    tbnz x0, #9, .Lasm_DefineField.ssa_block_1
 .Lasm_DefineField.ssa_block_5:
     ldrb w0, [x21, #1]
     ldr x0, [x27, x0, lsl #3]
@@ -6623,8 +6607,7 @@ asm_handler_MulRhsInt32:
     mov w2, w2
     cbnz w2, .Lasm_MulRhsInt32.ssa_block_11
     orr w0, w0, w1
-    tst x0, #0x80000000
-    b.ne .Lasm_MulRhsInt32.ssa_block_3
+    tbnz w0, #31, .Lasm_MulRhsInt32.ssa_block_3
 .Lasm_MulRhsInt32.ssa_block_11:
     movk x2, #0x7ffa, lsl #48
     ldrb w9, [x21, #3]
@@ -6769,8 +6752,7 @@ asm_handler_UnsignedRightShiftRhsInt32:
     cmp x22, x0, lsr #48
     b.ne .Lasm_UnsignedRightShiftRhsInt32.ssa_block_1
     lsr w0, w0, w1
-    tst x0, #0x80000000
-    b.ne .Lasm_UnsignedRightShiftRhsInt32.ssa_block_2
+    tbnz x0, #31, .Lasm_UnsignedRightShiftRhsInt32.ssa_block_2
     movk x0, #0x7ffa, lsl #48
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -6787,8 +6769,7 @@ asm_handler_ModRhsInt32:
     b.ne .Lasm_ModRhsInt32.ssa_block_2
     ldur w1, [x21, #5]
     cbz w1, .Lasm_ModRhsInt32.ssa_block_1
-    tst x0, #0x80000000
-    b.ne .Lasm_ModRhsInt32.ssa_block_2
+    tbnz w0, #31, .Lasm_ModRhsInt32.ssa_block_2
     sdiv w9, w0, w1
     msub w0, w9, w1, w0
     movk x0, #0x7ffa, lsl #48
@@ -8050,18 +8031,7 @@ asm_handler_Add_cold:
     br x10
 .Lasm_Add.binary_result_restore_1:
     add sp, sp, #16
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_Add.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Add.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8163,18 +8133,7 @@ asm_handler_Sub_cold:
     br x10
 .Lasm_Sub.binary_result_restore_1:
     add sp, sp, #16
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_Sub.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Sub.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8282,18 +8241,7 @@ asm_handler_Mul_cold:
     br x10
 .Lasm_Mul.binary_result_restore_1:
     add sp, sp, #16
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_Mul.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Mul.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8331,18 +8279,7 @@ asm_handler_Exp:
     br x10
 .Lasm_Exp.binary_result_restore_0:
     add sp, sp, #16
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_Exp.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Exp.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8392,18 +8329,7 @@ asm_handler_ConcatString:
 .Lasm_ConcatString.values_restore_stack_3:
     add sp, sp, #16
 .Lasm_ConcatString.values_call_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_ConcatString.slow_path_transfer_7
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ConcatString.slow_path_transfer_7:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8483,18 +8409,7 @@ asm_handler_CopyObjectExcludingProperties:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_CopyObjectExcludingProperties.values_call_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_CopyObjectExcludingProperties.slow_path_transfer_11
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CopyObjectExcludingProperties.slow_path_transfer_11:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8529,18 +8444,7 @@ asm_handler_ImportCall:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ImportCall.scalar_result_done_2:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_ImportCall.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ImportCall.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8567,18 +8471,7 @@ asm_handler_GetClassFieldInitializerName:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetClassFieldInitializerName.scalar_result_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetClassFieldInitializerName.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetClassFieldInitializerName.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8609,18 +8502,7 @@ asm_handler_GetClassProtoParent:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetClassProtoParent.scalar_result_done_1:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetClassProtoParent.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetClassProtoParent.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8728,18 +8610,7 @@ asm_handler_NewClass:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_NewClass.values_call_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_NewClass.slow_path_transfer_14
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewClass.slow_path_transfer_14:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8816,18 +8687,7 @@ asm_handler_JumpLessThan_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpLessThan.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThan.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8877,18 +8737,7 @@ asm_handler_JumpGreaterThan_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThan.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThan.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8938,18 +8787,7 @@ asm_handler_JumpLessThanEquals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_equals_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanEquals.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanEquals.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -8999,18 +8837,7 @@ asm_handler_JumpGreaterThanEquals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_equals_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanEquals.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanEquals.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9050,18 +8877,7 @@ asm_handler_JumpLooselyEquals_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_loosely_equals_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpLooselyEquals.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLooselyEquals.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9175,18 +8991,7 @@ asm_handler_JumpLessThanLoop_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanLoop.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanLoop.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9236,18 +9041,7 @@ asm_handler_JumpGreaterThanLoop_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanLoop.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanLoop.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9297,18 +9091,7 @@ asm_handler_JumpLessThanEqualsLoop_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_equals_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanEqualsLoop.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanEqualsLoop.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9358,18 +9141,7 @@ asm_handler_JumpGreaterThanEqualsLoop_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_equals_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanEqualsLoop.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanEqualsLoop.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9409,18 +9181,7 @@ asm_handler_JumpLooselyEqualsLoop_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_loosely_equals_values)
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_JumpLooselyEqualsLoop.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLooselyEqualsLoop.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9521,18 +9282,7 @@ asm_handler_Increment_cold:
 .Lasm_Increment.values_restore_stack_2:
     add sp, sp, #16
 .Lasm_Increment.values_call_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_Increment.slow_path_transfer_6
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Increment.slow_path_transfer_6:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9589,18 +9339,7 @@ asm_handler_Decrement_cold:
 .Lasm_Decrement.values_restore_stack_2:
     add sp, sp, #16
 .Lasm_Decrement.values_call_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_Decrement.slow_path_transfer_6
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Decrement.slow_path_transfer_6:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9649,18 +9388,7 @@ asm_handler_GetImportMeta:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetImportMeta.scalar_result_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetImportMeta.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetImportMeta.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9687,18 +9415,7 @@ asm_handler_GetImport:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetImport.scalar_result_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetImport.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetImport.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9725,18 +9442,7 @@ asm_handler_GetNewTarget:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetNewTarget.scalar_result_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetNewTarget.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetNewTarget.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9763,18 +9469,7 @@ asm_handler_GetSuperConstructor:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetSuperConstructor.scalar_result_done_0:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetSuperConstructor.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetSuperConstructor.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9804,18 +9499,7 @@ asm_handler_GetBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetBinding.scalar_result_done_1:
-    tst x0, #0x8000000000000000
-    b.ne .Lexit
-    tbz x0, #32, .Lasm_GetBinding.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetBinding.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9840,17 +9524,7 @@ asm_handler_DynamicGetBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DynamicGetBinding.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DynamicGetBinding.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicGetBinding.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9881,17 +9555,7 @@ asm_handler_DynamicInitializeLexicalBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DynamicInitializeLexicalBinding.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DynamicInitializeLexicalBinding.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicInitializeLexicalBinding.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9918,17 +9582,7 @@ asm_handler_SetLexicalBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SetLexicalBinding.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SetLexicalBinding.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetLexicalBinding.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9957,17 +9611,7 @@ asm_handler_DynamicSetLexicalBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DynamicSetLexicalBinding.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DynamicSetLexicalBinding.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicSetLexicalBinding.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -9993,17 +9637,7 @@ asm_handler_SetVariableBindingOfBlockFunction:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SetVariableBindingOfBlockFunction.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SetVariableBindingOfBlockFunction.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetVariableBindingOfBlockFunction.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10030,17 +9664,7 @@ asm_handler_ResolveBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ResolveBinding.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ResolveBinding.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ResolveBinding.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10067,17 +9691,7 @@ asm_handler_ResolveSuperBase:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ResolveSuperBase.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ResolveSuperBase.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ResolveSuperBase.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10108,17 +9722,7 @@ asm_handler_GetResolvedBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetResolvedBinding.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetResolvedBinding.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetResolvedBinding.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10151,17 +9755,7 @@ asm_handler_SetResolvedBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SetResolvedBinding.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SetResolvedBinding.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetResolvedBinding.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10188,17 +9782,7 @@ asm_handler_DynamicTypeofBinding:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DynamicTypeofBinding.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DynamicTypeofBinding.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicTypeofBinding.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10225,17 +9809,7 @@ asm_handler_TypeofGlobal:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_TypeofGlobal.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_TypeofGlobal.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_TypeofGlobal.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10266,17 +9840,7 @@ asm_handler_HasPrivateId:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_HasPrivateId.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_HasPrivateId.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_HasPrivateId.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10309,17 +9873,7 @@ asm_handler_SetFunctionName:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SetFunctionName.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SetFunctionName.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetFunctionName.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10350,17 +9904,7 @@ asm_handler_NewArrayWithLength:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewArrayWithLength.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewArrayWithLength.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewArrayWithLength.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10393,17 +9937,7 @@ asm_handler_ArrayAppend:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ArrayAppend.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ArrayAppend.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ArrayAppend.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10434,17 +9968,7 @@ asm_handler_EnterObjectEnvironment:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_EnterObjectEnvironment.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_EnterObjectEnvironment.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_EnterObjectEnvironment.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10508,17 +10032,7 @@ asm_handler_PostfixIncrement_cold:
 .Lasm_PostfixIncrement.values_restore_stack_2:
     add sp, sp, #16
 .Lasm_PostfixIncrement.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PostfixIncrement.slow_path_transfer_7
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PostfixIncrement.slow_path_transfer_7:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10550,17 +10064,7 @@ asm_handler_Div_cold:
     br x10
 .Lasm_Div.binary_result_restore_1:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Div.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Div.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10626,17 +10130,7 @@ asm_handler_LessThan_cold:
     br x10
 .Lasm_LessThan.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LessThan.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThan.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10699,17 +10193,7 @@ asm_handler_LessThanEquals_cold:
     br x10
 .Lasm_LessThanEquals.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LessThanEquals.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThanEquals.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10772,17 +10256,7 @@ asm_handler_GreaterThan_cold:
     br x10
 .Lasm_GreaterThan.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GreaterThan.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThan.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10845,17 +10319,7 @@ asm_handler_GreaterThanEquals_cold:
     br x10
 .Lasm_GreaterThanEquals.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GreaterThanEquals.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThanEquals.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10920,17 +10384,7 @@ asm_handler_BitwiseXor_cold:
     br x10
 .Lasm_BitwiseXor.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseXor.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseXor.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -10973,17 +10427,7 @@ asm_handler_UnaryPlus_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_UnaryPlus.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_UnaryPlus.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_UnaryPlus.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11016,17 +10460,7 @@ asm_handler_ThrowIfTDZ_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ThrowIfTDZ.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ThrowIfTDZ.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ThrowIfTDZ.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11053,17 +10487,7 @@ asm_handler_ThrowIfNotObject_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ThrowIfNotObject.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ThrowIfNotObject.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ThrowIfNotObject.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11090,17 +10514,7 @@ asm_handler_ThrowIfNullish_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ThrowIfNullish.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ThrowIfNullish.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ThrowIfNullish.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11122,17 +10536,7 @@ asm_handler_ThrowConstAssignment:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ThrowConstAssignment.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ThrowConstAssignment.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ThrowConstAssignment.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11161,17 +10565,7 @@ asm_handler_ThrowNotAFunction:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ThrowNotAFunction.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ThrowNotAFunction.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ThrowNotAFunction.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11205,17 +10599,7 @@ asm_handler_GetArgument_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetArgument.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetArgument.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetArgument.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11241,17 +10625,7 @@ asm_handler_Throw:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Throw.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Throw.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Throw.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11276,17 +10650,7 @@ asm_handler_Debugger:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Debugger.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Debugger.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Debugger.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11315,17 +10679,7 @@ asm_handler_Await:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Await.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Await.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Await.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11354,17 +10708,7 @@ asm_handler_Yield:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Yield.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Yield.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Yield.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11393,17 +10737,7 @@ asm_handler_YieldIteratorResult:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_YieldIteratorResult.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_YieldIteratorResult.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_YieldIteratorResult.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11434,17 +10768,7 @@ asm_handler_ToString:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ToString.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ToString.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ToString.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11476,17 +10800,7 @@ asm_handler_ToPrimitiveWithStringHint_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ToPrimitiveWithStringHint.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ToPrimitiveWithStringHint.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ToPrimitiveWithStringHint.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11514,17 +10828,7 @@ asm_handler_ToObject:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ToObject.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ToObject.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ToObject.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11555,17 +10859,7 @@ asm_handler_ToLength:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ToLength.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ToLength.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ToLength.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11597,17 +10891,7 @@ asm_handler_BitwiseNot_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_BitwiseNot.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseNot.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseNot.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11672,17 +10956,7 @@ asm_handler_BitwiseAnd_cold:
     br x10
 .Lasm_BitwiseAnd.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseAnd.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseAnd.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11757,17 +11031,7 @@ asm_handler_BitwiseOr_cold:
     br x10
 .Lasm_BitwiseOr.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseOr.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseOr.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11809,17 +11073,7 @@ asm_handler_LeftShift_cold:
     br x10
 .Lasm_LeftShift.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LeftShift.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LeftShift.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11851,17 +11105,7 @@ asm_handler_RightShift_cold:
     br x10
 .Lasm_RightShift.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_RightShift.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_RightShift.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -11901,17 +11145,7 @@ asm_handler_UnsignedRightShift_cold:
     br x10
 .Lasm_UnsignedRightShift.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_UnsignedRightShift.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_UnsignedRightShift.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12026,17 +11260,7 @@ asm_handler_Mod_cold:
     br x10
 .Lasm_Mod.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Mod.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Mod.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12147,17 +11371,7 @@ asm_handler_DynamicGetCalleeAndThisFromEnvironment_cold:
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.values_restore_stack_2:
     add sp, sp, #16
 .Lasm_DynamicGetCalleeAndThisFromEnvironment.values_call_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DynamicGetCalleeAndThisFromEnvironment.slow_path_transfer_6
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DynamicGetCalleeAndThisFromEnvironment.slow_path_transfer_6:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12210,17 +11424,7 @@ asm_handler_LooselyEquals_cold:
     br x10
 .Lasm_LooselyEquals.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LooselyEquals.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyEquals.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12280,17 +11484,7 @@ asm_handler_LooselyInequals_cold:
     br x10
 .Lasm_LooselyInequals.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LooselyInequals.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyInequals.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12330,17 +11524,7 @@ asm_handler_UnaryMinus_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_UnaryMinus.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_UnaryMinus.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_UnaryMinus.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12365,8 +11549,8 @@ asm_handler_UnaryMinus_cold:
 .Lasm_UnaryMinus.ssa_box_number_15_not_integer:
     fmov x0, d0
     fcmp d0, d0
-    b.vs .Lasm_UnaryMinus.canon_nan_3
-.Lasm_UnaryMinus.canon_nan_3_ret:
+    b.vs .Lasm_UnaryMinus.canon_nan_2
+.Lasm_UnaryMinus.canon_nan_2_ret:
 .Lasm_UnaryMinus.ssa_box_number_15_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -12390,9 +11574,9 @@ asm_handler_UnaryMinus_cold:
     ldrb w9, [x21, #5]!
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_UnaryMinus.canon_nan_3:
+.Lasm_UnaryMinus.canon_nan_2:
     fmov x0, d8
-    b .Lasm_UnaryMinus.canon_nan_3_ret
+    b .Lasm_UnaryMinus.canon_nan_2_ret
 asm_handler_UnaryMinus_cold_end:
 asm_handler_PostfixDecrement_cold:
 // Cold paths for PostfixDecrement
@@ -12449,17 +11633,7 @@ asm_handler_PostfixDecrement_cold:
 .Lasm_PostfixDecrement.values_restore_stack_2:
     add sp, sp, #16
 .Lasm_PostfixDecrement.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PostfixDecrement.slow_path_transfer_7
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PostfixDecrement.slow_path_transfer_7:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12506,17 +11680,7 @@ asm_handler_ToInt32_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ToInt32.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ToInt32.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ToInt32.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12607,17 +11771,7 @@ asm_handler_PutByValue_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValue.scalar_result_done_15:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutByValue.slow_path_transfer_16
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutByValue.slow_path_transfer_16:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12628,38 +11782,28 @@ asm_handler_PutByValue_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #3]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_PutByValue.scalar_value_ready_17:
+.Lasm_PutByValue.scalar_value_ready_16:
     mov x3, x10
     ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_PutByValue.scalar_value_ready_18:
+.Lasm_PutByValue.scalar_value_ready_17:
     mov x4, x10
     ldrb w9, [x21, #5]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_PutByValue.scalar_value_ready_19:
+.Lasm_PutByValue.scalar_value_ready_18:
     mov x5, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_put_by_value)
-    tbnz x0, #63, .Lasm_PutByValue.scalar_result_done_20
-    tbz x0, #32, .Lasm_PutByValue.scalar_result_done_20
+    tbnz x0, #63, .Lasm_PutByValue.scalar_result_done_19
+    tbz x0, #32, .Lasm_PutByValue.scalar_result_done_19
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_PutByValue.scalar_result_done_20:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutByValue.slow_path_transfer_21
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutByValue.slow_path_transfer_21:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+.Lasm_PutByValue.scalar_result_done_19:
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -12668,24 +11812,24 @@ asm_handler_PutByValue_cold:
     sub sp, sp, #32
     ldrb w12, [x21, #3]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutByValue.value_ready_23:
+.Lasm_PutByValue.value_ready_21:
     str x11, [sp]
     ldrb w12, [x21, #4]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutByValue.value_ready_24:
+.Lasm_PutByValue.value_ready_22:
     str x11, [sp, #8]
     ldrb w12, [x21, #5]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutByValue.value_ready_25:
+.Lasm_PutByValue.value_ready_23:
     str x11, [sp, #16]
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     add x3, sp, #0
     bl CSYM(asm_try_put_by_value_cache)
-.Lasm_PutByValue.values_restore_stack_26:
+.Lasm_PutByValue.values_restore_stack_24:
     add sp, sp, #32
-.Lasm_PutByValue.values_call_done_22:
+.Lasm_PutByValue.values_call_done_20:
     cbnz w0, .Lasm_PutByValue.ssa_block_1
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
@@ -12694,24 +11838,24 @@ asm_handler_PutByValue_cold:
     sub sp, sp, #32
     ldrb w12, [x21, #3]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutByValue.value_ready_28:
+.Lasm_PutByValue.value_ready_26:
     str x11, [sp]
     ldrb w12, [x21, #4]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutByValue.value_ready_29:
+.Lasm_PutByValue.value_ready_27:
     str x11, [sp, #8]
     ldrb w12, [x21, #5]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutByValue.value_ready_30:
+.Lasm_PutByValue.value_ready_28:
     str x11, [sp, #16]
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     add x3, sp, #0
     bl CSYM(asm_try_put_by_value_holey_array)
-.Lasm_PutByValue.values_restore_stack_31:
+.Lasm_PutByValue.values_restore_stack_29:
     add sp, sp, #32
-.Lasm_PutByValue.values_call_done_27:
+.Lasm_PutByValue.values_call_done_25:
     cbnz w0, .Lasm_PutByValue.ssa_block_1
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
@@ -12969,17 +12113,7 @@ asm_handler_GetById_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetById.scalar_result_done_18:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetById.slow_path_transfer_19
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetById.slow_path_transfer_19:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13017,7 +12151,7 @@ asm_handler_GetById_cold:
 .Lasm_GetById.ssa_block_1:
     ldr x0, [x28, #88]
     ldr x1, [x0, #152]
-    cbz x1, .Lasm_GetById.assert_failure_20
+    cbz x1, .Lasm_GetById.assert_failure_19
     ldurh w2, [x21, #5]
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
@@ -13055,7 +12189,7 @@ asm_handler_GetById_cold:
     ldr x0, [x28, #88]
     cbz x0, .Lasm_GetById.assert_predicate_failure_46
     ldr x26, [x0, #40]
-    cbz x26, .Lasm_GetById.assert_failure_21
+    cbz x26, .Lasm_GetById.assert_failure_20
     ldr w25, [x28, #64]
     add x21, x26, w25, uxtw
     ldrb w9, [x21]
@@ -13067,32 +12201,22 @@ asm_handler_GetById_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #2]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetById.scalar_value_ready_22:
+.Lasm_GetById.scalar_value_ready_21:
     mov x3, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_get_by_id_cached_accessor)
-    tbnz x0, #63, .Lasm_GetById.scalar_result_done_23
-    tbz x0, #32, .Lasm_GetById.scalar_result_done_23
+    tbnz x0, #63, .Lasm_GetById.scalar_result_done_22
+    tbz x0, #32, .Lasm_GetById.scalar_result_done_22
     ldrb w9, [x21, #1]
     str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetById.scalar_result_done_23:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetById.slow_path_transfer_24
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetById.slow_path_transfer_24:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+.Lasm_GetById.scalar_result_done_22:
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13134,17 +12258,7 @@ asm_handler_GetByIdWithThis_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetByIdWithThis.scalar_result_done_5:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetByIdWithThis.slow_path_transfer_6
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetByIdWithThis.slow_path_transfer_6:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13204,17 +12318,7 @@ asm_handler_PutById_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutById.scalar_result_done_7:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutById.slow_path_transfer_8
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutById.slow_path_transfer_8:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13223,20 +12327,20 @@ asm_handler_PutById_cold:
     sub sp, sp, #16
     ldrb w12, [x21, #1]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutById.value_ready_10:
+.Lasm_PutById.value_ready_9:
     str x11, [sp]
     ldrb w12, [x21, #4]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_PutById.value_ready_11:
+.Lasm_PutById.value_ready_10:
     str x11, [sp, #8]
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     add x3, sp, #0
     bl CSYM(asm_try_put_by_id_cache)
-.Lasm_PutById.values_restore_stack_12:
+.Lasm_PutById.values_restore_stack_11:
     add sp, sp, #16
-.Lasm_PutById.values_call_done_9:
+.Lasm_PutById.values_call_done_8:
     cbnz w0, .Lasm_PutById.ssa_block_1
     ldrb w9, [x21, #8]!
     ldr x10, [x19, x9, lsl #3]
@@ -13270,17 +12374,7 @@ asm_handler_PutByIdWithThis:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByIdWithThis.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutByIdWithThis.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutByIdWithThis.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13406,17 +12500,7 @@ asm_handler_GetByValue_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetByValue.scalar_result_done_18:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetByValue.slow_path_transfer_19
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetByValue.slow_path_transfer_19:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13433,36 +12517,26 @@ asm_handler_GetByValue_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetByValue.scalar_value_ready_20:
+.Lasm_GetByValue.scalar_value_ready_19:
     mov x3, x10
     ldrb w9, [x21, #5]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetByValue.scalar_value_ready_21:
+.Lasm_GetByValue.scalar_value_ready_20:
     mov x4, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_get_by_value_uncached)
-    tbnz x0, #63, .Lasm_GetByValue.scalar_result_done_22
-    tbz x0, #32, .Lasm_GetByValue.scalar_result_done_22
+    tbnz x0, #63, .Lasm_GetByValue.scalar_result_done_21
+    tbz x0, #32, .Lasm_GetByValue.scalar_result_done_21
     ldrb w9, [x21, #3]
     str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetByValue.scalar_result_done_22:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetByValue.slow_path_transfer_23
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetByValue.slow_path_transfer_23:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+.Lasm_GetByValue.scalar_result_done_21:
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13473,36 +12547,26 @@ asm_handler_GetByValue_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetByValue.scalar_value_ready_24:
+.Lasm_GetByValue.scalar_value_ready_22:
     mov x3, x10
     ldrb w9, [x21, #5]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetByValue.scalar_value_ready_25:
+.Lasm_GetByValue.scalar_value_ready_23:
     mov x4, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_get_by_value)
-    tbnz x0, #63, .Lasm_GetByValue.scalar_result_done_26
-    tbz x0, #32, .Lasm_GetByValue.scalar_result_done_26
+    tbnz x0, #63, .Lasm_GetByValue.scalar_result_done_24
+    tbz x0, #32, .Lasm_GetByValue.scalar_result_done_24
     ldrb w9, [x21, #3]
     str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetByValue.scalar_result_done_26:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetByValue.slow_path_transfer_27
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetByValue.slow_path_transfer_27:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+.Lasm_GetByValue.scalar_result_done_24:
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13511,11 +12575,11 @@ asm_handler_GetByValue_cold:
     sub sp, sp, #32
     ldrb w12, [x21, #4]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_GetByValue.value_ready_29:
+.Lasm_GetByValue.value_ready_26:
     str x11, [sp, #8]
     ldrb w12, [x21, #5]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_GetByValue.value_ready_30:
+.Lasm_GetByValue.value_ready_27:
     str x11, [sp, #16]
     mov x0, x20
     sub w1, w21, w26
@@ -13524,17 +12588,17 @@ asm_handler_GetByValue_cold:
     bl CSYM(asm_try_get_by_value_cache)
     ldr x9, [x20]
     cmp x9, x28
-    b.ne .Lasm_GetByValue.values_restore_stack_31
-    cbnz x0, .Lasm_GetByValue.values_exceptional_outputs_32
+    b.ne .Lasm_GetByValue.values_restore_stack_28
+    cbnz x0, .Lasm_GetByValue.values_exceptional_outputs_29
     ldrb w12, [x21, #3]
     ldr x11, [sp]
     str x11, [x27, x12, lsl #3]
-.Lasm_GetByValue.skip_output_value_33:
-    b .Lasm_GetByValue.values_restore_stack_31
-.Lasm_GetByValue.values_exceptional_outputs_32:
-.Lasm_GetByValue.values_restore_stack_31:
+.Lasm_GetByValue.skip_output_value_30:
+    b .Lasm_GetByValue.values_restore_stack_28
+.Lasm_GetByValue.values_exceptional_outputs_29:
+.Lasm_GetByValue.values_restore_stack_28:
     add sp, sp, #32
-.Lasm_GetByValue.values_call_done_28:
+.Lasm_GetByValue.values_call_done_25:
     cbnz w0, .Lasm_GetByValue.ssa_block_1
     ldrb w9, [x21, #8]!
     ldr x10, [x19, x9, lsl #3]
@@ -13573,17 +12637,7 @@ asm_handler_GetByValueWithThis:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetByValueWithThis.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetByValueWithThis.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetByValueWithThis.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13624,17 +12678,7 @@ asm_handler_PutByValueWithThis:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutByValueWithThis.scalar_result_done_4:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutByValueWithThis.slow_path_transfer_5
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutByValueWithThis.slow_path_transfer_5:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13667,17 +12711,7 @@ asm_handler_PutBySpread:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutBySpread.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutBySpread.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutBySpread.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13717,17 +12751,7 @@ asm_handler_GetLength_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetLength.scalar_result_done_4:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetLength.slow_path_transfer_5
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetLength.slow_path_transfer_5:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13755,17 +12779,7 @@ asm_handler_GetMethod:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetMethod.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetMethod.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetMethod.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13812,17 +12826,7 @@ asm_handler_GetIterator:
 .Lasm_GetIterator.values_restore_stack_2:
     add sp, sp, #32
 .Lasm_GetIterator.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetIterator.slow_path_transfer_7
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetIterator.slow_path_transfer_7:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13850,17 +12854,7 @@ asm_handler_GetGlobal_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetGlobal.scalar_result_done_4:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetGlobal.slow_path_transfer_5
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetGlobal.slow_path_transfer_5:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13885,17 +12879,7 @@ asm_handler_ResolveGlobalBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ResolveGlobalBinding.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ResolveGlobalBinding.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ResolveGlobalBinding.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -13922,17 +12906,7 @@ asm_handler_SetGlobal_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SetGlobal.scalar_result_done_7:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SetGlobal.slow_path_transfer_8
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetGlobal.slow_path_transfer_8:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14031,17 +13005,7 @@ asm_handler_Call_cold:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_Call.values_call_done_26:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Call.slow_path_transfer_38
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Call.slow_path_transfer_38:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14083,17 +13047,7 @@ asm_handler_GetObjectPropertyIterator:
 .Lasm_GetObjectPropertyIterator.values_restore_stack_2:
     add sp, sp, #32
 .Lasm_GetObjectPropertyIterator.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetObjectPropertyIterator.slow_path_transfer_6
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetObjectPropertyIterator.slow_path_transfer_6:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14156,17 +13110,7 @@ asm_handler_ObjectPropertyIteratorNext_cold:
 .Lasm_ObjectPropertyIteratorNext.values_restore_stack_5:
     add sp, sp, #48
 .Lasm_ObjectPropertyIteratorNext.values_call_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ObjectPropertyIteratorNext.slow_path_transfer_11
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ObjectPropertyIteratorNext.slow_path_transfer_11:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14205,17 +13149,7 @@ asm_handler_IteratorClose_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_IteratorClose.scalar_result_done_4:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_IteratorClose.slow_path_transfer_5
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IteratorClose.slow_path_transfer_5:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14274,17 +13208,7 @@ asm_handler_IteratorStep:
 .Lasm_IteratorStep.values_restore_stack_4:
     add sp, sp, #32
 .Lasm_IteratorStep.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_IteratorStep.slow_path_transfer_10
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IteratorStep.slow_path_transfer_10:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14351,17 +13275,7 @@ asm_handler_IteratorNextUnpack_cold:
 .Lasm_IteratorNextUnpack.values_restore_stack_4:
     add sp, sp, #32
 .Lasm_IteratorNextUnpack.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_IteratorNextUnpack.slow_path_transfer_11
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IteratorNextUnpack.slow_path_transfer_11:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14397,17 +13311,7 @@ asm_handler_IteratorToArray:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_IteratorToArray.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_IteratorToArray.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IteratorToArray.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14487,17 +13391,7 @@ asm_handler_CallConstruct:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_CallConstruct.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallConstruct.slow_path_transfer_11
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallConstruct.slow_path_transfer_11:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14581,17 +13475,7 @@ asm_handler_CallDirectEval:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_CallDirectEval.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallDirectEval.slow_path_transfer_12
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallDirectEval.slow_path_transfer_12:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14630,17 +13514,7 @@ asm_handler_CallWithArgumentArray:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CallWithArgumentArray.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallWithArgumentArray.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallWithArgumentArray.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14679,17 +13553,7 @@ asm_handler_CallWithRestArguments:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CallWithRestArguments.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallWithRestArguments.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallWithRestArguments.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14728,17 +13592,7 @@ asm_handler_CallDirectEvalWithArgumentArray:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CallDirectEvalWithArgumentArray.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallDirectEvalWithArgumentArray.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallDirectEvalWithArgumentArray.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14773,17 +13627,7 @@ asm_handler_CallConstructWithArgumentArray:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CallConstructWithArgumentArray.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallConstructWithArgumentArray.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallConstructWithArgumentArray.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14818,17 +13662,7 @@ asm_handler_SuperCallWithArgumentArray:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SuperCallWithArgumentArray.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SuperCallWithArgumentArray.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SuperCallWithArgumentArray.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14908,17 +13742,7 @@ asm_handler_SuperCall:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_SuperCall.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SuperCall.slow_path_transfer_11
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SuperCall.slow_path_transfer_11:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14949,17 +13773,7 @@ asm_handler_SuperCallWithForwardedArguments:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_SuperCallWithForwardedArguments.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SuperCallWithForwardedArguments.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SuperCallWithForwardedArguments.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -14988,17 +13802,7 @@ asm_handler_BindThisFromSuperCall:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_BindThisFromSuperCall.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BindThisFromSuperCall.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BindThisFromSuperCall.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15025,17 +13829,7 @@ asm_handler_NewObject:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewObject.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewObject.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewObject.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15062,17 +13856,7 @@ asm_handler_NewObjectWithNoPrototype:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewObjectWithNoPrototype.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewObjectWithNoPrototype.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewObjectWithNoPrototype.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15106,17 +13890,7 @@ asm_handler_InitObjectLiteralProperty_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_InitObjectLiteralProperty.scalar_result_done_6:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_InitObjectLiteralProperty.slow_path_transfer_7
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_InitObjectLiteralProperty.slow_path_transfer_7:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15189,17 +13963,7 @@ asm_handler_NewArray:
     ldr x9, [sp]
     add sp, x9, #0
 .Lasm_NewArray.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewArray.slow_path_transfer_10
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewArray.slow_path_transfer_10:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15226,17 +13990,7 @@ asm_handler_NewPrimitiveArray:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewPrimitiveArray.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewPrimitiveArray.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewPrimitiveArray.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15263,17 +14017,7 @@ asm_handler_NewRegExp:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewRegExp.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewRegExp.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewRegExp.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15300,17 +14044,7 @@ asm_handler_NewReferenceError:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewReferenceError.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewReferenceError.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewReferenceError.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15337,17 +14071,7 @@ asm_handler_NewTypeError:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewTypeError.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewTypeError.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewTypeError.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15382,17 +14106,7 @@ asm_handler_InstanceOf:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_InstanceOf.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_InstanceOf.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_InstanceOf.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15428,17 +14142,7 @@ asm_handler_In_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_In.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_In.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_In.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15468,17 +14172,7 @@ asm_handler_IsConstructor:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_IsConstructor.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_IsConstructor.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IsConstructor.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15503,17 +14197,7 @@ asm_handler_AddPrivateName:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_AddPrivateName.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_AddPrivateName.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddPrivateName.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15552,17 +14236,7 @@ asm_handler_CreateAsyncFromSyncIterator:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CreateAsyncFromSyncIterator.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreateAsyncFromSyncIterator.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateAsyncFromSyncIterator.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15600,17 +14274,7 @@ asm_handler_CreateDataPropertyOrThrow_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CreateDataPropertyOrThrow.scalar_result_done_4:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateDataPropertyOrThrow.slow_path_transfer_5:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15634,17 +14298,7 @@ asm_handler_CreateRestParams:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CreateRestParams.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreateRestParams.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateRestParams.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15682,17 +14336,7 @@ asm_handler_CreateArguments:
 .Lasm_CreateArguments.values_restore_stack_1:
     add sp, sp, #16
 .Lasm_CreateArguments.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreateArguments.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateArguments.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15723,17 +14367,7 @@ asm_handler_CreateLexicalEnvironment:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CreateLexicalEnvironment.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreateLexicalEnvironment.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateLexicalEnvironment.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15758,17 +14392,7 @@ asm_handler_CreatePrivateEnvironment:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CreatePrivateEnvironment.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreatePrivateEnvironment.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreatePrivateEnvironment.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15795,17 +14419,7 @@ asm_handler_CreateVariableEnvironment:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CreateVariableEnvironment.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CreateVariableEnvironment.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CreateVariableEnvironment.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15836,17 +14450,7 @@ asm_handler_DeleteById:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DeleteById.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DeleteById.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DeleteById.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15881,17 +14485,7 @@ asm_handler_DeleteByValue:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DeleteByValue.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DeleteByValue.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DeleteByValue.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15918,17 +14512,7 @@ asm_handler_DeleteVariable:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DeleteVariable.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DeleteVariable.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DeleteVariable.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15955,17 +14539,7 @@ asm_handler_NewDisposableResourceStack:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewDisposableResourceStack.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewDisposableResourceStack.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewDisposableResourceStack.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -15998,17 +14572,7 @@ asm_handler_AddDisposableResource:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_AddDisposableResource.scalar_result_done_2:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_AddDisposableResource.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddDisposableResource.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16045,17 +14609,7 @@ asm_handler_DisposeResources:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DisposeResources.scalar_result_done_3:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DisposeResources.slow_path_transfer_4
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DisposeResources.slow_path_transfer_4:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16114,17 +14668,7 @@ asm_handler_AsyncDisposeResourcesStep:
 .Lasm_AsyncDisposeResourcesStep.values_restore_stack_6:
     add sp, sp, #80
 .Lasm_AsyncDisposeResourcesStep.values_call_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_AsyncDisposeResourcesStep.slow_path_transfer_10
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AsyncDisposeResourcesStep.slow_path_transfer_10:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16151,17 +14695,7 @@ asm_handler_GetTemplateObject:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetTemplateObject.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetTemplateObject.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetTemplateObject.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16196,17 +14730,7 @@ asm_handler_NewFunction:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewFunction.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewFunction.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewFunction.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16241,17 +14765,7 @@ asm_handler_NewFunctionWide:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_NewFunctionWide.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_NewFunctionWide.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_NewFunctionWide.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16282,17 +14796,7 @@ asm_handler_Typeof:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_Typeof.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_Typeof.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_Typeof.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16320,17 +14824,7 @@ asm_handler_ResolveThisBinding_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_ResolveThisBinding.scalar_result_done_0:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ResolveThisBinding.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ResolveThisBinding.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16359,17 +14853,7 @@ asm_handler_GetPrivateById_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetPrivateById.scalar_result_done_4:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GetPrivateById.slow_path_transfer_5
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetPrivateById.slow_path_transfer_5:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16400,17 +14884,7 @@ asm_handler_PutPrivateById_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_PutPrivateById.scalar_result_done_6:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_PutPrivateById.slow_path_transfer_7
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_PutPrivateById.slow_path_transfer_7:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16436,17 +14910,7 @@ asm_handler_AddPrivateMethods:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_AddPrivateMethods.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_AddPrivateMethods.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddPrivateMethods.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16477,17 +14941,7 @@ asm_handler_CallFieldInitializer:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_CallFieldInitializer.scalar_result_done_1:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_CallFieldInitializer.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_CallFieldInitializer.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16521,17 +14975,7 @@ asm_handler_DefineField_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_DefineField.scalar_result_done_5:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DefineField.slow_path_transfer_6
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DefineField.slow_path_transfer_6:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16542,34 +14986,24 @@ asm_handler_DefineField_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #1]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_DefineField.scalar_value_ready_7:
+.Lasm_DefineField.scalar_value_ready_6:
     mov x3, x10
     ldrb w9, [x21, #6]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_DefineField.scalar_value_ready_8:
+.Lasm_DefineField.scalar_value_ready_7:
     mov x4, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_define_field)
-    tbnz x0, #63, .Lasm_DefineField.scalar_result_done_9
-    tbz x0, #32, .Lasm_DefineField.scalar_result_done_9
+    tbnz x0, #63, .Lasm_DefineField.scalar_result_done_8
+    tbz x0, #32, .Lasm_DefineField.scalar_result_done_8
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_DefineField.scalar_result_done_9:
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DefineField.slow_path_transfer_10
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DefineField.slow_path_transfer_10:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+.Lasm_DefineField.scalar_result_done_8:
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16609,17 +15043,7 @@ asm_handler_AddLhsInt32_cold:
     br x10
 .Lasm_AddLhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_AddLhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddLhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16646,8 +15070,8 @@ asm_handler_AddLhsInt32_cold:
 .Lasm_AddLhsInt32.ssa_box_number_6_not_integer:
     fmov x0, d0
     fcmp d0, d0
-    b.vs .Lasm_AddLhsInt32.canon_nan_2
-.Lasm_AddLhsInt32.canon_nan_2_ret:
+    b.vs .Lasm_AddLhsInt32.canon_nan_1
+.Lasm_AddLhsInt32.canon_nan_1_ret:
 .Lasm_AddLhsInt32.ssa_box_number_6_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -16666,9 +15090,9 @@ asm_handler_AddLhsInt32_cold:
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_AddLhsInt32.canon_nan_2:
+.Lasm_AddLhsInt32.canon_nan_1:
     fmov x0, d8
-    b .Lasm_AddLhsInt32.canon_nan_2_ret
+    b .Lasm_AddLhsInt32.canon_nan_1_ret
 asm_handler_AddLhsInt32_cold_end:
 asm_handler_AddRhsInt32_cold:
 // Cold paths for AddRhsInt32
@@ -16746,17 +15170,7 @@ asm_handler_AddRhsInt32_cold:
     br x10
 .Lasm_AddRhsInt32.binary_result_restore_1:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_AddRhsInt32.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_AddRhsInt32.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16841,17 +15255,7 @@ asm_handler_SubRhsInt32_cold:
     br x10
 .Lasm_SubRhsInt32.binary_result_restore_1:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_SubRhsInt32.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SubRhsInt32.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16892,17 +15296,7 @@ asm_handler_MulRhsInt32_cold:
     br x10
 .Lasm_MulRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_MulRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_MulRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -16929,8 +15323,8 @@ asm_handler_MulRhsInt32_cold:
 .Lasm_MulRhsInt32.ssa_box_number_8_not_integer:
     fmov x0, d0
     fcmp d0, d0
-    b.vs .Lasm_MulRhsInt32.canon_nan_2
-.Lasm_MulRhsInt32.canon_nan_2_ret:
+    b.vs .Lasm_MulRhsInt32.canon_nan_1
+.Lasm_MulRhsInt32.canon_nan_1_ret:
 .Lasm_MulRhsInt32.ssa_box_number_8_done:
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
@@ -16956,9 +15350,9 @@ asm_handler_MulRhsInt32_cold:
     ldrb w9, [x21, #9]!
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_MulRhsInt32.canon_nan_2:
+.Lasm_MulRhsInt32.canon_nan_1:
     fmov x0, d8
-    b .Lasm_MulRhsInt32.canon_nan_2_ret
+    b .Lasm_MulRhsInt32.canon_nan_1_ret
 asm_handler_MulRhsInt32_cold_end:
 .p2align 4
 asm_handler_ExpRhsInt32:
@@ -16989,17 +15383,7 @@ asm_handler_ExpRhsInt32:
     br x10
 .Lasm_ExpRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ExpRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ExpRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17036,17 +15420,7 @@ asm_handler_DivRhsInt32_cold:
     br x10
 .Lasm_DivRhsInt32.binary_result_restore_1:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_DivRhsInt32.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_DivRhsInt32.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17117,17 +15491,7 @@ asm_handler_BitwiseXorRhsInt32_cold:
     br x10
 .Lasm_BitwiseXorRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseXorRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseXorRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17205,17 +15569,7 @@ asm_handler_BitwiseAndRhsInt32_cold:
     br x10
 .Lasm_BitwiseAndRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseAndRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseAndRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17293,17 +15647,7 @@ asm_handler_BitwiseOrRhsInt32_cold:
     br x10
 .Lasm_BitwiseOrRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_BitwiseOrRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_BitwiseOrRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17347,17 +15691,7 @@ asm_handler_LeftShiftRhsInt32_cold:
     br x10
 .Lasm_LeftShiftRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LeftShiftRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LeftShiftRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17391,17 +15725,7 @@ asm_handler_RightShiftRhsInt32_cold:
     br x10
 .Lasm_RightShiftRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_RightShiftRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_RightShiftRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17443,17 +15767,7 @@ asm_handler_UnsignedRightShiftRhsInt32_cold:
     br x10
 .Lasm_UnsignedRightShiftRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_UnsignedRightShiftRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_UnsignedRightShiftRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17549,17 +15863,7 @@ asm_handler_ModRhsInt32_cold:
     br x10
 .Lasm_ModRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_ModRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_ModRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17597,17 +15901,7 @@ asm_handler_LessThanRhsInt32_cold:
     br x10
 .Lasm_LessThanRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LessThanRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThanRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17653,17 +15947,7 @@ asm_handler_LessThanEqualsRhsInt32_cold:
     br x10
 .Lasm_LessThanEqualsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LessThanEqualsRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LessThanEqualsRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17709,17 +15993,7 @@ asm_handler_GreaterThanRhsInt32_cold:
     br x10
 .Lasm_GreaterThanRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GreaterThanRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThanRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17765,17 +16039,7 @@ asm_handler_GreaterThanEqualsRhsInt32_cold:
     br x10
 .Lasm_GreaterThanEqualsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_GreaterThanEqualsRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GreaterThanEqualsRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17808,17 +16072,7 @@ asm_handler_JumpLessThanRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17851,17 +16105,7 @@ asm_handler_JumpLessThanEqualsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_equals_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanEqualsRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanEqualsRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17894,17 +16138,7 @@ asm_handler_JumpGreaterThanRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -17937,17 +16171,7 @@ asm_handler_JumpGreaterThanEqualsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_equals_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanEqualsRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanEqualsRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18082,17 +16306,7 @@ asm_handler_LooselyEqualsRhsInt32_cold:
     br x10
 .Lasm_LooselyEqualsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LooselyEqualsRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyEqualsRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18152,17 +16366,7 @@ asm_handler_LooselyInequalsRhsInt32_cold:
     br x10
 .Lasm_LooselyInequalsRhsInt32.binary_result_restore_0:
     add sp, sp, #16
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_LooselyInequalsRhsInt32.slow_path_transfer_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_LooselyInequalsRhsInt32.slow_path_transfer_1:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18246,17 +16450,7 @@ asm_handler_JumpLooselyEqualsRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_loosely_equals_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpLooselyEqualsRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLooselyEqualsRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18288,17 +16482,7 @@ asm_handler_JumpLessThanLoopRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanLoopRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanLoopRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18331,17 +16515,7 @@ asm_handler_JumpLessThanEqualsLoopRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_less_than_equals_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpLessThanEqualsLoopRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLessThanEqualsLoopRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18374,17 +16548,7 @@ asm_handler_JumpGreaterThanLoopRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanLoopRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanLoopRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18417,17 +16581,7 @@ asm_handler_JumpGreaterThanEqualsLoopRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_greater_than_equals_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpGreaterThanEqualsLoopRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpGreaterThanEqualsLoopRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18512,17 +16666,7 @@ asm_handler_JumpLooselyEqualsLoopRhsInt32_cold:
     sub w1, w21, w26
     str w1, [x28, #64]
     bl CSYM(asm_slow_path_jump_loosely_equals_values)
-    tbnz x0, #63, .Lexit
-    tbz x0, #32, .Lasm_JumpLooselyEqualsLoopRhsInt32.slow_path_transfer_0
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_JumpLooselyEqualsLoopRhsInt32.slow_path_transfer_0:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
+    tbz x0, #32, .Lslow_path_transfer
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
@@ -18711,13 +16855,13 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_GetById.assert_failure_11:
     brk #0
-.Lasm_GetById.assert_failure_20:
+.Lasm_GetById.assert_failure_19:
     brk #0
 .Lasm_GetById.assert_predicate_failure_40:
     brk #0
 .Lasm_GetById.assert_predicate_failure_46:
     brk #0
-.Lasm_GetById.assert_failure_21:
+.Lasm_GetById.assert_failure_20:
     brk #0
 .Lasm_GetByIdWithThis.assert_failure_0:
     brk #0
@@ -18933,6 +17077,17 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_JumpStrictlyEqualsLoopRhsInt32.assert_predicate_failure_7:
     brk #0
+.Lslow_path_transfer:
+    tbnz x0, #63, .Lexit
+    ldr x28, [x20]
+    ldr x9, [x28, #88]
+    ldr x26, [x9, #40]
+    add x27, x28, #136
+    add x21, x26, w0, uxtw
+    ldrb w9, [x21]
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+
 .Lexit:
     ldp x25, x26, [sp, #16]
     .cfi_restore x25

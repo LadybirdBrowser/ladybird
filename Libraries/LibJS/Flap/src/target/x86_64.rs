@@ -191,7 +191,7 @@ define_machine_opcodes! {
     [CallRegister] => Self::CallRegister => [[R]] printing simple!("call"; native(0));
     [TestRegister(IntegerWidth)] => Self::TestRegister(width) => [[R]] printing simple!("test"; integer(0, width), integer(0, width));
     [ConditionalMoveNonZero64] => Self::ConditionalMoveNonZero64 => [[R, R]] printing simple!("cmovnz"; native(0), native(1));
-    [JumpNegativeToExit] => Self::JumpNegativeToExit => [[]] printing simple!("js"; SimpleOperand::Literal(".Lexit"));
+    [JumpNotCarryToSlowPathTransfer] => Self::JumpNotCarryToSlowPathTransfer => [[]] printing simple!("jnc"; SimpleOperand::Literal(".Lslow_path_transfer"));
     [LoadEffectiveAddress] => Self::LoadEffectiveAddress => [[R, A]] printing simple!("lea"; native(0), SimpleOperand::Resolved(1, ""));
     [LoadValuesAddress] => Self::LoadValuesAddress => [[R, A]];
     [Load { width: MemoryWidth, signed: bool }] => opcode @ Self::Load { width, signed } => {
@@ -209,15 +209,6 @@ define_machine_opcodes! {
             _ => operands_match(operands, &[R, A]),
         }
     };
-    [LoadAdditiveDisplacement { width: MemoryWidth, signed: bool }] => opcode @ Self::LoadAdditiveDisplacement { width, signed } => {
-        match opcode {
-            Self::LoadAdditiveDisplacement { width: MemoryWidth::Float | MemoryWidth::Double | MemoryWidth::Vector, .. } => operands_match(operands, &[FR, A]),
-            _ => operands_match(operands, &[R, A]),
-        }
-    } encoding {
-        let Self::LoadAdditiveDisplacement { width, signed } = opcode else { unreachable!() };
-        !signed || matches!(width, MemoryWidth::Byte | MemoryWidth::HalfWord)
-    } printing load_instruction(width, signed);
     [StoreLargeImmediate(MemoryWidth)] => Self::StoreLargeImmediate(_) => any;
     [Store(MemoryWidth)] => opcode @ Self::Store(width) => {
         match opcode {
@@ -691,7 +682,10 @@ pub(crate) fn generate(program: &Program, options: &CompileOptions) -> String {
                 |_| {},
             )
         },
-        |out| generate_exit_point(out, object_format, abi),
+        |out| {
+            generate_slow_path_transfer(out, program, abi);
+            generate_exit_point(out, object_format, abi);
+        },
     )
 }
 
@@ -887,22 +881,36 @@ fn generate_fallback_handler(out: &mut String, program: &Program, abi: X86_64Abi
     emit_sync_pc_to_execution_context(out, program);
     emit_vm_pc_instruction_args(out, abi);
     w!(out, "    call CSYM({FALLBACK_HANDLER})");
-    // Check for exit (return < 0)
-    w!(out, "    test rax, rax");
-    w!(out, "    js .Lexit");
-    // Reload exec_ctx and pb (exception handling may have unwound inline
-    // frames, changing the running execution context). Value slots are
-    // addressed directly from exec_ctx.
-    emit_state_reload(out, program, abi);
-    // New pc from return value
-    w!(out, "    mov r13d, eax");
-    emit_dispatch(out);
+    w!(out, "    jmp .Lslow_path_transfer");
     w!(out, "asm_handler_fallback_hot_end:");
     w!(out, "asm_handler_fallback_cold:");
     w!(out, "asm_handler_fallback_cold_end:");
     w!(out);
 
     // Shared exit path is emitted at the end of the proc.
+    w!(out);
+}
+
+/// Emit what slow paths share for a control word in rax other than one to continue in the same frame: leave the
+/// interpreter if it is negative, and continue at the program counter it holds in the running execution context otherwise.
+fn generate_slow_path_transfer(out: &mut String, program: &Program, abi: X86_64Abi) {
+    w!(out, ".Lslow_path_transfer:");
+    w!(out, "    test rax, rax");
+    w!(out, "    js .Lexit");
+    emit_state_reload(out, program, abi);
+    if program.profiling {
+        // Every executable names the VM's dispatch table its frames run with. The state reload left it in rcx.
+        let runtime = runtime(program);
+        let dispatch_table_index = runtime[KnownLayoutConstant::ExecutableDispatchTableIndex];
+        let dispatch_table_index_mask = runtime[KnownLayoutConstant::DispatchTableIndexMask];
+        let vm_dispatch_tables = runtime[KnownLayoutConstant::VmDispatchTables];
+        w!(out, "    movzx ecx, BYTE PTR [rcx + {dispatch_table_index}]");
+        w!(out, "    and ecx, {dispatch_table_index_mask}");
+        emit_load_vm(out, "r12", abi);
+        w!(out, "    mov r12, QWORD PTR [r12 + {vm_dispatch_tables} + rcx * 8]");
+    }
+    w!(out, "    mov r13d, eax");
+    emit_dispatch(out);
     w!(out);
 }
 
@@ -1043,10 +1051,9 @@ fn emit_instruction(out: &mut String, insn: &MachineInstruction, handler: &Handl
     debug_assert!(!opcode.is_pseudo());
     if emit_simple_instruction(out, insn, opcode.simple_instruction(), |operand| {
         match (opcode, operand) {
-            (
-                Opcode::LoadAdditiveDisplacement { .. } | Opcode::StoreAdditiveDisplacement(_),
-                Operand::Address(address),
-            ) => format_x86_machine_address_additive(address),
+            (Opcode::StoreAdditiveDisplacement(_), Operand::Address(address)) => {
+                format_x86_machine_address_additive(address)
+            }
             _ => resolve_op(operand, handler, program),
         }
     }) {
