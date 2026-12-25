@@ -9,6 +9,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
+#include <LibFetch/HTML/WorkerScriptRequests.h>
 #include <LibHTTP/Header.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Parser.h>
@@ -27,37 +28,12 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::create(Job job
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
-    // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator
-    //    type is "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is
-    //    "not-parser-inserted", and whose use-URL-credentials flag is set.
     auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(client.settings);
-    auto request = Request::create();
-    request->set_url(job.script_url);
-    request->set_client(fetch_client);
-    request->set_destination(Request::Destination::ServiceWorker);
-    request->set_initiator_type(Request::InitiatorType::Other);
-    request->set_mode(Request::Mode::SameOrigin);
-    request->set_credentials_mode(Request::CredentialsMode::SameOrigin);
-    request->set_parser_metadata(Request::ParserMetadata::NotParserInserted);
-    request->set_use_url_credentials(true);
+    auto request = job.worker_type == Web::HTML::WorkerType::Module
+        ? Web::HTML::create_a_module_worker_script_request(job.script_url, move(fetch_client), Request::Destination::ServiceWorker, Request::CredentialsMode::SameOrigin)
+        : Web::HTML::create_a_classic_worker_script_request(job.script_url, move(fetch_client), Request::Destination::ServiceWorker);
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
-    // 8. Let request be a new request whose URL is url, mode is "cors", referrer is referrer, and client is
-    //    fetchClient.
-    // 9. Set request's destination to the result of running the fetch destination from module type steps given
-    //    destination and moduleType.
-    // 10. If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true, then set request's
-    //     mode to "same-origin".
-    // 11. Set request's initiator type to "script".
-    // 12. Set up the module script request given request and options.
-    // NB: A module worker's script is fetched as a single module script, with the "same-origin" credentials mode that
-    //     Update gives. Its request differs from that of a classic worker's script in these two fields.
-    if (job.worker_type == Web::HTML::WorkerType::Module) {
-        request->set_initiator_type(Request::InitiatorType::Script);
-        request->set_use_url_credentials(false);
-    }
-
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
     // 2. If performFetch was given, run performFetch with request, true, and with processResponseConsumeBody as defined
     //    below.
 

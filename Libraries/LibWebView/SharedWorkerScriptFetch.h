@@ -16,12 +16,10 @@
 #include <AK/Weakable.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/BodyPresentation.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibURL/URL.h>
-#include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
-#include <LibWebCommon/HTML/WorkerAgentTypes.h>
-#include <LibWebCommon/HTML/WorkerTypes.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/ServiceWorkerNavigationBody.h>
@@ -33,18 +31,12 @@ class WEBVIEW_API SharedWorkerScriptFetch
     : public RefCounted<SharedWorkerScriptFetch>
     , public Weakable<SharedWorkerScriptFetch> {
 public:
-    struct Script {
-        URL::URL url;
-        Web::HTML::WorkerType worker_type { Web::HTML::WorkerType::Classic };
-        Web::HTML::RequestCredentials credentials { Web::HTML::RequestCredentials::SameOrigin };
-    };
-
     struct Callbacks {
         Function<void(u64 policy_index, String effective_directive, URL::URL resource)> report_violation;
-        Function<void(Optional<Web::HTML::WorkerScriptResponse>)> on_complete;
+        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<ByteBuffer> body_bytes)> process_response_consume_body;
     };
 
-    static NonnullRefPtr<SharedWorkerScriptFetch> start(BrowsingSession&, WebWorkerClient&, Script, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings, Callbacks);
+    static NonnullRefPtr<SharedWorkerScriptFetch> start(BrowsingSession&, WebWorkerClient&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, Callbacks);
     ~SharedWorkerScriptFetch();
 
     void cancel();

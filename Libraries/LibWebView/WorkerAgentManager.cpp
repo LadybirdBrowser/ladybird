@@ -7,9 +7,14 @@
 #include <AK/ScopeGuard.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
+#include <LibFetch/HTML/WorkerScriptRequests.h>
 #include <LibIPC/File.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -203,7 +208,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
 
     set_up_worker(*client, request, outside_settings, owner_client.may_read_local_files());
     auto serialized_outside_settings = outside_settings.serialize(request.outside_settings);
-    start_fetching_shared_worker_script(owner_client.session(), m_agents.find(agent_id)->value, move(request), move(serialized_outside_settings), host_has_only_this_worker);
+    run_a_shared_worker(owner_client.session(), m_agents.find(agent_id)->value, move(request), move(serialized_outside_settings), host_has_only_this_worker);
 
     // NB: The task manager lists a process with the site of its pages. One that has none left only runs on for its shared
     //     workers, so it goes by the site of their origin.
@@ -457,49 +462,118 @@ void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::Worker
     client.async_start_worker(request.url, request.type, request.credentials, request.name, move(request.outside_port), outside_settings, request.agent_type, inside_settings.origin(), inside_settings.id(), has_process_to_itself, unsafe_worker_creation_time, move(active_service_worker), move(script_response));
 }
 
-// https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
-void WorkerAgentManager::start_fetching_shared_worker_script(BrowsingSession& session, WorkerAgent& agent, Web::HTML::WorkerAgentStartRequest request, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, bool has_process_to_itself)
+static NonnullRefPtr<Web::Fetch::Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client(CanonicalWorkerEnvironmentSettingsObject const& settings)
 {
+    using Context = Web::Fetch::Infrastructure::ReservedClientContext;
+
+    return make_ref_counted<Web::Fetch::Infrastructure::ReservedClientContextSnapshot>(Context {
+        .id = settings.id(),
+        .environment = {
+            .creation_url = *settings.creation_url(),
+            .top_level_creation_url = settings.top_level_creation_url(),
+            .top_level_origin = settings.top_level_origin(),
+        },
+        .is_secure_context = settings.is_secure_context() ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
+        .kind = Web::Fetch::Infrastructure::SettingsObjectContext {
+            .origin = settings.origin(),
+            .has_cross_site_ancestor = settings.has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
+        },
+    });
+}
+
+// "Run a worker" of https://github.com/whatwg/html/pull/12837
+// AD-HOC: Only shared workers follow these steps.
+void WorkerAgentManager::run_a_shared_worker(BrowsingSession& session, WorkerAgent& agent, Web::HTML::WorkerAgentStartRequest start_request, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, bool has_process_to_itself)
+{
+    using Request = Web::Fetch::Infrastructure::Request;
+
+    // 1. Let is shared be true if worker is a SharedWorker object, and false otherwise.
+
+    // 2. Let owner be the relevant owner to add given outside settings.
+
     // 3. Let unsafeWorkerCreationTime be the unsafe shared current time.
     auto unsafe_worker_creation_time = Web::HighResolutionTime::unsafe_shared_current_time();
 
-    // 12. Obtain script by switching on the value of options's type member:
-    SharedWorkerScriptFetch::Script script {
-        .url = request.url,
-        .worker_type = request.type,
-        .credentials = request.credentials,
-    };
-    auto fetch = SharedWorkerScriptFetch::start(session, agent.client, move(script), outside_settings,
+    // 4. Let topLevelOrigin be outside settings's top-level origin if is shared is false; otherwise an
+    //    implementation-defined value.
+    // 5. Let reservedEnvironment be a new environment with the following fields:
+    // NB: The Hub's record of inside settings stands for reservedEnvironment.
+    auto const& reserved_environment = *agent.client->inside_settings();
+
+    // 6. Let destination be "sharedworker" if is shared is true, and "worker" otherwise.
+    auto destination = Request::Destination::SharedWorker;
+
+    // 7. Let request be null.
+    // 8. If options["type"] is "classic", then set request to the result of creating a classic worker script request
+    //    given url, outside settings, and destination.
+    // 9. Otherwise:
+    //    1. Let moduleFetchOptions be the result of creating worklet/module worker script fetch options given
+    //       options["credentials"].
+    //    2. Set request to the result of creating a module script request given url, outside settings, destination,
+    //       moduleFetchOptions, "client", "javascript-or-wasm", and true.
+    auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(outside_settings);
+    auto request = start_request.type == Web::HTML::WorkerType::Classic
+        ? Web::HTML::create_a_classic_worker_script_request(start_request.url, move(fetch_client), destination)
+        : Web::HTML::create_a_module_worker_script_request(start_request.url, move(fetch_client), destination, static_cast<Request::CredentialsMode>(start_request.credentials));
+
+    // 10. Set request's reserved client to reservedEnvironment.
+    request->set_reserved_client_snapshot(snapshot_reserved_client(reserved_environment));
+
+    // 11. Fetch request with processResponseConsumeBody set to the following steps given response response and null,
+    //     failure, or a byte sequence bodyBytes:
+    auto fetch = SharedWorkerScriptFetch::start(session, agent.client, move(request),
         {
             .report_violation = [this, agent_id = agent.id](u64 policy_index, String effective_directive, URL::URL resource) { worker_did_report_outside_settings_content_security_policy_violation(agent_id, policy_index, move(effective_directive), move(resource)); },
-            .on_complete = [this, agent_id = agent.id, request = move(request), outside_settings, has_process_to_itself, unsafe_worker_creation_time](Optional<Web::HTML::WorkerScriptResponse> response) mutable { shared_worker_script_was_fetched(agent_id, move(request), outside_settings, has_process_to_itself, unsafe_worker_creation_time, move(response)); },
+            .process_response_consume_body = [this, agent_id = agent.id](auto response, auto body_bytes) { process_shared_worker_script_response(agent_id, move(response), move(body_bytes)); },
         });
-    agent.script_fetch = ScriptFetch { .fetch = move(fetch) };
+    agent.script_fetch = ScriptFetch {
+        .fetch = move(fetch),
+        .start_request = move(start_request),
+        .outside_settings = move(outside_settings),
+        .has_process_to_itself = has_process_to_itself,
+        .unsafe_worker_creation_time = unsafe_worker_creation_time,
+    };
 }
 
-// https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
-void WorkerAgentManager::shared_worker_script_was_fetched(Web::HTML::WorkerAgentId agent_id, Web::HTML::WorkerAgentStartRequest request, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::HTML::WorkerScriptResponse> response)
+// The processResponseConsumeBody steps of "run a worker" of https://github.com/whatwg/html/pull/12837
+void WorkerAgentManager::process_shared_worker_script_response(Web::HTML::WorkerAgentId agent_id, NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<ByteBuffer> body_bytes)
 {
     auto maybe_agent = m_agents.find(agent_id);
     if (maybe_agent == m_agents.end() || maybe_agent->value.closing)
         return;
-    auto& agent = maybe_agent->value;
 
-    // 1. If script is null or if script's error to rethrow is non-null, then:
-    if (!response.has_value()) {
+    // 1. If bodyBytes is null or failure, or response's status is not an ok status, then:
+    auto const& unsafe_response = *response->unsafe_response();
+    if (!body_bytes.has_value() || !Web::Fetch::Infrastructure::is_ok_status(unsafe_response.status())) {
         // 1. Queue a global task on the DOM manipulation task source given worker's relevant global object to fire an
         //    event named error at worker.
-        // 2. Run the environment discarding steps for inside settings.
+
+        // 2. Run the environment discarding steps for reservedEnvironment.
         // 3. Abort these steps.
         worker_did_fail_loading_script(agent_id);
         return;
     }
 
-    // 2. Set inside settings's creation URL to response's URL.
-    agent.client->inside_settings()->set_creation_url(response->url);
+    // 2. Run a worker from a main script response given worker, url, outside settings, outside port, options, owner,
+    //    reservedEnvironment, response, bodyBytes, and unsafeWorkerCreationTime.
+    // NB: The header list of the filtered response has no Set-Cookie header.
+    run_a_shared_worker_from_a_main_script_response(maybe_agent->value,
+        {
+            .url = unsafe_response.url().value_or({}),
+            .status = unsafe_response.status(),
+            .header_list = response->header_list()->headers(),
+            .body = body_bytes.release_value(),
+        });
+}
+
+// "Run a worker from a main script response" of https://github.com/whatwg/html/pull/12837
+// NB: The worker's process runs the steps.
+void WorkerAgentManager::run_a_shared_worker_from_a_main_script_response(WorkerAgent& agent, Web::HTML::WorkerScriptResponse response)
+{
+    agent.client->inside_settings()->set_creation_url(response.url);
 
     auto script_fetch = agent.script_fetch.release_value();
-    start_worker(agent.client, move(request), outside_settings, has_process_to_itself, unsafe_worker_creation_time, move(response));
+    start_worker(agent.client, move(script_fetch.start_request), script_fetch.outside_settings, script_fetch.has_process_to_itself, script_fetch.unsafe_worker_creation_time, move(response));
     for (auto& connection : script_fetch.waiting_connections)
         agent.client->async_connect_shared_worker(move(connection.outside_port), move(connection.outside_settings));
 }
