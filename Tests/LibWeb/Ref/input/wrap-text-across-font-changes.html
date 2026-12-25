@@ -1,0 +1,21 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/wrap-text-across-font-changes-ref.html">
+<link rel="stylesheet" href="../data/fonts/ahem.css">
+<style>
+    @font-face { font-family: OnlyA; src: url("../../Assets/HashSansNoSpace.woff"); unicode-range: U+0041; }
+    div { font: 16px/24px OnlyA, Ahem; width: 256px; margin-bottom: 20px; }
+    .spaced { word-spacing: 3px; }
+    .vertical { writing-mode: vertical-rl; height: 224px; width: auto; }
+</style>
+<div>XX XX XX AA XXX XX XX XXX</div>
+<div class="spaced"><span>XX XX XX AA XXX XX XX XXX</span></div>
+<div class="vertical">XX XX XX AA XXX XX XX XXX</div>
+<script>
+    document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        for (const block of document.querySelectorAll("div")) {
+            block.style.inlineSize = "160px";
+        }
+        document.documentElement.classList.remove("reftest-wait");
+    })));
+</script>

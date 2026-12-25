@@ -1079,27 +1079,53 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         debug_assert!(prepared.bidi.is_none() || (HAS_INLINE_BOXES && prepared.wraps_between_items));
         debug_assert!(!self.may_justify_lines);
         let mut needs_strut = HAS_INLINE_BOXES;
-        for (index, text) in items.iter().enumerate() {
-            // Record the position of this node's inline ancestors at the first space.
-            if needs_strut && text.has(prepared_inline_content::PreparedItem::COLLAPSIBLE_WHITESPACE) {
+        let mut joined = if items.len() > 1
+            && line.direction == direction::LTR
+            && line
+                .fragments
+                .last()
+                .is_none_or(|last| last.layout_node != items[0].node())
+        {
+            prepared_inline_content::JoinedText::from_items(items)
+        } else {
+            None
+        };
+        let groups = if joined.is_some() { &items[..1] } else { items };
+        for (index, text) in groups.iter().enumerate() {
+            let mut glyphs = prepared.glyph_run(text);
+            let (length, inline_size, trailing_whitespace, first_space) = if let Some(joined) = joined.take() {
+                glyphs.glyphs = std::borrow::Cow::Owned(joined.glyphs);
+                (
+                    joined.length,
+                    joined.width,
+                    joined.trailing_whitespace,
+                    joined.first_space,
+                )
+            } else {
+                if index == 0 && prepared.fonts.len() == 1 && items.len() > 1 {
+                    let additional = glyph_count - glyphs.glyphs.len();
+                    glyphs.glyphs.to_mut().reserve(additional);
+                }
+                let inline_size = CssPixels::nearest_value_for_f32(glyphs.width);
+                (
+                    text.length_in_node(),
+                    inline_size,
+                    text.trailing_whitespace(inline_size),
+                    text.has(prepared_inline_content::PreparedItem::COLLAPSIBLE_WHITESPACE)
+                        .then_some(CssPixels::default()),
+                )
+            };
+            if needs_strut && let Some(offset) = first_space {
                 drop(line);
-                self.add_struts_of_inline_boxes_around(text.node(), CssPixels::default());
+                self.add_struts_of_inline_boxes_around(text.node(), offset);
                 line = self.line_mut(line_index);
                 needs_strut = false;
             }
-            let mut glyphs = prepared.glyph_run(text);
-            // Words and spaces from one text node in one font usually end up in the same fragment.
-            // Leave room for them on the first append. A lone item can keep sharing its shape.
-            if index == 0 && prepared.fonts.len() == 1 && items.len() > 1 {
-                let additional = glyph_count - glyphs.glyphs.len();
-                glyphs.glyphs.to_mut().reserve(additional);
-            }
             let font = glyphs.font;
-            let inline_size = CssPixels::nearest_value_for_f32(glyphs.width);
             line.add_fragment(
                 text.node(),
                 text.offset_in_node(),
-                text.length_in_node(),
+                length,
                 FragmentEdges::default(),
                 inline_size,
                 || self.text_layout_bounds(style, Some(font)).block_size(),
@@ -1108,7 +1134,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 Some(glyphs),
                 || self.fragment_facts(text.node()),
                 false,
-                text.trailing_whitespace(inline_size),
+                trailing_whitespace,
                 None,
             );
         }

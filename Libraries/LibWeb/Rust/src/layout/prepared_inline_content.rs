@@ -253,6 +253,54 @@ impl InlineBoxEvent {
     }
 }
 
+/// The words and spaces of a text node that would make one fragment.
+pub(super) struct JoinedText {
+    pub(super) glyphs: libgfx_rust::text_layout::GlyphBuffer,
+    pub(super) length: usize,
+    pub(super) width: CssPixels,
+    pub(super) first_space: Option<CssPixels>,
+    pub(super) trailing_whitespace: line_box_fragment::TrailingWhitespace,
+}
+
+impl JoinedText {
+    pub(super) fn from_items(items: &[PreparedItem]) -> Option<Self> {
+        let first = &items[0];
+        let mut length = 0;
+        let mut width = CssPixels::default();
+        let mut first_space = None;
+        let mut trailing_whitespace = line_box_fragment::TrailingWhitespace::default();
+        for text in items {
+            // The caller grouped these by node, so they share a language.
+            // A simple run puts one glyph at each UTF-16 code unit. Offsets
+            // in the joined run must agree with the text at every boundary.
+            if first.font_index != text.font_index
+                || first.offset_in_node() + length != text.offset_in_node()
+                || text.text_type() == line_box_fragment::GLYPH_TEXT_TYPE_RTL
+                || text.has(PreparedItem::UPRIGHT)
+                || text.shape().glyphs().len() != text.length_in_node()
+            {
+                return None;
+            }
+            if first_space.is_none() && text.has(PreparedItem::COLLAPSIBLE_WHITESPACE) {
+                first_space = Some(width);
+            }
+            let size = CssPixels::nearest_value_for_f32(text.shape().width());
+            trailing_whitespace.append_text(text.length_in_node(), text.trailing_whitespace(size));
+            length += text.length_in_node();
+            width += size;
+        }
+        let glyphs =
+            libgfx_rust::text_layout::GlyphBuffer::join_simple_shapes(items.iter().map(PreparedItem::shape), length)?;
+        Some(Self {
+            glyphs,
+            length,
+            width,
+            first_space,
+            trailing_whitespace,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct PreparedTabStop {
     pub(super) item_index: u32,
