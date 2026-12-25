@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #line { width: 400px; font: 20px/24px monospace; }
+    #line::first-line { font-size: 60px; }
+    #wrap { width: 3ch; font: 20px/24px monospace; }
+</style>
+<div id="line"></div>
+<div id="wrap"></div>
+<script>
+    test(() => {
+        for (const style of ["", "float: left", "float: right", "position: absolute", "position: fixed"]) {
+            for (const tag of ["br", "wbr"]) {
+                const element = `<${tag} style="${style}">`;
+                const results = [];
+                for (const markup of [element + "Y", element + "<div>Y</div>", `<span>${element}</span><div>Y</div>`]) {
+                    line.innerHTML = markup;
+                    const range = document.createRange();
+                    range.selectNodeContents(document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode());
+                    const styled = range.getBoundingClientRect().width > 20;
+                    results.push(`${styled ? "styled" : "plain"} on line ${line.offsetHeight / 24}`);
+                }
+                wrap.innerHTML = "AAA" + element + "BBB";
+                const lines = wrap.offsetHeight / 24;
+                println(`${style || "in flow"}, ${tag}: ${results.join(", ")}, wrap lines: ${lines}`);
+            }
+        }
+    });
+</script>

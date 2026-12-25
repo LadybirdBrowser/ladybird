@@ -1921,6 +1921,13 @@ enum FirstLetterSearch {
     Found(FirstLetterTarget),
 }
 
+fn first_letter_search_skips(host: &TreeBuilderHost<'_>, node: LayoutNode) -> bool {
+    let data = host.data(node);
+    is_marker_content(data)
+        || (node_facts::kind_is_box(data.kind.get()) && node_is_out_of_flow(host, node))
+        || node_facts::kind_is_svg_resource_box(data.kind.get())
+}
+
 // https://drafts.csswg.org/css-pseudo-4/#first-letter-application
 fn find_first_letter_in_block(host: &mut TreeBuilderHost<'_>, block: LayoutNode) -> FirstLetterSearch {
     if !node_facts::has_flag(host.data(block), NodeFlag::Anonymous)
@@ -1938,13 +1945,10 @@ fn find_first_letter_in_block(host: &mut TreeBuilderHost<'_>, block: LayoutNode)
                 is_root = false;
                 return TraversalDecision::Continue;
             }
-            let data = host.data(node);
-            if is_marker_content(data)
-                || node_is_out_of_flow(host, node)
-                || node_facts::kind_is_svg_resource_box(data.kind.get())
-            {
+            if first_letter_search_skips(host, node) {
                 return TraversalDecision::SkipChildrenAndContinue;
             }
+            let data = host.data(node);
             if node_facts::kind_is_text(data.kind.get()) {
                 let target = find_first_letter_in_layout_text(host, node);
                 if target.blocked_by_preserved_line_break {
@@ -1973,15 +1977,12 @@ fn find_first_letter_in_block(host: &mut TreeBuilderHost<'_>, block: LayoutNode)
     // so walk into each in-flow block child in document order until one yields a letter.
     let mut child = host.first_child(block);
     while !child.is_invalid() {
-        let data = host.data(child);
-        let is_anonymous = node_facts::has_flag(data, NodeFlag::Anonymous);
-        if is_marker_content(data)
-            || node_is_out_of_flow(host, child)
-            || node_facts::kind_is_svg_resource_box(data.kind.get())
-        {
+        if first_letter_search_skips(host, child) {
             child = host.next_sibling(child);
             continue;
         }
+        let data = host.data(child);
+        let is_anonymous = node_facts::has_flag(data, NodeFlag::Anonymous);
         if !node_facts::kind_is_block_container(data.kind.get()) {
             break;
         }

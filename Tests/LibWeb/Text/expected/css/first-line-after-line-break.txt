@@ -1,0 +1,10 @@
+in flow, br: plain on line 2, plain on line 2, plain on line 2, wrap lines: 2
+in flow, wbr: styled on line 1, styled on line 1, styled on line 1, wrap lines: 2
+float: left, br: plain on line 2, plain on line 2, plain on line 2, wrap lines: 2
+float: left, wbr: styled on line 1, styled on line 1, styled on line 1, wrap lines: 2
+float: right, br: plain on line 2, plain on line 2, plain on line 2, wrap lines: 2
+float: right, wbr: styled on line 1, styled on line 1, styled on line 1, wrap lines: 2
+position: absolute, br: styled on line 1, styled on line 1, styled on line 1, wrap lines: 1
+position: absolute, wbr: styled on line 1, styled on line 1, styled on line 1, wrap lines: 1
+position: fixed, br: styled on line 1, styled on line 1, styled on line 1, wrap lines: 1
+position: fixed, wbr: styled on line 1, styled on line 1, styled on line 1, wrap lines: 1
