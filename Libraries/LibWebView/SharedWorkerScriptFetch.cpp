@@ -8,7 +8,6 @@
 #include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
@@ -21,69 +20,16 @@
 
 namespace WebView {
 
-static NonnullRefPtr<Web::Fetch::Infrastructure::ReservedClientContextSnapshot const> snapshot_reserved_client(CanonicalWorkerEnvironmentSettingsObject const& settings)
-{
-    using Context = Web::Fetch::Infrastructure::ReservedClientContext;
-
-    return make_ref_counted<Web::Fetch::Infrastructure::ReservedClientContextSnapshot>(Context {
-        .id = settings.id(),
-        .environment = {
-            .creation_url = *settings.creation_url(),
-            .top_level_creation_url = settings.top_level_creation_url(),
-            .top_level_origin = settings.top_level_origin(),
-        },
-        .is_secure_context = settings.is_secure_context() ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
-        .kind = Web::Fetch::Infrastructure::SettingsObjectContext {
-            .origin = settings.origin(),
-            .has_cross_site_ancestor = settings.has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
-        },
-    });
-}
-
-// https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
-NonnullRefPtr<SharedWorkerScriptFetch> SharedWorkerScriptFetch::start(BrowsingSession& session, WebWorkerClient& worker, Script script, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings, Callbacks callbacks)
+NonnullRefPtr<SharedWorkerScriptFetch> SharedWorkerScriptFetch::start(BrowsingSession& session, WebWorkerClient& worker, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, Callbacks callbacks)
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
     auto const& inside_settings = *worker.inside_settings();
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
-    // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator
-    //    type is "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is
-    //    "not-parser-inserted", and whose use-URL-credentials flag is set.
-    auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(outside_settings);
-    auto request = Request::create();
-    request->set_url(move(script.url));
-    request->set_client(fetch_client);
-    request->set_destination(Request::Destination::SharedWorker);
-    request->set_initiator_type(Request::InitiatorType::Other);
-    request->set_mode(Request::Mode::SameOrigin);
-    request->set_credentials_mode(Request::CredentialsMode::SameOrigin);
-    request->set_parser_metadata(Request::ParserMetadata::NotParserInserted);
-    request->set_use_url_credentials(true);
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
-    // 8. Let request be a new request whose URL is url, mode is "cors", referrer is referrer, and client is
-    //    fetchClient.
-    // 9. Set request's destination to the result of running the fetch destination from module type steps given
-    //    destination and moduleType.
-    // 10. If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true, then set request's
-    //     mode to "same-origin".
-    // 11. Set request's initiator type to "script".
-    // 12. Set up the module script request given request and options.
-    if (script.worker_type == Web::HTML::WorkerType::Module) {
-        request->set_initiator_type(Request::InitiatorType::Script);
-        request->set_credentials_mode(static_cast<Request::CredentialsMode>(script.credentials));
-        request->set_use_url_credentials(false);
-    }
-
-    // https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
-    // 2. Set request's reserved client to inside settings.
-    request->set_reserved_client_snapshot(snapshot_reserved_client(inside_settings));
+    auto const& fetch_client = request->client()->get<NonnullRefPtr<Web::HTML::RemoteEnvironmentSettings const>>();
 
     // AD-HOC: Nothing prompts the user for a request of a worker's script.
     request->set_traversable_for_user_prompts(Request::TraversableForUserPrompts::NoTraversable);
-    request->set_policy_container(Web::HTML::create_a_policy_container_from_serialized_policy_container(outside_settings.policy_container));
+    request->set_policy_container(Web::HTML::create_a_policy_container_from_serialized_policy_container(fetch_client->settings.policy_container));
     request->set_client_snapshot(Web::Fetch::Fetching::snapshot_client_context(fetch_client));
 
     auto network_loader = NetworkLoader::create(session, nullptr, worker.may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No);
@@ -97,8 +43,6 @@ NonnullRefPtr<SharedWorkerScriptFetch> SharedWorkerScriptFetch::start(BrowsingSe
         .is_private = worker.is_private(),
     });
 
-    // 3. Fetch request with processResponseConsumeBody set to the following steps given response response and null,
-    //    failure, or a byte sequence bodyBytes:
     auto script_fetch = adopt_ref(*new SharedWorkerScriptFetch(session, worker, move(callbacks)));
     auto weak_fetch = script_fetch->make_weak_ptr();
     auto process_response = [weak_fetch](auto response, auto body) {
@@ -215,28 +159,12 @@ void SharedWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infrast
     });
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
 void SharedWorkerScriptFetch::process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<ByteBuffer> body_bytes)
 {
-    // 2. If either of the following conditions are met:
-    //    - bodyBytes is null or failure; or
-    //    - response's status is not an ok status,
-    //    then run onComplete given null, and abort these steps.
-    Optional<Web::HTML::WorkerScriptResponse> script_response;
-    if (body_bytes.has_value() && Web::Fetch::Infrastructure::is_ok_status(response->unsafe_response()->status())) {
-        // NB: The header list of the filtered response has no Set-Cookie header.
-        script_response = Web::HTML::WorkerScriptResponse {
-            .url = response->unsafe_response()->url().value_or({}),
-            .status = response->unsafe_response()->status(),
-            .header_list = response->header_list()->headers(),
-            .body = body_bytes.release_value(),
-        };
-    }
-
     NonnullRefPtr protect = *this;
-    auto on_complete = move(m_callbacks.on_complete);
+    auto steps = move(m_callbacks.process_response_consume_body);
     cancel();
-    on_complete(move(script_response));
+    steps(move(response), move(body_bytes));
 }
 
 }
