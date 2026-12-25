@@ -644,22 +644,39 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
     bool timed_out = false;
     auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [&] { timed_out = true; });
     timer->start();
+    RefPtr<Core::Promise<Empty>> resume_history;
+    if (first_back == FirstBack::FinishBeforeSecondReply) {
+        view->traversable().append_history_queue_steps([&](auto done) { resume_history = move(done); });
+        loop.spin_until([&] { return !!resume_history; });
+    }
     for (int i = 0; i < 2; ++i) {
         if (use_mouse)
             press_history_traversal_button(*view, Web::UIEvents::MouseButton::Backward);
         else
             press_history_traversal_key(*view, Web::UIEvents::Key_Left);
     }
+    if (resume_history) {
+        // The first Back starts only once C handles the second press, so that B can't get it.
+        loop.spin_until([&] { return timed_out || waiting; });
+        resume_history->resolve({});
+    }
     // The page can cancel the first Back before or after it handles the second press.
     // The second press can also come after the first Back is over, for B to handle.
     loop.spin_until([&] { return timed_out || destination_loaded || (waiting && (first_back_finished || view->traversable().effective_current_session_history_step_index() == 1)); });
     if (first_back != FirstBack::Proceed && use_mouse)
         loop.spin_until([&] { return timed_out || mouse_downs == 2; });
+    if (timed_out) {
+        FAIL("The page didn't handle both presses in time");
+        return;
+    }
     server.send_held_responses();
     if (first_back == FirstBack::Cancel) {
         // The page must finish the synchronous request to run beforeunload. Hold its reply to the second press here.
         auto reply = view->page().client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
-        VERIFY(reply);
+        if (!reply) {
+            FAIL("The page didn't answer the second press");
+            return;
+        }
         loop.spin_until([&] { return timed_out || first_back_finished; });
         EXPECT_EQ(prompts, 1u);
         EXPECT_EQ(view->traversable().effective_current_session_history_step_index(), 2u);
@@ -669,7 +686,7 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
     if (first_back == FirstBack::FinishBeforeSecondReply) {
         NonnullRefPtr page_of_c { view->page() };
         auto reply = page_of_c->client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
-        VERIFY(reply || !page_of_c->is_open());
+        EXPECT(reply || !page_of_c->is_open());
         auto b = server.url(host_of_b, "/b"sv);
         loop.spin_until([&] { return timed_out || view->url() == b; });
         // A page that is closed can't reply anymore, so the view finishes the press by itself.
