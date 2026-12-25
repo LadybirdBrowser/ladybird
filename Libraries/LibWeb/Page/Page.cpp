@@ -943,6 +943,8 @@ Compositing::KeyboardScrollState Page::take_keyboard_scroll_state_for_compositor
     m_keyboard_scroll_event_path = move(snapshot.event_path);
     m_keyboard_scroll_dom_target = snapshot.scroll_target;
     auto document = local_traversable()->active_document();
+    if (document)
+        DOM::RustFFI::rust_html_note_keyboard_scroll_state_taken(document.ptr());
     m_keyboard_scroll_focus_is_editable = document && DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr);
     auto state = snapshot.state;
     state.generation = m_keyboard_scroll_state_generation;
