@@ -264,6 +264,18 @@ impl Canvas {
         }
     }
 
+    /// did_change_content() for a draw of a 2D context, whose content only reaches the page when the canvas presents it.
+    pub(crate) fn did_draw(self) {
+        // OPTIMIZATION: A script usually draws many times between two frames, and only the first draw has to ask for one.
+        // SAFETY: The canvas element of a context is live.
+        if let Self::Element(cell) = self
+            && html_canvas_element::next_frame_presents_content(unsafe { cell.cast().as_ref() })
+        {
+            return;
+        }
+        self.did_change_content();
+    }
+
     pub(crate) fn did_change_content(self) {
         match self {
             Self::Element(cell) => unsafe {

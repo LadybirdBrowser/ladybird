@@ -433,7 +433,7 @@ impl ContextState {
     pub(crate) fn did_draw(&self) {
         self.cached_readback.replace(None);
         // FIXME: Make use of the rectangle that changed to reduce the invalidated area when possible.
-        self.canvas.did_change_content();
+        self.canvas.did_draw();
     }
 
     /// The pixels of the rectangle of the canvas, read back from the Compositor and converted to the color space.

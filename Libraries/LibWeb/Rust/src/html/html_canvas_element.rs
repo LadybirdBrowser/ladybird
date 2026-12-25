@@ -83,6 +83,13 @@ pub struct CanvasPresentation {
     capture_sources: Cell<Option<NonNull<c_void>>>,
 }
 
+impl CanvasPresentation {
+    /// Whether a stream may capture the canvas as it changes.
+    pub fn has_capture_sources(&self) -> bool {
+        self.capture_sources.get().is_some()
+    }
+}
+
 impl Drop for CanvasPresentation {
     fn drop(&mut self) {
         if let Some(capture_sources) = self.capture_sources.take() {
