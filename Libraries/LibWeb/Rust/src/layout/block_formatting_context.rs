@@ -1049,6 +1049,7 @@ struct CleanFlowChild<'a> {
     /// The fragment and the placement the box committed it with, or none where no box committed it yet: a layout made
     /// ahead of the walk, or kept by a column from the pass that measured the contents of its multicol container.
     committed: Option<&'a fragment_tree::FragmentLink>,
+    inline_size_if_laid_out_ahead: Option<CssPixels>,
     sizes: BlockAxisSizes,
 }
 
@@ -6537,6 +6538,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             let clean = CleanFlowChild {
                 memo,
                 committed: Some(link),
+                inline_size_if_laid_out_ahead: None,
                 sizes: BlockAxisSizes::of_link(link, self.run.pass.frame),
             };
             if !self.kept_layout_stands(child, &clean, containing_block_position_in_root) {
@@ -7034,6 +7036,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let clean = CleanFlowChild {
             memo: &kept.memo,
             committed: None,
+            inline_size_if_laid_out_ahead: fragmentainer.is_none().then_some(kept.cells.content_inline_size),
             sizes: BlockAxisSizes::of_cells(&kept.cells),
         };
         if !self
@@ -7112,6 +7115,25 @@ impl<'pass> BlockFormattingContext<'pass> {
         ));
     }
 
+    /// A paragraph of text and plain inline boxes can't contribute a
+    /// collapsing block margin. Its first line can read floats while the
+    /// top margin group is still open, but the group won't move the line
+    /// relative to the paragraph. Use the actual collapsed margin when
+    /// checking how far the floats reach at the new position.
+    fn float_reads_move_with_paragraph(&self, node: Node, clean: &CleanFlowChild<'_>) -> bool {
+        let Some(inline_size) = clean.inline_size_if_laid_out_ahead else {
+            return false;
+        };
+        let facts = self.facts(node);
+        if !facts.children_are_inline() || facts.is_list_item_box() {
+            return false;
+        }
+        let pass = &self.run.pass;
+        pass.prepared_inline_content_memos()
+            .and_then(|memos| memos.kept(node, fc_run_cache::run_root_validity(pass, node), inline_size))
+            .is_some_and(|prepared| prepared.can_resolve_text_directly)
+    }
+
     fn floats_read_by_contents_still_stand(
         &self,
         node: Node,
@@ -7136,7 +7158,8 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         if memo.holds(FlowMemoFlags::READ_BEFORE_TOP_MARGINS_SETTLED)
             && (memo.holds(FlowMemoFlags::STORED_IN_OPEN_TOP_MARGIN_GROUP)
-                || memo.margins_before_box() != self.margin_state().margins_since_reset)
+                || (memo.margins_before_box() != self.margin_state().margins_since_reset
+                    && !self.float_reads_move_with_paragraph(node, clean)))
         {
             return false;
         }
