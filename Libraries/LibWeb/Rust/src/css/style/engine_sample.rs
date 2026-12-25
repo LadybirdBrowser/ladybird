@@ -505,7 +505,7 @@ impl super::StyleEngine {
         node: StyleNodeID,
         record: u64,
         samples: super::animations::AnimationTimelineSamples<'_>,
-        transform_reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        transform_reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         bounds: super::style_invalidation::SampleBounds,
     ) -> Result<(super::layout_style::DerivedStyleRecord, AnimatedOverlay), NeedsHost> {
         use crate::css::animation as anim;
@@ -599,7 +599,7 @@ impl super::StyleEngine {
         mut overlay: AnimatedOverlay,
         fresh: Option<&[super::effect_descriptions::PublishedEffect]>,
         composed: crate::css::style_compute::SampledEffects,
-        transform_reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        transform_reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         bounds: super::style_invalidation::SampleBounds,
         timeline_samples: super::animations::AnimationTimelineSamples<'_>,
     ) -> Result<(super::layout_style::DerivedStyleRecord, AnimatedOverlay), NeedsHost> {
@@ -696,7 +696,7 @@ impl super::StyleEngine {
         overlay: &mut AnimatedOverlay,
         fresh: Option<&[super::effect_descriptions::PublishedEffect]>,
         composed: crate::css::style_compute::SampledEffects,
-        transform_reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        transform_reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         timeline_samples: super::animations::AnimationTimelineSamples<'_>,
     ) -> Result<crate::css::style_compute::FfiHostAnimationSampleResult, NeedsHost> {
         let base = super::StyleRecordView::of_host_record(record).retained_record();

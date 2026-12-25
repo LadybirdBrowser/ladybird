@@ -8,13 +8,16 @@ use super::{ClipData, EffectsData, PerspectiveData, TransformData, TransformData
 use crate::css::computed_value_types::{ComputedClipEdge, ComputedStyleValueHandle};
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums;
-use crate::css::css_pixels::CssPixelRect;
 use crate::css::css_pixels::CssPixels;
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::BorderRadiusPayload;
 use crate::css::style_value::StyleValueData;
+use crate::layout::fragment_overflow::physical_border_box_around;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
-use crate::layout::used_transform::{TransformGeometry, transform_about_origin, transform_reference_box_of};
+use crate::layout::used_transform::{
+    TransformGeometry, transform_about_origin, transform_reference_box_of, used_transform_box,
+};
 use crate::painting::border_radii::BorderRadii;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::host::FfiVisualContextTreeInputs;
@@ -109,6 +112,35 @@ pub(crate) fn transform_reference_box(
             node: slot,
         },
     )
+}
+
+/// The size of the box that [`transform_reference_box`] gives.
+pub(crate) fn transform_reference_box_size(
+    style: ComputedValuesView<'_>,
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+) -> CssPixelSize {
+    use crate::css::css_enums::transform_box::{CONTENT_BOX, FILL_BOX};
+    // NB: The union of the fragments of a box and the boxes of an SVG element are found where they are.
+    if layout_arena.node_kind_if_live(slot).is_some_and(node_painting::is_svg)
+        || node_painting::is_fragmented_inline(layout_arena, slot)
+        || paintable_geometry::fragment_count(layout_arena, slot) != 1
+    {
+        return transform_reference_box(style, layout_arena, slot).size();
+    }
+    // OPTIMIZATION: The size of a box in one fragment needs no walk up the containing blocks for its position.
+    layout_arena.with_committed_fragment_link(slot, |link| {
+        let Some(fragment) = link.map(|link| &link.fragment) else {
+            return CssPixelSize::default();
+        };
+        let content_box =
+            CssPixelRect::from_location_and_size(CssPixelPoint::default(), fragment.sides.content_size.into());
+        match used_transform_box(style, false) {
+            CONTENT_BOX | FILL_BOX => content_box,
+            _ => physical_border_box_around(content_box, fragment),
+        }
+        .size()
+    })
 }
 
 // https://drafts.csswg.org/css-transforms-2/#ctm

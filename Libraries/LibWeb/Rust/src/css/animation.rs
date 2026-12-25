@@ -268,8 +268,8 @@ pub(crate) fn allows_keyword_size_interpolation(
 }
 
 impl FfiAnimationContext<'_> {
-    /// Has transforms interpolate against `reference_box`, where there is one.
-    pub(crate) fn set_transform_reference_box(&mut self, reference_box: Option<crate::css::css_pixels::CssPixelRect>) {
+    /// Has transforms interpolate against a reference box of the size `reference_box`, where there is one.
+    pub(crate) fn set_transform_reference_box(&mut self, reference_box: Option<crate::css::css_pixels::CssPixelSize>) {
         if let Some(reference_box) = reference_box {
             self.has_transform_reference_box = true;
             self.transform_reference_box_width = reference_box.width.to_double();
