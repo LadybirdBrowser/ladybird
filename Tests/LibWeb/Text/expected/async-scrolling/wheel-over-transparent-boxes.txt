@@ -1,0 +1,10 @@
+opacity: 1
+  overlay blocks the wheel: true
+  beside the content of the scroller: latched scroller=#scroller
+opacity: 0
+  overlay blocks the wheel: true
+  beside the content of the scroller: latched scroller=#scroller
+visibility: hidden
+  overlay blocks the wheel: false
+  beside the content of the scroller: latched scroller=viewport
+page after a canceled wheel over the transparent overlay: 0

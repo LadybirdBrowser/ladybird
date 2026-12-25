@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 3000px;
+    }
+    #overlay {
+        position: absolute;
+        width: 200px;
+        height: 200px;
+    }
+    #scroller {
+        position: absolute;
+        top: 300px;
+        width: 200px;
+        height: 200px;
+        overflow: auto;
+    }
+    #scroller > div {
+        width: 50px;
+        height: 1000px;
+    }
+</style>
+<div id="overlay"></div>
+<div id="scroller"><div></div></div>
+<script>
+    promiseTest(async () => {
+        overlay.addEventListener("wheel", event => event.preventDefault(), { passive: false });
+        for (const [property, value] of [["opacity", "1"], ["opacity", "0"], ["visibility", "hidden"]]) {
+            overlay.style[property] = scroller.style[property] = value;
+            internals.recordDisplayListForTesting();
+            println(`${property}: ${value}`);
+            println(`  overlay blocks the wheel: ${internals.recordedDisplayListBlocksWheelEventAt(100, 100)}`);
+            println(`  beside the content of the scroller: ${wheelTargetToString(internals.recordedDisplayListWheelTargetAt(150, 400, 0, 50))}`);
+        }
+
+        overlay.style.visibility = scroller.style.visibility = "visible";
+        await animationFrame();
+        await animationFrame();
+        await internals.wheel(100, 100, 0, 50);
+        await animationFrame();
+        println(`page after a canceled wheel over the transparent overlay: ${window.scrollY}`);
+    });
+</script>
