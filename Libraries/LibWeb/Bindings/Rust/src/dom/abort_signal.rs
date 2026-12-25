@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Gc, GcRefCell, MarkedVec, NativeFunction, OwnedExecutionContext, Realm, Throw, Trace, Value, Vm, call,
+    Gc, GcRefCell, MarkedVec, NativeFunction, OwnedExecutionContext, Realm, RecordedCell, Throw, Trace, Value, Vm, call,
 };
 
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -46,7 +46,7 @@ impl AbortAlgorithm {
 #[derive(Trace)]
 pub(crate) struct AbortSignal {
     event_target: CppEventTarget,
-    abort_reason: Cell<StoredValue>,
+    abort_reason: RecordedCell<StoredValue>,
     // NB: The identifiers increase, so the list stays sorted by them.
     abort_algorithms: GcRefCell<Vec<(u64, AbortAlgorithm)>>,
     next_abort_algorithm_id: Cell<u64>,
@@ -62,6 +62,7 @@ impl Wrappable for AbortSignal {
     }
 
     const OWNS_EXTERNAL_MEMORY: bool = true;
+    const RECORDS_EXTERNAL_MEMORY_SIZE: bool = true;
 
     fn external_memory_size(&self) -> usize {
         self.abort_algorithms
@@ -93,7 +94,7 @@ impl AbortSignal {
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {
         let signal = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
-            abort_reason: Cell::new(StoredValue::UNDEFINED),
+            abort_reason: RecordedCell::new(StoredValue::UNDEFINED),
             abort_algorithms: GcRefCell::default(),
             next_abort_algorithm_id: Cell::new(0),
             source_signals: GcRefCell::default(),

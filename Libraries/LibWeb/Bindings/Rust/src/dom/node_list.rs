@@ -34,6 +34,8 @@ const _: () = assert!(Wrapped::<NodeList>::IMPLEMENTATION_OFFSET_IN_CELL == COLL
 
 impl Wrappable for NodeList {
     const OWNS_EXTERNAL_MEMORY: bool = true;
+    // NB: Only a static list owns memory that counts, and that never changes.
+    const RECORDS_EXTERNAL_MEMORY_SIZE: bool = true;
 
     fn external_memory_size(&self) -> usize {
         self.collection.external_memory_size()
