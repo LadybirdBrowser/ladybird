@@ -203,6 +203,19 @@ fn curl_uses_openssl() -> bool {
     })
 }
 
+fn supports_https_proxies() -> bool {
+    curl::version_info().features & CURL_VERSION_HTTPS_PROXY != 0
+}
+
+/// Has the handle trust the root certificates in the file, for sites and proxies alike. Returns a `CURLcode`.
+pub fn trust_root_certificates_in(easy: &Easy, certificate_path: &CStr) -> c_int {
+    let result = easy.set_string(CURLOPT_CAINFO, certificate_path.to_bytes());
+    if result != CURLE_OK || !supports_https_proxies() {
+        return result;
+    }
+    easy.set_string(CURLOPT_PROXY_CAINFO, certificate_path.to_bytes())
+}
+
 /// Sets what the handle offers in its TLS handshakes. `configure_certificate_verification()` does this as well.
 /// Returns a `CURLcode`.
 pub fn configure_tls_handshake(easy: &Easy) -> c_int {
@@ -212,7 +225,7 @@ pub fn configure_tls_handshake(easy: &Easy) -> c_int {
         return CURLE_OK;
     }
 
-    let supports_https_proxies = curl::version_info().features & CURL_VERSION_HTTPS_PROXY != 0;
+    let supports_https_proxies = supports_https_proxies();
     let set_cipher_suites = |option, proxy_option, cipher_suites: &CStr| {
         // The host's configuration enables none of our cipher suites, so its own list stays.
         if cipher_suites.is_empty() {

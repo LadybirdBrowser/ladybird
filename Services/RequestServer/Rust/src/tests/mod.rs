@@ -23,6 +23,7 @@ mod export_import;
 mod host_resolution;
 mod http2_connection_specific_fields;
 mod network_usage;
+mod proxy_certificates;
 // NB: Only on Linux does the service have the UI process look names up, which is what these tests answer for.
 #[cfg(target_os = "linux")]
 mod proxy_host_resolution;
