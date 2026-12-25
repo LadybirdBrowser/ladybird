@@ -1588,11 +1588,11 @@ mod tests {
     #[test]
     fn imports_after_layer_statements_are_active() {
         let root = sheet(&parse(
-            "@layer a; @import 'first.css'; @layer b; @import 'second.css'; .c {}",
+            "@layer a; @layer b; @import 'first.css'; @import 'second.css'; .c {}",
         ));
         let children = [sheet(&parse(".first {}")), sheet(&parse(".second {}"))];
         let imports = root.active_import_rules();
-        assert_eq!(imports.iter().map(|import| import.0).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(imports.iter().map(|import| import.0).collect::<Vec<_>>(), [2, 3]);
         for ((_, identity), child) in imports.iter().zip(&children) {
             root.set_import(*identity, Some(child.clone()));
         }

@@ -2034,6 +2034,8 @@ struct SyntaxParseBuilder<'a> {
     // Whether a top-level @import or @namespace rule appended next is still in its ordering window.
     import_rules_valid: bool,
     namespace_rules_valid: bool,
+    /// Whether the sheet has had a valid top-level @import or @namespace rule.
+    has_import_or_namespace_rule: bool,
     parse_context: Option<&'a ParseContext<'a>>,
     preserve_property_source_text: bool,
     dedup: DeclarationDedup,
@@ -3031,6 +3033,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             declared_namespaces,
             import_rules_valid: true,
             namespace_rules_valid: true,
+            has_import_or_namespace_rule: false,
             parse_context,
             preserve_property_source_text,
             dedup: DeclarationDedup::default(),
@@ -4040,14 +4043,18 @@ impl<'a> SyntaxParseBuilder<'a> {
 
     /// Makes the rule at `index` among the rules a rule of the sheet.
     fn append_root(&mut self, rule: &Rule, index: u32) {
-        // NB: Invalid rules do not close either ordering window, and statement @layer rules do not
-        //     close the import or namespace window.
+        // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
+        // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
+        // previous @import rules, or else the @import rule is invalid."
+        // https://drafts.csswg.org/css-cascade-5/#at-import
+        // NB: So, @layer statements leave both ordering windows open only ahead of the first @import or @namespace
+        //     rule. Invalid rules never close one.
         let parsed = &self.rules[index as usize];
         let rule_kind = parsed.rule_kind;
         match rule_kind {
             ParsedRuleKind::Invalid | ParsedRuleKind::Unknown | ParsedRuleKind::IgnoredVendor => {}
-            ParsedRuleKind::Layer if !parsed.has_block => {}
-            ParsedRuleKind::Import if self.import_rules_valid => {}
+            ParsedRuleKind::Layer if !parsed.has_block && !self.has_import_or_namespace_rule => {}
+            ParsedRuleKind::Import if self.import_rules_valid => self.has_import_or_namespace_rule = true,
             ParsedRuleKind::Import => {
                 let prelude = component_list_source(match rule {
                     Rule::At(rule) => &rule.prelude,
@@ -4062,6 +4069,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 self.rules[index as usize].rule_kind = ParsedRuleKind::Invalid;
             }
             ParsedRuleKind::Namespace if self.namespace_rules_valid => {
+                self.has_import_or_namespace_rule = true;
                 self.import_rules_valid = false;
                 let namespace = self.rules[index as usize].namespace_rule().unwrap();
                 self.selectors
@@ -4743,6 +4751,38 @@ mod tests {
                 .iter()
                 .any(|diagnostic| diagnostic.code == FfiSyntaxDiagnosticCode::MisplacedNamespace)
         );
+    }
+
+    #[test]
+    fn layer_statements_close_ordering_windows_after_an_import_or_namespace_rule() {
+        use ParsedRuleKind::{Import, Invalid, Layer, Namespace};
+        for (source, expected) in [
+            (
+                "@layer a; @layer b; @import 'c'; @import 'd';",
+                vec![Layer, Layer, Import, Import],
+            ),
+            (
+                "@import 'a'; @layer b; @import 'c'; @import 'd';",
+                vec![Import, Layer, Invalid, Invalid],
+            ),
+            (
+                "@layer a; @import 'b'; @layer c; @import 'd';",
+                vec![Layer, Import, Layer, Invalid],
+            ),
+            (
+                "@layer a; @namespace b 'b'; @namespace c 'c';",
+                vec![Layer, Namespace, Namespace],
+            ),
+            ("@import 'a'; @layer b; @namespace c 'c';", vec![Import, Layer, Invalid]),
+            (
+                "@namespace a 'a'; @layer b; @namespace c 'c';",
+                vec![Namespace, Layer, Invalid],
+            ),
+        ] {
+            let parse = parse_test_stylesheet(source.as_bytes());
+            let kinds: Vec<_> = parse.roots.iter().map(|&index| parse.rule(index).rule_kind).collect();
+            assert_eq!(kinds, expected, "{source}");
+        }
     }
 
     #[test]
