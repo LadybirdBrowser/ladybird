@@ -4981,11 +4981,16 @@ impl Object {
     fn resize_indexed_elements(&self, needed_capacity: u32) {
         let old_capacity = self.indexed_elements_capacity();
         let old_elements = self.indexed_elements.get();
-        // Grow by at least 50% when moving the storage, to limit the cost of copying its values.
+        // Grow by at least 50% when moving the storage, to limit the cost of copying its values. Double small storage,
+        // as an array that grows one element at a time would otherwise move for almost every element at first.
+        const MAX_CAPACITY_TO_DOUBLE: u32 = 16;
         let new_capacity = if needed_capacity >= old_capacity {
-            needed_capacity
-                .max(old_capacity.saturating_add(old_capacity.div_ceil(2)))
-                .max(2)
+            let growth = if old_capacity <= MAX_CAPACITY_TO_DOUBLE {
+                old_capacity
+            } else {
+                old_capacity.div_ceil(2)
+            };
+            needed_capacity.max(old_capacity.saturating_add(growth)).max(2)
         } else {
             needed_capacity
         };
