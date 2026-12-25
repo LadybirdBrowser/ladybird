@@ -1399,7 +1399,7 @@ impl Item {
         &self,
         prepared: &PreparedInlineContent,
         segmenter: &text_chunker::GraphemeSegmenter,
-    ) -> Option<Vec<CssPixels>> {
+    ) -> Option<GraphemeWidths> {
         let glyphs = self.horizontal_ltr_glyphs(prepared)?;
         let zero = CssPixels::default();
         if !matches!(segmenter, text_chunker::GraphemeSegmenter::SingleCodeUnits { .. })
@@ -1416,13 +1416,13 @@ impl Item {
         // A positive advance forces a break there, including after each split.
         let (last, prefixes) = glyphs.split_last()?;
         let mut remaining = f64::from(self.prepared_item(prepared).shape().width());
-        let mut sizes = Vec::with_capacity(glyphs.len());
+        let mut sizes = GraphemeWidths::default();
         for glyph in prefixes {
             let width = CssPixels::nearest_value_for_f32(glyph.advance);
             if glyph.length_in_code_units() != 1 || width <= zero {
                 return None;
             }
-            sizes.push(width);
+            sizes.note_prefix(width);
             remaining -= f64::from(glyph.advance);
         }
         // Subtract in the same precision as split_at_shaped_glyph. A positive remainder
@@ -1431,24 +1431,24 @@ impl Item {
         if last.length_in_code_units() != 1 || width <= zero || width + self.padding_end + self.border_end <= zero {
             return None;
         }
-        sizes.push(width);
+        sizes.last = width;
         Some(sizes)
     }
 
-    pub(crate) fn grapheme_cluster_inline_sizes(
+    pub(super) fn grapheme_cluster_inline_sizes(
         &self,
         prepared: &PreparedInlineContent,
         text: &[u16],
         segmenter: &text_chunker::GraphemeSegmenter,
         letter_spacing: f32,
         word_spacing: f32,
-    ) -> Vec<CssPixels> {
+    ) -> GraphemeWidths {
         assert_eq!(self.type_, ItemType::Text);
         if let Some(sizes) = self.simple_grapheme_inline_sizes(prepared, segmenter) {
             return sizes;
         }
         let mut remainder = self.clone();
-        let mut sizes = Vec::new();
+        let mut sizes = GraphemeWidths::default();
         while remainder.border_box_inline_size() > CssPixels::default()
             && let Some(prefix) = remainder.split_for_overflow_break(
                 prepared,
@@ -1460,10 +1460,30 @@ impl Item {
                 true,
             )
         {
-            sizes.push(prefix.inline_size);
+            sizes.note_prefix(prefix.inline_size);
         }
-        sizes.push(remainder.inline_size);
+        sizes.last = remainder.inline_size;
         sizes
+    }
+}
+
+/// For min-content each split ends a line. Only the first and last pieces
+/// can share their line with other content or carry the item's edges.
+#[derive(Default)]
+pub(super) struct GraphemeWidths {
+    /// A single unsplit piece is stored in `last` alone.
+    pub(super) first: Option<CssPixels>,
+    pub(super) widest_middle: Option<CssPixels>,
+    pub(super) last: CssPixels,
+}
+
+impl GraphemeWidths {
+    fn note_prefix(&mut self, width: CssPixels) {
+        if self.first.is_none() {
+            self.first = Some(width);
+        } else {
+            self.widest_middle = self.widest_middle.max(Some(width));
+        }
     }
 }
 
