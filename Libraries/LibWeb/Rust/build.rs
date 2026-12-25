@@ -837,6 +837,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         // NB: Only Rust reads the field.
         ("SubtreeInsertionScopeField", "void const*"),
         ("OptionalUrlField", "void const*"),
+        ("UrlField", "void const*"),
         ("OriginField", "void const*"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),

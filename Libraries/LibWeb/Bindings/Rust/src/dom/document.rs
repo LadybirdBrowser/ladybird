@@ -154,7 +154,6 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void, bool),
     ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
-    fn web_bindings_document_url(document: *mut c_void) -> liburl_rust::RustUrl;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
 }
 
@@ -519,8 +518,11 @@ impl CppDocument {
 
     /// https://dom.spec.whatwg.org/#concept-document-url
     pub(crate) fn url(&self) -> Url {
-        // SAFETY: The Document is live, and LibWeb lends its URL, which this copies before the Document can change it.
-        unsafe { web_bindings_document_url(self.0.as_ptr()).to_url() }
+        // SAFETY: A Document is only used on the main thread.
+        Url::clone(&dom_bindings::document_url(
+            unsafe { OnMainThreadByContract::new() },
+            self.cell(),
+        ))
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url

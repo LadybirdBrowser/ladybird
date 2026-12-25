@@ -67,8 +67,8 @@ unsafe extern "C" {
     /// The active HTML::WindowProxy of `navigable`, or null.
     fn web_html_navigable_active_window_proxy(navigable: RawNavigableRef) -> *mut c_void;
     fn web_html_navigable_delays_the_load_event_of_its_container(navigable: RawNavigableRef) -> bool;
-    /// Calls `receive` with the URL of the active document of `navigable`, if it has one.
-    fn web_html_navigable_active_document_url(
+    /// Calls `receive` with the URL of the active document of `navigable`, which must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_document_url(
         navigable: RawNavigableRef,
         context: *mut c_void,
         receive: ReceiveLentValue,
@@ -429,8 +429,15 @@ impl NavigableRef {
     }
 
     pub(crate) fn active_document_url(self) -> Option<Url> {
-        // SAFETY: The navigable is live.
-        receive_from(|context| unsafe { web_html_navigable_active_document_url(self, context, receive_url) })
+        match self.as_local() {
+            Some(navigable) => navigable
+                .active_document()
+                .map(|document| Url::clone(&document.document_core().url.get())),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => receive_from(|context| unsafe {
+                web_html_remote_navigable_active_document_url(self, context, receive_url);
+            }),
+        }
     }
 
     pub fn active_document_origin(self) -> Option<Origin> {

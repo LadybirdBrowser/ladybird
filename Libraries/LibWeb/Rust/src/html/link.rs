@@ -69,7 +69,6 @@ use crate::html::event_loop::task::queue_an_element_task;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::script;
-use crate::html::speculative_html_parser;
 use crate::html::style_element;
 use crate::html::style_element::LOADING_STATE_ERROR;
 use crate::html::style_element::LOADING_STATE_LOADED;
@@ -918,7 +917,7 @@ fn should_block_rendering_on_expect_link(main_thread: &mut MainThread<'_>, link:
 
     // 3. If this fails, or if url does not equal doc's URL with exclude fragments set to true, then unblock rendering
     //    on element and return.
-    let document_url = speculative_html_parser::document_url(document.cell());
+    let document_url = document.document_core().url.get();
     let Some(url) =
         url.filter(|url| url.serialize(ExcludeFragment::Yes) == document_url.serialize(ExcludeFragment::Yes))
     else {

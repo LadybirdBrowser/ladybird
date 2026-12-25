@@ -625,10 +625,9 @@ GC::Ref<Document> Document::create_for_fragment_parsing(Page& page, GC::Ref<Even
 }
 
 // NB: libweb_rust made the prefix of the document, which is connected, and is its own node document.
-Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
+Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing temporary_document_for_fragment_parsing)
     : ParentNode(prefix)
     , m_page(page)
-    , m_url(url)
     , m_relevant_global_event_target(relevant_global_event_target)
     , m_commit_messages(make<CommitMessages>(*this))
     , m_font_computer(*CSS::web_css_font_computer_create(*this, relevant_settings_object()))
@@ -1354,21 +1353,15 @@ void Document::set_url(URL::URL const& url)
     RustFFI::rust_dom_document_set_the_url(this, &rust_url);
 }
 
-URL::FFI::RustUrl RustFFI::web_dom_document_url(Node const* document)
+// https://dom.spec.whatwg.org/#concept-document-url
+URL::URL Document::url() const
 {
-    return as<Document>(*document).url().to_rust();
+    return url_from_rust(RustFFI::rust_dom_document_url(this));
 }
 
-void RustFFI::web_dom_document_store_url(Node* node, URL::FFI::RustUrl const* rust_url)
+void RustFFI::web_dom_document_url_changed(Node* document, URL::FFI::RustUrl const* old_url, URL::FFI::RustUrl const* new_url)
 {
-    as<Document>(*node).store_url(url_from_rust(*rust_url));
-}
-
-void Document::store_url(URL::URL url)
-{
-    ensure_cookie_version_index(url, m_url);
-    m_url = move(url);
-    m_serialized_url.clear();
+    as<Document>(*document).ensure_cookie_version_index(url_from_rust(*new_url), url_from_rust(*old_url));
 }
 
 bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
@@ -1422,11 +1415,10 @@ Optional<URL::URL> Document::get_the_base_url() const
     return base_url();
 }
 
-String const& Document::serialized_url() const
+StringView Document::serialized_url() const
 {
-    if (!m_serialized_url.has_value())
-        m_serialized_url = m_url.serialize();
-    return *m_serialized_url;
+    auto serialization = RustFFI::rust_dom_document_url(this).serialization;
+    return { serialization.data, serialization.length };
 }
 
 StringView Document::serialized_base_url() const
@@ -3283,7 +3275,7 @@ Utf16String Document::cookie_string()
             return m_cookie;
     }
 
-    auto [cookie_version, cookie] = page().client().page_did_request_cookie(relevant_settings_object().id(), m_url, HTTP::Cookie::Source::NonHttp);
+    auto [cookie_version, cookie] = page().client().page_did_request_cookie(relevant_settings_object().id(), url(), HTTP::Cookie::Source::NonHttp);
 
     if (cookie_version.has_value()) {
         m_cookie_version = *cookie_version;
@@ -3298,7 +3290,7 @@ void Document::receive_set_cookie_string(Utf16View set_cookie_string)
 {
     auto set_cookie_string_utf8 = MUST(set_cookie_string.to_utf8());
     if (auto cookie = HTTP::Cookie::parse_cookie(url(), set_cookie_string_utf8); cookie.has_value()) {
-        page().client().page_did_set_cookie(relevant_settings_object().id(), m_url, cookie.value(), HTTP::Cookie::Source::NonHttp);
+        page().client().page_did_set_cookie(relevant_settings_object().id(), url(), cookie.value(), HTTP::Cookie::Source::NonHttp);
         reset_cookie_version();
     }
 }
@@ -4214,7 +4206,7 @@ void Document::set_browsing_context(GC::Ptr<HTML::BrowsingContext> browsing_cont
         // NB: A document without a browsing context is cookie-averse, so the version index that lets document.cookie
         //     skip asking for unchanged cookies is requested once it first has one.
         if (!had_browsing_context)
-            ensure_cookie_version_index(m_url, m_url);
+            ensure_cookie_version_index(url(), url());
     }
 }
 
@@ -6103,7 +6095,7 @@ void Document::sync_custom_property_registrations_to_rust()
             .specified_initial_value = registration->initial_value ? registration->initial_value->rust_style_value_data() : nullptr,
         });
     }
-    auto const& document_url = serialized_url();
+    auto document_url = serialized_url();
     auto document_base_url = serialized_base_url();
     CSS::ComputedValuesFFI::FfiCustomPropertyRegistryContext context {
         .document_url = document_url.bytes().data(),
@@ -6397,7 +6389,6 @@ extern "C" {
 // Called by Bindings/Rust/src/html/history_step_application.rs.
 HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document*);
 void web_dom_document_set_latest_entry(Document*, HTML::SessionHistoryEntry*);
-void web_dom_document_set_url(Document*, URL::FFI::RustUrl const*);
 void web_dom_document_restore_persisted_state(Document*, HTML::SessionHistoryEntry*, bool suppress_scrolling);
 void web_dom_document_schedule_persisted_state_restoration_retry(Document*, HTML::SessionHistoryEntry*);
 void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document*);
@@ -6412,13 +6403,6 @@ HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document* document)
 void web_dom_document_set_latest_entry(Document* document, HTML::SessionHistoryEntry* entry)
 {
     document->set_latest_entry(entry);
-}
-
-void web_dom_document_set_url(Document* document, URL::FFI::RustUrl const* rust_url)
-{
-    URL::URL url;
-    url.set_from_rust(*rust_url);
-    document->set_url(url);
 }
 
 void web_dom_document_restore_persisted_state(Document* document, HTML::SessionHistoryEntry* entry, bool suppress_scrolling)

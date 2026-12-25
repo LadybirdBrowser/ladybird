@@ -24,7 +24,6 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
-use crate::html::speculative_html_parser::document_url;
 use crate::layout::svg_formatting_context::{
     FfiSvgLengthValue, FfiSvgViewBox, SVG_LENGTH_KIND_LENGTH, SvgAttributeFacts,
 };
@@ -296,7 +295,7 @@ pub(crate) fn children_changed_steps(
     // FIXME: Add support for the other types of SVG fragment identifier, and for the preserveAspectRatio, transform
     //        and zoomAndPan of a view specification.
     //        See: https://svgwg.org/svg2-draft/linking.html#LinksIntoSVG
-    let url = document_url(svg.document().cell());
+    let url = svg.document().document_core().url.get();
     let Some(fragment) = url.fragment() else {
         return;
     };

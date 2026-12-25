@@ -36,7 +36,6 @@ use crate::editing::document_editing::WeakNode;
 use crate::html::hyperlink::href_or_xlink_href_value;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
-use crate::html::speculative_html_parser::document_url;
 use crate::html::style_element::StyleCore;
 use crate::stage::MainThread;
 use crate::svg::referrers::{
@@ -617,7 +616,7 @@ fn is_referenced_element_same_document(use_element: NodeRef, href: &Url) -> bool
     let document = node_containing_reference(use_element).document();
     let href = href.serialize(ExcludeFragment::Yes);
     document.document_object().base_url().serialize(ExcludeFragment::Yes) == href
-        || document_url(document.cell()).serialize(ExcludeFragment::Yes) == href
+        || document.document_core().url.get().serialize(ExcludeFragment::Yes) == href
 }
 
 fn references(use_element: NodeRef, svg_element: NodeRef) -> bool {

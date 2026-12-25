@@ -22,10 +22,8 @@ use libweb_html_tokenizer::preload_scanner::PreloadScannerAction;
 use libweb_html_tokenizer::preload_scanner::PreloadScannerEntry;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 
-use crate::dom::document::lend_document_url;
 use crate::dom::hooks;
 use crate::dom::hooks::SpeculativeFetch;
-use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::html::source_set::media_matches_the_environment;
@@ -39,12 +37,6 @@ impl SpeculativeFetchUrlsField {
     fn list(&self) -> &RefCell<HashSet<Url>> {
         self.0.get_or_init(Box::default)
     }
-}
-
-/// https://dom.spec.whatwg.org/#concept-document-url
-pub(crate) fn document_url(document: &NodeCell) -> Url {
-    // SAFETY: The document is live, and keeps the URL that is lent for the call.
-    unsafe { lend_document_url(document).to_url() }
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser

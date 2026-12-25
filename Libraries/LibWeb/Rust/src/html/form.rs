@@ -665,7 +665,7 @@ pub(crate) fn submit_form(
 
     // 13. If action is the empty string, let action be the URL of the form document.
     if action.is_empty() {
-        action = serialized_document_url(form_document.cell());
+        action = serialized_document_url(form_document);
     }
 
     let encoding_type = encoding_type_of(main_thread, form, submitter);
@@ -921,7 +921,7 @@ pub(crate) fn action(main_thread: &mut MainThread<'_>, form: NodeRef) -> ak::Utf
     let action = attribute_in_no_namespace(as_element(main_thread, form), ak::fly_string_raw!("action"))
         .filter(|action| !action.is_empty());
     let Some(action) = action else {
-        return serialized_document_url(form.document().cell());
+        return serialized_document_url(form.document());
     };
     form.document_object()
         .encoding_parse_and_serialize_url(action.units())
@@ -945,7 +945,7 @@ pub(crate) fn form_action(main_thread: &mut MainThread<'_>, element: NodeRef) ->
     )
     .filter(|form_action| !form_action.is_empty());
     let Some(form_action) = form_action else {
-        return serialized_document_url(element.document().cell());
+        return serialized_document_url(element.document());
     };
     element
         .document_object()
