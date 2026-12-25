@@ -109,10 +109,6 @@ public:
         return static_cast<T const*>(this);
     }
 
-    // https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin
-    // A wrapper's extract an origin operation is its implementation object's.
-    virtual Optional<URL::Origin> extract_an_origin() const;
-
     static constexpr size_t main_world_wrapper_offset() { return offsetof(Wrappable, m_main_world_wrapper); }
 
     // The class of the node this is, or DOM::NodeClassId::NotANode if it is no node. See DOM/NodeClassId.h. It is the

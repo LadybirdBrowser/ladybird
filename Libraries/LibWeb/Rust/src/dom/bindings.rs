@@ -3099,6 +3099,15 @@ pub fn hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: Hyperlin
     getter(&mut main_thread, element)
 }
 
+/// https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin
+pub fn element_extract_an_origin(cx: impl OnMainThread, this: &NodeCell) -> Option<liburl_rust::origin::Origin> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    if !hyperlink::is_a_hyperlink_element(element) {
+        return None;
+    }
+    hyperlink::extract_an_origin(&mut main_thread, element)
+}
+
 /// Sets the member `member` of `this`, an element that creates hyperlinks, to `value`.
 #[inline(always)]
 pub fn set_hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: HyperlinkMember, value: ak::Utf16String) {

@@ -239,6 +239,17 @@ fn hyperlink_core<'a>(element: NodeRef) -> &'a HyperlinkCore {
     unsafe { &*core }
 }
 
+/// https://html.spec.whatwg.org/multipage/links.html#hyperlink-element
+pub(crate) fn is_a_hyperlink_element(element: NodeRef) -> bool {
+    matches!(
+        element.class_id(),
+        NodeClassId::HTMLAnchorElement
+            | NodeClassId::HTMLAreaElement
+            | NodeClassId::MathMLAnchorElement
+            | NodeClassId::SVGAElement
+    )
+}
+
 /// The url state of `element`, an element that creates hyperlinks, if it has any yet.
 fn hyperlink_url<'a>(element: NodeRef) -> Option<&'a HyperlinkUrl> {
     match element.class_id() {
@@ -385,6 +396,16 @@ fn reinitialize_url(main_thread: &mut MainThread<'_>, element: NodeRef) {
 fn reinitialized_url<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<&'a Url> {
     reinitialize_url(main_thread, element);
     hyperlink_url(element)?.get()
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#api-for-hyperlink-elements:extract-an-origin
+pub(crate) fn extract_an_origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Origin> {
+    // 1. If this's url is null, then return null.
+    // NB: The url is only set as it is read.
+    let url = reinitialized_url(main_thread, element)?;
+
+    // 2. Return this's url's origin.
+    Some(url.origin())
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#update-href
@@ -1475,25 +1496,4 @@ pub extern "C" fn rust_html_hyperlink_href(element: EntryNode<'_>) -> usize {
 pub extern "C" fn rust_html_hyperlink_referrer_policy(element: EntryNode<'_>) -> usize {
     let (main_thread, element) = element.enter();
     hyperlink_referrer_policy(&main_thread, element)
-}
-
-/// Lends the url of `element`, an element that creates hyperlinks, once it is reinitialized, to `on_url`, with `context`,
-/// unless it is null. C++ extracts the origin of the element from it.
-/// https://html.spec.whatwg.org/multipage/links.html#api-for-hyperlink-elements:extract-an-origin
-///
-/// # Safety
-///
-/// The element must be live, `on_url` must not change the element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_hyperlink_lend_url(
-    element: EntryNode<'_>,
-    context: *mut c_void,
-    on_url: unsafe extern "C" fn(context: *mut c_void, url: *const c_void),
-) {
-    let (mut main_thread, element) = element.enter();
-    if let Some(url) = reinitialized_url(&mut main_thread, element) {
-        let url = liburl_rust::RustUrl::from_url(url);
-        // SAFETY: The URL lives for the call, and the callback leaves the element as it is.
-        unsafe { on_url(context, (&raw const url).cast()) };
-    }
 }
