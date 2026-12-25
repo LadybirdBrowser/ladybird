@@ -27,6 +27,7 @@ pub(crate) fn select_program(
             low_ir::optimize::fuse_scaled_addresses(&mut handler.instructions);
             low_ir::optimize::select_register_additions(&mut handler.instructions);
             low_ir::optimize::fold_effective_addresses(&mut handler.instructions);
+            low_ir::optimize::select_high_mask_comparisons(&mut handler.instructions);
             materialize_program_counter_reads(&mut handler.instructions)
                 .map_err(|message| selection_error(&handler.name, message))?;
             match architecture {
