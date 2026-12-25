@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<style>
+    table { border-spacing: 0; }
+    td { padding: 0; width: 10px; height: 10px; }
+</style>
+<table>
+    <tr>
+        <td rowspan="0" style="height: 140px"></td>
+        <td rowspan="2" style="height: 40px"></td>
+        <td></td>
+    </tr>
+    <tr><td></td></tr>
+    <tr><td></td><td></td></tr>
+    <tr><td></td><td></td></tr>
+    <tr><td></td><td></td></tr>
+</table>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        println(Array.from(table.rows, row => row.offsetHeight).join(" "));
+    });
+</script>
