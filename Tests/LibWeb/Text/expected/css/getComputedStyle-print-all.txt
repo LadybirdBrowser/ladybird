@@ -293,10 +293,10 @@ max-height: none
 max-inline-size: none
 max-lines: none
 max-width: none
-min-block-size: auto
-min-height: auto
-min-inline-size: auto
-min-width: auto
+min-block-size: 0px
+min-height: 0px
+min-inline-size: 0px
+min-width: 0px
 mix-blend-mode: normal
 object-fit: fill
 object-position: 50% 50%

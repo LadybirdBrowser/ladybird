@@ -389,6 +389,24 @@ impl AbstractElement {
             .is_some_and(is_in_display_none_subtree)
     }
 
+    fn is_flex_or_grid_item(self, main_thread: &MainThread<'_>, style: ComputedValuesView<'_>) -> bool {
+        if matches!(style.position(), positioning::ABSOLUTE | positioning::FIXED) {
+            return false;
+        }
+        let mut ancestor = self.element_to_inherit_style_from(main_thread);
+        while let Some(parent) = ancestor {
+            let Some(parent_style) = parent.installed_style(main_thread) else {
+                return false;
+            };
+            let display = parent_style.computed_values().display();
+            if !display.is_contents() {
+                return display.is_flex_inside() || display.is_grid_inside();
+            }
+            ancestor = parent.element_to_inherit_style_from(main_thread);
+        }
+        false
+    }
+
     // https://svgwg.org/svg2-draft/geometry.html#Sizing
     // The CSS width and height properties are used for sizing some SVG elements. Specifically, they are used to size
     // ‘rect’, ‘svg’, ‘image’ and ‘foreignObject’.
@@ -895,6 +913,7 @@ impl ComputedStyleDeclarations {
         let style = record.computed_values();
         let boxless = BoxlessStyle {
             generates_no_box: owner.generates_no_box(main_thread, style),
+            is_flex_or_grid_item: owner.is_flex_or_grid_item(main_thread, style),
             is_before_or_after: owner.is_before_or_after(),
         };
         let value = resolved_value_of_style(record, boxless, property);

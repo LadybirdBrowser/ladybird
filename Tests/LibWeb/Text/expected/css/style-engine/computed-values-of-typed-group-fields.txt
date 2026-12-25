@@ -35,10 +35,10 @@ child padding-right: 0.3125px
 child padding-bottom: 0px
 child padding-left: 0px
 plain width: 784px
-plain min-width: auto
+plain min-width: 0px
 plain max-width: none
 plain height: 0px
-plain min-height: auto
+plain min-height: 0px
 plain max-height: none
 plain top: auto
 plain right: auto
@@ -53,10 +53,10 @@ plain padding-right: 0px
 plain padding-bottom: 0px
 plain padding-left: 0px
 plain-child width: 784px
-plain-child min-width: auto
+plain-child min-width: 0px
 plain-child max-width: none
 plain-child height: 0px
-plain-child min-height: auto
+plain-child min-height: 0px
 plain-child max-height: none
 plain-child top: auto
 plain-child right: auto
