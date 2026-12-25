@@ -583,8 +583,11 @@ pub fn install_finished_compiles(vm: &Vm) {
     let Some(queue) = vm.jit.started_compile_queue() else {
         return;
     };
-    // Most polls find no finished jobs. Let stress-install advance its countdown on
-    // empty polls too, but only defer GC and enter the installer for actual results.
+    // OPTIMIZATION: Functions that wait for their code poll at every call, and most polls find no finished jobs.
+    // NB: The "stress-install" option counts empty polls too.
+    if !queue.may_have_finished() && !vm.jit.options.stress_install {
+        return;
+    }
     let results = vm.jit.compile_results_to_install(queue.take_finished());
     if !results.is_empty() {
         install_compile_results(vm, results, &DeferGc::new(vm));

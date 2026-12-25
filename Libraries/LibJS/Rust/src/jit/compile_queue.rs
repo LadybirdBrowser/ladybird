@@ -278,11 +278,17 @@ impl CompileQueue {
         finished
     }
 
+    /// Whether a job may have finished since the last call of `take_finished()`.
+    #[inline]
+    pub fn may_have_finished(&self) -> bool {
+        self.results_pending.load(Ordering::Relaxed)
+    }
+
     /// The results of the jobs that finished since the last call.
     pub fn take_finished(&self) -> Vec<(u64, CompileResult)> {
         // NB: A result sent after the flag is cleared sets it again, so it is taken here or by the next call. The load
         //     keeps the swap, which is a full barrier, out of the calls that find nothing.
-        if !self.results_pending.load(Ordering::Relaxed) || !self.results_pending.swap(false, Ordering::Acquire) {
+        if !self.may_have_finished() || !self.results_pending.swap(false, Ordering::Acquire) {
             return Vec::new();
         }
         self.results.try_iter().collect()
