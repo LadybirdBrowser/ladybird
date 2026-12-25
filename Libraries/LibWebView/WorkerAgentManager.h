@@ -149,8 +149,9 @@ private:
     void notify_worker_death(Owner const&);
 
     struct WorkerAgent;
-    void start_fetching_shared_worker_script(BrowsingSession&, WorkerAgent&, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, bool has_process_to_itself);
-    void shared_worker_script_was_fetched(Web::HTML::WorkerAgentId, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::HTML::WorkerScriptResponse>);
+    void run_a_shared_worker(BrowsingSession&, WorkerAgent&, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, bool has_process_to_itself);
+    void process_shared_worker_script_response(Web::HTML::WorkerAgentId, NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<ByteBuffer> body_bytes);
+    void run_a_shared_worker_from_a_main_script_response(WorkerAgent&, Web::HTML::WorkerScriptResponse);
     void worker_did_finish_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_fail_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_report_outside_settings_content_security_policy_violation(Web::HTML::WorkerAgentId, u64 policy_index, String effective_directive, URL::URL resource);
@@ -174,6 +175,10 @@ private:
 
     struct ScriptFetch {
         NonnullRefPtr<SharedWorkerScriptFetch> fetch;
+        Web::HTML::WorkerAgentStartRequest start_request;
+        Web::HTML::SerializedEnvironmentSettingsObject outside_settings;
+        bool has_process_to_itself { false };
+        Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time { 0 };
         Vector<SharedWorkerConnection> waiting_connections {};
     };
 
