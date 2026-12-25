@@ -72,7 +72,9 @@ use crate::html::input_state::{INPUT_FACT_HAS_DATE_PICKER, INPUT_FACT_HAS_SELECT
 use crate::html::key_input::editing_host_focus_changed;
 use crate::html::label;
 use crate::html::microsyntaxes::parse_integer_units;
+use crate::html::navigable::NavigableRef;
 use crate::html::navigable::has_cross_origin_ancestor;
+use crate::html::navigable_container::{content_navigable, node_navigable};
 use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::checked_element_in_group;
@@ -1425,6 +1427,71 @@ fn publish_focused_text_control_nodes(main_thread: &MainThread<'_>, area: Option
 /// Whether the page of `node` has system focus.
 fn page_has_system_focus(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     hooks::focus_step(main_thread, node, FocusStep::PageHasSystemFocus).0
+}
+
+/// https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
+pub(crate) fn has_focus(main_thread: &mut MainThread<'_>, target: NodeRef) -> bool {
+    // 1. If target's node navigable is null, then return false.
+    let Some(navigable) = node_navigable(target) else {
+        return false;
+    };
+
+    // 2. If target's node navigable's top-level traversable does not have system focus, then return false.
+    if !page_has_system_focus(main_thread, target) {
+        return false;
+    }
+
+    // NB: The active document of a navigable another process hosts is there, and so is its focused area. The currently
+    //     focused area this page holds below that navigable stands for the rest of the walk: target is on it if the
+    //     area is in target, or in a document below target's node navigable.
+    let walk_reaches_target_below = |remote_navigable: NavigableRef| {
+        let Some(focused_area) = remote_navigable.currently_focused_area_shown_by_focused_navigable() else {
+            return false;
+        };
+        let focused_document = focused_area.document();
+        focused_document == target
+            || node_navigable(focused_document)
+                .is_some_and(|focused_navigable| navigable.is_ancestor_of(*focused_navigable))
+    };
+
+    // 3. Let candidate be target's node navigable's top-level traversable's active document.
+    let top_level_traversable = navigable.top_level_traversable();
+    let Some(local_top_level_traversable) = top_level_traversable.as_local() else {
+        return walk_reaches_target_below(top_level_traversable);
+    };
+    let mut candidate = local_top_level_traversable.active_document();
+
+    // 4. While true:
+    while let Some(document) = candidate {
+        // 1. If candidate is target, then return true.
+        if document == target {
+            return true;
+        }
+
+        // 2. If the focused area of candidate is a navigable container with a non-null content navigable, then set
+        //    candidate to the active document of that navigable container's content navigable.
+        if let Some(content_navigable) = focused_area(document)
+            .filter(|area| area.class_id().is_a(NodeClassId::NavigableContainer))
+            .and_then(content_navigable)
+        {
+            let Some(local_navigable) = content_navigable.as_local() else {
+                return walk_reaches_target_below(content_navigable);
+            };
+            candidate = local_navigable.active_document();
+            continue;
+        }
+
+        // 3. Otherwise, return false.
+        return false;
+    }
+
+    false
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_document_has_focus(document: EntryNode<'_>) -> bool {
+    let (mut main_thread, document) = document.enter();
+    has_focus(&mut main_thread, document)
 }
 
 /// Whether `document` has a top-level traversable whose currently focused area the focus algorithms compare against,

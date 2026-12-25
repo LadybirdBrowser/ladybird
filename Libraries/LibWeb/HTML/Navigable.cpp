@@ -347,6 +347,11 @@ void web_html_navigable_active_document_origin(HTML::Navigable* navigable, void*
         URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
+Node* web_html_navigable_currently_focused_area_shown_by_focused_navigable(HTML::Navigable* navigable)
+{
+    return navigable->currently_focused_area_shown_by_focused_navigable().ptr();
+}
+
 u32 web_html_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navigable)
 {
     return to_underlying(navigable->active_document_sandboxing_flag_set());

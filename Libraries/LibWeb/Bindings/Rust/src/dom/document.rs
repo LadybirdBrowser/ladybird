@@ -162,7 +162,6 @@ unsafe extern "C" {
         origin: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
     );
-    fn web_bindings_document_has_focus(document: *mut c_void) -> bool;
     fn web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(
         document: *mut c_void,
     ) -> bool;
@@ -364,8 +363,8 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/interaction.html#has-focus-steps
     pub(crate) fn has_focus(&self) -> bool {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_has_focus(self.0.as_ptr()) }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_has_focus(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
@@ -1030,14 +1029,6 @@ enum DocumentString {
     DesignMode = 4,
 }
 
-/// The booleans of a document that web_dom_document_boolean() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum DocumentBoolean {
-    HasFocus = 0,
-    PictureInPictureEnabled = 1,
-}
-
 /// The objects of a document that web_dom_document_object() reads.
 #[derive(Clone, Copy)]
 #[repr(u8)]
@@ -1052,7 +1043,7 @@ unsafe extern "C" {
     fn web_dom_document_cookie_string(document: *mut c_void) -> usize;
     fn web_dom_document_receive_set_cookie_string(document: *mut c_void, set_cookie_string: usize);
     fn web_dom_document_set_design_mode(exception: *mut HookException, document: *mut c_void, value: usize) -> bool;
-    fn web_dom_document_boolean(document: *mut c_void, which: DocumentBoolean) -> bool;
+    fn web_dom_document_picture_in_picture_enabled(document: *mut c_void) -> bool;
     pub(crate) fn web_dom_document_scrolling_element(document: *mut c_void) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
@@ -1087,12 +1078,6 @@ fn document_string(this: &DomNode, which: DocumentString) -> WebIdlResult<Utf16S
             which,
         ))
     })
-}
-
-/// The boolean of the document, which C++ keeps.
-fn document_boolean(this: &DomNode, which: DocumentBoolean) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { web_dom_document_boolean(NonNull::from(this.cell()).cast().as_ptr(), which) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-url
@@ -1160,8 +1145,9 @@ pub(crate) fn hidden(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResul
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-document-hasfocus
-pub(crate) fn has_focus(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    document_boolean(this, DocumentBoolean::HasFocus)
+pub(crate) fn has_focus(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    // The Document hasFocus() method steps are to return the result of running the has focus steps given this.
+    Ok(dom_bindings::document_has_focus(cx, this.cell()))
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-document-fullscreen
@@ -1480,7 +1466,8 @@ pub(crate) fn all(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<R
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled
 pub(crate) fn picture_in_picture_enabled(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    document_boolean(this, DocumentBoolean::PictureInPictureEnabled)
+    // SAFETY: The node is a live document.
+    Ok(unsafe { web_dom_document_picture_in_picture_enabled(document_ptr(this)) })
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#__svg__SVGDocument__rootElement
