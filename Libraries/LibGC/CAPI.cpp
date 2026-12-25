@@ -89,6 +89,9 @@ struct CAPI {
     static_assert(offsetof(ForeignCell, m_cell_kind) == offsetof(Cell, m_cell_kind));
     static_assert(offsetof(Cell, m_identity_hash_state) == IdentityHashState::offset);
     static_assert(IdentityHashState::offset == FFI::IDENTITY_HASH_STATE_OFFSET);
+    static_assert(offsetof(Cell, m_state) == FFI::CELL_STATE_OFFSET);
+    static_assert(to_underlying(Cell::State::Live) == FFI::CELL_STATE_LIVE);
+    static_assert(to_underlying(Cell::State::Dead) == FFI::CELL_STATE_DEAD);
     static_assert(IdentityHashState::hashed == FFI::IDENTITY_HASH_HASHED);
     static_assert(IdentityHashState::moved == FFI::IDENTITY_HASH_MOVED);
 

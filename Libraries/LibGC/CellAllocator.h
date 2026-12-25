@@ -185,7 +185,6 @@ private:
     HeapBlock* block_at(size_t index) const;
     Cell* allocate_cell_slow(Heap&);
     static void initialize_block(void* context, void* block);
-    static void free_cell(void* context, void* cell, bool destroy);
 
     CellAllocatorDescriptorBase& m_descriptor;
     LocalFreeCells m_local;
