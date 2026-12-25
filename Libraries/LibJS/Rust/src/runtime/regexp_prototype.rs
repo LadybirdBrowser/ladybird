@@ -45,7 +45,7 @@ use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_constructor::{RegExpConstructor, is_raw_native_function_running};
 use crate::runtime::regexp_legacy_static_properties::{
-    LegacyCaptureSlots, invalidate_legacy_regexp_static_properties, update_legacy_regexp_static_properties_lazy,
+    LegacyCaptureSlots, invalidate_legacy_regexp_static_properties, update_legacy_regexp_static_properties,
 };
 use crate::runtime::regexp_object::{
     NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, REGEXP_FLAGS_WITH_CHARACTERS, RegExpFlags, RegExpObject, compile_flags_for,
@@ -470,7 +470,7 @@ pub(crate) enum LegacyMatch {
 }
 
 impl LegacyMatch {
-    fn update(&self, vm: &Vm) {
+    fn update(&self) {
         match self {
             Self::Update {
                 constructor,
@@ -478,14 +478,9 @@ impl LegacyMatch {
                 start,
                 end,
                 captures,
-            } => update_legacy_regexp_static_properties_lazy(
-                vm,
-                *constructor,
-                *string,
-                *start as usize,
-                *end as usize,
-                captures,
-            ),
+            } => {
+                update_legacy_regexp_static_properties(*constructor, *string, *start as usize, *end as usize, captures);
+            }
             Self::Invalidate(constructor) => invalidate_legacy_regexp_static_properties(*constructor),
         }
     }
@@ -508,7 +503,7 @@ impl Stop {
                 last_index,
             }) => {
                 if let Some(legacy_match) = legacy_match {
-                    legacy_match.update(vm);
+                    legacy_match.update();
                 }
                 if let Some(last_index) = last_index {
                     regexp_object.replace_direct(
@@ -847,8 +842,7 @@ fn regexp_builtin_match_or_failure(
     let needs_legacy = regexp_object.legacy_features_enabled() && realm == regexp_object.realm();
     if needs_legacy {
         let legacy_captures = legacy_capture_slots(&compiled_regex, n_capture_groups);
-        update_legacy_regexp_static_properties_lazy(
-            vm,
+        update_legacy_regexp_static_properties(
             realm.intrinsics().regexp_constructor(vm),
             string,
             match_index,
@@ -1400,8 +1394,7 @@ impl RegExpPrototype {
                 return Err(HandOver::Steps);
             }
             let legacy_captures = legacy_capture_slots(&compiled_regex, n_capture_groups);
-            update_legacy_regexp_static_properties_lazy(
-                vm,
+            update_legacy_regexp_static_properties(
                 realm.intrinsics().regexp_constructor(vm),
                 string,
                 last_match_start,
@@ -2000,8 +1993,7 @@ impl RegExpPrototype {
                 }
             }
             let legacy_captures = legacy_capture_slots(&compiled_regex, n_capture_groups);
-            update_legacy_regexp_static_properties_lazy(
-                vm,
+            update_legacy_regexp_static_properties(
                 realm.intrinsics().regexp_constructor(vm),
                 string,
                 last_match_start,
@@ -2115,7 +2107,7 @@ impl RegExpPrototype {
         if let Some(legacy_match) =
             Self::legacy_match_of_slots(vm, realm, typed_regexp, string, &slots, slots_per_match)
         {
-            legacy_match.update(vm);
+            legacy_match.update();
         }
 
         Ok(Some(NativeReplaceMatches { slots, slots_per_match }))
@@ -2724,8 +2716,7 @@ impl RegExpPrototype {
                 last_match_end = matched.end();
             }
             if need_legacy && let Some(matched) = last_match {
-                update_legacy_regexp_static_properties_lazy(
-                    vm,
+                update_legacy_regexp_static_properties(
                     realm.intrinsics().regexp_constructor(vm),
                     string,
                     matched.start(),
@@ -2746,7 +2737,7 @@ impl RegExpPrototype {
         let mut legacy_match = None;
         let finish = |legacy_match: Option<LegacyMatch>| {
             if let Some(legacy_match) = legacy_match {
-                legacy_match.update(vm);
+                legacy_match.update();
             }
             Ok(Some(Value::from_object(array)))
         };
@@ -3126,8 +3117,7 @@ impl RegExpPrototype {
                         end: match_end,
                     } = compiled_regex.whole_match();
                     let legacy_captures = legacy_capture_slots(&compiled_regex, n_capture_groups);
-                    update_legacy_regexp_static_properties_lazy(
-                        vm,
+                    update_legacy_regexp_static_properties(
                         realm.intrinsics().regexp_constructor(vm),
                         string,
                         match_start,
