@@ -8,7 +8,7 @@
 //! records, and the host functions the records call back into.
 
 use super::animation::{
-    AnimationCell, AnimationHandle, AnimationKind, AttachmentRangeEdge, AttachmentRangeEdgeOffset,
+    AnimationCell, AnimationHandle, AnimationKind, AnimationRecord, AttachmentRangeEdge, AttachmentRangeEdgeOffset,
     CSS_ANIMATION_PLAY_STATE_PAUSED, CSS_ANIMATION_PLAY_STATE_RUNNING, CssAnimationFlag, CssAnimationState,
     CssTransitionState, HostCellKind, HostTaskId, OwningElement, TransitionPhase, WeakAnimationSet,
 };
@@ -16,7 +16,9 @@ use super::clock_plan::ClockPlanAnimation;
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations, DocumentEffectSetKind};
 use super::easing::CompactEasing;
-use super::effect::{AnimationEffectCell, AnimationEffectId, EffectFlag, EffectHandle, resolve_effect_timing};
+use super::effect::{
+    AnimationEffectCell, AnimationEffectId, AnimationEffectRecord, EffectFlag, EffectHandle, resolve_effect_timing,
+};
 use super::element_animations::{AnimationOwnerSlot, ElementAnimations, StyleEngineTarget, TransitionProperty};
 use super::host_effects::{HostEffectKind, HostEffects, PlaybackEventType};
 use super::host_timing::FfiAnimationKind;
@@ -27,6 +29,7 @@ use super::pending_animation_events::{
 use super::procedures::{self, AnimationError, DidSeek, Invalidate, Procedures, SynchronouslyNotify};
 use super::provisional_transitions::TransitionTarget;
 use super::rendering_trace::note_rendering_trace_event;
+use super::snapshot::{CompactEffectTiming, EffectTimingSnapshot};
 use super::timeline::{
     ScrollTimelineSource, ScrollTimelineState, TimelineCell, TimelineHandle, TimelineKind, ViewTimelineInset,
     ViewTimelineInsetEdge, ViewTimelineState,
@@ -38,11 +41,12 @@ use crate::css::animation::FfiCompositeOperation;
 use crate::css::ffi_support::RcRef;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::animations::AppliedAnimationDefinition;
+use crate::css::style::engine_calls::EngineWrite;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::css::transition::{FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind};
 use crate::dom::element_tree_positions::compare_elements_in_tree_order_for_composite_order;
-use crate::render_state::DocumentHost;
+use crate::render_state::{ArenaChange, DocumentHost};
 use smallvec::SmallVec;
 use std::cmp::Ordering;
 use std::ffi::c_void;
@@ -90,6 +94,7 @@ pub enum FfiHostEffectKind {
     CancelFinishNotificationTask,
     QueuePlaybackEvent,
     InvalidateEffect,
+    InvalidateEffectPlan,
     InvalidateUnlessThrottled,
     AssociateWithTarget,
     DisassociateFromTarget,
@@ -139,6 +144,7 @@ impl FfiHostEffect {
                 effect.changes_plan = changes_plan;
                 FfiHostEffectKind::InvalidateEffect
             }
+            HostEffectKind::InvalidateEffectPlan => FfiHostEffectKind::InvalidateEffectPlan,
             HostEffectKind::InvalidateUnlessThrottled { invalidate } => {
                 effect.invalidate = invalidate;
                 FfiHostEffectKind::InvalidateUnlessThrottled
@@ -577,9 +583,7 @@ pub extern "C" fn animations_animation_clock_plan(animation: &AnimationCell) -> 
 
 /// The timing a hover of the render clock's lane runs `animation`, of a keyframe effect, with, on its timeline.
 #[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_hover_timing(
-    animation: &AnimationCell,
-) -> super::snapshot::EffectTimingSnapshot {
+pub extern "C" fn animations_animation_hover_timing(animation: &AnimationCell) -> EffectTimingSnapshot {
     let animation = animation.borrow();
     let timeline = animation.timeline().expect("the hover runs animations of timelines");
     animation.hover_timing(timeline.sample(), true, timeline.clock())
@@ -2724,6 +2728,36 @@ pub(crate) struct SampledEffectDescriptions {
     pub(crate) sampled: crate::css::style_compute::HostSampledEffects,
 }
 
+/// The timing the host samples `effect` with, whose animation is `animation`.
+fn sampled_effect_timing(effect: &AnimationEffectRecord, animation: &AnimationRecord) -> CompactEffectTiming {
+    let timeline = animation.timeline();
+    CompactEffectTiming::from(&EffectTimingSnapshot {
+        effect: effect.timing(),
+        playback: *animation.playback(),
+        timeline: timeline.map(|timeline| timeline.sample()).unwrap_or_default(),
+        has_timeline: timeline.is_some(),
+        clock: timeline.map(|timeline| timeline.clock()).unwrap_or_default(),
+    })
+}
+
+/// Has the style engine of `host` keep the timing `animation` has now for its effect on the element `node` names, which
+/// samples to the style the element shows already.
+#[unsafe(no_mangle)]
+pub extern "C" fn animations_animation_publish_effect_timing(
+    animation: &AnimationCell,
+    host: &DocumentHost,
+    node: u32,
+) {
+    let (Some(node), animation) = (StyleNodeID::from_raw(node), animation.borrow()) else {
+        return;
+    };
+    let effect = animation.effect().expect("the animation has an effect").borrow();
+    host.queue_change(ArenaChange::Engine(EngineWrite::AnimationEffectTimings {
+        node,
+        timings: Box::new([(effect.id(), sampled_effect_timing(&effect, &animation))]),
+    }));
+}
+
 /// The descriptions of `effects` and the timing the host samples each with an animation with.
 ///
 /// # Safety
@@ -2745,17 +2779,9 @@ pub(crate) unsafe fn describe_sampled_effects(effects: &[FfiSampledEffect]) -> S
         // NB: The style engine samples the animation's timeline as the timing model reads it now, with what moves it
         //     as a clock tick samples it.
         let animation = animation.borrow();
-        let timeline = animation.timeline();
-        let timing = super::snapshot::EffectTimingSnapshot {
-            effect: effect.timing(),
-            playback: *animation.playback(),
-            timeline: timeline.map(|timeline| timeline.sample()).unwrap_or_default(),
-            has_timeline: timeline.is_some(),
-            clock: timeline.map(|timeline| timeline.clock()).unwrap_or_default(),
-        };
         described.sampled.push(crate::css::style_compute::HostSampledEffect {
             description,
-            timing: (&timing).into(),
+            timing: sampled_effect_timing(&effect, &animation),
             is_smil: matches!(animation.kind(), AnimationKind::Smil { .. }),
         });
     }
