@@ -180,6 +180,11 @@ void republish_presentational_hints(DOM::Element& element)
     record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
 }
 
+void StyleEngineFFI::web_css_note_local_link_state_withheld(DOM::Node const* document)
+{
+    const_cast<DOM::Document&>(as<DOM::Document>(*document)).style_computer().style_engine().note_local_link_state_withheld();
+}
+
 void StyleEngineFFI::web_css_republish_active_link_color_hint(DOM::Node const* element)
 {
     if (element->document().active_link_color().has_value())
@@ -350,8 +355,9 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
             continue;
         auto& element = *registered;
         auto node = element.style_node_id();
-        if (now_read.local_link_state && element.matches_local_link_pseudo_class())
-            StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, true);
+        // NB: The row may hold that the link was a local link before a URL change that was withheld.
+        if (now_read.local_link_state && element.matches_link_pseudo_class())
+            StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, element.matches_local_link_pseudo_class());
         auto const* html_element = as_if<HTML::HTMLElement>(element);
         if (now_read.validity_state && html_element && (HTML::is_form_associated_element(*html_element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
             Invalidation::record_validity_states(element);

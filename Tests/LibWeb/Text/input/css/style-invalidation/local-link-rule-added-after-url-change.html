@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../../include.js"></script>
+<a id="first" href="#first">first</a>
+<a id="second" href="#second">second</a>
+<a id="third" href="#">third</a>
+<script>
+    test(() => {
+        const color = id => getComputedStyle(document.getElementById(id)).color;
+        const printColors = when => println(`${when}: first ${color("first")}, second ${color("second")}, third ${color("third")}`);
+
+        const addRule = () => {
+            const style = document.createElement("style");
+            style.textContent = "a { color: rgb(0, 0, 0); } a:local-link { color: rgb(0, 128, 0); }";
+            document.head.appendChild(style);
+            return style;
+        };
+
+        // Changing its href publishes that the third link is a local link, which it no longer is after the next URL change.
+        history.replaceState({}, "", "#third");
+        color("third");
+        document.getElementById("third").href = "#third";
+        color("third");
+
+        history.replaceState({}, "", "#first");
+        const style = addRule();
+        printColors("rule added at #first");
+
+        // While no rule tests :local-link, the links go from one state to the other unseen.
+        style.remove();
+        color("first");
+        history.replaceState({}, "", "#second");
+        color("first");
+
+        addRule();
+        printColors("rule added again at #second");
+    });
+</script>
