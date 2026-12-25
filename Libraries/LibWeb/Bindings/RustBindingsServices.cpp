@@ -130,6 +130,7 @@ bool web_bindings_document_ready_for_post_load_tasks(DOM::Document*);
 void web_bindings_document_run_the_printing_steps(DOM::Document*);
 void web_bindings_document_set_print_when_loaded(DOM::Document*);
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document*);
+bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document*, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
 void web_bindings_document_origin(DOM::Document*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -314,6 +315,16 @@ void web_bindings_document_set_print_when_loaded(DOM::Document* document)
 HTML::DOMStringList* web_bindings_document_ancestor_origins_list(DOM::Document* document)
 {
     return document->ancestor_origins_list().ptr();
+}
+
+bool web_bindings_document_internal_ancestor_origin_objects_list(DOM::Document* document, void* origins, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+{
+    auto const& list = document->internal_ancestor_origin_objects_list();
+    if (!list.has_value())
+        return false;
+    for (auto const& origin : *list)
+        URL::RustIntegration::lend_origin_to_ffi(origin, [&](auto const& ffi_origin) { on_origin(origins, &ffi_origin); });
+    return true;
 }
 
 HTML::Window* web_bindings_document_window(DOM::Document* document)

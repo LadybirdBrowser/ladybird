@@ -7,13 +7,11 @@
 
 //! https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#domstringlist
 
-use core::ffi::c_void;
-
-use ak::{Span, Utf16String};
+use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
@@ -47,19 +45,4 @@ impl DOMStringList {
         // false otherwise.
         Ok(self.strings.contains(&string))
     }
-}
-
-/// # Safety
-///
-/// The caller passes the live VM and transfers ownership of each string in the span.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_string_list_create(strings: Span<'_, usize>) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let strings = strings
-        .as_slice()
-        .iter()
-        // SAFETY: The caller transfers one reference for each string.
-        .map(|&string| unsafe { Utf16String::from_raw_owned(string) })
-        .collect();
-    cell_into_abi(DOMStringList::create(vm, strings))
 }

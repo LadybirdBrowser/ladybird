@@ -141,6 +141,12 @@ unsafe extern "C" {
     fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
     fn web_bindings_document_ancestor_origins_list(document: *mut c_void) -> *mut c_void;
+    /// Returns false if the list is null.
+    fn web_bindings_document_internal_ancestor_origin_objects_list(
+        document: *mut c_void,
+        origins: *mut c_void,
+        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
+    ) -> bool;
     fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
     fn web_bindings_document_origin(
@@ -467,6 +473,46 @@ impl CppDocument {
         let list = unsafe { web_bindings_document_ancestor_origins_list(self.0.as_ptr()) };
         // SAFETY: As above.
         (!list.is_null()).then(|| unsafe { cell_from_abi(list) })
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+    fn internal_ancestor_origin_objects_list(&self) -> Option<Vec<Origin>> {
+        unsafe extern "C" fn on_origin(origins: *mut c_void, origin: *const FfiOrigin) {
+            // SAFETY: origins is the list below, and LibWeb lends the origin for the call.
+            unsafe { (*origins.cast::<Vec<Origin>>()).push((*origin).to_origin()) };
+        }
+
+        let mut origins: Vec<Origin> = Vec::new();
+        // SAFETY: The Document is live, and the list outlives the call.
+        unsafe {
+            web_bindings_document_internal_ancestor_origin_objects_list(
+                self.0.as_ptr(),
+                (&raw mut origins).cast(),
+                on_origin,
+            )
+        }
+        .then_some(origins)
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#ancestor-origins-list-creation-steps
+    fn ancestor_origins_list_creation_steps(&self, vm: &Vm) -> Ref<DOMStringList> {
+        // 1. Let ancestorOrigins be document's internal ancestor origin objects list.
+        let ancestor_origins = self.internal_ancestor_origin_objects_list();
+
+        // 2. Assert: ancestorOrigins is not null.
+        let ancestor_origins = ancestor_origins.expect("the internal ancestor origin objects list is not null");
+
+        // 3. Let output be « ».
+        let mut output = Vec::new();
+
+        // 4. For each origin of ancestorOrigins:
+        for origin in &ancestor_origins {
+            // 1. Append the serialization of origin to output.
+            output.push(Utf16String::from_utf8(&origin.serialize()));
+        }
+
+        // 5. Return a new DOMStringList object whose associated list is output.
+        DOMStringList::create(vm, output)
     }
 
     /// https://dom.spec.whatwg.org/#concept-document-url
@@ -2394,4 +2440,14 @@ pub(crate) fn parse_html(
 
     // 6. Return document.
     Ok(document)
+}
+
+/// # Safety
+///
+/// `document` must be a live Document, and the call made on the main thread.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn web_dom_document_ancestor_origins_list_creation_steps(document: *mut c_void) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { CppDocument::from_raw(document) };
+    cell_into_abi(document.ancestor_origins_list_creation_steps(Vm::of_this_thread()))
 }
