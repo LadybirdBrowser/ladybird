@@ -14,7 +14,7 @@ use libwebcommon_rust::fetch::data_url::process_data_url;
 use libwebcommon_rust::fetch::request_body::RequestBody;
 use serde_json::{Value, json};
 
-use crate::ffi_bytes::FfiBytes;
+use crate::ffi_bytes::{FfiBytes, path_from_bytes};
 use crate::rust_panic::abort_on_panic;
 
 use super::action::{self, ActionState};
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn web_extensions_registry_create(
 ) -> *mut ExtensionRegistry {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (uuids_path, ui_locale) = unsafe { (path_of(uuids_path), ui_locale.to_string_lossy()) };
+        let (uuids_path, ui_locale) = unsafe { (uuids_path.to_path(), ui_locale.to_string_lossy()) };
         let uuids_path = (!uuids_path.as_os_str().is_empty()).then_some(uuids_path.as_path());
         Box::into_raw(Box::new(ExtensionRegistry::new(uuids_path, &ui_locale)))
     })
@@ -146,21 +146,6 @@ pub unsafe extern "C" fn web_extensions_registry_destroy(registry: *mut Extensio
     });
 }
 
-/// # Safety
-/// `bytes` must lend the bytes of a path for the call.
-unsafe fn path_of(bytes: FfiBytes) -> std::path::PathBuf {
-    // SAFETY: The caller lends the bytes.
-    path_of_bytes(unsafe { bytes.as_slice() })
-}
-
-fn path_of_bytes(bytes: &[u8]) -> std::path::PathBuf {
-    // NB: A path need not be UTF-8, as on Linux, where any bytes but NUL may name a file.
-    #[cfg(unix)]
-    return std::path::Path::new(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes)).to_path_buf();
-    #[cfg(not(unix))]
-    return std::path::PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
-}
-
 /// The caller owns the extension. Returns null after a call of `on_error` if it cannot load.
 ///
 /// # Safety
@@ -175,7 +160,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
 ) -> *mut FfiExtension {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let directory = unsafe { path_of(directory) };
+        let directory = unsafe { directory.to_path() };
         match registry.load(&directory) {
             Ok(extension) => ffi_extension_of(registry, extension),
             Err(error) => {
@@ -199,7 +184,7 @@ pub unsafe extern "C" fn web_extensions_registry_load_with_new_id_for_testing(
 ) -> *mut FfiExtension {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let directory = unsafe { path_of(directory) };
+        let directory = unsafe { directory.to_path() };
         let id = new_undeclared_id();
         match registry.load_with(&directory, UndeclaredId::Given(&id)) {
             Ok(extension) => ffi_extension_of(registry, extension),
@@ -747,7 +732,7 @@ pub unsafe extern "C" fn web_extensions_registry_begin_install(
         let result = if is_reapproval {
             registry.begin_reapproval(&unsafe { source.to_string_lossy() })
         } else {
-            registry.begin_install(&unsafe { path_of(source) })
+            registry.begin_install(&unsafe { source.to_path() })
         };
         match result {
             Ok((request, prompt)) => report(ctx, on_prompt, &prompt_json(request, &prompt)),
@@ -2231,7 +2216,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
         let native_messaging_directories: Vec<_> = unsafe { native_messaging_directories.as_slice() }
             .split(|byte| *byte == 0)
             .filter(|path| !path.is_empty())
-            .map(path_of_bytes)
+            .map(path_from_bytes)
             .collect();
         // SAFETY: The caller lends the bytes.
         let (namespace, function, arguments_json, system_languages) = unsafe {
