@@ -10,8 +10,9 @@
 
 use core::ffi::{c_int, c_long, c_uchar, c_uint, c_void};
 use std::ffi::CStr;
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -71,6 +72,8 @@ unsafe extern "C" {
     fn SSL_ctrl(ssl: *mut SSL, command: c_int, long_argument: c_long, argument: *mut c_void) -> c_long;
     fn SSL_get1_supported_ciphers(ssl: *mut SSL) -> *mut OPENSSL_STACK;
     fn SSL_set_fd(ssl: *mut SSL, fd: c_int) -> c_int;
+    fn SSL_get_fd(ssl: *const SSL) -> c_int;
+    fn SSL_pending(ssl: *const SSL) -> c_int;
     fn SSL_accept(ssl: *mut SSL) -> c_int;
     fn SSL_read(ssl: *mut SSL, buffer: *mut c_void, length: c_int) -> c_int;
     fn SSL_write(ssl: *mut SSL, buffer: *const c_void, length: c_int) -> c_int;
@@ -155,6 +158,46 @@ impl TlsStream {
         // SAFETY: The connection is alive, and this writes the bytes of the slice.
         let count = unsafe { SSL_write(self.ssl, bytes.as_ptr().cast(), bytes.len() as c_int) };
         usize::try_from(count).is_ok_and(|count| count == bytes.len())
+    }
+
+    /// Passes bytes on between the client and a local port, until either closes its connection.
+    pub fn tunnel_to(&mut self, port: u16) {
+        const WAIT: Duration = Duration::from_millis(5);
+        let has_nothing_yet =
+            |error: &std::io::Error| matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+
+        // SAFETY: The connection keeps its socket open, and this duplicates the descriptor.
+        let client = unsafe { BorrowedFd::borrow_raw(SSL_get_fd(self.ssl)) }.try_clone_to_owned();
+        let (Ok(client), Ok(mut server)) = (client, TcpStream::connect((Ipv4Addr::LOCALHOST, port))) else {
+            return;
+        };
+        let client = TcpStream::from(client);
+        let _ = client.set_read_timeout(Some(WAIT));
+        let _ = server.set_read_timeout(Some(WAIT));
+
+        let mut buffer = [0; 16 * 1024];
+        loop {
+            match server.read(&mut buffer) {
+                Ok(0) => return,
+                Ok(count) if self.write_all(&buffer[..count]) => {}
+                Err(error) if has_nothing_yet(&error) => {}
+                _ => return,
+            }
+            // SAFETY: The connection is alive.
+            if unsafe { SSL_pending(self.ssl) } == 0 {
+                match client.peek(&mut [0]) {
+                    Ok(0) => return,
+                    Ok(_) => {}
+                    Err(error) if has_nothing_yet(&error) => continue,
+                    Err(_) => return,
+                }
+            }
+            if let Some(count) = self.read(&mut buffer)
+                && server.write_all(&buffer[..count]).is_err()
+            {
+                return;
+            }
+        }
     }
 }
 

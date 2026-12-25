@@ -49,7 +49,7 @@ MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgy9/s6BM6FpyYR9Lq
 gbX/FNOKvPDW8NSdr0W2k9rHT2WhRANCAATvWZoM/SSfsmLHW+vMmTQomR+500Wz
 8dseyUZ9Vx4h4wEgGFRlKHZLwJSEbIRZuKMpJLWkSLCo9bRVbGPiIcAP
 -----END PRIVATE KEY-----";
-const SELF_SIGNED_B_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
+pub(super) const SELF_SIGNED_B_CERTIFICATE: &str = "-----BEGIN CERTIFICATE-----
 MIIBZDCCAQqgAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlsb2NhbGhv
 c3QwIBcNMjAwMTAxMDAwMDAwWhgPMjA1MDAxMDEwMDAwMDBaMBQxEjAQBgNVBAMM
 CWxvY2FsaG9zdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABO+lbIADnuw8EzYD
@@ -59,7 +59,7 @@ EzARgglsb2NhbGhvc3SHBH8AAAEwDAYDVR0TAQH/BAIwADAKBggqhkjOPQQDAgNI
 ADBFAiBbHM0jkzqs8ayK9uudf0pDK+yBLqP+n1jjv1AwBY1wHwIhANevnjgnJYJ+
 QYHtA90qRSZzF88B3WieMuZXzzszXEXM
 -----END CERTIFICATE-----";
-const SELF_SIGNED_B_KEY: &str = "-----BEGIN PRIVATE KEY-----
+pub(super) const SELF_SIGNED_B_KEY: &str = "-----BEGIN PRIVATE KEY-----
 MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgCrzyL/sUk5v7lfIU
 jK3bfEkeHFQEZOai+87RG+MwneKhRANCAATvpWyAA57sPBM2A1cS2TOWJW+Pwc7m
 9ivpowSqVtgOa4mLFbfCZVVYy6A4EfwP8FERc/O+TuP2zJZUU2P1SzMu
@@ -182,11 +182,11 @@ rnJf2a3gKzjLSOwWAnbuKHjIw3CcaXTC55ETZA2T650qwrbYDVud6Rb6
 
 pub(super) const HOST: &str = "device.test";
 
-const SELF_SIGNED_AND_NAME_MISMATCH: Requests_CertificateError =
+pub(super) const SELF_SIGNED_AND_NAME_MISMATCH: Requests_CertificateError =
     Requests_CertificateError::SELF_SIGNED.union(Requests_CertificateError::NAME_MISMATCH);
 
 /// Serves HTTPS and WebSocket handshakes with the same certificate on a loopback port.
-fn start_server(certificate: &str, key: &str) -> TlsServer {
+pub(super) fn start_server(certificate: &str, key: &str) -> TlsServer {
     TlsServer::start(certificate, key, ApplicationProtocol::Unnegotiated, |stream| {
         let Some(request) = stream.read_request_head() else {
             return;
@@ -360,11 +360,11 @@ async fn connect_websocket_to(service: &mut TestService, server: &TlsServer, hos
         .await
 }
 
-async fn connect_websocket(service: &mut TestService, server: &TlsServer) -> bool {
+pub(super) async fn connect_websocket(service: &mut TestService, server: &TlsServer) -> bool {
     connect_websocket_to(service, server, HOST).await
 }
 
-fn fingerprint_of(pem: &str) -> String {
+pub(super) fn fingerprint_of(pem: &str) -> String {
     read_certificate(pem).as_ref().fingerprint()
 }
 
