@@ -22,8 +22,8 @@ use libgc_api::Trace;
 
 use crate::embedding::hooks::lend_property_key_to_abi;
 use crate::embedding::host::class_table::{
-    bool_completion_from_hook, copy_host_class_flags_into_object, lend_object_to_hook, lookup_phase_into_abi,
-    set_cache_metadata_into_abi, set_result_completion_from_hook,
+    add_host_class_flags_to_object, bool_completion_from_hook, lend_object_to_hook, lookup_phase_into_abi,
+    object_flags_of_host_class, set_cache_metadata_into_abi, set_result_completion_from_hook,
 };
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
 use crate::gc::class::{Class, cast_ref, define_cell};
@@ -175,7 +175,7 @@ impl HostArray {
         let (class, allocator) = runtime_class_and_allocator_of_host_class(vm, table, JS_HOST_CLASS_ARRAY);
         let prototype = prototype.unwrap_or_else(|| realm.intrinsics().array_prototype(vm));
         let base = Array::new_with_class(vm, class, realm, prototype);
-        copy_host_class_flags_into_object(vm, table, &base);
+        add_host_class_flags_to_object(vm, object_flags_of_host_class(table), &base);
         let array = HostArray {
             base,
             host_class: table,

@@ -4474,20 +4474,12 @@ impl Object {
         self.has_flag(object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY)
     }
 
-    pub fn set_requires_slow_add_own_property(&self) {
-        self.set_flag(object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY);
-    }
-
     pub fn clear_requires_slow_add_own_property(&self) {
         self.clear_flag(object_flag::REQUIRES_SLOW_ADD_OWN_PROPERTY);
     }
 
     pub fn is_platform_object(&self) -> bool {
         self.has_flag(object_flag::IS_PLATFORM_OBJECT)
-    }
-
-    pub fn set_is_platform_object(&self) {
-        self.set_flag(object_flag::IS_PLATFORM_OBJECT);
     }
 
     pub fn is_function(&self) -> bool {
