@@ -71,7 +71,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
-#include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -2986,11 +2985,6 @@ void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::
     HTML::queue_a_microtask(&element.document(), GC::create_function(GC::Heap::the(), GC::captures(element), [](DOM::Element&) {
         rust_html_process_the_backup_element_queue();
     }));
-}
-
-Node* web_dom_document_first_base_element_with_target(Node* document)
-{
-    return as<Document>(*document).first_base_element_with_target_in_tree_order().ptr();
 }
 
 void web_dom_document_blob_url_entry_origin(Node* document, void const* rust_url, void* context, ReceiveLentValue receive)

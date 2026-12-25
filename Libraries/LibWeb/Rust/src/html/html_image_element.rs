@@ -144,9 +144,9 @@ pub(super) fn update_dimension_attribute_source(main_thread: &mut MainThread<'_>
     set_dimension_attribute_source(main_thread, img, source);
 }
 
-/// Has style map the width and height attributes of the dimension attribute source of `img` again.
-pub(super) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, img: NodeRef) {
-    hooks::image_step(main_thread, img, ImageStep::RepublishPresentationalHints, 0, None);
+/// Has style map the presentational hints of `element` again.
+pub(crate) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    hooks::image_step(main_thread, element, ImageStep::RepublishPresentationalHints, 0, None);
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source

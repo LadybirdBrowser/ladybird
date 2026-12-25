@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<base href="https://example.com/a-base-url-whose-serialization-is-on-the-heap/">
+<body>
+<script>
+    window.onload = async () => {
+        const base = document.querySelector("base");
+        let changes = 0;
+        const interval = setInterval(() => {
+            base.href = `https://example.com/${"changed".repeat(20)}/${++changes}/`;
+        }, 0);
+        const rules = ".a { background-image: url(image.png); }".repeat(500);
+        await Promise.all(Array.from({ length: 50 }, (_, index) => new Promise(resolve => {
+            const link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.onload = link.onerror = resolve;
+            link.href = `data:text/css,${encodeURIComponent(`.sheet${index} { color: red; } ${rules}`)}`;
+            document.body.append(link);
+        })));
+        clearInterval(interval);
+        document.documentElement.classList.remove("test-wait");
+    };
+</script>

@@ -647,11 +647,12 @@ bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
 
 void StyleEngineFFI::web_css_sheet_lend_base_url(void const* companion, DOM::Node const* document_node, void* context, void (*call)(void*, ReadonlySpan<u8>))
 {
-    auto base_url = state_of(companion).style_resource_base_url();
-    if (document_node)
-        base_url = base_url.value_or(document_of(document_node).base_url());
-    auto serialized_base_url = base_url.has_value() ? base_url->serialize() : String {};
-    call(context, serialized_base_url.bytes());
+    if (auto base_url = state_of(companion).style_resource_base_url(); base_url.has_value()) {
+        auto serialized_base_url = base_url->serialize();
+        call(context, serialized_base_url.bytes());
+        return;
+    }
+    call(context, document_node ? document_of(document_node).serialized_base_url().bytes() : ReadonlyBytes {});
 }
 
 void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion)

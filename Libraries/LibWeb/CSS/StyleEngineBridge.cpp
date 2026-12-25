@@ -552,7 +552,6 @@ struct StyleEngine::LentComputationInputs {
     ~LentComputationInputs() { StyleEngineFFI::style_engine_lent_custom_functions_release(custom_functions); }
 
     StyleEngineFFI::FfiDocumentStyleComputationInputs inputs {};
-    String document_base_url;
     StyleEngineFFI::LentCustomFunctions* custom_functions { nullptr };
 };
 
@@ -562,7 +561,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         return;
     auto& document = m_style_computer->document();
     StyleEngineFFI::rust_style_scope_publish_rule_caches_of_document(&document);
-    lent.document_base_url = document.serialized_base_url();
+    auto document_base_url = document.serialized_base_url();
     auto document_api_base_url = HTML::relevant_settings_object(document).api_base_url();
     if (!m_style_sheet_resource_contexts.has_value()
         || m_style_sheet_resource_contexts->style_sheet_set_generation != document.style_sheet_set_generation()
@@ -628,8 +627,8 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .document_supported_scheme_codes = {},
         .custom_property_registry = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(m_style_computer->document().rust_custom_property_registry()),
         .custom_property_registration_generation = m_style_computer->document().custom_property_registration_generation(),
-        .document_base_url = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(lent.document_base_url.bytes().data()),
-        .document_base_url_length = lent.document_base_url.bytes().size(),
+        .document_base_url = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(document_base_url.bytes().data()),
+        .document_base_url_length = document_base_url.bytes().size(),
         .style_sheet_resource_contexts = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(m_style_sheet_resource_contexts->entries.data()),
         .style_sheet_resource_context_count = m_style_sheet_resource_contexts->entries.size(),
         .style_sheet_resource_contexts_version = m_style_sheet_resource_contexts->version,

@@ -417,13 +417,6 @@ pub struct ElementStepHooks {
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
     /// See [`enforce_meta_content_security_policy`].
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
-    /// See [`first_base_elements_changed`].
-    pub first_base_elements_changed: extern "C" fn(
-        document: RawNodeRef,
-        first_base_element_with_href: RawNullableNodeRef,
-        first_base_element_with_target: RawNullableNodeRef,
-        href_of_first_base_element_with_href_changed: bool,
-    ),
     /// See [`navigable_container`].
     pub navigable_container: extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     /// See [`appropriate_template_contents_owner_document`].
@@ -2665,29 +2658,6 @@ pub(crate) fn enforce_meta_content_security_policy(
 ) {
     // SAFETY: The callback is called on the main thread with a live document and a live string.
     unsafe { (hooks(main_thread).element_steps.enforce_meta_content_security_policy)(document, input.raw_identity()) }
-}
-
-/// Tells `document` which of its base elements are the first base element with an href attribute and the first base
-/// element with a target attribute, in tree order, either of which may have changed, as may the href attribute of the
-/// first with one where `href_of_first_base_element_with_href_changed` says so. Sets the frozen base URL of the first
-/// with an href attribute where the spec says to.
-/// https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn first_base_elements_changed(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    first_base_element_with_href: Option<NodeRef>,
-    first_base_element_with_target: Option<NodeRef>,
-    href_of_first_base_element_with_href_changed: bool,
-) {
-    (hooks(main_thread).element_steps.first_base_elements_changed)(
-        document,
-        first_base_element_with_href.into(),
-        first_base_element_with_target.into(),
-        href_of_first_base_element_with_href_changed,
-    );
 }
 
 /// Tells the pointers of the page that nodes left `old_parent`, which they may have been over.

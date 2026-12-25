@@ -16,6 +16,7 @@
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16View;
 use liburl_rust::url::{ExcludeFragment, UrlInput, UrlRef};
@@ -30,6 +31,7 @@ use super::clone::clone_a_node;
 use super::element_factory::ElementRegistry;
 use super::element_factory::create_an_element;
 use super::element_factory::with_qualified_name;
+use super::element_steps::attribute_is_presentational_hint;
 use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
@@ -37,6 +39,7 @@ use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_objects::DocumentObject;
 use super::node_objects::PayloadObject;
 use super::node_ref::NodeRef;
+use super::node_ref::RawNodeRef;
 use super::pre_insert::PreInsertValidity;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::is_valid_element_local_name;
@@ -45,11 +48,20 @@ use super::rooted_nodes::RootedNodes;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::tree::shadow_including_inclusive_descendants;
+use crate::css::element_states::link_href;
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::domurl;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::document_accessibility;
 use crate::html::form_owner;
+use crate::html::html_image_element::republish_presentational_hints;
+use crate::html::navigable_container::url_matches_about_blank;
+use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::utf16_view_from_ffi;
+use crate::html::presentational_hints::has_attribute;
+use crate::html::speculative_html_parser::document_url;
 use crate::namespace;
 use crate::stage::MainThread;
 use crate::svg::referrers;
@@ -57,8 +69,10 @@ use crate::svg::svg_element;
 
 unsafe extern "C" {
     fn web_dom_document_encoding(document: &NodeCell) -> RustFfiHtmlUtf16View;
-    fn web_dom_document_base_url(document: &NodeCell) -> RustUrl;
-    fn web_dom_document_fallback_base_url(document: &NodeCell) -> RustUrl;
+    /// The URL of `document`, which the document keeps.
+    fn web_dom_document_url(document: &NodeCell) -> RustUrl;
+    /// Stores the URL of `document`, whose cookie version follows it.
+    fn web_dom_document_store_url(document: RawNodeRef, url: &RustUrl);
     /// Whether the content type of the document is "application/xhtml+xml".
     fn web_dom_document_content_type_is_xhtml(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
@@ -372,20 +386,55 @@ impl DocumentObject {
         self.encoding().unwrap_or("UTF-8")
     }
 
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
+    fn lend_fallback_base_url(&self) -> RustUrl {
+        let url = lend_document_url(self.node());
+
+        // 1. If document's URL matches about:blank or matches about:srcdoc, and document's about base URL is non-null,
+        //    then return document's about base URL.
+        // SAFETY: The document keeps its URL for the call.
+        let borrowed_url = unsafe { url.borrow() };
+        if (url_matches_about_blank(&borrowed_url) || url_matches_about_srcdoc(&borrowed_url))
+            && let Some(about_base_url) = self.core().about_base_url.get()
+        {
+            return RustUrl::from_url(&about_base_url);
+        }
+
+        // 2. Return document's URL.
+        url
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+    fn lend_base_url(&self) -> RustUrl {
+        // 1. If document has a descendant base element that has an href attribute, then return the frozen base URL of
+        //    the first such base element in tree order.
+        if let Some(frozen_base_url) = self.core().frozen_base_url.get() {
+            return RustUrl::from_url(&frozen_base_url);
+        }
+
+        // 2. If document's base URL override is non-null, then return document's base URL override.
+        if let Some(base_url_override) = self.core().base_url_override.get() {
+            return RustUrl::from_url(&base_url_override);
+        }
+
+        // 3. Return document's fallback base URL.
+        self.lend_fallback_base_url()
+    }
+
     pub(crate) fn fallback_base_url(&self) -> Url {
         // SAFETY: The document owns the fallback base URL, which we copy immediately.
-        unsafe { web_dom_document_fallback_base_url(self.node()).to_url() }
+        unsafe { self.lend_fallback_base_url().to_url() }
     }
 
     pub(crate) fn base_url(&self) -> Url {
         // SAFETY: The document owns the base URL, which we copy immediately.
-        unsafe { web_dom_document_base_url(self.node()).to_url() }
+        unsafe { self.lend_base_url().to_url() }
     }
 
     /// The base URL, which the document must not change while it is borrowed.
     pub(crate) fn borrow_base_url(&self) -> UrlRef<'_> {
         // SAFETY: The document owns the base URL.
-        unsafe { web_dom_document_base_url(self.node()).borrow() }
+        unsafe { self.lend_base_url().borrow() }
     }
 
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
@@ -399,8 +448,7 @@ impl DocumentObject {
         // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's relevant global object's associated Document's character encoding.
 
         // 4. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
-        // SAFETY: The document owns the base URL and cannot change it during parsing.
-        let base_url = unsafe { web_dom_document_base_url(self.node()).borrow() };
+        let base_url = self.borrow_base_url();
 
         // 5. Return the result of applying the URL parser to url, with baseURL and encoding.
         domurl::parse(url, Some(base_url), Some(encoding))
@@ -419,6 +467,159 @@ impl DocumentObject {
             url.serialize(ExcludeFragment::No).as_bytes(),
         ))
     }
+}
+
+/// The URL of `document`, lent until the document changes it.
+pub(crate) fn lend_document_url(document: &NodeCell) -> RustUrl {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_url(document) }
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_the_url(document: EntryNode<'_>, url: &RustUrl) {
+    let (mut main_thread, document) = document.enter();
+
+    // NB: Link URLs resolve against the document's URL.
+    if document.document_core().accessibility_interested() {
+        document_accessibility::forget_records(document);
+    }
+
+    // OPTIMIZATION: Avoid unnecessary work if the URL is already set.
+    let old_document_url = document_url(document.cell());
+    // SAFETY: The caller lends the URL for the call.
+    if old_document_url.as_str() == unsafe { url.borrow() }.as_str() {
+        return;
+    }
+    let old_base_url = document.document_object().base_url();
+
+    // 1. Set document's URL to url.
+    // SAFETY: The document is live, and nothing borrows its URL.
+    unsafe { web_dom_document_store_url(document, url) };
+
+    // 2. Respond to base URL changes given document.
+    respond_to_base_url_changes(&mut main_thread, document, &old_document_url, &old_base_url);
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#respond-to-base-url-changes
+pub(crate) fn respond_to_base_url_changes(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    old_document_url: &Url,
+    old_base_url: &Url,
+) {
+    // 1. The user agent should update any user interface elements which are displaying affected URLs, or data derived
+    //    from such URLs, to the user. Examples of such user interface elements would be a status bar that displays a
+    //    hyperlink's url, or some user interface which displays the URL specified by a q, blockquote, ins, or del
+    //    element's cite attribute.
+    // FIXME: Update those UI elements.
+
+    // 2. Ensure that the CSS :link/:visited/etc. pseudo-classes are updated appropriately.
+    // FIXME: When we track which links have been visited, then :link and :visited will also depend on the new URL and
+    //        the link walk below will need to take those pseudo-classes into account.
+    let new_document_url = document_url(document.cell());
+    let new_base_url = document.document_object().base_url();
+    let base_url_unchanged = *old_base_url == new_base_url;
+    if base_url_unchanged && *old_document_url == new_document_url {
+        return;
+    }
+
+    let encoding = document.document_object().encoding_or_default();
+    let is_local_link = |target_url: Option<&Url>, document_url: &Url| {
+        target_url.is_some_and(|target_url| {
+            let exclude_fragment = match target_url.fragment() {
+                Some(_) => ExcludeFragment::No,
+                None => ExcludeFragment::Yes,
+            };
+            target_url.serialize(exclude_fragment) == document_url.serialize(exclude_fragment)
+        })
+    };
+    for node in shadow_including_inclusive_descendants(document) {
+        let Some(href) = link_href(main_thread, node) else {
+            continue;
+        };
+        let old_target_url = domurl::parse(href.units(), Some(old_base_url.as_url_ref()), Some(encoding));
+        let was_local_link = is_local_link(old_target_url.as_ref(), old_document_url);
+        let new_target_url = match base_url_unchanged {
+            true => old_target_url,
+            false => domurl::parse(href.units(), Some(new_base_url.as_url_ref()), Some(encoding)),
+        };
+        let is_local_link = is_local_link(new_target_url.as_ref(), &new_document_url);
+        if was_local_link != is_local_link {
+            record_element_state_changed(node, FfiStateFact::LocalLink, is_local_link);
+        }
+    }
+
+    // NB: The background attribute of a body, a table, a table section, a row or a cell maps to an image hint resolved
+    //     against the base URL when it is published, so publish those hints again.
+    if !base_url_unchanged {
+        const BACKGROUND: usize = ak::fly_string_raw!("background");
+        for node in shadow_including_inclusive_descendants(document) {
+            let has_background = node
+                .read(main_thread)
+                .as_element()
+                .is_some_and(|element| has_attribute(element, BACKGROUND));
+            if has_background && attribute_is_presentational_hint(main_thread, node, BACKGROUND) {
+                republish_presentational_hints(main_thread, node);
+            }
+        }
+    }
+
+    // FIXME: 3. For each descendant of document's shadow-including descendants:
+    //        ...
+
+    // FIXME: 4. Consider speculative loads given document.
+}
+
+/// The fallback base URL of `document`, lent until the document changes it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_fallback_base_url(document: EntryNode<'_>) -> RustUrl {
+    let (_, document) = document.enter();
+    document.document_object().lend_fallback_base_url()
+}
+
+/// The document base URL of `document`, lent until the document changes it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_base_url(document: EntryNode<'_>) -> RustUrl {
+    let (_, document) = document.enter();
+    document.document_object().lend_base_url()
+}
+
+/// Calls `on_url` with `result` and the about base URL of `document`, if it is non-null, and answers whether it is.
+///
+/// # Safety
+/// The callback must take `result`, and copy the URL before returning.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_document_about_base_url(
+    document: EntryNode<'_>,
+    result: *mut c_void,
+    on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
+) -> bool {
+    let (_, document) = document.enter();
+    let Some(url) = document.document_core().about_base_url.get() else {
+        return false;
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { on_url(result, &RustUrl::from_url(&url)) };
+    true
+}
+
+/// Sets the about base URL of `document` to `url`, which lives for the call, or to null.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_about_base_url(document: EntryNode<'_>, url: Option<&RustUrl>) {
+    let (_, document) = document.enter();
+    // SAFETY: The caller lends the URL for the call.
+    let url = url.map(|url| Rc::new(unsafe { url.to_url() }));
+    document.document_core().about_base_url.set(url);
+}
+
+/// Sets the base URL override of `document` to `url`, which lives for the call.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_base_url_override(document: EntryNode<'_>, url: &RustUrl) {
+    let (_, document) = document.enter();
+    // SAFETY: The caller lends the URL for the call.
+    let url = unsafe { url.to_url() };
+    document.document_core().base_url_override.set(Some(Rc::new(url)));
 }
 
 /// # Safety

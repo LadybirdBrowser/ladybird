@@ -4632,6 +4632,16 @@ pub fn picture_in_picture_element(cx: impl OnMainThread, this: &NodeCell) -> Opt
     None
 }
 
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+pub fn document_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_rust::Url {
+    node(cx, document).document_object().base_url()
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
+pub fn document_fallback_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_rust::Url {
+    node(cx, document).document_object().fallback_base_url()
+}
+
 /// https://dom.spec.whatwg.org/#dom-document-compatmode
 pub fn document_compat_mode(cx: impl OnMainThread, this: &NodeCell) -> &'static str {
     // The compatMode getter steps are to return "BackCompat" if this's mode is "quirks"; otherwise "CSS1Compat".

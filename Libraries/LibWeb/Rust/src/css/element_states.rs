@@ -24,6 +24,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
+use crate::dom::strings::StringField;
 use crate::dom::top_layer::rendered_in_top_layer;
 use crate::html::constraint_validation::{is_candidate_for_constraint_validation, satisfies_its_constraints};
 use crate::html::dialog;
@@ -217,7 +218,14 @@ fn matches_placeholder_shown(main_thread: &mut MainThread<'_>, element: NodeRef)
 fn matches_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     // All a elements that have an href attribute, and all area elements that have an href attribute, must match one of
     // :link and :visited.
-    is_link_kind(element) && href_value(main_thread, element).is_some()
+    link_href(main_thread, element).is_some()
+}
+
+/// The href of the link that `element` is, or none if it is no link.
+pub(crate) fn link_href<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a StringField> {
+    is_link_kind(element)
+        .then(|| href_value(main_thread, element))
+        .flatten()
 }
 
 #[inline(always)]

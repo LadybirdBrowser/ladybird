@@ -81,7 +81,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/DOM/XMLDocument.h>
-#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Dump.h>
 #include <LibWeb/Editing/EditingHistory.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -101,7 +100,6 @@
 #include <LibWeb/HTML/Favicon.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
-#include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
@@ -427,7 +425,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
         document->m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
     document->set_load_timing_info(load_timing_info);
     document->m_was_created_via_cross_origin_redirects = navigation_params.response->redirect_taint() != Fetch::Infrastructure::RedirectTaint::SameOrigin;
-    document->m_about_base_url = navigation_params.about_base_url;
+    document->set_about_base_url(navigation_params.about_base_url);
     document->set_url(creation_url);
     document->set_id(initialization.document_id);
 
@@ -904,8 +902,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_browsing_context);
 
     visitor.visit(m_font_computer);
-    visitor.visit(m_first_base_element_with_href_in_tree_order);
-    visitor.visit(m_first_base_element_with_target_in_tree_order);
     visitor.visit(m_lazy_load_intersection_observer);
     visitor.visit(m_intersection_observers);
     visitor.visit(m_resize_observers);
@@ -1153,7 +1149,7 @@ Node* RustFFI::web_dom_document_clone_single_document(Node* document, Node* node
     copy->set_allow_declarative_shadow_roots(source.allow_declarative_shadow_roots());
 
     //       2. Set copy’s base URL override to the result of running node’s get the base URL.
-    copy->set_base_url_override(source.get_the_base_url());
+    copy->set_base_url_override(source.base_url());
 
     //       3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
     //          node’s custom element registry.
@@ -1171,14 +1167,6 @@ Node* RustFFI::web_dom_document_clone_single_document(Node* document, Node* node
 
     // 9. Return copy.
     return copy.ptr();
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#the-document-object:concept-node-clone-ext
-void RustFFI::web_dom_document_run_cloning_steps(Node* node, Node* copy)
-{
-    // The cloning steps for Document nodes given node, copy, and subtree are to set copy's about base URL to node's
-    // about base URL.
-    as<Document>(*copy).set_about_base_url(as<Document>(*node).about_base_url());
 }
 
 Element* Document::document_element()
@@ -1355,186 +1343,84 @@ CSS::PreferredColorScheme Document::canvas_color_scheme(Layout::BegunRead const&
     return color_scheme;
 }
 
-void Document::first_base_elements_changed(GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_href, GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target, bool href_of_first_base_element_with_href_changed)
-{
-    m_first_base_element_with_target_in_tree_order = first_base_element_with_target;
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
-    // The frozen base URL must be immediately set for an element whenever any of the following situations occur:
-    // - The base element becomes the first base element in tree order with an href content attribute in its Document.
-    // - The base element is the first base element in tree order with an href content attribute in its Document, and
-    //   its href content attribute is changed.
-    bool must_set_the_frozen_base_url = first_base_element_with_href
-        && (first_base_element_with_href != m_first_base_element_with_href_in_tree_order || href_of_first_base_element_with_href_changed);
-    Optional<URL::URL> old_base_url;
-    if (must_set_the_frozen_base_url)
-        old_base_url = base_url();
-
-    m_first_base_element_with_href_in_tree_order = first_base_element_with_href;
-    m_serialized_base_url.clear();
-
-    if (must_set_the_frozen_base_url)
-        set_the_frozen_base_url(*first_base_element_with_href, *old_base_url);
-}
-
-// https://html.spec.whatwg.org/multipage/semantics.html#set-the-frozen-base-url
-void Document::set_the_frozen_base_url(HTML::HTMLBaseElement const& element, URL::URL const& old_base_url)
-{
-    // 1. Let document be element's node document.
-    // NB: That is this document.
-
-    // 2. Let urlRecord be the result of parsing the value of element's href content attribute with document's fallback
-    //    base URL, and document's character encoding. (Thus, the base element isn't affected by itself.)
-    auto href = element.get_attribute_ns({}, HTML::AttributeNames::href).value_or({});
-    auto encoding = encoding_or_default();
-    auto url_record = DOMURL::parse(href, fallback_base_url(), encoding.utf16_view());
-
-    // 3. If any of the following are true:
-    //    - urlRecord is failure;
-    //    - urlRecord's scheme is "data" or "javascript"; or
-    //    - running Is base allowed for Document? on urlRecord and document returns "Blocked",
-    if (!url_record.has_value()
-        || url_record->scheme() == "data"
-        || url_record->scheme() == "javascript"
-        || ContentSecurityPolicy::base_is_blocked_for_document(url_record.value(), *this)) {
-        // then set element's frozen base URL to document's fallback base URL and return.
-        m_frozen_base_url = fallback_base_url();
-        m_serialized_base_url.clear();
-        return;
-    }
-
-    // 4. Set element's frozen base URL to urlRecord.
-    m_frozen_base_url = url_record.release_value();
-    m_serialized_base_url.clear();
-
-    // 5. Respond to base URL changes given document.
-    respond_to_base_url_changes(url(), old_base_url);
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#respond-to-base-url-changes
-void Document::respond_to_base_url_changes(URL::URL const& old_document_url, URL::URL const& old_base_url)
-{
-    // To respond to base URL changes for a Document document:
-
-    // 1. The user agent should update any user interface elements which are displaying affected URLs, or data derived
-    //    from such URLs, to the user. Examples of such user interface elements would be a status bar that displays a
-    //    hyperlink's url, or some user interface which displays the URL specified by a q, blockquote, ins, or del
-    //    element's cite attribute.
-    // FIXME: Update those UI elements.
-
-    // 2. Ensure that the CSS :link/:visited/etc. pseudo-classes are updated appropriately.
-    // FIXME: When we track which links have been visited, then :link and :visited will also depend on the new URL and
-    //        the link walk below will need to take those pseudo-classes into account.
-    auto const& new_document_url = m_url;
-    auto new_base_url = base_url();
-    bool const base_url_unchanged = (old_base_url == new_base_url);
-    if (base_url_unchanged && old_document_url == new_document_url)
-        return;
-
-    auto encoding = encoding_or_default();
-    auto local_link_match = [&](Optional<URL::URL> const& target_url, URL::URL const& document_url) {
-        if (!target_url.has_value())
-            return false;
-        if (target_url->fragment().has_value())
-            return document_url.equals(*target_url, URL::ExcludeFragment::No);
-        return document_url.equals(*target_url, URL::ExcludeFragment::Yes);
-    };
-
-    for_each_shadow_including_descendant([&](Node& node) {
-        auto* element = as_if<Element>(node);
-        if (!element)
-            return TraversalDecision::Continue;
-
-        auto href = element->link_href();
-        if (!href.has_value())
-            return TraversalDecision::Continue;
-
-        auto old_target_url = DOMURL::parse(*href, old_base_url, encoding.utf16_view());
-        auto new_target_url = base_url_unchanged ? old_target_url : DOMURL::parse(*href, new_base_url, encoding.utf16_view());
-
-        auto was_local_link = local_link_match(old_target_url, old_document_url);
-        auto is_local_link = local_link_match(new_target_url, new_document_url);
-        if (was_local_link != is_local_link)
-            CSS::StyleEngineFFI::style_engine_record_element_state_changed(element, CSS::StyleEngineFFI::FfiStateFact::LocalLink, is_local_link);
-
-        return TraversalDecision::Continue;
-    });
-
-    // The background attribute of a body, a table, a table section, a row or a cell maps to an image
-    // hint resolved against the base URL when it is published, so publish those hints again.
-    if (!base_url_unchanged) {
-        for_each_shadow_including_descendant([&](Node& node) {
-            if (auto* element = as_if<Element>(node); element && element->has_attribute(HTML::AttributeNames::background)
-                && element->attribute_is_presentational_hint(HTML::AttributeNames::background))
-                CSS::republish_presentational_hints(*element);
-            return TraversalDecision::Continue;
-        });
-    }
-
-    // FIXME: 3. For each descendant of document's shadow-including descendants:
-    //        ...
-
-    // FIXME: 4. Consider speculative loads given document.
-}
-
 void Document::set_id(HTML::CrossProcessId id)
 {
     VERIFY(!m_id.has_value());
     m_id = id;
 }
 
+static URL::URL url_from_rust(URL::FFI::RustUrl const& rust_url)
+{
+    URL::URL url;
+    url.set_from_rust(rust_url);
+    return url;
+}
+
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
 void Document::set_url(URL::URL const& url)
 {
-    // Link URLs resolve against the document's URL.
-    if (m_document_core.accessibility_interested)
-        RustFFI::rust_accessibility_forget_records(this);
-    // OPTIMIZATION: Avoid unnecessary work if the URL is already set.
-    if (m_url == url)
-        return;
+    auto rust_url = url.to_rust();
+    RustFFI::rust_dom_document_set_the_url(this, &rust_url);
+}
 
+URL::FFI::RustUrl RustFFI::web_dom_document_url(Node const* document)
+{
+    return as<Document>(*document).url().to_rust();
+}
+
+void RustFFI::web_dom_document_store_url(Node* node, URL::FFI::RustUrl const* rust_url)
+{
+    as<Document>(*node).store_url(url_from_rust(*rust_url));
+}
+
+void Document::store_url(URL::URL url)
+{
     ensure_cookie_version_index(url, m_url);
-
-    auto old_document_url = m_url;
-    auto old_base_url = base_url();
-
-    // To set the URL for a Document document to a URL record url:
-
-    // 1. Set document's URL to url.
-    m_url = url;
+    m_url = move(url);
     m_serialized_url.clear();
-    m_serialized_base_url.clear();
+}
 
-    // 2. Respond to base URL changes given document.
-    respond_to_base_url_changes(old_document_url, old_base_url);
+bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
+{
+    return ContentSecurityPolicy::base_is_blocked_for_document(url_from_rust(*base), as<Document>(*document));
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
-URL::URL const& Document::fallback_base_url() const
+URL::URL Document::fallback_base_url() const
 {
-    // 1. If document's URL matches about:blank or matches about:srcdoc, and document's about base URL is non-null,
-    //    then return document's about base URL.
-    if ((HTML::url_matches_about_blank(m_url) || HTML::url_matches_about_srcdoc(m_url)) && m_about_base_url.has_value())
-        return m_about_base_url.value();
-
-    // 2. Return document's URL.
-    return m_url;
+    return url_from_rust(RustFFI::rust_dom_document_fallback_base_url(this));
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
-URL::URL const& Document::base_url() const
+URL::URL Document::base_url() const
 {
-    // 1. If document has a descendant base element that has an href attribute, then return the frozen base URL of the
-    //    first such base element in tree order.
-    if (m_first_base_element_with_href_in_tree_order)
-        return m_frozen_base_url;
+    return url_from_rust(RustFFI::rust_dom_document_base_url(this));
+}
 
-    // 2. If document's base URL override is non-null, then return document's base URL override.
-    if (m_base_url_override.has_value())
-        return m_base_url_override.value();
+// https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
+Optional<URL::URL> Document::about_base_url() const
+{
+    URL::URL url;
+    if (!RustFFI::rust_dom_document_about_base_url(this, &url, URL::URL::set_from_rust_callback))
+        return {};
+    return url;
+}
 
-    // 3. Return document's fallback base URL.
-    return fallback_base_url();
+void Document::set_about_base_url(Optional<URL::URL> const& url)
+{
+    if (!url.has_value()) {
+        RustFFI::rust_dom_document_set_about_base_url(this, nullptr);
+        return;
+    }
+    auto rust_url = url->to_rust();
+    RustFFI::rust_dom_document_set_about_base_url(this, &rust_url);
+}
+
+// https://dom.spec.whatwg.org/#document-base-url-override
+void Document::set_base_url_override(URL::URL const& url)
+{
+    auto rust_url = url.to_rust();
+    RustFFI::rust_dom_document_set_base_url_override(this, &rust_url);
 }
 
 // https://dom.spec.whatwg.org/#get-the-base-url
@@ -1552,11 +1438,10 @@ String const& Document::serialized_url() const
     return *m_serialized_url;
 }
 
-String const& Document::serialized_base_url() const
+StringView Document::serialized_base_url() const
 {
-    if (!m_serialized_base_url.has_value())
-        m_serialized_base_url = base_url().serialize();
-    return *m_serialized_base_url;
+    auto serialization = RustFFI::rust_dom_document_base_url(this).serialization;
+    return { serialization.data, serialization.length };
 }
 
 Optional<URL::URL> Document::encoding_parse_url(Utf16View url) const
@@ -3035,16 +2920,6 @@ RustFfiHtmlUtf16View RustFFI::web_dom_document_encoding(Node const* node)
     if (!document.has_encoding())
         return {};
     return HTML::utf16_view_to_ffi(document.encoding().value().utf16_view());
-}
-
-URL::FFI::RustUrl RustFFI::web_dom_document_base_url(Node const* document)
-{
-    return as<Document>(*document).base_url().to_rust();
-}
-
-URL::FFI::RustUrl RustFFI::web_dom_document_fallback_base_url(Node const* document)
-{
-    return as<Document>(*document).fallback_base_url().to_rust();
 }
 
 bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)
@@ -6587,7 +6462,7 @@ void Document::sync_custom_property_registrations_to_rust()
         });
     }
     auto const& document_url = serialized_url();
-    auto const& document_base_url = serialized_base_url();
+    auto document_base_url = serialized_base_url();
     CSS::ComputedValuesFFI::FfiCustomPropertyRegistryContext context {
         .document_url = document_url.bytes().data(),
         .document_url_length = document_url.bytes().size(),

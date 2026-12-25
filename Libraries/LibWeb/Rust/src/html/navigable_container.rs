@@ -602,7 +602,9 @@ pub(super) fn parse_lent_mime_type(serialization: ak::Span<'_, u8>) -> Option<Mi
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank
-pub fn url_matches_about_blank(url: &Url) -> bool {
+pub fn url_matches_about_blank<Serialization: AsRef<str>, BlobUrlEntrySlot>(
+    url: &Url<Serialization, BlobUrlEntrySlot>,
+) -> bool {
     // A URL matches about:blank if its scheme is "about", its path contains a single string "blank", its username and
     // password are the empty string, and its host is null.
     url.scheme() == "about"
@@ -613,7 +615,9 @@ pub fn url_matches_about_blank(url: &Url) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:srcdoc
-pub(super) fn url_matches_about_srcdoc(url: &Url) -> bool {
+pub(crate) fn url_matches_about_srcdoc<Serialization: AsRef<str>, BlobUrlEntrySlot>(
+    url: &Url<Serialization, BlobUrlEntrySlot>,
+) -> bool {
     // A URL matches about:srcdoc if its scheme is "about", its path contains a single string "srcdoc", its query is null,
     // its username and password are the empty string, and its host is null.
     url.scheme() == "about"

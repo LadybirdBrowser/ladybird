@@ -45,7 +45,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::TokenListAttribute;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_interface::string_replace_all;
-use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::descendant_text_content;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -76,8 +76,6 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// The first base element with a target attribute in tree order, or null.
-    fn web_dom_document_first_base_element_with_target(document: RawNodeRef) -> RawNullableNodeRef;
     /// Calls `receive` with the origin of the environment of the blob URL entry of `url`, a URL::FFI::RustUrl, if it has
     /// one.
     fn web_dom_document_blob_url_entry_origin(
@@ -933,9 +931,10 @@ pub(super) fn get_an_elements_target(
         // 2. Otherwise, if element's node document contains a base element with a target attribute, set target to the
         //    value of the target attribute of the first such base element.
         target = target_attribute(element).or_else(|| {
-            // SAFETY: The document is live.
-            let base = unsafe { web_dom_document_first_base_element_with_target(element.document()) };
-            Option::<NodeRef>::from(base).and_then(target_attribute)
+            element
+                .document_core()
+                .first_base_element_with_target()
+                .and_then(target_attribute)
         });
     }
 

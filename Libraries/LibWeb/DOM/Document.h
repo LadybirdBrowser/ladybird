@@ -404,21 +404,16 @@ public:
     void set_referrer(Utf16String);
 
     void set_url(URL::URL const& url);
+    // Stores the URL alone, for libweb_rust as it sets the URL.
+    void store_url(URL::URL);
     URL::URL const& url() const { return m_url; }
-    URL::URL const& fallback_base_url() const;
-    URL::URL const& base_url() const;
+    URL::URL fallback_base_url() const;
+    URL::URL base_url() const;
     Optional<URL::URL> get_the_base_url() const;
     String const& serialized_url() const;
-    String const& serialized_base_url() const;
+    // Lent until the document base URL changes.
+    StringView serialized_base_url() const;
     // What a hover of the render clock tells the page the link it is over with.
-
-    // Takes in which of the document's base elements are the first with an href attribute and the first with a target
-    // attribute, in tree order, which libweb_rust works out where either may have changed (see Rust/src/html/base.rs),
-    // as the href attribute of the first with one may have changed where href_of_first_base_element_with_href_changed
-    // says so.
-    void first_base_elements_changed(GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_href, GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target, bool href_of_first_base_element_with_href_changed);
-    GC::Ptr<HTML::HTMLBaseElement> first_base_element_with_target_in_tree_order() const { return m_first_base_element_with_target_in_tree_order; }
-    void respond_to_base_url_changes(URL::URL const& old_document_url, URL::URL const& old_base_url);
 
     Utf16String url_string_for_bindings() const { return utf16_string_from_url_ascii(m_url.to_string()); }
 
@@ -1007,19 +1002,11 @@ public:
     void set_id(HTML::CrossProcessId);
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
-    Optional<URL::URL> about_base_url() const { return m_about_base_url; }
-    void set_about_base_url(Optional<URL::URL> url)
-    {
-        m_about_base_url = move(url);
-        m_serialized_base_url.clear();
-    }
+    Optional<URL::URL> about_base_url() const;
+    void set_about_base_url(Optional<URL::URL> const&);
 
     // https://dom.spec.whatwg.org/#document-base-url-override
-    void set_base_url_override(Optional<URL::URL> url)
-    {
-        m_base_url_override = move(url);
-        m_serialized_base_url.clear();
-    }
+    void set_base_url_override(URL::URL const&);
 
     Utf16String domain() const;
     WebIDL::ExceptionOr<void> set_domain(Utf16View);
@@ -1513,8 +1500,6 @@ private:
 
     void report_accessibility_focus();
 
-    void set_the_frozen_base_url(HTML::HTMLBaseElement const&, URL::URL const& old_base_url);
-
     void cancel_active_refresh();
 
     bool update_is_fully_active() const;
@@ -1630,7 +1615,6 @@ private:
     GC::Ptr<HTML::BrowsingContext> m_browsing_context;
     URL::URL m_url;
     mutable Optional<String> m_serialized_url;
-    mutable Optional<String> m_serialized_base_url;
 
     GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 
@@ -1776,12 +1760,6 @@ private:
 
     Optional<HTML::CrossProcessId> m_id;
 
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
-    Optional<URL::URL> m_about_base_url;
-
-    // https://dom.spec.whatwg.org/#document-base-url-override
-    Optional<URL::URL> m_base_url_override;
-
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-coop
     HTML::OpenerPolicy m_opener_policy;
 
@@ -1834,14 +1812,6 @@ private:
             | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES;
         return m_document_core.highlight_flags & flags || m_document_core.highlight_styles_dom_tree_version != dom_tree_version();
     }
-
-    // NB: These make finding the first <base href> or <base target> element O(1).
-    GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_href_in_tree_order;
-    GC::Ptr<HTML::HTMLBaseElement> m_first_base_element_with_target_in_tree_order;
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#frozen-base-url
-    // NB: The frozen base URL of the first base element with an href attribute, the only one that anything reads.
-    URL::URL m_frozen_base_url;
 
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     // NB: libweb_rust keeps the list, which the document owns.

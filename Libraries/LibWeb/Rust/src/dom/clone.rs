@@ -62,7 +62,6 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// A new document that implements the same interfaces as `node`, a document, and has what cloning it copies.
     fn web_dom_document_clone_single_document(document: RawNodeRef, node: RawNodeRef) -> RawNullableNodeRef;
-    fn web_dom_document_run_cloning_steps(node: RawNodeRef, copy: RawNodeRef);
     /// Has `copy`, whose attributes are those of `node`, take the inline style declarations of `node`.
     fn web_dom_element_clone_inline_style(node: RawNodeRef, copy: RawNodeRef);
 }
@@ -330,8 +329,12 @@ fn clone_and_append(
             cloning_steps(main_thread, cloning, node, copy, subtree, copies)?;
         }
     } else if node.node_type() == NodeType::DOCUMENT_NODE {
-        // SAFETY: The documents are live.
-        unsafe { web_dom_document_run_cloning_steps(node, copy) };
+        // https://html.spec.whatwg.org/multipage/dom.html#the-document-object:concept-node-clone-ext
+        // The cloning steps for Document nodes given node, copy, and subtree are to set copy's about base URL to node's
+        // about base URL.
+        copy.document_core()
+            .about_base_url
+            .set(node.document_core().about_base_url.get());
     }
 
     // 4. If parent is non-null, then append copy to parent.
