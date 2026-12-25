@@ -29,7 +29,7 @@ pub(crate) struct PaintableVisualContextAssignment {
     pub accumulated_visual_context: ContextRef,
     pub accumulated_visual_context_for_descendants: ContextRef,
     pub has_non_invertible_css_transform: bool,
-    pub has_empty_svg_clip: bool,
+    pub has_svg_clip_mask: bool,
     pub record: PaintableVisualContextRecord,
     pub node_handles: BoxVisualContextNodeHandles,
     /// The bounds of the SVG filter the box references, as the build gathered them, which the row takes as the
@@ -47,7 +47,7 @@ impl PaintableVisualContextAssignment {
             accumulated_visual_context: data.accumulated_visual_context,
             accumulated_visual_context_for_descendants: data.accumulated_visual_context_for_descendants,
             has_non_invertible_css_transform: data.has_flag(PaintableFlag::HasNonInvertibleCssTransform),
-            has_empty_svg_clip: data.has_flag(PaintableFlag::HasEmptySvgClip),
+            has_svg_clip_mask: data.has_flag(PaintableFlag::HasSvgClipMask),
             record,
             node_handles: BoxVisualContextNodeHandles::default(),
             gathered_svg_filter_bounds: None,
@@ -93,7 +93,7 @@ impl PaintableVisualContextAssignment {
                 PaintableFlag::HasNonInvertibleCssTransform,
                 self.has_non_invertible_css_transform,
             );
-            data.set_flag(PaintableFlag::HasEmptySvgClip, self.has_empty_svg_clip);
+            data.set_flag(PaintableFlag::HasSvgClipMask, self.has_svg_clip_mask);
             data.set_flag(PaintableFlag::ScrollContainer, is_scroll_container);
         }
         layout_arena.set_paintable_visual_context_record(self.slot, self.record, self.node_handles);
@@ -548,10 +548,10 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     for mask_layer in &facts.mask_layers {
         append_shared_effect!(EffectNodeData::Mask(*mask_layer));
     }
-    assignment.has_empty_svg_clip = facts
+    assignment.has_svg_clip_mask = facts
         .mask_layers
         .iter()
-        .any(|layer| layer.origin == MaskLayerOrigin::SvgClip && layer.rect.is_empty());
+        .any(|layer| layer.origin == MaskLayerOrigin::SvgClip);
 
     // https://drafts.fxtf.org/filter-effects-2/#backdrop-filter-operation
     // A backdrop filter is limited to the box's rounded border box in the box's own space, and a clip

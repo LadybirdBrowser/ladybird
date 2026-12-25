@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #under, #overlay > * {
+        position: absolute;
+        left: 30px;
+        top: 40px;
+        width: 200px;
+        height: 200px;
+    }
+    #overlay path {
+        pointer-events: auto;
+        fill: transparent;
+    }
+    #escape-wrapper { position: absolute; left: 300px; top: 40px; }
+    #escape-clipper { width: 100px; height: 100px; overflow: hidden; }
+    #escape-owner { width: 300px; height: 300px; clip-path: url(#two-columns); background: green; }
+    #escaping { position: absolute; left: 150px; top: 10px; width: 20px; height: 20px; background: blue; }
+    #ordinary { position: relative; left: 150px; top: 40px; width: 20px; height: 20px; background: orange; }
+</style>
+<svg width="0" height="0">
+    <defs>
+        <rect id="top-rect" width="200" height="100"/>
+        <clipPath id="top"><path d="M0,0H200V100H0Z"/></clipPath>
+        <clipPath id="top-bbox" clipPathUnits="objectBoundingBox"><rect width="1" height="0.5"/></clipPath>
+        <clipPath id="hole-evenodd"><path clip-rule="evenodd" d="M0,0H200V200H0Z M50,50H150V150H50Z"/></clipPath>
+        <clipPath id="hole-nonzero"><path d="M0,0H200V200H0Z M50,50H150V150H50Z"/></clipPath>
+        <clipPath id="moved-down" transform="translate(0 100)"><path d="M0,0H200V100H0Z"/></clipPath>
+        <clipPath id="left"><path d="M0,0H100V200H0Z"/></clipPath>
+        <clipPath id="top-left" clip-path="url(#left)"><path d="M0,0H200V100H0Z"/></clipPath>
+        <clipPath id="by-use"><use href="#top-rect"/></clipPath>
+        <clipPath id="by-text"><text x="17.5" y="90" text-anchor="middle" font-size="120" font-family="sans-serif">I</text></clipPath>
+        <clipPath id="empty"></clipPath>
+        <clipPath id="pieces">
+            <rect width="200" height="100" clip-path="url(#left)"/>
+            <rect width="50" height="50" transform="translate(0 150)" fill="none" pointer-events="none"/>
+            <rect width="200" height="200" visibility="hidden"/>
+        </clipPath>
+        <clipPath id="two-columns"><rect width="50" height="300"/><rect x="140" width="50" height="300"/></clipPath>
+        <mask id="mask-top"><rect width="200" height="100" fill="white"/></mask>
+    </defs>
+</svg>
+<div id="under"></div>
+<div id="overlay"></div>
+<div id="escape-wrapper">
+    <div id="escape-clipper"><div id="escape-owner"><div id="escaping"></div><div id="ordinary"></div></div></div>
+</div>
+<script>
+    test(() => {
+        const overlay = document.getElementById("overlay");
+        const rect = document.getElementById("under").getBoundingClientRect();
+        const points = [[20, 20], [180, 20], [90, 90], [90, 110], [20, 180], [15, 50], [15, 120]];
+        println(points.map(([x, y]) => `(${x}, ${y})`).join(" "));
+        function check(name, markup) {
+            overlay.innerHTML = markup;
+            const results = points.map(([x, y]) => {
+                const target = document.elementFromPoint(rect.x + x, rect.y + y);
+                return overlay.contains(target) ? "hit" : target.id || target.tagName;
+            });
+            println(`${name}: ${results.join(" ")}`);
+        }
+
+        function checkSvg(name, content) {
+            check(name, `<svg pointer-events="none">${content}</svg>`);
+        }
+
+        const square = "M0,0H200V200H0Z";
+        checkSvg("group", `<g clip-path="url(#top)"><path d="${square}"/></g>`);
+        checkSvg("path property", `<path style="clip-path: url(#top)" d="${square}"/>`);
+        checkSvg("offset path", '<path clip-path="url(#top-bbox)" d="M0,100H200V200H0Z"/>');
+        checkSvg("element transform", '<g transform="translate(0 100)"><path clip-path="url(#top)" d="M0,-100H200V100H0Z"/></g>');
+        for (const id of ["top", "top-bbox", "hole-evenodd", "hole-nonzero", "moved-down", "top-left", "by-use", "by-text", "empty", "missing", "pieces"])
+            checkSvg(id, `<path clip-path="url(#${id})" d="${square}"/>`);
+        checkSvg("mask", `<path mask="url(#mask-top)" d="${square}"/>`);
+        check("svg root", '<svg style="clip-path: url(#top)"><rect width="200" height="200"/></svg>');
+        for (const id of ["top", "top-bbox", "missing", "empty", "pieces"])
+            check(`HTML ${id}`, `<div style="clip-path: url(#${id})"><div style="position: absolute; inset: 0"></div></div>`);
+
+        const wrapper = document.getElementById("escape-wrapper").getBoundingClientRect();
+        const escapeResults = [[160, 20], [160, 50], [20, 20], [70, 20]].map(([x, y]) => {
+            const target = document.elementFromPoint(wrapper.x + x, wrapper.y + y);
+            return target.id || target.tagName;
+        });
+        println(`descendant escaping an overflow clip: ${escapeResults.join(" ")}`);
+    });
+</script>

@@ -362,6 +362,14 @@ impl<R: PaintRead> PointWalk<'_, R> {
         !paints_boxes_hoisted_to_it || child.owner_contains_the_boxes_hoisted_to_its_stacking_context(rows)
     }
 
+    fn point_misses_svg_clip(&mut self, target: NodeSlotId) -> bool {
+        let data = self.rows.paintable_data(target);
+        data.has_flag(PaintableFlag::HasSvgClipMask)
+            && self
+                .local_point_ignoring_clips(data.accumulated_visual_context)
+                .is_none_or(|point| !crate::painting::svg_masking::clip_path_contains_point(self.rows, target, point))
+    }
+
     fn scope(&mut self, scope: PaintScope, owner_absolute_content_origin: CssPixelPoint) -> Flow {
         let rows = self.rows;
         let owner = self.placed_owner(scope.owner, owner_absolute_content_origin);
@@ -376,7 +384,9 @@ impl<R: PaintRead> PointWalk<'_, R> {
         } else {
             PaintScopePlan::build(rows, scope, self.paint_overlay)
         };
-        if plan.establishes_stacking_context && !stacking_context_paints(rows, scope.owner) {
+        if plan.establishes_stacking_context
+            && (!stacking_context_paints(rows, scope.owner) || self.point_misses_svg_clip(scope.owner))
+        {
             return Flow::Continue;
         }
         for item in plan.items.iter().rev() {
@@ -407,13 +417,6 @@ impl<R: PaintRead> PointWalk<'_, R> {
     }
 
     fn svg_box(&mut self, svg_box: NodeSlotId) -> Flow {
-        if self
-            .rows
-            .paintable_data(svg_box)
-            .has_flag(PaintableFlag::HasEmptySvgClip)
-        {
-            return Flow::Continue;
-        }
         for child in svg_children_in_paint_order(self.rows, svg_box).into_iter().rev() {
             // https://svgwg.org/svg2-draft/render.html#RenderingOrder
             // "Stacking contexts are conceptual tools used to describe the order in which elements must be painted
@@ -423,6 +426,8 @@ impl<R: PaintRead> PointWalk<'_, R> {
             let flow = if self.rows.paintable_data(child).establishes_stacking_context {
                 let child_origin = paintable_geometry::absolute_rect(self.rows, child).location();
                 self.scope(PaintScope::stacking_context(child), child_origin)
+            } else if self.point_misses_svg_clip(child) {
+                continue;
             } else {
                 self.svg_box(child)
             };
