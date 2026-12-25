@@ -4406,9 +4406,6 @@ pub const ARIA_ROLE_NOT_IN_MAP: u8 = 0xFE;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AriaStep {
-    /// The role of the element, an ARIA::Role, or ARIA_ROLE_NONE.
-    /// https://w3c.github.io/core-aam/#roleMappingComputedRole
-    RoleOrDefault,
     /// Whether the accessible name of the element is the empty string, as 1 or 0.
     /// https://w3c.github.io/accname/#dfn-accessible-name
     AccessibleNameIsEmpty,
@@ -4419,17 +4416,18 @@ pub enum AriaStep {
     /// ARIA_ROLE_NONE, or ARIA_ROLE_NOT_IN_MAP where the map has no such entry.
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#internal-content-attribute-map
     DefaultSemanticsRole,
+    /// The same as DefaultSemanticsRole, but for a name computation, see NameCheck::NamingAttributes.
+    DefaultSemanticsRoleByNamingAttributes,
     /// Whether the hyperlink href of the element, an a or area element, is the empty string, as 1 or 0.
     HyperlinkHrefIsEmpty,
-    /// The role that the role attribute of the element gives, an ARIA::Role, or ARIA_ROLE_NONE.
-    /// https://w3c.github.io/aria/#document-handling_author-errors_roles
-    RoleFromRoleAttribute,
-    /// Whether the accessible name of the element, computed without looking up its role, is the empty string, as 1 or
+    /// Whether the accessible name that the element would have without its role attribute is the empty string, as 1 or
     /// 0.
     AccessibleNameWithoutRoleIsEmpty,
     /// Whether the element is focusable, as 1 or 0.
     /// https://html.spec.whatwg.org/multipage/interaction.html#focusable
     IsFocusable,
+    /// Whether the aria-label of the element, or its default semantics for it, is not blank, as 1 or 0.
+    HasNonBlankAriaLabel,
     /// Whether the element has a global WAI-ARIA state or property, as 1 or 0.
     /// https://www.w3.org/TR/wai-aria-1.2/#global_states
     HasGlobalAriaAttribute,
