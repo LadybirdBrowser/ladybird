@@ -11,7 +11,7 @@ use super::{
     MemoryAddress, Operand, VirtualRegister,
 };
 use crate::hash::{HashMap, HashSet};
-use crate::intrinsic::{BranchOperation, IntegerBinaryOperation};
+use crate::intrinsic::{BranchOperation, IntegerBinaryOperation, MemoryOperation};
 use crate::target::description::ZeroCondition;
 use crate::target::description::{
     BinaryOperation, IntegerWidth, MemoryWidth, OperandKind, Operation, PairWidth, SignCondition,
@@ -445,6 +445,44 @@ pub(crate) fn fuse_adjacent_sequence_stores(instructions: &mut Vec<Instruction>)
             ],
         })
     });
+}
+
+/// Stores zero to adjacent fields with one store, where the address of the first one is aligned for that.
+pub(crate) fn fuse_adjacent_zero_stores(instructions: &mut Vec<Instruction>) {
+    /// The base, offset and width of a store of zero to a field.
+    fn zero_store(instruction: &Instruction) -> Option<(&AddressRegister, i64, MemoryWidth)> {
+        let [Operand::Address(address), Operand::Immediate(0)] = instruction.operands.as_slice() else {
+            return None;
+        };
+        let Operation::Memory(MemoryOperation::Store(width)) = instruction.opcode.operation() else {
+            return None;
+        };
+        let offset = match address.displacement {
+            Some(AddressDisplacement::Immediate(offset)) => offset,
+            Some(AddressDisplacement::LayoutConstant(offset)) => offset.value(),
+            _ => return None,
+        };
+        (address.index.is_none() && address.scale.is_none()).then_some((&address.base, offset, width))
+    }
+    for (width, bytes, fused_width) in [
+        (MemoryWidth::Byte, 1, MemoryWidth::HalfWord),
+        (MemoryWidth::HalfWord, 2, MemoryWidth::Word),
+        (MemoryWidth::Word, 4, MemoryWidth::DoubleWord),
+    ] {
+        rewrite_windows(instructions, 2, |window| {
+            let [first, second] = window else { unreachable!() };
+            let (first_base, first_offset, first_width) = zero_store(first)?;
+            let (second_base, second_offset, second_width) = zero_store(second)?;
+            let adjacent = first_base == second_base
+                && [first_width, second_width] == [width; 2]
+                && second_offset == first_offset + bytes
+                && first_offset % (2 * bytes) == 0;
+            adjacent.then(|| Instruction {
+                opcode: Operation::store(fused_width),
+                operands: first.operands.clone(),
+            })
+        });
+    }
 }
 
 pub(crate) fn fuse_indexed_offset_stores(instructions: &mut Vec<Instruction>) {
