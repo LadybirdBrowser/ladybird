@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="start">Start</button>
+<fieldset id="editor" contenteditable disabled>Editor</fieldset>
+<script>
+    test(() => {
+        const editor = document.getElementById("editor");
+        document.getElementById("start").focus();
+        editor.focus();
+        println(`Disabled editing host: ${document.activeElement.id}`);
+        editor.tabIndex = -1;
+        editor.focus();
+        println(`Disabled editing host with tabindex: ${document.activeElement.id}`);
+        editor.disabled = false;
+        editor.focus();
+        println(`Enabled editing host with tabindex: ${document.activeElement.id}`);
+    });
+</script>

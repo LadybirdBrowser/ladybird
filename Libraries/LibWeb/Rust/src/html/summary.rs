@@ -12,8 +12,6 @@ use crate::dom::event::EventRef;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
-use crate::html::focus::is_html_element_focusable;
-use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the open attribute of details elements.
@@ -59,14 +57,6 @@ pub(crate) fn is_summary_for_its_parent_details(summary: NodeRef) -> bool {
     // 4. If parent's first summary element child is not this summary element, then return false.
     // 5. Return true.
     associated_details_element(summary).is_some()
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-summary-element
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, summary: NodeRef) -> bool {
-    // summary elements that are the first summary element child of a details element
-    is_html_element_focusable(main_thread, summary)
-        || (is_summary_for_its_parent_details(summary)
-            && meets_focusable_area_rendering_requirements(main_thread, summary))
 }
 
 /// The activation behavior of a summary element.

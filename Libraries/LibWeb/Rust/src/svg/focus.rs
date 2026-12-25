@@ -4,12 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::box_kinds::is_in_never_rendered_subtree;
 use crate::dom::cssom_view::document_element;
 use crate::dom::element::as_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::html::focus::{is_focusable_by_tabindex, meets_focusable_area_rendering_requirements};
 use crate::html::hyperlink::xlink_href_value;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
@@ -26,22 +24,12 @@ fn forms_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
 }
 
 /// https://svgwg.org/svg2-draft/interact.html#Focus
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // The following SVG elements are focusable in an interactive document. [...] For the purpose of the HTML focus
-    // model, interactive user agents must treat them as focusable areas whose tabindex focus flag should be set:
+pub(crate) fn is_focusable_by_default(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     // - the document root element
     if document_element(element.document()) == Some(element) {
-        return meets_focusable_area_rendering_requirements(main_thread, element);
-    }
-
-    // - any directly rendered element with a valid integer ‘tabindex’ attribute
-    // NB: A never-rendered element and its descendants are never directly rendered.
-    if is_in_never_rendered_subtree(element.read(main_thread)) {
-        return false;
-    }
-    if is_focusable_by_tabindex(main_thread, element) {
         return true;
     }
+
     if element.class_id() != NodeClassId::SVGAElement {
         return false;
     }
@@ -51,9 +39,9 @@ pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, element: NodeRef) -
     // https://svgwg.org/svg2-draft/linking.html#AElement
     // Links may not be nested; if an ‘a’ element is a descendent of another hyperlink element (whether in the SVG
     // namespace or another namespace), user agents must ignore its href attribute and treat it as inactive.
-    let is_valid_link = forms_link(main_thread, element)
-        && !core::iter::successors(element.parent(), |ancestor| ancestor.parent())
+    forms_link(main_thread, element)
+        && !element
+            .ancestors()
             .take_while(|ancestor| ancestor.is_element())
-            .any(|ancestor| forms_link(main_thread, ancestor));
-    is_valid_link && meets_focusable_area_rendering_requirements(main_thread, element)
+            .any(|ancestor| forms_link(main_thread, ancestor))
 }

@@ -30,7 +30,6 @@ use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
-use crate::dom::queries::containing_shadow_root;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::strings::{BorrowedString, units_start_with_ascii};
@@ -39,7 +38,6 @@ use crate::html::attr_associated::ReflectedTarget;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::attr_associated::get_the_attr_associated_element;
 use crate::html::dialog;
-use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::form_owner;
@@ -80,20 +78,6 @@ fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
     } else {
         BUTTON_TYPE_STATE_AUTO
     }
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-button-element
-/// https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, button: NodeRef) -> bool {
-    // NB: The buttons an input's own shadow tree holds, such as its spin buttons and its search clear button, work the
-    //     input from the pointer alone, and focus stays with the input.
-    let is_in_shadow_tree_of_input = containing_shadow_root(button)
-        .filter(|shadow_root| shadow_root.is_user_agent_internal_shadow_root())
-        .and_then(NodeRef::host)
-        .is_some_and(|host| host.class_id() == NodeClassId::HTMLInputElement);
-    !is_in_shadow_tree_of_input
-        && !is_disabled_form_control(main_thread, button)
-        && meets_focusable_area_rendering_requirements(main_thread, button)
 }
 
 /// The attribute change steps of button elements.

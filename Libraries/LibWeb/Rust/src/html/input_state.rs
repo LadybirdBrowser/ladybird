@@ -19,7 +19,6 @@ use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
-use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
@@ -41,7 +40,6 @@ use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::date_time_fields;
 use crate::html::document_accessibility;
 use crate::html::file_input;
-use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::form_controls::non_negative_attribute;
 use crate::html::form_owner::form_owner;
@@ -776,13 +774,6 @@ pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u3
     !is_disabled_form_control(main_thread, input)
         && !(facts & INPUT_FACT_READONLY_APPLIES != 0
             && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("readonly")))
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
-pub(crate) fn is_focusable(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
-    type_state(input) != INPUT_TYPE_STATE_HIDDEN
-        && !is_disabled_form_control(main_thread, input)
-        && meets_focusable_area_rendering_requirements(main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing

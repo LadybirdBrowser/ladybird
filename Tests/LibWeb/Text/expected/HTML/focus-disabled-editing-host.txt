@@ -1,0 +1,3 @@
+Disabled editing host: start
+Disabled editing host with tabindex: start
+Enabled editing host with tabindex: editor

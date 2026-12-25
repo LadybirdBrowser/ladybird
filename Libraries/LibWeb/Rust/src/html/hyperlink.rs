@@ -56,8 +56,6 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
-use crate::html::focus::is_html_element_focusable;
-use crate::html::focus::meets_focusable_area_rendering_requirements;
 use crate::html::hover_link::update_hover_link;
 use crate::html::image::referrer_policy_attribute_state;
 use crate::html::microsyntaxes::code_units;
@@ -1202,13 +1200,6 @@ fn download_the_hyperlink(
             referrer_policy,
         );
     }
-}
-
-/// https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-a-element
-pub(crate) fn is_anchor_focusable(main_thread: &mut MainThread<'_>, anchor: NodeRef) -> bool {
-    // a elements that have an href attribute
-    is_html_element_focusable(main_thread, anchor)
-        || (has_href_attribute(main_thread, anchor) && meets_focusable_area_rendering_requirements(main_thread, anchor))
 }
 
 /// Whether `element`, an element that creates hyperlinks, has activation behavior: an a, area or MathML a element has
