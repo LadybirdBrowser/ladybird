@@ -35,6 +35,7 @@ use crate::editing::history::UndoStepCategory;
 use crate::html::autocomplete::credential_type_is_webauthn;
 use crate::html::data_list_suggestions::show_data_list_suggestions;
 use crate::html::html_text_area_element;
+use crate::html::input::has_newline;
 use crate::html::input_shadow_tree;
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetMovement};
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
@@ -61,6 +62,7 @@ use crate::selection::caret_navigation::move_caret_for_editing;
 use crate::selection::caret_navigation::should_continue_beyond_word;
 use crate::selection::caret_navigation::{SelectionDirection, text_location_after_character_step};
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::strings::normalize_newlines;
 
 /// The text node that shows the value of `control`, which an input element that makes it only when it is needed makes
 /// here.
@@ -120,6 +122,27 @@ pub extern "C" fn rust_html_conditional_web_authentication_request_started(contr
     }
 }
 
+/// The text to insert into `control` for `data`, where its line breaks can't stay as they are.
+fn text_with_normalized_line_breaks(control: NodeRef, data: ak::Utf16StringUnits<'_>) -> Option<ak::Utf16String> {
+    if !has_newline(data) {
+        return None;
+    }
+    let text: Vec<u16> = (0..data.len()).map(|i| data.code_unit_at(i)).collect();
+    let mut units = normalize_newlines(&text).to_utf16().into_owned();
+    // INTEROP: The line breaks within text inserted into an input become spaces, and those at its end are dropped.
+    if control.class_id() == NodeClassId::HTMLInputElement {
+        while units.last() == Some(&u16::from(b'\n')) {
+            units.pop();
+        }
+        for unit in &mut units {
+            if *unit == u16::from(b'\n') {
+                *unit = u16::from(b' ');
+            }
+        }
+    }
+    Some(ak::Utf16String::from_utf16(&units))
+}
+
 /// Inserts `data` in place of the selection of `control`, as the user does, with the input type `input_type`.
 pub(crate) fn handle_insert(
     main_thread: &mut MainThread<'_>,
@@ -147,6 +170,11 @@ pub(crate) fn handle_insert_of_units(
     if !is_mutable(main_thread, control) {
         return;
     }
+    let normalized = text_with_normalized_line_breaks(control, data);
+    let (data, data_string) = match &normalized {
+        Some(normalized) => (normalized.as_units(), Some(normalized)),
+        None => (data, data_string),
+    };
 
     // NB: A script can insert text on its own, such as with execCommand(), and that is not the user typing.
     if !control
@@ -160,6 +188,9 @@ pub(crate) fn handle_insert_of_units(
     let core = text_control_core(&control);
     let selection_start = core.selection_start();
     let selection_end = core.selection_end();
+    if normalized.is_some() && data.is_empty() && selection_start == selection_end {
+        return;
+    }
     let mut insertion_length = data.len();
     if let Some(max_length) = text_node.text_max_length() {
         let length = text_node.read(main_thread).data().units().len();
