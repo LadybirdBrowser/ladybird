@@ -487,9 +487,9 @@ impl StyleEngine {
     /// `composed_beside` holds the elements of the hover's earlier waves whose transitions the render owner composes,
     /// each with the non-inherited style groups they animate, which the wave adds its own to. `scroll_snaps` says whether
     /// a scroll container of the document may snap, `at` is the time of the hover in the document timeline's
-    /// milliseconds, `reference_box` answers the transform reference box of an element's box, which the transitions
-    /// of a transform interpolate against, and `lane_transitions` the transitions a lane's hover started on an element,
-    /// which a step decides over in place of those the host runs on it.
+    /// milliseconds, `reference_box` answers the size of the transform reference box of an element's box, which the
+    /// transitions of a transform interpolate against, and `lane_transitions` the transitions a lane's hover started on
+    /// an element, which a step decides over in place of those the host runs on it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn take_hover_wave<'lane>(
         &mut self,
@@ -498,7 +498,7 @@ impl StyleEngine {
         composed_beside: &mut HashMap<StyleNodeID, u32>,
         scroll_snaps: bool,
         at: f64,
-        reference_box: impl Fn(StyleNodeID) -> Option<crate::css::css_pixels::CssPixelRect>,
+        reference_box: impl Fn(StyleNodeID) -> Option<crate::css::css_pixels::CssPixelSize>,
         lane_transitions: impl Fn(StyleNodeID) -> Option<crate::css::transition::LaneTransitions<'lane>>,
     ) -> HoverWave {
         self.defer_atom_sweep(true);

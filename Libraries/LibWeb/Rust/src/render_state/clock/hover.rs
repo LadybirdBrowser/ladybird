@@ -732,17 +732,17 @@ fn monotonic_milliseconds() -> f64 {
         .map_or(0.0, |time| time.as_secs_f64() * 1000.0)
 }
 
-/// The transform reference box of the box of the element `node` names, as the frame the lane presented last laid it
-/// out, if it has one.
-pub(super) fn transform_reference_box(
+/// The size of the transform reference box of the box of the element `node` names, as the frame the lane presented last
+/// laid it out, if it has one.
+pub(super) fn transform_reference_box_size(
     arena: &crate::layout::LayoutNodeArena,
     node: StyleNodeID,
-) -> Option<crate::css::css_pixels::CssPixelRect> {
+) -> Option<crate::css::css_pixels::CssPixelSize> {
     let row = arena.bound_row(node);
     if row.is_invalid() {
         return None;
     }
-    crate::painting::ffi::committed_transform_reference_box(&arena.paintable_rows(), row)
+    crate::painting::ffi::committed_transform_reference_box_size(&arena.paintable_rows(), row)
 }
 
 impl Lane {
@@ -1042,7 +1042,7 @@ impl Lane {
                     &mut composed_beside,
                     arena.may_have_scroll_snap_areas(),
                     timestamp,
-                    |node| transform_reference_box(arena, node),
+                    |node| transform_reference_box_size(arena, node),
                     |node| self.lane_transitions(node),
                 )
             };

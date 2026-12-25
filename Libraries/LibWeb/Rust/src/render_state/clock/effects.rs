@@ -278,7 +278,7 @@ impl Lane {
         // Every tick samples over the record the host installed.
         let host_record = self.host_record(state, row);
         let arena = state.arena.arena();
-        let reference_box = crate::painting::ffi::committed_transform_reference_box(&arena.paintable_rows(), row);
+        let reference_box = crate::painting::ffi::committed_transform_reference_box_size(&arena.paintable_rows(), row);
         let bounds = SampleBounds {
             scroll_snaps,
             subtree_follows: inheriting.covers_subtree,
@@ -396,7 +396,7 @@ impl Lane {
                 continue;
             } else {
                 let (engine, arena) = state.engine_and_arena();
-                let reference_box = super::hover::transform_reference_box(arena, node);
+                let reference_box = super::hover::transform_reference_box_size(arena, node);
                 let shown = transitions
                     .sample(engine, elapsed, reference_box, scroll_snaps)
                     .and_then(|(sample, overlay)| {

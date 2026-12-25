@@ -557,7 +557,7 @@ impl TransitionDecision {
     pub(crate) fn decide(
         &self,
         engine: &crate::css::style::StyleEngine,
-        reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         existing: &[FfiExistingTransition],
     ) -> Vec<FfiTransitionAction> {
         let after_longhands = crate::css::style::StyleRecordView::of_host_record(&self.after).longhands();
@@ -575,7 +575,7 @@ impl TransitionDecision {
     fn animation_context<'a>(
         &'a self,
         engine: &crate::css::style::StyleEngine,
-        reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         after_overlay: Option<&'a crate::css::animated_overlay::AnimatedOverlay>,
     ) -> crate::css::animation::FfiAnimationContext<'a> {
         let after = crate::css::style::StyleRecordView::of_host_record(&self.after);
@@ -681,7 +681,7 @@ impl TransitionDecision {
     fn decide_over(
         &self,
         engine: &crate::css::style::StyleEngine,
-        reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         after_overlay: Option<&crate::css::animated_overlay::AnimatedOverlay>,
         entries: Option<&[TransitionEntry]>,
         existing: &[FfiExistingTransition],
@@ -1000,7 +1000,7 @@ impl RowTransitions {
     fn decide(
         engine: &mut crate::css::style::StyleEngine,
         row: &crate::css::style::bridge::FfiStyleDelta,
-        reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         at: Option<f64>,
         lane: Option<LaneTransitions<'_>>,
     ) -> Result<Self, &'static str> {
@@ -1567,7 +1567,7 @@ impl HoverTransitions {
     pub(crate) fn of_row(
         engine: &mut crate::css::style::StyleEngine,
         row: &crate::css::style::bridge::FfiStyleDelta,
-        reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         at: f64,
         lane: Option<LaneTransitions<'_>>,
     ) -> Result<Option<Self>, &'static str> {
@@ -1747,7 +1747,7 @@ impl HoverTransitions {
         &self,
         engine: &mut crate::css::style::StyleEngine,
         elapsed: f64,
-        transform_reference_box: Option<crate::css::css_pixels::CssPixelRect>,
+        transform_reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         scroll_snaps: bool,
     ) -> Result<
         (

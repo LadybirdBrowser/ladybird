@@ -36,7 +36,7 @@ use crate::css::cascaded_properties::{CascadeOrigin, CascadedPropertyStore};
 use crate::css::computed_longhand_table::{
     HIGHLIGHT_COLOR_IS_CURRENT_COLOR, HIGHLIGHT_COLORS_AUTHORED, LonghandTableFlags,
 };
-use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::display::FfiDisplay;
 use crate::css::media_features::FfiViewportSize;
 use crate::css::property_metadata::longhands_for_shorthand;
@@ -5600,7 +5600,7 @@ impl AnimationSampleInput<'_> {
     fn animation_context(
         &self,
         length_resolution_context: Option<&FfiLengthResolutionContext>,
-        reference_box: Option<CssPixelRect>,
+        reference_box: Option<CssPixelSize>,
     ) -> crate::css::animation::FfiAnimationContext<'_> {
         let mut context = crate::css::animation::FfiAnimationContext {
             allow_discrete: length_resolution_context.is_some(),
@@ -5999,7 +5999,7 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
             index: sample.element_box_slot,
         };
         let reference_box =
-            crate::painting::ffi::committed_transform_reference_box(&arena.paintable_rows(), element_box);
+            crate::painting::ffi::committed_transform_reference_box_size(&arena.paintable_rows(), element_box);
         let begin = |engine: &crate::css::style::StyleEngine,
                      working_set: &mut AnimationWorkingSet,
                      composed: SampledEffects,
@@ -6093,7 +6093,8 @@ fn sample_in_engine(
     let element_box = crate::layout::node_data::NodeSlotId {
         index: input.element_box_slot,
     };
-    let reference_box = crate::painting::ffi::committed_transform_reference_box(&arena.paintable_rows(), element_box);
+    let reference_box =
+        crate::painting::ffi::committed_transform_reference_box_size(&arena.paintable_rows(), element_box);
     let composed = host_sampled_effects(input, engine);
     let mut discarded_write = false;
     let mut step = loop {
@@ -6126,7 +6127,7 @@ fn finish_sample_in_engine(
     input: &AnimationSampleInput,
     host: &mut AnimationWorkingSet,
     engine: &mut crate::css::style::StyleEngine,
-    reference_box: Option<CssPixelRect>,
+    reference_box: Option<CssPixelSize>,
     step: AnimationSampleStep,
 ) -> FfiHostAnimationSampleResult {
     match step {
@@ -6304,7 +6305,7 @@ fn begin_animation_sample(
     engine: &crate::css::style::StyleEngine,
     descriptions: &[crate::css::style::effect_descriptions::PublishedEffect],
     composed: SampledEffects,
-    reference_box: Option<CssPixelRect>,
+    reference_box: Option<CssPixelSize>,
     timeline_samples: crate::css::style::animations::AnimationTimelineSamples<'_>,
     random_requests: &std::cell::RefCell<Vec<crate::css::style::random_bases::RandomBaseRequest>>,
 ) -> AnimationSampleStep {
@@ -6469,7 +6470,7 @@ fn finish_animation_sample(
     engine: &mut crate::css::style::StyleEngine,
     sample: ResolvedAnimationSample,
     length_contexts: &FfiAnimationLengthContexts,
-    reference_box: Option<CssPixelRect>,
+    reference_box: Option<CssPixelSize>,
 ) -> FfiHostAnimationSampleResult {
     use crate::css::animation as anim;
 
@@ -6698,7 +6699,7 @@ pub(crate) fn sample_without_host(
     engine: &mut crate::css::style::StyleEngine,
     fresh: Option<&[crate::css::style::effect_descriptions::PublishedEffect]>,
     composed: SampledEffects,
-    reference_box: Option<CssPixelRect>,
+    reference_box: Option<CssPixelSize>,
     timeline_samples: crate::css::style::animations::AnimationTimelineSamples<'_>,
 ) -> Result<FfiHostAnimationSampleResult, crate::css::style::engine_sample::NeedsHost> {
     use crate::css::style::engine_sample::NeedsHost;

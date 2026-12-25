@@ -1290,7 +1290,7 @@ pub(crate) unsafe fn decide_transitions(
     };
     let (mut actions, custom_properties) = with_engine_and_arena(read, host, |engine, arena| {
         let reference_box =
-            crate::painting::ffi::committed_transform_reference_box(&arena.paintable_rows(), element_box);
+            crate::painting::ffi::committed_transform_reference_box_size(&arena.paintable_rows(), element_box);
         (
             decision.decide(engine, reference_box, existing),
             decision.decide_custom_properties(engine, existing),

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge, OppositeRun};
@@ -296,6 +296,15 @@ pub(crate) fn committed_transform_reference_box(rows: &impl PaintRead, slot: Nod
     Some(crate::painting::visual_context::node_values::transform_reference_box(
         style, rows, slot,
     ))
+}
+
+/// The size of the transform reference box of the box in `slot`, where the box was laid out.
+pub(crate) fn committed_transform_reference_box_size(rows: &impl PaintRead, slot: NodeSlotId) -> Option<CssPixelSize> {
+    if !rows.paintable_row_is_populated(slot) {
+        return None;
+    }
+    let style = rows.node_style_if_live(slot)?;
+    Some(crate::painting::visual_context::node_values::transform_reference_box_size(style, rows, slot))
 }
 
 pub(crate) fn physical_overflow_directions(
