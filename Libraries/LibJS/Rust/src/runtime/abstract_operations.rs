@@ -1347,7 +1347,7 @@ pub fn perform_eval(vm: &Vm, x: Value, strict_caller: CallerMode, direct: EvalMo
     // 22. Let evalContext be a new ECMAScript code execution context.
     let stack = vm.interpreter_stack();
     let stack_mark = stack.top.get();
-    let constant_count = u32::try_from(executable.constants().len()).expect("the constant count fits in u32");
+    let constant_count = executable.constant_count();
     let Some(eval_context_pointer) = stack.allocate(executable.registers_and_locals_count(), constant_count, 0) else {
         return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
     };
