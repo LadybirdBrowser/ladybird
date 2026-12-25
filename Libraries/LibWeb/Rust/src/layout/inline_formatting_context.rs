@@ -3600,6 +3600,94 @@ impl<'context> InlineFormattingContext<'context> {
         )
     }
 
+    /// Keep a stretch of ordinary text together even when markup divides it
+    /// into multiple nodes. Stop at a wrapping space so no following item
+    /// can extend the last unbreakable sequence past the end of the line.
+    fn append_fitting_inline_runs<'builder>(
+        &'builder self,
+        iterator: &mut inline_level_iterator::InlineLevelIterator,
+        line_builder: &mut line_builder::LineBuilder<'builder, 'context>,
+        item_count: usize,
+        item_state: &mut InlineItemRunState,
+        mut consumed_item_nodes: Option<&mut Vec<(usize, Node)>>,
+    ) {
+        let prepared = iterator.prepared_content();
+        let items = iterator.items();
+        // Start only at spaces so a long unbreakable sequence is scanned once.
+        if items.len() < 2
+            || !items[0].is_collapsible_whitespace
+            || items.len() != iterator.remaining_items().len()
+            || !prepared.autospace_gaps.is_empty()
+        {
+            return;
+        }
+        let Some(mut remaining) = line_builder.remaining_inline_size_for_soft_wrap() else {
+            return;
+        };
+        let mut end = 0;
+        let mut previous_node = None;
+        let mut after_space = false;
+        for (index, item) in items.iter().enumerate() {
+            if !item.is_simple_wrapping_text() {
+                break;
+            }
+            if previous_node != Some(item.node) {
+                let style = self.style(self.parent_node(item.node));
+                if style.text_wrap_mode() != text_wrap_mode::WRAP
+                    || style.white_space_collapse() != white_space_collapse::COLLAPSE
+                {
+                    break;
+                }
+                previous_node = Some(item.node);
+            }
+            if item.is_collapsible_whitespace {
+                if after_space {
+                    break;
+                }
+                end = index;
+            }
+            if item.inline_size > remaining {
+                break;
+            }
+            remaining -= item.inline_size;
+            after_space = item.is_collapsible_whitespace;
+            if index + 1 == items.len() && !after_space {
+                end = items.len();
+            }
+        }
+        if end == 0 {
+            return;
+        }
+
+        let mut index = item_count - items.len();
+        for group in items[..end].chunk_by(|a, b| a.node == b.node) {
+            let node = group[0].node;
+            let style = self.style(self.parent_node(node));
+            // Any retained prefix containing this node also contains its first item.
+            if let Some(nodes) = consumed_item_nodes.as_deref_mut() {
+                nodes.push((index, node));
+            }
+            // The first space records the position of this node's inline ancestors.
+            let (before, rest) = group.split_at(
+                group
+                    .iter()
+                    .position(|item| item.is_collapsible_whitespace)
+                    .unwrap_or(group.len()),
+            );
+            if !before.is_empty() {
+                line_builder.append_fitting_text(before, prepared, style);
+            }
+            if !rest.is_empty() {
+                line_builder.add_struts_of_inline_boxes_around(node, CssPixels::default());
+                line_builder.append_fitting_text(rest, prepared, style);
+            }
+            index += group.len();
+            item_state.previous_text_item_allows_overflow_break_after = self.overflow_break_applies_to_style(style);
+        }
+        self.set_current_line_start_offset(index - 1, items[end - 1].offset_in_node);
+        iterator.skip_items(end);
+    }
+
     /// While each next space and word fit, neither a soft wrap nor an overflow break can split them.
     /// Include the following space in the fit test too, since with break-spaces it wraps with the
     /// word. Keep building the same fragments without testing each break.
@@ -4261,6 +4349,15 @@ impl<'context> InlineFormattingContext<'context> {
                     //     the entry we already added to consumed_item_nodes for this text node.
                     if can_append_fitting_words && wrapping_word && iterator.items().len() >= 2 {
                         self.append_fitting_words(iterator, line_builder, item.node, style, item_index);
+                        if !iterator.prepared_content().box_events.is_empty() {
+                            self.append_fitting_inline_runs(
+                                iterator,
+                                line_builder,
+                                item_count,
+                                &mut item_state,
+                                consumed_item_nodes.as_mut(),
+                            );
+                        }
                     }
                 }
             }
