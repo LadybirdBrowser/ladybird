@@ -63,6 +63,24 @@ pub(super) struct Position {
     pub(super) offset: usize,
 }
 
+/// Even on a line that will be reordered, adjacent text can share a
+/// fragment if it is contiguous in the paragraph at the same shaping level.
+pub(super) fn can_merge_text(
+    previous: Option<Position>,
+    previous_length: usize,
+    bidi: Option<(Position, &Paragraph)>,
+) -> bool {
+    match (previous, bidi) {
+        (None, None) => true,
+        (Some(previous), Some((position, paragraph))) => {
+            previous.paragraph == position.paragraph
+                && previous.offset + previous_length == position.offset
+                && paragraph.shaping_level_at(previous.offset) == paragraph.shaping_level_at(position.offset)
+        }
+        _ => false,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct EmptyInlinePosition {
     pub(super) position: Position,

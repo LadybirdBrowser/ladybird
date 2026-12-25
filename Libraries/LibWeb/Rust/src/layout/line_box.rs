@@ -239,15 +239,7 @@ impl LineBoxData {
             && leading_size == CssPixels::default()
             && let Some(last) = self.fragments.last_mut()
             && last.can_merge_text(layout_node, start, glyphs)
-            && match (last.bidi_position, bidi) {
-                (None, None) => true,
-                (Some(previous), Some((position, paragraph))) => {
-                    previous.paragraph == position.paragraph
-                        && previous.offset + last.length_in_code_units() == position.offset
-                        && paragraph.shaping_level_at(previous.offset) == paragraph.shaping_level_at(position.offset)
-                }
-                _ => false,
-            }
+            && bidi::can_merge_text(last.bidi_position, last.length_in_code_units(), bidi)
         {
             debug_assert_eq!(last.block_length, content_block_size());
             last.merge_text(length, glyphs, content_inline_size, trailing_whitespace);
