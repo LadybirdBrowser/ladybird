@@ -1,0 +1,22 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/inline-shadow-after-rewrap-ref.html">
+<link rel="stylesheet" href="../data/fonts/ahem.css">
+<style>
+    body { margin: 20px; font: 20px/20px Ahem; }
+    section { width: 120px; height: 20px; margin-bottom: 20px; overflow: hidden; }
+    div { position: relative; top: -40px; width: 120px; }
+    .shadow { text-shadow: 0 20px green; }
+    .positioned { position: relative; z-index: 1; }
+</style>
+<section><div>XX <span><span class="shadow">XX</span></span></div></section>
+<section><div>XX <span class="positioned"><span class="shadow">XX</span></span></div></section>
+<script>
+    document.fonts.ready.then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+        // Only the shadow of the second line reaches into the clip.
+        for (const block of document.querySelectorAll("div")) {
+            block.style.width = "60px";
+        }
+        document.documentElement.classList.remove("reftest-wait");
+    })));
+</script>
