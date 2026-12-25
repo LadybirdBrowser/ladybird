@@ -3275,10 +3275,8 @@ asm_handler_InitializeLexicalBinding:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
     movabs rsi, -2251799813685248
-    and rcx, rsi
-    movabs rsi, -2251799813685248
     cmp rcx, rsi
-    jne .Lasm_InitializeLexicalBinding.ssa_block_6
+    jb .Lasm_InitializeLexicalBinding.ssa_block_6
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -3335,10 +3333,8 @@ asm_handler_DynamicInitializeLexicalBinding:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
     movabs rsi, -2251799813685248
-    and rcx, rsi
-    movabs rsi, -2251799813685248
     cmp rcx, rsi
-    jne .Lasm_DynamicInitializeLexicalBinding.ssa_block_13
+    jb .Lasm_DynamicInitializeLexicalBinding.ssa_block_13
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -3384,10 +3380,8 @@ asm_handler_SetLexicalBinding:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
     movabs rsi, -2251799813685248
-    and rcx, rsi
-    movabs rsi, -2251799813685248
     cmp rcx, rsi
-    jne .Lasm_SetLexicalBinding.ssa_block_7
+    jb .Lasm_SetLexicalBinding.ssa_block_7
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -3428,10 +3422,8 @@ asm_handler_SetInitializedBinding:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
     movabs rsi, -2251799813685248
-    and rcx, rsi
-    movabs rsi, -2251799813685248
     cmp rcx, rsi
-    jne .Lasm_SetInitializedBinding.ssa_block_6
+    jb .Lasm_SetInitializedBinding.ssa_block_6
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -3493,10 +3485,8 @@ asm_handler_DynamicSetLexicalBinding:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
     movabs rsi, -2251799813685248
-    and rcx, rsi
-    movabs rsi, -2251799813685248
     cmp rcx, rsi
-    jne .Lasm_DynamicSetLexicalBinding.ssa_block_13
+    jb .Lasm_DynamicSetLexicalBinding.ssa_block_13
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -4607,10 +4597,8 @@ asm_handler_PutByValue:
     mov rdx, QWORD PTR [rbx + rdx * 8]
     mov QWORD PTR [rcx + rax * 8], rdx
     movabs rsi, -2251799813685248
-    and rdx, rsi
-    movabs rsi, -2251799813685248
     cmp rdx, rsi
-    jne .Lasm_PutByValue.ssa_block_50
+    jb .Lasm_PutByValue.ssa_block_50
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 80]
     test rdx, rdx
@@ -4645,10 +4633,8 @@ asm_handler_PutByValue:
     mov rdx, QWORD PTR [rbx + rdx * 8]
     mov QWORD PTR [rcx + rax * 8], rdx
     movabs rsi, -2251799813685248
-    and rdx, rsi
-    movabs rsi, -2251799813685248
     cmp rdx, rsi
-    jne .Lasm_PutByValue.ssa_block_54
+    jb .Lasm_PutByValue.ssa_block_54
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 80]
     test rdx, rdx
@@ -4905,10 +4891,8 @@ asm_handler_PutByValue:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax + rdx * 8], rcx
     movabs rsi, -2251799813685248
-    and rcx, rsi
-    movabs rsi, -2251799813685248
     cmp rcx, rsi
-    jne .Lasm_PutByValue.ssa_block_37
+    jb .Lasm_PutByValue.ssa_block_37
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -5123,10 +5107,8 @@ asm_handler_PutById:
     mov rdx, QWORD PTR [rbx + rdx * 8]
     mov QWORD PTR [rax + rcx * 8], rdx
     movabs rsi, -2251799813685248
-    and rdx, rsi
-    movabs rsi, -2251799813685248
     cmp rdx, rsi
-    jne .Lasm_PutById.ssa_block_10
+    jb .Lasm_PutById.ssa_block_10
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 80]
     test rdx, rdx
@@ -5706,10 +5688,8 @@ asm_handler_SetGlobal:
     mov rax, QWORD PTR [rbx + rax * 8]
     mov QWORD PTR [rcx + rdx * 8], rax
     movabs rsi, -2251799813685248
-    and rax, rsi
-    movabs rsi, -2251799813685248
     cmp rax, rsi
-    jne .Lasm_SetGlobal.ssa_block_8
+    jb .Lasm_SetGlobal.ssa_block_8
     mov rax, QWORD PTR [rbp - 48]
     mov rax, QWORD PTR [rax + 80]
     test rax, rax
@@ -5739,10 +5719,8 @@ asm_handler_SetGlobal:
     mov rdx, QWORD PTR [rbx + rdx * 8]
     mov QWORD PTR [rax + rcx * 8], rdx
     movabs rsi, -2251799813685248
-    and rdx, rsi
-    movabs rsi, -2251799813685248
     cmp rdx, rsi
-    jne .Lasm_SetGlobal.ssa_block_6
+    jb .Lasm_SetGlobal.ssa_block_6
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 80]
     test rdx, rdx
@@ -6394,10 +6372,8 @@ asm_handler_InitObjectLiteralProperty:
     mov rdx, QWORD PTR [rbx + rdx * 8]
     mov QWORD PTR [rax + rcx * 8], rdx
     movabs rsi, -2251799813685248
-    and rdx, rsi
-    movabs rsi, -2251799813685248
     cmp rdx, rsi
-    jne .Lasm_InitObjectLiteralProperty.ssa_block_3
+    jb .Lasm_InitObjectLiteralProperty.ssa_block_3
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 80]
     test rdx, rdx
@@ -6543,10 +6519,8 @@ asm_handler_CreateDataPropertyOrThrow:
     je .Lasm_CreateDataPropertyOrThrow.ssa_block_1
     mov QWORD PTR [rdx + rax * 8], rsi
     movabs rdi, -2251799813685248
-    and rsi, rdi
-    movabs rdi, -2251799813685248
     cmp rsi, rdi
-    jne .Lasm_CreateDataPropertyOrThrow.ssa_block_7
+    jb .Lasm_CreateDataPropertyOrThrow.ssa_block_7
     mov rsi, QWORD PTR [rbp - 48]
     mov rsi, QWORD PTR [rsi + 80]
     test rsi, rsi
@@ -6709,10 +6683,8 @@ asm_handler_PutPrivateById:
     mov rdx, QWORD PTR [rbx + rdx * 8]
     mov QWORD PTR [rcx + rax * 8], rdx
     movabs rsi, -2251799813685248
-    and rdx, rsi
-    movabs rsi, -2251799813685248
     cmp rdx, rsi
-    jne .Lasm_PutPrivateById.ssa_block_11
+    jb .Lasm_PutPrivateById.ssa_block_11
     mov rdx, QWORD PTR [rbp - 48]
     mov rdx, QWORD PTR [rdx + 80]
     test rdx, rdx
@@ -6788,10 +6760,8 @@ asm_handler_DefineField:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax], rcx
     movabs rdx, -2251799813685248
-    and rcx, rdx
-    movabs rdx, -2251799813685248
     cmp rcx, rdx
-    jne .Lasm_DefineField.ssa_block_10
+    jb .Lasm_DefineField.ssa_block_10
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx
@@ -12481,10 +12451,8 @@ asm_handler_PutById_cold:
     mov rcx, QWORD PTR [rbx + rcx * 8]
     mov QWORD PTR [rax], rcx
     movabs rdx, -2251799813685248
-    and rcx, rdx
-    movabs rdx, -2251799813685248
     cmp rcx, rdx
-    jne .Lasm_PutById.ssa_block_7
+    jb .Lasm_PutById.ssa_block_7
     mov rcx, QWORD PTR [rbp - 48]
     mov rcx, QWORD PTR [rcx + 80]
     test rcx, rcx

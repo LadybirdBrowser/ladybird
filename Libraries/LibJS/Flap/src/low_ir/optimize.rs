@@ -11,7 +11,9 @@ use super::{
     MemoryAddress, Operand, VirtualRegister,
 };
 use crate::hash::{HashMap, HashSet};
-use crate::intrinsic::{BranchOperation, IntegerBinaryOperation, MemoryOperation};
+use crate::intrinsic::{
+    BranchOperation, ComparisonRelation, EqualityCondition, IntegerBinaryOperation, IntegerSignedness, MemoryOperation,
+};
 use crate::target::description::ZeroCondition;
 use crate::target::description::{
     BinaryOperation, IntegerWidth, MemoryWidth, OperandKind, Operation, PairWidth, SignCondition,
@@ -805,6 +807,94 @@ fn combined_address(address: &MemoryAddress, accessed: &MemoryAddress, width: Me
     })
 }
 
+/// Compares a value itself with a mask of its high bits, where a branch depends on whether all of them are set.
+///
+/// No value below such a mask has all of its bits, and no value from it on lacks one.
+pub(crate) fn select_high_mask_comparisons(instructions: &mut Vec<Instruction>) {
+    let references = OperandReferences::count(instructions);
+    let mut index = 0;
+    while index + 4 <= instructions.len() {
+        if let Some(comparison) = high_mask_comparison(&instructions[index..index + 4], &references) {
+            instructions.splice(index..index + 4, comparison);
+        }
+        index += 1;
+    }
+}
+
+fn high_mask_comparison(window: &[Instruction], references: &OperandReferences) -> Option<[Instruction; 2]> {
+    let [copy, and, load_mask, branch] = window else {
+        unreachable!()
+    };
+    let move_operation = Operation::Move(IntegerWidth::U64);
+    let and_operation = Operation::IntegerBinary {
+        operation: IntegerBinaryOperation::Binary(BinaryOperation::And),
+        width: IntegerWidth::U64,
+    };
+    let Operation::Branch(BranchOperation::Equality {
+        width: IntegerWidth::U64,
+        condition,
+    }) = branch.opcode.operation()
+    else {
+        return None;
+    };
+    let (
+        [Operand::VirtualRegister(masked), Operand::VirtualRegister(source)],
+        [Operand::VirtualRegister(and_destination), Operand::Immediate(mask)],
+        [
+            Operand::VirtualRegister(mask_register),
+            Operand::Immediate(compared_mask),
+        ],
+        [
+            Operand::VirtualRegister(lhs),
+            Operand::VirtualRegister(rhs),
+            Operand::Label(label),
+        ],
+    ) = (
+        copy.operands.as_slice(),
+        and.operands.as_slice(),
+        load_mask.operands.as_slice(),
+        branch.operands.as_slice(),
+    )
+    else {
+        return None;
+    };
+    let is_high_mask = *mask != 0 && (*mask as u64).leading_ones() + (*mask as u64).trailing_zeros() == u64::BITS;
+    let selectable = copy.opcode.operation() == move_operation
+        && and.opcode.operation() == and_operation
+        && load_mask.opcode.operation() == move_operation
+        && is_high_mask
+        && mask == compared_mask
+        && masked == and_destination
+        && masked == lhs
+        && mask_register == rhs
+        && masked != source
+        && mask_register != source
+        && mask_register != masked
+        && references.get(masked) == 3
+        && references.get(mask_register) == 2;
+    selectable.then(|| {
+        let relation = match condition {
+            EqualityCondition::Equal => ComparisonRelation::GreaterOrEqual,
+            EqualityCondition::NotEqual => ComparisonRelation::Less,
+        };
+        [
+            load_mask.clone(),
+            Instruction {
+                opcode: Operation::Branch(BranchOperation::Ordered {
+                    width: IntegerWidth::U64,
+                    relation,
+                    signedness: IntegerSignedness::Unsigned,
+                }),
+                operands: vec![
+                    Operand::VirtualRegister(source.clone()),
+                    Operand::VirtualRegister(mask_register.clone()),
+                    Operand::Label(label.clone()),
+                ],
+            },
+        ]
+    })
+}
+
 /// Whether an operand of a kind is only read.
 fn is_input(kind: Option<OperandKind>) -> bool {
     matches!(
@@ -1424,6 +1514,39 @@ mod tests {
         );
     }
 
+    fn binary(operation: IntegerBinaryOperation, width: IntegerWidth, destination: &str, rhs: i64) -> Instruction {
+        instruction(
+            Operation::IntegerBinary { operation, width },
+            [register(destination), Operand::Immediate(rhs)],
+        )
+    }
+
+    fn and(width: IntegerWidth, destination: &str, mask: i64) -> Instruction {
+        binary(
+            IntegerBinaryOperation::Binary(BinaryOperation::And),
+            width,
+            destination,
+            mask,
+        )
+    }
+
+    fn move_immediate(destination: &str, value: i64) -> Instruction {
+        instruction(
+            Operation::Move(IntegerWidth::U64),
+            [register(destination), Operand::Immediate(value)],
+        )
+    }
+
+    fn branch_if_equal(width: IntegerWidth, lhs: &str, rhs: Operand) -> Instruction {
+        instruction(
+            Operation::Branch(BranchOperation::Equality {
+                width,
+                condition: EqualityCondition::Equal,
+            }),
+            [register(lhs), rhs, label(".target")],
+        )
+    }
+
     #[track_caller]
     fn assert_unchanged(pass: impl Fn(&mut Vec<Instruction>), instructions: Vec<Instruction>) {
         let mut rewritten = instructions.clone();
@@ -1566,5 +1689,46 @@ mod tests {
             select_register_additions,
             vec![move64("sum", "lhs"), add64("sum", register("sum"))],
         );
+    }
+
+    #[test]
+    fn compares_values_with_high_masks_directly() {
+        let mask = 0xfff8_u64 << 48;
+        let check = |mask: u64, compared_mask: u64| {
+            vec![
+                move64("masked", "value"),
+                and(IntegerWidth::U64, "masked", mask as i64),
+                move_immediate("mask", compared_mask as i64),
+                branch_if_equal(IntegerWidth::U64, "masked", register("mask")),
+            ]
+        };
+        let mut instructions = check(mask, mask);
+
+        select_high_mask_comparisons(&mut instructions);
+
+        assert_eq!(instructions.len(), 2);
+        assert_eq!(
+            instructions[1].opcode.operation(),
+            Operation::Branch(BranchOperation::Ordered {
+                width: IntegerWidth::U64,
+                relation: ComparisonRelation::GreaterOrEqual,
+                signedness: IntegerSignedness::Unsigned,
+            })
+        );
+        assert_eq!(
+            instructions[1].operands,
+            [register("value"), register("mask"), label(".target")]
+        );
+        for value in [0, 1, mask - 1, mask, mask + 1, mask | 0xffff, 0xfff0 << 48, u64::MAX] {
+            assert_eq!(value & mask == mask, value >= mask);
+        }
+
+        // Bits below a gap in the mask do not order values.
+        assert_unchanged(select_high_mask_comparisons, check(0xfff9 << 48, 0xfff9 << 48));
+        assert_unchanged(select_high_mask_comparisons, check(mask, 0xfff0 << 48));
+        // The masked value has another use.
+        let mut reused = check(mask, mask);
+        reused.push(assert_nonzero("masked"));
+        assert_unchanged(select_high_mask_comparisons, reused);
     }
 }
