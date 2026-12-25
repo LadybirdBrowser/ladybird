@@ -1744,7 +1744,15 @@ fn volume_or_muted_attribute_changed(main_thread: &mut MainThread<'_>, element: 
 
     // Then, if the media element is not allowed to play, the user agent must run the internal pause steps for the
     // media element.
-    if !step(main_thread, element, MediaStep::IsAllowedToPlay) {
+    apply_audibility(main_thread, element);
+}
+
+/// Has the playback of `element` follow its volume, and whether it is muted.
+fn apply_audibility(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // AD-HOC: The spec runs the internal pause steps for a paused element too, where all they do is set the can
+    //         autoplay flag to false. But pages unmute an element and mute it again before it has loaded, and expect it
+    //         to autoplay.
+    if !media_core(&element).paused() && !step(main_thread, element, MediaStep::IsAllowedToPlay) {
         pause_element(main_thread, element);
     }
 
@@ -1821,14 +1829,16 @@ fn muted_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     }
     core.set(MEDIA_MUTED, muted);
     step(main_thread, element, MediaStep::MarkMediaSessionDirty);
-    // NB: As with the muted IDL attribute, an element that becomes audible while it is not allowed to play pauses.
-    if !step(main_thread, element, MediaStep::IsAllowedToPlay) {
-        pause_element(main_thread, element);
+    if muted {
+        apply_audibility(main_thread, element);
+    } else {
+        // AD-HOC: The spec doesn't say what a playing element that is not allowed to play does once the removal of its
+        //         muted content attribute unmutes it. We pause it, but only once the script is done, since pages remove
+        //         the attribute and then set the muted IDL attribute. The element stays silent until then.
+        // FIXME: Pages may expect such an element to keep playing muted. Follow the spec once it settles that:
+        //        https://github.com/whatwg/html/pull/12473
+        queue_a_media_element_task(main_thread, element, TaskRetention::KeptUntilRunnable, apply_audibility);
     }
-    if let Some(playback_manager) = playback_manager(main_thread, element) {
-        playback_manager.set_volume(media_core(&element).effective_media_volume());
-    }
-    step(main_thread, element, MediaStep::UpdateAudioPlayState);
     invalidate_style(main_thread, element, MediaStep::InvalidateStyleAfterMutedChange, muted);
 }
 

@@ -1,0 +1,14 @@
+before loading: video, attribute removed, then muted: muted, playing
+before loading: audio, attribute removed, then muted: muted, playing
+before loading: preload=none, attribute removed, then muted: muted, playing
+before loading: clone, attribute removed, then muted: muted, playing
+before loading: video, unmuted, then muted: muted, playing
+before loading: video, muted, then attribute removed: muted, playing
+before loading: video, attribute removed, then added: muted, playing
+before loading: video, attribute removed: not muted, paused
+before loading: video, unmuted: not muted, paused
+while playing: video, attribute removed, then muted: muted, playing
+while playing: audio, attribute removed, then muted: muted, playing
+while playing: video, attribute removed: not muted, paused
+while playing: audio, attribute removed: not muted, paused
+while playing: video, unmuted: not muted, paused
