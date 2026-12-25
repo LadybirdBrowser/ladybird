@@ -986,7 +986,8 @@ impl Downloads {
             return false;
         }
         segment.retry_count += 1;
-        let requests_whole_file = segment_index == 0 && !segment.request_is_ranged;
+        // NB: The body of a response for the whole file only belongs where the file starts.
+        let requests_whole_file = segment_index == 0 && !segment.request_is_ranged && segment.next_offset == 0;
         self.request_segment_after(id, segment_index, requests_whole_file, delay);
         true
     }
