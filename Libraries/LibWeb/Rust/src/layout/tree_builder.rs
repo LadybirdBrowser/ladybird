@@ -119,6 +119,10 @@ pub(crate) fn used_display_of_box(kind: NodeKind, flags: u32, display: FfiDispla
     }
     use crate::css::css_enums::{display_inside, display_outside};
     let flow = |outside| FfiDisplay::outside_and_inside(outside, display_inside::FLOW, false);
+    // NB: A line break opportunity stays one whatever its display, so it is never a table or a part of one.
+    if kind == NodeKind::WordBreakOpportunityNode {
+        return flow(display_outside::INLINE);
+    }
     // https://drafts.csswg.org/css-content-3/#content-property
     // NB: A `display: contents` pseudo-element is an inline box holding its contents.
     if display.is_contents() {
