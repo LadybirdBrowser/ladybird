@@ -330,11 +330,12 @@
         call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
     }
 
-    // Calls each listener of a snapshot that makeEvent() made with the arguments, a list.
+    // A JSON argument list gives each listener its own copy. In particular, changing the tab in one
+    // tabs.onUpdated listener must not affect the filters of the remaining listeners.
     function callListeners(listeners, args) {
         call(MapPrototypeForEach, listeners, (value, listener) => {
             try {
-                ReflectApply(listener, undefined, args);
+                ReflectApply(listener, undefined, typeof args === "string" ? JSONParse(args) : args);
             } catch (exception) {
                 report(exception);
             }
@@ -1610,7 +1611,7 @@
         }
         if (call(StringPrototypeStartsWith, text, "tabs.") || call(StringPrototypeStartsWith, text, "windows.")) {
             const tabsEvent = call(MapPrototypeGet, tabsEvents, text);
-            if (tabsEvent !== undefined) dispatchEvent(tabsEvent, JSONParse(json));
+            if (tabsEvent !== undefined) dispatchEvent(tabsEvent, json);
             return;
         }
         if (text !== "runtime.onMessage" && text !== "runtime.onUserScriptMessage") {
