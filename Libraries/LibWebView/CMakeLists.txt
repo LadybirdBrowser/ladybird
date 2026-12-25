@@ -262,6 +262,7 @@ endif()
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebview_rust LINKS_AK)
 
 get_target_property(_libwebview_rust_lib libwebview_rust IMPORTED_LOCATION)
+set_property(SOURCE AuthenticationStore.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE Authenticator.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE AuthenticatorManager.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})
 set_property(SOURCE CrashReport.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebview_rust_lib})

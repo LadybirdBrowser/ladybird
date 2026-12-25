@@ -17,6 +17,8 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+pub mod authentication_store;
+pub mod authentication_store_ffi;
 pub mod authenticator;
 pub mod authenticator_ffi;
 pub mod cbor;

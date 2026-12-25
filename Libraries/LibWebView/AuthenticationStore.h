@@ -7,13 +7,18 @@
 #pragma once
 
 #include <AK/ByteString.h>
+#include <AK/Noncopyable.h>
 #include <AK/Optional.h>
-#include <AK/String.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
-#include <AK/Vector.h>
 #include <LibURL/URL.h>
 #include <LibWebView/Forward.h>
+
+namespace WebView::FFI {
+
+struct AuthenticationStore;
+
+}
 
 namespace WebView {
 
@@ -21,7 +26,13 @@ namespace WebView {
 // The authentication entries of a browsing session, which last as long as it does. An entry is for a realm of an
 // origin under a top-level site, and its protection space is the directories that requests have used it in.
 class WEBVIEW_API AuthenticationStore {
+    AK_MAKE_NONCOPYABLE(AuthenticationStore);
+    AK_MAKE_NONMOVABLE(AuthenticationStore);
+
 public:
+    AuthenticationStore();
+    ~AuthenticationStore();
+
     using EntryId = u64;
 
     struct Credentials {
@@ -54,26 +65,9 @@ public:
     void remove_entries_created_since(UnixDateTime since);
 
 private:
-    struct Entry {
-        EntryId id { 0 };
-        Utf16String top_level_site;
-        String origin;
-        ByteString realm;
-        Credentials credentials;
-        UnixDateTime created_at;
-        Vector<String> directories;
+    Optional<Authorization> look_up(Utf16String const& top_level_site, URL::URL const&, Optional<EntryId>) const;
 
-        void add_directory_of(URL::URL const&);
-        Authorization authorization() const;
-    };
-
-    void add_to_protection_space(Entry&, URL::URL const&);
-    Entry* find_entry(Utf16String const& top_level_site, URL::URL const&, ByteString const& realm);
-    Entry const* find_entry(Utf16String const& top_level_site, URL::URL const&, ByteString const& realm) const;
-
-    // The oldest entry is first.
-    Vector<Entry> m_entries;
-    EntryId m_next_entry_id { 1 };
+    FFI::AuthenticationStore* m_store { nullptr };
 };
 
 }
