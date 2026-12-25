@@ -404,6 +404,8 @@ pub(crate) struct Function {
     /// Whether u32 additions, subtractions, and multiplications wrap to 32 bits in their results, as the
     /// WebAssembly profile requires. Without it, only their low 32 bits are meaningful.
     pub(crate) exact_u32_arithmetic: bool,
+    /// Whether the target compares the tag of a value without an instruction of its own that extracts the tag.
+    pub(crate) compares_shifted_tags: bool,
     constant_values: HashMap<(Type, Constant), ValueId>,
 }
 
@@ -438,6 +440,7 @@ impl Function {
             values,
             entry: BlockId(0),
             exact_u32_arithmetic: false,
+            compares_shifted_tags: false,
             constant_values: HashMap::default(),
         }
     }

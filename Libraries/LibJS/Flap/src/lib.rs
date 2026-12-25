@@ -496,6 +496,7 @@ impl Compiler {
             .map(|(index, typed_handler)| {
                 let mut function = ssa::lowering::lower_handler(typed_handler)?;
                 function.exact_u32_arithmetic = self.options.profile == Profile::WebAssembly;
+                function.compares_shifted_tags = self.options.target.architecture == Architecture::Aarch64;
                 ssa::inline::inline_calls(&mut function, &ssa_inline_functions)?;
                 ssa::optimize::resolve_constants(&mut function, &constants);
                 Ok(HandlerTemplate {
