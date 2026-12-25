@@ -1,0 +1,7 @@
+added to a detached element: stale-wheel-event-listeners, then accepted
+removed from a detached element: stale-wheel-event-listeners, then accepted
+added to an undisplayed element: stale-wheel-event-listeners, then accepted
+removed from an undisplayed element: stale-wheel-event-listeners, then accepted
+added to the window: stale-wheel-event-listeners, then blocking-wheel-event-listeners
+removed from the window: stale-wheel-event-listeners, then accepted
+added to the window and removed again: stale-wheel-event-listeners, then accepted

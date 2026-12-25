@@ -39,6 +39,7 @@ use super::event_target::EVENT_TARGET_IS_WINDOW;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
 use super::event_target::RustEventTargetCore;
+use super::hooks;
 use super::layout_invalidation::set_needs_repaint_and_hit_test;
 use super::layout_invalidation::set_needs_to_record_display_list_and_hit_test;
 use super::node::NodeCell;
@@ -470,11 +471,13 @@ fn invalidate_compositor_wheel_event_listener_state(
             .add_flags(DOCUMENT_MAY_HAVE_BLOCKING_WHEEL_EVENT_LISTENER);
         blocking_wheel_handlers::update_state_for_subtree(main_thread, node);
         set_needs_repaint_and_hit_test(main_thread, node);
-    } else {
-        set_needs_to_record_display_list_and_hit_test(main_thread, document);
     }
     // SAFETY: The document is live.
     unsafe { web_page_invalidate_compositor_wheel_event_listener_state(document) };
+    // The compositor holds back wheel steps until it gets a display list recorded after this. So, ask for one here: a
+    // node without a box doesn't, and nothing else might for as long as the page stays the same.
+    set_needs_to_record_display_list_and_hit_test(main_thread, document);
+    hooks::request_frame_for_pending_repaint(main_thread, document);
 }
 
 /// Runs no script.
