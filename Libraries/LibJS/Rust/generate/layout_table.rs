@@ -27,7 +27,7 @@ use crate::layout::realm::*;
 use crate::layout::shape::*;
 use crate::layout::value::*;
 use crate::layout::vm::*;
-use crate::layout_forward::Utf16StringDataHeader;
+use crate::layout_forward::{OwnedSlot, Utf16StringDataHeader};
 use libjs_abi::direct_getter::{DirectGetter, FieldKind};
 use libjs_abi::{PutKind, register, value as nan_box};
 
@@ -168,7 +168,7 @@ macro_rules! recorded_field_types {
     };
 }
 
-recorded_field_types!(Member, NullableMember, RecordedCell);
+recorded_field_types!(Member, NullableMember, OwnedSlot, RecordedCell);
 
 impl FieldStores<ScriptOrModuleSlot> {
     fn are_recorded(&self) -> bool {

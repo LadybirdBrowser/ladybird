@@ -17,6 +17,10 @@ test("classes whose fields all record their stores", () => {
     expect(classesThatMissStores()).toBe("");
 });
 
+test("which types record their stores", () => {
+    expect(typesWithWrongEdgeStores()).toBe("");
+});
+
 test("the result and the reactions of an old promise", () => {
     let resolve;
     const promise = new Promise(r => (resolve = r));
@@ -126,6 +130,27 @@ test("template objects and for-in caches of old functions", () => {
         keysOf(object);
         collectYoung();
         expect(keysOf(object)).toEqual(expected);
+    }
+});
+
+test("for-in caches of old functions whose object died", () => {
+    const makeObject = i => {
+        const object = {};
+        for (let j = 0; j < 40; ++j) object[`dead${i}with${j}`] = j;
+        return object;
+    };
+    for (let i = 0; i < 4; ++i) {
+        const keysOf = new Function(
+            "object",
+            "const keys = []; for (const key in object) keys.push(key); return keys;"
+        );
+        keysOf(makeObject(`old${i}`));
+        gc();
+        // Only the cache of the loop holds the keys of this object once the object and its shape are gone.
+        keysOf(makeObject(`new${i}`));
+        collectYoung();
+        const object = makeObject(`last${i}`);
+        expect(keysOf(object)).toEqual(Object.keys(object));
     }
 });
 

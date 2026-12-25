@@ -75,7 +75,12 @@ When modifying a type that has opted in, check all the ways its references can c
 * Assignments to `GC::Member`, LibJS `Member`, `RecordedCell` and `ValueStorageSlot` fields
   record the store, and so do replacing the state of a `GcRefCell` or borrowing it mutably.
   A slot in a native allocation outside the heap needs a barrier on its owning cell instead.
-  The Rust helper
+* In LibJS, keep such an allocation in an [Owned](../Libraries/LibJS/Rust/src/gc/owned.rs)
+  field of the cell, and its references in an `OwnedSlot` or an `OwnedRefCell`. These can only
+  be changed through the `Owned`, with `store_owned!` and `borrow_owned_mut!`, which dirty the
+  cell.
+  A `Member` or a `GcRefCell` in there would dirty nothing, so it opts the class out.
+* For anything else, the Rust helper
   [remember](../Libraries/LibGC/RustAPI/src/member.rs) takes the address to record.
 * Use [value_storage::store](../Libraries/LibJS/Rust/src/runtime/value_storage.rs) for a
   JavaScript value slot and `value_storage::install` when replacing the backing storage.
@@ -96,6 +101,9 @@ When modifying a type that has opted in, check all the ways its references can c
 * If a type with write barriers reports external memory, dirty its card when the amount
   changes. LibGC caches this total per card, for the cells that start on it. A dirty card
   makes LibGC revisit the old cells on it, and those that share a total with one of them.
+  An embedder class that reports external memory does not opt in, as nothing checks this. An
+  executable counts its code once nothing else holds it, which nothing records, so that total
+  can be too low until the next full collection.
 * Initialization can span a collection. A constructor that publishes a new edge after a
   collection may already be writing to an old cell.
 

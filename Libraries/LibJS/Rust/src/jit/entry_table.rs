@@ -234,10 +234,14 @@ impl JitEntryTable {
         unsafe { (*self.code_cell(slot).as_ptr()).as_deref() }
     }
 
-    /// Attaches `code` to the slot, which has none.
+    /// Attaches `code` to the slot, which has none, and has the next minor collection visit its executable, which holds
+    /// the cells of the code.
     pub fn attach_code(&self, slot: u32, code: JitCode, _: &DeferGc<'_>) {
         assert_ne!(slot & JIT_ENTRY_SLOT_MASK, NO_JIT_ENTRY_SLOT);
+        // NB: The first executable is the one the code is attached to.
+        let executable = code.snapshot_executable(0).executable;
         assert!(self.code_cell(slot).replace(Some(Box::new(code))).is_none());
+        executable.record_jit_code_change();
     }
 
     /// Drops the code attached to the slot, or moves it to `parking`, whose owner drops it later.

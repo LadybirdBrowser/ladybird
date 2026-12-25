@@ -16,7 +16,7 @@ use libjs_abi::value as nan_box;
 use super::{calls, feedback, strict_at, throw_error};
 use crate::bytecode::encoding::Operand;
 use crate::bytecode::executable::{
-    KeyedPropertyLookup, KeyedPropertyLookupCache, ObjectPropertyIteratorCache, ObjectPropertyIteratorCacheData,
+    Executable, KeyedPropertyLookup, KeyedPropertyLookupCache, ObjectPropertyIteratorCacheData,
     ObjectPropertyIteratorFastPath, PropertyLookupCache, PropertyLookupCacheEntry, PropertyLookupCacheEntryType,
 };
 use crate::bytecode::feedback::keyed_feedback_bits;
@@ -1480,7 +1480,7 @@ pub(crate) fn cached_property_iterator_for_shape(object: Gc<Object>) -> Option<G
 fn get_object_property_iterator_impl(
     vm: &Vm,
     object: Gc<Object>,
-    cache: Option<&ObjectPropertyIteratorCache>,
+    site: Option<(Gc<Executable>, u32)>,
 ) -> ThrowCompletionOr<Gc<ObjectPropertyIteratorCacheData>> {
     // While the spec does provide an algorithm, it allows us to implement it ourselves so long as we meet the following invariants:
     //    1- Returned property keys do not include keys that are Symbols
@@ -1498,8 +1498,8 @@ fn get_object_property_iterator_impl(
     // Note: While the spec doesn't explicitly require these to be ordered, it says that the values should be retrieved via OwnPropertyKeys,
     //       so we just keep the order consistent anyway.
 
-    if let Some(cache) = cache
-        && let Some(data) = cache.data.get()
+    if let Some((executable, cache_index)) = site
+        && let Some(data) = executable.object_property_iterator_cache(cache_index).data.get()
     {
         // The flattened key snapshot for this site is still valid, so reuse it as-is. The per-loop
         // iteration state (the cursor) lives in a bytecode register, not in this cell.
@@ -1511,8 +1511,8 @@ fn get_object_property_iterator_impl(
     // Keep a snapshot on the shape so sites that alternate between shapes can reuse
     // previously collected keys instead of rebuilding the list each time.
     if let Some(shape_cache) = cached_property_iterator_for_shape(object) {
-        if let Some(cache) = cache {
-            cache.data.set(Some(shape_cache));
+        if let Some((executable, cache_index)) = site {
+            executable.set_object_property_iterator_cache(cache_index, shape_cache);
         }
         return Ok(shape_cache);
     }
@@ -1527,8 +1527,8 @@ fn get_object_property_iterator_impl(
             fast_iterator_data.shape,
             fast_iterator_data.prototype_chain_validity,
         );
-        if let Some(cache) = cache {
-            cache.data.set(Some(cache_data));
+        if let Some((executable, cache_index)) = site {
+            executable.set_object_property_iterator_cache(cache_index, cache_data);
         }
         object.shape().set_property_iterator_cache(cache_data);
         return Ok(cache_data);
@@ -1573,10 +1573,10 @@ pub fn get_object_property_iterator(
     values: &mut op::GetObjectPropertyIteratorValues,
 ) -> SlowPathControl {
     let executable = vm.current_executable();
-    let cache = executable.object_property_iterator_cache(instruction.cache);
     // Box the source once for the lifetime of this enumeration.
     let receiver = asm_try!(vm, pc, values.object.to_object(vm));
-    let keys = asm_try!(vm, pc, get_object_property_iterator_impl(vm, receiver, Some(cache)));
+    let site = Some((executable, instruction.cache));
+    let keys = asm_try!(vm, pc, get_object_property_iterator_impl(vm, receiver, site));
     values.dst_keys = Value::with_cell_tag(nan_box::IS_CELL_BIT, keys);
     values.dst_receiver = Value::from_object(receiver);
     SlowPathControl::continue_at(pc + op::GetObjectPropertyIterator::LENGTH)

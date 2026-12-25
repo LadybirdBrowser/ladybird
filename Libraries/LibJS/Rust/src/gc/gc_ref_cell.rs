@@ -17,7 +17,7 @@ use crate::interpreter::vm::Vm;
 ///
 /// Replacing the state or borrowing it mutably dirties the card that the GcRefCell is in, which records every store that
 /// the borrow makes, as no collection cleans the card before the borrow ends. A GcRefCell in memory that a cell owns
-/// outside the heap has no card, so code that changes its state dirties the owner itself.
+/// outside the heap has no card, so use an OwnedRefCell in an Owned there.
 pub struct GcRefCell<T>(RefCell<T>);
 
 impl<T> GcRefCell<T> {
@@ -127,6 +127,13 @@ pub struct GcRefMut<'a, T: ?Sized> {
 }
 
 impl<'a, T: ?Sized> GcRefMut<'a, T> {
+    pub(super) fn new(borrow: RefMut<'a, T>, defer_gc: DeferGc<'a>) -> Self {
+        Self {
+            borrow,
+            _defer_gc: defer_gc,
+        }
+    }
+
     /// Borrows a part of the state, as RefMut::map() does.
     pub fn map<U: ?Sized>(borrow: Self, part: impl FnOnce(&mut T) -> &mut U) -> GcRefMut<'a, U> {
         GcRefMut {

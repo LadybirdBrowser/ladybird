@@ -13,7 +13,7 @@ use super::member::NullableMember;
 use super::object::Object;
 use super::shape::{Shape, WatchpointSet};
 use super::value::Value;
-use crate::layout_forward::ObjectPropertyIteratorCacheDataStorage;
+use crate::layout_forward::{ObjectPropertyIteratorCacheDataStorage, OwnedSlot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -129,9 +129,10 @@ pub struct ObjectPropertyIteratorCacheData {
     pub storage: ObjectPropertyIteratorCacheDataStorage,
 }
 
+#[derive(Default)]
 #[repr(C)]
 pub struct ObjectPropertyIteratorCache {
-    pub data: Cell<Option<Gc<ObjectPropertyIteratorCacheData>>>,
+    pub data: OwnedSlot<Option<Gc<ObjectPropertyIteratorCacheData>>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
