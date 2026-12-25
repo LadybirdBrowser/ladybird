@@ -19,7 +19,10 @@ use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{MustNotThrow, WebIdlResult};
-use crate::dom::document::{CppDocument, DOMStringOrElementCreationOptions, ElementCreationOptions, create_element_ns};
+use crate::dom::document::{
+    CppDocument, DOMStringOrElementCreationOptions, ElementCreationOptions, create_element_ns,
+    set_origin_for_parse_html,
+};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
@@ -149,7 +152,7 @@ impl DOMParser {
         // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers
         //         and avoids a crash, since we expect the origin to always be set.
         // Spec issue: https://github.com/whatwg/html/issues/11429
-        document.set_origin(&associated_document.origin());
+        set_origin_for_parse_html(&document.node(), &settings_object);
 
         // 4. Return document.
         Ok(document.node())
