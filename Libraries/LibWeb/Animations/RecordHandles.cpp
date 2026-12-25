@@ -381,15 +381,21 @@ enum class ChangesPlan : bool {
     Yes,
 };
 
+// The render clock's lanes tick the document's animations as the last rendering update planned them.
+static void note_plan_change(EffectRef const& effect)
+{
+    if (auto* target = effect.target(); target && target->document().layout_node_arena_if_created())
+        Layout::RustFFI::document_host_note_animation_change(target->document().layout_node_arena_if_created()->host());
+}
+
 // Invalidates the style the associated effect of the animation produces.
 static void invalidate_effect(AnimationRef const& animation, ChangesPlan changes_plan)
 {
     auto effect = animation.effect();
     if (!effect.has_value())
         return;
-    // The render clock's lanes tick the document's animations as the last rendering update planned them.
-    if (auto* target = effect->target(); changes_plan == ChangesPlan::Yes && target && target->document().layout_node_arena_if_created())
-        Layout::RustFFI::document_host_note_animation_change(target->document().layout_node_arena_if_created()->host());
+    if (changes_plan == ChangesPlan::Yes)
+        note_plan_change(*effect);
     effect->invalidate();
 }
 
@@ -434,6 +440,14 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
         return;
     case Kind::InvalidateEffect:
         invalidate_effect(animation, effect.changes_plan ? ChangesPlan::Yes : ChangesPlan::No);
+        return;
+    case Kind::InvalidateEffectPlan:
+        if (auto keyframe_effect = animation.effect(); keyframe_effect.has_value()) {
+            note_plan_change(*keyframe_effect);
+            RustFFI::animations_effect_forget_what_the_host_concluded(&keyframe_effect->record());
+            if (auto* target = keyframe_effect->target())
+                RustFFI::animations_animation_publish_effect_timing(&animation.record(), target->document().style_computer().style_engine().host(), target->style_node_id().value());
+        }
         return;
     case Kind::InvalidateUnlessThrottled: {
         auto keyframe_effect = animation.effect();

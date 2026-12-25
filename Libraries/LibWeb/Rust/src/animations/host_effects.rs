@@ -60,6 +60,10 @@ pub(crate) enum HostEffectKind {
     /// the last rendering update planned it for the render clock, rather than move it on in time, as a rendering
     /// update does.
     InvalidateEffect { changes_plan: bool },
+    /// Forget how the last rendering update planned the animation for the render clock, as `InvalidateEffect` does
+    /// where it changes the plan, but keep the style the associated effect produces, and only have the style engine
+    /// take its new timing.
+    InvalidateEffectPlan,
     /// Unless the style the associated effect produces can skip its update for this frame, which the host notes
     /// then, invalidate it as `InvalidateEffect` does without changing the plan, where `invalidate`.
     InvalidateUnlessThrottled { invalidate: bool },
