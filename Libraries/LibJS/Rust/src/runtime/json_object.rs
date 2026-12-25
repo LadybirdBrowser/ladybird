@@ -351,6 +351,7 @@ impl StringifyBuilder {
         }
     }
 
+    #[inline]
     fn append_ascii(&mut self, text: &str) {
         if self.can_append(text.len()) {
             self.text.append_ascii(text);
