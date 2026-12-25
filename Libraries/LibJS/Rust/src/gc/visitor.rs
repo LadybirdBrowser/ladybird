@@ -13,7 +13,7 @@ use libgc_api::visitor::{CellPointer, MemberSlot, NanBoxedValue};
 pub use libgc_api::visitor::{CellSlots, EdgeStores, SlotKind, Trace, Visitor};
 
 use crate::layout::cell::Gc;
-use crate::layout::member::{Member, NullableMember, RecordedCell};
+use crate::layout::member::{Member, NullableMember, RecordedCell, RecordedOnceCell};
 use crate::layout::value::Value;
 
 // SAFETY: A Gc is a non-null pointer to the start of a live cell.
@@ -157,6 +157,19 @@ unsafe impl Trace for Value {
     fn edge_stores() -> EdgeStores {
         // SAFETY: A Value has no interior mutability.
         unsafe { EdgeStores::assume_immutable() }
+    }
+}
+
+// SAFETY: Forwards to the value once it exists.
+unsafe impl<T: Trace> Trace for RecordedOnceCell<T> {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        if let Some(value) = self.get() {
+            value.trace(visitor);
+        }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        T::edge_stores().in_recording_slot()
     }
 }
 
