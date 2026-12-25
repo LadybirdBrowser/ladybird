@@ -818,8 +818,10 @@ private:
 #endif
 
     Optional<Profile> m_profile;
-    OwnPtr<Settings> m_settings;
+    // Another browser may start on the profile as soon as this is destroyed, so everything that writes to the profile is
+    // declared after it.
     OwnPtr<BrowserProcess> m_browser_process;
+    OwnPtr<Settings> m_settings;
     bool m_should_exit_after_profile_coordination { false };
     bool m_browser_is_unresponsive { false };
     OwnPtr<ApplicationSettingsObserver> m_settings_observer;
