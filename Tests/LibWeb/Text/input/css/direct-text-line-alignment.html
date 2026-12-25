@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    div { width: 35px; font: 10px Ahem; text-align: center; vertical-align: 20px; }
+</style>
+<div id="direct">xx xx xx</div>
+<div id="wrapped"><span>xx xx xx</span></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.ready;
+        const direct = document.getElementById("direct");
+        const wrapped = document.getElementById("wrapped");
+
+        for (const height of ["6px", "14.5px"]) {
+            for (const block of [direct, wrapped]) {
+                block.style.lineHeight = height;
+                const box = block.getBoundingClientRect();
+                const range = document.createRange();
+                range.selectNodeContents(block.querySelector("span") ?? block);
+                const positions = Array.from(range.getClientRects(), rect => `(${rect.left - box.left}, ${rect.top - box.top})`);
+                println(`${block.id} at ${height}: height ${box.height}, positions ${positions.join(" ")}`);
+            }
+        }
+    });
+</script>

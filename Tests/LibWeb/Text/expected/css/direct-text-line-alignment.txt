@@ -1,0 +1,4 @@
+direct at 6px: height 18, positions (7.5, -2) (7.5, 4) (7.5, 10)
+wrapped at 6px: height 18, positions (7.5, -2) (7.5, 4) (7.5, 10)
+direct at 14.5px: height 43.5, positions (7.5, 2.25) (7.5, 16.75) (7.5, 31.25)
+wrapped at 14.5px: height 43.5, positions (7.5, 2.25) (7.5, 16.75) (7.5, 31.25)
