@@ -127,7 +127,11 @@ pub(crate) fn scroll(
 
     // 10. If position is the same as the viewport’s current scroll position, and the viewport does not have an ongoing
     //     smooth scroll, return a resolved Promise and abort the remaining steps.
-    if position.x.to_float() == viewport_x && position.y.to_float() == viewport_y {
+    // NB: The compositor may keep the viewport elsewhere than this thread does, which the scroll then takes it back from.
+    if position.x.to_float() == viewport_x
+        && position.y.to_float() == viewport_y
+        && !scrolling.box_may_leave_its_offset(document.viewport_id())
+    {
         with_temporary_execution_context(document.realm(), || {
             if let Some(promise) = promise {
                 promise.resolve(vm, Value::UNDEFINED);

@@ -109,6 +109,12 @@ pub extern "C" fn web_navigable_scrolling_did_store_viewport_scroll_offset(
     }
 }
 
+/// See [`Scrolling::box_may_leave_its_offset`].
+#[unsafe(no_mangle)]
+pub extern "C" fn web_navigable_scrolling_box_may_leave_its_offset(scrolling: &Scrolling, id: StableId) -> bool {
+    scrolling.box_may_leave_its_offset(id)
+}
+
 /// Answers whether the re-snap waits for a scroll or a gesture of the box to settle.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_re_snap(

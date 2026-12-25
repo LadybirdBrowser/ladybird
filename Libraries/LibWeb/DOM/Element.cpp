@@ -2057,9 +2057,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     facts->viewport_height = viewport.height().raw_value();
 }
 
-bool Element::rust_does_not_snap(Node* node)
+bool Element::rust_stays_at_scroll_origin(Node* node)
 {
     auto& element = as<Element>(*node);
+    if (auto navigable = element.document().navigable();
+        navigable && HTML::web_navigable_scrolling_box_may_leave_its_offset(navigable->scrolling(), { .node_id = element.unique_id(), .kind = AsyncScrollNodeKind::Element }))
+        return false;
     element.document().update_style();
     auto const* misc_interaction_values = element.style_group<CSS::ComputedValues::MiscInteractionValues>();
     return !misc_interaction_values || misc_interaction_values->scroll_snap_strictness_value() == CSS::ScrollSnapStrictness::None;

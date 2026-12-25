@@ -601,8 +601,8 @@ pub struct ElementStepHooks {
         observer_document: RawNullableNodeRef,
         facts: &mut IntersectionObservationFacts,
     ) -> RawNullableNodeRef,
-    /// See [`does_not_snap`].
-    pub does_not_snap: extern "C" fn(element: RawNodeRef) -> bool,
+    /// See [`stays_at_scroll_origin`].
+    pub stays_at_scroll_origin: extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`scripting_is_disabled`].
     pub scripting_is_disabled: extern "C" fn(node: RawNodeRef) -> bool,
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
@@ -3266,10 +3266,12 @@ pub(crate) fn intersection_observation_facts(
     (facts, local_root_document.into())
 }
 
-/// Whether, once style is up to date, the computed scroll snap strictness of `element` is none. Can run style.
+/// Whether `element`, which is not scrolled, stays so without being scrolled to its origin: once style is up to date, its
+/// computed scroll snap strictness is none, and neither a smooth scroll nor the compositor is about to move it. Can run
+/// style.
 #[inline]
-pub(crate) fn does_not_snap(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    (hooks(main_thread).element_steps.does_not_snap)(element)
+pub(crate) fn stays_at_scroll_origin(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    (hooks(main_thread).element_steps.stays_at_scroll_origin)(element)
 }
 
 /// Whether scripting is disabled for `node`. Runs no script.

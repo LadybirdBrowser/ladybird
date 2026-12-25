@@ -1,0 +1,4 @@
+scrollTo(0, 0): at once 0/0, frames later 0/0, compositor 0/0
+scrollTop = 0: at once 0/0, frames later 0/0, compositor 0/0
+scrollTo(0, 0) before the first frame of another scroll: at once 0/0, frames later 0/0, compositor 0/0
+scrollTo(0, 0) after a smooth scroll from the origin began: at once 0/0, frames later 0/0, compositor 0/0
