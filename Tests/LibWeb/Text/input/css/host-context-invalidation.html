@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="ancestor"><div id="host"></div><input id="checkbox" type="checkbox"></div>
+<div id="other"></div>
+<script>
+    const matching = "rgb(0, 128, 0)";
+
+    function attach(host, selector) {
+        const root = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>${selector} { color: ${matching}; }</style><p class="x"><b id="c" class="x"></b></p>`;
+        return root;
+    }
+
+    function matches(root, target = ".x") {
+        const element = target === ":host" ? root.host : root.querySelector(target);
+        return getComputedStyle(element).color === matching;
+    }
+
+    test(() => {
+        const steps = (name, root, changes, target) => {
+            const results = [matches(root, target)];
+            for (const change of changes) {
+                change();
+                results.push(matches(root, target));
+            }
+            println(`${name}: ${results.join(" ")}`);
+        };
+        const toggle = (element, name) => () => element.classList.toggle(name);
+
+        for (const selector of [
+            ":host-context(.a) .x", ":host-context(.a) > .x", ":is(:host-context(.a), .b) .x", ":host-context(:is(.a)) .x",
+            ":host-context(div.a) .x", "#c, :host-context(.a) .x", ":host-context(.a):host .x",
+        ]) {
+            const root = attach(host, selector);
+            steps(`${selector}, class of the host`, root, [toggle(host, "a"), toggle(host, "a")]);
+            steps(`${selector}, class of an ancestor`, root, [toggle(ancestor, "a"), toggle(ancestor, "a")]);
+            steps(`${selector}, class of the body`, root, [toggle(document.body, "a"), toggle(document.body, "a")]);
+        }
+
+        steps("the host itself", attach(host, ":host-context(.a)"), [toggle(ancestor, "a"), toggle(ancestor, "a")], ":host");
+        steps(":not()", attach(host, ".x:not(:host-context(.a) .x)"), [toggle(ancestor, "a"), toggle(ancestor, "a")]);
+        steps("attribute", attach(host, ":host-context([data-a]) .x"), [() => ancestor.dataset.a = "", () => delete ancestor.dataset.a]);
+        steps("id", attach(host, ":host-context(#renamed) .x"), [() => ancestor.id = "renamed", () => document.getElementById("renamed").id = "ancestor"]);
+        steps(":has()", attach(host, ":host-context(:has(:checked)) .x"), [() => checkbox.checked = true, () => checkbox.checked = false]);
+        steps("combinator in :is()", attach(host, ":host-context(:is(.a .b)) .x"), [toggle(document.body, "a"), toggle(ancestor, "b"), toggle(document.body, "a"), toggle(ancestor, "b")]);
+
+        ancestor.classList.add("a");
+        steps("moved out and back", attach(host, ":host-context(.a) .x"), [() => other.append(host), () => ancestor.prepend(host)]);
+        ancestor.classList.remove("a");
+
+        const outer = attach(host, "unused");
+        const innerHost = outer.appendChild(document.createElement("div"));
+        const inner = attach(innerHost, ":host-context(.a) .x");
+        steps("nested, class two trees out", inner, [toggle(ancestor, "a"), toggle(ancestor, "a")]);
+        steps("nested, class of the outer host", inner, [toggle(host, "a"), toggle(host, "a")]);
+        steps("nested, class in the outer tree", inner, [toggle(innerHost, "a"), toggle(innerHost, "a")]);
+
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`:host-context(.a) .x { color: ${matching}; }`);
+        const [first, second] = ["a", ""].map(className => {
+            const parent = other.appendChild(document.createElement("div"));
+            parent.className = className;
+            const root = attach(parent.appendChild(document.createElement("div")), "unused");
+            root.adoptedStyleSheets = [sheet];
+            return root;
+        });
+        println(`shared sheet, below .a and not: ${matches(first)} ${matches(second)}`);
+        const nested = attach(first.appendChild(document.createElement("div")), "unused");
+        nested.adoptedStyleSheets = [sheet];
+        steps("shared sheet, nested in itself", nested, [toggle(first.host.parentNode, "a"), toggle(first.host, "a"), toggle(first.host, "a")]);
+
+        const queried = attach(host, "unused");
+        const query = selector => queried.querySelector(selector) !== null;
+        println(`querySelector: ${query(":host-context(.a) .x")}`);
+        ancestor.classList.add("a");
+        println(`querySelector below .a: ${query(":host-context(.a) .x")}, from the document: ${document.querySelector(":host-context(.a)")}`);
+        println(`invalid without an argument: ${["", "()", "(.a .b)", "(.a, .b)"].map(argument => CSS.supports(`selector(:host-context${argument})`)).join(" ")}`);
+    });
+</script>

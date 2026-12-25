@@ -17,7 +17,8 @@
 
 use super::super::compiler::state_fact_for;
 use super::super::component_matching::{
-    CompoundTarget, EntrySelector, backed_pseudo_element_kind, compound_target, mentions, relative_axis,
+    CompoundTarget, EntrySelector, backed_pseudo_element_kind, compound_target, is_host_pseudo_class, mentions,
+    relative_axis,
 };
 use super::super::index::dispatch_bloom_bit;
 use super::super::selector_analysis::dispatch_selectivity;
@@ -99,7 +100,7 @@ pub(super) enum ReachCombinator {
     /// pseudo-element.
     HostOfBackingElement,
     /// The end of a chain that reaches no one compound: the element left of it and its descendants,
-    /// as an `@scope` bound does the elements it holds.
+    /// as an `@scope` bound does the elements it holds, or `:host-context()` the shadow trees below.
     Subtree,
     /// The end of a chain that reaches no one compound: the siblings of the element left of it and
     /// their descendants, as an `of <selector>` does what it counts.
@@ -178,6 +179,7 @@ impl HeldCompound {
     /// The compound is of a bound of the entry's `@scope` levels, which can be in another arena
     /// than the entry's selector.
     const IN_BOUND: u8 = 1 << 5;
+    const IN_HOST_CONTEXT_ARGUMENT: u8 = 1 << 6;
     const NO_SHAPE: u32 = u32::MAX;
     /// The chain of a compound the entry being collected took, which is numbered once the entry is.
     const CHAIN_PENDING: u32 = u32::MAX - 1;
@@ -594,11 +596,18 @@ pub(super) fn combinator_left_of(compound: Selector<'_>) -> Option<(ReachCombina
 /// out of the tree to, or none where only some of its alternatives do.
 fn host_step(compound: Selector<'_>) -> Option<bool> {
     let first = compound.first_compound();
-    let is_host = |simple: &SimpleSelector<'_>| matches!(simple, SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Host);
-    if first.simple_selectors.iter().any(|simple| is_host(&simple)) {
+    if first
+        .simple_selectors
+        .iter()
+        .any(|simple| is_host_pseudo_class(&simple))
+    {
         return Some(true);
     }
-    match first.simple_selectors.iter().any(|simple| mentions(&simple, &is_host)) {
+    match first
+        .simple_selectors
+        .iter()
+        .any(|simple| mentions(&simple, &is_host_pseudo_class))
+    {
         true => None,
         false => Some(false),
     }
@@ -1202,6 +1211,10 @@ impl InvalidationMap {
     }
 
     /// Whether the compound of `dependency` evaluates a `:has()`, or a compound left of it does.
+    pub(super) fn is_in_host_context_argument(&self, dependency: Dependency) -> bool {
+        self.held(dependency).0.has(HeldCompound::IN_HOST_CONTEXT_ARGUMENT)
+    }
+
     pub(super) fn reads_relative(&self, dependency: Dependency) -> bool {
         self.held(dependency).0.has(HeldCompound::READS_RELATIVE)
     }
@@ -1487,6 +1500,7 @@ pub(super) struct RelativeEntry {
     /// Whether the anchor is the host of the shadow tree the argument is walked in, which an
     /// element stands in rather than around.
     pub(super) in_shadow_tree: bool,
+    pub(super) in_host_context_argument: bool,
     /// What one element of the subtree of an element arriving or leaving has to carry for the
     /// arrival to flip the answer for an anchor, or none where any element can.
     ///
@@ -1533,6 +1547,7 @@ impl RelativeEntry {
         argument: Selector<'_>,
         bound: Option<u16>,
         in_shadow_tree: bool,
+        in_host_context_argument: bool,
         names: &mut AcquiredNames,
     ) -> Self {
         use super::super::selector::RelativeAxis;
@@ -1567,6 +1582,7 @@ impl RelativeEntry {
             bound,
             reach,
             in_shadow_tree,
+            in_host_context_argument,
             arrival_bits: arrival_bits_of(arrival_keys.as_deref()),
             arrival_keys,
             reads_positions: shape.positions,
@@ -2000,6 +2016,7 @@ struct PartBuilder<'a> {
     names: AcquiredNames,
     /// The entry whose selector is being collected.
     collecting: u32,
+    collecting_host_context_argument: bool,
 }
 
 impl<'a> PartBuilder<'a> {
@@ -2014,6 +2031,7 @@ impl<'a> PartBuilder<'a> {
             collecting_selector: None,
             collecting_end: None,
             collecting_bound: None,
+            collecting_host_context_argument: false,
             touched: Vec::new(),
             names: AcquiredNames::default(),
             collecting: 0,
@@ -2074,6 +2092,14 @@ impl<'a> PartBuilder<'a> {
         let outer = self.start_chain_ending_in(selector, end);
         self.collect_chain(entry, selector, false);
         (self.collecting_selector, self.collecting_end) = outer;
+    }
+
+    fn collect_host_context_arguments(&mut self, entry: u32, arguments: SelectorListView<'_>) {
+        let outer = std::mem::replace(&mut self.collecting_host_context_argument, true);
+        for selector in arguments {
+            self.collect_chain_ending_in(entry, selector, ChainEnd::Subtree);
+        }
+        self.collecting_host_context_argument = outer;
     }
 
     /// Make `selector` the one being collected, up to `end`, and answer what was being collected before.
@@ -2241,6 +2267,9 @@ impl<'a> PartBuilder<'a> {
         if self.collecting_bound.is_some() {
             flags |= HeldCompound::IN_BOUND;
         }
+        if self.collecting_host_context_argument {
+            flags |= HeldCompound::IN_HOST_CONTEXT_ARGUMENT;
+        }
         // Where a chain is cut short of its leftmost compound, no held compound says what the rest reads.
         let reads_relative = match (left, compound.left()) {
             (None, Some(_)) => reads_relative(compound),
@@ -2406,18 +2435,20 @@ impl<'a> PartBuilder<'a> {
                             self.collect_compound(entry, selector.first_compound().simple_selectors, collecting);
                         }
                     }
+                    PseudoClassType::HostContext => {
+                        self.collect_host_context_arguments(entry, pseudo_class.argument_selector_list);
+                    }
                     PseudoClassType::Has => {
                         for argument in pseudo_class.argument_selector_list {
                             let index =
                                 u32::try_from(self.part.relative.len()).expect("relative query space exhausted");
-                            let in_shadow_tree = simple_selectors.iter().any(|simple| {
-                                matches!(simple, SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Host)
-                            });
+                            let in_shadow_tree = simple_selectors.iter().any(|simple| is_host_pseudo_class(&simple));
                             self.part.relative.push(RelativeEntry::new(
                                 entry,
                                 argument,
                                 self.collecting_bound,
                                 in_shadow_tree,
+                                self.collecting_host_context_argument,
                                 &mut self.names,
                             ));
                             self.add(Trigger::Relative(index), collecting);
@@ -2538,6 +2569,9 @@ impl<'a> PartBuilder<'a> {
                     for selector in pseudo_class.argument_selector_list {
                         self.collect_argument(selector, query, nested);
                     }
+                }
+                PseudoClassType::HostContext => {
+                    self.collect_host_context_arguments(self.collecting, pseudo_class.argument_selector_list);
                 }
                 // NB: `:has()` takes no `:has()`, which does not parse.
                 PseudoClassType::Has => {}

@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 26 tests
 
-25 Pass
-1 Fail
+26 Pass
 Pass	Initial color
 Pass	Add .descendant to #shadow_child
 Pass	Remove .descendant from #shadow_child
@@ -14,7 +13,7 @@ Pass	Add .child to #shadow_child:has(.descendant)
 Pass	Remove .child from #shadow_child:has(.descendant)
 Pass	Remove .descendant from #shadow_descendant
 Pass	Add .child to #shadow_child
-Fail	Add .grand_child to #shadow_descendant
+Pass	Add .grand_child to #shadow_descendant
 Pass	Add .host_context to #host
 Pass	Add .descendant to #shadow_descendant.grand_child
 Pass	Remove .descendant from #shadow_descendant.grand_child

@@ -174,14 +174,14 @@ fn collect_compound_hashes(
     compound: crate::css::selector::Selector<'_>,
     hashes: &mut SmallVec<[u32; MAX_REQUIRED_HASHES]>,
 ) -> bool {
+    use super::super::component_matching::{is_host_pseudo_class, mentions};
     use crate::css::selector::{NamespaceType, PseudoClassType, SimpleSelector};
     use crate::css::selector_arena::Nesting;
     let simple_selectors = compound.first_compound().simple_selectors;
-    if simple_selectors.iter().any(|simple| {
-        super::super::component_matching::mentions(&simple, &|simple| {
-            matches!(simple, SimpleSelector::PseudoClass(pseudo_class) if pseudo_class.pseudo_class == PseudoClassType::Host)
-        })
-    }) {
+    if simple_selectors
+        .iter()
+        .any(|simple| mentions(&simple, &is_host_pseudo_class))
+    {
         return false;
     }
     let push = |hash: u32, hashes: &mut SmallVec<[u32; MAX_REQUIRED_HASHES]>| {

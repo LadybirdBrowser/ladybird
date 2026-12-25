@@ -3868,7 +3868,10 @@ impl<'a> Follower<'a> {
         let entry = self.map.relative(query);
         let entry_number = self.map.relative_entry(query);
         let in_shadow_tree = entry.in_shadow_tree;
-        let shadow_root = self.scope_shadow_root(entry_number, anchor)?;
+        let shadow_root = match entry.in_host_context_argument {
+            true => self.shadow_root_around(anchor),
+            false => self.scope_shadow_root(entry_number, anchor)?,
+        };
         let selector = self.index.entry_selector(entry_number);
         let argument = entry.argument(selector);
         let document = self.document;
@@ -3889,6 +3892,12 @@ impl<'a> Follower<'a> {
         evaluator
             .matches_relative_query(selector, argument, in_shadow_tree, anchor, document)
             .ok()
+    }
+
+    fn shadow_root_around(&self, element: StyleNodeID) -> Option<StyleNodeID> {
+        self.projection
+            .shadow_host_of(element)
+            .and_then(|host| self.projection.shadow_root_of(host))
     }
 
     /// The shadow root of the tree the sheet of the rule index entry `entry` is attached to,
@@ -4462,7 +4471,10 @@ impl<'a> Follower<'a> {
         if before && !self.projection.is_connected_on(TransactionFactSide::Before, element) {
             return Some(false);
         }
-        let shadow_root = self.scope_shadow_root(compound.entry, element)?;
+        let shadow_root = match self.map.is_in_host_context_argument(compound) {
+            true => self.shadow_root_around(element),
+            false => self.scope_shadow_root(compound.entry, element)?,
+        };
         // NB: A compound testing names alone is answered by the element's facts, but on the host of
         //     the shadow tree its rule decides in, which is featureless there.
         let names = self.map.operand_names(compound);

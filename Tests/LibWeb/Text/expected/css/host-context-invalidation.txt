@@ -1,0 +1,36 @@
+:host-context(.a) .x, class of the host: false true false
+:host-context(.a) .x, class of an ancestor: false true false
+:host-context(.a) .x, class of the body: false true false
+:host-context(.a) > .x, class of the host: false true false
+:host-context(.a) > .x, class of an ancestor: false true false
+:host-context(.a) > .x, class of the body: false true false
+:is(:host-context(.a), .b) .x, class of the host: false true false
+:is(:host-context(.a), .b) .x, class of an ancestor: false true false
+:is(:host-context(.a), .b) .x, class of the body: false true false
+:host-context(:is(.a)) .x, class of the host: false true false
+:host-context(:is(.a)) .x, class of an ancestor: false true false
+:host-context(:is(.a)) .x, class of the body: false true false
+:host-context(div.a) .x, class of the host: false true false
+:host-context(div.a) .x, class of an ancestor: false true false
+:host-context(div.a) .x, class of the body: false false false
+#c, :host-context(.a) .x, class of the host: false true false
+#c, :host-context(.a) .x, class of an ancestor: false true false
+#c, :host-context(.a) .x, class of the body: false true false
+:host-context(.a):host .x, class of the host: false true false
+:host-context(.a):host .x, class of an ancestor: false true false
+:host-context(.a):host .x, class of the body: false true false
+the host itself: false true false
+:not(): true false true
+attribute: false true false
+id: false true false
+:has(): false true false
+combinator in :is(): false false true false false
+moved out and back: true false true
+nested, class two trees out: false true false
+nested, class of the outer host: false true false
+nested, class in the outer tree: false true false
+shared sheet, below .a and not: true false
+shared sheet, nested in itself: true false true false
+querySelector: false
+querySelector below .a: true, from the document: null
+invalid without an argument: false false false false
