@@ -1124,20 +1124,26 @@ void ProcessManagerWindow::end_selection()
         return;
 
     // Ending a site ends the processes that show it.
-    Vector<QTreeWidgetItem*> items;
+    struct Process {
+        pid_t pid { 0 };
+        u64 child_id { 0 };
+    };
+    Vector<Process> processes;
+    auto append_process = [&](QTreeWidgetItem const* item) {
+        processes.append({ static_cast<pid_t>(item->data(PID, Qt::UserRole).toLongLong()), item->data(PID, ChildIDRole).toULongLong() });
+    };
     auto* selected = m_processes->currentItem();
     if (row_kind(selected) == RowKind::Site) {
         for (int i = 0; i < selected->childCount(); ++i) {
             if (row_kind(selected->child(i)) == RowKind::Process)
-                items.append(selected->child(i));
+                append_process(selected->child(i));
         }
     } else {
-        items.append(selected);
+        append_process(selected);
     }
 
-    for (auto* item : items) {
-        auto pid = static_cast<pid_t>(item->data(PID, Qt::UserRole).toLongLong());
-        auto child_id = item->data(PID, ChildIDRole).toULongLong();
+    // NB: The message runs an event loop of its own, in which refresh() replaces every item.
+    for (auto const& [pid, child_id] : processes) {
         if (!m_source.end_process(child_id))
             QMessageBox::warning(this, tr("Unable to end process"), qformatted("Could not end process {}", pid));
     }
