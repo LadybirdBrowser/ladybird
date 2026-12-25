@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const layers of ["", "@layer a;", "@layer a; @layer b;"]) {
+            const style = document.createElement("style");
+            style.textContent = `${layers} @namespace p "urn:p"; p|a {}`;
+            document.head.append(style);
+            const sheet = style.sheet;
+            const last = sheet.cssRules.length - 1;
+            sheet.insertRule("p|b {}", last + 1);
+            println(sheet.cssRules[last + 1].cssText);
+            sheet.cssRules[last].selectorText = "p|c";
+            println(sheet.cssRules[last].cssText);
+            const match = document.body.appendChild(document.createElementNS("urn:p", "c"));
+            const miss = document.body.appendChild(document.createElementNS("urn:q", "c"));
+            sheet.cssRules[last].style.setProperty("--found", "yes");
+            sheet.insertRule("@media all {}", sheet.cssRules.length);
+            sheet.cssRules[sheet.cssRules.length - 1].insertRule("p|c { --nested: yes }");
+            for (const node of [match, miss]) {
+                const computed = getComputedStyle(node);
+                println([computed.getPropertyValue("--found"), computed.getPropertyValue("--nested")].join());
+                node.remove();
+            }
+            style.remove();
+        }
+    });
+</script>
