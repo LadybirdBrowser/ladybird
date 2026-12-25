@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const delay = 200;
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/shared-worker-script-fetch.js", {
+            status: 200,
+            delay_ms: delay,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const timeAtStart = performance.now();
+            onconnect = event => event.ports[0].postMessage({ timeAtStart, timeOrigin: performance.timeOrigin, url: location.href });`,
+        });
+        const redirect = await server.createEcho("GET", "/shared-worker-script-fetch-redirect.js", {
+            status: 302,
+            headers: { Location: script },
+        });
+
+        for (const type of ["classic", "module"]) {
+            const worker = new SharedWorker(redirect, { type, name: type });
+            const { timeAtStart, timeOrigin, url } = await new Promise((resolve, reject) => {
+                worker.port.onmessage = event => resolve(event.data);
+                worker.onerror = () => reject(new Error("The shared worker failed to load"));
+            });
+            println(`${type}: the worker's URL is the one it was redirected to: ${url === script}`);
+            println(`${type}: the time origin is before the script was fetched: ${timeAtStart >= delay}`);
+            println(`${type}: the time origin is after that of the page: ${timeOrigin >= performance.timeOrigin}`);
+        }
+    });
+</script>

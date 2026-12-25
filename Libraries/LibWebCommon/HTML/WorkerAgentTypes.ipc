@@ -14,3 +14,11 @@ struct Web::HTML::WorkerAgentStartRequest {
     Web::HTML::HostedEnvironmentSettings outside_settings;
     Web::HTML::WorkerAgentOwnerToken owner_token;
 }
+
+[ExistingCpp]
+struct Web::HTML::WorkerScriptResponse {
+    URL::URL url;
+    u16 status;
+    Vector<HTTP::Header> header_list;
+    ByteBuffer body;
+}

@@ -1,0 +1,6 @@
+classic: the worker's URL is the one it was redirected to: true
+classic: the time origin is before the script was fetched: true
+classic: the time origin is after that of the page: true
+module: the worker's URL is the one it was redirected to: true
+module: the time origin is before the script was fetched: true
+module: the time origin is after that of the page: true

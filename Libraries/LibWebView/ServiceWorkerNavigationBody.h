@@ -25,8 +25,8 @@ class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace WebView {
 
-// The body of a response that a service worker gave the fetch event of a navigation, which the service worker's
-// process delivers through a channel. Letting go of the body cancels it.
+// The body of a response that a service worker gave a fetch event of the Hub, which the service worker's process
+// delivers through a channel. Letting go of the body cancels it.
 class WEBVIEW_API ServiceWorkerNavigationBody final
     : public RefCounted<ServiceWorkerNavigationBody>
     , public Weakable<ServiceWorkerNavigationBody> {

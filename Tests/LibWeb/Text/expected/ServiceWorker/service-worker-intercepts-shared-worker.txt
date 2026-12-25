@@ -1,0 +1,4 @@
+Request destination and mode: sharedworker, same-origin
+clientId is the frame's: true
+resultingClientId is the worker's, which is controlled: true
+unregister(): true

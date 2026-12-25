@@ -6,7 +6,11 @@
 
 #pragma once
 
+#include <AK/ByteBuffer.h>
 #include <AK/Utf16String.h>
+#include <AK/Vector.h>
+#include <LibGC/HoldsNoCellEdges.h>
+#include <LibHTTP/Header.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
@@ -32,6 +36,15 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
     TransferDataEncoder outside_port;
     HostedEnvironmentSettings outside_settings;
     WorkerAgentOwnerToken owner_token { 0 };
+};
+
+struct WEBCOMMON_API WorkerScriptResponse {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    URL::URL url;
+    u16 status { 200 };
+    Vector<HTTP::Header> header_list;
+    ByteBuffer body;
 };
 
 }

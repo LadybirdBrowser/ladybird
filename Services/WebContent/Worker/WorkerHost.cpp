@@ -96,8 +96,17 @@ static Web::HTML::WorkerGlobalScope::Owner relevant_owner_to_add(Web::HTML::Seri
         [](Web::HTML::SerializedWindow const& window) -> Web::HTML::WorkerGlobalScope::Owner { return window.associated_document; });
 }
 
+static GC::Ref<Web::Fetch::Infrastructure::ResponseView> response_from_worker_script_response(Web::HTML::WorkerScriptResponse const& script_response)
+{
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    response->set_url_list({ script_response.url });
+    response->set_status(script_response.status);
+    response->set_header_list(HTTP::HeaderList::create(script_response.header_list));
+    return Web::Fetch::Infrastructure::ResponseView::create(response, nullptr);
+}
+
 // https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
-void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder message_port_data, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings_snapshot, Web::HTML::RequestCredentials credentials, bool is_shared, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker)
+void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder message_port_data, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings_snapshot, Web::HTML::RequestCredentials credentials, bool is_shared, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker, Optional<Web::HTML::WorkerScriptResponse> script_response)
 {
     m_is_shared = is_shared;
 
@@ -106,7 +115,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
     auto owner = relevant_owner_to_add(outside_settings_snapshot);
 
     // 3. Let unsafeWorkerCreationTime be the unsafe shared current time.
-    auto unsafe_worker_creation_time = Web::HighResolutionTime::unsafe_shared_current_time();
+    // NB: The Hub takes it.
 
     // 5. Let realm execution context be the result of creating a new realm given agent and the following customizations:
     // NB: A dedicated worker's agent is in its owner's agent cluster. A shared worker's is in a new one, whose
@@ -130,8 +139,9 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
     //         which will need some rework to fix in a nice way is setting up a temporary environment for use in
     //         performing the initial fetch.
     //
-    //         As a workaround for now, set the URL here before setting up the environment settings object.
-    worker_global_scope->set_url(m_url);
+    //         As a workaround for now, set the URL of a dedicated worker here before setting up the environment
+    //         settings object.
+    worker_global_scope->set_url(script_response.has_value() ? script_response->url : m_url);
 
     // 9. Append owner to worker global scope's owner set.
     // AD-HOC: We need to do this slightly out of order compared to the spec. We initialize
@@ -181,7 +191,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
                                  : Web::Fetch::Infrastructure::Request::Destination::Worker;
 
     // In both cases, let performFetch be the following perform the fetch hook given request, isTopLevel, and processCustomFetchResponse:
-    Web::HTML::PerformTheFetchHook perform_fetch = GC::create_function(inside_settings->heap(), GC::captures(inside_settings, outside_settings, worker_global_scope, is_shared, has_process_to_itself), [](auto& inside_settings, auto& outside_settings, auto& worker_global_scope, auto& is_shared, auto& has_process_to_itself, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, Web::HTML::TopLevelModule is_top_level, Web::HTML::ProcessCustomFetchResponse process_custom_fetch_response) {
+    Web::HTML::PerformTheFetchHook perform_fetch = GC::create_function(inside_settings->heap(), GC::captures(inside_settings, outside_settings, worker_global_scope, is_shared, has_process_to_itself, move(script_response)), [](auto& inside_settings, auto& outside_settings, auto& worker_global_scope, auto& is_shared, auto& has_process_to_itself, auto& script_response, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, Web::HTML::TopLevelModule is_top_level, Web::HTML::ProcessCustomFetchResponse process_custom_fetch_response) {
         Web::Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
 
         // 1. If isTopLevel is false, fetch request with processResponseConsumeBody set to processCustomFetchResponse,
@@ -251,6 +261,16 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
             // 10. Run processCustomFetchResponse with response and bodyBytes.
             process_custom_fetch_response->function()(response, body_bytes);
         });
+
+        // NB: As fetch does, this runs the steps in a task.
+        if (script_response.has_value()) {
+            auto process_response_consume_body = GC::Ref { *fetch_algorithms_input.process_response_consume_body };
+            Web::HTML::queue_global_task(Web::HTML::Task::Source::Networking, *inside_settings, GC::create_function(GC::Heap::the(), GC::captures(process_response_consume_body, script_response.release_value()), [](auto& process_response_consume_body, auto& script_response) {
+                auto response = response_from_worker_script_response(script_response);
+                process_response_consume_body->function()(response, Core::ImmutableBytes::adopt(move(script_response.body)));
+            }));
+            return;
+        }
         Web::Fetch::Fetching::fetch(*inside_settings, request, Web::Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
     });
 
