@@ -497,7 +497,7 @@ fn apply_text_overflow_at_right_edge(
         let original_inline_length = line.fragments[index].inline_length;
         let fragment = &mut line.fragments[index];
         let glyph_data = fragment.glyphs.as_mut().unwrap();
-        glyph_data.glyphs = kept;
+        let glyphs_before_cut = std::mem::replace(&mut glyph_data.glyphs, kept);
         glyph_data.width = kept_end;
         glyph_data.derived_placements_end = None;
         fragment.inline_length = CssPixels::nearest_value_for_f32(kept_end);
@@ -508,7 +508,8 @@ fn apply_text_overflow_at_right_edge(
         } else {
             (fragment_start + fragment.inline_length).min(content_right_limit)
         };
-        line.note_text_overflow_elision(fragment_start, original_inline_length, None);
+        line.note_text_overflow_elision(fragment_start, original_inline_length, None)
+            .ellipsis_fragment_glyphs_before_cut = Some(Box::new(glyphs_before_cut));
         for &later in &order[position + 1..] {
             hide_fragment_for_text_overflow(&mut line.fragments[later], context);
         }
@@ -603,7 +604,7 @@ fn apply_text_overflow_at_left_edge(
         let fragment = &mut line.fragments[index];
         kept.update_positions(|_, x, _| *x -= kept_start);
         let glyph_data = fragment.glyphs.as_mut().unwrap();
-        glyph_data.glyphs = kept;
+        let glyphs_before_cut = std::mem::replace(&mut glyph_data.glyphs, kept);
         glyph_data.width -= kept_start;
         glyph_data.derived_placements_end = None;
         fragment.inline_offset += kept_start_px;
@@ -632,7 +633,8 @@ fn apply_text_overflow_at_left_edge(
             line.fragments[index + 1].inline_offset,
             original_inline_length,
             Some(kept_start_px),
-        );
+        )
+        .ellipsis_fragment_glyphs_before_cut = Some(Box::new(glyphs_before_cut));
         line.inline_length = available_inline_size;
         line.clamp_static_position_markers_to_inline_end();
         break;
@@ -6731,7 +6733,7 @@ pub(crate) fn line_physical_horizontal_extent(line: &line_box::LineBoxData) -> C
 // NB: So the content that text-overflow elided still extends the scrollable overflow. This is where the line's content
 //     would be without the ellipsis: overflowing its line box from the inline start edge.
 pub(crate) fn elided_content_rect(line: &line_box::LineBoxData) -> Option<FfiCssPixelRect> {
-    let elision = line.text_overflow_elision?;
+    let elision = line.text_overflow_elision.as_ref()?;
     let inline_length = elision.inline_length;
     let ellipsis_index = line
         .fragments

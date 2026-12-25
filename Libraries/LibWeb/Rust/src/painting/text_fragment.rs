@@ -200,6 +200,24 @@ pub(crate) fn for_each_fragment_of_nodes(
     }
 }
 
+pub(crate) fn for_each_unelided_fragment_of_nodes(
+    layout_arena: &impl PaintRead,
+    node_slots: &[NodeSlotId],
+    mut callback: impl FnMut(NodeSlotId, &FragmentRecord) -> bool,
+) {
+    for &node in node_slots {
+        let Some(block) = containing_block_paintable_of_node(layout_arena, node) else {
+            continue;
+        };
+        let side_data = layout_arena.committed_side_data(block);
+        if let Some(content) = &side_data.inline_content
+            && !content.for_each_unelided_fragment_of(node, |fragment| callback(block, fragment))
+        {
+            return;
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CaretMatch {
     None,
