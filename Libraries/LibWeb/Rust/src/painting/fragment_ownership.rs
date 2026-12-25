@@ -7,7 +7,7 @@
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::node_painting;
-use crate::painting::paint_read::PaintRead;
+use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_rows::PaintableRowsWrite;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,41 +66,48 @@ impl FragmentOwnershipFilter {
     }
 }
 
-pub(crate) fn is_self_painting_inline(layout_arena: &impl PaintRead, paintable: NodeSlotId) -> bool {
-    // Whether this box paints its own foreground (fragments and caret) instead of the
-    // containing block: it forms a group that content must be recorded inside.
-    let data = layout_arena.paintable_data(paintable);
-    node_painting::is_fragmented_inline(layout_arena, paintable)
-        && (data.establishes_stacking_context || crate::painting::style_queries::is_positioned(layout_arena, paintable))
+// Whether this inline box paints its own foreground (fragments and caret)
+// instead of the containing block: it forms a group that content must be
+// recorded inside.
+fn paints_own_foreground<'a>(arena: &impl PaintRead, id: NodeSlotId, row: impl PaintRow<'a>) -> bool {
+    arena.paintable_data(id).establishes_stacking_context || row.is_positioned()
 }
 
-pub(crate) fn nearest_fragmented_inline_ancestor(
-    layout_arena: &impl PaintRead,
+pub(crate) fn is_self_painting_inline(arena: &impl PaintRead, id: NodeSlotId) -> bool {
+    arena
+        .node(id)
+        .is_some_and(|row| row.is_fragmented_inline() && paints_own_foreground(arena, id, row))
+}
+
+/// Keep each ancestor's row for both the paint checks and the next step up the tree.
+fn find_inline_ancestor<'a, A: PaintRead>(
+    arena: &'a A,
     node: NodeSlotId,
+    include: impl Fn(NodeSlotId, A::Row<'a>) -> bool,
 ) -> Option<NodeSlotId> {
-    let mut ancestor = layout_arena.node_parent_if_live(node);
-    while let Some(candidate) = ancestor {
-        let display = layout_arena.node_style_if_live(candidate).map(|style| style.display());
-        if !display.is_some_and(|display| display.is_inline_outside() && display.is_flow_inside()) {
+    let mut candidate = arena.node_parent_if_live(node)?;
+    while !candidate.is_invalid() {
+        let row = arena.node(candidate)?;
+        let display = row.style()?.display();
+        if !display.is_inline_outside() || !display.is_flow_inside() {
             break;
         }
-        if node_painting::is_fragmented_inline(layout_arena, candidate) {
+        if row.is_fragmented_inline() && include(candidate, row) {
             return Some(candidate);
         }
-        ancestor = layout_arena.node_parent_if_live(candidate);
+        candidate = row.parent();
     }
     None
 }
 
-pub(crate) fn nearest_self_painting_inline_box(layout_arena: &impl PaintRead, node: NodeSlotId) -> Option<NodeSlotId> {
-    let mut ancestor = nearest_fragmented_inline_ancestor(layout_arena, node);
-    while let Some(candidate) = ancestor {
-        if layout_arena.paintable_row_is_populated(candidate) && is_self_painting_inline(layout_arena, candidate) {
-            return Some(candidate);
-        }
-        ancestor = nearest_fragmented_inline_ancestor(layout_arena, candidate);
-    }
-    None
+pub(crate) fn nearest_fragmented_inline_ancestor(arena: &impl PaintRead, node: NodeSlotId) -> Option<NodeSlotId> {
+    find_inline_ancestor(arena, node, |_, _| true)
+}
+
+pub(crate) fn nearest_self_painting_inline_box(arena: &impl PaintRead, node: NodeSlotId) -> Option<NodeSlotId> {
+    find_inline_ancestor(arena, node, |candidate, row| {
+        arena.paintable_row_is_populated(candidate) && paints_own_foreground(arena, candidate, row)
+    })
 }
 
 pub(crate) fn assign_fragment_ownership(layout_arena: &mut impl PaintableRowsWrite, viewport: NodeSlotId) {

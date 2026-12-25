@@ -195,13 +195,16 @@ pub(crate) fn own_ink_overflow(
             if !source.paintable_row_is_populated(piece.node) {
                 return;
             }
-            let piece_owner = if fragment_ownership::is_self_painting_inline(source, piece.node) {
-                piece.node
-            } else {
-                fragment_ownership::nearest_self_painting_inline_box(source, piece.node).unwrap_or(root)
-            };
-            if piece.node != owner && piece_owner != owner {
-                return;
+            // Each box includes its own pieces even when an ancestor
+            // paints them. Only look up the owner of other boxes' pieces.
+            if piece.node != owner {
+                if fragment_ownership::is_self_painting_inline(source, piece.node) {
+                    return;
+                }
+                let ancestor = fragment_ownership::nearest_self_painting_inline_box(source, piece.node);
+                if ancestor.unwrap_or(root) != owner {
+                    return;
+                }
             }
             let border_box = CssPixelRect::from(piece.border_box_rect)
                 .translated_by(positions.of_line(side.lines(), piece.line_index as usize));
