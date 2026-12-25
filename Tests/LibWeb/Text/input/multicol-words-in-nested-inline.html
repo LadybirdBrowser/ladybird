@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    #columns { columns: 2; column-gap: 20px; font: 10px/20px Ahem; widows: 1; orphans: 1; }
+    #shifted { position: relative; left: 3px; }
+</style>
+<div id="columns"><div><span id="shifted"><span id="words">aa bb cc dd ee ff gg hh ii jj kk ll mm nn oo pp qq rr ss tt</span></span></div></div>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const columns = document.getElementById("columns");
+        const text = document.getElementById("words").firstChild;
+        for (const width of [320, 260, 320]) {
+            columns.style.width = width + "px";
+            const origin = columns.getBoundingClientRect();
+            println(`height ${origin.height}`);
+            for (const word of ["ee", "kk", "mm", "tt"]) {
+                const start = text.data.indexOf(word);
+                const range = document.createRange();
+                range.setStart(text, start);
+                range.setEnd(text, start + 2);
+                const rect = range.getBoundingClientRect();
+                println(`${word} at ${rect.left - origin.left},${rect.top - origin.top}`);
+            }
+        }
+    });
+</script>
