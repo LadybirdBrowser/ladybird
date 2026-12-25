@@ -7,7 +7,6 @@
 #include <AK/Utf16String.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Location.h>
@@ -15,26 +14,18 @@
 #include <LibWeb/HTML/RemoteWindow.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 
-// NB: The engine functions that the Rust bindings of the members of Window and of the worker global scopes call. The
-//     Rust bindings check the this value and pass the start of its cell, the DOM::EventTarget of the global scope, and
-//     whether it is a Window where a member of WindowOrWorkerGlobalScope runs on either.
+// NB: The engine functions that the Rust bindings of the members of Window call. The Rust bindings check the this value
+//     and pass the start of its cell, the DOM::EventTarget of the Window.
 
 namespace Web::HTML {
 
 static Window& as_window(DOM::EventTarget* target)
 {
     return static_cast<Window&>(*target);
-}
-
-static WorkerGlobalScope& as_worker_global_scope(DOM::EventTarget* target)
-{
-    return static_cast<WorkerGlobalScope&>(*target);
 }
 
 extern "C" {
@@ -57,10 +48,6 @@ RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
-GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
-GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget*);
-GC::ForeignCell* web_html_service_worker_global_scope_state(DOM::EventTarget*);
-GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget*);
 }
 
 bool web_html_window_associated_document_is_sandboxed_from_modals(DOM::EventTarget* target)
@@ -168,26 +155,6 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)
 {
     steps.function()(now);
-}
-
-GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)
-{
-    return as_worker_global_scope(target).state().ptr();
-}
-
-GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget* target)
-{
-    return static_cast<DedicatedWorkerGlobalScope&>(*target).dedicated_worker_state().ptr();
-}
-
-GC::ForeignCell* web_html_service_worker_global_scope_state(DOM::EventTarget* target)
-{
-    return static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).service_worker_state().ptr();
-}
-
-GC::Cell* web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(DOM::EventTarget* target)
-{
-    return as_worker_global_scope(target).import_scripts_perform_the_fetch_hook().ptr();
 }
 
 }

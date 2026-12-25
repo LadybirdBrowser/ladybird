@@ -46,9 +46,13 @@ GC_DEFINE_ALLOCATOR(WorkerGlobalScope);
 
 WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
     : DOM::EventTarget()
-    , m_state(*web_html_worker_global_scope_create(*this, page, PolicyContainer::create().leak_ref()))
 {
+    // NB: Rust reads a WorkerGlobalScope as the WorkerGlobalScopePrefix it starts with.
+    static_assert(offsetof(WorkerGlobalScope, m_core) == offsetof(DOM::RustFFI::WorkerGlobalScopePrefix, core));
+    static_assert(offsetof(WorkerGlobalScope, m_core) >= sizeof(DOM::EventTarget));
+
     set_event_target_core_flag(DOM::RustFFI::EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE);
+    m_core.state = *web_html_worker_global_scope_create(*this, page, PolicyContainer::create().leak_ref());
 }
 
 WorkerGlobalScope::~WorkerGlobalScope() = default;
@@ -56,74 +60,74 @@ WorkerGlobalScope::~WorkerGlobalScope() = default;
 void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_state);
+    visitor.visit(m_core.state);
 }
 
 Web::Page* WorkerGlobalScope::page()
 {
-    return web_html_worker_global_scope_page(m_state);
+    return web_html_worker_global_scope_page(state());
 }
 
 void WorkerGlobalScope::set_internal_port(GC::Ref<MessagePort> port)
 {
-    web_html_worker_global_scope_set_internal_port(m_state, port);
+    web_html_worker_global_scope_set_internal_port(state(), port);
 }
 
 void WorkerGlobalScope::set_type(WorkerType type)
 {
-    web_html_worker_global_scope_set_type(m_state, type);
+    web_html_worker_global_scope_set_type(state(), type);
 }
 
 URL::URL WorkerGlobalScope::url() const
 {
     URL::URL url;
-    web_html_worker_global_scope_url(m_state, &url, URL::URL::set_from_rust_callback);
+    web_html_worker_global_scope_url(state(), &url, URL::URL::set_from_rust_callback);
     return url;
 }
 
 void WorkerGlobalScope::set_url(URL::URL const& url)
 {
-    web_html_worker_global_scope_set_url(m_state, url.to_rust());
+    web_html_worker_global_scope_set_url(state(), url.to_rust());
 }
 
 void WorkerGlobalScope::set_name(Utf16String const& name)
 {
-    web_html_worker_global_scope_set_name(m_state, name.raw_identity());
+    web_html_worker_global_scope_set_name(state(), name.raw_identity());
 }
 
 bool WorkerGlobalScope::cross_origin_isolated_capability() const
 {
-    return web_html_worker_global_scope_cross_origin_isolated_capability(m_state);
+    return web_html_worker_global_scope_cross_origin_isolated_capability(state());
 }
 
 void WorkerGlobalScope::set_cross_origin_isolated_capability(bool cross_origin_isolated_capability)
 {
-    web_html_worker_global_scope_set_cross_origin_isolated_capability(m_state, cross_origin_isolated_capability);
+    web_html_worker_global_scope_set_cross_origin_isolated_capability(state(), cross_origin_isolated_capability);
 }
 
 bool WorkerGlobalScope::is_closing() const
 {
-    return web_html_worker_global_scope_is_closing(m_state);
+    return web_html_worker_global_scope_is_closing(state());
 }
 
 NonnullRefPtr<PolicyContainer> WorkerGlobalScope::policy_container() const
 {
-    return *web_html_worker_global_scope_policy_container(m_state);
+    return *web_html_worker_global_scope_policy_container(state());
 }
 
 void WorkerGlobalScope::set_policy_container(NonnullRefPtr<PolicyContainer> policy_container)
 {
-    web_html_worker_global_scope_set_policy_container(m_state, policy_container.leak_ref());
+    web_html_worker_global_scope_set_policy_container(state(), policy_container.leak_ref());
 }
 
 void WorkerGlobalScope::initialize_policy_container(GC::Ref<Fetch::Infrastructure::ResponseView const> response, GC::Ref<EnvironmentSettingsObject> environment)
 {
-    web_html_worker_global_scope_initialize_policy_container(m_state, response, environment);
+    web_html_worker_global_scope_initialize_policy_container(state(), response, environment);
 }
 
 bool WorkerGlobalScope::check_embedder_policy(EmbedderPolicy const& owner_policy) const
 {
-    return web_html_worker_global_scope_check_embedder_policy(m_state, owner_policy.value);
+    return web_html_worker_global_scope_check_embedder_policy(state(), owner_policy.value);
 }
 
 void WorkerGlobalScope::append_to_owner_set(Owner const& owner)
@@ -132,27 +136,27 @@ void WorkerGlobalScope::append_to_owner_set(Owner const& owner)
         auto policy_container = create_a_policy_container_from_serialized_policy_container(owner.relevant_settings_object_policy_container);
         URL::RustIntegration::lend_origin_to_ffi(owner.site_for_cookies, [&](URL::FFI::FfiOrigin const& site_for_cookies) {
             if constexpr (IsSame<RemoveCVReference<decltype(owner)>, SerializedDocument>)
-                web_html_worker_global_scope_append_document_to_owner_set(m_state, site_for_cookies, owner.relevant_settings_object_is_secure_context, policy_container.leak_ref());
+                web_html_worker_global_scope_append_document_to_owner_set(state(), site_for_cookies, owner.relevant_settings_object_is_secure_context, policy_container.leak_ref());
             else
-                web_html_worker_global_scope_append_worker_global_scope_to_owner_set(m_state, site_for_cookies, owner.relevant_settings_object_is_secure_context, policy_container.leak_ref(), owner.is_supported_animation_frame_provider);
+                web_html_worker_global_scope_append_worker_global_scope_to_owner_set(state(), site_for_cookies, owner.relevant_settings_object_is_secure_context, policy_container.leak_ref(), owner.is_supported_animation_frame_provider);
         });
     });
 }
 
 void WorkerGlobalScope::clear_owner_set()
 {
-    web_html_worker_global_scope_clear_owner_set(m_state);
+    web_html_worker_global_scope_clear_owner_set(state());
 }
 
 bool WorkerGlobalScope::owner_is_secure_context(size_t index) const
 {
-    return web_html_worker_global_scope_owner_is_secure_context(m_state, index);
+    return web_html_worker_global_scope_owner_is_secure_context(state(), index);
 }
 
 URL::Origin WorkerGlobalScope::site_for_cookies() const
 {
     Optional<URL::Origin> site_for_cookies;
-    web_html_worker_global_scope_site_for_cookies(m_state, &site_for_cookies, [](void* site_for_cookies, URL::FFI::FfiOrigin const* origin) {
+    web_html_worker_global_scope_site_for_cookies(state(), &site_for_cookies, [](void* site_for_cookies, URL::FFI::FfiOrigin const* origin) {
         *static_cast<Optional<URL::Origin>*>(site_for_cookies) = URL::RustIntegration::origin_from_ffi(*origin);
     });
     return site_for_cookies.release_value();
@@ -160,7 +164,7 @@ URL::Origin WorkerGlobalScope::site_for_cookies() const
 
 void WorkerGlobalScope::terminate_a_worker()
 {
-    web_html_terminate_a_worker(m_state);
+    web_html_terminate_a_worker(state());
 }
 
 }

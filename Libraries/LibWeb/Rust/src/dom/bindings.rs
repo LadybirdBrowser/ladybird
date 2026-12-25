@@ -522,24 +522,24 @@ pub fn event_target_is_node(cx: impl OnMainThread, this: &EventTargetCell) -> bo
     target.as_node().is_some()
 }
 
-/// The Window object that the C++ object a wrapper wraps is, as an event target, if it is one.
+/// The event target that the C++ object a wrapper wraps is, if it is one that has any of the EVENT_TARGET_* flags.
 ///
 /// # Safety
 ///
 /// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
 /// object.
 #[inline(always)]
-pub unsafe fn wrappable_as_window(
+pub unsafe fn wrappable_as_event_target_with_flag(
     cx: impl OnMainThread,
     wrappable: NonNull<c_void>,
+    flags: u8,
 ) -> Option<NonNull<EventTargetCell>> {
-    // NB: A Window is an event target whose cell starts where the Window's does, as EventTarget is its primary base
-    //     class, and which has the EVENT_TARGET_IS_WINDOW flag from its construction on.
     // SAFETY: Guaranteed by the caller.
-    let is_window = unsafe {
-        wrappable_is_event_target(wrappable) && event_target_is_window(cx, wrappable.cast::<EventTargetCell>().as_ref())
+    let has_flag = unsafe {
+        wrappable_is_event_target(wrappable)
+            && event_target_has_flag(cx, wrappable.cast::<EventTargetCell>().as_ref(), flags)
     };
-    is_window.then_some(wrappable.cast())
+    has_flag.then_some(wrappable.cast())
 }
 
 /// Whether the event target is a Window object.

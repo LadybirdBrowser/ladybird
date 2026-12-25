@@ -58,9 +58,6 @@ bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request con
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/fetch_client.rs.
 void web_html_remote_environment_settings_ref(RemoteEnvironmentSettings const&);
 void web_html_remote_environment_settings_unref(RemoteEnvironmentSettings const&);
-
-// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
-bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject&);
 }
 
 static RawFetchClient raw_fetch_client(FetchClient const& fetch_client)
@@ -107,13 +104,6 @@ void web_html_script_base_url(Script& script, void* base_url, void (*on_url)(voi
         return;
     auto rust_url = script.base_url()->to_rust();
     on_url(base_url, &rust_url);
-}
-
-// Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
-bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject& settings_object)
-{
-    auto const& global_object = settings_object.global_object_impl();
-    return global_object.implements_interface("WorkletGlobalScope"_string) || global_object.implements_interface("ServiceWorkerGlobalScope"_string);
 }
 
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>& on_complete, Script* script)

@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/History.h>
 #include <LibWeb/HTML/Navigable.h>
@@ -26,14 +25,12 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/MediaCapture/MediaDevices.h>
 #include <LibWeb/NavigationTiming/PerformanceNavigationTiming.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -84,7 +81,6 @@ bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSetti
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
-bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable*);
 void web_bindings_mime_type_for_upload(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
 
 // What the bucket file system of an environment answered, declared on the Rust side in
@@ -120,7 +116,6 @@ struct FfiFileSystemRequest {
     u64 capacity;
 };
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
-bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 Page* web_bindings_document_page(DOM::Document*);
 HTML::BrowsingContext* web_bindings_document_browsing_context(DOM::Document*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
@@ -151,7 +146,6 @@ void web_bindings_document_previous_document_unload_timing(DOM::Document const*,
 NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
 void web_bindings_document_set_navigation_timing_entry(DOM::Document*, NavigationTiming::PerformanceNavigationTiming*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
-HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
@@ -209,11 +203,6 @@ u8 web_navigator_compatibility_mode()
     return to_underlying(ResourceLoader::navigator_compatibility_mode());
 }
 
-bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable* wrappable)
-{
-    return wrappable && is<HTML::DedicatedWorkerGlobalScope>(*wrappable);
-}
-
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject* environment, FfiFileSystemRequest const* ffi_request, FfiFileSystemResponse* ffi_response, void* ctx, void (*on_child_name)(void*, u8 const*, size_t))
 {
     auto to_string = [](u8 const* characters, size_t length) {
@@ -264,11 +253,6 @@ void web_bindings_mime_type_for_upload(u8 const* name, size_t name_length, void*
 {
     auto mime_type = Core::mime_type_for_upload({ name, name_length });
     on_mime_type(ctx, mime_type.bytes().data(), mime_type.length());
-}
-
-bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
-{
-    return wrappable && is<ServiceWorker::ServiceWorkerGlobalScope>(*wrappable);
 }
 
 Page* web_bindings_document_page(DOM::Document* document)
@@ -465,11 +449,6 @@ bool web_bindings_environment_settings_object_cross_origin_isolated_capability(H
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_id)(void*, ReadonlyBytes))
 {
     on_id(ctx, settings_object->id.to_string().bytes());
-}
-
-HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable* wrappable)
-{
-    return wrappable ? as_if<HTML::WorkerGlobalScope>(*wrappable) : nullptr;
 }
 
 bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject* settings_object, u64* agent_cluster)

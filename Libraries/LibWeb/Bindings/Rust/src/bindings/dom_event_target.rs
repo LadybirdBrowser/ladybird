@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, Realm, ThrowCompletionOr, Value, Vm, wrappable_of};
-use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell, OnMainThreadByContract};
 use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE};
 
 use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
@@ -53,13 +53,21 @@ impl DomEventTarget {
     /// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
     pub(crate) unsafe fn global_scope_of_wrappable(vm: &Vm, wrappable: NonNull<c_void>) -> Option<Self> {
         // SAFETY: Guaranteed by the caller.
-        let target = unsafe { dom_bindings::wrappable_is_event_target(wrappable) }.then(|| Self(wrappable.cast()))?;
-        dom_bindings::event_target_has_flag(
-            on_main_thread(vm),
-            target.cell(),
-            EVENT_TARGET_IS_WINDOW | EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
-        )
-        .then_some(target)
+        unsafe {
+            dom_bindings::wrappable_as_event_target_with_flag(
+                on_main_thread(vm),
+                wrappable,
+                EVENT_TARGET_IS_WINDOW | EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
+            )
+        }
+        .map(Self)
+    }
+
+    /// Whether the event target has any of the EVENT_TARGET_* flags.
+    #[inline(always)]
+    pub(crate) fn has_flag(&self, flags: u8) -> bool {
+        // SAFETY: A DomEventTarget lives only on the stack of the main thread.
+        dom_bindings::event_target_has_flag(unsafe { OnMainThreadByContract::new() }, self.cell(), flags)
     }
 
     /// The event target that the object wraps, if it is a wrapper of one.

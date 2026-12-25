@@ -17,6 +17,8 @@ use libfetch_rust::infrastructure::http::response::{CacheState, ResponseType};
 use libhttp_rust::cache::CacheMode;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
+use libweb_rust::dom::event_target::EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE;
+use libweb_rust::service_worker::service_worker_global_scope::ServiceWorkerGlobalScopeCore;
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use crate::bindings::WebIdlResult;
@@ -51,7 +53,8 @@ use crate::service_worker::service_worker_registration::{
 use crate::service_worker::{ServiceWorkerDescriptor, ServiceWorkerRegistrationSnapshot};
 
 unsafe extern "C" {
-    fn web_html_service_worker_global_scope_state(global_scope: *mut c_void) -> NonNull<c_void>;
+    /// The HTML::PerformTheFetchHook that runs web_service_worker_global_scope_import_scripts_perform_the_fetch_hook().
+    fn web_service_worker_create_import_scripts_perform_the_fetch_hook(global_scope: NonNull<c_void>) -> *mut c_void;
 
     /// Tells the Hub that skipWaiting() was called.
     fn web_service_worker_skip_waiting(settings_object: *mut c_void, callback: NonNull<c_void>);
@@ -122,8 +125,11 @@ impl ServiceWorkerGlobalScope {
     ///
     /// `global_scope` must be the start of the cell of a live ServiceWorkerGlobalScope.
     pub(crate) unsafe fn of(global_scope: *mut c_void) -> ServiceWorkerGlobalScopeRef {
-        // SAFETY: Guaranteed by the caller, and LibWeb returns the live cell that it holds.
-        unsafe { Gc::from_non_null(web_html_service_worker_global_scope_state(global_scope).cast()) }
+        // SAFETY: Guaranteed by the caller, and a ServiceWorkerGlobalScope keeps its state alive.
+        unsafe {
+            let core = ServiceWorkerGlobalScopeCore::of(NonNull::new_unchecked(global_scope));
+            Gc::from_non_null(core.state().cast())
+        }
     }
 
     pub(crate) fn service_worker(&self) -> ServiceWorkerDescriptor {
@@ -448,9 +454,19 @@ fn is_a_bad_import_script_response(response: &ResponseFields, kind: ImportedScri
 }
 
 /// The ServiceWorkerGlobalScope that the event target is.
-fn service_worker_global_scope(this: &DomEventTarget) -> ServiceWorkerGlobalScopeRef {
-    // SAFETY: The bindings run the members of a ServiceWorkerGlobalScope on a live one.
+pub(crate) fn service_worker_global_scope(this: &DomEventTarget) -> ServiceWorkerGlobalScopeRef {
+    assert!(this.has_flag(EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE));
+    // SAFETY: The event target is a live ServiceWorkerGlobalScope.
     unsafe { ServiceWorkerGlobalScope::of(global_scope_cell(this)) }
+}
+
+pub(crate) fn create_import_scripts_perform_the_fetch_hook(global_scope: ServiceWorkerGlobalScopeRef) -> CppCell {
+    // SAFETY: LibWeb returns a live hook.
+    unsafe {
+        CppCell::from_raw(web_service_worker_create_import_scripts_perform_the_fetch_hook(
+            global_scope.as_non_null().cast(),
+        ))
+    }
 }
 
 /// https://cookiestore.spec.whatwg.org/#dom-serviceworkerglobalscope-cookiestore

@@ -9,6 +9,7 @@
 #include <LibCore/ImmutableBytes.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
+#include <LibWeb/HTML/Scripting/Fetching.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
@@ -25,8 +26,6 @@ class WEB_API ServiceWorkerGlobalScope : public HTML::WorkerGlobalScope {
 public:
     virtual ~ServiceWorkerGlobalScope() override;
 
-    GC::Ref<GC::ForeignCell> service_worker_state() const { return m_service_worker_state; }
-
     void set_service_worker(ServiceWorkerDescriptor const&);
     void set_registration(ServiceWorkerRegistrationSnapshot const&);
     void service_worker_state_changed(ServiceWorkerDescriptor const&);
@@ -37,7 +36,6 @@ public:
     void set_registration_is_stale(bool);
     void set_imported_script_resources(Vector<ServiceWorkerScriptResource>);
 
-    virtual HTML::PerformTheFetchHook import_scripts_perform_the_fetch_hook() override;
     HTML::PerformTheFetchHook module_scripts_perform_the_fetch_hook(GC::Ref<Fetch::Infrastructure::ResponseView> script_response, Core::ImmutableBytes const& script_body);
     bool is_async_module(HTML::ModuleScript&) const;
 
@@ -47,8 +45,9 @@ protected:
 private:
     virtual void visit_edges(Cell::Visitor&) override;
 
-    // The ServiceWorkerGlobalScope of Bindings/Rust/src/service_worker/service_worker_global_scope.rs.
-    GC::Ref<GC::ForeignCell> m_service_worker_state;
+    GC::Ref<GC::ForeignCell> service_worker_state() const { return m_core.state.as_nonnull(); }
+
+    alignas(HTML::WorkerGlobalScope) DOM::RustFFI::ServiceWorkerGlobalScopeCore m_core {};
 };
 
 }

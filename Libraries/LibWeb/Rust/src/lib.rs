@@ -51,6 +51,7 @@ pub(crate) mod painting;
 pub(crate) use libweb_css_parser::platform;
 pub(crate) mod render_state;
 pub mod selection;
+pub mod service_worker;
 pub(crate) mod stage;
 pub(crate) mod stage_thread;
 pub(crate) mod style_layout_pool;

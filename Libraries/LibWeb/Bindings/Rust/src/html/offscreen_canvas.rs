@@ -18,6 +18,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::global_object::{dedicated_worker_global_scope_from_global_object, global_object_is_window};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
@@ -29,6 +30,7 @@ use crate::file_api::blob::Blob;
 use crate::html::canvas_bitmap::{
     CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization, type_is_jpeg,
 };
+use crate::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScope;
 use crate::html::html_canvas_element::{RenderingContextSettingsType, convert_rendering_context_options};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::offscreen_canvas_base::OffscreenRenderingContext;
@@ -38,12 +40,8 @@ use crate::web_gl::state::{ContextRef, WebGLVersion, drawing_buffer_dimension};
 
 unsafe extern "C" {
     /// Has the page of the settings object commit the frame of the OffscreenCanvas to its placeholder canvas element
-    /// in its next rendering update, if the global object of the settings object is one that commits frames. Returns
-    /// whether it will.
-    fn web_offscreen_canvas_enqueue_placeholder_commit(
-        settings_object: *mut c_void,
-        offscreen_canvas: *mut c_void,
-    ) -> bool;
+    /// in its next rendering update, which this requests if the global object of the settings object is a Window.
+    fn web_offscreen_canvas_enqueue_placeholder_commit(settings_object: *mut c_void, offscreen_canvas: *mut c_void);
     /// Commits the frame of the canvas with the source canvas id, if it has one, to the placeholder canvas that the
     /// link names, in the Compositor of the page of the settings object, after flushing the stream of the commands of
     /// 2D canvases if asked to.
@@ -582,10 +580,18 @@ impl OffscreenCanvas {
 
         // FIXME: Commit frames of OffscreenCanvases in shared and service workers.
         let settings_object = this.environment_settings_object();
-        // SAFETY: The settings object and the cell are live.
-        if unsafe { web_offscreen_canvas_enqueue_placeholder_commit(settings_object.as_ptr(), cell_into_abi(this)) } {
-            this.placeholder_commit_is_pending.set(true);
+        let global_object = settings_object.global_object();
+        let dedicated_worker = dedicated_worker_global_scope_from_global_object(global_object);
+        if dedicated_worker.is_none() && !global_object_is_window(global_object) {
+            return;
         }
+
+        // SAFETY: The settings object and the cell are live.
+        unsafe { web_offscreen_canvas_enqueue_placeholder_commit(settings_object.as_ptr(), cell_into_abi(this)) };
+        if let Some(dedicated_worker) = dedicated_worker {
+            DedicatedWorkerGlobalScope::schedule_rendering_update(dedicated_worker);
+        }
+        this.placeholder_commit_is_pending.set(true);
     }
 
     /// Commits the frame of the OffscreenCanvas to its placeholder canvas element.

@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/Scripting/Fetching.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
 
@@ -44,18 +43,6 @@ public:
     using Owner = Variant<SerializedDocument, SerializedWorkerGlobalScope>;
 
     virtual ~WorkerGlobalScope() override;
-
-    // Following methods are from the WorkerGlobalScope IDL definition
-    // https://html.spec.whatwg.org/multipage/workers.html#the-workerglobalscope-common-interface
-
-    // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
-    GC::Ref<WorkerGlobalScope const> self() const { return *this; }
-
-    virtual PerformTheFetchHook import_scripts_perform_the_fetch_hook() { return nullptr; }
-
-    // Non-IDL public methods
-
-    GC::Ref<GC::ForeignCell> state() const { return m_state; }
 
     URL::URL url() const;
     void set_url(URL::URL const&);
@@ -91,9 +78,10 @@ protected:
 
     virtual void visit_edges(Cell::Visitor&) override;
 
+    GC::Ref<GC::ForeignCell> state() const { return m_core.state.as_nonnull(); }
+
 private:
-    // The WorkerGlobalScope of Bindings/Rust/src/html/worker_global_scope.rs.
-    GC::Ref<GC::ForeignCell> m_state;
+    DOM::RustFFI::WorkerGlobalScopeCore m_core {};
 };
 
 }

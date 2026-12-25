@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use ak::time::Duration;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Trace, Value, Vm};
+use libweb_rust::html::dedicated_worker_global_scope::DedicatedWorkerGlobalScopeCore;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -27,10 +28,6 @@ use crate::html::structured_serialize::TransferListEntry;
 pub(crate) use crate::html::window_or_worker_global_scope::{cancel_animation_frame, request_animation_frame};
 use crate::html::worker_global_scope::{Owner, WorkerGlobalScope, WorkerGlobalScopeRef, worker_global_scope};
 use crate::platform::timer::CppTimer;
-
-unsafe extern "C" {
-    fn web_html_dedicated_worker_global_scope_state(global_scope: *mut c_void) -> NonNull<c_void>;
-}
 
 // https://html.spec.whatwg.org/multipage/workers.html#dedicatedworkerglobalscope
 #[derive(Trace)]
@@ -56,8 +53,11 @@ impl DedicatedWorkerGlobalScope {
     ///
     /// `global_scope` must be the start of the cell of a live DedicatedWorkerGlobalScope.
     pub(crate) unsafe fn of(global_scope: *mut c_void) -> DedicatedWorkerGlobalScopeRef {
-        // SAFETY: Guaranteed by the caller, and LibWeb returns the live cell that it holds.
-        unsafe { Gc::from_non_null(web_html_dedicated_worker_global_scope_state(global_scope).cast()) }
+        // SAFETY: Guaranteed by the caller, and a DedicatedWorkerGlobalScope keeps its state alive.
+        unsafe {
+            let core = DedicatedWorkerGlobalScopeCore::of(NonNull::new_unchecked(global_scope));
+            Gc::from_non_null(core.state().cast())
+        }
     }
 
     // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#concept-AnimationFrameProvider-supported
@@ -209,13 +209,6 @@ pub extern "C" fn web_html_dedicated_worker_global_scope_is_supported(
     global_scope: DedicatedWorkerGlobalScopeRef,
 ) -> bool {
     global_scope.is_supported()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_dedicated_worker_global_scope_schedule_rendering_update(
-    global_scope: DedicatedWorkerGlobalScopeRef,
-) {
-    DedicatedWorkerGlobalScope::schedule_rendering_update(global_scope);
 }
 
 #[unsafe(no_mangle)]

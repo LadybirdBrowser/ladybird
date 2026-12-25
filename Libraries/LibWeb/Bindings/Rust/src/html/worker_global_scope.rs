@@ -18,6 +18,10 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Vm};
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use liburl_rust::{FfiOrigin, RustUrl, Url};
+use libweb_rust::dom::event_target::{
+    EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE,
+};
+use libweb_rust::html::worker_global_scope::WorkerGlobalScopeCore;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -55,12 +59,9 @@ use crate::html::worker::WorkerType;
 use crate::html::worker_location::WorkerLocation;
 use crate::html::worker_navigator::WorkerNavigator;
 use crate::page::page::CppPage;
-
-unsafe extern "C" {
-    fn web_html_worker_global_scope_state(global_scope: *mut c_void) -> NonNull<c_void>;
-    /// The perform the fetch hook that importScripts() runs in the worker, or null.
-    fn web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(global_scope: *mut c_void) -> *mut c_void;
-}
+use crate::service_worker::service_worker_global_scope::{
+    create_import_scripts_perform_the_fetch_hook, service_worker_global_scope,
+};
 
 // https://html.spec.whatwg.org/multipage/workers.html#the-workerglobalscope-common-interface
 #[derive(Trace)]
@@ -174,8 +175,11 @@ impl WorkerGlobalScope {
     ///
     /// `global_scope` must be the start of the cell of a live WorkerGlobalScope.
     pub(crate) unsafe fn of(global_scope: *mut c_void) -> WorkerGlobalScopeRef {
-        // SAFETY: Guaranteed by the caller, and LibWeb returns the live cell that it holds.
-        unsafe { Gc::from_non_null(web_html_worker_global_scope_state(global_scope).cast()) }
+        // SAFETY: Guaranteed by the caller, and a WorkerGlobalScope keeps its state alive.
+        unsafe {
+            let core = WorkerGlobalScopeCore::of(NonNull::new_unchecked(global_scope));
+            Gc::from_non_null(core.state().cast())
+        }
     }
 
     pub(crate) fn event_target(&self) -> &CppEventTarget {
@@ -392,7 +396,8 @@ impl WorkerGlobalScope {
 
 /// The WorkerGlobalScope that the event target is.
 pub(crate) fn worker_global_scope(this: &DomEventTarget) -> WorkerGlobalScopeRef {
-    // SAFETY: The bindings run the members of a WorkerGlobalScope on a live one.
+    assert!(this.has_flag(EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE));
+    // SAFETY: The event target is a live WorkerGlobalScope.
     unsafe { WorkerGlobalScope::of(global_scope_cell(this)) }
 }
 
@@ -438,13 +443,9 @@ pub(crate) fn import_scripts(
     //              this's relevant global object, url, "WorkerGlobalScope importScripts", and "script" to urlStrings.
 
     // 3. Import scripts into worker global scope given this and urlStrings.
-    // SAFETY: The global scope is live, and LibWeb returns null or a live hook.
-    let perform_fetch = unsafe {
-        NonNull::new(web_html_worker_global_scope_import_scripts_perform_the_fetch_hook(
-            global_scope_cell(this),
-        ))
-        .map(|perform_fetch| CppCell::from_raw(perform_fetch.as_ptr()))
-    };
+    let perform_fetch = this
+        .has_flag(EVENT_TARGET_IS_SERVICE_WORKER_GLOBAL_SCOPE)
+        .then(|| create_import_scripts_perform_the_fetch_hook(service_worker_global_scope(this)));
     worker_global_scope(this).import_scripts(cx.vm(), &urls, perform_fetch.as_ref())
 }
 
