@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<style>
+    div {
+        text-transform: capitalize;
+        white-space: pre;
+    }
+</style>
+<script src="../include.js"></script>
+<div id="target"></div>
+<!-- Dutch text goes through the Unicode library, and capitalizes only ij differently. -->
+<div id="targetInDutch" lang="nl"></div>
+<script>
+    test(() => {
+        const capitalize = text => {
+            target.textContent = text;
+            targetInDutch.textContent = text;
+            if (target.innerText !== targetInDutch.innerText)
+                println(`FAIL: "${text}": "${target.innerText}" but "${targetInDutch.innerText}" in Dutch`);
+            return target.innerText;
+        };
+
+        for (const text of [
+            "hello friends",
+            "  leading, trailing  ",
+            "keep THE existing cASE",
+            "well-known and/or (this) [that]",
+            "3d 1st a1b 2 x",
+            "$dollar #hash @at 50%off a,b 1,c",
+            "don't stop",
+            "e.g. example.com",
+            "snake_case _private",
+            "key:value",
+        ])
+            println(`"${text}" -> "${capitalize(text)}"`);
+
+        for (const language of ["en", "en-US", "nl", "NL-be", "tr", "az"]) {
+            target.lang = language;
+            target.textContent = "ijs in istanbul";
+            println(`${language}: ${target.innerText}`);
+        }
+        target.removeAttribute("lang");
+
+        // Every ASCII character next to letters and digits, on either side.
+        for (let code = 0x20; code < 0x7f; ++code) {
+            const character = String.fromCharCode(code);
+            capitalize(`a${character}b ${character}c d${character} 1${character}e f${character}2 ${character}${character}g`);
+        }
+    });
+</script>
