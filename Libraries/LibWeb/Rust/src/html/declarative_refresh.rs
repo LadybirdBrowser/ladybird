@@ -34,7 +34,6 @@ use super::navigable::NavigationHistoryBehavior;
 use super::navigable::RawLocalNavigableRef;
 use super::navigable::navigate;
 use super::navigable_container::node_navigable;
-use super::speculative_html_parser::document_url;
 use crate::dom::document::active_sandboxing_flag_set;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -120,7 +119,7 @@ pub(super) fn shared_declarative_refresh_steps(
     skip_while(&mut position, &|unit| is_ascii_digit(unit) || unit == u16::from(b'.'));
 
     // 9. Let urlRecord be document's URL.
-    let mut url_record = document_url(document.cell());
+    let mut url_record = Url::clone(&document.document_core().url.get());
 
     // 10. If position is not past the end of input:
     if position < input.len() {
@@ -281,7 +280,9 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
 
             // INTEROP: Other engines reload the document where the refresh is to its own URL. A reload of a document
             //          that a POST request fetched would send that request again, so such a document navigates instead.
-            if url_record == document_url(document.cell()) && !query(main_thread, document, Query::WasFetchedByPost) {
+            if url_record == *document.document_core().url.get()
+                && !query(main_thread, document, Query::WasFetchedByPost)
+            {
                 // SAFETY: The navigable is live.
                 unsafe { web_html_local_navigable_reload(navigable) };
                 return;

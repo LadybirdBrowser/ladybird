@@ -19,7 +19,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Value, Vm};
 use liburl_rust::url::ExcludeFragment;
-use liburl_rust::{FfiOrigin, RustUrl, Url};
+use liburl_rust::{FfiOrigin, Url};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::html::navigable::UserNavigationInvolvement;
 
@@ -45,7 +45,6 @@ unsafe extern "C" {
     /// The latest entry of the document, or null.
     fn web_dom_document_latest_entry(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_set_latest_entry(document: *mut c_void, entry: *mut c_void);
-    fn web_dom_document_set_url(document: *mut c_void, url: *const RustUrl);
     fn web_dom_document_restore_persisted_state(document: *mut c_void, entry: *mut c_void, suppress_scrolling: bool);
     fn web_dom_document_schedule_persisted_state_restoration_retry(document: *mut c_void, entry: *mut c_void);
     fn web_dom_document_invoke_webdriver_bidi_navigation_committed(document: *mut c_void);
@@ -187,9 +186,7 @@ fn update_document_for_history_step_application(
             // NOTE: Not in the spec, but otherwise document's url won't be updated in case of a same-document
             //       back/forward navigation.
             let new_url = entry.url();
-            let rust_url = RustUrl::from_url(&new_url);
-            // SAFETY: The Document is live, and the URL is lent for the call.
-            unsafe { web_dom_document_set_url(document.as_ptr(), &raw const rust_url) };
+            dom_bindings::set_the_url(cx, document.cell(), new_url.clone());
 
             // 1. Assert: navigationType is not null.
             let navigation_type = navigation_type.expect("navigationType is not null");

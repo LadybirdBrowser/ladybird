@@ -18,6 +18,8 @@ use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
 use liburl_rust::Url;
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
+#[cfg(test)]
+use liburl_rust::url::{BasicParseOptions, basic_parse};
 
 use super::anchor_name_map::AnchorNameMapField;
 use super::direct_getters::Field;
@@ -99,9 +101,10 @@ impl OptionalUrlField {
 #[repr(transparent)]
 pub struct SharedField<T>(Cell<Option<Rc<T>>>);
 
+pub type UrlField = SharedField<Url>;
 pub type OriginField = SharedField<Origin>;
 
-const _: () = assert!(size_of::<OriginField>() == 8);
+const _: () = assert!(size_of::<UrlField>() == 8 && size_of::<OriginField>() == 8);
 
 impl<T> SharedField<T> {
     fn new(value: T) -> Self {
@@ -982,6 +985,9 @@ pub struct DocumentCore {
     /// https://dom.spec.whatwg.org/#document-base-url-override
     #[gc(untraced = "a URL holds no cells")]
     pub(crate) base_url_override: OptionalUrlField,
+    /// https://dom.spec.whatwg.org/#concept-document-url
+    #[gc(untraced = "a URL holds no cells")]
+    pub(crate) url: UrlField,
     /// https://dom.spec.whatwg.org/#concept-document-origin
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) origin: OriginField,
@@ -1004,16 +1010,16 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 656);
+const _: () = assert!(size_of::<DocumentCore>() == 664);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
 
-    /// The core of a new document allocated in `heap`, which has no flags, Window, live ranges, NodeIterators or elements
-    /// with IDs, and whose tree versions rust_dom_start_tree_versions_of_document() starts, as the constructor of
-    /// DOM::Document makes it.
+    /// The core of a new document with the URL `url` allocated in `heap`, which has no flags, Window, live ranges,
+    /// NodeIterators or elements with IDs, and whose tree versions rust_dom_start_tree_versions_of_document() starts, as
+    /// the constructor of DOM::Document makes it.
     #[inline(always)]
-    pub(super) fn new(heap: *mut GCHeap) -> Self {
+    pub(super) fn new(heap: *mut GCHeap, url: Url) -> Self {
         Self {
             flags: Cell::new(0),
             extra_flags: Cell::new(
@@ -1106,6 +1112,7 @@ impl DocumentCore {
             frozen_base_url: OptionalUrlField::default(),
             about_base_url: OptionalUrlField::default(),
             base_url_override: OptionalUrlField::default(),
+            url: UrlField::new(url),
             origin: OriginField::new(Origin::new_opaque(OpaqueOriginKind::Standard)),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
@@ -2416,7 +2423,8 @@ impl DocumentFragmentCore {
 #[cfg(test)]
 impl DocumentCore {
     pub(crate) fn for_test() -> Self {
-        Self::new(core::ptr::null_mut())
+        let url = basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank parses");
+        Self::new(core::ptr::null_mut(), url)
     }
 
     pub(crate) fn set_flags_for_test(&self, flags: u8) {

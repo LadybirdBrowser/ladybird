@@ -356,9 +356,9 @@ static_assert(to_underlying(UserNavigationInvolvement::BrowserUI) == to_underlyi
 static_assert(to_underlying(UserNavigationInvolvement::Activation) == to_underlying(HTML::UserNavigationInvolvement::Activation));
 static_assert(to_underlying(UserNavigationInvolvement::None) == to_underlying(HTML::UserNavigationInvolvement::None));
 
-void web_html_navigable_active_document_url(HTML::Navigable* navigable, void* context, ReceiveLentValue receive)
+void web_html_remote_navigable_active_document_url(HTML::Navigable* navigable, void* context, ReceiveLentValue receive)
 {
-    if (auto url = navigable->active_document_url(); url.has_value()) {
+    if (auto url = as<HTML::RemoteNavigable>(*navigable).active_document_url(); url.has_value()) {
         auto rust_url = url->to_rust();
         receive(context, &rust_url);
     }

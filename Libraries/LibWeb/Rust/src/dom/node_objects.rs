@@ -31,6 +31,7 @@ use libgc_api::capi::{self, CellTypeInfo, GCVisitor};
 use libgc_api::cell::{self, Allocator, RustCell};
 use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
+use liburl_rust::{RustUrl, Url};
 
 use super::attr::AttrCore;
 use super::attr::attr_value;
@@ -1105,9 +1106,9 @@ pub(super) fn create_shadow_root(
     shadow_root
 }
 
-/// The prefix of a new document of the class `class_id`, which is connected and its own node document, allocated in the
-/// heap of `relevant_global_event_target`, over which C++ then constructs the payload of the class, as
-/// DOM::Document::allocate_document() does.
+/// The prefix of a new document of the class `class_id` with the URL `url`, which is connected and its own node
+/// document, allocated in the heap of `relevant_global_event_target`, over which C++ then constructs the payload of the
+/// class, as DOM::Document::allocate_document() does.
 ///
 /// # Safety
 ///
@@ -1116,6 +1117,7 @@ unsafe fn create_document(
     _main_thread: &mut MainThread<'_>,
     class_id: NodeClassId,
     relevant_global_event_target: NonNull<c_void>,
+    url: Url,
 ) -> NonNull<NodeCell> {
     let objects = node_objects();
     let allocator = match class_id {
@@ -1139,7 +1141,7 @@ unsafe fn create_document(
             let node_prefix = NodePrefix::new(words, class_id, NodeType::DOCUMENT_NODE, node, node);
             node_prefix.core.set_initial_flags(NODE_IS_CONNECTED);
             DocumentObject {
-                document: DocumentPrefix::new(ParentNodePrefix::new(node_prefix), heap),
+                document: DocumentPrefix::new(ParentNodePrefix::new(node_prefix), heap, url),
             }
         })
     };
@@ -1161,22 +1163,29 @@ pub unsafe extern "C" fn rust_dom_create_text(document: EntryNode<'_>, data: usi
     NonNull::from(node.cell())
 }
 
-/// The prefix of a new document of the class `class_id`, allocated in the heap of `relevant_global_event_target`, for
-/// DOM::Document::allocate_document(), which then constructs the payload of the class over it.
+/// The prefix of a new document of the class `class_id` with the URL `url`, allocated in the heap of
+/// `relevant_global_event_target`, for DOM::Document::allocate_document(), which then constructs the payload of the
+/// class over it.
 ///
 /// # Safety
 ///
-/// `relevant_global_event_target` must be a live event target, which the caller holds on the stack, and the call must be
-/// made on the main thread.
+/// `relevant_global_event_target` must be a live event target, which the caller holds on the stack, the caller must lend
+/// `url` for the call, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_document(
     class_id: NodeClassId,
     relevant_global_event_target: NonNull<EventTargetCell>,
+    url: &RustUrl,
 ) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
     unsafe {
         let mut main_thread = main_thread();
-        create_document(&mut main_thread, class_id, relevant_global_event_target.cast())
+        create_document(
+            &mut main_thread,
+            class_id,
+            relevant_global_event_target.cast(),
+            url.to_url(),
+        )
     }
 }
 

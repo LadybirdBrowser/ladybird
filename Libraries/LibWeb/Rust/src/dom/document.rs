@@ -41,7 +41,6 @@ use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_objects::DocumentObject;
-use super::node_objects::PayloadObject;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::pre_insert::PreInsertValidity;
@@ -78,17 +77,14 @@ use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::speculative_html_parser::document_url;
 use crate::namespace;
 use crate::stage::MainThread;
 use crate::svg::referrers;
 use crate::svg::svg_element;
 
 unsafe extern "C" {
-    /// The URL of `document`, which the document keeps.
-    fn web_dom_document_url(document: &NodeCell) -> RustUrl;
-    /// Stores the URL of `document`, whose cookie version follows it.
-    fn web_dom_document_store_url(document: RawNodeRef, url: &RustUrl);
+    /// Has the cookie version of `document` follow its URL, which changed from `old_url` to `new_url`.
+    fn web_dom_document_url_changed(document: RawNodeRef, old_url: &RustUrl, new_url: &RustUrl);
     /// Has the style of `document` follow its origin, which changed.
     fn web_dom_document_origin_changed(document: RawNodeRef);
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
@@ -405,20 +401,18 @@ impl DocumentObject {
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
     fn lend_fallback_base_url(&self) -> RustUrl {
-        let url = lend_document_url(self.node());
+        let url = self.core().url.get();
 
         // 1. If document's URL matches about:blank or matches about:srcdoc, and document's about base URL is non-null,
         //    then return document's about base URL.
-        // SAFETY: The document keeps its URL for the call.
-        let borrowed_url = unsafe { url.borrow() };
-        if (url_matches_about_blank(&borrowed_url) || url_matches_about_srcdoc(&borrowed_url))
+        if (url_matches_about_blank(&url) || url_matches_about_srcdoc(&url))
             && let Some(about_base_url) = self.core().about_base_url.get()
         {
             return RustUrl::from_url(&about_base_url);
         }
 
         // 2. Return document's URL.
-        url
+        RustUrl::from_url(&url)
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
@@ -486,15 +480,16 @@ impl DocumentObject {
     }
 }
 
-/// The URL of `document`, lent until the document changes it.
-pub(crate) fn lend_document_url(document: &NodeCell) -> RustUrl {
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_url(document) }
+pub(crate) fn serialized_document_url(document: NodeRef) -> ak::Utf16String {
+    ak::Utf16String::from_ascii(document.document_core().url.get().as_str().as_bytes())
 }
 
-pub(crate) fn serialized_document_url(document: &NodeCell) -> ak::Utf16String {
-    // SAFETY: The document keeps the URL that is lent for the call.
-    ak::Utf16String::from_ascii(unsafe { lend_document_url(document).borrow() }.as_str().as_bytes())
+/// The URL of `document`, lent until the document changes it.
+/// https://dom.spec.whatwg.org/#concept-document-url
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_url(document: EntryNode<'_>) -> RustUrl {
+    let (_, document) = document.enter();
+    RustUrl::from_url(&document.document_core().url.get())
 }
 
 /// https://dom.spec.whatwg.org/#concept-document-origin
@@ -532,29 +527,42 @@ pub unsafe extern "C" fn rust_dom_document_origin(
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_set_the_url(document: EntryNode<'_>, url: &RustUrl) {
-    let (mut main_thread, document) = document.enter();
-
+pub(crate) fn set_the_url(main_thread: &mut MainThread<'_>, document: NodeRef, url: Url) {
     // NB: Link URLs resolve against the document's URL.
     if document.document_core().accessibility_interested() {
         document_accessibility::forget_records(document);
     }
 
     // OPTIMIZATION: Avoid unnecessary work if the URL is already set.
-    let old_document_url = document_url(document.cell());
-    // SAFETY: The caller lends the URL for the call.
-    if old_document_url.as_str() == unsafe { url.borrow() }.as_str() {
+    let old_document_url = document.document_core().url.get();
+    if old_document_url.as_str() == url.as_str() {
         return;
     }
     let old_base_url = document.document_object().base_url();
 
     // 1. Set document's URL to url.
-    // SAFETY: The document is live, and nothing borrows its URL.
-    unsafe { web_dom_document_store_url(document, url) };
+    document.document_core().url.set(url);
+    let new_document_url = document.document_core().url.get();
+    // SAFETY: The document is live, and the URLs are lent for the call.
+    unsafe {
+        web_dom_document_url_changed(
+            document,
+            &RustUrl::from_url(&old_document_url),
+            &RustUrl::from_url(&new_document_url),
+        );
+    };
 
     // 2. Respond to base URL changes given document.
-    respond_to_base_url_changes(&mut main_thread, document, &old_document_url, &old_base_url);
+    respond_to_base_url_changes(main_thread, document, &old_document_url, &old_base_url);
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_set_the_url(document: EntryNode<'_>, url: &RustUrl) {
+    let (mut main_thread, document) = document.enter();
+    // SAFETY: The caller lends the URL for the call.
+    let url = unsafe { url.to_url() };
+    set_the_url(&mut main_thread, document, url);
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#respond-to-base-url-changes
@@ -573,10 +581,10 @@ pub(crate) fn respond_to_base_url_changes(
     // 2. Ensure that the CSS :link/:visited/etc. pseudo-classes are updated appropriately.
     // FIXME: When we track which links have been visited, then :link and :visited will also depend on the new URL and
     //        the link walk below will need to take those pseudo-classes into account.
-    let new_document_url = document_url(document.cell());
+    let new_document_url = document.document_core().url.get();
     let new_base_url = document.document_object().base_url();
     let base_url_unchanged = *old_base_url == new_base_url;
-    if base_url_unchanged && *old_document_url == new_document_url {
+    if base_url_unchanged && *old_document_url == *new_document_url {
         return;
     }
 
@@ -717,9 +725,7 @@ pub(crate) fn is_cookie_averse(document: NodeRef) -> bool {
     }
 
     // * A Document whose URL's scheme is not an HTTP(S) scheme.
-    let url = lend_document_url(document.cell());
-    // SAFETY: The document keeps its URL for the call.
-    let url = unsafe { url.borrow() };
+    let url = document.document_core().url.get();
     !matches!(url.scheme(), "http" | "https")
 }
 
@@ -754,7 +760,7 @@ fn site_for_cookies(document: NodeRef) -> Origin {
         if navigable == document_navigable {
             return Some(
                 if active_sandboxing_flag_set(document).contains(SandboxingFlagSet::SANDBOXED_ORIGIN) {
-                    document_url(document.cell()).origin()
+                    document.document_core().url.get().origin()
                 } else {
                     Origin::clone(&document.document_core().origin.get())
                 },

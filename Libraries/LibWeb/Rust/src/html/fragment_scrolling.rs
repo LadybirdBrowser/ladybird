@@ -53,7 +53,6 @@ use crate::html::html_element::set_attribute_value;
 use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
-use crate::html::speculative_html_parser::document_url;
 use crate::html::text_directive::{TextDirective, invoke_text_directives, parse_the_fragment_directive};
 use crate::html::the_end;
 use crate::stage::{MainThread, OnMainThread};
@@ -344,7 +343,7 @@ pub(super) fn determine_the_indicated_part(main_thread: &mut MainThread<'_>, doc
     }
 
     // 3. Let fragment be document's URL's fragment.
-    let url = document_url(document.cell());
+    let url = document.document_core().url.get();
     let fragment = url.fragment();
 
     // 4. If fragment is the empty string, then return the special value top of the document.

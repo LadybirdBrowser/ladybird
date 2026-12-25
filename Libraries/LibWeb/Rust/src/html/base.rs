@@ -23,7 +23,6 @@ use liburl_rust::Url;
 
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
-use super::speculative_html_parser::document_url;
 use crate::dom::document::respond_to_base_url_changes;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
@@ -139,7 +138,7 @@ fn set_the_frozen_base_url(main_thread: &mut MainThread<'_>, element: NodeRef, o
     frozen_base_url.set(Some(Rc::new(url_record)));
 
     // 5. Respond to base URL changes given document.
-    let url = document_url(document.cell());
+    let url = document.document_core().url.get();
     respond_to_base_url_changes(main_thread, document, &url, old_base_url);
 }
 

@@ -31,7 +31,6 @@ use crate::html::decoded_image::facts_of;
 use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::speculative_html_parser::document_url;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::svg_formatting_context::FfiSvgNumberPercentage;
 use crate::painting::host::visual_context::{
@@ -651,7 +650,7 @@ fn fragment_of_local_url(node: NodeRef, url: &ak::Utf16String) -> Option<Vec<u16
         return Some(decode_fragment_identifier(fragment));
     }
     let url = node.document_object().encoding_parse_url(url.as_units())?;
-    let document_url = document_url(node.document().cell());
+    let document_url = node.document().document_core().url.get();
     if url.serialize(ExcludeFragment::Yes) != document_url.serialize(ExcludeFragment::Yes) {
         return None;
     }

@@ -376,18 +376,18 @@ public:
     bool is_cookie_averse() const;
 
     void set_cookie_version_index(Core::SharedVersionIndex cookie_version_index) { m_cookie_version_index = cookie_version_index; }
+    void ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url);
     void reset_cookie_version() { m_cookie_version = Core::INVALID_SHARED_VERSION; }
 
     void set_referrer(Utf16String);
 
     void set_url(URL::URL const& url);
-    // Stores the URL alone, for libweb_rust as it sets the URL.
-    void store_url(URL::URL);
-    URL::URL const& url() const { return m_url; }
+    URL::URL url() const;
     URL::URL fallback_base_url() const;
     URL::URL base_url() const;
     Optional<URL::URL> get_the_base_url() const;
-    String const& serialized_url() const;
+    // Lent until the document changes its URL.
+    StringView serialized_url() const;
     // Lent until the document base URL changes.
     StringView serialized_base_url() const;
     // What a hover of the render clock tells the page the link it is over with.
@@ -1430,16 +1430,17 @@ public:
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
 
-    Document(RustMadePrefix, Page&, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const&, TemporaryDocumentForFragmentParsing = TemporaryDocumentForFragmentParsing::No);
+    Document(RustMadePrefix, Page&, GC::Ref<EventTarget> relevant_global_event_target, TemporaryDocumentForFragmentParsing = TemporaryDocumentForFragmentParsing::No);
     void initialize_document();
 
     // A new document of the class T, whose node document is itself, with the relevant global object
-    // `relevant_global_event_target`. libweb_rust allocates it and makes its prefix, over which C++ constructs the
-    // payload of T with `args`.
+    // `relevant_global_event_target` and the URL `url`. libweb_rust allocates it and makes its prefix, over which C++
+    // constructs the payload of T with `args`.
     template<typename T, typename... Args>
-    static GC::Ref<T> allocate_document(Page& page, GC::Ref<EventTarget> relevant_global_event_target, Args&&... args)
+    static GC::Ref<T> allocate_document(Page& page, GC::Ref<EventTarget> relevant_global_event_target, URL::URL const& url, Args&&... args)
     {
-        auto& document = *RustFFI::rust_dom_create_document(NodeClassTraits<T>::id, relevant_global_event_target.ptr());
+        auto rust_url = url.to_rust();
+        auto& document = *RustFFI::rust_dom_create_document(NodeClassTraits<T>::id, relevant_global_event_target.ptr(), &rust_url);
         return GC::CellConstructionHook<T>::construct_payload(document, page, relevant_global_event_target, forward<Args>(args)...);
     }
 
@@ -1531,8 +1532,6 @@ private:
     void build_registered_properties_cache();
     void sync_custom_property_registrations_to_rust();
 
-    void ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url = {});
-
     void create_style_computer();
 
     bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
@@ -1566,8 +1565,6 @@ private:
     GC::Ptr<Node> m_active_favicon;
     GC::Ptr<HTML::Favicon> m_fallback_svg_favicon;
     GC::Ptr<HTML::BrowsingContext> m_browsing_context;
-    URL::URL m_url;
-    mutable Optional<String> m_serialized_url;
 
     GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 

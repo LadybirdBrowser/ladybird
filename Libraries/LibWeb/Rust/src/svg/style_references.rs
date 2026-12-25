@@ -15,7 +15,6 @@ use crate::css::style_value::{RetainedString, StyleValueData};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::html::speculative_html_parser::document_url;
 use crate::layout::layout_changes::{
     set_css_box_mask_layer_references, set_pseudo_element_clip_path_references, set_svg_style_references,
 };
@@ -185,7 +184,7 @@ fn local_reference_atoms<const N: usize>(
                     .encoding_parse_url(url.as_slice())
                     .is_some_and(|resolved| {
                         let url_of_document =
-                            url_of_document.get_or_insert_with(|| document_url(element.document().cell()));
+                            url_of_document.get_or_insert_with(|| element.document().document_core().url.get());
                         resolved.serialize(ExcludeFragment::Yes) == url_of_document.serialize(ExcludeFragment::Yes)
                     });
             if !is_local {

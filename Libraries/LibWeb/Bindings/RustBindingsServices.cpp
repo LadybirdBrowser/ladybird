@@ -91,7 +91,6 @@ bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature)
 bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable_with_user_attention(DOM::Document*);
 DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document*, GC::Cell*, void (*steps)(GC::Cell*, bool visible));
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
-URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
@@ -243,11 +242,6 @@ DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Docum
 bool web_bindings_document_has_been_destroyed(DOM::Document* document)
 {
     return document->has_been_destroyed();
-}
-
-URL::FFI::RustUrl web_bindings_document_url(DOM::Document* document)
-{
-    return document->url().to_rust();
 }
 
 HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document* document)

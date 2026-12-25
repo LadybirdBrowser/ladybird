@@ -47,6 +47,7 @@ use libgc_api::capi::GCHeap;
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
 use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
 use libgc_api::visitor::EdgeStores;
+use liburl_rust::Url;
 
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
@@ -684,14 +685,14 @@ impl MathMLElementPrefix {
 }
 
 impl DocumentPrefix {
-    /// The prefix of a new document allocated in `heap` that starts with `parent_node`, as the constructor of
-    /// DOM::Document makes it.
+    /// The prefix of a new document with the URL `url` allocated in `heap` that starts with `parent_node`, as the
+    /// constructor of DOM::Document makes it.
     #[inline(always)]
-    pub(super) fn new(parent_node: ParentNodePrefix, heap: *mut GCHeap) -> Self {
+    pub(super) fn new(parent_node: ParentNodePrefix, heap: *mut GCHeap, url: Url) -> Self {
         Self {
             parent_node,
             tree_versions: TreeVersions::new(),
-            core: DocumentCore::new(heap),
+            core: DocumentCore::new(heap, url),
         }
     }
 }
@@ -793,7 +794,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 216 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(
-    size_of::<DocumentPrefix>() == 768
+    size_of::<DocumentPrefix>() == 776
         && offset_of!(DocumentPrefix, tree_versions) == 96
         && offset_of!(DocumentPrefix, core) == 112
 );
