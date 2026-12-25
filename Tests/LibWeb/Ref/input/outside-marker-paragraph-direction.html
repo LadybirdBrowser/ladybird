@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<link rel="match" href="../expected/outside-marker-paragraph-direction-ref.html">
+<style>
+    body { font: 20px/32px sans-serif; }
+    div { display: list-item; list-style-position: outside; width: 210px; margin-left: 100px; }
+    div::marker { content: "אבג 123"; color: transparent; direction: rtl; }
+</style>
+<div>plain <span>text inside</span> a long list item with 12 words and 34 numbers.</div>
+<div>123 (A) <b>mixed</b> <i>formatting</i> and an empty <span></span> inline.</div>
+<div>before <bdi dir="rtl">אבג 12 34 abc</bdi> after</div>
+<div>abc אבג 12 34 זחט xyz</div>
+<div dir="rtl">אבג before 12 34 after זחט</div>
