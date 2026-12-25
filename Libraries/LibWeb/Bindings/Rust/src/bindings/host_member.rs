@@ -4,77 +4,28 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The members with entries, see Libraries/LibJS/ABI/src/host_member.rs. The native function of such a member only
-//! checks the this value as the member says and goes on to the entry of the member, which runs everything else that
-//! the native function of a member without an entry runs after its check of the this value: the native function of a
-//! member of a node interface is node_adapter() with the constants of the member, and that of any other member passes
-//! its HostMember to host_class_adapter(), which they share.
+//! A host member's native function checks the receiver before calling the same entry the JIT uses.
 
 use core::convert::Infallible;
 
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, HostAddress, HostMember, HostMemberKind, HostReceiver, NodeClassIds, Object,
-    RawNativeFunctionPointer, RawNativeFunctionResult, Throw, ThrowCompletionOr, Value, Vm, host_class_of,
+    ErrorKind, ErrorType, Gc, HostAddress, HostMember, HostMemberKind, HostReceiver, Object, RawNativeFunctionPointer,
+    RawNativeFunctionResult, Throw, ThrowCompletionOr, Value, Vm, host_class_of,
 };
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 
-/// The steps of the native function of a member with an entry, from its HostMember alone: the check of the this value,
-/// then the entry. The native functions themselves run node_adapter() or host_class_adapter(), and code that has only
-/// the record, such as the default toJSON() steps, runs this.
-///
-/// The this value of the common call is a wrapper that passes the check, and on its way to the entry nothing stays
-/// live across a call, so that the adapter keeps no registers and calls the entry with a jump. Every other this value
-/// goes to host_adapter_slow().
-pub(crate) extern "C" fn host_adapter(vm: &Vm, member: &'static HostMember) -> RawNativeFunctionResult {
-    let HostReceiver::Node(ids) = member.receiver() else {
-        return host_class_adapter(vm, member);
-    };
-    let this_value = vm.this_value();
-    if this_value.is_object() {
-        let object = this_value.as_object();
-        if DomNode::is_wrapper_with_class_id_in(&object, ids) {
-            // SAFETY: See call_host_entry().
-            return unsafe { call_host_entry(vm, member, object) };
-        }
-    }
-    host_adapter_slow(vm, member)
-}
-
-/// The class ids of the receiver check and the entry of a member of a node interface, known at compile time, on a type
-/// that only stands for the member, for node_adapter().
-///
-/// # Safety
-///
-/// `ENTRY` is the entry of the member and `IDS` are the class ids of its receiver check, as its HostMember has them.
-pub(crate) unsafe trait NodeHostMember {
-    const IDS: NodeClassIds;
-    const ENTRY: unsafe extern "C" fn(&Vm, Gc<Object>) -> RawNativeFunctionResult;
-}
-
-/// host_adapter() for a member of a node interface, which the native function of the member inlines with the class ids
-/// and the entry of the member as constants: the check of the this value, then a jump to the entry.
-#[inline(always)]
-pub(crate) extern "C" fn node_adapter<Member: NodeHostMember>(
-    vm: &Vm,
-    member: &'static HostMember,
-) -> RawNativeFunctionResult {
-    let this_value = vm.this_value();
-    if this_value.is_object() {
-        let object = this_value.as_object();
-        if DomNode::is_wrapper_with_class_id_in(&object, Member::IDS) {
-            // SAFETY: See call_host_entry(): NodeHostMember vouches that these are the entry and the ids of the member.
-            return unsafe { (Member::ENTRY)(vm, object) };
-        }
-    }
-    host_adapter_slow(vm, member)
-}
-
-/// host_adapter() for a member whose receiver check is that of a host class.
+// Share the host class walk across members instead of inlining it into every native function.
 #[inline(never)]
-pub(crate) extern "C" fn host_class_adapter(vm: &Vm, member: &'static HostMember) -> RawNativeFunctionResult {
+pub(crate) extern "C" fn host_adapter(vm: &Vm, member: &'static HostMember) -> RawNativeFunctionResult {
+    inline_host_adapter(vm, member)
+}
+
+// Node members inline this with a static record so the compiler can fold the class ID range and entry address.
+#[inline(always)]
+pub(crate) extern "C" fn inline_host_adapter(vm: &Vm, member: &'static HostMember) -> RawNativeFunctionResult {
     let this_value = vm.this_value();
     if this_value.is_object() {
         let object = this_value.as_object();
@@ -231,10 +182,7 @@ macro_rules! host_member {
             )
         }
 
-        // SAFETY: The entry above is a static function of the entry type, and finds what the member runs on in a wrapper
-        //         that passed the receiver check of the record. The native function below runs that check and then the
-        //         entry, as the steps of the member's native function: node_adapter() with the ids and the entry of
-        //         this record, or host_class_adapter() with this record.
+        // SAFETY: The native function checks this record's receiver before calling the entry defined above.
         pub(super) static $record: HostMember = unsafe {
             HostMember::new(
                 $crate::bindings::host_member::native_address($native),
@@ -247,25 +195,16 @@ macro_rules! host_member {
         };
 
         pub(super) static $native: RawNativeFunctionPointer =
-            $crate::bindings::host_member::host_member!(@native $record, $entry, $($receiver)+);
+            $crate::bindings::host_member::host_member!(@native $record, $($receiver)+);
     };
-    (@native $record:ident, $entry:ident, node $class:ident) => {{
-        struct Member;
-        // SAFETY: These are the entry and the ids of the record above.
-        unsafe impl $crate::bindings::host_member::NodeHostMember for Member {
-            const IDS: NodeClassIds = $crate::bindings::host_member::host_member!(@ids $class);
-            const ENTRY: unsafe extern "C" fn(&Vm, Gc<Object>) -> RawNativeFunctionResult = $entry;
-        }
-        raw_native_returning_result!($crate::bindings::host_member::node_adapter::<Member>, &$record)
-    }};
-    (@native $record:ident, $entry:ident, $wrapper_class:ident $how:ident) => {
-        raw_native_returning_result!($crate::bindings::host_member::host_class_adapter, &$record)
+    (@native $record:ident, node $class:ident) => {
+        raw_native_returning_result!($crate::bindings::host_member::inline_host_adapter, &$record)
+    };
+    (@native $record:ident, $wrapper_class:ident $how:ident) => {
+        raw_native_returning_result!($crate::bindings::host_member::host_adapter, &$record)
     };
     (@receiver node $class:ident) => {
-        HostReceiver::Node($crate::bindings::host_member::host_member!(@ids $class))
-    };
-    (@ids $class:ident) => {
-        NodeClassIds::new(node_class_id_range(node_classes::$class::ID))
+        HostReceiver::Node(NodeClassIds::new(node_class_id_range(node_classes::$class::ID)))
     };
     (@receiver $wrapper_class:ident $how:ident) => {
         HostReceiver::HostClass(HostAddress::new(core::ptr::from_ref(&super::wrapper_classes::$wrapper_class).cast()))
