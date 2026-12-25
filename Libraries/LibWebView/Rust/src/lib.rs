@@ -29,4 +29,8 @@ pub mod hybrid;
 pub mod passkey_vault;
 pub mod qr_code;
 pub mod security_key;
+pub mod system_description;
+pub mod system_description_ffi;
+pub mod update_check;
+pub mod update_check_ffi;
 pub mod web_extensions;

@@ -262,7 +262,7 @@ Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& hea
 
 static void append_system_description(StringBuilder& builder)
 {
-    append_system_for_report(builder, describe_system_for_report());
+    builder.append(describe_system_for_report());
     if (s_disable_sandbox == DisableSandbox::Yes)
         builder.append("Sandbox: off\n"sv);
 }
