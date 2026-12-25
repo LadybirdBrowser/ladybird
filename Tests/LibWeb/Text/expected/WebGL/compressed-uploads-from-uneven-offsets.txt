@@ -1,0 +1,9 @@
+RGB_S3TC_DXT1 at offset 0: errors 0 0 0, wrong block rows 0 0 0
+RGB_S3TC_DXT1 at offset 1: errors 0 0 0, wrong block rows 0 0 0
+RGB_S3TC_DXT1 at offset 4: errors 0 0 0, wrong block rows 0 0 0
+RGBA_S3TC_DXT1 at offset 0: errors 0 0 0, wrong block rows 0 0 0
+RGBA_S3TC_DXT1 at offset 1: errors 0 0 0, wrong block rows 0 0 0
+RGBA_S3TC_DXT1 at offset 4: errors 0 0 0, wrong block rows 0 0 0
+RGBA_S3TC_DXT5 at offset 0: errors 0 0 0, wrong block rows 0 0 0
+RGBA_S3TC_DXT5 at offset 1: errors 0 0 0, wrong block rows 0 0 0
+RGBA_S3TC_DXT5 at offset 4: errors 0 0 0, wrong block rows 0 0 0
