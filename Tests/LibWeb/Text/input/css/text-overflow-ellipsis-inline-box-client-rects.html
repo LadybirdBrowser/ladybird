@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .line { font: 20px/20px monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100px; }
+</style>
+<div class="line" data-name="one span"><span>some long text that is cut</span></div>
+<div class="line" data-name="second span hidden"><span>some long text</span> <span>hidden</span></div>
+<div class="line" data-name="nested spans"><span>some <b>long text</b> that is cut</span></div>
+<div class="line" data-name="padding and border"><span style="border: 2px solid; padding: 0 6px">some long text</span></div>
+<div class="line" data-name="right to left" style="direction: rtl"><span>שלום עולם שלום עולם</span></div>
+<div class="line" data-name="reordered"><span>שלום עולם שלום</span> <span>עולם</span></div>
+<div class="line" data-name="relative position"><span style="position: relative; left: 5px; top: 3px">some long text</span></div>
+<div class="line" data-name="hidden inline-block"><span>some text</span> <span><i style="display: inline-block; width: 30px">x</i> more</span></div>
+<div class="line" data-name="forced break"><span>some long text<br>and a second long line</span></div>
+<div class="line" data-name="vertical" style="height: 100px; width: 20px; writing-mode: vertical-rl"><span>some long text</span></div>
+<script>
+    test(() => {
+        const rects = line => {
+            const { x, y } = line.getBoundingClientRect();
+            return [...line.querySelectorAll(":not(br)")].map(box =>
+                [...box.getClientRects()].map(rect => [rect.x - x, rect.y - y, rect.width, rect.height].map(Math.round).join(" ")).join(", ")).join(" | ");
+        };
+        for (const line of document.querySelectorAll(".line")) {
+            const clippedLine = line.cloneNode(true);
+            clippedLine.style.textOverflow = "clip";
+            line.after(clippedLine);
+            const withEllipsis = rects(line);
+            const withoutEllipsis = rects(clippedLine);
+            clippedLine.remove();
+            println(`${line.dataset.name}: ${withEllipsis === withoutEllipsis ? "same as without the ellipsis" : `${withEllipsis}, without the ellipsis ${withoutEllipsis}`}`);
+        }
+    });
+</script>

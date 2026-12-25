@@ -166,6 +166,20 @@ impl LineBoxData {
         self.hanging_space_inline_size = CssPixels::default();
     }
 
+    /// The inline offset and length of a fragment on this line without the ellipsis.
+    pub(crate) fn unelided_inline_extent(
+        &self,
+        fragment: &line_box_fragment::LineBoxFragmentData,
+    ) -> (CssPixels, CssPixels) {
+        match &self.text_overflow_elision {
+            Some(elision) if fragment.has_text_overflow_ellipsis => (
+                fragment.inline_offset - elision.ellipsis_fragment_inline_length_lost_on_left.unwrap_or_default(),
+                elision.ellipsis_fragment_inline_length,
+            ),
+            _ => (fragment.inline_offset, fragment.inline_length),
+        }
+    }
+
     pub(crate) fn new(direction: u8, writing_mode: u8, start: super::fragmentation::LinePosition) -> Self {
         Self {
             start,

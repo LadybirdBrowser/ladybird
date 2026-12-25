@@ -1001,18 +1001,33 @@ impl PerLine {
         }
     }
 
-    fn note_fragment(&mut self, index: u32, visual_index: Option<usize>, bidi_position: Option<bidi::Position>) {
-        let first = self.first_fragment_index.unwrap_or(index);
+    fn note_fragment(
+        &mut self,
+        fragment: &line_box_fragment::LineBoxFragmentData,
+        index: u32,
+        visual_index: Option<usize>,
+    ) {
+        if let Some(visual_index) = visual_index {
+            self.visual_range.get_or_insert(visual_index..visual_index).end = visual_index + 1;
+            if fragment.bidi_position.is_some() {
+                self.last_bidi_position = fragment.bidi_position;
+            }
+        }
+        // NB: A hidden fragment is not committed, so the index is the one of the next fragment that is.
+        if fragment.is_fully_truncated {
+            self.first_fragment_index.get_or_insert(index);
+            return;
+        }
+        let first = self
+            .first_fragment_index
+            .filter(|_| self.fragment_count != 0)
+            .unwrap_or(index);
         let end = (first + self.fragment_count).max(index + 1);
         let first = first.min(index);
         self.first_fragment_index = Some(first);
         self.fragment_count = end - first;
-        if let Some(visual_index) = visual_index {
-            self.visual_range.get_or_insert(visual_index..visual_index).end = visual_index + 1;
+        if visual_index.is_some() {
             self.fragment_indices.push(index);
-            if bidi_position.is_some() {
-                self.last_bidi_position = bidi_position;
-            }
         }
     }
 
@@ -1236,10 +1251,10 @@ pub(crate) fn compute(
         let fragments = line
             .fragments
             .iter()
-            .filter(|fragment| !fragment.is_fully_truncated && !fragment.is_block_ellipsis)
+            .filter(|fragment| fragment.takes_part_in_line_alignment() && !fragment.is_block_ellipsis)
             .map(|fragment| {
                 let index = committed_fragment_index;
-                committed_fragment_index += 1;
+                committed_fragment_index += u32::from(!fragment.is_fully_truncated);
                 (fragment, index)
             });
         let mut note_fragment = |fragment: &line_box_fragment::LineBoxFragmentData, fragment_index, visual_index| {
@@ -1256,11 +1271,10 @@ pub(crate) fn compute(
                 "an interrupting line's fragment must be a block-level box"
             );
             let position = fragment.offset();
-            let size = fragment.size();
-            let mut inline_start = position.0;
-            let mut inline_end = inline_start + size.0;
+            let (mut inline_start, inline_length) = line.unelided_inline_extent(fragment);
+            let mut inline_end = inline_start + inline_length;
             let block_start = position.1;
-            let block_length = size.1;
+            let block_length = fragment.size().1;
 
             if !interrupting && fragment.is_atomic_inline {
                 let atomic_inline = fragment.box_cells();
@@ -1314,7 +1328,7 @@ pub(crate) fn compute(
                     fragment.bidi_position,
                     &context.bidi_paragraphs,
                 );
-                line.note_fragment(fragment_index, visual_index, fragment.bidi_position);
+                line.note_fragment(fragment, fragment_index, visual_index);
                 if let Some(interrupting_block) = interrupting_block {
                     line.interrupting_block.get_or_insert(interrupting_block);
                     continue;
@@ -6757,17 +6771,10 @@ pub(crate) fn elided_content_rect(line: &line_box::LineBoxData) -> Option<FfiCss
     );
     // NB: Like the fragments that were not elided, each elided fragment's content moves with its own relative
     //     positioning, so unite the elided content of each one where it would be without the ellipsis.
-    for (index, elided) in line.fragments.iter().enumerate().filter(|(index, fragment)| {
+    for (_, elided) in line.fragments.iter().enumerate().filter(|(index, fragment)| {
         !fragment.is_text_overflow_ellipsis && (*index == ellipsis_index || fragment.is_fully_truncated)
     }) {
-        let (inline_start, inline_size) = if index == ellipsis_index {
-            (
-                elided.inline_offset - elision.ellipsis_fragment_inline_length_lost_on_left.unwrap_or_default(),
-                elision.ellipsis_fragment_inline_length,
-            )
-        } else {
-            (elided.inline_offset, elided.inline_length)
-        };
+        let (inline_start, inline_size) = line.unelided_inline_extent(elided);
         rect.unite(to_rect(
             inline_start + content_inline_shift,
             elided.block_offset,

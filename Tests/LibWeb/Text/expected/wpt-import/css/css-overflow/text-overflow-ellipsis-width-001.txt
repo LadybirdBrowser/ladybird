@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Ellipsizing should not affect `offsetWidth` of inline boxes.

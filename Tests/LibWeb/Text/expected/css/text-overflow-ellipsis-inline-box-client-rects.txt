@@ -1,0 +1,10 @@
+one span: same as without the ellipsis
+second span hidden: same as without the ellipsis
+nested spans: same as without the ellipsis
+padding and border: same as without the ellipsis
+right to left: same as without the ellipsis
+reordered: same as without the ellipsis
+relative position: same as without the ellipsis
+hidden inline-block: same as without the ellipsis
+forced break: same as without the ellipsis
+vertical: same as without the ellipsis
