@@ -117,8 +117,10 @@ use super::node_core::DOCUMENT_EDITING_HAS_COMMAND_OVERRIDES;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::DOCUMENT_OPEN_WRITE_LIMIT_REACHED;
 use super::node_core::DocumentCell;
+use super::node_core::DocumentLoadTimingInfo;
 use super::node_core::DocumentLoadingFlag;
 use super::node_core::DocumentReadyState;
+use super::node_core::DocumentUnloadTimingInfo;
 use super::node_core::NodeType;
 use super::node_interface::node_name as node_interface_node_name;
 use super::node_interface::node_value as node_interface_node_value;
@@ -2515,6 +2517,25 @@ pub fn document_last_modified(cx: impl OnMainThread, this: &NodeCell) -> Option<
 pub fn document_design_mode_enabled(cx: impl OnMainThread, this: &NodeCell) -> bool {
     let (main_thread, document) = main_thread_and_node(cx, this);
     document.read(&main_thread).core().is_in_editable_subtree()
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
+pub fn document_load_timing_info(cx: impl OnMainThread, this: &NodeCell) -> DocumentLoadTimingInfo {
+    node(cx, this).document_core().load_timing_info()
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
+pub fn document_previous_document_unload_timing(cx: impl OnMainThread, this: &NodeCell) -> DocumentUnloadTimingInfo {
+    node(cx, this).document_core().previous_document_unload_timing()
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+pub fn document_is_ready_for_post_load_tasks(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().is_ready_for_post_load_tasks()
+}
+
+pub fn document_is_decoded_svg(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().is_decoded_svg()
 }
 
 #[inline(always)]

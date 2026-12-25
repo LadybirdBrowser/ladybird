@@ -24,7 +24,8 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::{
-    DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD, DocumentCell,
+    DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD, DocumentCell, DocumentLoadTimingInfo,
+    DocumentUnloadTimingInfo,
 };
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
@@ -134,7 +135,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_browsing_context(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_ready_for_post_load_tasks(document: *mut c_void) -> bool;
     fn web_bindings_document_run_the_printing_steps(document: *mut c_void);
     fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
@@ -162,12 +162,6 @@ unsafe extern "C" {
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_url(document: *mut c_void) -> liburl_rust::RustUrl;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_is_decoded_svg(document: *mut c_void) -> bool;
-    fn web_bindings_document_load_timing_info(document: *mut c_void, load_timing_info: *mut DocumentLoadTimingInfo);
-    fn web_bindings_document_previous_document_unload_timing(
-        document: *mut c_void,
-        unload_timing: *mut DocumentUnloadTimingInfo,
-    );
 }
 
 /// https://dom.spec.whatwg.org/#document
@@ -188,28 +182,6 @@ impl WeakCppDocument {
     pub(crate) fn get(&self) -> Option<CppDocument> {
         self.0.get().map(CppDocument)
     }
-}
-
-/// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub(crate) struct DocumentLoadTimingInfo {
-    pub(crate) navigation_start_time: f64,
-    pub(crate) dom_interactive_time: f64,
-    pub(crate) dom_content_loaded_event_start_time: f64,
-    pub(crate) dom_content_loaded_event_end_time: f64,
-    pub(crate) dom_complete_time: f64,
-    pub(crate) load_event_start_time: f64,
-    pub(crate) load_event_end_time: f64,
-    pub(crate) dom_loading_time: f64,
-}
-
-/// https://html.spec.whatwg.org/multipage/dom.html#document-unload-timing-info
-#[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub(crate) struct DocumentUnloadTimingInfo {
-    pub(crate) unload_event_start_time: f64,
-    pub(crate) unload_event_end_time: f64,
 }
 
 fn storage_holder_cell(storage_type: StorageType) -> DocumentCell {
@@ -475,8 +447,8 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
     pub(crate) fn is_ready_for_post_load_tasks(&self) -> bool {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_ready_for_post_load_tasks(self.0.as_ptr()) }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_is_ready_for_post_load_tasks(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
@@ -596,24 +568,20 @@ impl CppDocument {
     }
 
     pub(crate) fn is_decoded_svg(&self) -> bool {
-        // SAFETY: The Document is live.
-        unsafe { web_bindings_document_is_decoded_svg(self.0.as_ptr()) }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_is_decoded_svg(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     pub(crate) fn load_timing_info(&self) -> DocumentLoadTimingInfo {
-        let mut load_timing_info = DocumentLoadTimingInfo::default();
-        // SAFETY: The Document is live, and LibWeb writes its load timing info.
-        unsafe { web_bindings_document_load_timing_info(self.0.as_ptr(), &raw mut load_timing_info) };
-        load_timing_info
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_load_timing_info(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#previous-document-unload-timing
     pub(crate) fn previous_document_unload_timing(&self) -> DocumentUnloadTimingInfo {
-        let mut unload_timing = DocumentUnloadTimingInfo::default();
-        // SAFETY: The Document is live, and LibWeb writes its previous document unload timing.
-        unsafe { web_bindings_document_previous_document_unload_timing(self.0.as_ptr(), &raw mut unload_timing) };
-        unload_timing
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_previous_document_unload_timing(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://w3c.github.io/navigation-timing/#dfn-navigation-timing-entry

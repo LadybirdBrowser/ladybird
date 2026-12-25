@@ -375,7 +375,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     as<HTML::WindowEnvironmentSettingsObject>(HTML::relevant_settings_object(*window)).set_agent_cluster_is_origin_keyed(initialization.agent_cluster_is_origin_keyed);
 
     // 12. Let loadTimingInfo be a new document load timing info.
-    DOM::DocumentLoadTimingInfo load_timing_info;
+    RustFFI::DocumentLoadTimingInfo load_timing_info {};
 
     // NB: Steps 15 and 16 run before document is created, as document copies loadTimingInfo.
     // 15. If fetchTimingInfo is not null, then set loadTimingInfo's navigation start time to fetchTimingInfo's start
@@ -646,7 +646,7 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     m_rust_custom_property_registry = CSS::ComputedValuesFFI::rust_custom_property_registry_create();
     m_animations = Animations::RustFFI::animations_document_animations_create();
 
-    m_is_decoded_svg = m_page->client().is_svg_page_client();
+    m_document_core.is_decoded_svg = m_page->client().is_svg_page_client();
 
     HTML::main_thread_event_loop().register_document({}, *this);
 
@@ -3653,7 +3653,7 @@ void Document::run_the_printing_steps()
 
 void Document::set_ready_for_post_load_tasks(bool ready)
 {
-    m_ready_for_post_load_tasks = ready;
+    m_document_core.ready_for_post_load_tasks = ready;
     if (ready) {
         m_opened_contents_still_loading = false;
         did_change_whether_it_delays_its_container();
@@ -4250,7 +4250,7 @@ void Document::take_unload_timing_of_replaced_document(UnloadOfReplacedDocument 
     //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
     //     object's cross-origin isolated capability.
     auto& global_settings_object = relevant_settings_object();
-    DocumentUnloadTimingInfo unload_timing_info {
+    RustFFI::DocumentUnloadTimingInfo unload_timing_info {
         .unload_event_start_time = HighResolutionTime::coarsen_time(HighResolutionTime::relative_high_resolution_time(unload.unload_event_start_time, global_settings_object), unload.cross_origin_isolated_capability),
         .unload_event_end_time = HighResolutionTime::coarsen_time(HighResolutionTime::relative_high_resolution_time(unload.unload_event_end_time, global_settings_object), unload.cross_origin_isolated_capability),
     };
@@ -4259,7 +4259,7 @@ void Document::take_unload_timing_of_replaced_document(UnloadOfReplacedDocument 
     //     origin is the same as oldDocument's origin, then set newDocument's previous document unload timing to
     //     unloadTimingInfo.
     if (!m_was_created_via_cross_origin_redirects && origin().is_same_origin(unload.origin))
-        set_previous_document_unload_timing(unload_timing_info);
+        m_document_core.previous_document_unload_timing = unload_timing_info;
 }
 
 // https://w3c.github.io/webappsec-permissions-policy/#algo-is-feature-enabled
@@ -6485,14 +6485,6 @@ bool web_dom_document_cancel_other_fetches(Node* document)
 bool web_dom_document_was_created_via_cross_origin_redirects(Node* document)
 {
     return as<Document>(*document).was_created_via_cross_origin_redirects();
-}
-
-void web_dom_document_set_previous_document_unload_timing(Node* document, double unload_event_start_time, double unload_event_end_time)
-{
-    as<Document>(*document).set_previous_document_unload_timing({
-        .unload_event_start_time = unload_event_start_time,
-        .unload_event_end_time = unload_event_end_time,
-    });
 }
 
 double web_dom_document_unload_event_time(Node* old_document, Node* new_document)
