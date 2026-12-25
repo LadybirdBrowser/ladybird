@@ -12,7 +12,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{RecordedCell, Trace};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetOscillatorWaveform};
 use libweb_webaudio::rendering::render_nodes::create_oscillator_render_node;
@@ -46,7 +46,7 @@ pub(crate) struct OscillatorNode {
 
     // https://webaudio.github.io/web-audio-api/#dom-oscillatornode-detune
     detune: Ref<AudioParam>,
-    periodic_wave: Cell<Option<Ref<PeriodicWave>>>,
+    periodic_wave: RecordedCell<Option<Ref<PeriodicWave>>>,
 }
 
 inherits!(OscillatorNode, AudioScheduledSourceNode, node);
@@ -120,7 +120,7 @@ impl OscillatorNode {
                 AutomationRate::ARate,
                 FixedAutomationRate::No,
             ),
-            periodic_wave: Cell::new(None),
+            periodic_wave: RecordedCell::new(None),
         });
         node.node.parent().set_this(AnyAudioNode::OscillatorNode(node));
         node.node.parent().event_target().set_owner(node);

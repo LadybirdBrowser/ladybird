@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
-use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, Set, Trace, Value, Vm};
+use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Set, Trace, Value, Vm};
 use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 use libweb_rust::fonts::font_face_rules_of_document;
 use libweb_rust::typed_om::font_family_names;
@@ -64,16 +64,16 @@ pub(crate) struct FontFaceSet {
     event_target: CppEventTarget,
     realm: Gc<Realm>,
     environment: CppEnvironmentSettingsObject,
-    this: Cell<Option<Ref<FontFaceSet>>>,
+    this: RecordedCell<Option<Ref<FontFaceSet>>>,
 
     /// The set entries of this setlike object, in insertion order.
     font_faces: GcRefCell<Vec<Ref<FontFace>>>,
     set_entries: WorldEntries<Set>,
 
-    ready_promise: Cell<Option<StoredPromise>>,   // [[ReadyPromise]]
-    loading_fonts: GcRefCell<Vec<Ref<FontFace>>>, // [[LoadingFonts]]
-    loaded_fonts: GcRefCell<Vec<Ref<FontFace>>>,  // [[LoadedFonts]]
-    failed_fonts: GcRefCell<Vec<Ref<FontFace>>>,  // [[FailedFonts]]
+    ready_promise: RecordedCell<Option<StoredPromise>>, // [[ReadyPromise]]
+    loading_fonts: GcRefCell<Vec<Ref<FontFace>>>,       // [[LoadingFonts]]
+    loaded_fonts: GcRefCell<Vec<Ref<FontFace>>>,        // [[LoadedFonts]]
+    failed_fonts: GcRefCell<Vec<Ref<FontFace>>>,        // [[FailedFonts]]
 
     #[gc(untraced)]
     status: Cell<FontFaceSetLoadStatus>,
@@ -104,10 +104,10 @@ impl FontFaceSet {
             event_target: CppEventTarget::new(),
             realm,
             environment,
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             font_faces: GcRefCell::new(Vec::new()),
             set_entries: WorldEntries::default(),
-            ready_promise: Cell::new(None),
+            ready_promise: RecordedCell::new(None),
             loading_fonts: GcRefCell::new(Vec::new()),
             loaded_fonts: GcRefCell::new(Vec::new()),
             failed_fonts: GcRefCell::new(Vec::new()),

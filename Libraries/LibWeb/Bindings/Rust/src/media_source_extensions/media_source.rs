@@ -19,7 +19,7 @@ use std::rc::Rc;
 use ak::Utf16String;
 use ak::character_types::is_ascii_space;
 use ak::time::Duration;
-use libjs_rust::api::{Gc, GcRefCell, Realm, Throw, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Realm, RecordedCell, Throw, ThrowCompletionOr, Trace, Value, Vm};
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
 use libmedia_rust::media_source_extensions::byte_stream_formats::{
@@ -305,7 +305,7 @@ pub(crate) struct MediaSource {
     event_target: CppEventTarget,
     realm: Gc<Realm>,
     /// The object that this is, as a MediaSource or a ManagedMediaSource.
-    this: Cell<Option<AnyMediaSource>>,
+    this: RecordedCell<Option<AnyMediaSource>>,
 
     // https://w3c.github.io/media-source/#dom-mediasource-readystate
     #[gc(untraced = "an enum holds no cells")]
@@ -353,7 +353,7 @@ impl MediaSource {
         Self {
             event_target: CppEventTarget::new(),
             realm,
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             ready_state: Cell::new(ReadyState::Closed),
             has_ever_been_attached: Cell::new(false),
             media_element_assigned_to: GcRefCell::new(None),

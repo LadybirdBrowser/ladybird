@@ -7,9 +7,7 @@
 //! ReadableStreamGenericReader, https://streams.spec.whatwg.org/#generic-reader-mixin, and the abstract operations of
 //! readers, https://streams.spec.whatwg.org/#rs-reader-abstract-ops
 
-use core::cell::Cell;
-
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, with_temporary_execution_context};
 use crate::bindings::promise::exception_value;
@@ -29,9 +27,9 @@ use crate::streams::underlying_source::ReadableStreamController;
 #[derive(Default, Trace)]
 pub(crate) struct ReadableStreamGenericReader {
     // https://streams.spec.whatwg.org/#readablestreamgenericreader-closedpromise
-    closed_promise: Cell<Option<StoredPromise>>,
+    closed_promise: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#readablestreamgenericreader-stream
-    stream: Cell<Option<Ref<ReadableStream>>>,
+    stream: RecordedCell<Option<Ref<ReadableStream>>>,
 }
 
 impl ReadableStreamGenericReader {

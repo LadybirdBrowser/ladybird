@@ -13,6 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, IntegrityLevel, MarkedVec, Must, Object, Realm,
     Trace, Value, Vm,
@@ -200,6 +201,11 @@ pub(crate) enum ServiceWorkerRequestKind {
 // SAFETY: A kind of request holds no cells.
 unsafe impl Trace for ServiceWorkerRequestKind {
     fn trace<'c>(&'c self, _: &mut libjs_rust::api::Visitor<'c>) {}
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: The value holds no cells.
+        unsafe { EdgeStores::assume_no_edges() }
+    }
 }
 
 #[derive(Trace)]

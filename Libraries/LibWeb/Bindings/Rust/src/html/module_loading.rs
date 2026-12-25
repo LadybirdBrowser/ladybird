@@ -7,15 +7,14 @@
 //! HostLoadImportedModule, https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, which the VM
 //! of every agent calls, and fetching the descendants of and linking a module script, which calls it through LibJS.
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, ImportedModulePayload,
-    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, Realm, ScriptOrModule, Throw,
-    ThrowCompletionOr, Trace, Utf16View, Value, Vm, finish_loading_imported_module, utf16_formatted,
+    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, Realm, RecordedCell, ScriptOrModule,
+    Throw, ThrowCompletionOr, Trace, Utf16View, Value, Vm, finish_loading_imported_module, utf16_formatted,
 };
 
 use crate::bindings::WebIdlResult;
@@ -91,7 +90,7 @@ fn world_realm_of_module_load(
 #[derive(Trace)]
 struct LoadState {
     /// [[ErrorToRethrow]]
-    error_to_rethrow: Cell<Value>,
+    error_to_rethrow: RecordedCell<Value>,
     /// [[Destination]]
     #[gc(untraced)]
     destination: Destination,
@@ -558,7 +557,7 @@ pub(crate) fn fetch_the_descendants_of_and_link_a_module_script(
     //    [[FetchClient]]: fetchClient }.
     // 4. If performFetch was given, set state.[[PerformFetch]] to performFetch.
     let state = LOAD_STATE_CLASS.allocate(vm, |_| LoadState {
-        error_to_rethrow: Cell::new(Value::NULL),
+        error_to_rethrow: RecordedCell::new(Value::NULL),
         destination,
         perform_fetch: perform_fetch.cloned(),
         fetch_client: fetch_client.clone(),

@@ -6,9 +6,7 @@
 
 //! ReadableStreamBYOBRequest, https://streams.spec.whatwg.org/#rs-byob-request-class
 
-use core::cell::Cell;
-
-use libjs_rust::api::{Gc, Object, Trace, TypedArrayBase, Value};
+use libjs_rust::api::{Gc, Object, RecordedCell, Trace, TypedArrayBase, Value};
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource};
 use crate::bindings::interface::{Ref, Wrappable};
@@ -25,10 +23,10 @@ use crate::streams::readable_byte_stream_controller::{
 #[derive(Trace)]
 pub(crate) struct ReadableStreamBYOBRequest {
     // https://streams.spec.whatwg.org/#readablestreambyobrequest-controller
-    controller: Cell<Option<Ref<ReadableByteStreamController>>>,
+    controller: RecordedCell<Option<Ref<ReadableByteStreamController>>>,
     // https://streams.spec.whatwg.org/#readablestreambyobrequest-view
     // NB: A Uint8Array of the world of the reader, which script of another world gets a copy of.
-    view: Cell<Option<StoredValue>>,
+    view: RecordedCell<Option<StoredValue>>,
 }
 
 impl Wrappable for ReadableStreamBYOBRequest {}
@@ -36,8 +34,8 @@ impl Wrappable for ReadableStreamBYOBRequest {}
 impl ReadableStreamBYOBRequest {
     pub(crate) fn new() -> Self {
         Self {
-            controller: Cell::new(None),
-            view: Cell::new(None),
+            controller: RecordedCell::new(None),
+            view: RecordedCell::new(None),
         }
     }
 

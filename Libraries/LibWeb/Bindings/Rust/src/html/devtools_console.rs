@@ -8,7 +8,6 @@
 //! of the console of the realm of the document's relevant settings object, which hands what the page logs to the client
 //! of the document's page, and the $0, $_, $ and $$ helpers that console input sees through a with-scope.
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -16,8 +15,8 @@ use ak::{Span, Utf16String};
 use libjs_rust::api::{
     Array, ConsoleClient, ConsoleClientMethods, ConsoleLogLevel, ConsolePrinterArguments, ConsoleTrace,
     DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind, ErrorType, Gc, MarkedVec,
-    NativeFunction, Object, PropertyAttributes, PropertyKey, Realm, ThrowCompletionOr, Trace, Utf16StringBuilder,
-    Utf16View, Value, Vm, new_object_environment,
+    NativeFunction, Object, PropertyAttributes, PropertyKey, Realm, RecordedCell, ThrowCompletionOr, Trace,
+    Utf16StringBuilder, Utf16View, Value, Vm, new_object_environment,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, InvalidSelectors};
 use libweb_rust::dom::node::NodeCell;
@@ -104,7 +103,7 @@ pub(crate) struct DevToolsConsole {
     /// The object whose properties are the helpers, which console input sees through a with-scope over it.
     binding_object: Gc<Object>,
     /// $_, the value of the most recent expression entered into the console.
-    most_recent_result: Cell<Value>,
+    most_recent_result: RecordedCell<Value>,
     /// The objects that the console's results hold, which DevTools may expand for as long as the document is shown.
     object_table: OwnedObjectTable,
     /// The objects of the messages that the page logged while a DevTools client was taking them.
@@ -687,7 +686,7 @@ pub extern "C" fn web_html_devtools_console_create(
         document: CppDocument::from_lent(document),
         client,
         binding_object,
-        most_recent_result: Cell::new(Value::UNDEFINED),
+        most_recent_result: RecordedCell::new(Value::UNDEFINED),
         object_table: OwnedObjectTable::default(),
         logged_objects: LoggedObjects::default(),
     });

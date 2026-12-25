@@ -9,7 +9,7 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
@@ -23,7 +23,7 @@ use crate::dom::event::{Event, EventInit};
 #[repr(C)]
 pub(crate) struct TimeEvent {
     event: Event,
-    view: Cell<Option<CppInterface>>,
+    view: RecordedCell<Option<CppInterface>>,
     detail: Cell<i32>,
 }
 
@@ -43,7 +43,7 @@ impl TimeEvent {
         let event = Event::new_at::<TimeEvent>(time_stamp, r#type, &EventInit::default());
         allocate(vm, |_| Self {
             event,
-            view: Cell::new(view),
+            view: RecordedCell::new(view),
             detail: Cell::new(detail),
         })
     }

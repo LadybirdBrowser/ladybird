@@ -11,7 +11,7 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 use libmedia_rust::track::Track;
 
 use crate::bindings::WebIdlResult;
@@ -26,7 +26,7 @@ use crate::html::video_track_list::VideoTrackList;
 #[derive(Trace)]
 pub(crate) struct VideoTrack {
     base: MediaTrackBase,
-    this: Cell<Option<Ref<VideoTrack>>>,
+    this: RecordedCell<Option<Ref<VideoTrack>>>,
     #[gc(untraced = "a flag holds no cells")]
     selected: Cell<bool>,
     video_track_lists: GcRefCell<Vec<Ref<VideoTrackList>>>,
@@ -39,7 +39,7 @@ impl VideoTrack {
         let base = MediaTrackBase::new(media_element, track);
         let track = allocate(vm, |_| Self {
             base,
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             selected: Cell::new(false),
             video_track_lists: GcRefCell::new(Vec::new()),
         });

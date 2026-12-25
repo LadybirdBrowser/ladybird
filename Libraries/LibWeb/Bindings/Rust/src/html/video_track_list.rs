@@ -7,12 +7,11 @@
 
 //! VideoTrackList, https://html.spec.whatwg.org/multipage/media.html#videotracklist
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Vm};
+use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -26,7 +25,7 @@ use crate::html::video_track::VideoTrack;
 #[derive(Trace)]
 pub(crate) struct VideoTrackList {
     event_target: CppEventTarget,
-    this: Cell<Option<Ref<VideoTrackList>>>,
+    this: RecordedCell<Option<Ref<VideoTrackList>>>,
     video_tracks: GcRefCell<Vec<Ref<VideoTrack>>>,
 
     /// The media element whose list this is, if any.
@@ -50,7 +49,7 @@ impl VideoTrackList {
     pub(crate) fn create(vm: &Vm, media_element: Option<CppCell>) -> Ref<Self> {
         let list = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             video_tracks: GcRefCell::new(Vec::new()),
             media_element,
         });

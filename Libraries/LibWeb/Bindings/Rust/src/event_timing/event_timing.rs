@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use libweb_rust::dom::bindings::EventTimingEntry;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, RecordedCell, Trace, Vm};
 
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
 
@@ -63,7 +63,7 @@ pub(crate) struct WindowEventTimingState {
     last_click_interaction_value: Cell<Option<u64>>,
     // eventCounts, a map with entries of the form type → numEvents.
     // NB: This is created when it is first asked for.
-    event_counts: Cell<Option<Ref<EventCounts>>>,
+    event_counts: RecordedCell<Option<Ref<EventCounts>>>,
     // interactionCount, an integer which counts the total number of distinct user interactions, for which there was a
     // unique interactionId computed via computing interactionId.
     interaction_count: Cell<u64>,
@@ -99,7 +99,7 @@ impl WindowEventTimingState {
             is_contextmenu_triggered: Cell::new(false),
             last_key_down_interaction_value: Cell::new(None),
             last_click_interaction_value: Cell::new(None),
-            event_counts: Cell::new(None),
+            event_counts: RecordedCell::new(None),
             interaction_count: Cell::new(0),
             last_target_selector: RefCell::default(),
         })

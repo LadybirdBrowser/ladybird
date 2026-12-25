@@ -11,7 +11,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, Trace, Utf16View, Vm};
+use libjs_rust::api::{ConsoleLogLevel, Gc, GcRefCell, Realm, RecordedCell, Trace, Utf16View, Vm};
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::html::fragment_scrolling::process_scroll_behavior_for_the_fragment;
 
@@ -197,7 +197,7 @@ pub(crate) struct NavigateEvent {
     download_request: Option<Utf16String>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-info
-    info: Cell<StoredValue>,
+    info: RecordedCell<StoredValue>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-hasuavisualtransition
     #[gc(untraced)]
@@ -248,7 +248,7 @@ impl NavigateEvent {
             signal: fields.signal,
             form_data: fields.form_data,
             download_request: fields.download_request,
-            info: Cell::new(fields.info),
+            info: RecordedCell::new(fields.info),
             has_ua_visual_transition: fields.has_ua_visual_transition,
             source_element: fields.source_element,
         })
@@ -284,7 +284,7 @@ impl NavigateEvent {
             signal: event_init_dict.signal,
             form_data: event_init_dict.form_data,
             download_request: event_init_dict.download_request,
-            info: Cell::new(event_init_dict.info.unwrap_or(StoredValue::UNDEFINED)),
+            info: RecordedCell::new(event_init_dict.info.unwrap_or(StoredValue::UNDEFINED)),
             has_ua_visual_transition: event_init_dict.has_ua_visual_transition,
             source_element: event_init_dict.source_element.map(CppInterface::cell),
         });

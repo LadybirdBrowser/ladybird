@@ -7,10 +7,8 @@
 
 //! PerformanceEntry, https://w3c.github.io/performance-timeline/#the-performanceentry-interface
 
-use core::cell::Cell;
-
 use ak::Utf16String;
-use libjs_rust::api::{MarkedVec, ThrowCompletionOr, Trace, Value};
+use libjs_rust::api::{MarkedVec, RecordedCell, ThrowCompletionOr, Trace, Value};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
@@ -33,7 +31,7 @@ pub(crate) struct PerformanceEntry {
     entry_type: Utf16String,
     start_time: f64,
     duration: f64,
-    object: Cell<Option<AnyPerformanceEntry>>,
+    object: RecordedCell<Option<AnyPerformanceEntry>>,
 }
 
 impl Wrappable for PerformanceEntry {}
@@ -45,7 +43,7 @@ impl PerformanceEntry {
             entry_type,
             start_time,
             duration,
-            object: Cell::new(None),
+            object: RecordedCell::new(None),
         }
     }
 

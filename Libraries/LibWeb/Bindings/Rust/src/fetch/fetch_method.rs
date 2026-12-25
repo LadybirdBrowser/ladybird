@@ -7,12 +7,14 @@
 //! The steps of fetch(input, init) after it has created the promise and the Request object,
 //! https://fetch.spec.whatwg.org/#dom-global-fetch
 
-use core::cell::{Cell, OnceCell};
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Root, Trace, Value, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, RecordedCell, RecordedOnceCell, Root, Trace, Value, Vm,
+};
 use liburl_rust::FfiOrigin;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -73,8 +75,8 @@ struct FetchCall {
     #[gc(untraced)]
     request: CppRequest,
     relevant_realm: Gc<Realm>,
-    response_object: Cell<Option<Ref<Response>>>,
-    controller: OnceCell<CppFetchController>,
+    response_object: RecordedCell<Option<Ref<Response>>>,
+    controller: RecordedOnceCell<CppFetchController>,
     #[gc(untraced)]
     locally_aborted: Cell<bool>,
 }
@@ -141,8 +143,8 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
         request_object,
         request,
         relevant_realm: realm,
-        response_object: Cell::new(None),
-        controller: OnceCell::new(),
+        response_object: RecordedCell::new(None),
+        controller: RecordedOnceCell::new(),
         locally_aborted: Cell::new(false),
     });
 

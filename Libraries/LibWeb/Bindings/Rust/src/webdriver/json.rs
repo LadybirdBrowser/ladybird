@@ -11,10 +11,11 @@ use core::ffi::c_void;
 use core::marker::{PhantomData, PhantomPinned};
 
 use ak::Span;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm,
-    Root, ShouldThrowExceptions, Trace, Utf16View, Value, Vm, call,
+    Root, ShouldThrowExceptions, Trace, Utf16View, Value, Visitor, Vm, call,
 };
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -204,9 +205,20 @@ pub(crate) fn json_node_steps<F: FnMut(&[JsonNode<'_>])>(steps: &mut F) -> (*mut
 pub(crate) type WebDriverResult<T> = Result<T, WebDriverError>;
 
 /// The arguments of a script, which JSON deserialize made, and which the script is executed with.
-#[derive(Trace)]
 pub(crate) struct ScriptArguments {
     pub(crate) values: Box<[Value]>,
+}
+
+// SAFETY: Visits every argument.
+unsafe impl Trace for ScriptArguments {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.values.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: The arguments are made before the cell, and nothing changes them.
+        unsafe { EdgeStores::assume_immutable() }
+    }
 }
 
 static SCRIPT_ARGUMENTS_CLASS: EmbedderClass<ScriptArguments> = EmbedderClass::new("WebDriverScriptArguments");

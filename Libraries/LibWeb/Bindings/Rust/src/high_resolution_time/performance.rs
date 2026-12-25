@@ -8,12 +8,11 @@
 
 //! Performance, https://w3c.github.io/hr-time/#sec-performance
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Value, Vm, utf16_formatted};
+use libjs_rust::api::{Gc, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm, utf16_formatted};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -48,8 +47,8 @@ pub(crate) enum DOMStringOrPerformanceMeasureOptions {
 pub(crate) struct Performance {
     event_target: CppEventTarget,
     realm: Gc<Realm>,
-    timing: Cell<Option<Ref<PerformanceTiming>>>,
-    navigation: Cell<Option<Ref<PerformanceNavigation>>>,
+    timing: RecordedCell<Option<Ref<PerformanceTiming>>>,
+    navigation: RecordedCell<Option<Ref<PerformanceNavigation>>>,
 }
 
 impl Wrappable for Performance {
@@ -73,8 +72,8 @@ impl Performance {
         let performance = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             realm,
-            timing: Cell::new(None),
-            navigation: Cell::new(None),
+            timing: RecordedCell::new(None),
+            navigation: RecordedCell::new(None),
         });
         performance.event_target.set_owner(performance);
         performance

@@ -6,12 +6,11 @@
 
 //! TouchEvent, https://w3c.github.io/touch-events/#touchevent-interface
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use std::collections::HashMap;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell, EventTargetCell};
 use libweb_rust::dom::event::EventKind;
 
@@ -48,9 +47,9 @@ pub(crate) struct TouchEventModifiers {
 #[repr(C)]
 pub(crate) struct TouchEvent {
     ui_event: UIEvent,
-    touches: Cell<Ref<TouchList>>,
-    target_touches: Cell<Ref<TouchList>>,
-    changed_touches: Cell<Ref<TouchList>>,
+    touches: RecordedCell<Ref<TouchList>>,
+    target_touches: RecordedCell<Ref<TouchList>>,
+    changed_touches: RecordedCell<Ref<TouchList>>,
     original_touches: Ref<TouchList>,
     original_target_touches: Ref<TouchList>,
     original_changed_touches: Ref<TouchList>,
@@ -88,9 +87,9 @@ impl TouchEvent {
         let original_changed_touches = TouchList::create(vm, changed_touches);
         let object = allocate(vm, |_| Self {
             ui_event,
-            touches: Cell::new(original_touches),
-            target_touches: Cell::new(original_target_touches),
-            changed_touches: Cell::new(original_changed_touches),
+            touches: RecordedCell::new(original_touches),
+            target_touches: RecordedCell::new(original_target_touches),
+            changed_touches: RecordedCell::new(original_changed_touches),
             original_touches,
             original_target_touches,
             original_changed_touches,

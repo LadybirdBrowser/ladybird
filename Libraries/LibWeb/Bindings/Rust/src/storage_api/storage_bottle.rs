@@ -11,6 +11,7 @@
 use std::rc::Rc;
 
 use ak::Utf16String;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Visitor, Vm};
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -47,6 +48,10 @@ pub(crate) struct StorageBottle {
 unsafe impl Trace for StorageBottle {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.environment.trace(visitor);
+    }
+
+    fn edge_stores() -> EdgeStores {
+        EdgeStores::of_field(|bottle: &Self| &bottle.environment)
     }
 }
 

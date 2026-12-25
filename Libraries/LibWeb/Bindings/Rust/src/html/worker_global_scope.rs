@@ -15,7 +15,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, RecordedCell, Trace, Value, Vm};
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
 use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_rust::dom::event_target::{
@@ -68,7 +68,7 @@ use crate::service_worker::service_worker_global_scope::{
 pub(crate) struct WorkerGlobalScope {
     event_target: CppEventTarget,
     page: CppPage,
-    internal_port: Cell<Option<Ref<MessagePort>>>,
+    internal_port: RecordedCell<Option<Ref<MessagePort>>>,
 
     // https://html.spec.whatwg.org/multipage/workers.html#concept-WorkerGlobalScope-owner-set
     // A WorkerGlobalScope object has an associated owner set (a set of Document and WorkerGlobalScope objects). It is initially empty and populated when the worker is created or obtained.
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn web_html_worker_global_scope_create(
     WORKER_GLOBAL_SCOPE_CLASS.allocate(global_scope.vm(), |_| WorkerGlobalScope {
         event_target: CppEventTarget::from_lent(global_scope),
         page: CppPage::from_lent(page),
-        internal_port: Cell::new(None),
+        internal_port: RecordedCell::new(None),
         owner_set: RefCell::new(Vec::new()),
         r#type: Cell::new(WorkerType::Classic),
         url: RefCell::new(None),

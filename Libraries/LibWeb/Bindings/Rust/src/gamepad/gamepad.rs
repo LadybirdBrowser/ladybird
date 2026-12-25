@@ -12,7 +12,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, MarkedVec, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{FrozenArray, WorldArrays};
@@ -236,7 +236,7 @@ pub(crate) struct Gamepad {
     exposed: Cell<bool>,
 
     // https://w3c.github.io/gamepad/#dfn-vibrationactuator
-    vibration_actuator: Cell<Option<Ref<GamepadHapticActuator>>>,
+    vibration_actuator: RecordedCell<Option<Ref<GamepadHapticActuator>>>,
 
     // https://w3c.github.io/gamepad/#dom-gamepad-mapping
     // The mapping in use for this device. If the user agent has knowledge of the layout of the device, then it SHOULD
@@ -486,7 +486,7 @@ impl Gamepad {
             button_minimums: buttons.minimums,
             button_maximums: buttons.maximums,
             exposed: Cell::new(false),
-            vibration_actuator: Cell::new(None),
+            vibration_actuator: RecordedCell::new(None),
             mapping,
             latest_state: RefCell::default(),
         });

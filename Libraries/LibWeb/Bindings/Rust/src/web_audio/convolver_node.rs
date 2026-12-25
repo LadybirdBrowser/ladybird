@@ -13,7 +13,7 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{RecordedCell, Trace};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::convolver_kernel::{AudioBufferContents, ConvolverDelayLine, ConvolverKernel};
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetConvolverKernel};
@@ -36,7 +36,7 @@ pub(crate) struct ConvolverNode {
     node: AudioNode,
 
     // https://webaudio.github.io/web-audio-api/#dom-convolvernode-buffer
-    buffer: Cell<Option<Ref<AudioBuffer>>>,
+    buffer: RecordedCell<Option<Ref<AudioBuffer>>>,
 
     // https://webaudio.github.io/web-audio-api/#dom-convolvernode-normalize
     normalize: Cell<bool>,
@@ -78,7 +78,7 @@ impl ConvolverNode {
         //     response to.
         let node = allocate(cx.vm(), |defer_gc| Self {
             node: AudioNode::new(defer_gc, context, 2),
-            buffer: Cell::new(None),
+            buffer: RecordedCell::new(None),
             normalize: Cell::new(!options.disable_normalization),
         });
         node.node.set_this(AnyAudioNode::ConvolverNode(node));

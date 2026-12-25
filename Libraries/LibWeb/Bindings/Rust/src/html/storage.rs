@@ -10,6 +10,7 @@
 //! Storage, https://html.spec.whatwg.org/multipage/webstorage.html#storage-2
 
 use ak::Utf16String;
+use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, MarkedVec, Realm, Throw, Trace, Value, Visitor, Vm};
 use liburl_rust::url::ExcludeFragment;
 use libweb_rust::dom::event_target::EventTargetCell;
@@ -40,6 +41,11 @@ pub(crate) enum StorageType {
 // SAFETY: A storage type holds no cells.
 unsafe impl Trace for StorageType {
     fn trace(&self, _: &mut Visitor) {}
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: The value holds no cells.
+        unsafe { EdgeStores::assume_no_edges() }
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/webstorage.html#storage-2

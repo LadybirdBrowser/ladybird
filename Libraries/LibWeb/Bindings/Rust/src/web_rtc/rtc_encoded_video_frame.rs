@@ -6,10 +6,10 @@
 
 //! RTCEncodedVideoFrame, https://w3c.github.io/webrtc-encoded-transform/#rtcencodedvideoframe
 
-use core::cell::Cell;
-
 use ak::Utf16String;
-use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, Value, Vm, clone_array_buffer};
+use libjs_rust::api::{
+    ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, RecordedCell, Trace, Value, Vm, clone_array_buffer,
+};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::realm_data::is_of_another_world;
@@ -158,7 +158,7 @@ pub struct RTCEncodedVideoFramePacket {
 #[derive(Trace)]
 pub(crate) struct RTCEncodedVideoFrame {
     // [[data]]
-    data: Cell<FrameData>,
+    data: RecordedCell<FrameData>,
     // [[metadata]]
     #[gc(untraced)]
     metadata: RTCEncodedVideoFrameMetadata,
@@ -199,7 +199,7 @@ impl RTCEncodedVideoFrame {
         }
 
         Ok(Self {
-            data: Cell::new(FrameData::new(data)),
+            data: RecordedCell::new(FrameData::new(data)),
             metadata,
             video: original_frame.video,
         })
@@ -246,7 +246,7 @@ pub(crate) fn frame_data_bytes(data: Gc<ArrayBuffer>) -> ak::Span<'static, u8> {
 pub(crate) fn create_frame_of_bytes(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> Ref<RTCEncodedVideoFrame> {
     let data = ArrayBuffer::create_from_bytes(vm, realm, bytes, ArrayBufferShared::No);
     allocate(vm, |_| RTCEncodedVideoFrame {
-        data: Cell::new(FrameData::new(data)),
+        data: RecordedCell::new(FrameData::new(data)),
         metadata: RTCEncodedVideoFrameMetadata::default(),
         video: RTCEncodedVideoFrameVideo {
             codec: 0,
@@ -292,7 +292,7 @@ pub unsafe extern "C" fn web_rust_rtc_encoded_video_frame_enqueue(
         ..RTCEncodedVideoFrameMetadata::default()
     };
     let frame = allocate(vm, |_| RTCEncodedVideoFrame {
-        data: Cell::new(FrameData::new(data)),
+        data: RecordedCell::new(FrameData::new(data)),
         metadata,
         video,
     });

@@ -7,9 +7,7 @@
 //! WritableStreamDefaultWriter, https://streams.spec.whatwg.org/#default-writer-class, and the abstract operations of
 //! writers, https://streams.spec.whatwg.org/#ws-writer-abstract-ops
 
-use core::cell::Cell;
-
-use libjs_rust::api::{Gc, Promise, PromiseState, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Promise, PromiseState, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::exception_value;
@@ -30,11 +28,11 @@ use crate::streams::writable_stream_default_controller::{
 #[derive(Trace)]
 pub(crate) struct WritableStreamDefaultWriter {
     // https://streams.spec.whatwg.org/#writablestreamdefaultwriter-closedpromise
-    closed_promise: Cell<Option<StoredPromise>>,
+    closed_promise: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestreamdefaultwriter-readypromise
-    ready_promise: Cell<Option<StoredPromise>>,
+    ready_promise: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestreamdefaultwriter-stream
-    stream: Cell<Option<Ref<WritableStream>>>,
+    stream: RecordedCell<Option<Ref<WritableStream>>>,
 }
 
 impl Wrappable for WritableStreamDefaultWriter {}
@@ -42,9 +40,9 @@ impl Wrappable for WritableStreamDefaultWriter {}
 impl WritableStreamDefaultWriter {
     pub(crate) fn new() -> Self {
         Self {
-            closed_promise: Cell::new(None),
-            ready_promise: Cell::new(None),
-            stream: Cell::new(None),
+            closed_promise: RecordedCell::new(None),
+            ready_promise: RecordedCell::new(None),
+            stream: RecordedCell::new(None),
         }
     }
 

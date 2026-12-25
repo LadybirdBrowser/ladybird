@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
@@ -80,7 +80,7 @@ pub(crate) struct IDBTransaction {
     error: GcRefCell<Option<AnyDOMException>>,
 
     // A transaction has an associated upgrade request
-    associated_request: Cell<Option<AnyIDBRequest>>,
+    associated_request: RecordedCell<Option<AnyIDBRequest>>,
 
     // AD-HOC: We need to track abort state separately, since we cannot rely on only the error.
     aborted: Cell<bool>,
@@ -137,7 +137,7 @@ impl IDBTransaction {
             durability,
             state: Cell::new(TransactionState::Active),
             error: GcRefCell::new(None),
-            associated_request: Cell::new(None),
+            associated_request: RecordedCell::new(None),
             aborted: Cell::new(false),
             scope: GcRefCell::new(scope.to_vec()),
             request_list: RequestList::new(defer),

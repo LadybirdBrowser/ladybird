@@ -16,6 +16,7 @@ use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use libgc_api::visitor::EdgeStores;
 
 use super::direct_getters::{Field, FieldKind, member};
 use super::event_target::EventTargetMember;
@@ -166,6 +167,11 @@ unsafe impl Trace for EventPath {
             visitor.visit_owned_slots(touch_targets);
         }
     }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: append() is all that puts targets into the buffers, and records it.
+        unsafe { EdgeStores::assume_recorded() }
+    }
 }
 
 impl EventPath {
@@ -227,6 +233,8 @@ impl EventPath {
                     .write(EventTargetMember::new(touch_target));
             }
         }
+        // SAFETY: A path in the heap is in a live event of the heap of this thread, as it is borrowed.
+        unsafe { libgc_api::member::remember(self) };
         // NB: The item counts, and so the event traces it, only once it is written.
         self.size.set(size as u32 + 1);
     }
@@ -301,6 +309,11 @@ unsafe impl Trace for TouchTargetList {
         // SAFETY: The event owns the buffer, which no finalizer or sweep callback of another cell touches.
         unsafe { visitor.visit_owned_slots(self.0.as_slice()) };
     }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: set() is all that puts targets into the buffer, and records it.
+        unsafe { EdgeStores::assume_recorded() }
+    }
 }
 
 impl TouchTargetList {
@@ -320,6 +333,8 @@ impl TouchTargetList {
 
     pub(super) fn set(&self, touch_targets: impl ExactSizeIterator<Item = Option<EventTargetRef>>) {
         let count = touch_targets.len();
+        // SAFETY: A list in the heap is in a live event of the heap of this thread, as it is borrowed.
+        unsafe { libgc_api::member::remember(self) };
         self.0.clear();
         self.0.reserve(count, 0);
         for (index, touch_target) in touch_targets.enumerate() {

@@ -14,7 +14,9 @@ use core::cell::Cell;
 use std::collections::VecDeque;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Vm,
+};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{
@@ -38,7 +40,7 @@ pub(crate) struct PerformanceTimeline {
     realm: Gc<Realm>,
 
     // https://w3c.github.io/hr-time/#dom-windoworworkerglobalscope-performance
-    performance: Cell<Option<Ref<Performance>>>,
+    performance: RecordedCell<Option<Ref<Performance>>>,
 
     // https://w3c.github.io/performance-timeline/#performance-timeline
     // Each global object has:
@@ -89,7 +91,7 @@ impl PerformanceTimeline {
         }
         let timeline = PERFORMANCE_TIMELINE_CLASS.allocate(vm, |defer_gc| Self {
             realm,
-            performance: Cell::new(None),
+            performance: RecordedCell::new(None),
             performance_observer_task_queued: Cell::new(false),
             registered_performance_observer_objects: GcRefCell::default(),
             performance_entry_buffer_map: GcRefCell::new(

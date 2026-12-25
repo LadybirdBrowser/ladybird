@@ -18,7 +18,7 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::CellRoot;
 use libjs_rust::api::DeferGc;
-use libjs_rust::api::{ArrayBuffer, EmbedderClass, EmbedderValue, detach_array_buffer};
+use libjs_rust::api::{ArrayBuffer, EmbedderClass, EmbedderValue, RecordedCell, detach_array_buffer};
 use libjs_rust::api::{
     EmbedderCell, ErrorKind, ErrorType, Gc, GcRefCell, GcWeak, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm,
 };
@@ -100,18 +100,18 @@ impl Drop for MediaElementTaskSource {
 // https://webaudio.github.io/web-audio-api/#BaseAudioContext
 pub(crate) struct BaseAudioContext {
     event_target: CppEventTarget,
-    pub(crate) destination: Cell<Option<Ref<AudioDestinationNode>>>,
+    pub(crate) destination: RecordedCell<Option<Ref<AudioDestinationNode>>>,
     pub(crate) pending_promises: GcRefCell<Vec<StoredPromise>>,
     next_node_id: Cell<u64>,
     sample_rate: Cell<f32>,
-    pub(crate) listener: Cell<Option<Ref<AudioListener>>>,
+    pub(crate) listener: RecordedCell<Option<Ref<AudioListener>>>,
     global_object: CppCell,
     state: Cell<AudioContextState>,
     control_thread_state: Cell<AudioContextState>,
     rendering_thread_state: Cell<AudioContextState>,
     media_element_event_task_source: MediaElementTaskSource,
     document_observer: GcRefCell<Option<CppCell>>,
-    audio_worklet: Cell<Option<Ref<AudioWorklet>>>,
+    audio_worklet: RecordedCell<Option<Ref<AudioWorklet>>>,
     control_message_queue: Arc<ControlMessageQueue>,
     playing_sources: GcRefCell<Vec<(u64, AnyAudioNode)>>,
     script_processor_nodes: RefCell<Vec<GcWeak<EmbedderCell<Wrapped<ScriptProcessorNode>>>>>,
@@ -119,7 +119,7 @@ pub(crate) struct BaseAudioContext {
 
     // Kept alive only while they can still produce audio; see visit_edges().
     media_stream_sources: RefCell<Vec<GcWeak<EmbedderCell<Wrapped<MediaStreamAudioSourceNode>>>>>,
-    this: Cell<Option<AnyBaseAudioContext>>,
+    this: RecordedCell<Option<AnyBaseAudioContext>>,
 }
 
 // SAFETY: This traces the context’s strong edges and the weak nodes it keeps alive while rendering.
@@ -207,11 +207,11 @@ impl BaseAudioContext {
     pub(crate) fn new(_defer_gc: &DeferGc<'_>, global_object: CppCell, sample_rate: f32) -> Self {
         Self {
             event_target: CppEventTarget::new(),
-            destination: Cell::new(None),
+            destination: RecordedCell::new(None),
             pending_promises: GcRefCell::new(Vec::new()),
             next_node_id: Cell::new(0),
             sample_rate: Cell::new(sample_rate),
-            listener: Cell::new(None),
+            listener: RecordedCell::new(None),
             global_object,
             state: Cell::new(AudioContextState::Suspended),
             control_thread_state: Cell::new(AudioContextState::Suspended),
@@ -220,13 +220,13 @@ impl BaseAudioContext {
                 NonNull::new(unsafe { web_audio_context_create_task_source() }).unwrap(),
             ),
             document_observer: GcRefCell::new(None),
-            audio_worklet: Cell::new(None),
+            audio_worklet: RecordedCell::new(None),
             control_message_queue: Arc::new(ControlMessageQueue::default()),
             playing_sources: GcRefCell::new(Vec::new()),
             script_processor_nodes: RefCell::new(Vec::new()),
             audio_worklet_pipes: RefCell::new(Vec::new()),
             media_stream_sources: RefCell::new(Vec::new()),
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
         }
     }
 

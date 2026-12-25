@@ -12,7 +12,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Value, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -66,7 +66,7 @@ pub(crate) struct History {
     length: Cell<u64>,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
-    state: Cell<StoredValue>,
+    state: RecordedCell<StoredValue>,
 }
 
 impl Wrappable for History {}
@@ -77,7 +77,7 @@ impl History {
             document,
             index: Cell::new(0),
             length: Cell::new(0),
-            state: Cell::new(StoredValue::NULL),
+            state: RecordedCell::new(StoredValue::NULL),
         })
     }
 

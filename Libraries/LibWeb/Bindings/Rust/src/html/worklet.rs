@@ -4,9 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::cell::Cell;
-
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Vm, utf16_formatted};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, RecordedCell, Trace, Vm, utf16_formatted,
+};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
@@ -27,7 +27,7 @@ use crate::web_audio::audio_worklet::AudioWorklet;
 #[derive(Trace)]
 pub(crate) struct Worklet {
     realm: Gc<Realm>,
-    this: Cell<Option<AnyWorklet>>,
+    this: RecordedCell<Option<AnyWorklet>>,
 }
 
 impl Wrappable for Worklet {}
@@ -61,7 +61,7 @@ impl Worklet {
     pub(crate) fn new(realm: Gc<Realm>) -> Self {
         Self {
             realm,
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
         }
     }
 

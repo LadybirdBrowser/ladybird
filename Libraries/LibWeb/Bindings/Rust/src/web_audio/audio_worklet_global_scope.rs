@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, PropertyKey, Realm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell, PropertyKey, Realm, RecordedCell,
     ThrowCompletionOr, Trace, Value, Vm, utf16_formatted,
 };
 
@@ -44,7 +44,7 @@ pub(crate) struct AudioWorkletGlobalScope {
     // https://webaudio.github.io/web-audio-api/#node-name-to-processor-constructor-map
     node_name_to_processor_constructor_map: GcRefCell<HashMap<Utf16String, CallbackFunction>>,
 
-    pending_processor_construction_data: Cell<Option<PendingProcessorConstructionData>>,
+    pending_processor_construction_data: RecordedCell<Option<PendingProcessorConstructionData>>,
 
     #[gc(untraced)]
     current_frame: Cell<u64>,
@@ -100,7 +100,7 @@ impl AudioWorkletGlobalScope {
             worklet,
             port,
             node_name_to_processor_constructor_map: GcRefCell::new(HashMap::new()),
-            pending_processor_construction_data: Cell::new(None),
+            pending_processor_construction_data: RecordedCell::new(None),
             current_frame: Cell::new(0),
             current_time: Cell::new(0.0),
             sample_rate,

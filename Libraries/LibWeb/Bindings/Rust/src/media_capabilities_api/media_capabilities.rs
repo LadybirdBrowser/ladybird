@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use ak::character_types::is_ascii_space;
-use libjs_rust::api::{GcRefCell, GcWeak, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{GcRefCell, GcWeak, RecordedCell, ThrowCompletionOr, Trace, Value, Vm};
 use libmedia_rust::codec_id::track_type_from_codec_id;
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
 use libmedia_rust::container_id::container_mime_type_from_mime_type;
@@ -378,7 +378,7 @@ struct ResolveDecodingInfo {
 // https://w3c.github.io/media-capabilities/#media-capabilities-interface
 #[derive(Trace)]
 pub(crate) struct MediaCapabilities {
-    this: Cell<Option<Ref<MediaCapabilities>>>,
+    this: RecordedCell<Option<Ref<MediaCapabilities>>>,
     pending_decoding_info_promises: GcRefCell<Vec<PendingDecodingInfo>>,
     #[gc(untraced)]
     next_request: Cell<u64>,
@@ -686,7 +686,7 @@ impl MediaCapabilities {
 
 pub(crate) fn create(vm: &Vm) -> Ref<MediaCapabilities> {
     let media_capabilities = allocate(vm, |_| MediaCapabilities {
-        this: Cell::new(None),
+        this: RecordedCell::new(None),
         pending_decoding_info_promises: GcRefCell::new(Vec::new()),
         next_request: Cell::new(0),
     });

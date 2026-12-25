@@ -12,7 +12,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Vm};
 use libwebrtcclient_rust::webrtc_client_server::messages;
 
 use super::agent;
@@ -136,7 +136,7 @@ pub(crate) struct RTCRtpSender {
     ssrc_confirmed: Cell<bool>,
 
     // [[SenderTrack]]
-    track: Cell<Option<AnyMediaStreamTrack>>,
+    track: RecordedCell<Option<AnyMediaStreamTrack>>,
 
     // [[AssociatedMediaStreamIds]]
     #[gc(untraced)]
@@ -150,7 +150,7 @@ pub(crate) struct RTCRtpSender {
     #[gc(untraced)]
     last_returned_parameters: RefCell<Option<RTCRtpSendParameters>>,
 
-    transform: Cell<Option<RTCRtpSenderTransform>>,
+    transform: RecordedCell<Option<RTCRtpSenderTransform>>,
 }
 
 impl Wrappable for RTCRtpSender {}
@@ -177,11 +177,11 @@ impl RTCRtpSender {
             sender_id,
             ssrc: Cell::new(ssrc),
             ssrc_confirmed: Cell::new(false),
-            track: Cell::new(None),
+            track: RecordedCell::new(None),
             associated_media_stream_ids: RefCell::default(),
             send_encodings: RefCell::new(vec![encoding]),
             last_returned_parameters: RefCell::new(None),
-            transform: Cell::new(None),
+            transform: RecordedCell::new(None),
         })
     }
 

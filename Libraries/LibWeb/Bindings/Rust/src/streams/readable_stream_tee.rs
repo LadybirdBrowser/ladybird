@@ -9,7 +9,7 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::conversions::{ArrayBufferView, BufferSource, buffer_source_type_of};
 use crate::bindings::interface::{Ref, with_temporary_execution_context_and_callbacks};
@@ -52,10 +52,10 @@ pub(crate) struct DefaultTeeState {
     read_again: Cell<bool>,
     canceled1: Cell<bool>,
     canceled2: Cell<bool>,
-    reason1: Cell<StoredValue>,
-    reason2: Cell<StoredValue>,
-    branch1: Cell<Option<Ref<ReadableStream>>>,
-    branch2: Cell<Option<Ref<ReadableStream>>>,
+    reason1: RecordedCell<StoredValue>,
+    reason2: RecordedCell<StoredValue>,
+    branch1: RecordedCell<Option<Ref<ReadableStream>>>,
+    branch2: RecordedCell<Option<Ref<ReadableStream>>>,
     cancel_promise: StoredPromise,
     #[gc(untraced)]
     clone_for_branch2: bool,
@@ -278,16 +278,16 @@ impl DefaultTeeState {
 #[derive(Trace)]
 pub(crate) struct ByteTeeState {
     stream: Ref<ReadableStream>,
-    reader: Cell<ReadableStreamReader>,
+    reader: RecordedCell<ReadableStreamReader>,
     reading: Cell<bool>,
     read_again_for_branch1: Cell<bool>,
     read_again_for_branch2: Cell<bool>,
     canceled1: Cell<bool>,
     canceled2: Cell<bool>,
-    reason1: Cell<StoredValue>,
-    reason2: Cell<StoredValue>,
-    branch1: Cell<Option<Ref<ReadableStream>>>,
-    branch2: Cell<Option<Ref<ReadableStream>>>,
+    reason1: RecordedCell<StoredValue>,
+    reason2: RecordedCell<StoredValue>,
+    branch1: RecordedCell<Option<Ref<ReadableStream>>>,
+    branch2: RecordedCell<Option<Ref<ReadableStream>>>,
     cancel_promise: StoredPromise,
 }
 
@@ -961,10 +961,10 @@ pub(crate) fn readable_stream_default_tee(
         read_again: Cell::new(false),
         canceled1: Cell::new(false),
         canceled2: Cell::new(false),
-        reason1: Cell::new(StoredValue::UNDEFINED),
-        reason2: Cell::new(StoredValue::UNDEFINED),
-        branch1: Cell::new(None),
-        branch2: Cell::new(None),
+        reason1: RecordedCell::new(StoredValue::UNDEFINED),
+        reason2: RecordedCell::new(StoredValue::UNDEFINED),
+        branch1: RecordedCell::new(None),
+        branch2: RecordedCell::new(None),
         cancel_promise,
         clone_for_branch2,
     });
@@ -1060,16 +1060,16 @@ pub(crate) fn readable_byte_stream_tee(
     let cancel_promise = StoredPromise::create(vm, cx.realm());
     let state = BYTE_TEE_STATE_CLASS.allocate(vm, |_| ByteTeeState {
         stream,
-        reader: Cell::new(ReadableStreamReader::ReadableStreamDefaultReader(reader)),
+        reader: RecordedCell::new(ReadableStreamReader::ReadableStreamDefaultReader(reader)),
         reading: Cell::new(false),
         read_again_for_branch1: Cell::new(false),
         read_again_for_branch2: Cell::new(false),
         canceled1: Cell::new(false),
         canceled2: Cell::new(false),
-        reason1: Cell::new(StoredValue::UNDEFINED),
-        reason2: Cell::new(StoredValue::UNDEFINED),
-        branch1: Cell::new(None),
-        branch2: Cell::new(None),
+        reason1: RecordedCell::new(StoredValue::UNDEFINED),
+        reason2: RecordedCell::new(StoredValue::UNDEFINED),
+        branch1: RecordedCell::new(None),
+        branch2: RecordedCell::new(None),
         cancel_promise,
     });
 

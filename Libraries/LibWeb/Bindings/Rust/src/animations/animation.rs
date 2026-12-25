@@ -8,7 +8,6 @@
 
 //! Animation, https://www.w3.org/TR/web-animations-1/#the-animation-interface
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
@@ -16,7 +15,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 pub(crate) use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
 use libcompositing_rust::animation_timing::{OptionalNumber, OptionalTimeValue, TimeValue, TimeValueType};
-use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Visitor, Vm};
 use libweb_rust::AnimationRecordRef;
 use libweb_rust::web_animations::{
     AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CssAnimationFlag,
@@ -263,12 +262,12 @@ pub(crate) struct Animation {
     // https://www.w3.org/TR/web-animations-1/#current-ready-promise
     // NB: Created as script first asks for it. Until then, it is pending while the animation has a pending play or
     //     pause task, and resolved otherwise.
-    current_ready_promise: Cell<Option<StoredPromise>>,
+    current_ready_promise: RecordedCell<Option<StoredPromise>>,
 
     // https://www.w3.org/TR/web-animations-1/#current-finished-promise
     // NB: Created as script first asks for it. Until then, it is resolved while the animation is finished, and pending
     //     otherwise.
-    current_finished_promise: Cell<Option<StoredPromise>>,
+    current_finished_promise: RecordedCell<Option<StoredPromise>>,
 }
 
 // SAFETY: Visits the event target, the realm, the promises and the cells of the host the record names.
@@ -411,8 +410,8 @@ impl Animation {
             event_target: CppEventTarget::new(),
             realm,
             record,
-            current_ready_promise: Cell::new(None),
-            current_finished_promise: Cell::new(None),
+            current_ready_promise: RecordedCell::new(None),
+            current_finished_promise: RecordedCell::new(None),
         }
     }
 
@@ -795,7 +794,7 @@ impl Animation {
 
     /// Settles a promise of the animation, as a procedure asked.
     fn perform_promise_effect(&self, vm: &Vm, kind: HostEffectKind) {
-        let reject = |promise: &Cell<Option<StoredPromise>>| {
+        let reject = |promise: &RecordedCell<Option<StoredPromise>>| {
             // OPTIMIZATION: A promise that was never created is one nothing can observe. Rejecting it does nothing,
             //               and the new promise the record then implies is just like it, so this only matters for a
             //               created one.
@@ -808,7 +807,7 @@ impl Animation {
             );
             promise.mark_as_handled(vm);
         };
-        let resolve = |promise: &Cell<Option<StoredPromise>>| {
+        let resolve = |promise: &RecordedCell<Option<StoredPromise>>| {
             // NB: Resolving a promise with the animation reads its "then" property, which script can observe, so a
             //     promise that was never created is created to be resolved.
             let promise = match promise.get() {

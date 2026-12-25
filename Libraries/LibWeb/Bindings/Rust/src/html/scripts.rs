@@ -33,8 +33,8 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, Module, Object, ParserError,
-    ProgramType, Realm, Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value, Vm,
-    create_text_module, parse_json_module,
+    ProgramType, Realm, RecordedCell, Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value,
+    Vm, create_text_module, parse_json_module,
 };
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
@@ -94,22 +94,22 @@ unsafe extern "C" {
 #[derive(Trace)]
 pub(crate) struct ScriptJavaScriptState {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-record
-    record: Cell<ScriptOrModule>,
+    record: RecordedCell<ScriptOrModule>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-parse-error
-    parse_error: Cell<Value>,
+    parse_error: RecordedCell<Value>,
 
     /// The line and column of the parse error, if it is a syntax error of the script's source.
     /// NB: A parse error is created before the script runs, so it has no source location of its own.
     parse_error_position: Cell<Option<(u32, u32)>>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
-    error_to_rethrow: Cell<Value>,
+    error_to_rethrow: RecordedCell<Value>,
 
     /// The realm of the wrapper world other than the main one that a classic script is of, whose settings object is
     /// that of the script, if any. Its record is in that realm, and it reports its errors to the global object of that
     /// realm.
-    world_realm: Cell<Option<Gc<Realm>>>,
+    world_realm: RecordedCell<Option<Gc<Realm>>>,
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
     #[gc(untraced)]
@@ -195,11 +195,11 @@ fn create_javascript_state(
     world_realm: Option<Gc<Realm>>,
 ) {
     let state = SCRIPT_JAVASCRIPT_STATE_CLASS.allocate(vm, |_| ScriptJavaScriptState {
-        record: Cell::new(ScriptOrModule::Empty),
-        parse_error: Cell::new(Value::NULL),
+        record: RecordedCell::new(ScriptOrModule::Empty),
+        parse_error: RecordedCell::new(Value::NULL),
         parse_error_position: Cell::new(None),
-        error_to_rethrow: Cell::new(Value::NULL),
-        world_realm: Cell::new(world_realm),
+        error_to_rethrow: RecordedCell::new(Value::NULL),
+        world_realm: RecordedCell::new(world_realm),
         fetch_options: RefCell::new(fetch_options),
     });
     // NB: From now on the script keeps the state alive, and its creator keeps the script alive.

@@ -8,11 +8,9 @@
 
 use std::collections::VecDeque;
 
-use core::cell::Cell;
-
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec,
-    Realm, Trace, TypedArrayBase, TypedArrayKind, Value, Vm,
+    Realm, RecordedCell, Trace, TypedArrayBase, TypedArrayKind, Value, Vm,
 };
 
 use crate::bindings::conversions::BufferSource;
@@ -49,7 +47,7 @@ pub(crate) struct ReadableStreamDefaultReader {
     // https://streams.spec.whatwg.org/#readablestreamdefaultreader-readrequests
     read_requests: GcRefCell<VecDeque<ReadRequest>>,
     /// The pipe that reads from the reader's stream, which the reader keeps alive.
-    pipe_to: Cell<Option<PipeToRef>>,
+    pipe_to: RecordedCell<Option<PipeToRef>>,
 }
 
 impl Wrappable for ReadableStreamDefaultReader {}
@@ -59,7 +57,7 @@ impl ReadableStreamDefaultReader {
         Self {
             generic: ReadableStreamGenericReader::default(),
             read_requests: GcRefCell::new(VecDeque::new()),
-            pipe_to: Cell::new(None),
+            pipe_to: RecordedCell::new(None),
         }
     }
 

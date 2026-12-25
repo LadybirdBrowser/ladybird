@@ -12,7 +12,7 @@ use std::collections::VecDeque;
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Realm, Trace, Value, Vm};
+use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::conversions::FromJs;
 use crate::bindings::interface::{Ref, Wrappable, allocate, upcast, with_temporary_execution_context_and_callbacks};
@@ -81,28 +81,28 @@ impl AnyWritableStream {
 #[derive(Trace)]
 pub(crate) struct WritableStream {
     /// The realm of the stream, which its promises and the results of its operations are created in.
-    realm: Cell<Gc<Realm>>,
+    realm: RecordedCell<Gc<Realm>>,
     // https://streams.spec.whatwg.org/#writablestream-backpressure
     backpressure: Cell<bool>,
     // https://streams.spec.whatwg.org/#writablestream-closerequest
-    close_request: Cell<Option<StoredPromise>>,
+    close_request: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestream-controller
-    controller: Cell<Option<Ref<WritableStreamDefaultController>>>,
+    controller: RecordedCell<Option<Ref<WritableStreamDefaultController>>>,
     // https://streams.spec.whatwg.org/#writablestream-detached
     detached: Cell<bool>,
     // https://streams.spec.whatwg.org/#writablestream-inflightwriterequest
-    in_flight_write_request: Cell<Option<StoredPromise>>,
+    in_flight_write_request: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestream-inflightcloserequest
-    in_flight_close_request: Cell<Option<StoredPromise>>,
+    in_flight_close_request: RecordedCell<Option<StoredPromise>>,
     // https://streams.spec.whatwg.org/#writablestream-pendingabortrequest
-    pending_abort_request: Cell<Option<PendingAbortRequest>>,
+    pending_abort_request: RecordedCell<Option<PendingAbortRequest>>,
     // https://streams.spec.whatwg.org/#writablestream-state
     #[gc(untraced)]
     state: Cell<WritableStreamState>,
     // https://streams.spec.whatwg.org/#writablestream-storederror
-    stored_error: Cell<StoredValue>,
+    stored_error: RecordedCell<StoredValue>,
     // https://streams.spec.whatwg.org/#writablestream-writer
-    writer: Cell<Option<Ref<WritableStreamDefaultWriter>>>,
+    writer: RecordedCell<Option<Ref<WritableStreamDefaultWriter>>>,
     // https://streams.spec.whatwg.org/#writablestream-writerequests
     write_requests: GcRefCell<VecDeque<StoredPromise>>,
 }
@@ -112,17 +112,17 @@ impl Wrappable for WritableStream {}
 impl WritableStream {
     pub(crate) fn new(_: &DeferGc<'_>, realm: Gc<Realm>) -> Self {
         Self {
-            realm: Cell::new(realm),
+            realm: RecordedCell::new(realm),
             backpressure: Cell::new(false),
-            close_request: Cell::new(None),
-            controller: Cell::new(None),
+            close_request: RecordedCell::new(None),
+            controller: RecordedCell::new(None),
             detached: Cell::new(false),
-            in_flight_write_request: Cell::new(None),
-            in_flight_close_request: Cell::new(None),
-            pending_abort_request: Cell::new(None),
+            in_flight_write_request: RecordedCell::new(None),
+            in_flight_close_request: RecordedCell::new(None),
+            pending_abort_request: RecordedCell::new(None),
             state: Cell::new(WritableStreamState::Writable),
-            stored_error: Cell::new(StoredValue::UNDEFINED),
-            writer: Cell::new(None),
+            stored_error: RecordedCell::new(StoredValue::UNDEFINED),
+            writer: RecordedCell::new(None),
             write_requests: GcRefCell::new(VecDeque::new()),
         }
     }

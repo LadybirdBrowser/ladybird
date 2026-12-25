@@ -9,12 +9,11 @@
 
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
 
-use core::cell::Cell;
 use core::ffi::c_void;
 
 use libjs_rust::api::{
     ForeignCellSlot, Gc, JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
-    JSHostObjectHooks, Object, Realm, Trace, Vm, utf16_formatted,
+    JSHostObjectHooks, Object, Realm, RecordedCell, Trace, Vm, utf16_formatted,
 };
 use liburl_rust::url::{ExcludeFragment, UrlInput};
 use liburl_rust::{RustUrl, State, Url, basic_parse_with_state_override};
@@ -63,7 +62,7 @@ pub(crate) struct Location {
     relevant_global_object: RelevantGlobalObject,
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-location-empty-domstringlist
-    empty_dom_string_list: Cell<Option<Ref<DOMStringList>>>,
+    empty_dom_string_list: RecordedCell<Option<Ref<DOMStringList>>>,
 
     /// [[CrossOriginPropertyDescriptorMap]], an HTML::CrossOriginPropertyDescriptorMap that its first use creates.
     pub(crate) cross_origin_property_descriptor_map: ForeignCellSlot,
@@ -90,7 +89,7 @@ impl Location {
     fn create(vm: &Vm, relevant_global_object: RelevantGlobalObject) -> Ref<Self> {
         allocate(vm, |_| Self {
             relevant_global_object,
-            empty_dom_string_list: Cell::new(None),
+            empty_dom_string_list: RecordedCell::new(None),
             cross_origin_property_descriptor_map: ForeignCellSlot::empty(),
         })
     }

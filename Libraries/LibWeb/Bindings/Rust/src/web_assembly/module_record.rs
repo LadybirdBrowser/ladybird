@@ -8,7 +8,6 @@
 //! The WebAssembly Module Record of the ESM integration, https://webassembly.github.io/esm-integration/js-api/: a
 //! host module whose abstract methods are those of WebAssembly modules.
 
-use core::cell::Cell;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
@@ -16,7 +15,7 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorType, ForeignCellSlot, Gc, HostModule, InitializeBindingHint,
     JS_HOST_CLASS_MODULE, JS_RESOLVED_BINDING_BINDING_NAME, JS_RESOLVED_BINDING_NULL, JSCompletion, JSHostClass,
     JSHostModuleHooks, JSModule, JSPromiseCapability, JSResolvedBinding, JSStringSink, Module as ModuleRecord,
-    ModuleEnvironment, ModuleRequest, Must, Realm, ThrowCompletionOr, Trace, Vm, completion_into_abi,
+    ModuleEnvironment, ModuleRequest, Must, Realm, RecordedCell, ThrowCompletionOr, Trace, Vm, completion_into_abi,
     host_module_class_of,
 };
 use libwasm_engine::module::ImportDescription;
@@ -41,7 +40,7 @@ use crate::web_assembly::{Agent, compile_a_webassembly_module};
 #[derive(Trace)]
 struct WebAssemblyModuleRecord {
     // [[Instance]]
-    instance: Cell<Option<Ref<Instance>>>,
+    instance: RecordedCell<Option<Ref<Instance>>>,
     // [[ModuleSource]]
     module_source: Ref<Module>,
     // AD-HOC: The export name list, which never changes.
@@ -182,7 +181,7 @@ pub(crate) fn parse_a_webassembly_module(
     //                          [[AsyncEvaluation]]: false, [[TopLevelCapability]]: ~empty~ [[AsyncParentModules]]: « »,
     //                          [[PendingAsyncDependencies]]: ~empty~, }.
     let data = WEBASSEMBLY_MODULE_RECORD_CLASS.allocate(vm, |_| WebAssemblyModuleRecord {
-        instance: Cell::new(None),
+        instance: RecordedCell::new(None),
         module_source,
         export_name_list,
     });

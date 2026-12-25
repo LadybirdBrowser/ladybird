@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use ak::Utf16String;
 use libjs_rust::api::DeferGc;
-use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value};
+use libjs_rust::api::{GcRefCell, RecordedCell, ThrowCompletionOr, Trace, Value};
 use libweb_webaudio::control_message::{AddNode, ControlMessage, RemoveNode, ReplaceConnections, SetChannelConfig};
 use libweb_webaudio::rendering::render_node::{NodeHandle, OutgoingNodeConnection, OutgoingParamConnection};
 
@@ -93,7 +93,7 @@ pub(crate) struct AudioNode {
     // Connections from this node's outputs into AudioParams.
     param_connections: GcRefCell<Vec<AudioParamConnection>>,
     node_id: u64,
-    this: Cell<Option<AnyAudioNode>>,
+    this: RecordedCell<Option<AnyAudioNode>>,
 }
 
 impl Wrappable for AudioNode {
@@ -126,7 +126,7 @@ impl AudioNode {
             output_connections: GcRefCell::new(Vec::new()),
             param_connections: GcRefCell::new(Vec::new()),
             node_id,
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
         }
     }
 

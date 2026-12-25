@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use std::sync::Arc;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
 
 use super::frame_source_log::{DeliveredSource, DeliveredSources, FrameSourceLog};
@@ -107,7 +107,7 @@ pub(crate) struct RTCRtpReceiver {
     // [[ReceiverTrack]]
     track: AnyMediaStreamTrack,
 
-    transform: Cell<Option<RTCRtpReceiverTransform>>,
+    transform: RecordedCell<Option<RTCRtpReceiverTransform>>,
 
     // [[AssociatedRemoteMediaStreams]]
     associated_remote_streams: GcRefCell<Vec<Ref<MediaStream>>>,
@@ -132,7 +132,7 @@ impl RTCRtpReceiver {
             sources_at_last_query: RefCell::default(),
             last_query_task: Cell::new(None),
             track: AnyMediaStreamTrack::MediaStreamTrack(track),
-            transform: Cell::new(None),
+            transform: RecordedCell::new(None),
             associated_remote_streams: GcRefCell::default(),
             encoded_video_source: RefCell::new(None),
             incoming_audio: RefCell::new(None),

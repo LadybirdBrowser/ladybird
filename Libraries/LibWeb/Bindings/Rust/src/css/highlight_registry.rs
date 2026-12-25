@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Map, MarkedVec, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Map, MarkedVec, RecordedCell, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{InterfaceObjectRef, OnMainThreadByContract, RangeCell};
 use libweb_rust::dom::cssom_view::range_client_rects_contain_point;
 use libweb_rust::dom::document_highlights::{
@@ -61,7 +61,7 @@ pub(crate) struct RegisteredHighlight {
 #[derive(Trace)]
 pub(crate) struct HighlightRegistry {
     document: CppCell,
-    this: Cell<Option<Ref<HighlightRegistry>>>,
+    this: RecordedCell<Option<Ref<HighlightRegistry>>>,
     /// The map entries of this maplike object, in insertion order.
     highlights: GcRefCell<Vec<RegisteredHighlight>>,
     map_entries: WorldEntries<Map>,
@@ -133,7 +133,7 @@ impl HighlightRegistry {
     fn create(vm: &Vm, document: CppCell) -> Ref<Self> {
         let registry = allocate(vm, |_| Self {
             document,
-            this: Cell::new(None),
+            this: RecordedCell::new(None),
             highlights: GcRefCell::new(Vec::new()),
             map_entries: WorldEntries::default(),
             next_registration_sequence: Cell::new(0),

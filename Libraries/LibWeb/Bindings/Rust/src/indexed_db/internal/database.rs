@@ -10,7 +10,7 @@
 use core::cell::Cell;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, RecordedCell, Trace, Vm};
 
 use crate::bindings::interface::Ref;
 use crate::indexed_db::idb_transaction::IDBTransaction;
@@ -26,7 +26,7 @@ pub(crate) struct Database {
     version: Cell<u64>,
 
     // A database has at most one associated upgrade transaction, which is either null or an upgrade transaction, and is initially null.
-    upgrade_transaction: Cell<Option<Ref<IDBTransaction>>>,
+    upgrade_transaction: RecordedCell<Option<Ref<IDBTransaction>>>,
 
     // A database has zero or more object stores which hold the data stored in the database.
     object_stores: GcRefCell<Vec<ObjectStoreRef>>,
@@ -45,7 +45,7 @@ impl Database {
         DATABASE_CLASS.allocate(vm, |_| Database {
             name: name.clone(),
             version: Cell::new(0),
-            upgrade_transaction: Cell::new(None),
+            upgrade_transaction: RecordedCell::new(None),
             object_stores: GcRefCell::new(Vec::new()),
         })
     }

@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
 use libgfx_rust::IntPoint;
-use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Utf16View, Vm};
+use libjs_rust::api::{GcRefCell, MarkedVec, RecordedCell, Trace, Utf16View, Vm};
 
 use super::data_transfer_item::DataTransferItem;
 use super::data_transfer_item_list::DataTransferItemList;
@@ -32,9 +32,9 @@ pub(crate) struct DataTransfer {
     drop_effect: RefCell<Utf16FlyString>,
     #[gc(untraced)]
     effect_allowed: RefCell<Utf16FlyString>,
-    items: Cell<Option<Ref<DataTransferItemList>>>,
+    items: RecordedCell<Option<Ref<DataTransferItemList>>>,
     item_list: GcRefCell<Vec<Ref<DataTransferItem>>>,
-    files: Cell<Option<Ref<FileList>>>,
+    files: RecordedCell<Option<Ref<FileList>>>,
     /// The file items in the drag data store that `files` holds the files of, with their File objects.
     item_files: GcRefCell<Vec<(Ref<DataTransferItem>, Ref<File>)>>,
     #[gc(untraced)]
@@ -53,9 +53,9 @@ impl DataTransfer {
             store: RefCell::new(Some(store)),
             drop_effect: RefCell::new(ak::fly_string!("none")),
             effect_allowed: RefCell::new(ak::fly_string!("none")),
-            items: Cell::default(),
+            items: RecordedCell::default(),
             item_list: GcRefCell::new(Vec::with_capacity(count)),
-            files: Cell::default(),
+            files: RecordedCell::default(),
             item_files: GcRefCell::new(Vec::new()),
             types: RefCell::default(),
             types_arrays: WorldArrays::default(),

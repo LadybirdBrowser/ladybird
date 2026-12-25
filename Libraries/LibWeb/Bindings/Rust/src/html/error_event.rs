@@ -11,9 +11,8 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use core::cell::Cell;
 
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -45,7 +44,7 @@ pub(crate) struct ErrorEvent {
     colno: u32,
     error: StoredValue,
     /// The realm of the wrapper world whose listeners alone the event is dispatched to, if it is for one world.
-    world_realm: Cell<Option<Gc<Realm>>>,
+    world_realm: RecordedCell<Option<Gc<Realm>>>,
 }
 
 inherits_event!(ErrorEvent, Event, event);
@@ -67,7 +66,7 @@ impl ErrorEvent {
             lineno: event_init.lineno,
             colno: event_init.colno,
             error: event_init.error.unwrap_or(StoredValue::UNDEFINED),
-            world_realm: Cell::new(None),
+            world_realm: RecordedCell::new(None),
         })
     }
 

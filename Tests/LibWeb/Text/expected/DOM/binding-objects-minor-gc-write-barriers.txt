@@ -1,0 +1,12 @@
+details of custom events: PASS
+data of message events: PASS
+targets of dispatched events: PASS
+reasons of abort signals: PASS
+abort event handlers: PASS
+chunks of readable streams: PASS
+errors of readable streams: PASS
+writers of writable streams: PASS
+search params of URLs: PASS
+load promises of font faces: PASS
+objects that navigators make once: PASS
+message port event handlers: PASS

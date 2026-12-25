@@ -8,12 +8,11 @@
 
 //! CustomEvent, https://dom.spec.whatwg.org/#interface-customevent
 
-use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Object, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -38,7 +37,7 @@ pub(crate) struct CustomEventInit {
 pub(crate) struct CustomEvent {
     event: Event,
     // https://dom.spec.whatwg.org/#dom-customevent-initcustomevent-type-bubbles-cancelable-detail-detail
-    detail: Cell<StoredValue>,
+    detail: RecordedCell<StoredValue>,
 }
 
 inherits_event!(CustomEvent, Event, event);
@@ -55,7 +54,7 @@ impl CustomEvent {
         let event = Event::new_at::<CustomEvent>(time_stamp, event_name, &event_init.parent);
         allocate(vm, |_| CustomEvent {
             event,
-            detail: Cell::new(event_init.detail),
+            detail: RecordedCell::new(event_init.detail),
         })
     }
 

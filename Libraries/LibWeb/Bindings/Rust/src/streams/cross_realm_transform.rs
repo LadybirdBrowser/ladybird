@@ -6,12 +6,10 @@
 
 //! Transferable streams, https://streams.spec.whatwg.org/#transferrable-streams, which MessagePorts carry.
 
-use core::cell::Cell;
-
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, PrimitiveString, PropertyKey, Realm,
-    Trace, Value, Vm,
+    RecordedCell, Trace, Value, Vm,
 };
 
 use crate::bindings::interface::{Ref, allocate, implementation_of, wrap};
@@ -364,7 +362,7 @@ pub(crate) struct CrossRealmWritableState {
     port: Ref<MessagePort>,
     controller: Ref<WritableStreamDefaultController>,
     // backpressurePromise
-    backpressure_promise: Cell<Option<StoredPromise>>,
+    backpressure_promise: RecordedCell<Option<StoredPromise>>,
 }
 
 static CROSS_REALM_WRITABLE_STATE_CLASS: EmbedderClass<CrossRealmWritableState> =
@@ -453,7 +451,7 @@ pub(crate) fn set_up_cross_realm_transform_writable(
     let state = CROSS_REALM_WRITABLE_STATE_CLASS.allocate(cx.vm(), |_| CrossRealmWritableState {
         port,
         controller,
-        backpressure_promise: Cell::new(Some(StoredPromise::create(cx.vm(), cx.realm()))),
+        backpressure_promise: RecordedCell::new(Some(StoredPromise::create(cx.vm(), cx.realm()))),
     });
 
     // 4. Add a handler for port’s message event with the following steps:

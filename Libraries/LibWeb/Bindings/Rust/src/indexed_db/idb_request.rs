@@ -16,7 +16,7 @@ use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -69,21 +69,21 @@ pub(crate) struct IDBRequest {
     done: Cell<bool>,
 
     // A request has a result and an error
-    result: Cell<StoredValue>,
+    result: RecordedCell<StoredValue>,
     error: GcRefCell<Option<AnyDOMException>>,
 
     // A request has a source object.
-    source: Cell<IDBRequestSource>,
+    source: RecordedCell<IDBRequestSource>,
     realm: Gc<Realm>,
 
     // A request has a transaction which is initially null.
-    transaction: Cell<Option<Ref<IDBTransaction>>>,
+    transaction: RecordedCell<Option<Ref<IDBTransaction>>>,
 
     // AD-HOC: Set to true to prevent queued operations and result events from executing.
     aborted: Cell<bool>,
 
     // NB: The cursor whose iteration this request reports, which takes on what it found when the success event fires.
-    iterated_cursor: Cell<Option<AnyIDBCursor>>,
+    iterated_cursor: RecordedCell<Option<AnyIDBCursor>>,
 }
 
 impl Wrappable for IDBRequest {
@@ -108,13 +108,13 @@ impl IDBRequest {
             event_target: CppEventTarget::new(),
             processed: Cell::new(false),
             done: Cell::new(false),
-            result: Cell::new(StoredValue::UNDEFINED),
+            result: RecordedCell::new(StoredValue::UNDEFINED),
             error: GcRefCell::new(None),
-            source: Cell::new(source),
+            source: RecordedCell::new(source),
             realm,
-            transaction: Cell::new(None),
+            transaction: RecordedCell::new(None),
             aborted: Cell::new(false),
-            iterated_cursor: Cell::new(None),
+            iterated_cursor: RecordedCell::new(None),
         }
     }
 
