@@ -453,6 +453,11 @@ define_machine_opcodes! {
     [And64Immediate] => Self::And64Immediate => [[R, R, I]] encoding {
         immediate(2).is_some_and(|value| is_logical_immediate(IntegerWidth::U64, value as u64))
     } printing simple!("and"; native(0), native(1), SimpleOperand::HashImmediate(2, true));
+    [UnsignedBitfieldExtract64] => Self::UnsignedBitfieldExtract64 => [[R, R, I, I]] encoding {
+        immediate(2).is_some_and(|lowest_bit| {
+            (0..64).contains(&lowest_bit) && immediate(3).is_some_and(|width| (1..=64 - lowest_bit).contains(&width))
+        })
+    } printing simple!("ubfx"; native(0), native(1), SimpleOperand::HashImmediate(2, false), SimpleOperand::HashImmediate(3, false));
     [MoveRegister(IntegerWidth)] => Self::MoveRegister(width) => [[R, R]] printing simple!("mov"; integer(0, width), integer(1, width));
     [MoveImmediateDecimal(IntegerWidth)] => Self::MoveImmediateDecimal(width) => [[R, I]] printing simple!("mov"; integer(0, width), SimpleOperand::HashImmediate(1, false));
     [MoveImmediateHex(IntegerWidth)] => Self::MoveImmediateHex(width) => [[R, I]] printing simple!("mov"; integer(0, width), SimpleOperand::HashImmediate(1, true));
@@ -850,6 +855,7 @@ impl Opcode {
             | Self::ShiftImmediate { .. }
             | Self::ShiftRegister { .. }
             | Self::And64Immediate
+            | Self::UnsignedBitfieldExtract64
             | Self::MoveRegister(..)
             | Self::MoveImmediateDecimal(..)
             | Self::MoveImmediateHex(..)
