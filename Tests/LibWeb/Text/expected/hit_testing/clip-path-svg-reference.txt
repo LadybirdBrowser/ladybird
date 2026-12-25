@@ -1,0 +1,24 @@
+(20, 20) (180, 20) (90, 90) (90, 110) (20, 180) (15, 50) (15, 120)
+group: hit hit hit under under hit under
+path property: hit hit hit under under hit under
+offset path: under under under hit under under hit
+element transform: under under under hit hit under hit
+top: hit hit hit under under hit under
+top-bbox: hit hit hit under under hit under
+hole-evenodd: hit hit under under hit hit hit
+hole-nonzero: hit hit hit hit hit hit hit
+moved-down: under under under hit hit under hit
+top-left: hit under hit under under hit under
+by-use: hit hit hit under under hit under
+by-text: hit under under under under hit under
+empty: under under under under under under under
+missing: hit hit hit hit hit hit hit
+pieces: hit under hit under hit hit under
+mask: hit hit hit hit hit hit hit
+svg root: hit hit hit under under hit under
+HTML top: hit hit hit under under hit under
+HTML top-bbox: hit hit hit under under hit under
+HTML missing: hit hit hit hit hit hit hit
+HTML empty: under under under under under under under
+HTML pieces: hit under hit under hit hit under
+descendant escaping an overflow clip: escaping out escape-owner escape-clipper

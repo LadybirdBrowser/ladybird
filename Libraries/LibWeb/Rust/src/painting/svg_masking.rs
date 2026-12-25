@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::svg_formatting_context::css_pixel_rect_of;
@@ -12,7 +13,7 @@ use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
 use crate::painting::style_queries;
 use libgfx_rust::matrix::multiply_affine;
-use libgfx_rust::{AffineTransform, FloatRect, MaskKind, WindingRule};
+use libgfx_rust::{AffineTransform, FloatPoint, FloatRect, MaskKind, WindingRule};
 
 pub(crate) fn first_child_paintable_of_kind(
     arena: &impl PaintRead,
@@ -117,6 +118,14 @@ impl ClipPathBoundingBox {
     }
 }
 
+fn clip_path_children(arena: &impl PaintRead, node: NodeSlotId) -> impl Iterator<Item = NodeSlotId> + '_ {
+    arena.children(node).filter(|&child| {
+        arena.node_kind_if_live(child).is_some_and(|kind| {
+            node_painting::is_svg(kind) && !crate::layout::node_facts::kind_is_svg_resource_box(kind)
+        }) && arena.paintable_row_is_populated(child)
+    })
+}
+
 /// https://drafts.csswg.org/css-masking-1/#ClipPathElement
 /// When the clipPath element contains multiple child elements, the silhouettes of the child
 /// elements are logically OR'd together to create a single silhouette which is then used to
@@ -154,16 +163,7 @@ fn svg_clip_path_geometry_bounds(
             bounding_box.add_point(bounds.right(), bounds.bottom());
         }
     }
-    for child_node in arena.children(node) {
-        let Some(child_kind) = arena.node_kind_if_live(child_node) else {
-            continue;
-        };
-        if crate::layout::node_facts::kind_is_svg_resource_box(child_kind) {
-            continue;
-        }
-        if !arena.paintable_row_is_populated(child_node) || !node_painting::is_svg(child_kind) {
-            continue;
-        }
+    for child_node in clip_path_children(arena, node) {
         let child_transform = multiply_affine(additional_transform, committed_local_transform(arena, child_node));
         let Some(child_bounds) = svg_clip_path_geometry_bounds(arena, child_node, child_transform) else {
             continue;
@@ -182,29 +182,7 @@ fn svg_clip_path_geometry_bounds(
     ))
 }
 
-// An empty clipping path completely clips away the element that had the clip-path property applied.
-pub(crate) fn clip_area(arena: &impl PaintRead, target: NodeSlotId) -> Option<CssPixelRect> {
-    if !arena
-        .node_kind_if_live(target)
-        .is_some_and(node_painting::supports_svg_masking)
-    {
-        return None;
-    }
-    let clip_box = first_child_paintable_of_kind(arena, target, NodeKind::SVGClipBox)?;
-    let mut clip_path_transform = committed_local_transform(arena, clip_box);
-    if paintable_geometry::committed_svg_resource_content_units_are_object_bounding_box(arena, clip_box) {
-        clip_path_transform = multiply_affine(
-            object_bounding_box_content_units_transform(arena, clip_box),
-            clip_path_transform,
-        );
-    }
-    Some(svg_clip_path_geometry_bounds(arena, clip_box, clip_path_transform).unwrap_or_default())
-}
-
-fn css_box_clip_path_box(arena: &impl PaintRead, target: NodeSlotId) -> Option<(NodeSlotId, AffineTransform)> {
-    if !style_queries::is_clipped_as_css_box(arena, target) {
-        return None;
-    }
+fn clip_path_box(arena: &impl PaintRead, target: NodeSlotId) -> Option<(NodeSlotId, AffineTransform)> {
     let clip_box = first_child_paintable_of_kind(arena, target, NodeKind::SVGClipBox)?;
     let mut clip_path_transform = committed_local_transform(arena, clip_box);
     if paintable_geometry::committed_svg_resource_content_units_are_object_bounding_box(arena, clip_box) {
@@ -214,6 +192,25 @@ fn css_box_clip_path_box(arena: &impl PaintRead, target: NodeSlotId) -> Option<(
         );
     }
     Some((clip_box, clip_path_transform))
+}
+
+// An empty clipping path completely clips away the element that had the clip-path property applied.
+pub(crate) fn clip_area(arena: &impl PaintRead, target: NodeSlotId) -> Option<CssPixelRect> {
+    if !arena
+        .node_kind_if_live(target)
+        .is_some_and(node_painting::supports_svg_masking)
+    {
+        return None;
+    }
+    let (clip_box, clip_path_transform) = clip_path_box(arena, target)?;
+    Some(svg_clip_path_geometry_bounds(arena, clip_box, clip_path_transform).unwrap_or_default())
+}
+
+fn css_box_clip_path_box(arena: &impl PaintRead, target: NodeSlotId) -> Option<(NodeSlotId, AffineTransform)> {
+    if !style_queries::is_clipped_as_css_box(arena, target) {
+        return None;
+    }
+    clip_path_box(arena, target)
 }
 
 fn lone_shape_of_clip_path(arena: &impl PaintRead, clip_box: NodeSlotId) -> Option<NodeSlotId> {
@@ -251,17 +248,58 @@ pub(crate) fn css_box_clip_path_of_lone_shape(
     let path = paintable_geometry::committed_svg_path(arena, shape)?;
     let style = arena.node_style_if_live(shape)?;
     let transform = multiply_affine(clip_path_transform, committed_local_transform(arena, shape));
-    let winding_rule = if style.inherited_svg().clip_rule == crate::css::css_enums::fill_rule::EVENODD {
+    Some((path.copy_transformed(transform.values), clip_rule(style)))
+}
+
+fn clip_rule(style: ComputedValuesView<'_>) -> WindingRule {
+    if style.inherited_svg().clip_rule == crate::css::css_enums::fill_rule::EVENODD {
         WindingRule::EvenOdd
     } else {
         WindingRule::Nonzero
+    }
+}
+
+pub(crate) fn clip_path_contains_point(arena: &impl PaintRead, target: NodeSlotId, mut point: FloatPoint) -> bool {
+    if style_queries::is_clipped_as_css_box(arena, target) {
+        let origin = paintable_geometry::absolute_border_box_rect(arena, target).location();
+        point.x -= origin.x.to_float();
+        point.y -= origin.y.to_float();
+    }
+    inside_referenced_clip(arena, target, point)
+}
+
+fn inside_referenced_clip(arena: &impl PaintRead, target: NodeSlotId, point: FloatPoint) -> bool {
+    let Some((clip_box, transform)) = clip_path_box(arena, target) else {
+        return true;
     };
-    Some((path.copy_transformed(transform.values), winding_rule))
+    let Some(inverse) = transform.inverse() else {
+        return false;
+    };
+    inside_referenced_clip(arena, clip_box, point)
+        && clip_content_contains_point(arena, clip_box, inverse.map_point(point))
+}
+
+fn clip_content_contains_point(arena: &impl PaintRead, node: NodeSlotId, point: FloatPoint) -> bool {
+    if !contributes_to_clip_path(arena, node) {
+        return false;
+    }
+    if let Some(path) = paintable_geometry::committed_svg_path(arena, node)
+        && let Some(style) = arena.node_style_if_live(node)
+        && path.contains(point.x, point.y, clip_rule(style))
+    {
+        return true;
+    }
+    clip_path_children(arena, node).any(|child| {
+        let Some(inverse) = committed_local_transform(arena, child).inverse() else {
+            return false;
+        };
+        let local = inverse.map_point(point);
+        inside_referenced_clip(arena, child, local) && clip_content_contains_point(arena, child, local)
+    })
 }
 
 /// The area, in the user space of `target`, of the content of the `<clipPath>` that `target`, a CSS box, references,
 /// where the clipping path is recorded as a mask.
-// FIXME: A clipping path that is recorded as a mask does not limit hit testing.
 pub(crate) fn css_box_clip_path_mask_area(arena: &impl PaintRead, target: NodeSlotId) -> Option<CssPixelRect> {
     let (clip_box, clip_path_transform) = css_box_clip_path_box(arena, target)?;
     if lone_shape_of_clip_path(arena, clip_box).is_some() {

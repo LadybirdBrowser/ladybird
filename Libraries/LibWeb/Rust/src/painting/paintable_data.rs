@@ -17,7 +17,7 @@ pub enum PaintableFlag {
     VerticalScrollbarHidden = 1 << 2,
     InLaterContainingBlockFragment = 1 << 3,
     HasLaterBoxFragments = 1 << 4,
-    HasEmptySvgClip = 1 << 5,
+    HasSvgClipMask = 1 << 5,
     ScrollContainer = 1 << 6,
     OverlayPaintedAfterHoistedBoxes = 1 << 7,
 }
