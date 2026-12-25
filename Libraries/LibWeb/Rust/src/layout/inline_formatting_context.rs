@@ -1041,7 +1041,8 @@ struct PerNode {
     parent_index: Option<usize>,
     // NB: Depth starts at one. Zero means no fragment has linked this box to its ancestors yet.
     depth: u32,
-    lines: Vec<PerLine>,
+    // Most inline boxes start and end on a single line.
+    lines: smallvec::SmallVec<[PerLine; 1]>,
     first_line_with_content: Option<usize>,
     last_line_with_content: Option<usize>,
 }
@@ -1053,7 +1054,7 @@ fn ensure_inline_box(node: Node, per_nodes: &mut Vec<PerNode>, indices: &mut Has
             node,
             parent_index: None,
             depth: 0,
-            lines: Vec::new(),
+            lines: smallvec::SmallVec::new(),
             first_line_with_content: None,
             last_line_with_content: None,
         });
@@ -1221,7 +1222,12 @@ pub(crate) fn compute(
     let container_inline_axis_is_reverse =
         collect_inline_containing_block_rects && context.facts(context.containing_block).inline_axis_is_reverse();
     let mut inline_containing_block_rect_candidates = Vec::<InlineContainingBlockRectCandidate>::new();
-    let mut per_nodes = Vec::<PerNode>::new();
+    let mut per_nodes = if context.run.fragmentainer.is_none() {
+        Vec::<PerNode>::with_capacity(context.fragmented_inlines_in_pre_order.len())
+    } else {
+        // NB: A single column may only contain a small subset of the inline boxes.
+        Vec::new()
+    };
     let mut node_to_index = HashMap::<Node, usize>::default();
     let mut has_reordered_lines = false;
 
@@ -1409,7 +1415,7 @@ pub(crate) fn compute(
     });
 
     for node_index in deepest_first {
-        let (node, parent_index, depth, first_line_with_content, last_line_with_content, lines) = {
+        let (node, parent_index, depth, first_line_with_content, last_line_with_content, mut lines) = {
             let per_node = &mut per_nodes[node_index];
             (
                 per_node.node,
@@ -1458,8 +1464,8 @@ pub(crate) fn compute(
             || context.inline_boxes_continued_from_previous_fragment.contains(&node)
             || context.inline_boxes_continued_in_next_fragment.borrow().contains(&node);
         let mut previous_line = None;
-        let mut lines = lines.into_iter().peekable();
-        while let Some(mut line) = lines.next() {
+        let mut lines = lines.iter_mut().peekable();
+        while let Some(line) = lines.next() {
             let first_piece_on_line = previous_line != Some(line.line_index);
             let last_piece_on_line = lines.peek().is_none_or(|next| next.line_index != line.line_index);
             previous_line = Some(line.line_index);
@@ -1594,7 +1600,7 @@ pub(crate) fn compute(
                 }
             }
             if let Some(parent_index) = parent_index {
-                let parent_line = piece_for_child(&mut per_nodes[parent_index], &line);
+                let parent_line = piece_for_child(&mut per_nodes[parent_index], line);
                 note_contribution(
                     parent_line,
                     border_inline_start - if has_low_edge { margin_low } else { CssPixels::default() },
