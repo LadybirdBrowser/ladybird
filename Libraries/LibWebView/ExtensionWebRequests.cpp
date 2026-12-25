@@ -752,6 +752,8 @@ static StringView error_name(Requests::NetworkError network_error)
     case Requests::NetworkError::SSLVerificationFailed:
     case Requests::NetworkError::SSLCertificateInvalid:
         return "net::ERR_CERT_INVALID"sv;
+    case Requests::NetworkError::ProxyCertificateInvalid:
+        return "net::ERR_PROXY_CERTIFICATE_INVALID"sv;
     case Requests::NetworkError::MalformedUrl:
         return "net::ERR_INVALID_URL"sv;
     case Requests::NetworkError::IncompleteContent:

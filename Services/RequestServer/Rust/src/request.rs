@@ -4031,6 +4031,11 @@ impl Request {
 
         if network_error == Requests_NetworkError::SSLVerificationFailed
             && let Some(aia_collector) = &self.aia_collector
+            && aia_collector.is_connecting_to_proxy.get()
+        {
+            network_error = Requests_NetworkError::ProxyCertificateInvalid;
+        } else if network_error == Requests_NetworkError::SSLVerificationFailed
+            && let Some(aia_collector) = &self.aia_collector
         {
             explain_system_verifier_refusal(aia_collector);
 
