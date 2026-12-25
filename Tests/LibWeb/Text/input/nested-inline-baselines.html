@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(../../Ref/data/fonts/Ahem.ttf); }
+    li { font: 10px/20px Ahem; }
+    li::marker { content: "x"; }
+    li:not(.empty) #empty { display: none; }
+    .marker::marker, .empty #empty { line-height: 40px; }
+    .shifted #outer { vertical-align: 10px; }
+</style>
+<ol><li>a<span id="outer"><span>b</span><span id="inner">c</span></span><span id="empty"></span>d</li></ol>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const item = document.querySelector("li");
+        const texts = [item.firstChild, document.getElementById("inner").firstChild, item.lastChild];
+        for (const style of ["normal", "empty", "shifted", "marker", "normal"]) {
+            item.className = style;
+            const line = item.getBoundingClientRect();
+            const tops = texts.map(text => {
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                return range.getBoundingClientRect().top - line.top;
+            });
+            println(`${style} height ${line.height}, text tops ${tops}`);
+        }
+    });
+</script>
