@@ -191,6 +191,8 @@ public:
 
     void reload(BypassCache, Optional<Utf16String> navigation_id = {});
     void stop_loading();
+    // Traversals from the browser's UI that still wait in the traversal queue do nothing at their queue position.
+    void drop_waiting_browser_ui_traversals();
     static CanonicalTraversable& create_a_new_top_level_traversable(Web::HTML::CrossProcessId id, Optional<CanonicalNavigable&> opener, Web::HTML::SessionHistoryEntryDescriptor initial_history_entry, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> environment_id = {}, Web::HTML::SandboxingFlagSet popup_sandboxing_flags = {});
     static CanonicalTraversable* traversable_containing(Web::HTML::CrossProcessId navigable_id);
     static CanonicalNavigable* navigable_with_active_browsing_context(CanonicalBrowsingContext const&);
@@ -273,7 +275,10 @@ private:
     Optional<Utf16String> reload_navigation_id(Web::HTML::CrossProcessId operation_id) const;
     HistoryOperation* ongoing_browser_history_traversal();
 
-    void run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
+    bool can_be_abandoned(HistoryOperation const&) const;
+    HistoryOperation* browser_history_traversal_to_supersede();
+    void append_browser_ui_traversal_steps(Function<Optional<i32>()> select_target_step, Function<void()> on_ready);
+    void run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, u64 sequence_number, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
     void supersede_browser_history_traversal(HistoryOperation&, i32 target_step, Function<void()> on_ready);
     void abandon_browser_traversal_load();
 
@@ -292,6 +297,8 @@ private:
     SessionHistoryTraversalQueue m_history_traversal_queue;
     TraversableApplyHistoryStepState m_apply_history_step_traversable_state;
     u64 m_next_sequence_number { 1 };
+    u64 m_first_browser_ui_traversal_to_run { 0 };
+    Optional<u64> m_last_waiting_browser_ui_traversal;
     HashMap<Web::HTML::CrossProcessId, NonnullOwnPtr<HistoryOperation>> m_history_operations;
     // NB: Navigation IDs for BiDi reloads belong to their queued history operations.
     struct ReloadNavigation {

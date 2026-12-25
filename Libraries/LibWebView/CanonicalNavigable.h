@@ -291,6 +291,8 @@ public:
     void begin_handoff(Web::HTML::CrossProcessId operation_id);
     void end_handoff(Web::HTML::CrossProcessId operation_id);
     void cancel_navigations_waiting_for_handoff();
+    void cancel_navigations_that_have_not_begun();
+    bool cancel_navigations_being_finalized();
 
     // Held so that revoking a blob URL cannot take the entry away from a navigation on its way to this navigable, or
     // from the document it loaded. Session history holds none, so a revoked blob URL cannot be traversed back to.
@@ -329,6 +331,7 @@ private:
     void notify_view_of_ongoing_navigation() const;
     void end_navigation(CanonicalNavigation&);
     void cancel_uncommitted_navigation(CanonicalNavigation&);
+    void cancel_navigation(CanonicalNavigation&);
     bool has_document_to_activate_in_another_page() const;
     void continue_navigation_waiting_for_worker();
     OngoingNavigation m_ongoing_navigation;

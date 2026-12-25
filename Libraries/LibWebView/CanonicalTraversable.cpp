@@ -1160,7 +1160,7 @@ void CanonicalTraversable::traverse_the_history_by_delta(int delta, Function<voi
 {
     // INTEROP: A press while a traversal from the browser's UI is applying supersedes it, and counts from the step
     //          that traversal was to reach, as in Chromium.
-    if (auto* operation = ongoing_browser_history_traversal()) {
+    if (auto* operation = browser_history_traversal_to_supersede()) {
         auto target_step = m_session_history.step_at_delta_from(operation->browser_traversal().target_step, delta);
         if (!target_step.has_value()) {
             if (on_ready)
@@ -1175,15 +1175,12 @@ void CanonicalTraversable::traverse_the_history_by_delta(int delta, Function<voi
     // 2. Let userInvolvement be "browser UI".
     // 4. Append the following session history traversal steps to traversable:
     // NB: step_at_delta() runs the first four of them, and the traversal of the step it selects runs the fifth.
-    m_history_traversal_queue.append_session_history_traversal_steps([this, delta, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_browser_ui_traversal_at_queue_position([this, delta] { return m_session_history.step_at_delta(delta); },
-            move(on_ready), move(promise));
-    });
+    append_browser_ui_traversal_steps([this, delta] { return m_session_history.step_at_delta(delta); }, move(on_ready));
 }
 
 void CanonicalTraversable::traverse_the_history_to_step(i32 step, Function<void()> on_ready)
 {
-    if (auto* operation = ongoing_browser_history_traversal()) {
+    if (auto* operation = browser_history_traversal_to_supersede()) {
         if (!m_session_history.used_steps().contains_slow(step)) {
             if (on_ready)
                 on_ready();
@@ -1193,33 +1190,76 @@ void CanonicalTraversable::traverse_the_history_to_step(i32 step, Function<void(
         return;
     }
 
-    m_history_traversal_queue.append_session_history_traversal_steps([this, step, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
-        run_browser_ui_traversal_at_queue_position([this, step]() -> Optional<i32> {
-            if (!m_session_history.used_steps().contains_slow(step))
-                return {};
-            return step;
-        },
-            move(on_ready), move(promise));
+    append_browser_ui_traversal_steps([this, step]() -> Optional<i32> {
+        if (!m_session_history.used_steps().contains_slow(step))
+            return {};
+        return step;
+    },
+        move(on_ready));
+}
+
+// Once the page may be unloading its document, it goes on to do that even if the operation is finished here. So from then
+// on, the traversal runs to its end, and a later one waits for its turn in the traversal queue, as specified.
+bool CanonicalTraversable::can_be_abandoned(HistoryOperation const& traversal) const
+{
+    return !traversal.algorithm || !traversal.algorithm->has_begun_to_apply_continuations();
+}
+
+// NB: While earlier ones wait in the traversal queue, a new one has to come after them.
+HistoryOperation* CanonicalTraversable::browser_history_traversal_to_supersede()
+{
+    auto* traversal = ongoing_browser_history_traversal();
+    if (!traversal || !can_be_abandoned(*traversal) || m_last_waiting_browser_ui_traversal.has_value())
+        return nullptr;
+    return traversal;
+}
+
+void CanonicalTraversable::drop_waiting_browser_ui_traversals()
+{
+    m_first_browser_ui_traversal_to_run = next_sequence_number();
+    m_last_waiting_browser_ui_traversal.clear();
+}
+
+void CanonicalTraversable::append_browser_ui_traversal_steps(Function<Optional<i32>()> select_target_step, Function<void()> on_ready)
+{
+    // NB: The steps cancel an uncommitted navigation, but one that hasn't begun would take over from their traversal.
+    cancel_navigations_that_have_not_begun();
+    auto sequence_number = next_sequence_number();
+    m_last_waiting_browser_ui_traversal = sequence_number;
+    m_history_traversal_queue.append_session_history_traversal_steps([this, select_target_step = move(select_target_step), sequence_number, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        run_browser_ui_traversal_at_queue_position(move(select_target_step), sequence_number, move(on_ready), move(promise));
     });
 }
 
 // The steps a traversal from the browser's UI appends. Its step is selected at the queue position, once a navigation
 // the traversal cancels is gone.
-void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>> promise)
+void CanonicalTraversable::run_browser_ui_traversal_at_queue_position(Function<Optional<i32>()> select_target_step, u64 sequence_number, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>> promise)
 {
     auto view = this->view();
     VERIFY(view.has_value());
-    auto canceled_uncommitted_navigation = has_uncommitted_navigation();
+    if (m_last_waiting_browser_ui_traversal == sequence_number)
+        m_last_waiting_browser_ui_traversal.clear();
+    auto is_dropped = sequence_number < m_first_browser_ui_traversal_to_run;
+    auto canceled_uncommitted_navigation = !is_dropped && has_uncommitted_navigation();
     if (canceled_uncommitted_navigation)
         stop_loading();
+    // NB: A navigation still being finalized here has its finalization behind these steps in the queue, so it would
+    //     replace the page that they traverse to.
+    if (!is_dropped && cancel_navigations_being_finalized()) {
+        canceled_uncommitted_navigation = true;
+        view->did_stop_loading({}, true);
+    }
 
     auto current_step = m_session_history.current_step();
-    auto target_step = select_target_step();
+    auto target_step = is_dropped ? Optional<i32> {} : select_target_step();
     if (!target_step.has_value() || target_step == current_step) {
-        auto reason = canceled_uncommitted_navigation
-            ? "traverse-canceled-pending-navigation"sv
-            : target_step == current_step ? "traverse-net-zero"sv
-                                          : "traverse-no-entry"sv;
+        auto reason = "traverse-no-entry"sv;
+        if (is_dropped)
+            reason = "traverse-dropped"sv;
+        else if (canceled_uncommitted_navigation)
+            reason = "traverse-canceled-pending-navigation"sv;
+        else if (target_step == current_step)
+            reason = "traverse-net-zero"sv;
         view->dump_session_history(reason);
         if (on_ready)
             on_ready();
@@ -3036,10 +3076,9 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
 void CanonicalTraversable::abandon_browser_traversal_load()
 {
     auto* traversal = ongoing_browser_history_traversal();
-    if (!traversal || !traversal->has_unactivated_load)
+    if (!traversal || !traversal->has_unactivated_load || !can_be_abandoned(*traversal))
         return;
 
-    // NB: Once the job has stopped populating, the displayed document may already be unloading.
     auto* changing_navigable = traversal->pending_changing_job(id());
     if (!changing_navigable || changing_navigable->population.has<Empty>())
         return;
