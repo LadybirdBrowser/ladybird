@@ -83,6 +83,19 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case "too long":
             sendResponse("x".repeat(64 * 1024 * 1024));
             return;
+        case "read then": {
+            let reads = 0;
+            const answer = Promise.resolve();
+            Object.defineProperty(answer, "then", {
+                get() {
+                    ++reads;
+                    return function (resolve) {
+                        resolve({ reads, receiver: this === answer });
+                    };
+                },
+            });
+            return answer;
+        }
         case "throwing then":
             return {
                 get then() {

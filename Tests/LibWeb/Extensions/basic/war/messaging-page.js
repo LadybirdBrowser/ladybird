@@ -102,6 +102,7 @@
         }
     }
     report(`response too long: ${await describe(send({ kind: "too long" }))}`);
+    report(`read then: ${await describe(send({ kind: "read then" }))}`);
     report(`throwing then: ${await describe(send({ kind: "throwing then" }))}`);
     report(`throwing message: ${await describe(send({ kind: "throwing message" }))}`);
 
