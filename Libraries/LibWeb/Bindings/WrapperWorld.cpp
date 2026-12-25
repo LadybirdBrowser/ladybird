@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibGC/WeakInlines.h>
+#include <LibGC/Cell.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/HTML/Window.h>
@@ -17,37 +16,13 @@ extern "C" {
 bool web_bindings_is_of_main_world_wrapper_realm(GC::Cell const*, bool cell_is_object, Wrappable const*);
 bool web_bindings_is_wrapper_with_host_data(GC::Cell const*, GC::Cell const* host_data);
 
-// For the Rust bindings, see Bindings/Rust/src/bindings/realm_data.rs.
-GC::Cell* web_bindings_wrapper_world_bindings_data(WrapperWorld*);
-void web_bindings_set_wrapper_world_bindings_data(WrapperWorld*, GC::Cell*);
+// Defined on the Rust side, see Bindings/Rust/src/bindings/wrapper_world.rs.
+GC::ForeignCell* web_bindings_extension_world(FlatPtr name);
 }
 
-GC_DEFINE_ALLOCATOR(WrapperWorld);
-
-WrapperWorld::WrapperWorld(Type type)
-    : m_type(type)
+GC::ForeignCell& extension_world(Utf16String const& name)
 {
-}
-
-WrapperWorld::~WrapperWorld() = default;
-
-void WrapperWorld::visit_edges(Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_bindings_data);
-}
-
-// The cell that the Rust bindings keep for the world, or null if they keep none yet.
-GC::Cell* web_bindings_wrapper_world_bindings_data(WrapperWorld* wrapper_world)
-{
-    return wrapper_world->bindings_data().ptr();
-}
-
-// Makes the cell that the Rust bindings created the one they keep for the world, which keeps none yet.
-void web_bindings_set_wrapper_world_bindings_data(WrapperWorld* wrapper_world, GC::Cell* bindings_data)
-{
-    VERIFY(!wrapper_world->bindings_data());
-    wrapper_world->set_bindings_data(*bindings_data);
+    return *web_bindings_extension_world(name.raw_identity());
 }
 
 // NB: The principal realm of a window is the realm of its wrapper in the main world.

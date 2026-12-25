@@ -46,8 +46,8 @@ use super::qualified_name::QualifiedNameImpl;
 use super::trace::member_cell_address;
 use crate::stage::MainThread;
 
-/// A field that holds a cell that is neither a node nor an event target, such as a WebIDL::CallbackType or a
-/// Bindings::WrapperWorld, or null, laid out as C++'s GC::Member: a compressed cell pointer in 32 bits, with 0 for null.
+/// A field that holds a cell that is neither a node nor an event target, such as a WebIDL::CallbackType or a wrapper
+/// world, or null, laid out as C++'s GC::Member: a compressed cell pointer in 32 bits, with 0 for null.
 #[repr(transparent)]
 pub(super) struct CellMember(Cell<u32>);
 
@@ -192,7 +192,7 @@ unsafe impl Trace for EventHandlerMap {
 
 /// The event handler map of a wrapper world other than the main one, whose script set an event handler of the target.
 struct OtherWorldEventHandlerMap {
-    /// The Bindings::WrapperWorld.
+    /// The cell of the wrapper world.
     world: CellMember,
     map: EventHandlerMap,
 }

@@ -12,13 +12,13 @@ use libjs_rust::api::{
     ExternalPrimitiveStorage, ForeignCellSlot, Gc, GcRefCell, Object, OwnedBackingStore, Trace, Value, Vm,
 };
 
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{BrandedCallContext, StoredValue};
+use crate::bindings::wrapper_world::WrapperWorld;
 
 /// The ArrayBuffer over the bytes that script of one wrapper world gets.
 #[derive(Trace)]
 struct WorldObject {
-    #[gc(untraced)]
     world: WrapperWorld,
     object: StoredValue,
 }

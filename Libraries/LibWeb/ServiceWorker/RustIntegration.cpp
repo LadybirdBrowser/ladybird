@@ -9,7 +9,6 @@
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>

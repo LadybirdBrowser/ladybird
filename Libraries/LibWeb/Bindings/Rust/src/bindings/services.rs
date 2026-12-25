@@ -9,10 +9,6 @@
 use core::ffi::c_void;
 
 unsafe extern "C" {
-    /// The wrapper world of the host defined data of a realm, a cell that the realm keeps alive, and whether it is the
-    /// main world of its agent.
-    pub(crate) fn web_bindings_wrapper_world(host_defined: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
-
     /// Whether the settings object exposes the [Experimental] member with the name, which is ASCII.
     pub(crate) fn web_bindings_settings_object_exposes_experimental_member(
         settings_object: *mut c_void,

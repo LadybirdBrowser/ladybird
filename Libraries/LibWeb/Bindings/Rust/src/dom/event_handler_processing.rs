@@ -13,8 +13,6 @@
 //! https://html.spec.whatwg.org/multipage/webappapis.html#the-event-handler-processing-algorithm, which the listener of
 //! every activated event handler runs.
 
-use core::ptr::NonNull;
-
 use libjs_rust::api::{
     Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
     Value, Vm,
@@ -24,9 +22,10 @@ use libweb_rust::dom::event_handlers;
 use libweb_rust::dom::event_target::{EVENT_TARGET_IS_WINDOW, EVENT_TARGET_IS_WORKER_GLOBAL_SCOPE};
 
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::{on_main_thread, with_call_context};
 use crate::bindings::world_boundary::web_native;
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::dom::event::AnyEvent;
 use crate::dom::event_handlers::current_value_of_event_handler;
 use crate::dom::event_listener_invocation::invoke_event_handler;
@@ -79,7 +78,7 @@ fn process_event_handler_for_event(
         event_handlers::current_event_handler_for_event(
             on_main_thread(vm),
             event.cell(),
-            other_world.and_then(|world| NonNull::new(world.as_ptr())),
+            other_world.map(WrapperWorld::cell),
         )
     };
     // NB: Getting the current value of an event handler whose value is an internal raw uncompiled handler compiles it,

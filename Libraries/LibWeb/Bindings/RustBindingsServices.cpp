@@ -6,10 +6,8 @@
 
 #include <LibCore/MimeData.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/FileSystem/Locks.h>
@@ -39,7 +37,6 @@ namespace Web::Bindings {
 
 extern "C" {
 
-void* web_bindings_wrapper_world(HostDefined*, bool* is_main_world);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
 u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_settings_object, u8 task_source, u8 priority, void* cell, void (*steps)(void*));
@@ -100,19 +97,10 @@ HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
 HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
 void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
-HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
-
-// The wrapper world of the host defined data of a realm.
-void* web_bindings_wrapper_world(HostDefined* host_defined, bool* is_main_world)
-{
-    auto& wrapper_world = *host_defined->wrapper_world;
-    *is_main_world = wrapper_world.is_main_world();
-    return &wrapper_world;
-}
 
 bool web_bindings_a_require_trusted_types_for_directive_was_made()
 {
@@ -288,12 +276,6 @@ void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_con
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host)
 {
     return DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(Utf16String::from_raw(host_suffix_string), URL::RustIntegration::host_from_ffi(*original_host).value());
-}
-
-// The settings object of the realm whose host defined data this is, which is that of its principal realm.
-HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined* host_defined)
-{
-    return host_defined->principal_host_defined().environment_settings_object.ptr();
 }
 
 // Takes the exception that the slot holds: 0 for a simple exception, whose type and message it writes, 1 for a

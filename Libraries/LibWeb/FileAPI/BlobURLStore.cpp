@@ -11,7 +11,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/RustIntegration.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>

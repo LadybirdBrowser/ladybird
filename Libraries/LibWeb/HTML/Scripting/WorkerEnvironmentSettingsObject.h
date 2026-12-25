@@ -19,7 +19,7 @@ class WEB_API WorkerEnvironmentSettingsObject final
     GC_DECLARE_ALLOCATOR(WorkerEnvironmentSettingsObject);
 
 public:
-    WorkerEnvironmentSettingsObject(GC::Ref<GC::Cell> execution_context, WorkerGlobalScope&, URL::Origin const& origin, bool outside_settings_has_cross_site_ancestor, bool outside_settings_is_part_of_the_browser, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode);
+    WorkerEnvironmentSettingsObject(GC::Ref<Page>, GC::Ref<GC::Cell> execution_context, WorkerGlobalScope&, URL::Origin const& origin, bool outside_settings_has_cross_site_ancestor, bool outside_settings_is_part_of_the_browser, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode);
 
     static GC::Ref<WorkerEnvironmentSettingsObject> setup(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, SerializedEnvironmentSettingsObject const& outside_settings, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, URL::Origin const& origin, EnvironmentId const& id);
     static GC::Ref<WorkerEnvironmentSettingsObject> create_for_service_worker(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, URL::Origin const& origin, bool has_cross_site_ancestor, Optional<URL::Origin> const& top_level_origin, HighResolutionTime::DOMHighResTimeStamp unsafe_creation_time, EnvironmentId const& id);

@@ -9,7 +9,6 @@
 #include <LibGC/Heap.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
@@ -29,8 +28,8 @@ static DOM::RustFFI::EnvironmentSettingsObjectState* create_state(URL::Origin co
     return state;
 }
 
-WorkerEnvironmentSettingsObject::WorkerEnvironmentSettingsObject(GC::Ref<GC::Cell> execution_context, WorkerGlobalScope& global_scope, URL::Origin const& origin, bool outside_settings_has_cross_site_ancestor, bool outside_settings_is_part_of_the_browser, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
-    : EnvironmentSettingsObject(execution_context, global_scope, create_state(origin, outside_settings_has_cross_site_ancestor, unsafe_worker_creation_time), agent_cluster_id, agent_cluster_cross_origin_isolation_mode)
+WorkerEnvironmentSettingsObject::WorkerEnvironmentSettingsObject(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, WorkerGlobalScope& global_scope, URL::Origin const& origin, bool outside_settings_has_cross_site_ancestor, bool outside_settings_is_part_of_the_browser, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
+    : EnvironmentSettingsObject(page, execution_context, global_scope, create_state(origin, outside_settings_has_cross_site_ancestor, unsafe_worker_creation_time), agent_cluster_id, agent_cluster_cross_origin_isolation_mode)
     , m_outside_settings_is_part_of_the_browser(outside_settings_is_part_of_the_browser)
 {
 }
@@ -55,7 +54,7 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(
     // 4. Let settings object be a new environment settings object whose algorithms are defined as follows:
     // NB: See Bindings/Rust/src/html/worker_environment_settings_object.rs and the functions defined for this class.
     // FIXME: Is it enough to cache the has_cross_site_ancestor of outside_settings, or do we need to check the live object somehow?
-    auto settings_object = GC::Heap::the().allocate<WorkerEnvironmentSettingsObject>(execution_context, *worker, origin, outside_settings.has_cross_site_ancestor, outside_settings.is_part_of_the_browser, unsafe_worker_creation_time, agent_cluster_id, agent_cluster_cross_origin_isolation_mode);
+    auto settings_object = GC::Heap::the().allocate<WorkerEnvironmentSettingsObject>(page, execution_context, *worker, origin, outside_settings.has_cross_site_ancestor, outside_settings.is_part_of_the_browser, unsafe_worker_creation_time, agent_cluster_id, agent_cluster_cross_origin_isolation_mode);
     settings_object->m_outside_settings_prohibits_mixed_security_contexts = outside_settings.prohibits_mixed_security_contexts;
 
     // 5. Set settings object's id to a new unique opaque string, creation URL to worker global scope's url, top-level
@@ -82,7 +81,7 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(
     }
 
     // 8. Set realm's [[HostDefined]] field to settings object.
-    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
+    Bindings::set_host_defined_of_new_realm(execution_context, settings_object);
 
     // Non-Standard: We cannot fully initialize worker object until *after* the we set up
     //    the realm's [[HostDefined]] internal slot as the internal slot contains the web platform intrinsics
@@ -97,12 +96,12 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::create
     auto* worker = as_if<WorkerGlobalScope>(Bindings::global_of_realm_execution_context(execution_context));
     VERIFY(worker);
 
-    auto settings_object = GC::Heap::the().allocate<WorkerEnvironmentSettingsObject>(execution_context, *worker, origin, has_cross_site_ancestor, false, unsafe_creation_time, get_random<u64>(), CrossOriginIsolationMode::None);
+    auto settings_object = GC::Heap::the().allocate<WorkerEnvironmentSettingsObject>(page, execution_context, *worker, origin, has_cross_site_ancestor, false, unsafe_creation_time, get_random<u64>(), CrossOriginIsolationMode::None);
     settings_object->set_id(id);
     settings_object->set_creation_url(worker->url());
     settings_object->set_top_level_origin(top_level_origin);
 
-    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
+    Bindings::set_host_defined_of_new_realm(execution_context, settings_object);
     Bindings::initialize_worker_web_interfaces(*worker);
 
     return settings_object;

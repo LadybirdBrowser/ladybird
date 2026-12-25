@@ -9,9 +9,10 @@ three-layer wrapper model:
    wrappable slot. For each interface, the WebIDL generator emits a host class
    table, whose hooks implement the Web-facing object behavior, and a
    `create_*_wrapper()` function in `Web::Bindings`.
-3. `Web::Bindings::WrapperWorld` owns wrapper identity for one observable world.
-   Wrapping an implementation object means looking up or creating the wrapper in
-   the caller's `WrapperWorld`.
+3. `WrapperWorld`
+   (`Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper_world.rs`) owns wrapper
+   identity for one observable world. Wrapping an implementation object means
+   looking up or creating the wrapper in the caller's `WrapperWorld`.
 
 This gives LibWeb one wrapper identity per `(implementation object,
 WrapperWorld)` pair, while still allowing the same implementation object to be
@@ -28,13 +29,13 @@ process currently share its `SimilarOriginWindowAgent`, so they also share this
 cell; proper agent-cluster separation is future work (including the same-process
 COOP/`noopener` popup case noted in `PageClient.cpp`).
 
-A world other than the main one (the current concrete types are `Internal` and
-`Extension`) has its own wrapper cache and must not share main-world slots. It
-spans Windows as the main world does, as the isolated world of a content script
-does in other browsers: each Window has one realm per such world, which the
-bindings create the first time script of the world needs it, as when the world
-reaches a same-origin child window or wraps an object whose relevant global is
-that Window (`Libraries/LibWeb/Bindings/Rust/src/bindings/world_realms.rs`).
+A world other than the main one, as that of a browser extension, has its own
+wrapper cache and must not share main-world slots. It spans Windows as the main
+world does, as the isolated world of a content script does in other browsers:
+each Window has one realm per such world, which the bindings create the first
+time script of the world needs it, as when the world reaches a same-origin
+child window or wraps an object whose relevant global is that Window
+(`Libraries/LibWeb/Bindings/Rust/src/bindings/world_realms.rs`).
 Creating it runs no script. Its global object is the wrapper of the Window in
 the world, its global this value is the world's WindowProxy for the browsing
 context, and the principal realm of the Window keeps it alive. A new Window
@@ -42,7 +43,7 @@ after a navigation gets new realms on demand; those of the old Window die with
 it, or come back with it from the back/forward cache.
 
 The agent keeps the worlds other than the main one by name
-(`Agent::extension_world()`), so that each Window of the agent, in any frame of
+(`extension_world()`), so that each Window of the agent, in any frame of
 any page, names the same world by the same name, as script of one extension in
 every frame must share its world. The test hook `internals.evaluateInWorld()`
 names its world this way.
@@ -60,8 +61,8 @@ The Rust bindings own the storage of wrappers
 (`Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs`). The wrapper of an
 implementation object in the main world is in an inline weak slot of its
 `Wrappable`, which Rust reads and writes in place. The wrappers of a non-main
-world are in a weak map in the Rust data of the world, which the `WrapperWorld`
-cell and each realm of the world keep alive. A main-world
+world are in a weak map in the `WrapperWorld` cell, which each realm of the world
+keeps alive. A main-world
 wrapper cache hit from a different main-world cell is treated as an invariant
 violation; cross-agent object graphs are not directly shared.
 

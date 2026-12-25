@@ -47,7 +47,7 @@ public:
     GC::Ptr<Navigable> navigable() const;
 
     // NB: The wrapper world is not the main one.
-    GC::Ref<WindowProxy> window_proxy_for(Bindings::WrapperWorld&);
+    GC::Ref<WindowProxy> window_proxy_for(GC::ForeignCell& wrapper_world);
 
 private:
     WindowProxy();

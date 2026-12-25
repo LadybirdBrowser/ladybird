@@ -9,7 +9,6 @@
 #include <AK/Noncopyable.h>
 #include <LibGC/Cell.h>
 #include <LibURL/Origin.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
@@ -49,7 +48,6 @@ public:
     HTML::WindowProxy const* window_proxy() const;
     // NB: The Rust bindings create the exotic object of a new WindowProxy of a wrapper world in the realm of the world
     //     that asked for it, and move it to the realm that its [[Window]] has in the world.
-    HTML::WindowProxy* window_proxy_for(Bindings::WrapperWorld&);
     void set_active_window(GC::Ref<HTML::Window>);
 
     void set_window_proxy(GC::Ptr<WindowProxy>);

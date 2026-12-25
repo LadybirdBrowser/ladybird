@@ -8,7 +8,6 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 

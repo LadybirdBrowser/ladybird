@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -22,8 +21,8 @@ extern "C" void web_html_initialize_window_web_interfaces(GC::Cell& realm_execut
 
 GC_DEFINE_ALLOCATOR(WindowEnvironmentSettingsObject);
 
-WindowEnvironmentSettingsObject::WindowEnvironmentSettingsObject(Window& window, GC::Ref<GC::Cell> execution_context, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
-    : EnvironmentSettingsObject(execution_context, window, DOM::RustFFI::rust_html_create_window_environment_settings_object_state(), agent_cluster_id, agent_cluster_cross_origin_isolation_mode)
+WindowEnvironmentSettingsObject::WindowEnvironmentSettingsObject(GC::Ref<Page> page, Window& window, GC::Ref<GC::Cell> execution_context, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
+    : EnvironmentSettingsObject(page, execution_context, window, DOM::RustFFI::rust_html_create_window_environment_settings_object_state(), agent_cluster_id, agent_cluster_cross_origin_isolation_mode)
 {
     window.set_environment_settings_object({}, *this);
 }
@@ -45,7 +44,7 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
 
     // 3. Let settings object be a new environment settings object whose algorithms are defined as follows:
     // NB: See Bindings/Rust/src/html/window_environment_settings_object.rs and the functions defined for this class.
-    auto settings_object = GC::Heap::the().allocate<WindowEnvironmentSettingsObject>(*window, execution_context, agent_cluster_id, agent_cluster_cross_origin_isolation_mode);
+    auto settings_object = GC::Heap::the().allocate<WindowEnvironmentSettingsObject>(page, *window, execution_context, agent_cluster_id, agent_cluster_cross_origin_isolation_mode);
 
     // 4. If reservedEnvironment is non-null, then:
     //    1. Set settings object's id to reservedEnvironment's id, target browsing context to reservedEnvironment's
@@ -66,8 +65,7 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
     settings_object->set_top_level_origin(top_level_origin);
 
     // 7. Set realm's [[HostDefined]] field to settings object.
-    // Non-Standard: We store the ESO in a custom HostDefined object
-    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
+    Bindings::set_host_defined_of_new_realm(execution_context, settings_object);
 
     // Non-Standard: We cannot fully initialize window object until *after* the we set up
     //    the realm's [[HostDefined]] internal slot as the internal slot contains the web platform intrinsics

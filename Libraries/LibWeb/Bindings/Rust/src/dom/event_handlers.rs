@@ -70,8 +70,8 @@ pub(crate) fn event_handler_idl_attribute_value(vm: &Vm, value: CurrentEventHand
         .map_or(Value::NULL, |callback| Value::from_object(callback.callback_object()))
 }
 
-/// The Bindings::WrapperWorld of the running script if it is a world other than the main one, which has event handlers
-/// of its own. None in the main world.
+/// The cell of the WrapperWorld of the running script if it is a world other than the main one, which has event
+/// handlers of its own. None in the main world.
 #[inline(always)]
 pub(crate) fn other_world_of_running_script(vm: &Vm) -> Option<NonNull<c_void>> {
     let realm = vm
@@ -81,7 +81,7 @@ pub(crate) fn other_world_of_running_script(vm: &Vm) -> Option<NonNull<c_void>> 
     if world.is_main_world() {
         return None;
     }
-    NonNull::new(world.as_ptr())
+    Some(world.cell())
 }
 
 /// Step 3 of getting the current value of the event handler, for the event handler, whose value is an internal raw

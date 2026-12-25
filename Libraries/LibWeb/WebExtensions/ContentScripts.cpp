@@ -13,11 +13,11 @@
 #include <AK/ScopeGuard.h>
 #include <LibGC/Weak.h>
 #include <LibURL/Parser.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -27,7 +27,10 @@
 extern "C" {
 bool rust_html_the_end_has_dispatched_dom_content_loaded(Web::DOM::Document const&);
 // Defined in Bindings/Rust/src/bindings/world_realms.rs.
-GC::Cell* web_bindings_realm_of_wrapper_world_for_window(Web::Bindings::Wrappable* window, Web::Bindings::WrapperWorld* wrapper_world);
+GC::Cell* web_bindings_realm_of_wrapper_world_for_window(Web::Bindings::Wrappable* window, GC::ForeignCell& wrapper_world);
+// Defined in Bindings/Rust/src/bindings/wrapper_world.rs.
+bool web_bindings_wrapper_world_origin_is_decided(GC::ForeignCell& wrapper_world);
+void web_bindings_decide_wrapper_world_origin(GC::ForeignCell& wrapper_world, URL::FFI::FfiOrigin const*);
 // Defined in Bindings/Rust/src/html/running_scripts.rs.
 void web_html_run_a_classic_script_for_settled_json_result(Web::HTML::ClassicScript&, bool wants_result, u64 context, void (*on_settled)(u64 context, bool threw, FlatPtr string));
 }
@@ -131,8 +134,8 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
 static GC::Cell& user_script_realm(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, u64 user_script_number)
 {
     auto world_name = Utf16String::formatted("{}/{}/user/{}", extension_uuid, extension_load_serial, user_script_number);
-    auto& world = HTML::relevant_agent(document).extension_world(world_name);
-    return *web_bindings_realm_of_wrapper_world_for_window(document.window().ptr(), &world);
+    auto& world = Bindings::extension_world(world_name);
+    return *web_bindings_realm_of_wrapper_world_for_window(document.window().ptr(), world);
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#xhr_and_fetch
@@ -182,10 +185,17 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
     // NB: Each load of the extension has a world of its own, so that the scripts of a load that was replaced share no
     //     object with those of the load that replaced it.
     auto world_name = Utf16String::formatted("{}/{}", extension_uuid, extension_load_serial);
-    auto& world = HTML::relevant_agent(document).extension_world(world_name);
-    if (!world.origin_is_decided())
-        world.decide_origin(origin_of_extension_world(api_bootstrap_json));
-    auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), &world);
+    auto& world = Bindings::extension_world(world_name);
+    if (!web_bindings_wrapper_world_origin_is_decided(world)) {
+        if (auto origin = origin_of_extension_world(api_bootstrap_json); origin.has_value()) {
+            URL::RustIntegration::lend_origin_to_ffi(*origin, [&](URL::FFI::FfiOrigin const& ffi_origin) {
+                web_bindings_decide_wrapper_world_origin(world, &ffi_origin);
+            });
+        } else {
+            web_bindings_decide_wrapper_world_origin(world, nullptr);
+        }
+    }
+    auto* world_realm = web_bindings_realm_of_wrapper_world_for_window(window.ptr(), world);
     // NB: The scripts of the extension get their API before the first of them runs. Those of a load that was replaced
     //     in the document do not run.
     if (!create_content_script_context(document, extension_uuid, extension_load_serial, api_bootstrap_json, *world_realm))

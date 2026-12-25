@@ -12,9 +12,7 @@
 #include <LibGC/Heap.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -45,7 +43,6 @@ void web_html_clean_up_after_running_a_callback(EnvironmentSettingsObject&);
 void* web_html_incumbent_settings_object();
 void* web_html_entry_settings_object();
 void* web_html_current_settings_object();
-Bindings::HostDefined* web_html_host_defined_of_realm_execution_context(GC::Cell*);
 void web_html_environment_settings_object_api_base_url(EnvironmentSettingsObject const&, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_html_environment_settings_object_origin(EnvironmentSettingsObject const&, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 bool web_html_environment_settings_object_has_cross_site_ancestor(EnvironmentSettingsObject const&);
@@ -64,7 +61,7 @@ static EnvironmentSettingsObjectAddress allocate_an_address()
     return EnvironmentSettingsObjectAddress { s_next_address.fetch_add(1) };
 }
 
-EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context, GC::Ref<DOM::EventTarget> global_scope, DOM::RustFFI::EnvironmentSettingsObjectState* state, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
+EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<Page> page, GC::Ref<GC::Cell> realm_execution_context, GC::Ref<DOM::EventTarget> global_scope, DOM::RustFFI::EnvironmentSettingsObjectState* state, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
     : m_core {
         .realm_execution_context = reinterpret_cast<GC::ForeignCell&>(*realm_execution_context),
         .global_scope = global_scope,
@@ -77,6 +74,7 @@ EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_exe
         .discarded = false,
     }
     , m_address(allocate_an_address())
+    , m_page(page)
     , m_keepalive_quota_accountant(Fetch::Infrastructure::KeepaliveQuotaAccountant::create())
 {
     // NB: Rust reads a settings object as the EnvironmentSettingsObjectPrefix it starts with.
@@ -99,6 +97,7 @@ void EnvironmentSettingsObject::finalize()
 void EnvironmentSettingsObject::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
+    visitor.visit(m_page);
     visitor.visit(m_responsible_event_loop);
     DOM::RustFFI::rust_html_trace_environment_settings_object(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_owned_worker_agents);
@@ -244,17 +243,9 @@ void EnvironmentSettingsObject::release_owned_worker_agents()
         worker_agent->terminate();
 }
 
-Bindings::PrincipalHostDefined& EnvironmentSettingsObject::principal_host_defined()
-{
-    auto* host_defined = web_html_host_defined_of_realm_execution_context(GC::as_cell(m_core.realm_execution_context.ptr()));
-    VERIFY(host_defined);
-    return host_defined->principal_host_defined();
-}
-
-// NB: The page of the principal realm, which every realm of a wrapper world for the global shares.
 Page& EnvironmentSettingsObject::page()
 {
-    return *principal_host_defined().page;
+    return *m_page;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global

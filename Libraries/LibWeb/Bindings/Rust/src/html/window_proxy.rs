@@ -37,10 +37,11 @@ use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::environment_settings_object::on_origin;
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_if_set_up};
+use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::bindings::world_realms::realm_of_world_for_window;
 use crate::bindings::wrapper::{main_world_wrapper, preserve_wrapper, wrap_wrappable_in_realm};
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::dom::document::CppDocument;
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
@@ -228,7 +229,7 @@ pub(crate) unsafe fn window_proxy_for(window_proxy: NonNull<c_void>, wrapper_wor
     }
     // SAFETY: A WindowProxy keeps that of the main world alive.
     let main_world_core = unsafe { WindowProxyCore::of(main_world_window_proxy) };
-    let world = NonNull::new(wrapper_world.as_ptr()).expect("a wrapper world is not null");
+    let world = wrapper_world.cell();
     if let Some(window_proxy) = main_world_core.other_world_window_proxy(world) {
         return window_proxy;
     }
@@ -246,18 +247,18 @@ pub(crate) unsafe fn window_proxy_for(window_proxy: NonNull<c_void>, wrapper_wor
     }
 }
 
-/// window_proxy_for(), for a wrapper world other than the main one.
+/// window_proxy_for(), for C++.
 ///
 /// # Safety
 ///
-/// `window_proxy` must be a live HTML::WindowProxy, and `wrapper_world` a live Bindings::WrapperWorld.
+/// `window_proxy` must be a live HTML::WindowProxy, and `wrapper_world` the live cell of a WrapperWorld.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_window_proxy_for_other_world(
+pub unsafe extern "C" fn web_html_window_proxy_for_wrapper_world(
     window_proxy: NonNull<c_void>,
     wrapper_world: NonNull<c_void>,
 ) -> NonNull<c_void> {
     // SAFETY: Guaranteed by the caller.
-    unsafe { window_proxy_for(window_proxy, WrapperWorld::other_than_main(wrapper_world)) }
+    unsafe { window_proxy_for(window_proxy, WrapperWorld::from_cell(wrapper_world)) }
 }
 
 /// Creates the exotic object of a WindowProxy, an HTML::WindowProxy, whose [[Window]] is of another process, in no

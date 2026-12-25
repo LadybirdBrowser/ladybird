@@ -30,9 +30,10 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap};
 use crate::bindings::intrinsics::cpp_wrapper_class;
 use crate::bindings::promise::WebIdlPromise;
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::wrapper_world::WrapperWorld;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_proxy::{
     WINDOW_PROXY_CLASS, ensure_window_proxy_object, window_proxy_for, window_proxy_object_if_created,
@@ -1721,7 +1722,6 @@ impl FrozenArray {
 
 #[derive(Trace)]
 struct WorldArray {
-    #[gc(untraced)]
     world: WrapperWorld,
     array: FrozenArray,
 }

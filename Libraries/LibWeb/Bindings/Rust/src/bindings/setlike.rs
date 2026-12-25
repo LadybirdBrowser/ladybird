@@ -17,15 +17,16 @@ use crate::bindings::CallContext;
 use crate::bindings::interface::{
     Interface, SecurityCheckType, define_attribute, define_operation, this_implementation,
 };
-use crate::bindings::realm_data::{WrapperWorld, wrapper_world_of};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::wrapper_world::WeakWrapperWorld;
 
 /// The JS collection of an object in each wrapper world that asked for it, as the entries of a collection hold the
 /// wrappers of one world. Nothing keeps a collection alive here, so the next use creates it again if it is collected.
 #[derive(Trace)]
 pub(crate) struct WorldEntries<T: 'static> {
-    #[gc(untraced)]
-    entries: RefCell<Vec<(WrapperWorld, GcWeak<T>)>>,
+    #[gc(untraced = "the references are weak")]
+    entries: RefCell<Vec<(WeakWrapperWorld, GcWeak<T>)>>,
 }
 
 impl<T> Default for WorldEntries<T> {
@@ -44,7 +45,7 @@ impl<T> WorldEntries<T> {
         self.entries
             .borrow()
             .iter()
-            .find(|(world, _)| *world == wrapper_world)
+            .find(|(world, _)| world.get() == Some(wrapper_world))
             .and_then(|(_, entries)| entries.get())
     }
 
@@ -55,9 +56,10 @@ impl<T> WorldEntries<T> {
         }
         let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
         let entries = create();
-        self.entries
-            .borrow_mut()
-            .push((wrapper_world, GcWeak::new(cx.vm().heap(), entries)));
+        self.entries.borrow_mut().push((
+            WeakWrapperWorld::new(cx.vm(), wrapper_world),
+            GcWeak::new(cx.vm().heap(), entries),
+        ));
         entries
     }
 
@@ -65,9 +67,12 @@ impl<T> WorldEntries<T> {
     pub(crate) fn set(&self, cx: &BrandedCallContext<'_>, entries: Option<Gc<T>>) {
         let wrapper_world = wrapper_world_of(cx.vm(), cx.realm());
         let mut worlds = self.entries.borrow_mut();
-        worlds.retain(|(world, _)| *world != wrapper_world);
+        worlds.retain(|(world, _)| world.get() != Some(wrapper_world));
         if let Some(entries) = entries {
-            worlds.push((wrapper_world, GcWeak::new(cx.vm().heap(), entries)));
+            worlds.push((
+                WeakWrapperWorld::new(cx.vm(), wrapper_world),
+                GcWeak::new(cx.vm().heap(), entries),
+            ));
         }
     }
 

@@ -22,11 +22,8 @@
 #include <LibGfx/SystemTheme.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/RootedNodeList.h>
@@ -284,48 +281,29 @@ void set_keeps_long_stack_traces(bool keeps_long_stack_traces)
 extern "C" {
 GC::Cell* web_html_create_a_new_javascript_realm(bool cross_origin_isolation_mode_is_none, Wrappable* global, HTML::WindowProxy* window_proxy);
 Wrappable* web_html_global_of_realm_execution_context(GC::Cell*);
-void web_html_set_host_defined_of_new_realm(GC::Cell*, GC::Cell* host_defined);
+void web_html_set_host_defined_of_new_realm(GC::Cell*, HTML::EnvironmentSettingsObject&);
 void web_html_push_realm_execution_context(GC::Cell*);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
-GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context, GC::Ptr<WrapperWorld> wrapper_world)
+GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context)
 {
     GC::Ptr<HTML::WindowProxy> window_proxy;
     if (browsing_context) {
-        if (wrapper_world) {
-            window_proxy = browsing_context->window_proxy_for(*wrapper_world);
-        } else {
-            if (!browsing_context->window_proxy())
-                browsing_context->set_window_proxy(HTML::WindowProxy::create());
-            window_proxy = browsing_context->window_proxy();
-        }
+        if (!browsing_context->window_proxy())
+            browsing_context->set_window_proxy(HTML::WindowProxy::create());
+        window_proxy = browsing_context->window_proxy();
     }
 
     return *web_html_create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None, global.ptr(), window_proxy.ptr());
 }
 
-extern "C" {
-// Called by Bindings/Rust/src/bindings/world_realms.rs.
-GC::Cell* web_bindings_create_a_realm_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
 // Defined in Bindings/Rust/src/bindings/world_realms.rs.
-GC::Cell* web_bindings_realm_execution_context_of_wrapper_world_for_window(Wrappable* window, WrapperWorld* wrapper_world);
-}
+extern "C" GC::Cell* web_bindings_realm_execution_context_of_wrapper_world_for_window(Wrappable* window, GC::ForeignCell& wrapper_world);
 
-// NB: Setting the host defined data of the realm up registers the realm with the window, which keeps it alive.
-GC::Cell* web_bindings_create_a_realm_of_wrapper_world_for_window(Wrappable* wrappable, WrapperWorld* wrapper_world)
+GC::Ref<GC::Cell> realm_execution_context_of_wrapper_world_for_window(HTML::Window& window, GC::ForeignCell& wrapper_world)
 {
-    auto& window = as<HTML::Window>(*wrappable);
-    auto& principal_host_defined = window.relevant_settings_object().principal_host_defined();
-    auto execution_context = create_a_new_javascript_realm(principal_host_defined.environment_settings_object->agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), *wrapper_world);
-    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(*wrapper_world, principal_host_defined));
-    return execution_context.ptr();
-}
-
-GC::Ref<GC::Cell> realm_execution_context_of_wrapper_world_for_window(HTML::Window& window, WrapperWorld& wrapper_world)
-{
-    VERIFY(!wrapper_world.is_main_world());
-    return *web_bindings_realm_execution_context_of_wrapper_world_for_window(&window, &wrapper_world);
+    return *web_bindings_realm_execution_context_of_wrapper_world_for_window(&window, wrapper_world);
 }
 
 Wrappable& global_of_realm_execution_context(GC::Cell& realm_execution_context)
@@ -333,9 +311,9 @@ Wrappable& global_of_realm_execution_context(GC::Cell& realm_execution_context)
     return *web_html_global_of_realm_execution_context(&realm_execution_context);
 }
 
-void set_host_defined_of_new_realm(GC::Cell& realm_execution_context, HostDefined& host_defined)
+void set_host_defined_of_new_realm(GC::Cell& realm_execution_context, HTML::EnvironmentSettingsObject& settings_object)
 {
-    web_html_set_host_defined_of_new_realm(&realm_execution_context, &host_defined);
+    web_html_set_host_defined_of_new_realm(&realm_execution_context, settings_object);
 }
 
 void push_realm_execution_context(GC::Cell& realm_execution_context)

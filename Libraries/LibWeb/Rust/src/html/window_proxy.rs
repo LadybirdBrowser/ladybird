@@ -172,8 +172,8 @@ impl WindowProxyCore {
     ///
     /// # Safety
     ///
-    /// `wrapper_world` must be a live Bindings::WrapperWorld, `window_proxy` a live HTML::WindowProxy, and the call made
-    /// on the main thread.
+    /// `wrapper_world` must be the live cell of a wrapper world, `window_proxy` a live HTML::WindowProxy, and the
+    /// call made on the main thread.
     pub unsafe fn add_other_world_window_proxy(&self, wrapper_world: NonNull<c_void>, window_proxy: NonNull<c_void>) {
         let field = &self.other_world_window_proxies.0;
         let mut entries = field.take().unwrap_or_default();

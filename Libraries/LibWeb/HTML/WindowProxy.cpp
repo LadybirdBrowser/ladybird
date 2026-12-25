@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/RemoteWindow.h>
@@ -19,7 +18,7 @@ extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs.
 void web_html_create_window_proxy_object_in_no_realm(WindowProxy*);
 void web_html_window_proxy_set_window(WindowProxy*, Window*, RemoteWindow*);
-WindowProxy* web_html_window_proxy_for_other_world(WindowProxy*, Bindings::WrapperWorld*);
+WindowProxy* web_html_window_proxy_for_wrapper_world(WindowProxy*, GC::ForeignCell&);
 // Called by Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs.
 WindowProxy* web_html_create_window_proxy();
 }
@@ -78,10 +77,9 @@ void WindowProxy::set_remote_window_over_provisional_window(GC::Ref<RemoteWindow
     web_html_window_proxy_set_window(this, this->window().ptr(), window.ptr());
 }
 
-GC::Ref<WindowProxy> WindowProxy::window_proxy_for(Bindings::WrapperWorld& wrapper_world)
+GC::Ref<WindowProxy> WindowProxy::window_proxy_for(GC::ForeignCell& wrapper_world)
 {
-    VERIFY(!wrapper_world.is_main_world());
-    return *web_html_window_proxy_for_other_world(this, &wrapper_world);
+    return *web_html_window_proxy_for_wrapper_world(this, wrapper_world);
 }
 
 GC::Ptr<BrowsingContext> WindowProxy::associated_browsing_context() const

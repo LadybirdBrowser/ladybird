@@ -28,7 +28,7 @@ public:
     virtual NonnullRefPtr<PolicyContainer> policy_container() const override;
 
 private:
-    WorkletEnvironmentSettingsObject(GC::Ref<GC::Cell>, WorkletGlobalScope&, URL::URL const& api_base_url, NonnullRefPtr<PolicyContainer>, EnvironmentSettingsObject& outside_settings);
+    WorkletEnvironmentSettingsObject(GC::Ref<Page>, GC::Ref<GC::Cell>, WorkletGlobalScope&, URL::URL const& api_base_url, NonnullRefPtr<PolicyContainer>, EnvironmentSettingsObject& outside_settings);
 
     NonnullRefPtr<PolicyContainer> m_policy_container;
 };

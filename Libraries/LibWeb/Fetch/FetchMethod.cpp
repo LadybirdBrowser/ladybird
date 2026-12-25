@@ -7,6 +7,7 @@
 
 #include <AK/TypeCasts.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -23,24 +24,30 @@ namespace Web::Fetch {
 
 extern "C" {
 // Called by Bindings/Rust/src/fetch/fetch_method.rs.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Infrastructure::Request* request, Infrastructure::Body* body, GC::Cell* fetch_call);
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request* request, Infrastructure::Body* body, GC::Cell* fetch_call);
+void web_fetch_give_request_origin_of_wrapper_world(Infrastructure::Request&, URL::FFI::FfiOrigin const& world_origin);
 
 // Defined in Bindings/Rust/src/fetch/fetch_method.rs.
 void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure::ResponseView&);
 Streams::ReadableStream* web_rust_fetch_method_create_body_stream(GC::Cell& fetch_call);
 }
 
+// AD-HOC: See WrapperWorld::origin() in Bindings/Rust/src/bindings/wrapper_world.rs.
+void web_fetch_give_request_origin_of_wrapper_world(Infrastructure::Request& request, URL::FFI::FfiOrigin const& ffi_world_origin)
+{
+    auto world_origin = URL::RustIntegration::origin_from_ffi(ffi_world_origin);
+    if (request.origin().has<Infrastructure::Request::Origin>() && request.url().origin().is_same_origin(world_origin))
+        request.set_origin(move(world_origin));
+}
+
 // https://fetch.spec.whatwg.org/#dom-global-fetch
 // NB: Steps 5 and 6, and step 12, which calls fetch given request and processResponse. The Rust bindings run the other
 //     steps, and processResponse, given the state of the fetch() call, which also creates the response's body streams
-//     in its relevant realm. The settings object is that of the principal realm of that realm, and the host defined
-//     data that of the realm itself. The request is the one the Rust bindings built from requestObject's request, and
-//     the body is requestObject's body, with its stream.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Bindings::HostDefined& host_defined, Infrastructure::Request* request_pointer, Infrastructure::Body* body, GC::Cell* fetch_call)
+//     in its relevant realm. The settings object is that of the principal realm of that realm. The request is the one
+//     the Rust bindings built from requestObject's request, and the body is requestObject's body, with its stream.
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request* request_pointer, Infrastructure::Body* body, GC::Cell* fetch_call)
 {
     NonnullRefPtr request = *request_pointer;
-
-    Fetching::give_request_origin_of_wrapper_world(*request, host_defined);
 
     // 5. Let globalObject be request’s client’s global object.
     auto& global_object = Fetching::resolve_client(request)->global_object_impl();

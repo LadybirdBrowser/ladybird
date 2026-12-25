@@ -101,13 +101,6 @@ namespace Web::Bindings {
 class Intrinsics;
 enum class NamedPropertyDeletionResult : u8;
 class Wrappable;
-class WrapperWorld;
-
-enum class WrapperWorldType : u8 {
-    Main,
-    Internal,
-    Extension,
-};
 
 enum class AudioContextLatencyCategory : u8;
 enum class CanvasColorType : u8;

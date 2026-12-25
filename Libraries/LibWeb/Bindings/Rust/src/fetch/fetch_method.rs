@@ -13,11 +13,13 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Root, Trace, Value, Vm};
+use liburl_rust::FfiOrigin;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{OnceSteps, exception_value};
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
@@ -36,18 +38,30 @@ unsafe extern "C" {
     /// Calls fetch given the request built from the request of the Request object, with the body of the Request object,
     /// and processResponse, which runs
     /// web_rust_fetch_method_process_response() given the fetch() call, with the settings object of the principal
-    /// realm of the fetch() call's relevant realm, and returns the controller. The host defined data is that of the
-    /// relevant realm. The response's body streams are created by web_rust_fetch_method_create_body_stream().
+    /// realm of the fetch() call's relevant realm, and returns the controller. The response's body streams are
+    /// created by web_rust_fetch_method_create_body_stream().
     fn web_fetch_fetch_for_fetch_method(
         settings_object: *mut c_void,
-        host_defined: *mut c_void,
         request: *mut c_void,
         body: *mut c_void,
         fetch_call: *mut c_void,
     ) -> *mut c_void;
 
+    /// Sets the origin of the request to that of its client's wrapper world, if its URL is of that origin.
+    fn web_fetch_give_request_origin_of_wrapper_world(request: *mut c_void, world_origin: &FfiOrigin);
+
     /// The serialized abort reason of the fetch controller, an HTML::IPCSerializationRecord, or null.
     fn web_fetch_controller_serialized_abort_reason(controller: *mut c_void) -> *const c_void;
+}
+
+/// Gives the request of script of the realm the origin of its wrapper world, if the world has one of its own.
+pub(crate) fn give_request_origin_of_wrapper_world(vm: &Vm, request: &CppRequest, realm: Gc<Realm>) {
+    if let Some(world_origin) = wrapper_world_of(vm, realm).origin() {
+        // SAFETY: The request is live, and the origin is lent for the call.
+        FfiOrigin::with_origin(world_origin, |world_origin| unsafe {
+            web_fetch_give_request_origin_of_wrapper_world(request.as_ptr(), world_origin);
+        });
+    }
 }
 
 /// The state of a call of fetch() that its processResponse and its abort steps share.
@@ -141,13 +155,12 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
     // NB: The settings object is used for the steps of fetching that are the same in every wrapper world. The body
     //     streams of the response are created in the relevant realm itself.
     let settings_object = settings_object_of_realm(vm, realm);
-    let host_defined = realm.host_defined().expect("a realm of LibWeb has host defined data");
-    // SAFETY: The settings object, the host defined data, the request, its body and the fetch() call are live, and
-    //         LibWeb returns the live controller.
+    give_request_origin_of_wrapper_world(vm, &fetch_call.request, realm);
+    // SAFETY: The settings object, the request, its body and the fetch() call are live, and LibWeb returns the live
+    //         controller.
     let controller = unsafe {
         CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
             settings_object.as_ptr(),
-            host_defined.as_ptr(),
             fetch_call.request.as_ptr(),
             request_object
                 .associated_body()
