@@ -213,7 +213,7 @@ import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebcommon_rust FEA
 target_link_libraries(LibWebCommon PRIVATE libwebcommon_rust)
 target_link_libraries(libwebcommon_rust INTERFACE LibUnicode LibRegex)
 get_target_property(_libwebcommon_rust_lib libwebcommon_rust IMPORTED_LOCATION)
-set_property(SOURCE Fetch/Infrastructure/DataURL.cpp Fetch/Infrastructure/HTTP/CORS.cpp HTML/SandboxingFlagSet.cpp HighResolutionTime/Clocks.cpp IndexedDB/Backend.cpp MimeSniff/MimeType.cpp MimeSniff/Resource.cpp WebExtensions/MatchPatternSet.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebcommon_rust_lib})
+set_property(SOURCE Fetch/Infrastructure/DataURL.cpp Fetch/Infrastructure/HTTP/CORS.cpp HTML/SandboxingFlagSet.cpp HighResolutionTime/Clocks.cpp IndexedDB/Backend.cpp Loader/DownloadFilename.cpp MimeSniff/MimeType.cpp MimeSniff/Resource.cpp WebExtensions/MatchPatternSet.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libwebcommon_rust_lib})
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libwebcommon_rust)
 
 if (ENABLE_INSTALL_HEADERS)
