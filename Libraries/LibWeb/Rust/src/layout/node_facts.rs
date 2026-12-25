@@ -1546,6 +1546,14 @@ impl<'pass> NodeFacts<'pass> {
         self.data().kind.get() == NodeKind::ListItemMarkerBox
     }
 
+    /// An outside marker doesn't contribute a character to its list item's
+    /// paragraph. An inline list item, however, keeps its marker on the line.
+    pub(super) fn is_outside_marker_for_bidi(&self) -> bool {
+        self.is_list_item_marker_box()
+            && !self.list_marker_is_inside()
+            && !Self::new(self.pass, self.pass.parent(self.node)).is_fragmented_inline()
+    }
+
     pub(crate) fn is_list_item_box(&self) -> bool {
         self.data().kind.get() == NodeKind::ListItemBox
     }

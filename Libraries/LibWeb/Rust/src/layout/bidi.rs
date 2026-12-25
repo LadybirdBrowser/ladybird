@@ -326,11 +326,7 @@ impl InlineContent {
             } else if facts.is_fragmented_inline() {
                 let style = StyleValues::for_node(pass, node);
                 builder.enter(node, Controls::for_style(style.unicode_bidi(), style.direction()));
-            } else if facts.is_box()
-                && (!facts.is_list_item_marker_box()
-                    || facts.list_marker_is_inside()
-                    || NodeFacts::new(pass, pass.parent(node)).is_fragmented_inline())
-            {
+            } else if facts.is_box() && !facts.is_outside_marker_for_bidi() {
                 let style = StyleValues::for_node(pass, node);
                 let character = if replaced_inline_is_strong(facts, style) {
                     if style.direction() == direction::RTL {

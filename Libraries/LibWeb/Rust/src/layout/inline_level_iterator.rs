@@ -1962,7 +1962,11 @@ impl<'pass> InlineContentPreparer<'pass> {
             let facts = self.facts(node);
             if !facts.is_text_node() {
                 let style = self.style(node);
-                if style.direction() == direction::RTL || style.unicode_bidi() != unicode_bidi::NORMAL {
+                // ::marker has unicode-bidi: isolate, but the bidi resolver
+                // leaves an outside marker out of the paragraph altogether.
+                if (style.direction() == direction::RTL || style.unicode_bidi() != unicode_bidi::NORMAL)
+                    && !facts.is_outside_marker_for_bidi()
+                {
                     return false;
                 }
             } else if self.pass.text_content(node).features.may_require_bidi_processing {
