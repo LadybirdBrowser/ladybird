@@ -328,7 +328,7 @@ impl EventTargetRef {
 
     /// The target's core, read for as long as the reference is borrowed, during which nothing may call into C++.
     #[inline(always)]
-    pub(super) fn core(&self) -> &EventTargetCore {
+    pub(crate) fn core(&self) -> &EventTargetCore {
         &self.prefix().core
     }
 

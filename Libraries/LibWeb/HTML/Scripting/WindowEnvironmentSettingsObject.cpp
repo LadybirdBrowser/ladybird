@@ -18,6 +18,9 @@
 
 namespace Web::HTML {
 
+// Defined in Bindings/Rust/src/html/environments.rs.
+extern "C" void web_html_initialize_window_web_interfaces(GC::Cell& realm_execution_context);
+
 GC_DEFINE_ALLOCATOR(WindowEnvironmentSettingsObject);
 
 WindowEnvironmentSettingsObject::WindowEnvironmentSettingsObject(Window& window, GC::Ref<GC::Cell> execution_context)
@@ -74,7 +77,7 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
 
     // Non-Standard: We cannot fully initialize window object until *after* the we set up
     //    the realm's [[HostDefined]] internal slot as the internal slot contains the web platform intrinsics
-    MUST(Bindings::initialize_window_web_interfaces(*window, execution_context));
+    web_html_initialize_window_web_interfaces(execution_context);
 }
 
 // https://html.spec.whatwg.org/multipage/window-object.html#script-settings-for-window-objects:responsible-document

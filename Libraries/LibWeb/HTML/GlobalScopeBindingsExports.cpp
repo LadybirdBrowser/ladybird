@@ -57,7 +57,6 @@ RemoteNavigable* web_html_remote_window_navigable(RemoteWindow*);
 void web_html_window_did_request_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_window_did_cancel_animation_frame(DOM::EventTarget*, size_t callback_count);
 void web_html_run_animation_frame_steps(GC::Function<void(double)>&, double now);
-GC::ForeignCell* web_html_window_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_dedicated_worker_global_scope_state(DOM::EventTarget*);
 GC::ForeignCell* web_html_service_worker_global_scope_state(DOM::EventTarget*);
@@ -169,11 +168,6 @@ void web_html_window_did_cancel_animation_frame(DOM::EventTarget* target, size_t
 void web_html_run_animation_frame_steps(GC::Function<void(double)>& steps, double now)
 {
     steps.function()(now);
-}
-
-GC::ForeignCell* web_html_window_state(DOM::EventTarget* target)
-{
-    return as_window(target).state().ptr();
 }
 
 GC::ForeignCell* web_html_worker_global_scope_state(DOM::EventTarget* target)

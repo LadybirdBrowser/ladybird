@@ -53,11 +53,6 @@ WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
 
 WorkerGlobalScope::~WorkerGlobalScope() = default;
 
-Optional<URL::Origin> WorkerGlobalScope::extract_an_origin() const
-{
-    return window_or_worker_global_scope_extract_an_origin(relevant_settings_object(*this));
-}
-
 void WorkerGlobalScope::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);

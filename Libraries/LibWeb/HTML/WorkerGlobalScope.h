@@ -51,8 +51,6 @@ public:
     // https://html.spec.whatwg.org/multipage/workers.html#dom-workerglobalscope-self
     GC::Ref<WorkerGlobalScope const> self() const { return *this; }
 
-    virtual Optional<URL::Origin> extract_an_origin() const override;
-
     virtual PerformTheFetchHook import_scripts_perform_the_fetch_hook() { return nullptr; }
 
     // Non-IDL public methods

@@ -10,9 +10,10 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
-use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm, wrappable_of};
+use libjs_rust::api::{Gc, Object, Realm, Trace, Vm, wrappable_of};
 
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
+use libweb_rust::html::window::WindowCore;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
@@ -37,12 +38,6 @@ use crate::service_worker::service_worker_global_scope::{ServiceWorkerGlobalScop
 use libweb_rust::dom::bindings::OnMainThread;
 
 unsafe extern "C" {
-    fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
-    pub(crate) fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_page(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_browsing_context(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
-    fn web_bindings_window_is_webdriver_active(window: *mut c_void) -> bool;
     fn web_bindings_wrappable_is_dedicated_worker_global_scope(wrappable: *mut c_void) -> bool;
     fn web_bindings_wrappable_is_service_worker_global_scope(wrappable: *mut c_void) -> bool;
     fn web_bindings_wrappable_as_worker_global_scope(wrappable: *mut c_void) -> *mut c_void;
@@ -102,8 +97,10 @@ pub(crate) fn window_from_global_object(global_object: Gc<Object>) -> Option<Cpp
 pub(crate) fn realm_window_associated_document(realm: Gc<Realm>) -> *mut c_void {
     let window =
         window_cell_of_global_object(realm.global_object()).expect("the global object of the realm is a Window");
-    // SAFETY: The Window is live, and LibWeb returns its live associated Document.
-    unsafe { web_bindings_window_associated_document(window.as_ptr().cast()) }
+    // SAFETY: The global object keeps the Window alive.
+    unsafe { CppWindow::from_raw(window.as_ptr().cast()) }
+        .associated_document()
+        .as_ptr()
 }
 
 /// Whether the global object is a Window.
@@ -155,19 +152,6 @@ pub(crate) fn window_or_worker_global_scope_from_global_object(
     None
 }
 
-unsafe extern "C" fn on_active_window(windows: *mut c_void, window: *mut c_void) {
-    // SAFETY: windows is the list of the caller, and LibWeb passes a live Window.
-    unsafe { &*windows.cast::<MarkedVec<'_, CppWindow>>() }.push(CppWindow(unsafe { CppCell::from_raw(window) }));
-}
-
-/// Every Window of this process whose associated Document is fully active.
-pub(crate) fn active_windows(vm: &Vm) -> MarkedVec<'_, CppWindow> {
-    let windows = MarkedVec::new(vm);
-    // SAFETY: The list outlives the call.
-    unsafe { web_bindings_for_each_active_window((&raw const windows).cast_mut().cast(), on_active_window) };
-    windows
-}
-
 impl CppWindow {
     pub(crate) fn from_lent(window: &LentCppCell<cpp_class::Window>) -> Self {
         Self(CppCell::from_lent(window))
@@ -187,6 +171,11 @@ impl CppWindow {
 
     pub(crate) fn non_null(&self) -> NonNull<c_void> {
         self.0.non_null()
+    }
+
+    pub(crate) fn core(&self) -> &WindowCore {
+        // SAFETY: The Window is live.
+        unsafe { WindowCore::of(self.0.non_null()) }
     }
 
     pub(crate) fn state(&self) -> WindowRef {
@@ -226,16 +215,11 @@ impl CppWindow {
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-bc
     pub(crate) fn browsing_context(&self) -> Option<CppBrowsingContext> {
-        // SAFETY: The Window is live, and LibWeb returns a live browsing context or null.
-        unsafe {
-            let browsing_context = web_bindings_window_browsing_context(self.0.as_ptr());
-            (!browsing_context.is_null()).then(|| CppBrowsingContext::from_raw(browsing_context))
-        }
+        self.associated_document().browsing_context()
     }
 
     pub(crate) fn page(&self) -> CppPage {
-        // SAFETY: The Window is live, and LibWeb returns its live page.
-        unsafe { CppPage::from_raw(web_bindings_window_page(self.0.as_ptr())) }
+        self.associated_document().page()
     }
 
     pub(crate) fn page_client(&self) -> CppPageClient {
@@ -244,14 +228,12 @@ impl CppWindow {
 
     /// https://html.spec.whatwg.org/multipage/system-state.html#pdf-viewer-supported
     pub(crate) fn pdf_viewer_supported(&self) -> bool {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_pdf_viewer_supported(self.0.as_ptr()) }
+        self.page().pdf_viewer_supported()
     }
 
     /// https://w3c.github.io/webdriver/#dfn-webdriver-active-flag
     pub(crate) fn is_webdriver_active(&self) -> bool {
-        // SAFETY: The Window is live.
-        unsafe { web_bindings_window_is_webdriver_active(self.0.as_ptr()) }
+        self.page().is_webdriver_active()
     }
 
     /// https://w3c.github.io/mediacapture-main/#dom-navigator-mediadevices
@@ -305,7 +287,14 @@ impl CppWindow {
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window
     pub(crate) fn associated_document(&self) -> CppDocument {
-        // SAFETY: The Window is live, and LibWeb returns its live associated Document.
-        unsafe { CppDocument::from_raw(web_bindings_window_associated_document(self.0.as_ptr())) }
+        self.associated_document_if_any()
+            .expect("a Window has an associated Document once it is set up")
+    }
+
+    /// The associated Document of the Window, or None while the Window is being set up.
+    pub(crate) fn associated_document_if_any(&self) -> Option<CppDocument> {
+        let document = self.core().associated_document()?;
+        // SAFETY: The Window keeps its associated Document alive.
+        Some(unsafe { CppDocument::from_raw(core::ptr::from_ref(document.cell()).cast_mut().cast()) })
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2021, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2021-2022, Andreas Kling <andreas@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -7,18 +7,18 @@
 
 //! PageTransitionEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#pagetransitionevent
 
-use core::ffi::c_void;
-
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::event::EventRef;
+use libweb_rust::dom::event_target::EventTargetCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::current_high_resolution_time;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::global_object::CppWindow;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::event::inherits_event;
-use crate::dom::event::{Event, EventInit};
+use crate::dom::event::{AnyEvent, Event, EventInit};
 
 /// The dictionary PageTransitionEventInit of HTML/PageTransitionEvent.idl.
 pub(crate) struct PageTransitionEventInit {
@@ -71,25 +71,26 @@ impl PageTransitionEvent {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_page_transition_event_create(
-    time_stamp: f64,
-    r#type: LentUtf16FlyString<'_>,
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
+pub(crate) fn create_page_transition_event(
+    window: &EventTargetCell,
+    event_name: Utf16FlyString,
     persisted: bool,
-) -> *mut c_void {
+) -> EventRef {
     let vm = Vm::of_this_thread();
-    let event_init = PageTransitionEventInit {
-        parent: EventInit {
-            bubbles,
-            cancelable,
-            composed,
+    let window =
+        CppWindow::of_event_target(on_main_thread(vm), window).expect("page transition events are fired at a Window");
+    let event = PageTransitionEvent::create(
+        vm,
+        current_high_resolution_time(window.realm()),
+        &event_name.into(),
+        PageTransitionEventInit {
+            parent: EventInit {
+                bubbles: true,
+                cancelable: true,
+                composed: false,
+            },
+            persisted,
         },
-        persisted,
-    };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = PageTransitionEvent::create(vm, time_stamp, &r#type, event_init);
-    cell_into_abi(event)
+    );
+    AnyEvent::from(event).event_ref()
 }

@@ -6694,11 +6694,6 @@ void web_dom_document_create_active_refresh_timer(Node* document, u32 time, void
     as<Document>(*document).create_active_refresh_timer(AK::Duration::from_seconds(time), move(url), meta_is_given);
 }
 
-void web_html_fire_a_page_transition_event(Node* document, size_t event_name, bool persisted)
-{
-    HTML::relevant_window(*document).fire_a_page_transition_event(Utf16FlyString::from_raw(event_name), persisted);
-}
-
 bool web_html_fire_beforeunload(Node* document, bool* return_value_is_empty)
 {
     auto event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)), HTML::EventNames::beforeunload, { .cancelable = true });

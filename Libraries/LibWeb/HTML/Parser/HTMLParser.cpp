@@ -182,12 +182,10 @@ enum class TheEndOperation : u8 {
     SetReadyForPostLoadTasks,
     SetLoadEventStartTime,
     LogLoadStatsEvent,
-    FireLoadEventAtWindow,
     InvokeWebDriverBiDiLoadComplete,
     ClearDuringLoadingNavigationId,
     SetLoadEventEndTime,
     SetPageShowing,
-    FirePageshow,
     QueueNavigationTimingEntry,
     RunThePrintingSteps,
 };
@@ -340,11 +338,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
     case TheEndOperation::LogLoadStatsEvent:
         log_document_stats_event(document, "load"sv);
         return;
-    case TheEndOperation::FireLoadEventAtWindow: {
-        auto& window = relevant_window(document);
-        window.dispatch_event_with_legacy_target_override(DOM::Event::create(EventNames::load, current_high_resolution_time_of(window)));
-        return;
-    }
     case TheEndOperation::InvokeWebDriverBiDiLoadComplete:
         invoke_webdriver_bidi_navigation_event(document, "browsingContext.load"sv);
         return;
@@ -356,9 +349,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::SetPageShowing:
         document.set_page_showing(true);
-        return;
-    case TheEndOperation::FirePageshow:
-        relevant_window(document).fire_a_page_transition_event(EventNames::pageshow, false);
         return;
     case TheEndOperation::QueueNavigationTimingEntry:
         document.queue_navigation_timing_entry();

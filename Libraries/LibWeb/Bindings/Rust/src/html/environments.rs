@@ -42,6 +42,8 @@ unsafe extern "C" {
     static web_html_environment_settings_object_realm_execution_context_offset: usize;
 
     fn web_html_is_scripting_disabled(settings_object: *mut c_void) -> bool;
+    /// Whether the process hosts the pages of an extension.
+    fn web_extensions_process_hosts_extension_pages() -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
@@ -606,25 +608,12 @@ pub unsafe extern "C" fn web_html_global_of_realm_execution_context(
     wrappable_of(&global_object).expect("the global object of a realm of LibWeb wraps a global")
 }
 
-/// Sets up the web interfaces of a window in the realm of the realm execution context, a RealmExecutionContext cell
-/// from create_a_new_javascript_realm(), whose global object is a wrapper of the window, and gives the global object
-/// the internals property if the window exposes the Internals object, and the chrome property in the Chrome
-/// navigator compatibility mode, in the main world of a process that hosts no pages of an extension.
-///
-/// # Safety
-///
-/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its host defined data.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
-    realm_execution_context: NonNull<c_void>,
-    is_internals_object_exposed: bool,
-    process_hosts_extension_pages: bool,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { realm_of_cell(realm_execution_context) };
+/// The realm must have its host defined data.
+pub(crate) fn initialize_window_web_interfaces(realm: Gc<Realm>) {
     crate::bindings::intrinsics::initialize_window_global_object(Vm::of_this_thread(), realm);
     // The pages of an extension and its content scripts get the extension API's chrome object instead.
-    if !process_hosts_extension_pages
+    // SAFETY: The function takes nothing.
+    if !unsafe { web_extensions_process_hosts_extension_pages() }
         && crate::bindings::realm_data::wrapper_world_of(Vm::of_this_thread(), realm).is_main_world()
         && crate::bindings::interface::navigator_compatibility_mode_is(
             crate::bindings::interface::NavigatorCompatibilityMode::Chrome,
@@ -634,9 +623,18 @@ pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
         crate::html::chrome_object::define_chrome_property(realm);
     }
     crate::bindings::intrinsics::define_interfaces_exposed_on_window(Vm::of_this_thread(), realm);
-    if is_internals_object_exposed {
+    if crate::html::window::is_internals_object_exposed() {
         crate::internals::internals::define_internals_property(realm);
     }
+}
+
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell whose realm has its host defined data.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(realm_execution_context: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    initialize_window_web_interfaces(unsafe { realm_of_cell(realm_execution_context) });
 }
 
 /// The [[HostDefined]] field of the realm of the realm execution context, a RealmExecutionContext cell: the

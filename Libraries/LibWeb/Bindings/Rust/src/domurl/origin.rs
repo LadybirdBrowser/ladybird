@@ -9,18 +9,19 @@
 use ak::Utf16String;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Trace, Value, is_host_instance_of, wrappable_of};
+use libjs_rust::api::{Trace, Value, Vm, is_host_instance_of, wrappable_of};
 use liburl_rust::origin::{OpaqueOriginKind, Origin as OriginValue};
 use liburl_rust::{BasicParseOptions, FfiOrigin, basic_parse};
 
 use super::url::URL;
 use crate::bindings::conversions::{to_dom_string, window_proxy_cell, window_proxy_from_object};
-use crate::bindings::dom_event_target::web_bindings_window_of_window_proxy;
+use crate::bindings::dom_event_target::{DomEventTarget, web_bindings_window_of_window_proxy};
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
 use crate::bindings::services::web_bindings_extract_an_origin;
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::message_event::MessageEvent;
+use crate::html::window_or_worker_global_scope;
 use crate::service_worker::extendable_message_event::ExtendableMessageEvent;
 
 #[derive(Trace)]
@@ -48,7 +49,7 @@ impl Origin {
         // 1. If value is a platform object:
         //     1. Let origin be the result of executing value's extract an origin operation.
         //     2. If origin is not null, then return a new Origin object whose origin is origin.
-        if let Some(origin) = extract_an_origin(value) {
+        if let Some(origin) = extract_an_origin(cx.vm(), value) {
             return Ok(allocate(cx.vm(), |_| Self { origin }));
         }
 
@@ -94,7 +95,7 @@ impl Origin {
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin
-fn extract_an_origin(value: Value) -> Option<OriginValue> {
+fn extract_an_origin(vm: &Vm, value: Value) -> Option<OriginValue> {
     if !value.is_object() {
         return None;
     }
@@ -128,6 +129,11 @@ fn extract_an_origin(value: Value) -> Option<OriginValue> {
         }
         None => wrappable_of(&object),
     }?;
+
+    // SAFETY: The object that the wrappable is the implementation of keeps it alive.
+    if let Some(global_scope) = unsafe { DomEventTarget::global_scope_of_wrappable(vm, wrappable) } {
+        return window_or_worker_global_scope::extract_an_origin(&global_scope, vm);
+    }
 
     let mut origin = None;
     // SAFETY: The object that the wrappable is the implementation of keeps it alive, and the result outlives the call.

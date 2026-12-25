@@ -20,6 +20,7 @@ use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decod
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, Trace, Value, Vm,
 };
+use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::callback::CallbackFunction;
@@ -43,6 +44,7 @@ use crate::css::screen::Screen;
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::html::animation_frame_callbacks;
 use crate::html::bar_prop::BarProp;
+use crate::html::environments::entry_settings_object;
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::external::External;
 use crate::html::location::Location;
@@ -299,6 +301,19 @@ pub(crate) fn relevant_settings_object_of(this: &DomEventTarget) -> CppEnvironme
     let wrapper = unsafe { main_world_wrapper(NonNull::from(this.cell()).cast()) }
         .expect("a global scope has a wrapper in its relevant realm");
     relevant_settings_object(wrapper)
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope-mixin:extract-an-origin
+pub(crate) fn extract_an_origin(this: &DomEventTarget, vm: &Vm) -> Option<Origin> {
+    let relevant_origin = relevant_settings_object_of(this).origin();
+
+    // 1. If this's relevant settings object's origin is not same origin-domain with the entry settings object's origin, then return null.
+    if !relevant_origin.is_same_origin_domain(&entry_settings_object(vm).origin()) {
+        return None;
+    }
+
+    // 2. Return this's relevant settings object's origin.
+    Some(relevant_origin)
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-origin

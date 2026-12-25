@@ -22,13 +22,15 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_of};
 use crate::bindings::wrapper::main_world_wrapper;
-use crate::html::environments::{RealmExecutionContext, realm_execution_context_of_cell};
+use crate::html::environments::{
+    RealmExecutionContext, initialize_window_web_interfaces, realm_execution_context_of_cell,
+};
 use crate::html::window_proxy::follow_window_of_global_this_value;
 
 unsafe extern "C" {
     /// Creates a new realm of the Web::Bindings::WrapperWorld, a world other than the main one, for the Window, given as
-    /// its Bindings::Wrappable, and sets the web interfaces of the Window up in it. Returns its RealmExecutionContext
-    /// cell. Setting the host defined data of the realm up registers it, see register_realm_of_world().
+    /// its Bindings::Wrappable. Returns its RealmExecutionContext cell. Setting the host defined data of the realm up
+    /// registers it, see register_realm_of_world().
     fn web_bindings_create_a_realm_of_wrapper_world_for_window(
         window: NonNull<c_void>,
         wrapper_world: *mut c_void,
@@ -147,6 +149,7 @@ pub(crate) unsafe fn realm_execution_context_of_world_for_window(
     let realm = unsafe { realm_execution_context_of_cell(execution_context).as_ref() }
         .realm()
         .expect("a realm execution context has a realm");
+    initialize_window_web_interfaces(realm);
     follow_window_of_global_this_value(vm, realm);
     find_world_realm(vm, principal_realm, world).expect("creating a realm of a world for a Window registers it")
 }
