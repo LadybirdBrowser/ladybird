@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{EmbedderCompiledProgram, EmbedderProgram, ProgramType, SourceCode};
+use libjs_rust::api::{EmbedderCompiledProgram, EmbedderProgram, HintSource, ProgramType, SourceCode};
 
 use crate::bindings::lent_string::LentUtf16String;
 
@@ -157,14 +157,9 @@ impl CompiledScriptCache {
             entry.release();
         }
 
-        // NB: The JIT hints of the program outlive its entry, and a program compiled from the same text in the same
-        //     partition finds them again, however large it is.
-        let partition: Vec<u8> = key.partition.iter().flat_map(|unit| unit.to_le_bytes()).collect();
-        program.set_jit_hint_source(&partition, &fingerprint.sha256_digest);
-
         // NB: Do not pin multi-megabyte bundles in the cache; their top-level code and precompiled IIFE bytecode would
         //     otherwise stay alive even after the page finishes executing them and code flushing runs.
-        if program.memory_size() > COMPILED_SCRIPT_CACHE_SIZE_LIMIT {
+        if program.size_as_compiled() > COMPILED_SCRIPT_CACHE_SIZE_LIMIT {
             return;
         }
 
@@ -204,14 +199,16 @@ impl CompiledScriptCache {
     fn evict_until_within_limit(&mut self, about_to_be_linked: Option<&CacheKey>) {
         let can_evict = |key: &CacheKey| about_to_be_linked.is_none_or(|about_to_be_linked| key != about_to_be_linked);
 
-        let mut size: usize = self
-            .entries
-            .iter()
-            .filter(|(key, _)| can_evict(key))
-            .map(|(_, entry)| entry.program.memory_size())
-            .sum();
+        // NB: Programs can grow on another thread meanwhile, so this adds them up again for every eviction.
+        let size = |entries: &HashMap<CacheKey, Entry>| -> usize {
+            entries
+                .iter()
+                .filter(|(key, _)| can_evict(key))
+                .map(|(_, entry)| entry.program.memory_size())
+                .sum()
+        };
 
-        while size > COMPILED_SCRIPT_CACHE_SIZE_LIMIT {
+        while size(&self.entries) > COMPILED_SCRIPT_CACHE_SIZE_LIMIT {
             let mut victim: Option<(CacheKey, bool, u64)> = None;
             for (key, entry) in &mut self.entries {
                 if !can_evict(key) {
@@ -236,7 +233,6 @@ impl CompiledScriptCache {
             };
 
             let entry = self.entries.remove(&victim_key).expect("the victim is an entry");
-            size -= entry.program.memory_size();
             entry.release();
         }
     }
@@ -314,9 +310,25 @@ impl ScriptCompilation {
 
     pub(crate) fn compile(&mut self) {
         assert!(self.needs_compiling(), "a compilation compiles once");
-        let program = EmbedderProgram::parse_and_compile(&self.source_text, self.program_type, self.line_number_offset);
-        if self.cache_key.is_some() && program.compiled().is_some() {
-            self.fingerprint = Some(Fingerprint::of(&self.source_text));
+        let partition_and_fingerprint = self.cache_key.as_ref().map(|key| {
+            let partition: Vec<u8> = key.partition.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+            (partition, Fingerprint::of(&self.source_text))
+        });
+        // NB: What the engine learned about a program outlives its entry in the cache, however large it is.
+        let hint_source = partition_and_fingerprint
+            .as_ref()
+            .map(|(partition, fingerprint)| HintSource {
+                partition,
+                content_fingerprint: &fingerprint.sha256_digest,
+            });
+        let program = EmbedderProgram::parse_and_compile(
+            &self.source_text,
+            self.program_type,
+            self.line_number_offset,
+            hint_source,
+        );
+        if program.compiled().is_some() {
+            self.fingerprint = partition_and_fingerprint.map(|(_, fingerprint)| fingerprint);
         }
         self.program = Some(program);
     }
