@@ -373,11 +373,11 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
                 Some(output) => {
                     let _ = writeln!(
                         out,
-                        "    AsmSlowPathResult {{ control: control.0, value: values.{output}.0 }}\n}}"
+                        "    AsmSlowPathResult {{ control: control.to_bits(), value: values.{output}.0 }}\n}}"
                     );
                 }
                 None => {
-                    out.push_str("    AsmSlowPathResult { control: control.0, value: 0 }\n}\n");
+                    out.push_str("    AsmSlowPathResult { control: control.to_bits(), value: 0 }\n}\n");
                 }
             }
         }
@@ -388,7 +388,7 @@ fn generate_slow_path_entry_point(out: &mut String, name: &str, abi: SlowPathAbi
                 let name = field_name(&field.name);
                 let _ = writeln!(out, "    outputs.{name} = values.{name};");
             }
-            out.push_str("    control.0\n}\n");
+            out.push_str("    control.to_bits()\n}\n");
         }
         SlowPathAbi::Record => {
             record.bind_record(out);

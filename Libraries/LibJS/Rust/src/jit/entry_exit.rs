@@ -332,7 +332,7 @@ pub unsafe extern "C" fn libjs_jit_inlined_raw_native_exception(
     //     site, whose realm the runtime unwinds to.
     vm.head.current_realm.set(frame_of(root).realm());
     translate::materialize_call_site_frames(vm, root, site, frame_pointer, Some(native_frame));
-    crate::interpreter::slow_paths::calls::handle_raw_native_exception(vm, Value::from_bits(exception)).0
+    crate::interpreter::slow_paths::calls::handle_raw_native_exception(vm, Value::from_bits(exception)).to_bits()
 }
 
 /// Called by JIT code that never created the arguments object of the frame (whose arguments are unchanged) when it

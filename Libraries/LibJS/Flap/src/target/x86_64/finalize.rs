@@ -1026,76 +1026,32 @@ fn call_with_values(
     Ok(())
 }
 
-fn finish_slow_path_call(
-    emit: &mut Emit<'_>,
-    result_scratch: PhysicalRegister,
-    state_scratch: PhysicalRegister,
-) -> Result<(), CompileError> {
-    use crate::target::registers::x86_64::{R12, R13, R14, RBX};
-
-    let [execution_context, executable, _, bytecode, values_offset] = interpreter_layout(emit.runtime, emit.handler)?;
-    emit!(emit.output, X86_64;
-        Opcode::TestRegister(IntegerWidth::U64) => [register result_scratch];
-        Opcode::JumpNegativeToExit => [];
-    );
-
-    let transfer = emit.unique_label("slow_path_transfer");
-    let continuation_bit = emit.constant(crate::frontend::layout::KnownLayoutConstant::SlowPathContinuationBit)?;
-    emit!(emit.output, X86_64;
-        Opcode::BitTest64Immediate => [register result_scratch, immediate continuation_bit];
-        Opcode::JumpCondition(super::Condition::NotCarry) => [label transfer.clone()];
-    );
-    emit!(emit.output, X86_64; Opcode::Move32Register => [register R13, register result_scratch];);
-    dispatch_from_instruction_pointer(emit, result_scratch);
-    emit!(emit.output, X86_64; Opcode::Label => [label transfer];);
-
-    vm_load(emit, state_scratch);
-    push_load(
-        emit,
-        RBX,
-        MachineMemoryAddress::offset(state_scratch, execution_context),
-    );
-    emit!(emit.output, X86_64;
-        Opcode::AluImmediate {
-        operation: super::AluOperation::Add,
-        width: IntegerWidth::U64,
-    } => [register RBX, immediate values_offset];
-    );
-    let executable_from_values = executable
-        .checked_sub(values_offset)
-        .ok_or_else(|| finalization_error(emit.handler, "execution-context executable offset overflow"))?;
-    emit!(emit.output, X86_64;
-        Opcode::LoadAdditiveDisplacement {
-        width: MemoryWidth::DoubleWord,
-        signed: false,
-    } => [register state_scratch, address MachineMemoryAddress::offset(RBX, executable_from_values)];
-    );
-    push_load(emit, R14, MachineMemoryAddress::offset(state_scratch, bytecode));
-    if emit.profiling {
-        use crate::frontend::layout::KnownLayoutConstant;
-        let dispatch_table_index = emit.constant(KnownLayoutConstant::ExecutableDispatchTableIndex)?;
-        let vm_dispatch_tables = emit.constant(KnownLayoutConstant::VmDispatchTables)?;
-        let dispatch_table_index_mask = emit.constant(KnownLayoutConstant::DispatchTableIndexMask)?;
-        emit!(emit.output, X86_64;
-            Opcode::Load {
-            width: MemoryWidth::Byte,
-            signed: false,
-        } => [register state_scratch, address MachineMemoryAddress::offset(state_scratch, dispatch_table_index)];
-            Opcode::AluImmediate {
-            operation: super::AluOperation::And,
-            width: IntegerWidth::U32,
-        } => [register state_scratch, immediate dispatch_table_index_mask];
-        );
-        vm_load(emit, R12);
-        push_load(
-            emit,
-            R12,
-            MachineMemoryAddress::scaled(R12, state_scratch, 8, vm_dispatch_tables),
-        );
-    }
-    emit!(emit.output, X86_64; Opcode::Move32Register => [register R13, register result_scratch];);
-    dispatch_from_instruction_pointer(emit, result_scratch);
+/// Continues after a slow path at the next program counter it returned in rax.
+///
+/// That is nearly always in the same frame. Any other control word clears this bit, and is for code that all slow paths
+/// share, see `generate_slow_path_transfer()`.
+fn finish_slow_path_call(emit: &mut Emit<'_>) -> Result<(), CompileError> {
+    branch_to_slow_path_transfer(emit)?;
+    continue_after_slow_path(emit);
     Ok(())
+}
+
+fn branch_to_slow_path_transfer(emit: &mut Emit<'_>) -> Result<(), CompileError> {
+    use crate::target::registers::x86_64::RAX;
+
+    let continuation_bit = emit.constant(KnownLayoutConstant::SlowPathContinuationBit)?;
+    emit!(emit.output, X86_64;
+        Opcode::BitTest64Immediate => [register RAX, immediate continuation_bit];
+        Opcode::JumpNotCarryToSlowPathTransfer => [];
+    );
+    Ok(())
+}
+
+fn continue_after_slow_path(emit: &mut Emit<'_>) {
+    use crate::target::registers::x86_64::{R13, RAX};
+
+    emit!(emit.output, X86_64; Opcode::Move32Register => [register R13, register RAX];);
+    dispatch_from_instruction_pointer(emit, RAX);
 }
 
 fn push_register_move(emit: &mut Emit<'_>, destination: PhysicalRegister, source: PhysicalRegister) {
@@ -1405,11 +1361,10 @@ impl Backend for X86_64Backend {
 
     fn slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {
         let function = operands.relocation(0);
-        let [result_scratch, state_scratch] = [operands.physical_register(1), operands.physical_register(2)];
 
         store_slow_path_program_counter(emit)?;
         call_with_values(emit, function, crate::target::backend::HelperCallKind::SlowPath)?;
-        finish_slow_path_call(emit, result_scratch, state_scratch)
+        finish_slow_path_call(emit)
     }
 
     fn binary_slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {
@@ -1419,7 +1374,7 @@ impl Backend for X86_64Backend {
             operands.physical_register(2),
             operands.physical_register(3),
         ];
-        let [result_scratch, state_scratch] = [operands.physical_register(4), operands.physical_register(5)];
+        let state_scratch = operands.physical_register(5);
         use crate::target::registers::x86_64::{R8, R9, R10, R11, R13, RAX, RBX, RCX, RDI, RDX, RSI, RSP};
         let length = emit.binary_slow_path_instruction_length()?;
 
@@ -1483,7 +1438,7 @@ impl Backend for X86_64Backend {
         dispatch_from_instruction_pointer(emit, RAX);
         emit!(emit.output, X86_64; Opcode::Label => [label restore];);
         push_stack_adjustment(emit, super::AluOperation::Add, stack_size);
-        finish_slow_path_call(emit, result_scratch, state_scratch)
+        finish_slow_path_call(emit)
     }
 
     fn jump_slow_path_call(&self, emit: &mut Emit<'_>, operands: &[AllocatedOperand]) -> Result<(), CompileError> {
@@ -1494,7 +1449,7 @@ impl Backend for X86_64Backend {
             operands.physical_register(3),
             operands.physical_register(4),
         ];
-        let [result_scratch, state_scratch] = [operands.physical_register(5), operands.physical_register(6)];
+        let state_scratch = operands.physical_register(6);
         use crate::target::registers::x86_64::{R8, R9, R13, RBP, RCX, RDI, RDX, RSI};
 
         store_slow_path_program_counter(emit)?;
@@ -1526,7 +1481,7 @@ impl Backend for X86_64Backend {
             emit!(emit.output, X86_64; Opcode::Move32Register => [register RSI, register R13];);
         }
         direct_call(emit, function);
-        finish_slow_path_call(emit, result_scratch, state_scratch)
+        finish_slow_path_call(emit)
     }
 
     fn dispatch_current(&self, emit: &mut Emit<'_>, scratches: &[AllocatedOperand]) -> Result<(), CompileError> {

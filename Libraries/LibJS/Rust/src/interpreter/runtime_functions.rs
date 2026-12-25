@@ -15,15 +15,18 @@ use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
 
 /// What the interpreter does after a slow path returns.
+///
+/// The interpreter only tests SAME_FRAME_BIT where it calls a slow path, so nothing but a continuation in the same frame
+/// may set it, not even a negative control word. The bits are private to keep others from making such control words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
-pub struct SlowPathControl(pub i64);
+pub struct SlowPathControl(i64);
 
 impl SlowPathControl {
     const SAME_FRAME_BIT: u32 = 32;
 
-    /// Leave the interpreter.
-    pub const EXIT: Self = Self(-1);
+    /// Leave the interpreter. This is the only negative control word.
+    pub const EXIT: Self = Self(i64::MIN);
 
     /// A slow path pushed a new inline frame. The interpreter and native callers each start
     /// the frame themselves, with their own return and exception handling.
@@ -37,6 +40,11 @@ impl SlowPathControl {
     /// Continue at `pc` in whatever frame is now running, as after a call, a return or an exception.
     pub fn dispatch_at(pc: u32) -> Self {
         Self(i64::from(pc))
+    }
+
+    /// The control word as the interpreter and JIT code receive it.
+    pub fn to_bits(self) -> i64 {
+        self.0
     }
 
     /// Whether the interpreter continues in the frame that called the slow path.

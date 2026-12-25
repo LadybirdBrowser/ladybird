@@ -36,10 +36,6 @@ pub(crate) struct Emit<'a> {
     pub(crate) has_lzcnt: bool,
     pub(crate) has_bmi1: bool,
     pub(crate) has_lse: bool,
-    /// Whether this is the profiling build of the interpreter. Only its
-    /// handlers switch to the dispatch table of the frame they continue in
-    /// (see `VmDispatchTables`).
-    pub(crate) profiling: bool,
     /// The virtual machine the handlers are compiled for.
     pub(crate) profile: crate::Profile,
     /// Distinguishes the local labels a single function generates.
@@ -69,7 +65,6 @@ impl<'a> Emit<'a> {
             has_lzcnt: options.has_lzcnt,
             has_bmi1: options.has_bmi1,
             has_lse: options.has_lse,
-            profiling: options.profiling,
             profile: options.profile,
             unique_counter: 0,
             last_fp_compare: None,

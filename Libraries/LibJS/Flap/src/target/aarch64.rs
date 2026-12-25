@@ -324,10 +324,10 @@ define_machine_opcodes! {
         )
     } printing simple!("bl"; SimpleOperand::Relocation(0));
     [BranchLinkRegister] => Self::BranchLinkRegister => [[R]] printing simple!("blr"; native(0));
-    [BranchBitSetToExit(u8)] => Self::BranchBitSetToExit(bit) => [[R]] encoding {
+    [BranchBitClearToSlowPathTransfer(u8)] => Self::BranchBitClearToSlowPathTransfer(bit) => [[R]] encoding {
         bit < 64
-    } printing simple!("tbnz"; native(0), SimpleOperand::HashValue(i64::from(bit)), SimpleOperand::Literal(".Lexit"));
-    [BranchConditionToExit(Condition)] => Self::BranchConditionToExit(condition) => [[]] printing simple!(condition.aarch64_mnemonic(); SimpleOperand::Literal(".Lexit"));
+    } printing simple!("tbz"; native(0), SimpleOperand::HashValue(i64::from(bit)), SimpleOperand::Literal(".Lslow_path_transfer"));
+    [BranchConditionToSlowPathTransfer(Condition)] => Self::BranchConditionToSlowPathTransfer(condition) => [[]] printing simple!(condition.aarch64_mnemonic(); SimpleOperand::Literal(".Lslow_path_transfer"));
     [Subtract32Register] => Self::Subtract32Register => [[R, R, R]] printing simple!("sub"; word(0), word(1), word(2));
     [SetInstructionPointer] => Self::SetInstructionPointer => [[R]] printing simple!("add"; SimpleOperand::Literal("x21"), SimpleOperand::Literal("x26"), word(0), SimpleOperand::Literal("uxtw"));
     [AdvanceInstructionPointer] => Self::AdvanceInstructionPointer => [[R]] printing simple!("add"; SimpleOperand::Literal("x21"), SimpleOperand::Literal("x21"), word(0), SimpleOperand::Literal("uxtw"));
@@ -790,7 +790,7 @@ impl Opcode {
     pub(crate) fn flag_effect(self) -> FlagEffect {
         match self {
             Self::BranchCondition(_)
-            | Self::BranchConditionToExit(_)
+            | Self::BranchConditionToSlowPathTransfer(_)
             | Self::BranchOverflow
             | Self::BranchNotEqual
             | Self::SelectNotEqualElseZero
@@ -821,7 +821,7 @@ impl Opcode {
             | Self::BranchRegister
             | Self::BranchToExit
             | Self::BranchOnBit31(..)
-            | Self::BranchBitSetToExit(..)
+            | Self::BranchBitClearToSlowPathTransfer(..)
             | Self::Subtract32Register
             | Self::SetInstructionPointer
             | Self::AdvanceInstructionPointer
@@ -1007,7 +1007,10 @@ pub(crate) fn generate(program: &Program, options: &CompileOptions) -> String {
                 |_| {},
             )
         },
-        |out| generate_exit_point(out, object_format),
+        |out| {
+            generate_slow_path_transfer(out, program);
+            generate_exit_point(out, object_format);
+        },
     )
 }
 
@@ -1239,20 +1242,35 @@ fn generate_fallback_handler(out: &mut String, program: &Program, object_format:
     emit_sync_pc_to_execution_context(out, program);
     w!(out, "    mov x2, x21");
     w!(out, "    bl CSYM({FALLBACK_HANDLER})");
-    // Check for exit (return < 0)
-    w!(out, "    tst x0, #0x8000000000000000");
-    w!(out, "    b.ne .Lexit");
-    // Reload exec_ctx, pb, and values
-    emit_state_reload(out, program);
-    // w0 = new pc (32-bit), x26 = new pb; compute x21 = pb + pc
-    w!(out, "    add x21, x26, w0, uxtw");
-    emit_dispatch_from_ip(out);
+    w!(out, "    b .Lslow_path_transfer");
     w!(out, "asm_handler_fallback_hot_end:");
     w!(out, "asm_handler_fallback_cold:");
     w!(out, "asm_handler_fallback_cold_end:");
     w!(out);
 
     // Shared exit path is emitted at the end of the proc.
+    w!(out);
+}
+
+/// Emit what slow paths share for a control word in x0 other than one to continue in the same frame: leave the interpreter
+/// if it is negative, and continue at the program counter it holds in the running execution context otherwise.
+fn generate_slow_path_transfer(out: &mut String, program: &Program) {
+    w!(out, ".Lslow_path_transfer:");
+    w!(out, "    tbnz x0, #63, .Lexit");
+    emit_state_reload(out, program);
+    if program.profiling {
+        // Every executable names the VM's dispatch table its frames run with. The state reload left it in x9.
+        let runtime = runtime(program);
+        let dispatch_table_index = runtime[KnownLayoutConstant::ExecutableDispatchTableIndex];
+        let dispatch_table_index_mask = runtime[KnownLayoutConstant::DispatchTableIndexMask];
+        w!(out, "    ldrb w10, [x9, #{dispatch_table_index}]");
+        w!(out, "    and w10, w10, #{dispatch_table_index_mask}");
+        emit_add_imm(out, "x9", "x20", runtime[KnownLayoutConstant::VmDispatchTables]);
+        w!(out, "    ldr x19, [x9, x10, lsl #3]");
+    }
+    // w0 = new pc (32-bit), x26 = new pb; compute x21 = pb + pc
+    w!(out, "    add x21, x26, w0, uxtw");
+    emit_dispatch_from_ip(out);
     w!(out);
 }
 
@@ -1645,25 +1663,25 @@ mod tests {
     }
 
     #[test]
-    fn bit_test_exit_branch_names_the_exit() {
+    fn bit_test_transfer_branch_names_the_transfer() {
         let program = machine_coff_program(Vec::new());
         let handler = &program.functions[0];
         let instruction = MachineInstruction {
-            opcode: super::super::ir::MachineOpcode::Aarch64(Opcode::BranchBitSetToExit(63)),
+            opcode: super::super::ir::MachineOpcode::Aarch64(Opcode::BranchBitClearToSlowPathTransfer(32)),
             operands: vec![Operand::PhysicalRegister(crate::target::registers::aarch64::X0)],
         };
         let mut out = String::new();
 
         emit_instruction(&mut out, &instruction, handler);
 
-        assert_eq!(out, "    tbnz x0, #63, .Lexit\n");
+        assert_eq!(out, "    tbz x0, #32, .Lslow_path_transfer\n");
     }
 
     #[test]
     fn exit_branches_do_not_depend_on_a_shared_veneer() {
         let output = generate(&coff_program(Vec::new()));
 
-        assert!(output.contains("    tst x0, #0x8000000000000000\n    b.ne .Lexit\n"));
+        assert!(output.contains("    b .Lslow_path_transfer\n"));
     }
 
     #[test]

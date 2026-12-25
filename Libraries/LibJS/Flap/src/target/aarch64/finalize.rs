@@ -1298,81 +1298,36 @@ fn call_with_values(
     Ok(())
 }
 
+/// Continues after a slow path at the next program counter it returned in x0.
+///
+/// That is nearly always in the same frame. Any other control word clears this bit, and is for code that all slow paths
+/// share, see `generate_slow_path_transfer()`.
 fn finish_slow_path_call(
     emit: &mut Emit<'_>,
     dispatch_register: PhysicalRegister,
     dispatch_scratch: PhysicalRegister,
 ) -> Result<(), CompileError> {
-    use crate::target::registers::aarch64::{X0, X19, X20, X26, X27, X28};
+    branch_to_slow_path_transfer(emit)?;
+    continue_after_slow_path(emit, dispatch_register, dispatch_scratch)
+}
 
-    let [execution_context, executable, _, bytecode, values_offset] = interpreter_layout(emit.runtime, emit.handler)?;
-    emit!(emit.output, Aarch64; Opcode::BranchBitSetToExit(63) => [register X0];);
+fn branch_to_slow_path_transfer(emit: &mut Emit<'_>) -> Result<(), CompileError> {
+    use crate::target::registers::aarch64::X0;
 
-    let transfer = emit.unique_label("slow_path_transfer");
     let continuation_bit = emit.constant(KnownLayoutConstant::SlowPathContinuationBit)?;
-    emit!(emit.output, Aarch64;
-        Opcode::TestBitAndBranch { width: IntegerWidth::U64, condition: TestCondition::Clear } => [register X0, immediate continuation_bit, label transfer.clone()];
-        Opcode::SetInstructionPointer => [register X0];
-    );
-    dispatch_from_instruction_pointer(emit, dispatch_register, dispatch_scratch)
-        .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-    emit!(emit.output, Aarch64; Opcode::Label => [label transfer];);
+    let continuation_bit = u8::try_from(continuation_bit)
+        .map_err(|_| finalization_error(emit.handler, "slow path continuation bit is out of range"))?;
+    emit!(emit.output, Aarch64; Opcode::BranchBitClearToSlowPathTransfer(continuation_bit) => [register X0];);
+    Ok(())
+}
 
-    load(
-        emit,
-        MemoryWidth::DoubleWord,
-        false,
-        X28,
-        MachineMemoryAddress::offset(X20, execution_context),
-        &[dispatch_register, dispatch_scratch],
-    )
-    .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-    load(
-        emit,
-        MemoryWidth::DoubleWord,
-        false,
-        dispatch_register,
-        MachineMemoryAddress::offset(X28, executable),
-        &[dispatch_register, dispatch_scratch],
-    )
-    .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-    load(
-        emit,
-        MemoryWidth::DoubleWord,
-        false,
-        X26,
-        MachineMemoryAddress::offset(dispatch_register, bytecode),
-        &[dispatch_register, dispatch_scratch],
-    )
-    .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-    if emit.profiling {
-        let dispatch_table_index = emit.constant(KnownLayoutConstant::ExecutableDispatchTableIndex)?;
-        let vm_dispatch_tables = emit.constant(KnownLayoutConstant::VmDispatchTables)?;
-        let dispatch_table_index_mask = emit.constant(KnownLayoutConstant::DispatchTableIndexMask)?;
-        load(
-            emit,
-            MemoryWidth::Byte,
-            false,
-            dispatch_scratch,
-            MachineMemoryAddress::offset(dispatch_register, dispatch_table_index),
-            &[dispatch_scratch],
-        )
-        .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-        emit!(emit.output, Aarch64;
-            Opcode::LogicalImmediate { operation: super::LogicalOperation::And, width: IntegerWidth::U32 } => [register dispatch_scratch, register dispatch_scratch, immediate dispatch_table_index_mask];
-        );
-        address_offset(emit, dispatch_register, X20, vm_dispatch_tables, dispatch_register);
-        load(
-            emit,
-            MemoryWidth::DoubleWord,
-            false,
-            X19,
-            MachineMemoryAddress::scaled(dispatch_register, dispatch_scratch, 8, 0),
-            &[],
-        )
-        .map_err(|error| memory_address_compile_error(emit.handler, error))?;
-    }
-    address_offset(emit, X27, X28, values_offset, dispatch_register);
+fn continue_after_slow_path(
+    emit: &mut Emit<'_>,
+    dispatch_register: PhysicalRegister,
+    dispatch_scratch: PhysicalRegister,
+) -> Result<(), CompileError> {
+    use crate::target::registers::aarch64::X0;
+
     emit!(emit.output, Aarch64; Opcode::SetInstructionPointer => [register X0];);
     dispatch_from_instruction_pointer(emit, dispatch_register, dispatch_scratch)
         .map_err(|error| memory_address_compile_error(emit.handler, error))
