@@ -22,6 +22,7 @@
 #include <LibFetch/Loader/LocalResources.h>
 #include <LibGC/Function.h>
 #include <LibHTTP/Cookie/Cookie.h>
+#include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
 #include <LibHTTP/HSTSPreloadData.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
@@ -297,7 +298,7 @@ static ByteString sanitized_url_for_logging(URL::URL const& url)
 
 bool ResourceLoader::is_preloaded_hsts_host(String const& host)
 {
-    return HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host(host.to_ascii_lowercase());
+    return HTTP::HSTSPreloadData::the().is_known_preloaded_hsts_host(HTTP::HSTS::canonicalize_domain_name(host));
 }
 
 void ResourceLoader::look_up_known_hsts_host(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, String const& host, Function<void(bool is_known)> on_answer)
