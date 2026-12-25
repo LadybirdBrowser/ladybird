@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+        height: 2000px;
+    }
+</style>
+<div id="undisplayed" style="display: none"></div>
+<script>
+    promiseTest(async () => {
+        const listener = () => {};
+        const add = target => target.addEventListener("wheel", listener, { passive: false });
+        const remove = target => target.removeEventListener("wheel", listener);
+        const admission = () => internals.compositorScrollState().wheelRoutingAdmission;
+        const undisplayed = document.getElementById("undisplayed");
+        const detached = document.createElement("div");
+
+        // NB: This doesn't wait for an animation frame, or print anything, since either would bring a frame of its own.
+        const settledAdmission = async () => {
+            while (admission() === "stale-wheel-event-listeners")
+                await timeout(10);
+            return admission();
+        };
+
+        const output = [];
+        const check = async (description, change) => {
+            await animationFrame();
+            await animationFrame();
+            await settledAdmission();
+            change();
+            output.push(`${description}: ${admission()}, then ${await settledAdmission()}`);
+        };
+
+        await check("added to a detached element", () => add(detached));
+        await check("removed from a detached element", () => remove(detached));
+        await check("added to an undisplayed element", () => add(undisplayed));
+        await check("removed from an undisplayed element", () => remove(undisplayed));
+        await check("added to the window", () => add(window));
+        await check("removed from the window", () => remove(window));
+        await check("added to the window and removed again", () => {
+            add(window);
+            remove(window);
+        });
+
+        for (const line of output)
+            println(line);
+    });
+</script>
