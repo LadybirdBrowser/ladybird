@@ -51,6 +51,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::tree::shadow_including_inclusive_descendants;
 use crate::css::element_states::link_href;
+use crate::css::element_states::note_local_link_state_withheld;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::domurl;
@@ -535,30 +536,22 @@ pub(crate) fn respond_to_base_url_changes(
         return;
     }
 
-    let encoding = document.document_object().encoding_or_default();
-    let is_local_link = |target_url: Option<&Url>, document_url: &Url| {
-        target_url.is_some_and(|target_url| {
-            let exclude_fragment = match target_url.fragment() {
-                Some(_) => ExcludeFragment::No,
-                None => ExcludeFragment::Yes,
-            };
-            target_url.serialize(exclude_fragment) == document_url.serialize(exclude_fragment)
-        })
-    };
-    for node in shadow_including_inclusive_descendants(document) {
-        let Some(href) = link_href(main_thread, node) else {
-            continue;
-        };
-        let old_target_url = domurl::parse(href.units(), Some(old_base_url.as_url_ref()), Some(encoding));
-        let was_local_link = is_local_link(old_target_url.as_ref(), old_document_url);
-        let new_target_url = match base_url_unchanged {
-            true => old_target_url,
-            false => domurl::parse(href.units(), Some(new_base_url.as_url_ref()), Some(encoding)),
-        };
-        let is_local_link = is_local_link(new_target_url.as_ref(), &new_document_url);
-        if was_local_link != is_local_link {
-            record_element_state_changed(node, FfiStateFact::LocalLink, is_local_link);
-        }
+    // OPTIMIZATION: Where no selector tests :local-link, the links publish whether they are local links once one does.
+    let local_link_is_known_untested = document
+        .document_core()
+        .style_engine_host()
+        .is_some_and(|host| host.known_selectors_test_local_link() == Some(false));
+    if local_link_is_known_untested {
+        note_local_link_state_withheld(main_thread, document);
+    } else {
+        record_changed_local_links(
+            main_thread,
+            document,
+            old_document_url,
+            old_base_url,
+            &new_document_url,
+            &new_base_url,
+        );
     }
 
     // NB: The background attribute of a body, a table, a table section, a row or a cell maps to an image hint resolved
@@ -580,6 +573,43 @@ pub(crate) fn respond_to_base_url_changes(
     //        ...
 
     // FIXME: 4. Consider speculative loads given document.
+}
+
+/// Tells the style engine which links of `document` became local links, or no longer are, as its URLs changed.
+fn record_changed_local_links(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    old_document_url: &Url,
+    old_base_url: &Url,
+    new_document_url: &Url,
+    new_base_url: &Url,
+) {
+    let encoding = document.document_object().encoding_or_default();
+    let is_local_link = |target_url: Option<&Url>, document_url: &Url| {
+        target_url.is_some_and(|target_url| {
+            let exclude_fragment = match target_url.fragment() {
+                Some(_) => ExcludeFragment::No,
+                None => ExcludeFragment::Yes,
+            };
+            target_url.serialize(exclude_fragment) == document_url.serialize(exclude_fragment)
+        })
+    };
+    let base_url_unchanged = old_base_url == new_base_url;
+    for node in shadow_including_inclusive_descendants(document) {
+        let Some(href) = link_href(main_thread, node) else {
+            continue;
+        };
+        let old_target_url = domurl::parse(href.units(), Some(old_base_url.as_url_ref()), Some(encoding));
+        let was_local_link = is_local_link(old_target_url.as_ref(), old_document_url);
+        let new_target_url = match base_url_unchanged {
+            true => old_target_url,
+            false => domurl::parse(href.units(), Some(new_base_url.as_url_ref()), Some(encoding)),
+        };
+        let is_local_link = is_local_link(new_target_url.as_ref(), new_document_url);
+        if was_local_link != is_local_link {
+            record_element_state_changed(node, FfiStateFact::LocalLink, is_local_link);
+        }
+    }
 }
 
 /// The fallback base URL of `document`, lent until the document changes it.

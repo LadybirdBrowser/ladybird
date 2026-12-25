@@ -1,0 +1,2 @@
+rule added at #first: first rgb(0, 128, 0), second rgb(0, 0, 0), third rgb(0, 0, 0)
+rule added again at #second: first rgb(0, 0, 0), second rgb(0, 128, 0), third rgb(0, 0, 0)

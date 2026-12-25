@@ -55,8 +55,16 @@ unsafe extern "C" {
     /// Whether `element` is in the state `fact`, one of those whose input C++ keeps: `:hover`, `:local-link`, `:target`,
     /// `:picture-in-picture` and the states of a media element.
     fn web_css_element_matches_state_fact(element: &NodeCell, fact: u8) -> bool;
+    /// Notes that the style engine did not hear which links of `document` are local links.
+    fn web_css_note_local_link_state_withheld(document: &NodeCell);
     /// Publishes the hints of `element`, a link, again where its document has an active link color.
     fn web_css_republish_active_link_color_hint(element: &NodeCell);
+}
+
+/// Has the links of `document` publish whether they are local links once a selector tests `:local-link`.
+pub(crate) fn note_local_link_state_withheld(_main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The document is live, and the main thread token proves the call runs on the main thread.
+    unsafe { web_css_note_local_link_state_withheld(document.cell()) };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
