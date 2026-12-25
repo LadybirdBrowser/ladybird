@@ -473,6 +473,53 @@ impl Live {
         }
     }
 
+    /// The style of `node`, or of its pseudo-element of `pseudo_kind`, computed against the font its animations set, over
+    /// the records of the elements it inherits through. No element holds the record. None where one of those elements
+    /// holds no current record, or the engine declines to style the element.
+    fn style_with_animated_font(
+        &self,
+        state: &RetainedState,
+        node: StyleNodeID,
+        pseudo_kind: Option<u8>,
+        font: &super::drive::AnimatedFontValues,
+    ) -> Option<Result<Arc<Record>, super::Waits>> {
+        let root = std::iter::successors(Some(node), |&node| state.projection.inheritance_parent(node)).last()?;
+        let cells = RecordCells::default();
+        let records = Records::new(state, &cells, Some(self.demand_records())).with_animated_font(font);
+        match pseudo_kind {
+            Some(_) => records.get(node)?,
+            None => match state.projection.inheritance_parent(node) {
+                Some(parent) => records.get(parent)?,
+                None => records.get(node)?,
+            },
+        };
+        let context = PassContext {
+            cache_audit: self.cache_audit,
+            uses_caches: false,
+            ..PassContext::new(
+                state,
+                &self.index,
+                &self.initial,
+                &records,
+                traversal::held_root_font(state, &records, root),
+            )
+        };
+        let Some(kind) = pseudo_kind else {
+            return traversal::style_element_alone(&context, node);
+        };
+        match traversal::style_pseudo_element_inheriting_from(
+            &context,
+            node,
+            PseudoElementTarget::of_kind(kind),
+            PseudoElementRead::Any,
+            None,
+        ) {
+            DemandedPseudoElement::Styled(record) => Some(Ok(record)),
+            DemandedPseudoElement::Waiting(fonts, random_bases) => Some(Err(super::Waits { fonts, random_bases })),
+            DemandedPseudoElement::Unstyled | DemandedPseudoElement::Declined => None,
+        }
+    }
+
     /// Style the pseudo-element of `kind` of `node`, whose current record was demanded before, as
     /// `read` says. Where `starting_style` asks, that is its starting style, which the rules inside
     /// `@starting-style` apply to as well: none where no such rule applies to it.
@@ -559,6 +606,80 @@ impl Live {
 }
 
 impl StyleEngine {
+    /// https://drafts.csswg.org/css-values-4/#font-relative-lengths
+    /// Has the values of `overlay`, a sample of the animations of `node`, or of its pseudo-element of `pseudo_kind`,
+    /// over its record `record`, follow the font it animates: each value that the animations leave alone and that
+    /// computes to another one against that font, such as an `em` length, joins the overlay as it computes against it.
+    /// Answers whether the engine could compute them.
+    ///
+    /// NB: The record keeps the values its own font gives, which the transitions of those properties end at.
+    pub(crate) fn follow_animated_font(
+        &mut self,
+        node: StyleNodeID,
+        pseudo_kind: Option<u8>,
+        record: &Arc<Record>,
+        overlay: &mut crate::css::animated_overlay::AnimatedOverlay,
+    ) -> bool {
+        use crate::css::animated_overlay::overlay_wins;
+        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, property_id};
+
+        overlay.remove_values_following_animated_font();
+        let base = computed::ViewLonghands::of_record(record);
+        let is_font_longhand = |property: u16| {
+            property == property_id::LINE_HEIGHT || crate::css::style_compute::computes_in_font_phases(property)
+        };
+        let mut result_of_transition = false;
+        let mut animates_font = false;
+        let mut values = SmallVec::new();
+        for entry in overlay.entries() {
+            if !is_font_longhand(entry.property) || !overlay_wins(entry, base.is_important(entry.property)) {
+                continue;
+            }
+            result_of_transition |= entry.result_of_transition;
+            animates_font |= !entry.inherited;
+            values.push((entry.property, entry.clone_value()));
+        }
+        // NB: The style of an element computes against the animated font it inherits already.
+        if !animates_font {
+            return true;
+        }
+        let font = super::drive::AnimatedFontValues {
+            target: computed::ComputedStyleTarget::new(node, pseudo_kind.unwrap_or(u8::MAX)),
+            values,
+        };
+        let followed = self.until_resolved(node, |engine| {
+            let Some(live) = engine.retained.live_style.take() else {
+                return Ok(None);
+            };
+            let computed = live.style_with_animated_font(&engine.retained, node, pseudo_kind, &font);
+            engine.retained.live_style = Some(live);
+            computed.transpose()
+        });
+        let Some(Some(followed)) = followed else {
+            return false;
+        };
+        let followed = computed::ViewLonghands::of_record(&followed);
+        for property in FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID {
+            // NB: An animation of the property wins over what the font makes of it, but where an important declaration
+            //     wins over the animation. An inherited value is the parent's, whatever the element's font.
+            if font.values.iter().any(|(animated, _)| *animated == property)
+                || followed.is_inherited(property)
+                || overlay
+                    .get(property)
+                    .is_some_and(|entry| entry.inherited || overlay_wins(entry, base.is_important(property)))
+            {
+                continue;
+            }
+            let Some(value) = followed.handle(property) else {
+                continue;
+            };
+            if base.value(property) != Some(value.data()) {
+                overlay.set_following_animated_font(property, value.clone(), result_of_transition);
+            }
+        }
+        true
+    }
+
     /// Answer a read of `node`'s style, or of one of its pseudo-elements', for a document live style
     /// the engine owns, from the records it holds: see the module comment. The record it answers
     /// is the host's to read alone.

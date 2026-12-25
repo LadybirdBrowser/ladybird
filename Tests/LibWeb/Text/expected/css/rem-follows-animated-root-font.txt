@@ -7,7 +7,7 @@ no animation:
   rem, em below a fixed font: 100px, 20px
 running animation:
   root font: 30px/40px
-  em, rem on the root itself: 20px, 20px
+  em, rem on the root itself: 30px, 30px
   rem, rlh: 300px, 40px, laid out 300
   rem, rlh on ::before: 60px, 80px
   em below the root: 90px
@@ -29,7 +29,7 @@ script animation halfway:
   rem, em below a fixed font: 100px, 20px
 script animation further:
   root font: 25px/25px
-  em, rem on the root itself: 20px, 20px
+  em, rem on the root itself: 25px, 25px
   rem, rlh: 250px, 25px, laid out 250
   rem, rlh on ::before: 50px, 50px
   em below the root: 75px
@@ -43,14 +43,14 @@ script animation canceled:
   rem, em below a fixed font: 100px, 20px
 transition at its start:
   root font: 20px/25px
-  em, rem on the root itself: 40px, 40px
+  em, rem on the root itself: 20px, 20px
   rem, rlh: 200px, 25px, laid out 200
   rem, rlh on ::before: 40px, 50px
   em below the root: 60px
   rem, em below a fixed font: 100px, 20px
 transition halfway:
   root font: 30px/40px
-  em, rem on the root itself: 40px, 40px
+  em, rem on the root itself: 30px, 30px
   rem, rlh: 300px, 40px, laid out 300
   rem, rlh on ::before: 60px, 80px
   em below the root: 90px

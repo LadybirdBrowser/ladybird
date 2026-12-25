@@ -26,6 +26,17 @@ pub(in crate::css::style) trait DriveRecords:
         node: StyleNodeID,
         target: super::records::PseudoElementTarget,
     ) -> Option<computed::StyleRecordView<'_>>;
+
+    /// The values the animations of `target` give its font, where its style is computed against them.
+    fn animated_font_of(&self, _target: computed::ComputedStyleTarget) -> Option<&AnimatedFontValues> {
+        None
+    }
+}
+
+/// The computed values of the font longhands of an element or pseudo-element that its animations set.
+pub(in crate::css::style) struct AnimatedFontValues {
+    pub(in crate::css::style) target: computed::ComputedStyleTarget,
+    pub(in crate::css::style) values: SmallVec<[(u16, RetainedStyleValueData); 2]>,
 }
 
 impl DriveRecords for RetainedState {
@@ -670,6 +681,18 @@ impl RetainedState {
             Some(&font_length),
             None,
         );
+        // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+        // NB: The animations of an element set its font over what its cascade decides, and its other values resolve
+        //     their lengths against the font they set.
+        let animated_font = records.animated_font_of(target);
+        let set_animated_font = |writer: &mut GroupValuesWriter<'_>, line_height: bool| {
+            for (property, value) in animated_font.into_iter().flat_map(|font| &font.values) {
+                if (*property == prop::LINE_HEIGHT) == line_height {
+                    writer.set(*property, value.clone());
+                }
+            }
+        };
+        set_animated_font(writer, false);
         // A recascaded size that read the viewport makes the element's style and font metrics
         // read it, as C++ marks them beside the size it writes.
         if recascaded_font_size_reads_viewport {
@@ -735,6 +758,7 @@ impl RetainedState {
             Some(&line_height_length),
             None,
         );
+        set_animated_font(writer, true);
 
         let line_height_before_adjustments =
             engine_sample::used_line_height(|property| Some(writer.effective_value(property)), &request, &resolved);

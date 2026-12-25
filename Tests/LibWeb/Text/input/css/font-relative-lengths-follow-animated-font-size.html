@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes grow { from { font-size: 10px } to { font-size: 30px } }
+    .box { font-size: 10px; width: 1em; padding-left: calc(2em + 1px); line-height: 2; height: 1lh; }
+    .important { width: 3em !important; }
+    .custom { --length: 1em; margin-left: var(--length); }
+    .css-animation { animation: grow 1000s -500s linear paused; }
+    .transition { transition: font-size 1000s -500s linear; }
+    .transition.changed { font-size: 30px; }
+    .only-em { font-size: 10px; width: 2em; }
+    .only-ex { font-size: 10px; width: 4ex; }
+    .pseudo::before { content: "x"; display: block; font-size: 10px; width: 1em; animation: grow 1000s -500s linear paused; }
+    .child { width: 1em; margin-left: 5px; }
+    .inheriting { width: inherit; }
+</style>
+<div id="css" class="box important custom css-animation"></div>
+<div id="web" class="box custom"><div id="child" class="child"></div><div id="inheriting" class="inheriting"></div></div>
+<div id="transition" class="box custom transition"></div>
+<div id="both" class="box"></div>
+<div id="only-em" class="only-em css-animation"></div>
+<div id="only-ex" class="only-ex css-animation"></div>
+<div id="twice" class="only-ex" style="font-size: 20px"></div>
+<div id="plain"></div>
+<div id="pseudo" class="pseudo"></div>
+<script>
+    test(() => {
+        const element = id => document.getElementById(id);
+        const show = (label, target, pseudo) => {
+            const style = getComputedStyle(target, pseudo);
+            println(`${label}: font-size=${style.fontSize} width=${style.width} padding-left=${style.paddingLeft} height=${style.height} margin-left=${style.marginLeft}`);
+        };
+        show("CSS animation", element("css"));
+
+        const web = element("web");
+        show("before web animation", web);
+        const animation = web.animate([{ fontSize: "10px" }, { fontSize: "30px" }], { duration: 1000, fill: "forwards" });
+        animation.pause();
+        for (const time of [0, 500, 750]) {
+            animation.currentTime = time;
+            show(`web animation at ${time}`, web);
+        }
+        show("child", element("child"));
+        show("inheriting child", element("inheriting"));
+        web.style.width = "2em";
+        show("width set to 2em", web);
+        web.style.width = "7px";
+        show("width set to 7px", web);
+        web.style.width = "";
+        animation.cancel();
+        show("after cancel", web);
+
+        const transition = element("transition");
+        show("before transition", transition);
+        transition.classList.add("changed");
+        show("transition", transition);
+        transition.getAnimations()[0].finish();
+        show("transition finished", transition);
+
+        const both = element("both");
+        both.animate([{ fontSize: "10px", width: "100px" }, { fontSize: "30px", width: "200px" }], { duration: 1000 }).pause();
+        both.getAnimations()[0].currentTime = 500;
+        show("width animated too", both);
+
+        show("only em", element("only-em"));
+        println(`ex: ${getComputedStyle(element("only-ex")).width === getComputedStyle(element("twice")).width}`);
+
+        const plain = element("plain");
+        plain.animate([{ fontSize: "10px" }, { fontSize: "30px" }], { duration: 1000 }).pause();
+        println(`display without lengths: ${getComputedStyle(plain).display}`);
+
+        show("pseudo-element", element("pseudo"), "::before");
+    });
+</script>

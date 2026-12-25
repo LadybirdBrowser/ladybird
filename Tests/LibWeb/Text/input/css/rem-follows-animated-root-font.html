@@ -52,8 +52,6 @@
         const belowFixedStyle = getComputedStyle(document.getElementById("below-fixed"));
         println(`${label}:`);
         println(`  root font: ${root.fontSize}/${root.lineHeight}`);
-        // FIXME: A length on the element whose font animates resolves against the font of its record, the root's or
-        //        any other's, not against the font the animation gives it.
         println(`  em, rem on the root itself: ${root.paddingLeft}, ${root.paddingRight}`);
         println(`  rem, rlh: ${readerStyle.width}, ${readerStyle.height}, laid out ${reader.getBoundingClientRect().width}`);
         println(`  rem, rlh on ::before: ${before.marginLeft}, ${before.marginRight}`);

@@ -740,11 +740,28 @@ impl RetainedState {
                     declared_font_value(prop::FONT_SIZE),
                     Some(StyleValueData::Keyword { .. })
                 ));
-        let runs_drive =
-            drives_everything || !hard.is_empty() || (builds_font && !resolves_font) || recascades_font_size;
+        let has_animated_font = records
+            .animated_font_of(computed::ComputedStyleTarget::of_pseudo_element(
+                node,
+                target_pseudo_element,
+            ))
+            .is_some();
+        let runs_drive = drives_everything
+            || !hard.is_empty()
+            || (builds_font && !resolves_font)
+            || recascades_font_size
+            || has_animated_font;
         // A drive maps a logical alias by the writing mode and direction it computes, and marks
         // the pair itself.
         if runs_drive {
+            // NB: Winners that were all plain noted that none of them substituted, and the values they compute to without
+            //     a drive, only as a whole.
+            if is_plain {
+                substituted.resize_with(winners.len(), || None);
+                for (_, _, _, known) in &mut easy {
+                    *known = Default::default();
+                }
+            }
             // NB: The drive builds the font group from the table as it ends its font phases, so
             //     the longhands the font group carries compute in it rather than after it.
             hard.extend(native_font.drain(..).map(|(property, _)| property));

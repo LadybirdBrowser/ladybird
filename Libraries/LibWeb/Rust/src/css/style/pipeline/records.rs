@@ -2056,6 +2056,8 @@ pub(super) struct Records<'a> {
     /// Whether children inherit the after-change styles of their parents, as a starting style does: the compositions
     /// that hold no values of transitions, and the records beneath the others.
     inherits_after_change_styles: bool,
+    /// The font the animations of an element or pseudo-element set, which its style computes against.
+    animated_font: Option<&'a super::drive::AnimatedFontValues>,
 }
 
 /// Whether the computed values `payloads` hold generate boxes, or have descendants that do.
@@ -2079,6 +2081,15 @@ impl<'a> Records<'a> {
             previous,
             composes_over_equal_records: None,
             inherits_after_change_styles: false,
+            animated_font: None,
+        }
+    }
+
+    /// These records, computing the style of the target `font` names against the font its animations set.
+    pub(super) fn with_animated_font(self, font: &'a super::drive::AnimatedFontValues) -> Self {
+        Self {
+            animated_font: Some(font),
+            ..self
         }
     }
 
@@ -2854,5 +2865,9 @@ impl DriveRecords for Records<'_> {
             HighlightParent::Record(record) => Some(record.view()),
             HighlightParent::Installed(record) => self.state.computed_group_sets.style_record_view(record.raw()),
         }
+    }
+
+    fn animated_font_of(&self, target: computed::ComputedStyleTarget) -> Option<&super::drive::AnimatedFontValues> {
+        self.animated_font.filter(|font| font.target == target)
     }
 }

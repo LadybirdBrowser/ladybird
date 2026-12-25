@@ -3470,6 +3470,40 @@ pub(super) fn style_chain(context: &PassContext<'_>, chain: &[StyleNodeID]) -> S
     statistics
 }
 
+/// Computes the record of `node` by itself, from the rules it matches, over the records `context` holds for the elements
+/// it inherits through, which keep theirs, or says what it waits on. None where the engine declines to style it.
+pub(super) fn style_element_alone(
+    context: &PassContext<'_>,
+    node: StyleNodeID,
+) -> Option<Result<std::sync::Arc<Record>, super::Waits>> {
+    let state = context.state;
+    let mut scratch = Scratch::new(context);
+    let facts = state.projection.facts(node)?;
+    scratch
+        .ancestors
+        .enter_parent(&state.projection, state.projection.parent(node));
+    scratch
+        .matcher
+        .match_element(node, facts, &scratch.ancestors.filter, &mut scratch.matches)
+        .ok()?;
+    scratch.apply_container_gates(context, node, false);
+    if !scratch.cascade_element(
+        context,
+        node,
+        state.backed_host_pseudo_element(node, state.projection.host_facts(node)),
+    ) {
+        return None;
+    }
+    let computed = scratch.compute(context, node, None);
+    if !scratch.statistics.font_requests.is_empty() || !scratch.statistics.random_requests.is_empty() {
+        return Some(Err(super::Waits {
+            fonts: std::mem::take(&mut scratch.statistics.font_requests),
+            random_bases: std::mem::take(&mut scratch.statistics.random_requests),
+        }));
+    }
+    computed.ok().map(|(record, _)| Ok(record))
+}
+
 /// What a read of the style of one pseudo-element finds.
 pub(super) enum DemandedPseudoElement {
     Styled(std::sync::Arc<Record>),
