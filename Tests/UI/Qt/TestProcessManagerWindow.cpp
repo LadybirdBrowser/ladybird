@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/QuickSort.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/ResourceImplementationFile.h>
@@ -20,6 +21,7 @@
 #include <QContextMenuEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPalette>
 #include <QPushButton>
@@ -299,6 +301,54 @@ TEST_CASE(end_process_terminates_a_child_and_handles_disappearing_selection)
     EXPECT(!find_row(identity.child_id));
     EXPECT(!button->isEnabled());
     EXPECT(processes->selectedItems().isEmpty());
+}
+
+TEST_CASE(ending_a_site_survives_a_refresh_while_a_failure_is_shown)
+{
+    Core::EventLoop event_loop;
+    Core::ResourceImplementation::install(make<Core::ResourceImplementationFile>(TEST_RESOURCE_ROOT ""sv));
+    Vector<u64> ended_processes;
+    Ladybird::ProcessManagerWindow window({
+        .take_snapshots = []() -> Vector<WebView::ProcessSnapshot> {
+            Vector<WebView::ProcessSnapshot> snapshots;
+            for (u64 child_id = 1; child_id <= 3; ++child_id) {
+                WebView::ProcessSnapshot process;
+                process.child_id = child_id;
+                process.type = WebView::ProcessType::WebContent;
+                process.site_url = URL::Parser::basic_parse("https://example.com/"sv);
+                snapshots.append(move(process));
+            }
+            return snapshots;
+        },
+        .end_process = [&](u64 child_id) {
+            ended_processes.append(child_id);
+            return false; },
+        .favicon_hash = {},
+        .favicon_png = {},
+    });
+    window.show();
+    auto* processes = window.findChild<QTreeWidget*>();
+    auto* refresh_timer = window.findChild<QTimer*>();
+    auto sites = processes->findItems("example.com", Qt::MatchExactly);
+    VERIFY(sites.size() == 1);
+    EXPECT_EQ(sites.first()->childCount(), 3);
+    processes->setCurrentItem(sites.first());
+
+    size_t messages = 0;
+    QTimer message_timer;
+    QObject::connect(&message_timer, &QTimer::timeout, &window, [&] {
+        auto* message = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (!message)
+            return;
+        ++messages;
+        EXPECT(QMetaObject::invokeMethod(refresh_timer, "timeout", Qt::DirectConnection));
+        message->close();
+    });
+    message_timer.start(10);
+    window.findChild<QPushButton*>()->click();
+    EXPECT_EQ(messages, 3u);
+    quick_sort(ended_processes);
+    EXPECT_EQ(ended_processes, (Vector<u64> { 1, 2, 3 }));
 }
 
 TEST_CASE(helper_processes_are_listed_with_the_site_they_work_for)
