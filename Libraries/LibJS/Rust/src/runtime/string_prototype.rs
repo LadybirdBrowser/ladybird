@@ -2758,9 +2758,9 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
     Ok(string_value(vm, builder.to_utf16_string()))
 }
 
-/// OPTIMIZATION: The substrings of String.prototype.split, the first few of them on the stack, which the collector scans,
-///               and the others in a rooted list, made into an array in one step.
-struct SubstringList<'vm> {
+/// OPTIMIZATION: The strings that String.prototype.split and String.prototype.match answer, the first few of them on
+///               the stack, which the collector scans, and the others in a rooted list, made into an array in one step.
+pub(super) struct SubstringList<'vm> {
     first_substrings: [Value; SubstringList::STACK_CAPACITY],
     length: usize,
     other_substrings: MarkedVec<'vm, Value>,
@@ -2769,7 +2769,7 @@ struct SubstringList<'vm> {
 impl<'vm> SubstringList<'vm> {
     const STACK_CAPACITY: usize = 16;
 
-    fn new(vm: &'vm Vm) -> Self {
+    pub(super) fn new(vm: &'vm Vm) -> Self {
         Self {
             first_substrings: [Value::UNDEFINED; Self::STACK_CAPACITY],
             length: 0,
@@ -2781,7 +2781,7 @@ impl<'vm> SubstringList<'vm> {
         self.length
     }
 
-    fn push(&mut self, substring: Gc<PrimitiveString>) {
+    pub(super) fn push(&mut self, substring: Gc<PrimitiveString>) {
         if self.length < Self::STACK_CAPACITY {
             self.first_substrings[self.length] = Value::from_string(substring);
         } else {
@@ -2791,15 +2791,10 @@ impl<'vm> SubstringList<'vm> {
     }
 
     // 7.3.16 CreateArrayFromList ( elements ), https://tc39.es/ecma262/#sec-createarrayfromlist
-    fn into_array(self, vm: &Vm, realm: Gc<Realm>) -> Value {
-        if self.length <= Self::STACK_CAPACITY {
-            return Value::from_object(
-                Array::create_from(vm, realm, &self.first_substrings[..self.length]).upcast::<Object>(),
-            );
-        }
-        let elements = MarkedVec::with_capacity(vm, self.length);
-        elements.extend_from_slice(&self.first_substrings);
-        elements.extend_from_slice(&self.other_substrings.values());
-        Value::from_object(Array::create_from_list(vm, realm, &elements).upcast::<Object>())
+    pub(super) fn into_array(self, vm: &Vm, realm: Gc<Realm>) -> Value {
+        let array = Array::create(vm, realm, 0, None).must();
+        let on_stack = &self.first_substrings[..self.length.min(Self::STACK_CAPACITY)];
+        array.set_packed_indexed_property_elements_from_parts(&[on_stack, &self.other_substrings.values()]);
+        Value::from_object(array.upcast::<Object>())
     }
 }

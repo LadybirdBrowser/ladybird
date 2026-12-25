@@ -52,7 +52,7 @@ use crate::runtime::regexp_object::{
     parse_regex_pattern, regexp_create_of_strings,
 };
 use crate::runtime::regexp_string_iterator::RegExpStringIterator;
-use crate::runtime::string_prototype::code_point_at;
+use crate::runtime::string_prototype::{SubstringList, code_point_at};
 use crate::runtime::symbol::Symbol;
 use crate::runtime::value::same_value;
 use crate::u32_from_usize;
@@ -1374,14 +1374,14 @@ impl RegExpPrototype {
         let last_match_start = last_match.start();
         let last_match_end = last_match.end();
 
-        let matches: MarkedVec<'_, Value> = MarkedVec::with_capacity(vm, found_matches.len());
+        let mut matches = SubstringList::new(vm);
         for found_match in found_matches.iter() {
-            matches.push(Value::from_string(PrimitiveString::create_from_substring(
+            matches.push(PrimitiveString::create_from_substring(
                 vm,
                 string,
                 found_match.start(),
                 found_match.length(),
-            )));
+            ));
         }
 
         if typed_regexp.legacy_features_enabled() && realm == typed_regexp.realm() {
@@ -1403,7 +1403,7 @@ impl RegExpPrototype {
         }
 
         typed_regexp_object.replace_direct(vm, NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, Value::from_i32(0));
-        Ok(Value::from_object(Array::create_from_list(vm, realm, &matches)))
+        Ok(matches.into_array(vm, realm))
     }
 
     // 22.2.6.8 RegExp.prototype [ @@match ] ( string ), https://tc39.es/ecma262/#sec-regexp.prototype-@@match
