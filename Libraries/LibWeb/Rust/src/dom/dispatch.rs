@@ -156,6 +156,9 @@ pub struct EventHooks {
     /// See [`create_page_transition_event`].
     pub create_page_transition_event:
         fn(window: &EventTargetCell, event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
+    /// Creates the trusted ContentVisibilityAutoStateChangeEvent named contentvisibilityautostatechange that is to be
+    /// fired at `target`, whose skipped attribute is `skipped`.
+    pub create_content_visibility_auto_state_change_event: fn(target: &NodeCell, skipped: bool) -> EventRef,
     /// See [`add_event_handler_listener`].
     pub add_event_handler_listener: AddEventHandlerListener,
     /// See [`connect_storage_for_storage_event_listener`].
@@ -444,6 +447,21 @@ pub(crate) fn fire_input_event(
     // SAFETY: The caller keeps the interned string alive.
     let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
     let event = (hooks(main_thread).create_input_event)(target.cell(), input_type, data);
+    dispatch_event_at(main_thread, event, EventTargetRef::from(target));
+}
+
+/// Fires a contentvisibilityautostatechange event at `target`, using ContentVisibilityAutoStateChangeEvent, with its
+/// skipped attribute initialized to `skipped`.
+/// https://drafts.csswg.org/css-contain-2/#content-visibility-auto-state-change
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_content_visibility_auto_state_change_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    skipped: bool,
+) {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = (hooks(main_thread).create_content_visibility_auto_state_change_event)(target.cell(), skipped);
     dispatch_event_at(main_thread, event, EventTargetRef::from(target));
 }
 

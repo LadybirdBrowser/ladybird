@@ -19,6 +19,7 @@ use crate::css::style::pipeline::Record;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{document_element, host_of, layout_node, viewport_rect};
+use crate::dom::dispatch;
 use crate::dom::element::as_element;
 use crate::dom::element_core::{
     ELEMENT_STATE_CAPTURED_IN_A_VIEW_TRANSITION, ELEMENT_STATE_IS_CLOSE_TO_THE_VIEWPORT,
@@ -29,7 +30,9 @@ use crate::dom::hooks::{self, FocusStep, GeometryRead};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
+use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::top_layer::is_in_top_layer;
+use crate::html::event_loop::task::{TaskSource, queue_an_element_task_with_discard_steps};
 use crate::html::focus::focused_area;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::layout::node_data::NodeFlag;
@@ -266,7 +269,8 @@ fn determine_proximity_to_the_viewport(
         viewport.height + viewport.height,
     );
     // FIXME: We don't have paint containment or the overflow clip edge yet, so this is just using the absolute rect for now.
-    if absolute_rect.intersects(viewport_with_margin) {
+    // NB: As with an intersection observer, an empty box that touches the viewport is close to it.
+    if absolute_rect.edge_adjacent_intersects(viewport_with_margin) {
         set_proximity_to_the_viewport(element, ProximityToTheViewport::CloseToTheViewport);
         return;
     }
@@ -383,11 +387,99 @@ pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>,
         determine_proximity_to_the_viewport(&mut main_thread, element, absolute_rect);
 
         // 3. If checkForInitialDetermination is true and element is now relevant to the user, then set hadInitialVisibleContentVisibilityDetermination to true.
-        if check_for_initial_determination && is_relevant_to_the_user(&main_thread, element) {
+        let is_relevant = is_relevant_to_the_user(&main_thread, element);
+        if check_for_initial_determination && is_relevant {
             had_initial_visible_content_visibility_determination = true;
         }
+
+        // NB: The element skips its contents exactly where it is not relevant to the user.
+        queue_content_visibility_auto_state_change_event_if_needed(&mut main_thread, element, !is_relevant);
     }
     had_initial_visible_content_visibility_determination
+}
+
+/// Whether a contentvisibilityautostatechange event was fired at the element, of its CONTENT_VISIBILITY_AUTO_* flags.
+/// A task that finds the element disconnected clears them, so that the next event tells its state either way.
+const CONTENT_VISIBILITY_AUTO_NOTIFIED: u8 = 1 << 0;
+/// The skipped attribute of the last contentvisibilityautostatechange event that was fired at the element.
+const CONTENT_VISIBILITY_AUTO_NOTIFIED_SKIPPED: u8 = 1 << 1;
+/// Whether a task that fires a contentvisibilityautostatechange event at the element is queued.
+const CONTENT_VISIBILITY_AUTO_TASK_QUEUED: u8 = 1 << 2;
+
+fn content_visibility_auto_state(element: NodeRef) -> u8 {
+    rare_extras(element)
+        .and_then(|extras| extras.rarer())
+        .map_or(0, |rarer| rarer.content_visibility_auto_state.get())
+}
+
+fn set_content_visibility_auto_state(main_thread: &mut MainThread<'_>, element: NodeRef, state: u8) {
+    // NB: An element without extras has no flags.
+    if state == content_visibility_auto_state(element) {
+        return;
+    }
+    ensure_rare_extras(main_thread, element)
+        .ensure_rarer()
+        .content_visibility_auto_state
+        .set(state);
+}
+
+/// Answers whether a contentvisibilityautostatechange event whose skipped attribute is `skipped` would tell something
+/// new, given the CONTENT_VISIBILITY_AUTO_* flags `state` of its target.
+fn content_visibility_auto_state_changed(state: u8, skipped: bool) -> bool {
+    state & CONTENT_VISIBILITY_AUTO_NOTIFIED == 0 || (state & CONTENT_VISIBILITY_AUTO_NOTIFIED_SKIPPED != 0) != skipped
+}
+
+/// Queues a task that fires a contentvisibilityautostatechange event at `element`, which has content-visibility: auto,
+/// if it starts or stops skipping its contents, as `skips_its_contents` says, or was not told yet whether it does.
+/// https://drafts.csswg.org/css-contain-2/#content-visibility-auto-state-change
+fn queue_content_visibility_auto_state_change_event_if_needed(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    skips_its_contents: bool,
+) {
+    // NB: A queued task tells the state the element is in as it runs.
+    let state = content_visibility_auto_state(element);
+    if state & CONTENT_VISIBILITY_AUTO_TASK_QUEUED != 0
+        || !content_visibility_auto_state_changed(state, skips_its_contents)
+    {
+        return;
+    }
+    set_content_visibility_auto_state(main_thread, element, state | CONTENT_VISIBILITY_AUTO_TASK_QUEUED);
+
+    // This event is dispatched by posting a task at the time when the state change occurs.
+    queue_an_element_task_with_discard_steps(
+        main_thread,
+        element,
+        TaskSource::DOMManipulation,
+        |main_thread, element| {
+            let state = content_visibility_auto_state(element) & !CONTENT_VISIBILITY_AUTO_TASK_QUEUED;
+
+            // NB: A disconnected element gets no event.
+            if !element.is_connected() {
+                set_content_visibility_auto_state(main_thread, element, 0);
+                return;
+            }
+
+            // NB: Script may have changed whether the element is relevant to the user, by focusing it for example,
+            //     since its proximity to the viewport was determined.
+            let skips_its_contents = !is_relevant_to_the_user(main_thread, element);
+            if !content_visibility_auto_state_changed(state, skips_its_contents) {
+                set_content_visibility_auto_state(main_thread, element, state);
+                return;
+            }
+            let mut state = CONTENT_VISIBILITY_AUTO_NOTIFIED;
+            if skips_its_contents {
+                state |= CONTENT_VISIBILITY_AUTO_NOTIFIED_SKIPPED;
+            }
+            set_content_visibility_auto_state(main_thread, element, state);
+            dispatch::fire_content_visibility_auto_state_change_event(main_thread, element, skips_its_contents);
+        },
+        // NB: The next determination queues a task anew, as it does for one that ran.
+        |main_thread, element| {
+            let state = content_visibility_auto_state(element) & !CONTENT_VISIBILITY_AUTO_TASK_QUEUED;
+            set_content_visibility_auto_state(main_thread, element, state);
+        },
+    );
 }
 
 // https://drafts.csswg.org/css-contain-2/#content-visibility

@@ -689,6 +689,7 @@ fn event_name_of_event_handler_content_attribute(
         fly_string_raw!("onclick") => fly_string_raw!("click"),
         fly_string_raw!("onclose") => fly_string_raw!("close"),
         fly_string_raw!("oncommand") => fly_string_raw!("command"),
+        fly_string_raw!("oncontentvisibilityautostatechange") => fly_string_raw!("contentvisibilityautostatechange"),
         fly_string_raw!("oncontextlost") => fly_string_raw!("contextlost"),
         fly_string_raw!("oncontextmenu") => fly_string_raw!("contextmenu"),
         fly_string_raw!("oncontextrestored") => fly_string_raw!("contextrestored"),

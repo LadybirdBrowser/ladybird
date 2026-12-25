@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	ContentVisibilityAutoStateChange fires when relevant element gains `content-visibility:auto`
+Pass	ContentVisibilityAutoStateChange fires when relevant element gains `content-visibility:auto` (oncontentvisibilityautostatechange syntax)
+Pass	ContentVisibilityAutoStateChange fires when not relevant element gains `content-visibility:auto`
+Pass	ContentVisibilityAutoStateChange content attribute test
+Pass	ContentVisibilityAutoStateChange content attribute test on svg
+Pass	ContentVisibilityAutoStateChange fires when skipped
+Pass	ContentVisibilityAutoStateChange fires when not skipped

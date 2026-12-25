@@ -1,0 +1,15 @@
+// https://drafts.csswg.org/css-contain-2/#content-visibility-auto-state-change
+[Exposed=Window, ImplementedIn=Rust]
+interface ContentVisibilityAutoStateChangeEvent : Event {
+    constructor(DOMString type, optional ContentVisibilityAutoStateChangeEventInit eventInitDict = {});
+    readonly attribute boolean skipped;
+};
+
+dictionary ContentVisibilityAutoStateChangeEventInit : EventInit {
+    boolean skipped = false;
+};
+
+// https://drafts.csswg.org/css-contain-2/#content-visibility-auto-state-change
+partial interface mixin GlobalEventHandlers {
+    attribute EventHandler oncontentvisibilityautostatechange;
+};

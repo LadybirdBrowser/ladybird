@@ -223,6 +223,8 @@ pub(crate) struct RarerExtras {
     /// The manual slot assignment of a slottable.
     /// https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
     pub(super) manual_slot_assignment: ElementMember,
+    /// The CONTENT_VISIBILITY_AUTO_* flags of an element, see element_visibility.rs.
+    pub(super) content_visibility_auto_state: Cell<u8>,
 }
 
 impl RareExtras {

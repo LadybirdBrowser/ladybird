@@ -7,6 +7,7 @@
 //! The CSS Object Model, https://drafts.csswg.org/cssom/
 
 pub(crate) mod animation_event;
+pub(crate) mod content_visibility_auto_state_change_event;
 #[allow(clippy::module_inception)]
 pub(crate) mod css;
 pub(crate) mod css_animation;
