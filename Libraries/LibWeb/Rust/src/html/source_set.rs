@@ -353,7 +353,7 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#parsing-a-sizes-attribute
-fn sizes_attribute_auto_width(main_thread: &mut MainThread<'_>, img: Option<NodeRef>) -> Option<f64> {
+pub(super) fn sizes_attribute_auto_width(main_thread: &mut MainThread<'_>, img: Option<NodeRef>) -> Option<f64> {
     // If size is auto, and img is not null, and img allows auto-sizes:
     let img = img.filter(|img| image::allows_auto_sizes(main_thread, *img))?;
 

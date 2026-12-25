@@ -775,8 +775,10 @@ fn update_the_image_data_once_fully_active(
     }
 
     // 2. Update the source set for element.
-    // NB: Selecting an image source updates the source set again, so only the dimension attribute source is kept.
-    source_set::update_the_source_set(main_thread, image.img);
+    // NB: Selecting an image source updates the source set, so only what outlives the source set is updated here: the
+    //     dimension attribute source, and the last auto-sizes width, as the image may not be rendered by then.
+    update_dimension_attribute_source(main_thread, image.img);
+    source_set::sizes_attribute_auto_width(main_thread, Some(image.img));
 
     // 3. FIXME: If the user agent cannot support images, or its support for images has been disabled, then abort the
     //           image request for the current request and the pending request, set element's last selected source to
