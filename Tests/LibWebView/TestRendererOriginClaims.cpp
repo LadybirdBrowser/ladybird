@@ -636,7 +636,7 @@ TEST_CASE(certificate_warning_is_for_the_current_entry)
     Test::HeadlessTestEnvironment environment { "TestCertificateWarningIsForTheCurrentEntry"sv };
 
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
-    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::OfferToTrustSelfSignedCertificates, JsonValue { true });
+    WebView::Application::settings().set_config_variable(WebView::ConfigVariableID::OfferToTrustSelfSignedCertificates, true);
 
     auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));

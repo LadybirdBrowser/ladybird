@@ -67,9 +67,10 @@ protected:
     virtual void register_interfaces() { }
     void register_interface(StringView name, Interface);
 
+    virtual void received_message(String name, JsonValue data) override;
+
 private:
     virtual void die() override;
-    virtual void received_message(String name, JsonValue data) override;
 
     WeakPtr<WebContentClient> m_client;
     Web::PageId m_page_id;

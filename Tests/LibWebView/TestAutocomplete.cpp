@@ -153,7 +153,7 @@ TEST_CASE(autocomplete)
 
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
-    WebView::Application::settings().set_search_engine_settings({});
+    WebView::Application::settings().apply_changes(R"({"searchEngine":{"engine":null,"suggestions":false}})"sv);
     auto saw_bookmark = false;
     auto bookmark_query_completed = false;
     {
@@ -316,9 +316,7 @@ TEST_CASE(autocomplete)
             bookmarks.append({ .url = MUST(String::formatted("https://{}.example/", host)), .title = "db"_string, .folder = {}, .favicon_png = {} });
         check_default("db"_string, "http://db/"sv, Source::ChooseSearchEngine);
 
-        WebView::Application::settings().set_search_engine_settings({
-            .engine = WebView::Application::settings().find_search_engine_by_name("Google"sv),
-        });
+        WebView::Application::settings().apply_changes(R"({"searchEngine":{"engine":"Google"}})"sv);
         check_default("db"_string, "http://db/"sv);
         bookmarks.clear();
 
@@ -538,15 +536,15 @@ TEST_CASE(autocomplete)
     // A closed loopback port makes the request fail fast and deterministically, with no real network.
     // Its on_finish synchronously delivers the final result. A data: URL cannot be used because the request
     // server's DNS path requires a host.
-    WebView::Application::settings().add_custom_search_engine(WebView::SearchEngine {
-        .name = "Test"_string,
-        .query_url = "http://127.0.0.1:47919/search?q=%s"_string,
-        .suggestions_url = "http://127.0.0.1:47919/suggest?q=%s"_string,
-    });
-    WebView::Application::settings().set_search_engine_settings({
-        .engine = WebView::Application::settings().find_search_engine_by_name("Test"sv),
-        .suggestions = true,
-    });
+    WebView::Application::settings().apply_changes(R"({"searchEngine":{
+        "custom": [{
+            "name": "Test",
+            "url": "http://127.0.0.1:47919/search?q=%s",
+            "suggestionsUrl": "http://127.0.0.1:47919/suggest?q=%s"
+        }],
+        "engine": "Test",
+        "suggestions": true
+    }})"sv);
 
     WebView::Autocomplete autocomplete { *app, WebView::IsPrivate::No };
     auto request_completed = false;

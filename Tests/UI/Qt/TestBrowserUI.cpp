@@ -1268,12 +1268,8 @@ static void send_input_from_user(QWidget& widget, QEvent& event)
 TEST_CASE(extension_popup_scrolls_to_the_end_at_default_and_per_site_zoom)
 {
     auto& settings = Application::settings();
-    auto original = settings.content_settings();
     auto check_popup = [&](double default_zoom, double tab_zoom) {
-        auto content = original;
-        content.default_zoom_level_factor = default_zoom;
-        content.zoom_per_host.set("blank"_string, tab_zoom);
-        settings.set_content_settings(move(content));
+        settings.apply_changes(ByteString::formatted(R"({{"content":{{"defaultZoomLevelFactor":{},"zoomPerHost":{{"blank":{}}}}}}})", default_zoom, tab_zoom));
 
         auto& window = Application::the().new_window({ URL::about_blank() });
         window.resize(560, 420);
@@ -1315,7 +1311,7 @@ TEST_CASE(extension_popup_scrolls_to_the_end_at_default_and_per_site_zoom)
     check_popup(1.0, 1.0);
     check_popup(1.0, 1.3);
     check_popup(1.3, 1.3);
-    settings.set_content_settings(move(original));
+    settings.apply_changes(R"({"content":{"defaultZoomLevelFactor":1,"zoomPerHost":{"blank":null}}})"sv);
 }
 
 TEST_CASE(vertical_text_cursor)
@@ -2320,13 +2316,13 @@ TEST_CASE(popup_window_without_a_url_is_not_named_after_the_extension_that_opene
 {
     auto& settings = Application::settings();
     auto new_tab_page_url = settings.new_tab_page_url();
-    settings.set_new_tab_page_url(URL::Parser::basic_parse("moz-extension://9c0f1e52-7f0b-4c55-a3f7-2f6f3d1b6c22/new-tab.html"sv).release_value());
+    settings.apply_changes(R"({"newTabPageURL":"moz-extension://9c0f1e52-7f0b-4c55-a3f7-2f6f3d1b6c22/new-tab.html"})"sv);
 
     auto request = request_for_popup_window("about:blank"sv);
     request.urls.clear();
     EXPECT(is<BrowserWindow>(open_popup_window(request)));
 
-    settings.set_new_tab_page_url(new_tab_page_url);
+    settings.apply_changes(ByteString::formatted(R"({{"newTabPageURL":"{}"}})", new_tab_page_url));
 }
 
 TEST_CASE(extensions_change_and_close_the_window_of_their_page)
@@ -3123,17 +3119,17 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
         return Test::PageResponse { .content_type = "application/json"sv, .headers = "Retry-After: 30\r\n"sv, .body = "[]"sv };
     } };
     auto url = MUST(String::formatted("{}?q=%s", server.url("127.0.0.1"sv, "/suggest"sv)));
-    WebView::SearchEngine engine { "Local suggestions"_string, url, url };
-    Application::settings().add_custom_search_engine(engine);
+    auto engine_name = "Local suggestions"_string;
+    Application::settings().apply_changes(ByteString::formatted(R"({{"searchEngine":{{"custom":[{{"name":"{}","url":"{}","suggestionsUrl":"{}"}}]}}}})", engine_name, url, url));
 
     auto& hub = HubConnection::the();
-    auto cancel_held = hub.fetch_search_suggestions(engine.name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
+    auto cancel_held = hub.fetch_search_suggestions(engine_name, "hold"_string, WebView::IsPrivate::No, [](auto) { FAIL("Cancelled request received a response"); });
     EXPECT(QTest::qWaitFor([&] { return holding_request; }));
     cancel_held();
     EXPECT(QTest::qWaitFor([&] { return server.held_requests_were_cancelled(); }));
 
     bool received = false;
-    auto cancel = hub.fetch_search_suggestions(engine.name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
+    auto cancel = hub.fetch_search_suggestions(engine_name, "a b"_string, WebView::IsPrivate::No, [&](auto response) {
         EXPECT(!response.had_network_error);
         EXPECT_EQ(response.response_code, 200u);
         EXPECT_EQ(response.headers.size(), 1u);
@@ -3146,7 +3142,7 @@ TEST_CASE(hub_forwards_only_the_suggestions_content_type_and_cancels_stopped_req
     });
     EXPECT(QTest::qWaitFor([&] { return received; }));
     cancel();
-    Application::settings().remove_custom_search_engine(engine);
+    Application::settings().apply_changes(R"({"searchEngine":{"custom":[]}})"sv);
 }
 
 static QPointer<JavaScriptDialog> load_page_that_asks_to_stay(BrowserWindow& window, int index)

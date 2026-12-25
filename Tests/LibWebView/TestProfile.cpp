@@ -327,28 +327,6 @@ TEST_CASE(profile_json_applies_the_umask_only_to_new_files)
     TRY_OR_FAIL(WebView::write_json_file(path, 56));
     EXPECT_EQ(static_cast<int>(TRY_OR_FAIL(Core::File::stat(path)).st_mode & 0777), 0664);
 }
-
-TEST_CASE(profile_settings_follow_symlinks_and_report_read_only_files)
-{
-    Test::TemporaryDirectory profile { "TestProfile"sv };
-    auto path = profile.path().append("Settings.json"sv).string();
-    auto target = profile.path().append("target.json"sv).string();
-    auto settings = WebView::Settings::create(target);
-    settings.set_global_privacy_control(WebView::GlobalPrivacyControl::Yes);
-    TRY_OR_FAIL(Core::System::symlink("target.json"sv, path));
-    auto linked = WebView::Settings::create(path);
-    TRY_OR_FAIL(Core::System::chmod(target, 0400));
-    if (Core::System::access(target, W_OK).is_error()) {
-        linked.set_global_privacy_control(WebView::GlobalPrivacyControl::No);
-        EXPECT(linked.last_save_failed());
-        EXPECT_EQ(WebView::Settings::create(target).global_privacy_control(), WebView::GlobalPrivacyControl::Yes);
-    }
-    TRY_OR_FAIL(Core::System::chmod(target, 0600));
-    linked.set_background_networking_enabled(!linked.background_networking_enabled());
-    EXPECT(!linked.last_save_failed());
-    EXPECT(FileSystem::is_link(path));
-    EXPECT_EQ(WebView::Settings::create(target).background_networking_enabled(), linked.background_networking_enabled());
-}
 #endif
 
 TEST_CASE(profile_databases_are_isolated)

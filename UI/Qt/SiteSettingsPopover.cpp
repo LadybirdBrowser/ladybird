@@ -297,10 +297,7 @@ SiteSettingsPopover::SiteSettingsPopover(QWidget* parent, WebView::Settings& set
     m_reset_permissions_link = create_link(*m_site_page, "Reset permissions");
     QObject::connect(m_reset_permissions_link, &QPushButton::clicked, this, [this] {
         m_settings.remove_autoplay_site_filter(m_origin);
-        if (m_is_private)
-            m_settings.reset_private_force_dark_for_host(m_host);
-        else
-            m_settings.reset_host_setting(WebView::HostSetting::ForceDark, m_host);
+        m_settings.reset_force_dark_for_host(m_host, is_private());
         update_autoplay();
         if (on_reset_permissions)
             on_reset_permissions();

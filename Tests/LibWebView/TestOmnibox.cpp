@@ -1731,7 +1731,7 @@ struct ScenarioProfile {
     Vector<WebView::HistoryEntry> history;
     Vector<WebView::AutocompleteBookmark> bookmarks;
     Vector<WebView::StoredOmniboxEngagement> engagements;
-    Optional<WebView::SearchEngine> search_engine { WebView::builtin_search_engines().first() };
+    Optional<WebView::SearchEngine> search_engine { { "Bing"_string, "https://www.bing.com/search?q=%s"_string } };
 
     void visit(StringView url, StringView title, i64 direct_visit_count, bool has_favicon = true)
     {

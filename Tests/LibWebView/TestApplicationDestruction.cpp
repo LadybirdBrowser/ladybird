@@ -177,9 +177,9 @@ TEST_CASE(test_mode_uses_a_fresh_profile_and_removes_it_on_destruction)
         auto app = TRY_OR_FAIL(environment.create_application(false));
         EXPECT(!app->profile().is_temporary());
         user_config_path = app->profile().paths().config;
-        app->settings().set_languages({ "fr"_string });
+        app->settings().apply_changes(R"({"languages":["fr"]})"sv);
         app->settings().set_content_blocker_enabled(false);
-        app->settings().set_custom_content_blocker_filters("example.com##.advertisement"_string);
+        app->settings().apply_changes(R"({"contentBlockers":{"customFilters":"example.com##.advertisement"}})"sv);
     }
 
     ByteString first_test_root;
@@ -195,10 +195,10 @@ TEST_CASE(test_mode_uses_a_fresh_profile_and_removes_it_on_destruction)
         EXPECT(!app->has_content_blocking_rules());
 
         // Changes made during a test must not affect the next run or the user's profile.
-        app->settings().set_languages({ "de"_string });
+        app->settings().apply_changes(R"({"languages":["de"]})"sv);
         app->settings().set_content_blocker_enabled(false);
         EXPECT(!app->content_blocking_enabled());
-        app->settings().set_custom_content_blocker_filters("example.com##.test-advertisement"_string);
+        app->settings().apply_changes(R"({"contentBlockers":{"customFilters":"example.com##.test-advertisement"}})"sv);
         EXPECT(app->has_content_blocking_rules());
     }
     EXPECT(!FileSystem::exists(first_test_root));
