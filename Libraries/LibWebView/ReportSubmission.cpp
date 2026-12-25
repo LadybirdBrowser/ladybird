@@ -4,216 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AllOf.h>
-#include <AK/Array.h>
-#include <AK/CharacterTypes.h>
-#include <AK/Hex.h>
-#include <AK/JsonArray.h>
-#include <AK/JsonObject.h>
-#include <AK/NumericLimits.h>
-#include <AK/Random.h>
-#include <AK/StdLibExtras.h>
-#include <AK/StringBuilder.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/Timer.h>
-#include <LibCrypto/Hash/Hash.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/ReportFFI.h>
 #include <LibWebView/ReportSubmission.h>
-#include <LibWebView/SystemDescription.h>
 
 namespace WebView {
 
 static constexpr auto default_endpoint = "https://reports.app.ladybird.org"sv;
 static constexpr auto challenge_path = "/api/v1/challenges"sv;
 static constexpr auto report_path = "/api/v1/reports"sv;
-static constexpr auto challenge_algorithm = "sha256-seed-nonce-le-v1"sv;
-static constexpr size_t maximum_challenge_token_length = 4096;
-static constexpr u64 maximum_expected_work = 100'000'000;
 static constexpr int request_timeout_ms = 30'000;
-static constexpr int retry_delay_ms = 3'000;
-static constexpr int maximum_retry_delay_ms = 60'000;
-
-static String to_string(StringView text)
-{
-    return String::from_utf8_with_replacement_character(text);
-}
-
-static Optional<JsonObject> parse_json_object(StringView text)
-{
-    auto parsed = JsonValue::from_string(text);
-    if (parsed.is_error() || !parsed.value().is_object())
-        return {};
-    return parsed.value().as_object();
-}
-
-static ByteString sha256_hex(ReadonlyBytes bytes)
-{
-    return encode_hex(Crypto::Hash::digest(Crypto::Hash::HashKind::SHA256, bytes).bytes());
-}
-
-void ReportSubmission::Contents::add(StringView key, StringView type, JsonValue value)
-{
-    fields.append({ key, type, move(value) });
-}
-
-// Empty values are left out, as the server has nothing to show for them.
-void ReportSubmission::Contents::add_text(StringView key, StringView type, StringView value)
-{
-    if (!value.is_empty())
-        add(key, type, to_string(value));
-}
-
-void ReportSubmission::Contents::add_build_information(StringView browser_name, StringView platform, StringView architecture, StringView git_commit, StringView build_configuration)
-{
-    add_text("browser_name"sv, "text"sv, browser_name);
-    add_text("platform"sv, "text"sv, platform);
-    add_text("architecture"sv, "text"sv, architecture);
-    add_text("git_commit"sv, "text"sv, git_commit);
-    add_text("build_configuration"sv, "text"sv, build_configuration);
-}
-
-static StringView report_line(StringView report_text, StringView name)
-{
-    for (auto line : report_text.split_view('\n')) {
-        if (line.starts_with(name) && line.substring_view(name.length()).starts_with(": "sv))
-            return line.substring_view(name.length() + 2);
-    }
-    return {};
-}
-
-void ReportSubmission::Contents::add_platform_features(StringView report_text)
-{
-    if (auto features = JsonValue::from_string(report_line(report_text, "Platform features"sv)); !features.is_error() && features.value().is_array())
-        add("platform_features"sv, "platform_features"sv, features.release_value());
-    add_text("gpu_device"sv, "text"sv, report_line(report_text, "GPU device"sv));
-    add_text("gpu_driver"sv, "text"sv, report_line(report_text, "GPU driver"sv));
-}
-
-void ReportSubmission::Contents::add_system_details(StringView report_text)
-{
-    for (auto const& field : reported_system_fields)
-        add_text(field.key, "text"sv, report_line(report_text, field.name));
-}
-
-ByteString ReportSubmission::build_manifest(Contents const& contents, ReadonlySpan<Attachment> attachments)
-{
-    JsonArray fields;
-    for (auto const& field : contents.fields) {
-        JsonObject typed;
-        typed.set("type"sv, to_string(field.type));
-        typed.set("value"sv, field.value);
-        JsonObject entry;
-        entry.set("key"sv, to_string(field.key));
-        entry.set("value"sv, move(typed));
-        fields.must_append(move(entry));
-    }
-
-    JsonArray described_attachments;
-    for (auto const& attachment : attachments) {
-        JsonObject described;
-        described.set("id"sv, to_string(attachment.id));
-        described.set("name"sv, to_string(attachment.name));
-        described.set("media_type"sv, to_string(attachment.media_type));
-        described.set("size"sv, attachment.content.size());
-        described.set("sha256"sv, to_string(sha256_hex(attachment.content.bytes())));
-        described_attachments.must_append(move(described));
-    }
-
-    JsonObject manifest;
-    manifest.set("protocol"sv, 1);
-    manifest.set("submission_id"sv, generate_random_uuid());
-    manifest.set("kind"sv, to_string(contents.kind));
-    manifest.set("client_version"sv, to_string(contents.client_version));
-    manifest.set("build"sv, to_string(contents.build));
-    manifest.set("fields"sv, move(fields));
-    manifest.set("attachments"sv, move(described_attachments));
-    return manifest.serialized().to_byte_string();
-}
-
-static ByteString build_multipart_body(StringView manifest, ReadonlySpan<ReportSubmission::Attachment> attachments,
-    StringView boundary)
-{
-    StringBuilder builder;
-    auto append_part = [&](StringView disposition, StringView content_type, ReadonlyBytes content) {
-        builder.appendff("--{}\r\nContent-Disposition: form-data; {}\r\nContent-Type: {}\r\n\r\n",
-            boundary, disposition, content_type);
-        builder.append(StringView { content });
-        builder.append("\r\n"sv);
-    };
-
-    append_part("name=\"manifest\""sv, "application/json"sv, manifest.bytes());
-    for (auto const& attachment : attachments) {
-        auto content_type = attachment.media_type == "text/plain"sv ? "text/plain; charset=utf-8"sv : attachment.media_type.view();
-        append_part(ByteString::formatted("name=\"{}\"; filename=\"{}\"", attachment.id, attachment.name),
-            content_type, attachment.content.bytes());
-    }
-
-    builder.appendff("--{}--\r\n", boundary);
-    return builder.to_byte_string();
-}
-
-static Optional<u64> solve_challenge(ByteString const& token, u64 expected_work, Atomic<bool> const& cancelled)
-{
-    auto seed = Crypto::Hash::digest(Crypto::Hash::HashKind::SHA256, token.bytes());
-    Array<u8, 40> candidate {};
-    seed.bytes().copy_to(candidate.span().slice(0, 32));
-    auto threshold = NumericLimits<u64>::max() / expected_work;
-
-    for (u64 nonce = 0; nonce < NumericLimits<u64>::max(); ++nonce) {
-        if (nonce % 4096 == 0 && cancelled.load())
-            return {};
-        for (size_t i = 0; i < 8; ++i)
-            candidate[32 + i] = static_cast<u8>(nonce >> (i * 8));
-        auto digest = Crypto::Hash::digest(Crypto::Hash::HashKind::SHA256, candidate.span());
-        u64 prefix = 0;
-        for (size_t i = 0; i < 8; ++i)
-            prefix = prefix << 8 | digest.bytes()[i];
-        if (prefix <= threshold)
-            return nonce;
-    }
-    return {};
-}
-
-// The server would reject anything else again, so only these are worth another attempt. A conflict means the challenge
-// expired or was already used, which the fresh challenge of the next attempt resolves.
-static bool is_transient_status(u32 status)
-{
-    return status == 408 || status == 409 || status == 429 || (status >= 500 && status < 600);
-}
-
-// The server says why it refused a request in an "error" member. It is shown to the user, so only a short line of
-// printable text is taken from it.
-static Optional<String> server_error_reason(ReadonlyBytes body)
-{
-    static constexpr size_t maximum_reason_length = 200;
-
-    auto response = parse_json_object(StringView { body });
-    if (!response.has_value())
-        return {};
-    auto reason = response->get_string("error"sv);
-    if (!reason.has_value())
-        return {};
-    auto text = reason->bytes_as_string_view().trim_whitespace();
-    if (text.is_empty() || text.length() > maximum_reason_length || !all_of(text, is_ascii_printable))
-        return {};
-    return to_string(text);
-}
-
-// Only a delay in seconds is honored. A date falls back to the regular delay between attempts.
-static Optional<int> retry_after_ms(HTTP::HeaderList const& headers)
-{
-    auto value = headers.get("Retry-After"sv);
-    if (!value.has_value())
-        return {};
-    auto seconds = value->view().trim_whitespace().to_number<u32>();
-    if (!seconds.has_value())
-        return {};
-    return static_cast<int>(min<u64>(*seconds * 1000ull, maximum_retry_delay_ms));
-}
+static constexpr u32 retry_delay_ms = 3'000;
 
 // A submission prepares its payload, solves the proof-of-work challenge off the main thread, and uploads the report.
 // It can outlive whatever started it.
@@ -324,32 +131,29 @@ void ReportSubmission::request_challenge()
     if (on_progress)
         on_progress(Stage::RequestingChallenge);
 
-    JsonObject body;
-    body.set("manifest_digest"sv, to_string(sha256_hex(m_payload->manifest.bytes())));
+    ByteString body;
+    FFI::webview_report_challenge_request(ffi_bytes(m_payload->manifest), &body, set_byte_string);
 
-    post(challenge_path, "requesting a challenge"sv, "application/json"sv, body.serialized().to_byte_string(), {},
+    post(challenge_path, "requesting a challenge"sv, "application/json"sv, move(body), {},
         [this](ByteString response) {
-            auto challenge = parse_json_object(response);
-            if (!challenge.has_value()) {
-                fail("The report server sent an unreadable challenge."_string, ShouldRetry::No);
+            struct Challenge {
+                ByteString token;
+                u64 expected_work { 0 };
+                Optional<String> error;
+            } challenge;
+            FFI::webview_report_read_challenge(
+                ffi_bytes(response), &challenge,
+                [](void* context, FFI::FfiBytes token, u64 expected_work) {
+                    *static_cast<Challenge*>(context) = { string_view(token), expected_work, {} };
+                },
+                [](void* context, FFI::FfiBytes error) {
+                    static_cast<Challenge*>(context)->error = MUST(String::from_utf8(string_view(error)));
+                });
+            if (challenge.error.has_value()) {
+                fail(challenge.error.release_value(), ShouldRetry::No);
                 return;
             }
-
-            auto algorithm = challenge->get_string("algorithm"sv);
-            if (!algorithm.has_value() || *algorithm != challenge_algorithm) {
-                fail("Unsupported report challenge."_string, ShouldRetry::No);
-                return;
-            }
-
-            auto token = challenge->get_string("token"sv);
-            auto expected_work = challenge->get_integer<u64>("expected_work"sv);
-            if (!token.has_value() || token->bytes().size() > maximum_challenge_token_length
-                || !expected_work.has_value() || *expected_work == 0 || *expected_work > maximum_expected_work) {
-                fail("The report server supplied an invalid challenge."_string, ShouldRetry::No);
-                return;
-            }
-
-            solve_proof(token->to_byte_string(), *expected_work);
+            solve_proof(move(challenge.token), challenge.expected_work);
         });
 }
 
@@ -369,7 +173,12 @@ void ReportSubmission::solve_proof(ByteString token, u64 expected_work)
         [weak_this = make_weak_ptr<ReportSubmission>(), &cancelled = m_proof_cancelled,
             main_thread_event_loop = Core::EventLoop::current_weak(), attempt = m_attempt, token = move(token),
             expected_work]() mutable -> intptr_t {
-            auto nonce = solve_challenge(token, expected_work, cancelled);
+            u64 solution = 0;
+            Optional<u64> nonce;
+            if (FFI::webview_report_solve_challenge(
+                    ffi_bytes(token), expected_work, &cancelled,
+                    [](void* context) { return static_cast<Atomic<bool> const*>(context)->load(); }, &solution))
+                nonce = solution;
             main_thread_event_loop->deferred_invoke(
                 [weak_this = move(weak_this), attempt, token = move(token), nonce]() mutable {
                     auto self = weak_this.strong_ref();
@@ -392,14 +201,19 @@ void ReportSubmission::send_report(ProofOfWork proof)
     if (on_progress)
         on_progress(Stage::Sending);
 
-    auto boundary = ByteString::formatted("ladybird-{}", generate_random_uuid());
-    auto body = build_multipart_body(m_payload->manifest, m_payload->attachments, boundary);
-    auto content_type = ByteString::formatted("multipart/form-data; boundary={}", boundary);
+    struct Form {
+        ByteString content_type;
+        ByteString body;
+    } form;
+    auto attachments = ffi_attachments(m_payload->attachments);
+    FFI::webview_report_multipart_body(
+        ffi_bytes(m_payload->manifest), attachments.data(), attachments.size(), &form,
+        [](void* context, FFI::FfiBytes content_type, FFI::FfiBytes body) {
+            *static_cast<Form*>(context) = { string_view(content_type), string_view(body) };
+        });
 
-    post(report_path, "sending the report"sv, content_type, move(body), move(proof), [this](ByteString response) {
-        auto body = parse_json_object(response);
-        auto receipt = body.has_value() ? body->get_string("receipt"sv) : Optional<String const&> {};
-        if (!receipt.has_value() || receipt->is_empty()) {
+    post(report_path, "sending the report"sv, form.content_type, move(form.body), move(proof), [this](ByteString response) {
+        if (!FFI::webview_report_has_receipt(ffi_bytes(response))) {
             fail("Report server did not provide a receipt."_string, ShouldRetry::No);
             return;
         }
@@ -487,13 +301,22 @@ void ReportSubmission::did_receive_response(StringView activity, bool had_networ
         return;
     }
     if (*response_code < 200 || *response_code >= 300) {
-        auto reason = server_error_reason(body);
-        auto message = reason.has_value()
-            ? MUST(String::formatted("Report server returned {} while {}: {}.", *response_code, activity, *reason))
-            : MUST(String::formatted("Report server returned {} while {}.", *response_code, activity));
-        fail(move(message),
-            is_transient_status(*response_code) ? ShouldRetry::Yes : ShouldRetry::No,
-            retry_after_ms(response_headers));
+        auto retry_after = response_headers.get("Retry-After"sv).value_or({});
+        struct Refusal {
+            String message;
+            ShouldRetry should_retry { ShouldRetry::No };
+            u32 retry_after_ms { 0 };
+        } refusal;
+        FFI::webview_report_read_refusal(
+            *response_code, ffi_bytes(activity), ffi_bytes(retry_after), ffi_bytes(StringView { body }), &refusal,
+            [](void* context, FFI::FfiBytes message, bool is_transient, u32 retry_after_ms) {
+                *static_cast<Refusal*>(context) = {
+                    MUST(String::from_utf8(string_view(message))),
+                    is_transient ? ShouldRetry::Yes : ShouldRetry::No,
+                    retry_after_ms,
+                };
+            });
+        fail(move(refusal.message), refusal.should_retry, refusal.retry_after_ms);
         return;
     }
     on_success(ByteString::copy(body));
@@ -523,7 +346,7 @@ void ReportSubmission::did_finish()
         finished();
 }
 
-void ReportSubmission::fail(String reason, ShouldRetry should_retry, Optional<int> retry_after_ms)
+void ReportSubmission::fail(String reason, ShouldRetry should_retry, u32 retry_after_ms)
 {
     // Reporting the final failure can release the last reference to this submission.
     NonnullRefPtr protector = *this;
@@ -541,11 +364,11 @@ void ReportSubmission::fail(String reason, ShouldRetry should_retry, Optional<in
         return;
     }
 
-    // A server that asks for more time gets it, but it cannot keep the user waiting for long.
-    auto delay_ms = clamp(retry_after_ms.value_or(retry_delay_ms), retry_delay_ms, maximum_retry_delay_ms);
+    // A server that asks for more time gets it.
+    auto delay_ms = max(retry_after_ms, retry_delay_ms);
     auto retry_number = m_attempt++;
     if (on_retry)
-        on_retry(move(reason), retry_number, maximum_attempts - 1, static_cast<u32>(delay_ms / 1000));
+        on_retry(move(reason), retry_number, maximum_attempts - 1, delay_ms / 1000);
 
     m_retry_timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(delay_ms),
         [weak_this = make_weak_ptr<ReportSubmission>()] {

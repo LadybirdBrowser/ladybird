@@ -6,15 +6,16 @@
 
 #pragma once
 
-#include <AK/ByteString.h>
-#include <AK/HashMap.h>
-#include <AK/Optional.h>
-#include <AK/String.h>
-#include <AK/Time.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/WebUI.h>
 
 namespace WebView {
+
+namespace FFI {
+
+struct CrashReportList;
+
+}
 
 class CrashReportsUI final
     : public WebUI
@@ -22,12 +23,7 @@ class CrashReportsUI final
     WEB_UI(CrashReportsUI);
 
 public:
-    // What the list needs to know about a report, which takes reading all of it to find out.
-    struct ReportSummary {
-        ByteString signature;
-        String process;
-        Optional<UnixDateTime> crashed_at;
-    };
+    virtual ~CrashReportsUI() override;
 
 private:
     virtual void register_interfaces() override;
@@ -39,7 +35,8 @@ private:
     void delete_reports(JsonValue const&);
     void show_report(JsonValue const&);
 
-    HashMap<ByteString, ReportSummary> m_report_summaries;
+    // Created with the first list.
+    FFI::CrashReportList* m_list { nullptr };
 };
 
 }

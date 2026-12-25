@@ -7,60 +7,15 @@
 #include <AK/Hex.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibCrypto/Hash/Hash.h>
-#include <LibWebView/CrashReportDiagnostics.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/CrashReportSubmission.h>
+#include <LibWebView/StringFFI.h>
 
 namespace WebView {
-
-static constexpr auto diagnostics_reference = "diagnostics"sv;
-static constexpr auto diagnostics_name = "crash-diagnostics.txt"sv;
 
 static ByteString sha256_hex(ReadonlyBytes bytes)
 {
     return encode_hex(Crypto::Hash::digest(Crypto::Hash::HashKind::SHA256, bytes).bytes());
-}
-
-static ReportSubmission::Contents describe_report(CrashReportSubmission::Options const& options, StringView text)
-{
-    auto diagnostics = CrashReportDiagnostics::parse(text);
-
-    ReportSubmission::Contents contents;
-    contents.kind = "crash"sv;
-
-    contents.add_text("stack"sv, "stack_trace"sv, diagnostics.stack);
-    contents.add_text("process"sv, "text"sv, diagnostics.header("Process"sv));
-    contents.add_build_information(diagnostics.header("Browser"sv), diagnostics.header("Platform"sv),
-        diagnostics.header("Architecture"sv), diagnostics.header("Git commit"sv), diagnostics.header("Build configuration"sv));
-    contents.add_text("cpp_compiler"sv, "text"sv, diagnostics.header("C++ compiler"sv));
-    for (auto label : { "Verification failed"sv, "Assertion failed"sv, "Rust panic"sv }) {
-        auto value = diagnostics.header(label);
-        if (value.is_empty())
-            continue;
-        auto failure_reason = ByteString::formatted("{}: {}", label, value);
-        contents.add_text("failure_reason"sv, "text"sv, failure_reason);
-        break;
-    }
-    if (diagnostics.exception.name.is_empty() || !diagnostics.signal.name.is_empty()) {
-        contents.add_text("signal"sv, "text"sv, diagnostics.signal.name);
-        if (diagnostics.signal.number.has_value())
-            contents.add("signal_number"sv, "number"sv, *diagnostics.signal.number);
-    }
-    if (!diagnostics.exception.name.is_empty()) {
-        contents.add_text("exception"sv, "text"sv, diagnostics.exception.name);
-        if (diagnostics.exception.code.has_value())
-            contents.add("exception_code"sv, "number"sv, *diagnostics.exception.code);
-    }
-    contents.add_text("description"sv, "multiline"sv, options.description);
-    contents.add_text("url"sv, "text"sv, options.url);
-    contents.add_platform_features(text);
-    contents.add_system_details(text);
-
-    auto version = diagnostics.header("Version"sv);
-    auto build = diagnostics.header("Build configuration"sv);
-    contents.client_version = version.is_empty() ? ByteString { "Unknown Ladybird version"sv } : move(version);
-    contents.build = build.is_empty() ? ByteString { "Unknown build"sv } : move(build);
-    return contents;
 }
 
 NonnullRefPtr<CrashReportSubmission> CrashReportSubmission::create(CrashReportStore const& store, Options options)
@@ -93,13 +48,13 @@ ErrorOr<ReportSubmission::Payload, String> CrashReportSubmission::prepare()
     auto const& text = report.value().text;
     Vector<Attachment> attachments;
     attachments.append({
-        .id = diagnostics_reference,
-        .name = diagnostics_name,
-        .media_type = "text/plain"sv,
+        .kind = AttachmentKind::CrashDiagnostics,
         .content = MUST(Core::ImmutableBytes::copy(text.bytes())),
     });
 
-    auto manifest = m_options.manifest.is_empty() ? build_manifest(describe_report(m_options, text), attachments) : move(m_options.manifest);
+    auto manifest = move(m_options.manifest);
+    if (manifest.is_empty())
+        FFI::webview_crash_report_manifest(ffi_bytes(text), ffi_bytes(m_options.description), ffi_bytes(m_options.url), &manifest, set_byte_string);
     return Payload { move(manifest), move(attachments) };
 }
 
