@@ -3162,11 +3162,9 @@ asm_handler_GetBinding:
     jz .Lasm_GetBinding.ssa_block_3
 .Lasm_GetBinding.ssa_block_4:
     mov eax, DWORD PTR [rax + 16]
-    lea r11, [r15 + rax * 8]
-    test eax, eax
-    cmovnz rax, r11
     test rax, rax
     jz .Lasm_GetBinding.assert_predicate_failure_26
+    lea rax, [r15 + rax * 8]
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_GetBinding.ssa_block_4
@@ -3251,11 +3249,9 @@ asm_handler_GetInitializedBinding:
     jz .Lasm_GetInitializedBinding.ssa_block_2
 .Lasm_GetInitializedBinding.ssa_block_3:
     mov eax, DWORD PTR [rax + 16]
-    lea r11, [r15 + rax * 8]
-    test eax, eax
-    cmovnz rax, r11
     test rax, rax
     jz .Lasm_GetInitializedBinding.assert_predicate_failure_26
+    lea rax, [r15 + rax * 8]
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_GetInitializedBinding.ssa_block_3
@@ -3285,11 +3281,9 @@ asm_handler_InitializeLexicalBinding:
     jz .Lasm_InitializeLexicalBinding.ssa_block_2
 .Lasm_InitializeLexicalBinding.ssa_block_3:
     mov eax, DWORD PTR [rax + 16]
-    lea r11, [r15 + rax * 8]
-    test eax, eax
-    cmovnz rax, r11
     test rax, rax
     jz .Lasm_InitializeLexicalBinding.assert_predicate_failure_30
+    lea rax, [r15 + rax * 8]
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_InitializeLexicalBinding.ssa_block_3
@@ -3400,11 +3394,9 @@ asm_handler_SetLexicalBinding:
     jz .Lasm_SetLexicalBinding.ssa_block_3
 .Lasm_SetLexicalBinding.ssa_block_4:
     mov eax, DWORD PTR [rax + 16]
-    lea r11, [r15 + rax * 8]
-    test eax, eax
-    cmovnz rax, r11
     test rax, rax
     jz .Lasm_SetLexicalBinding.assert_predicate_failure_35
+    lea rax, [r15 + rax * 8]
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_SetLexicalBinding.ssa_block_4
@@ -3456,11 +3448,9 @@ asm_handler_SetInitializedBinding:
     jz .Lasm_SetInitializedBinding.ssa_block_2
 .Lasm_SetInitializedBinding.ssa_block_3:
     mov eax, DWORD PTR [rax + 16]
-    lea r11, [r15 + rax * 8]
-    test eax, eax
-    cmovnz rax, r11
     test rax, rax
     jz .Lasm_SetInitializedBinding.assert_predicate_failure_30
+    lea rax, [r15 + rax * 8]
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_SetInitializedBinding.ssa_block_3
@@ -5943,11 +5933,9 @@ asm_handler_Call:
     mov DWORD PTR [rax + 104], edx
     mov QWORD PTR [rax], rcx
     mov ecx, DWORD PTR [rcx + 72]
-    lea r11, [r15 + rcx * 8]
-    test ecx, ecx
-    cmovnz rcx, r11
     test rcx, rcx
     jz .Lasm_Call.assert_predicate_failure_251
+    lea rcx, [r15 + rcx * 8]
     mov QWORD PTR [rax + 32], rcx
     movabs r10, 9221964661971222528
     bt r8, 34
@@ -6286,11 +6274,9 @@ asm_handler_ObjectPropertyIteratorNext:
     cmp rdi, 0
     je .Lasm_ObjectPropertyIteratorNext.ssa_block_1
     mov edx, DWORD PTR [rax + 24]
-    lea r11, [r15 + rdx * 8]
-    test edx, edx
-    cmovnz rdx, r11
     test rdx, rdx
     jz .Lasm_ObjectPropertyIteratorNext.assert_predicate_failure_18
+    lea rdx, [r15 + rdx * 8]
     mov ecx, DWORD PTR [rsi + 20]
     test rcx, rcx
     jz .Lasm_ObjectPropertyIteratorNext.assert_failure_0
@@ -6937,11 +6923,9 @@ asm_handler_GetImmutableBinding:
     jz .Lasm_GetImmutableBinding.ssa_block_2
 .Lasm_GetImmutableBinding.ssa_block_3:
     mov eax, DWORD PTR [rax + 16]
-    lea r11, [r15 + rax * 8]
-    test eax, eax
-    cmovnz rax, r11
     test rax, rax
     jz .Lasm_GetImmutableBinding.assert_predicate_failure_26
+    lea rax, [r15 + rax * 8]
     sub rcx, 1
     test ecx, ecx
     jnz .Lasm_GetImmutableBinding.ssa_block_3
