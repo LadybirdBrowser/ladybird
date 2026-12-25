@@ -1467,7 +1467,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // 2. If element has a computed value of the display property that is table-cell, then return a
         //    UA-defined value.
         // INTEROP: Like other engines, the UA-defined value is the block size of the cell when it is definite (see
-        //          TableFormattingContext::cell_block_size_is_definite_after_row_sizing), and 0 otherwise.
+        //          TableFormattingContext::cell_block_size_is_definite_after_row_sizing), and no basis otherwise.
         //
         // 3. If element has a computed value of the height property that is not auto, then return element.
         // AD-HOC: Also stop at an auto height made definite by the preferred aspect ratio, so percentage heights
@@ -1484,16 +1484,13 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         } else if facts.is_viewport() {
             Some(metrics.content_block_size())
         } else if facts.is_table_cell() {
-            Some(if metrics.has_definite_block_size() {
-                metrics.content_block_size()
-            } else {
-                CssPixels::default()
-            })
+            metrics.has_definite_block_size().then(|| metrics.content_block_size())
         } else if quirks_body_block.is_some() {
             quirks_body_block
-        } else if !style.height().is_auto() && !metrics.has_definite_block_size() {
+        } else if (!style.height().is_auto() || facts.is_absolutely_positioned()) && !metrics.has_definite_block_size()
+        {
             // NB: A height that can't be resolved, such as a percentage of an indefinite size, behaves as auto, but
-            //     step 3 still ends the search at the element. So its block size leaves percentages no basis.
+            //     steps 3 and 4 still end the search at the element. So its block size leaves percentages no basis.
             None
         } else if !style.height().is_auto()
             || facts.is_absolutely_positioned()

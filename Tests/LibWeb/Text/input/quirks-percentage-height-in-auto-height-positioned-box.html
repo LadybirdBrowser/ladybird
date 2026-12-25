@@ -1,0 +1,21 @@
+<!DOCTYPE quirks>
+<script src="include.js"></script>
+<style>
+    .outer { width: 100px; }
+    .content { height: 80px; }
+</style>
+<div class="outer" data-name="absolute" style="position: absolute"><div class="percentage" style="height: 100%"><div class="content"></div></div></div>
+<div class="outer" data-name="fixed" style="position: fixed"><div class="percentage" style="height: 100%"><div class="content"></div></div></div>
+<div class="outer" data-name="absolute with min-height" style="position: absolute; min-height: 50px"><div class="percentage" style="height: 100%"><div class="content"></div></div></div>
+<div class="outer" data-name="through an auto height block" style="position: absolute"><div><div class="percentage" style="height: 100%"><div class="content"></div></div></div></div>
+<div class="outer" data-name="calc()" style="position: absolute"><div class="percentage" style="height: calc(100% - 10px)"><div class="content"></div></div></div>
+<div class="outer" data-name="flex container" style="position: absolute"><div class="percentage" style="display: flex; height: 100%"><div class="content"></div></div></div>
+<div class="outer" data-name="absolute with a height" style="position: absolute; height: 120px"><div class="percentage" style="height: 100%"><div class="content"></div></div></div>
+<div style="position: relative; height: 200px"><div class="outer" data-name="absolute with both insets" style="position: absolute; top: 0; bottom: 0"><div class="percentage" style="height: 100%"><div class="content"></div></div></div></div>
+<table><tr><td class="outer" data-name="auto height cell"><div class="percentage" style="height: 100%"><div class="content"></div></div></td></tr></table>
+<script>
+    test(() => {
+        for (const outer of document.querySelectorAll(".outer"))
+            println(`${outer.dataset.name}: ${outer.clientHeight} ${outer.querySelector(".percentage").offsetHeight}`);
+    });
+</script>

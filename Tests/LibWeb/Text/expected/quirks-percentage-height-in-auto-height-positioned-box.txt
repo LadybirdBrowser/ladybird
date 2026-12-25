@@ -1,0 +1,9 @@
+absolute: 80 80
+fixed: 80 80
+absolute with min-height: 80 80
+through an auto height block: 80 80
+calc(): 80 80
+flex container: 80 80
+absolute with a height: 120 120
+absolute with both insets: 200 200
+auto height cell: 82 80
