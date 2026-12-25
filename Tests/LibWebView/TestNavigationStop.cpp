@@ -592,3 +592,56 @@ TEST_CASE(a_single_word_host_offer_needs_both_the_lookup_and_the_matching_commit
     lookup.start();
     EXPECT(!lookup.did_commit(true).has_value());
 }
+
+TEST_CASE(a_stop_ends_a_synchronous_request)
+{
+    TestFixture fixture { "TestStopDuringSynchronousRequest"sv };
+    struct Case {
+        bool stop_during_body { false };
+        bool connect_devtools { false };
+    };
+    for (auto const& test_case : { Case {}, Case { .connect_devtools = true }, Case { .stop_during_body = true, .connect_devtools = true } }) {
+        IGNORE_USE_IN_ESCAPING_LAMBDA bool waiting = false;
+        Test::PageServer server { [&](StringView path) {
+            if (path == "/wait"sv) {
+                waiting = true;
+                if (test_case.stop_during_body)
+                    return Test::PageResponse { .body = "partial"sv, .missing_body_bytes = 100 };
+                return Test::PageResponse { .hold = true };
+            }
+            if (path == "/again"sv)
+                return Test::PageResponse { .body = "whole"sv };
+            return Test::PageResponse { .body = R"(<!DOCTYPE html>
+                <script>
+                    const request = new XMLHttpRequest();
+                    request.open("GET", "/wait", false);
+                    try {
+                        request.send();
+                        document.title = "sent";
+                    } catch (error) {
+                        const result = `${error.name} ${request.readyState} ${request.status}`;
+                        request.open("GET", "/again", false);
+                        request.send();
+                        document.title = `${result} ${request.responseText}`;
+                    }
+                </script>)"sv };
+        } };
+        auto view = fixture.create_view();
+        // A page reports the bodies it receives only to DevTools.
+        IGNORE_USE_IN_ESCAPING_LAMBDA bool received_part_of_body = false;
+        view->on_network_response_body_received = [&](auto, auto const& data) {
+            if (StringView { data.bytes() } == "partial"sv)
+                received_part_of_body = true;
+        };
+        if (test_case.connect_devtools)
+            view->did_connect_devtools_client();
+        auto url = server.url("127.0.0.1"sv, "/page"sv);
+        view->load_from_browser_ui(url);
+        spin_until("the synchronous request"sv, [&] { return waiting && view->traversable().active_document().creation_url() == url; });
+        if (test_case.stop_during_body)
+            spin_until("the start of the body"sv, [&] { return received_part_of_body; });
+        view->stop_loading();
+        spin_until("the end of the request"sv, [&] { return view->title() == "NetworkError 4 0 whole"_utf16; });
+        spin_until("the request's cancellation"sv, [&] { return server.held_requests_were_cancelled(); });
+    }
+}
