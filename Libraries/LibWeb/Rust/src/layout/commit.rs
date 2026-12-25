@@ -401,10 +401,9 @@ impl<'tree> Commit<'_, 'tree> {
         let data = arena.data(node);
         let kind = data.kind.get();
         // NB: A link without a containing block leaves the commit to find it among ancestors that may have changed,
-        //     a navigable's viewport notes itself on every commit, and the paint of an inline box shows the lines of
-        //     its line root.
+        //     and a navigable's viewport notes itself on every commit.
         if !node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
-            || !node_facts::kind_is_box(kind)
+            || !(node_facts::kind_is_box(kind) || kind == NodeKind::InlineNode)
             || kind == NodeKind::NavigableContainerViewport
             || link.placement.containing_block.is_invalid()
             || !arena.paintable_row_is_populated(node)
@@ -423,8 +422,47 @@ impl<'tree> Commit<'_, 'tree> {
         let side = arena.committed_side_data(node);
         if !side.box_fragments().is_empty()
             || containing_block_fragment.is_some_and(|fragment| side.containing_block_fragment != fragment)
-            || ((moved || holder.line_root_changes.any())
-                && node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data)))
+        {
+            return false;
+        }
+        if kind == NodeKind::InlineNode {
+            // The inline's own fragment may be unchanged even when it wraps onto different
+            // lines. Leave its link in place if there's no subtree or fragmentation to
+            // reconcile, but still process the changes to the pieces in its line root.
+            if moved
+                || !link.fragment.children.is_empty()
+                || link.fragment.line_data.is_some()
+                || side.inline_content.is_some()
+                || side.containing_block_fragment != 0
+                || link.placement.containing_line_box_index().is_some()
+                || link.placement.default_scroll_shift().is_some()
+                || self.stamped_containing_block(node) != link.placement.containing_block
+            {
+                return false;
+            }
+            self.arena_mut().forget_committed_out_of_flow_facts(node);
+            self.arena_mut().paintable_rows_mut().begin_paintable_row_recommit(node);
+            self.note_fragment_link_change(
+                node,
+                link,
+                link.change_from(Some(link)),
+                true,
+                None,
+                holder.line_root_changes,
+            );
+            let arena = self.arena_mut();
+            arena.note_scroll_offset_may_leave_range(node);
+            arena.gather_layout_style_snapshot_geometry(node);
+            let inputs = crate::painting::paint_order_plan::PaintOrderInputs::gather_with_link(
+                &arena.paintable_rows(),
+                node,
+                Some(link),
+            );
+            arena.update_paint_order_inputs(node, inputs);
+            return true;
+        }
+        if (moved || holder.line_root_changes.any())
+            && node_facts::node_is_fragmented_inline(data, node_facts::node_style_view(data))
         {
             return false;
         }
