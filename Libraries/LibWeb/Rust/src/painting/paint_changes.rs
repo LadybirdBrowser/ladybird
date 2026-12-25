@@ -375,6 +375,11 @@ pub(crate) fn custom_highlight_row_generation(host: &DocumentHost, read: &crate:
     })
 }
 
+/// The generation of the `user-select` of the rows.
+pub(crate) fn user_select_generation(host: &DocumentHost, read: &crate::render_state::BegunRead) -> u64 {
+    super::ffi::read_arena(host, read, (), |arena, ()| arena.paint_state().user_select_generation)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_sync_highlight_pseudo_styles(
     host: &DocumentHost,
