@@ -160,3 +160,6 @@ extern "C" fn ladybird_add_idle_thread_memory_release(_release: extern "C" fn())
 
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_release_idle_thread_memory() {}
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_release_unused_allocator_memory() {}

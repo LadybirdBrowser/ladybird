@@ -44,8 +44,11 @@ use crate::utf16::{Utf16View, to_utf16_fly_string};
 use crate::work_zone::with_work_zone;
 use ak::Utf16String;
 use libjs_parser::base::OutOfStack;
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::Weak;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // Compile-time assertion: what parse and compile produce travels from a worker thread to the main thread.
 const _: fn() = || {
@@ -113,6 +116,17 @@ impl ParsedProgram {
         })
     }
 
+    /// Keys the JIT hints of the functions of this program, and which of them get called, by the partition of the
+    /// embedder's HTTP cache that its source was fetched in and a fingerprint of the source's content (see
+    /// `jit_hints::script_key()`), so that a program compiled later from the same content in the same partition finds
+    /// them. Does nothing for a program with errors.
+    pub fn set_hint_source(&self, partition: &[u8], content_fingerprint: &[u8]) {
+        if let Some(code) = &self.code {
+            code.script
+                .set_jit_hint_key(crate::jit_hints::script_key(partition, content_fingerprint));
+        }
+    }
+
     fn into_code(self) -> TopLevelCode {
         self.code.expect("a program without errors has code")
     }
@@ -175,6 +189,7 @@ pub struct CompiledProgram {
     script: Arc<ScriptData>,
     /// The bytes of the top-level code and of the declarations, which do not change.
     top_level_size: usize,
+    size_as_compiled: usize,
 }
 
 #[derive(Clone)]
@@ -257,14 +272,17 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
         "compile_parsed_program_off_thread() needs a program without parse errors"
     );
     let code = parsed.into_code();
+    code.script.start_run();
     // NB: Each directly invoked function compiles in its own job, after the parse job has finished.
     let stack_limit = stack_limit_of_this_thread();
+    let mut functions_in_eager_ones = Vec::new();
     for pending in &code.executable.shared_function_data {
         let payload = &pending.description.payload;
         if pending.should_eager_compile
-            && let Ok(compiled) = compile_function(payload, false, stack_limit)
+            && let Ok(compiled) = generate_function(payload, false, stack_limit)
         {
-            payload.keep_code(compiled);
+            functions_in_eager_ones.extend(functions_in(&compiled.executable).cloned());
+            payload.keep_code_for_first_call(compiled);
         }
     }
 
@@ -272,8 +290,40 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
         CompiledProgramDeclarations::Script(declarations) => declarations.memory_size(),
         CompiledProgramDeclarations::Module(declarations) => declarations.memory_size(),
     };
+    let top_level_size = code.executable.memory_size() + declarations_size;
+    let size_as_compiled = top_level_size + code.script.memory_size();
+
+    // NB: Nothing waits for these, so the program is ready as soon as it would be without them.
+    compile_ahead(functions_in_eager_ones.iter());
+    match &code.declarations {
+        CompiledProgramDeclarations::Script(declarations) => {
+            compile_ahead(
+                declarations
+                    .functions_to_initialize
+                    .iter()
+                    .map(|function| &function.payload),
+            );
+        }
+        CompiledProgramDeclarations::Module(declarations) => {
+            compile_ahead(
+                declarations
+                    .functions_to_initialize
+                    .iter()
+                    .map(|(_, function)| &function.payload),
+            );
+        }
+    }
+    compile_ahead(
+        code.executable
+            .shared_function_data
+            .iter()
+            .filter(|function| !function.should_eager_compile)
+            .map(|function| &function.description.payload),
+    );
+
     CompiledProgram {
-        top_level_size: code.executable.memory_size() + declarations_size,
+        top_level_size,
+        size_as_compiled,
         executable: Arc::new(code.executable),
         declarations: code.declarations,
         script: code.script,
@@ -287,18 +337,15 @@ impl CompiledProgram {
         self.script.set_retains_compiled_functions(retains_compiled_functions);
     }
 
-    /// Keys the JIT hints of the functions of this program by the partition of the embedder's HTTP cache that its
-    /// source was fetched in and a fingerprint of the source's content (see `jit_hints::script_key()`), so that a
-    /// program compiled later from the same content in the same partition finds them.
-    pub fn set_jit_hint_source(&self, partition: &[u8], content_fingerprint: &[u8]) {
-        self.script
-            .set_jit_hint_key(crate::jit_hints::script_key(partition, content_fingerprint));
-    }
-
     /// The bytes that the program holds on to right now: its source and the tables of its functions, its top-level
     /// code, and the code of its functions that compiled while it retained them.
     pub fn memory_size(&self) -> usize {
         self.top_level_size + self.script.memory_size()
+    }
+
+    /// The bytes that the program held on to once it was compiled, without the functions that compile ahead or on a call.
+    pub fn size_as_compiled(&self) -> usize {
+        self.size_as_compiled
     }
 
     /// Finishes a script into what [`compile_script()`] returns.
@@ -927,6 +974,8 @@ pub struct FunctionPayload {
     /// The function's code, if it compiled ahead of its first call, or if it compiled and its script retains compiled
     /// functions. Dropped when the code of a function compiled from this payload is flushed (see `bytecode::flushing`).
     pub compiled: Mutex<Option<Box<bytecode::executable_data::PrecompiledFunction>>>,
+    /// Whether something asked for the function's code to call it.
+    was_called: AtomicBool,
 }
 
 impl FunctionPayload {
@@ -942,10 +991,40 @@ impl FunctionPayload {
         Some(*code)
     }
 
+    /// Drops the code that compiled ahead for the function, unless a call came to have the code.
+    fn drop_code_if_uncalled(&self) {
+        let mut compiled = self.compiled.lock().expect("nothing panics with the retained code");
+        // NB: A call sets `was_called` before it looks for kept code with the lock, or keeps code of its own.
+        if self.was_called() {
+            return;
+        }
+        let Some(code) = compiled.take() else {
+            return;
+        };
+        drop(compiled);
+        self.script.remove_retained_code_size(code.memory_size());
+    }
+
+    fn was_called(&self) -> bool {
+        self.was_called.load(Ordering::Relaxed)
+    }
+
     /// Keeps `code` for whatever asks for the function's code next.
     fn keep_code(&self, code: bytecode::executable_data::PrecompiledFunction) {
+        self.keep_code_if(code, || true);
+    }
+
+    /// Keeps `code`, which compiled ahead, for the first call of the function, unless that came first and compiled the
+    /// function as well.
+    fn keep_code_for_first_call(&self, code: bytecode::executable_data::PrecompiledFunction) {
+        self.keep_code_if(code, || !self.was_called());
+    }
+
+    fn keep_code_if(&self, code: bytecode::executable_data::PrecompiledFunction, condition: impl FnOnce() -> bool) {
         let mut compiled = self.compiled.lock().expect("nothing panics with the retained code");
-        if compiled.is_none() {
+        // NB: A call sets `was_called` before it looks for kept code with the lock, so it either finds this code, or is
+        //     seen here.
+        if compiled.is_none() && condition() {
             self.script.add_retained_code_size(code.memory_size());
             *compiled = Some(Box::new(code));
         }
@@ -1006,6 +1085,7 @@ impl SharedFunctionDescription {
                 enclosing_code: enclosing_code.clone(),
                 instance_elements,
                 compiled: Mutex::new(None),
+                was_called: AtomicBool::new(false),
             }),
         }
     }
@@ -1058,28 +1138,94 @@ impl PendingSharedFunctionData {
 /// walk a binding pattern or the like, which nest no deeper than the parser allows.
 const STACK_FOR_SMALL_WALKS: usize = 1 << 20;
 
-/// Parses the function of `payload` on its own and compiles its body, unless that happened before and the result was
-/// kept. Like [`compile_parsed_program_off_thread()`], it needs no VM and so can run on any thread.
-/// `stack_limit` is the lowest address that the stack may reach on the way.
+/// The functions that the code in `executable` makes closures of.
+fn functions_in(executable: &ExecutableData) -> impl Iterator<Item = &Arc<FunctionPayload>> {
+    executable
+        .shared_function_data
+        .iter()
+        .map(|function| &function.description.payload)
+}
+
+/// How much of the stack compiling a function ahead of its call may take. The threads of a `CompilePool` have 2 MiB.
+const STACK_BUDGET_FOR_COMPILING_AHEAD: usize = 3 << 19;
+
+/// Has those of `functions` that the last run of their script called compiled on another thread, and then, as a function
+/// is only known once the code around it is, those of the functions inside them. A function that gets called first
+/// compiles there and then, and goes on with the functions inside it as well.
+fn compile_ahead<'a>(functions: impl Iterator<Item = &'a Arc<FunctionPayload>>) {
+    for payload in functions.filter(|payload| payload.script.last_run_called(payload.row)) {
+        // NB: The page may go away before the thread gets here.
+        let payload = Arc::downgrade(payload);
+        crate::called_functions::run_ahead(Box::new(move || {
+            let Some(payload) = payload.upgrade().filter(|payload| !payload.was_called()) else {
+                return;
+            };
+            let stack_limit = libjs_parser::base::stack_limit_for_budget(STACK_BUDGET_FOR_COMPILING_AHEAD);
+            if let Ok(compiled) = generate_function(&payload, false, stack_limit) {
+                compile_ahead(functions_in(&compiled.executable));
+                payload.keep_code_for_first_call(compiled);
+                COMPILED_AHEAD.with_borrow_mut(|compiled_ahead| {
+                    // NB: The list only grows if functions that are still around fill it.
+                    if compiled_ahead.len() == compiled_ahead.capacity() {
+                        compiled_ahead.retain(|payload| payload.strong_count() > 0);
+                    }
+                    compiled_ahead.push(Arc::downgrade(&payload));
+                });
+            }
+        }));
+    }
+}
+
+thread_local! {
+    /// The functions that compiled on this thread ahead of their first call, since uncalled code was last dropped.
+    static COMPILED_AHEAD: RefCell<Vec<Weak<FunctionPayload>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Drops the code that compiled ahead on this thread and that nothing called so far. A function that is called later
+/// compiles then.
+pub(crate) fn drop_uncalled_code() {
+    for payload in COMPILED_AHEAD.take().iter().filter_map(Weak::upgrade) {
+        payload.drop_code_if_uncalled();
+    }
+}
+
+/// The code of the function of `payload`, which is about to be called: what was kept of it, or else compiled now. Like
+/// [`compile_parsed_program_off_thread()`], it needs no VM and so can run on any thread. `stack_limit` is the lowest
+/// address that the stack may reach on the way.
 pub fn compile_function(
     payload: &FunctionPayload,
     builtin_abstract_operations_enabled: bool,
     stack_limit: usize,
 ) -> Result<bytecode::executable_data::PrecompiledFunction, OutOfStack> {
+    payload.script.note_function_called(payload.row);
+    let is_first_call = !payload.was_called.swap(true, Ordering::Relaxed);
     if let Some(compiled) = payload.kept_code() {
         return Ok(compiled);
     }
 
-    let stack_limit = stack_limit.saturating_add(STACK_FOR_SMALL_WALKS);
-    let compiled = with_work_zone(|zone| {
-        bytecode::codegen::compile_function(zone, payload, builtin_abstract_operations_enabled, stack_limit)
-    })?;
+    let compiled = generate_function(payload, builtin_abstract_operations_enabled, stack_limit)?;
+    // NB: A function that compiles again, as its code was flushed, says nothing about the functions inside it.
+    if is_first_call {
+        compile_ahead(functions_in(&compiled.executable));
+    }
 
     // NB: Code with builtin abstract operations is only for the builtins of the engine, whatever asked for it.
     if payload.script.retains_compiled_functions() && !builtin_abstract_operations_enabled {
         payload.keep_code(compiled.shared_copy());
     }
     Ok(compiled)
+}
+
+/// Parses the function of `payload` on its own and compiles its body.
+fn generate_function(
+    payload: &FunctionPayload,
+    builtin_abstract_operations_enabled: bool,
+    stack_limit: usize,
+) -> Result<bytecode::executable_data::PrecompiledFunction, OutOfStack> {
+    let stack_limit = stack_limit.saturating_add(STACK_FOR_SMALL_WALKS);
+    with_work_zone(|zone| {
+        bytecode::codegen::compile_function(zone, payload, builtin_abstract_operations_enabled, stack_limit)
+    })
 }
 
 // =============================================================================
@@ -1560,8 +1706,7 @@ mod tests {
             "a program has no hints of its own accord"
         );
         let key_in = |partition: &[u8]| {
-            let program = compile(SOURCE);
-            program.set_jit_hint_source(partition, &[7; 32]);
+            let program = compile_from(SOURCE, partition, &[7; 32]);
             let payload = first_payload(&program);
             let compiled = compile_with_enough_stack(&payload, false);
             let bytecode_length = u32::try_from(compiled.executable.bytecode.len()).expect("the bytecode is small");
@@ -1576,6 +1721,95 @@ mod tests {
             Some(5)
         );
         assert_eq!(table.find(key_in(b"other partition")), None);
+    }
+
+    fn compile_from(source: &str, partition: &[u8], content_fingerprint: &[u8]) -> CompiledProgram {
+        let parsed = parse(&Utf16String::from_utf8(source), ProgramType::Script, 1);
+        parsed.set_hint_source(partition, content_fingerprint);
+        compile_parsed_program_off_thread(parsed)
+    }
+
+    /// Waits until the functions that compile ahead now, and up to two levels of functions inside them, have.
+    fn finish_compiling_ahead() {
+        for _ in 0..3 {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            crate::called_functions::run_ahead(Box::new(move || sender.send(()).unwrap()));
+            receiver.recv().unwrap();
+        }
+    }
+
+    #[test]
+    fn functions_called_in_the_last_run_compile_ahead() {
+        let run = || {
+            let program = compile_from(
+                "function outer() { function called() {} function other() {} } function unused() {}",
+                b"partition",
+                &[8; 32],
+            );
+            finish_compiling_ahead();
+            let functions = program.clone().into_script().declarations;
+            let [outer, unused] = [0, 1].map(|index| functions.functions_to_initialize[index].payload.clone());
+            (program, outer, unused)
+        };
+        let call = |payload: &Arc<FunctionPayload>| {
+            let code = compile_with_enough_stack(payload, false);
+            let functions = &code.executable.shared_function_data;
+            let functions: Vec<_> = functions
+                .iter()
+                .map(|function| function.description.payload.clone())
+                .collect();
+            finish_compiling_ahead();
+            functions
+        };
+
+        let (_first, outer, unused) = run();
+        assert!(!has_kept_code(&outer) && !has_kept_code(&unused));
+        call(&call(&outer)[0]);
+
+        let (_second, outer, unused) = run();
+        assert!(has_kept_code(&outer) && !has_kept_code(&unused));
+        let inner = call(&outer);
+        assert!(has_kept_code(&inner[0]) && !has_kept_code(&inner[1]));
+
+        // NB: The second run did not call the function inside.
+        let (_third, outer, _) = run();
+        assert!(has_kept_code(&outer));
+        assert!(!has_kept_code(&call(&outer)[0]));
+
+        // NB: A program that calls nothing leaves the run before it remembered, and loses the code after a while.
+        for _ in 0..2 {
+            let (_uncalled, outer, _) = run();
+            assert!(has_kept_code(&outer));
+            outer.drop_code_if_uncalled();
+            assert!(!has_kept_code(&outer));
+        }
+    }
+
+    #[test]
+    fn a_call_that_compiles_first_goes_on_with_the_functions_inside() {
+        let run = || {
+            let source = "function outer() { function called() {} }";
+            let program = compile_from(source, b"partition", &[9; 32]);
+            let outer = first_payload(&program);
+            (program, outer)
+        };
+        let call = |payload: &Arc<FunctionPayload>| compile_with_enough_stack(payload, false);
+        let inner = |code: &bytecode::executable_data::PrecompiledFunction| {
+            code.executable.shared_function_data[0].description.payload.clone()
+        };
+
+        let (_first, outer) = run();
+        call(&inner(&call(&outer)));
+
+        let (_second, outer) = run();
+        finish_compiling_ahead();
+        outer.kept_code().expect("it compiled ahead");
+        let code = call(&outer);
+        finish_compiling_ahead();
+        assert!(has_kept_code(&inner(&code)));
+        // NB: Code that compiled ahead too late for the first call is not kept.
+        outer.keep_code_for_first_call(code);
+        assert!(!has_kept_code(&outer));
     }
 
     #[test]

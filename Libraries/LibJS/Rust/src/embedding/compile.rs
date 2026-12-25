@@ -7,7 +7,8 @@
 //! The frontend's work, which needs no VM: parsing and compiling programs into an EmbedderProgram, which an embedder may
 //! do on any thread, and then turning them into Script and Source Text Module Records on the VM's thread.
 //!
-//! The functions of a script or module that do not run right away compile on their first call.
+//! The functions of a script or module that do not run right away compile on their first call, or ahead of it on another
+//! thread, if they were called early the last time that it ran.
 //!
 //! Tokenizing source text for syntax highlighting, and finding the positions of a source where a debugger can stop,
 //! need no VM either.
@@ -55,24 +56,42 @@ impl EmbedderCompiledProgram {
         self.0.memory_size()
     }
 
-    /// Keys the JIT hints of the program's functions by `partition`, which names the partition of the HTTP cache that
-    /// the source was fetched in, and `content_fingerprint`, a fingerprint of the source's content, so that a program
-    /// compiled later from the same content in the same partition finds them, even after this one is gone. Programs
-    /// without this have no hints. Any thread may call this.
-    pub fn set_jit_hint_source(&self, partition: &[u8], content_fingerprint: &[u8]) {
-        self.0.set_jit_hint_source(partition, content_fingerprint);
+    /// The bytes that the program held on to once it was compiled, whatever compiled for it since.
+    pub fn size_as_compiled(&self) -> usize {
+        self.0.size_as_compiled()
     }
+}
+
+/// Where the source of a program came from: the name of the partition of the HTTP cache that it was fetched in, and a
+/// fingerprint of its content. What the engine learns while the program runs helps to compile a program later from the
+/// same content in the same partition, even after this one is gone.
+pub struct HintSource<'a> {
+    pub partition: &'a [u8],
+    pub content_fingerprint: &'a [u8],
 }
 
 impl EmbedderProgram {
     /// Parses `source` as a classic script or a module, with its lines counted from `line_number_offset`, except that
     /// a module's lines start at 1 or later, and compiles it if it has no syntax errors. The bytecode covers the top
-    /// level and the functions it invokes right away; every other function compiles on its first call. Any thread may
-    /// call this.
-    pub fn parse_and_compile(source: &ak::Utf16String, program_type: ProgramType, line_number_offset: usize) -> Self {
+    /// level and the functions it invokes right away; every other function compiles on its first call. Those that were
+    /// called early the last time that a program with the same `hint_source` ran go on to compile on another thread. Any
+    /// thread may call this.
+    pub fn parse_and_compile(
+        source: &ak::Utf16String,
+        program_type: ProgramType,
+        line_number_offset: usize,
+        hint_source: Option<HintSource<'_>>,
+    ) -> Self {
         let parsed = parse(source, program_type, line_number_offset);
         if parsed.has_errors() {
             return Self(Program::Parsed(parsed));
+        }
+        if let Some(HintSource {
+            partition,
+            content_fingerprint,
+        }) = hint_source
+        {
+            parsed.set_hint_source(partition, content_fingerprint);
         }
         Self(Program::Compiled(EmbedderCompiledProgram(
             compile_parsed_program_off_thread(parsed),
@@ -142,8 +161,9 @@ fn parsed_program_without_errors(parsed: ParsedProgram) -> Result<ParsedProgram,
     Ok(parsed)
 }
 
-/// Drops every JIT hint of the process (see `jit_hints`), as when the HTTP memory cache is cleared. Any thread may call
-/// this.
+/// Drops every JIT hint of the process (see `jit_hints`), and which functions scripts called, as when the HTTP memory
+/// cache is cleared. Any thread may call this.
 pub fn clear_jit_hints() {
     crate::jit_hints::table().clear();
+    crate::called_functions::clear();
 }
