@@ -197,10 +197,11 @@ DecodedImageFrame DecodedImageFrame::without_gain_map() const
     return frame;
 }
 
-DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace color_space) const
+DecodedImageFrame DecodedImageFrame::with_pixels_reinterpreted_in(ColorSpace color_space, Optional<AlphaType> alpha_type) const
 {
     auto frame = with_id(allocate_id());
     frame.m_color_space = move(color_space);
+    frame.m_alpha_type = alpha_type.value_or(m_alpha_type);
     return frame;
 }
 

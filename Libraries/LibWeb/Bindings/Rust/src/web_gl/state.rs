@@ -681,11 +681,19 @@ impl ContextState {
         // The first pixel transferred from the source to the WebGL implementation corresponds to the upper left
         // corner of the source. This behavior is modified by the UNPACK_FLIP_Y_WEBGL pixel storage parameter,
         // except for ImageBitmap arguments, as described in the abovementioned section.
-        let flip_y = self.unpack_flip_y.get() && !matches!(source, TexImageSource::ImageBitmap(_));
+        // https://registry.khronos.org/webgl/specs/latest/1.0/#PIXEL_STORAGE_PARAMETERS
+        // If the TexImageSource is an ImageBitmap, then these three parameters will be ignored.
+        let (flip_y, premultiply_alpha) = match (source, &frame) {
+            (TexImageSource::ImageBitmap(_), Frame::Image(bitmap)) => (
+                false,
+                bitmap.alpha_type_value() == libimagedecoderclient_rust::image::AlphaType::Premultiplied as i32,
+            ),
+            _ => (self.unpack_flip_y.get(), self.unpack_premultiply_alpha.get()),
+        };
         let upload = FrameUpload {
             destination_size: None,
             flip_y,
-            premultiply_alpha: self.unpack_premultiply_alpha.get(),
+            premultiply_alpha,
         };
         Ok(Some((frame, upload)))
     }
