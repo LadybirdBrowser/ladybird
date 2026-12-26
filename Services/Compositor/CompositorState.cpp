@@ -74,16 +74,7 @@ public:
         ref();
         return {
             .wake = { .object = this, .destroy = [](void* wake) { static_cast<ClientWorkQueueWake*>(wake)->unref(); } },
-            .wake_client = [](void* wake, u64 client) {
-                auto& object = *static_cast<ClientWorkQueueWake*>(wake);
-                object.schedule(WebContentClientId { client }, [](CompositorState&, ConnectionFromWebContent& connection) {
-                    connection.resume_after_preparing_message();
-                }); },
-            .stack_preparation_completed = [](void* wake, u64 client, u64 context) {
-                auto& object = *static_cast<ClientWorkQueueWake*>(wake);
-                object.schedule(WebContentClientId { client }, [client, context](CompositorState& state, ConnectionFromWebContent&) {
-                    RustFFI::compositor_core_stack_preparation_completed(state.m_core, client, context, now_nanoseconds());
-                }); },
+            .wake_client = [](void* wake, u64 client) { static_cast<ClientWorkQueueWake*>(wake)->schedule(WebContentClientId { client }); },
             .worker_started = [] {
                 if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
                     warnln("Could not set the QoS of a compositor client worker: {}", result.error()); },
@@ -91,14 +82,14 @@ public:
     }
 
 private:
-    void schedule(WebContentClientId client, auto callback)
+    void schedule(WebContentClientId client)
     {
-        m_event_loop->deferred_invoke([wake = NonnullRefPtr { *this }, client, callback = move(callback)] {
+        m_event_loop->deferred_invoke([wake = NonnullRefPtr { *this }, client] {
             auto* state = wake->m_state;
             if (!state)
                 return;
             if (auto* connection = state->web_content_client_if_present(client))
-                callback(*state, *connection);
+                connection->resume_after_preparing_message();
         });
     }
 

@@ -45,6 +45,8 @@ use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, Compositing_ScreenshotRequestId as ScreenshotRequestId,
 };
 use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, ScrollStateSnapshot};
+use libcore_rust::core_event_loop::CoreEventLoop;
+use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libgfx_rust::{FloatPoint, IntSize};
 use placeholder_canvases::PlaceholderCanvases;
 use presenting::{PendingAsyncPresent, PresentationCapabilities};
@@ -55,7 +57,19 @@ use std::rc::Rc;
 use std::sync::Arc;
 use video_sinks::VideoSinks;
 
+/// Where the core is, for tasks that its workers post to its event loop. None of them runs once the core is gone.
+#[derive(Clone)]
+struct CoreOnEventLoop(LoopBoundWeak<Cell<*mut CompositorCore>>);
+
+impl CoreOnEventLoop {
+    fn post(&self, task: impl FnOnce(*mut CompositorCore) + Send + 'static) {
+        self.0.post(|address| task(address.get()));
+    }
+}
+
 pub struct CompositorCore {
+    address: Rc<Cell<*mut CompositorCore>>,
+    on_event_loop: CoreOnEventLoop,
     host: Rc<Host>,
     browser: RefCell<Option<connections::BrowserConnection>>,
     raster: RasterHost,
@@ -77,7 +91,6 @@ pub struct CompositorCore {
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
     pub(crate) display_list_chunk_stores: Arc<DisplayListChunkStores>,
-    client_work_queue_host: Arc<ClientWorkQueueHost>,
     pub(crate) client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
     remote_layers: RefCell<RemoteLayers>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
@@ -184,23 +197,27 @@ impl Drop for Entered<'_> {
 }
 
 impl CompositorCore {
-    pub fn new(
+    /// Makes a core that lives until the caller drops it as the box that it is.
+    pub fn create(
         work_queue_host: ClientWorkQueueHost,
         host: Rc<Host>,
         raster: RasterHost,
         video_sinks: Rc<VideoSinks>,
         scrollbars_always_shown: bool,
         has_gpu: bool,
-    ) -> Self {
+    ) -> *mut Self {
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
-        let client_work_queue_host = Arc::new(work_queue_host);
-        let wake_host = client_work_queue_host.clone();
+        let worker_started = work_queue_host.worker_started;
         let client_work_queues = ClientWorkQueues::new(
             worker_count,
-            move |client| wake_host.wake_client(client),
-            client_work_queue_host.worker_started,
+            move |client| work_queue_host.wake_client(client),
+            worker_started,
         );
-        Self {
+        let address = Rc::new(Cell::new(std::ptr::null_mut()));
+        let on_event_loop = CoreOnEventLoop(LoopBoundWeak::new(CoreEventLoop::current(), Rc::downgrade(&address)));
+        let core = Box::into_raw(Box::new(Self {
+            address,
+            on_event_loop,
             host,
             browser: RefCell::default(),
             raster,
@@ -222,7 +239,6 @@ impl CompositorCore {
             wheel_gesture_id_allocator: Rc::new(WheelGestureIdAllocator::default()),
             scrollbars_always_shown,
             display_list_chunk_stores: Arc::default(),
-            client_work_queue_host,
             client_work_queues,
             remote_layers: RefCell::default(),
             webgl_contexts: RefCell::default(),
@@ -232,7 +248,10 @@ impl CompositorCore {
             canvases_coming_to_rest_timer_is_set: Cell::new(false),
             snapshots: RefCell::default(),
             screenshots: RefCell::default(),
-        }
+        }));
+        // SAFETY: The core was just made.
+        unsafe { &*core }.address.set(core);
+        core
     }
 
     pub fn raster(&self) -> &RasterHost {
