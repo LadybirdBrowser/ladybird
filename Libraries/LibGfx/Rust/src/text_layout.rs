@@ -9,7 +9,8 @@ use crate::geometry::FloatRect;
 use crate::{glyph_ink, harfbuzz, text_shaping};
 use hashbrown::HashTable;
 use std::hash::BuildHasher;
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, PoisonError, RwLock};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -1071,8 +1072,8 @@ impl PartialEq for SharedShape {
     }
 }
 
-fn median_tick(ticks: impl Iterator<Item = u32>) -> Option<u32> {
-    let mut ticks: Vec<u32> = ticks.collect();
+fn median_tick(ticks: impl Iterator<Item = u64>) -> Option<u64> {
+    let mut ticks: Vec<u64> = ticks.collect();
     if ticks.is_empty() {
         return None;
     }
@@ -1097,7 +1098,7 @@ struct ShapeCacheEntry {
     font_id: u64,
     language: ShapingLanguage,
     params: ShapeParams,
-    last_used_tick: u32,
+    last_used_tick: AtomicU64,
 }
 
 impl ShapeCacheEntry {
@@ -1142,20 +1143,20 @@ impl ShapeKey<'_> {
 #[repr(align(128))]
 struct ShapeCacheShard {
     entries: HashTable<ShapeCacheEntry>,
-    /// Counts the shapes asked for. Starts over, with an empty shard, when it runs out.
-    tick: u32,
+    /// Counts the shapes asked for.
+    tick: AtomicU64,
     /// What the entries hold, see `ShapeCacheEntry::size_in_bytes()`.
     bytes: usize,
 }
 
 impl ShapeCacheShard {
-    fn find(&mut self, hash: u64, key: &ShapeKey) -> Option<Arc<CachedShape>> {
-        if self.tick == u32::MAX {
-            *self = Self::default();
-        }
-        self.tick += 1;
-        let entry = self.entries.find_mut(hash, |entry| entry.key().matches(key))?;
-        entry.last_used_tick = self.tick;
+    fn next_tick(&self) -> u64 {
+        self.tick.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn find(&self, hash: u64, key: &ShapeKey) -> Option<Arc<CachedShape>> {
+        let entry = self.entries.find(hash, |entry| entry.key().matches(key))?;
+        entry.last_used_tick.store(self.next_tick(), Ordering::Relaxed);
         Some(Arc::clone(&entry.shape))
     }
 
@@ -1166,7 +1167,7 @@ impl ShapeCacheShard {
             font_id: key.font_id,
             language: key.language,
             params: key.params,
-            last_used_tick: self.tick,
+            last_used_tick: AtomicU64::new(self.next_tick()),
         };
         let entry_bytes = entry.size_in_bytes();
         // NB: Making room for a text that is over the budget by itself would evict all others, and then the text too.
@@ -1182,12 +1183,16 @@ impl ShapeCacheShard {
 
     /// Returns whether there were entries to evict.
     fn evict_least_recently_used_half(&mut self, hasher: &foldhash::fast::RandomState) -> bool {
-        let Some(threshold) = median_tick(self.entries.iter().map(|entry| entry.last_used_tick)) else {
+        let Some(threshold) = median_tick(
+            self.entries
+                .iter()
+                .map(|entry| entry.last_used_tick.load(Ordering::Relaxed)),
+        ) else {
             return false;
         };
         let bytes = &mut self.bytes;
         self.entries.retain(|entry| {
-            let keep = entry.last_used_tick > threshold;
+            let keep = *entry.last_used_tick.get_mut() > threshold;
             if !keep {
                 *bytes -= entry.size_in_bytes();
             }
@@ -1205,29 +1210,31 @@ impl ShapeCacheShard {
 }
 
 /// The shapes of the texts laid out lately. All threads share them, as the threads a document is laid out on mostly
-/// shape the same words.
+/// shape the same words. Finding a shape only takes a shared lock, so that they do not wait for each other over the
+/// most common words.
 #[derive(Default)]
 struct ShapingCache {
     hasher: foldhash::fast::RandomState,
-    shards: [Mutex<ShapeCacheShard>; SHAPE_CACHE_SHARD_COUNT],
+    shards: [RwLock<ShapeCacheShard>; SHAPE_CACHE_SHARD_COUNT],
 }
 
 impl ShapingCache {
-    fn shard(&self, hash: u64) -> MutexGuard<'_, ShapeCacheShard> {
+    fn shard(&self, hash: u64) -> &RwLock<ShapeCacheShard> {
         // NB: The table of the shard uses the lowest and the highest bits of the hash.
         let index = (hash >> 32) as usize % SHAPE_CACHE_SHARD_COUNT;
-        self.shards[index].lock().unwrap_or_else(PoisonError::into_inner)
+        &self.shards[index]
     }
 
     fn shape_for(&self, key: ShapeKey, shape_uncached: impl FnOnce() -> CachedShape) -> Arc<CachedShape> {
         let hash = key.hash(&self.hasher);
-        if let Some(shape) = self.shard(hash).find(hash, &key) {
+        let shard = self.shard(hash);
+        if let Some(shape) = shard.read().unwrap_or_else(PoisonError::into_inner).find(hash, &key) {
             return shape;
         }
         // NB: Other threads can use the shard while this one shapes. One of them may shape the same text meanwhile, and
         //     the first to be done has its shape kept.
         let shape = Arc::new(shape_uncached());
-        let mut shard = self.shard(hash);
+        let mut shard = shard.write().unwrap_or_else(PoisonError::into_inner);
         if let Some(shape) = shard.find(hash, &key) {
             return shape;
         }
@@ -1237,7 +1244,7 @@ impl ShapingCache {
 
     fn clear(&self) {
         for shard in &self.shards {
-            let entries = std::mem::take(&mut *shard.lock().unwrap_or_else(PoisonError::into_inner));
+            let entries = std::mem::take(&mut *shard.write().unwrap_or_else(PoisonError::into_inner));
             drop(entries);
         }
     }
