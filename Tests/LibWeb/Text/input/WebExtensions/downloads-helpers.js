@@ -9,9 +9,9 @@ async function loadDownloadsExtension(name = "downloads") {
     await nextMessage(message => message.ready);
 
     let nextId = 0;
-    const call = async (name, args) => {
+    const call = async (name, args, ...extra) => {
         const id = ++nextId;
-        iframe.contentWindow.postMessage({ id, call: name, args }, "*");
+        iframe.contentWindow.postMessage({ id, call: name, args, extra }, "*");
         const reply = await nextMessage(message => message.id === id);
         return reply.error !== undefined ? `error: ${reply.error}` : reply.result;
     };

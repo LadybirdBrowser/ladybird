@@ -1894,6 +1894,15 @@
         return strings;
     }
 
+    // A single required dictionary, followed by an optional callback. As with other extension
+    // arguments, only its own enumerable properties supply values, even when we normalize them in JS.
+    function objectArgument(method, keys, parameter = "details", normalize = null) {
+        return atMostArguments(method, 1, args => {
+            const object = { __proto__: null, ...queryObject(args, method, keys, parameter) };
+            return [normalize === null ? object : normalize(object)];
+        });
+    }
+
     function queryObject(args, method, keys, parameter = "queryInfo") {
         const query = args[0];
         if (args.length !== 1 || !isPlainObject(query))
@@ -3534,14 +3543,32 @@
                         return queryDownloads(args[0], method === "downloads.erase");
                     })
                 );
+            const byDownloadId = name =>
+                downloadsFunction(name, atMostArguments(`downloads.${name}`, 1, firstArgument), nothing);
+            const downloadOptions = objectArgument(
+                "downloads.download",
+                [
+                    "url",
+                    "filename",
+                    "incognito",
+                    "cookieStoreId",
+                    "conflictAction",
+                    "saveAs",
+                    "method",
+                    "headers",
+                    "body",
+                    "allowHttpErrors",
+                ],
+                "options"
+            );
             const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
             api.downloads = {
-                download: downloadsFunction("download"),
+                download: downloadsFunction("download", downloadOptions),
                 search: queryFunction("downloads.search"),
-                cancel: downloadsFunction("cancel", firstArgument, nothing),
+                cancel: byDownloadId("cancel"),
                 erase: queryFunction("downloads.erase"),
-                pause: downloadsFunction("pause", firstArgument, nothing),
-                resume: downloadsFunction("resume", firstArgument, nothing),
+                pause: byDownloadId("pause"),
+                resume: byDownloadId("resume"),
                 open: downloadsNotSupported("open"),
                 show: downloadsNotSupported("show"),
                 showDefaultFolder: downloadsNotSupported("showDefaultFolder"),

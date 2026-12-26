@@ -28,6 +28,11 @@
             }
         };
 
+        const options = { url: "data:,ignored", filename: `${token}-ignored.txt` };
+        println(`misspelled saveAs: ${await call("download", { ...options, saveas: true })}`);
+        println(`extra argument: ${await call("download", options, {})}`);
+        println(`started by invalid calls: ${(await call("search", { query: [token] })).length}`);
+
         // DownThemAll supplies an array of extra headers even when there are none.
         await download("empty-headers", 200, { headers: [] });
         await download("empty-body", 200, { method: "GET", headers: [], body: "" });

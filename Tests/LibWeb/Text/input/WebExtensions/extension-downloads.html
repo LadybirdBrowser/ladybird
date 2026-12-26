@@ -98,7 +98,7 @@
         println(`erase non-finite size: ${await call("erase", { id: first, totalBytes: NaN })}`);
         println(`search with a Date: ${await search(new Date())}`);
         println(`erase with a Map: ${await call("erase", new Map([["id", first]]))}`);
-        println(`erase with extra argument: ${await call("eraseWithExtraArgument", { id: first })}`);
+        println(`erase with extra argument: ${await call("erase", { id: first }, {})}`);
         const query = { id: first, danger: "safe", startedAfter: new Date(0) };
         println(`search without array iterator: ${await call("searchWithoutIterator", query)}`);
         println(`search with limit 0: ${(await call("search", { id: first, limit: 0 })).length}`);

@@ -22,6 +22,8 @@
         println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
         println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
         println(`no end time: "${await search({ id: held, endedAfter: 0 })}"`);
+        println(`extra cancel argument: ${await call("cancel", held, {})}`);
+        println(`still in progress: ${(await call("search", { id: held }))[0].state}`);
         const cannotPause = await call("pause", held);
         println(`pause before headers: ${cannotPause?.replace(String(held), "<id>")}`);
         println(`cancel: ${await call("cancel", held)}`);
@@ -61,6 +63,8 @@
             if (item.bytesReceived > 0) break;
             await timeout(20);
         }
+        println(`extra pause argument: ${await call("pause", resumable, {})}`);
+        println(`still running: ${!(await call("search", { id: resumable }))[0].paused}`);
         const pause = await call("pause", resumable);
         await fetch(`${server.baseURL}/unblock/${pauseToken}`);
         println(`pause: ${pause}`);
@@ -70,6 +74,8 @@
             const [item] = await call("search", { id: resumable, paused: true, state: "in_progress" });
             println(`paused item: ${item.bytesReceived} bytes, ${item.paused}, ${item.canResume}, endTime: ${item.endTime}`);
             println(`erase paused: ${JSON.stringify(await call("erase", { id: resumable }))}`);
+            println(`extra resume argument: ${await call("resume", resumable, {})}`);
+            println(`still paused: ${(await call("search", { id: resumable }))[0].paused}`);
             println(`resume: ${await call("resume", resumable)}`);
             const resumed = (await changed("paused")).argument;
             println(`resumed: paused ${resumed.paused.current}, canResume ${resumed.canResume.current}`);

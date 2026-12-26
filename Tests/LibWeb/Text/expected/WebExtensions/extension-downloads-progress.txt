@@ -4,6 +4,8 @@ search in progress: in_progress, exists false
 unknown size: <token>-held.txt
 unknown total below 100: ""
 no end time: ""
+extra cancel argument: error: Incorrect argument types for downloads.cancel.
+still in progress: in_progress
 pause before headers: error: Download <id> cannot be paused
 cancel: undefined
 canceled: interrupted, USER_CANCELED
@@ -12,10 +14,14 @@ by error: <token>-held.txt
 erase other error: []
 erase canceled: true
 MIME from HTTP: "" -> "text/plain"
+extra pause argument: error: Incorrect argument types for downloads.pause.
+still running: true
 pause: undefined
 paused: false -> true, canResume: false -> true
 paused item: 9 bytes, true, true, endTime: undefined
 erase paused: []
+extra resume argument: error: Incorrect argument types for downloads.resume.
+still paused: true
 resume: undefined
 resumed: paused false, canResume false
 MIME after resume: <token>-resumable.txt
