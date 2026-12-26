@@ -10,4 +10,7 @@ getAll(), other extension: Basic test extension, true, development
 get(), other extension: Basic test extension
 get(), missing: rejected No such addon missing@example.com
 get(), not a string: rejected The ID is not a string
+get(), boxed ID: rejected The ID is not a string
+get(), extra argument: rejected Incorrect argument types for management.get.
+getAll(), extra argument: rejected Incorrect argument types for management.getAll.
 setEnabled(): rejected management.setEnabled() is not supported
