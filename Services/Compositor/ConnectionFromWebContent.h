@@ -31,8 +31,6 @@ class ConnectionFromWebContent final
 
 public:
     virtual ~ConnectionFromWebContent() override = default;
-    void notify_compositor_lost();
-    void set_on_death(Function<void(ConnectionFromWebContent&)> handler) { m_on_death = move(handler); }
 
     WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
     void resume_after_preparing_message() { resume_handling_messages(); }
@@ -40,7 +38,7 @@ public:
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
 private:
-    explicit ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport>, NonnullRefPtr<CompositorState>, int client_id);
+    explicit ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport>, CompositorState&, WebContentClientId);
 
     virtual void die() override;
     virtual void did_parse_raw_message(IPC::RawMessage&) override;
@@ -62,13 +60,11 @@ private:
 
     bool context_is_owned_by_this_connection(Web::CompositorContextId);
 
-    NonnullRefPtr<CompositorState> m_compositor_state;
+    CompositorState& m_compositor_state;
     WebContentClientId m_web_content_client_id;
     Compositing::RegisteredTypefaces m_registered_typefaces;
     Compositing::RegisteredImageFrames m_registered_image_frames;
     CanvasHost m_canvas_host;
-
-    Function<void(ConnectionFromWebContent&)> m_on_death;
 };
 
 }

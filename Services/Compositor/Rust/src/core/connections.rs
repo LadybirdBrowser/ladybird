@@ -7,13 +7,22 @@
 //! The connections that the core owns, and takes the messages of.
 
 use super::CompositorCore;
-use super::messages::{MessagesFromPresentation, MessagesFromWebContent};
+use super::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
 use super::presenting::PresentationCapabilities;
 use crate::host::{PresentationId, WebContentClientId};
 use crate::hosted_connection::HostedConnection;
 use ak::time::MonotonicTime;
-use libcompositing_rust::ipc_types::{compositor_presentation_server, render_clock_server};
+use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
+use libcompositing_rust::ipc_types::{
+    compositor_control_client, compositor_control_server, compositor_presentation_server, render_clock_server,
+};
 use libipc_rust::Endpoint;
+use libipc_rust::startup_transport::take_over_startup_transport;
+use libmedia_rust::ipc_types::video_presentation_client;
+use std::rc::Rc;
+
+pub(super) type BrowserConnection =
+    Rc<HostedConnection<compositor_control_server::Endpoint, compositor_control_client::Endpoint>>;
 
 impl CompositorCore {
     /// Has `take_next` take one message after another, each at its own time, until it answers that none is left.
@@ -25,6 +34,63 @@ impl CompositorCore {
             }
             self.finish_message(now);
         }
+    }
+
+    /// Takes over the connection to the Browser that the process was started with, and ends with, and tells the Browser of
+    /// the GPU.
+    ///
+    /// # Safety
+    ///
+    /// The core must be there for as long as the process, and nothing may use it while the event loop takes a message.
+    pub unsafe fn connect_to_browser(
+        core: *mut Self,
+        mach_server_name: &str,
+        gpu_device: GpuDeviceReported,
+    ) -> Result<(), String> {
+        let transport = take_over_startup_transport(mach_server_name)?;
+        let connection =
+            HostedConnection::<compositor_control_server::Endpoint, _>::new(transport, move |mut messages| {
+                loop {
+                    let mut handler = MessagesFromControl {
+                        // SAFETY: The caller keeps the core, and nothing else uses it meanwhile.
+                        core: unsafe { &mut *core },
+                        now: MonotonicTime::now(),
+                    };
+                    if !messages.dispatch_next(&mut handler) {
+                        return;
+                    }
+                    handler.core.finish_message(handler.now);
+                }
+            });
+        connection.post(gpu_device);
+        // SAFETY: As above.
+        unsafe { &*core }.browser.replace(Some(connection));
+        Ok(())
+    }
+
+    /// The channel replaces the one that the client had before.
+    pub(super) fn connect_video_presentation_of_client(
+        &self,
+        client_id: WebContentClientId,
+        end: <video_presentation_client::Endpoint as Endpoint>::End,
+    ) {
+        if !self.display_list_chunk_stores.has_client(client_id) {
+            return;
+        }
+        let transport = match end.into_transport() {
+            Ok(transport) => transport,
+            Err(error) => {
+                ak::dbgln!("Compositor: Could not take up a video presentation channel: {error}");
+                return;
+            }
+        };
+        let core: *const Self = self;
+        let effect_receiver = Box::new(move |effect| {
+            // SAFETY: The core owns the channel, which hands over its effects on turns of the event loop of its own, and
+            // none once the core is gone.
+            unsafe { &*core }.apply_video_presentation_effect(client_id, effect, MonotonicTime::now());
+        });
+        self.connect_video_presentation(client_id, transport, effect_receiver);
     }
 
     /// A new channel replaces the one before it, whose requests were for the contexts the process armed then.

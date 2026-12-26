@@ -10,14 +10,19 @@
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::hosted_connection::HostedConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
+use crate::raster_host::NativeHandle;
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::ipc_types::compositor_control_server::messages::SetFontService;
 use libcompositing_rust::ipc_types::{
     compositor_presentation_client, compositor_presentation_server, render_clock_client, render_clock_server,
 };
+use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
 use libgfx_rust::image_frame::ImageFrameHandle;
+use libipc_rust::TransportHandle;
 use libipc_rust::cpp_connection::RawAttachment;
+use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -190,6 +195,12 @@ pub struct FfiCompositorCoreHost {
     pub host: *mut c_void,
     pub post_message_to_web_content:
         unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
+    /// Makes the connection of a client from the end of its channel. Answers false where it cannot.
+    pub connect_web_content: unsafe extern "C" fn(*mut c_void, u64, FfiTransportHandle) -> bool,
+    /// Arguments: the end of the channel to the font service, and its catalog, whose size and generation follow.
+    pub set_font_service: unsafe extern "C" fn(*mut c_void, FfiTransportHandle, NativeHandle, u64, u64),
+    /// Makes what a context of a client is painted with, before the core has the context.
+    pub create_raster_targets_of_context: unsafe extern "C" fn(*mut c_void, u64, u64),
     /// Arguments: the number of the timer, and the delay in nanoseconds. Setting a timer again replaces its delay, and
     /// a timer that fires calls `compositor_core_timer_fired` with its number.
     pub set_timer: unsafe extern "C" fn(*mut c_void, u64, i64),
@@ -273,6 +284,36 @@ impl Host {
                 ak::Span::new(&raw_attachments),
             );
         }
+    }
+
+    /// Answers false where the end cannot be taken up.
+    #[must_use]
+    pub fn connect_web_content(&self, client_id: WebContentClientId, end: impl Into<TransportHandle>) -> bool {
+        let mut is_connected = false;
+        with_transport_handle_for_cpp(end.into(), |handle| {
+            // SAFETY: The host outlives this, and takes the handle over.
+            is_connected = unsafe { (self.ffi.connect_web_content)(self.ffi.host, client_id.0, handle) };
+        });
+        is_connected
+    }
+
+    pub fn set_font_service(&self, message: SetFontService) {
+        #[cfg(unix)]
+        let catalog = message.catalog.0;
+        #[cfg(windows)]
+        let catalog = std::fs::File::from(message.catalog.0).into();
+        let catalog = into_raw_shared_memory_handle(catalog);
+        with_transport_handle_for_cpp(message.end.into(), |end| {
+            // SAFETY: The host outlives this, and takes both handles over.
+            unsafe {
+                (self.ffi.set_font_service)(self.ffi.host, end, catalog, message.catalog_size, message.generation);
+            }
+        });
+    }
+
+    pub fn create_raster_targets_of_context(&self, context_id: CompositorContextId, client_id: WebContentClientId) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.create_raster_targets_of_context)(self.ffi.host, context_id.0, client_id.0) };
     }
 
     /// A client without a render clock channel hears nothing.

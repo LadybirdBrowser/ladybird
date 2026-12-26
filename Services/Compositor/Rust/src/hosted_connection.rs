@@ -30,8 +30,11 @@ impl<Local: Endpoint, Peer: Endpoint> HostedConnection<Local, Peer> {
         take_messages: impl Fn(ArrivedMessages<'_, Local, Peer>) + 'static,
     ) -> io::Result<Rc<Self>> {
         let handle: TransportHandle = end.into();
-        let transport = Transport::from_handle(handle.0)?;
-        Ok(Rc::new_cyclic(|this: &Weak<Self>| {
+        Ok(Self::new(Transport::from_handle(handle.0)?, take_messages))
+    }
+
+    pub fn new(transport: Transport, take_messages: impl Fn(ArrivedMessages<'_, Local, Peer>) + 'static) -> Rc<Self> {
+        Rc::new_cyclic(|this: &Weak<Self>| {
             let this = LoopBoundWeak::new(CoreEventLoop::current(), this.clone());
             let (connection, dispatcher) = DispatcherSlot::connect(transport, move || {
                 this.post(|this| (this.take_messages)(this.dispatcher.take_arrived()));
@@ -41,7 +44,7 @@ impl<Local: Endpoint, Peer: Endpoint> HostedConnection<Local, Peer> {
                 dispatcher,
                 take_messages: Box::new(take_messages),
             }
-        }))
+        })
     }
 
     /// A message for a peer that is gone is dropped.

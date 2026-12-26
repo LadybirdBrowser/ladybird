@@ -53,6 +53,10 @@ impl DisplayListChunkStores {
         self.state.lock().unwrap().clients.entry(client).or_default();
     }
 
+    pub fn clients(&self) -> Vec<WebContentClientId> {
+        self.state.lock().unwrap().clients.keys().copied().collect()
+    }
+
     pub fn has_client(&self, client: WebContentClientId) -> bool {
         self.state.lock().unwrap().clients.contains_key(&client)
     }

@@ -57,6 +57,7 @@ use video_sinks::VideoSinks;
 
 pub struct CompositorCore {
     host: Rc<Host>,
+    browser: RefCell<Option<connections::BrowserConnection>>,
     raster: RasterHost,
     video_sinks: Rc<VideoSinks>,
     still_images: still_images::StillImages,
@@ -201,6 +202,7 @@ impl CompositorCore {
         );
         Self {
             host,
+            browser: RefCell::default(),
             raster,
             video_sinks,
             still_images: still_images::StillImages::default(),

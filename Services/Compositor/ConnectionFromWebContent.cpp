@@ -9,44 +9,37 @@
 
 namespace Compositor {
 
-ConnectionFromWebContent::ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport> transport, NonnullRefPtr<CompositorState> compositor_state, int client_id)
-    : IPC::ConnectionFromClient<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>(*this, move(transport), client_id)
-    , m_compositor_state(move(compositor_state))
-    , m_web_content_client_id(m_compositor_state->register_web_content_client(*this))
-    , m_canvas_host(m_compositor_state->skia_backend_context(), m_registered_image_frames)
+ConnectionFromWebContent::ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport> transport, CompositorState& compositor_state, WebContentClientId client_id)
+    : IPC::ConnectionFromClient<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>(*this, move(transport), static_cast<int>(client_id.value()))
+    , m_compositor_state(compositor_state)
+    , m_web_content_client_id(client_id)
+    , m_canvas_host(m_compositor_state.skia_backend_context(), m_registered_image_frames)
 {
     set_message_readiness_check([this](IPC::Message const& message) {
-        return m_compositor_state->is_web_content_message_ready(m_web_content_client_id, message.message_id());
+        return m_compositor_state.is_web_content_message_ready(m_web_content_client_id, message.message_id());
     });
 }
 
 void ConnectionFromWebContent::did_parse_raw_message(IPC::RawMessage& message)
 {
     if (message.endpoint_magic() == CompositorWebContentServerEndpoint::static_magic())
-        m_compositor_state->prepare_message_from_web_content(m_web_content_client_id, message);
+        m_compositor_state.prepare_message_from_web_content(m_web_content_client_id, message);
 }
 
 void ConnectionFromWebContent::die()
 {
     auto protector = NonnullRefPtr { *this };
-    m_compositor_state->destroy_contexts_for_web_content_client(*this);
-    if (m_on_death)
-        m_on_death(*this);
+    m_compositor_state.destroy_contexts_for_web_content_client(*this);
 }
 
 void ConnectionFromWebContent::connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end)
 {
-    m_compositor_state->connect_image_decoder(web_content_client_id(), end);
-}
-
-void ConnectionFromWebContent::notify_compositor_lost()
-{
-    async_did_lose_compositor();
+    m_compositor_state.connect_image_decoder(web_content_client_id(), end);
 }
 
 ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromWebContent::handle_raw(IPC::RawMessage& message)
 {
-    auto outcome = m_compositor_state->handle_message_from_web_content(web_content_client_id(), message);
+    auto outcome = m_compositor_state.handle_message_from_web_content(web_content_client_id(), message);
     if (outcome.misbehavior.has_value()) {
         did_misbehave(outcome.misbehavior->characters());
         return nullptr;
@@ -56,7 +49,7 @@ ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromWebContent::handle_raw(IPC::Ra
 
 bool ConnectionFromWebContent::context_is_owned_by_this_connection(Web::CompositorContextId context_id)
 {
-    switch (m_compositor_state->check_context_owner(context_id, web_content_client_id())) {
+    switch (m_compositor_state.check_context_owner(context_id, web_content_client_id())) {
     case CompositorState::ContextOwnerCheckResult::OwnedByClient:
         return true;
     case CompositorState::ContextOwnerCheckResult::ContextUnavailable:
@@ -73,7 +66,7 @@ void ConnectionFromWebContent::destroy_context(Web::CompositorContextId context_
 {
     if (!context_is_owned_by_this_connection(context_id))
         return;
-    m_compositor_state->destroy_context(context_id);
+    m_compositor_state.destroy_context(context_id);
 }
 
 void ConnectionFromWebContent::register_typeface(Compositing::TypefaceRegistration registration)
@@ -97,8 +90,8 @@ void ConnectionFromWebContent::register_encoded_images(Vector<Compositing::Encod
 {
     for (auto& image : images) {
         if (image.animation.has_value()) {
-            m_compositor_state->register_animated_image(*this, image);
-        } else if (!m_compositor_state->register_still_image(*this, image)) {
+            m_compositor_state.register_animated_image(*this, image);
+        } else if (!m_compositor_state.register_still_image(*this, image)) {
             did_misbehave("WebContent registered an encoded image with pixels of another one");
             return;
         }
@@ -108,7 +101,7 @@ void ConnectionFromWebContent::register_encoded_images(Vector<Compositing::Encod
 
 void ConnectionFromWebContent::unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id)
 {
-    m_compositor_state->unregister_encoded_image(*this, image_frame_id);
+    m_compositor_state.unregister_encoded_image(*this, image_frame_id);
     m_registered_image_frames.unregister_image_frame(image_frame_id);
 }
 
@@ -116,7 +109,7 @@ void ConnectionFromWebContent::describe_display_list_fonts(Web::CompositorContex
 {
     if (!context_is_owned_by_this_connection(context_id))
         return;
-    if (!m_compositor_state->describe_display_list_fonts(context_id, fonts, m_registered_typefaces))
+    if (!m_compositor_state.describe_display_list_fonts(context_id, fonts, m_registered_typefaces))
         did_misbehave("WebContent described a font of a typeface it has not registered");
 }
 
@@ -128,7 +121,7 @@ void ConnectionFromWebContent::describe_canvas_2d_fonts(Vector<Compositing::Disp
 
 void ConnectionFromWebContent::stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Optional<Gfx::ShareableBitmap> target_bitmap)
 {
-    if (!m_compositor_state->stage_rasterization(*this, token, fonts, image_frame_ids, m_registered_typefaces, move(target_bitmap)))
+    if (!m_compositor_state.stage_rasterization(*this, token, fonts, image_frame_ids, m_registered_typefaces, move(target_bitmap)))
         did_misbehave("WebContent staged a rasterization under a token in use, or with a typeface or an image frame it has not registered");
 }
 
@@ -137,7 +130,7 @@ Messages::CompositorWebContentServer::DragImageForTestingResponse ConnectionFrom
     if (!context_is_owned_by_this_connection(context_id))
         return { {}, {} };
     Optional<Gfx::Color> pixel_color;
-    auto rect = m_compositor_state->drag_image_for_testing(*this, context_id, pixel, pixel_color);
+    auto rect = m_compositor_state.drag_image_for_testing(*this, context_id, pixel, pixel_color);
     return { rect, pixel_color };
 }
 

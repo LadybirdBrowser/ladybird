@@ -182,6 +182,10 @@ fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "CompositorWebContentServerEndpoint.rs",
         ),
         (
+            "Services/Compositor/CompositorControlClient.ipc",
+            "CompositorControlClientEndpoint.rs",
+        ),
+        (
             "Services/Compositor/CompositorControlServer.ipc",
             "CompositorControlServerEndpoint.rs",
         ),
