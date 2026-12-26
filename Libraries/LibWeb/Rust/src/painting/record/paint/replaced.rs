@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::painting::display_list::device_pixels::rounded_device_position;
 use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::Observer;
@@ -43,8 +44,9 @@ fn replaced_content_device_rect<O: Observer>(recorder: &PaintRecorder<'_, O>, pa
     // Each edge of the content box is rounded where it lies, rather than inset by a padding width rounded on its own:
     // A padding that rounds up on both sides would otherwise empty a content box that has room for a device pixel.
     let scale = converter.device_pixels_per_css_pixel();
-    let rounded_edge =
-        |edge: i32, css_inset: CssPixels| (f64::from(edge) + css_inset.to_double() * scale).round() as i32;
+    let rounded_edge = |edge: i32, css_inset: CssPixels| {
+        rounded_device_position(f64::from(edge) + css_inset.to_double() * scale) as i32
+    };
     let left = rounded_edge(padding_edges.x, content_box.x - padding_box.x);
     let top = rounded_edge(padding_edges.y, content_box.y - padding_box.y);
     let right = rounded_edge(padding_edges.right(), content_box.right() - padding_box.right());
