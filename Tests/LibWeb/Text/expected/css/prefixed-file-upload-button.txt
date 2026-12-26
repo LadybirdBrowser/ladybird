@@ -1,0 +1,8 @@
+::-webkit-file-upload-button: true
+::-webkit-file-upload-button(): false
+::-webkit-file-upload-button:hover: true
+::-webkit-file-upload-button:focus-visible: true
+::-webkit-file-upload-button:disabled: false
+::-webkit-file-upload-button.active: false
+Button color: rgb(5, 6, 7)
+Prefixed lookup is empty: true
