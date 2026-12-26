@@ -1321,6 +1321,14 @@ impl TabAccess {
                 })
             }
             ("remove", [ids]) => Ok(Action::Remove(tab_ids_of(ids)?)),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/ungroup
+            // All tabs are already ungrouped. As in other browsers, that is a successful no-op for valid IDs.
+            ("ungroup", [ids]) => {
+                if tab_ids_of(ids)?.is_empty() {
+                    return Err("At least one tab ID is required".to_owned());
+                }
+                Ok(Action::Result("null".to_owned()))
+            }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard
             // FIXME: Unload the tabs once a tab that the browser unloaded keeps its ID, rather than being replaced by one
             //        that loads later as a new tab.
@@ -1451,7 +1459,7 @@ impl TabAccess {
                 "query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage"
                 | "executeScript" | "insertCSS" | "removeCSS" | "discard" | "duplicate" | "goBack" | "goForward"
                 | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings" | "warmup" | "detectLanguage" | "move"
-                | "highlight",
+                | "highlight" | "ungroup",
                 _,
             ) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("tabs.{function}() is not supported")),

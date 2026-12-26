@@ -3307,7 +3307,7 @@
             moveInSuccession: notSupported(isChrome, "tabs.moveInSuccession"),
             // NB: The browser has no groups of tabs.
             group: notSupported(takesCallbacks, "tabs.group"),
-            ungroup: notSupported(isChrome, "tabs.ungroup"),
+            ungroup: tabsFunction("ungroup", args => args, nothing, isChrome),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: (tabId, info) => connectToTab(tabId, info, isChrome),
             sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
