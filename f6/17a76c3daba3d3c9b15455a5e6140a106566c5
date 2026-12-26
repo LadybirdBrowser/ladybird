@@ -1,0 +1,10 @@
+Ladybird paints the shadow of the unbroken inline strip and clips
+it at each break. Chrome 159.0.8154.113, Firefox 151.0 and WebKit
+26.5 all omitted the vertical shadow edges at both breaks in the
+three horizontal cases, though the exact shadow extents varied.
+
+Blink passes the sides to paint from InlineBoxFragmentPainterBase::
+PaintNormalBoxShadow(). WebKit supplies the closed box edges from
+InlineBoxPainter::paintBoxShadow(). Gecko gets the joined border
+box by calling BoxDecorationRectForBorder() in nsCSSRendering::
+GetShadowRect(), and clips the shadow to the fragment.
