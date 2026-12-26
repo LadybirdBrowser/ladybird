@@ -2,7 +2,7 @@
 // the query of this page.
 (async () => {
     const tab = await browser.tabs.getCurrent();
-    const popup = `popup/loading-popup.html${location.search}${location.hash}`;
+    const popup = `../popup/loading-popup.html${location.search}${location.hash}`;
     await browser.browserAction.setPopup({ popup, tabId: tab.id });
     parent.postMessage({ ready: true }, "*");
 })();

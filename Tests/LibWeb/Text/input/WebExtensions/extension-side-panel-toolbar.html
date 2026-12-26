@@ -17,7 +17,7 @@
             const error = await internals.clickExtensionAction(panel.id);
             if (error) throw new Error(error);
             println(`onClicked: ${(await nextMessage(message => message.clicked)).clicked}`);
-            await panel.state({ popup: "global.html" });
+            await panel.state({ popup: "/global.html" });
             await panel.click();
             println(`Popup open: ${internals.extensionPopupState() !== "null"}`);
             await panel.state({ enabled: false });

@@ -49,6 +49,7 @@ window badge in tab: "9"
 window overrides: {"title":"Window","badgeText":"9","badgeBackgroundColor":[0,0,0,0],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":"moz-extension://<uuid>/war/action-page.html?window"}
 tab after clearing window: "Global"
 popup: ""
+relative popup: "<base>/war/action-page.html?relative#test"
 popup of the tab: "<base>/war/action-page.html?popup"
 global popup: ""
 outside popup: error: The popup is not a file of the extension

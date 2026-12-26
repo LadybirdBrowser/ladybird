@@ -4905,6 +4905,13 @@
         );
     }
 
+    function popupArguments(args) {
+        // An empty string disables the popup and null clears the override.
+        const details = args[0];
+        if (details.popup) details.popup = resolveExtensionPageURL(details.popup);
+        return args;
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
@@ -4962,7 +4969,7 @@
             getTitle: getter("getTitle"),
             setTitle: propertySetter("setTitle", "title", firstArgument, isChrome || namespaceName !== "pageAction"),
             getPopup: getter("getPopup"),
-            setPopup: propertySetter("setPopup", "popup", firstArgument, isChrome || namespaceName !== "pageAction"),
+            setPopup: propertySetter("setPopup", "popup", popupArguments, isChrome || namespaceName !== "pageAction"),
             setIcon: checkedCall(
                 "setIcon",
                 1,

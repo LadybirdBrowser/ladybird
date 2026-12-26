@@ -408,8 +408,7 @@ impl ActionState {
         self.namespace
     }
 
-    // INTEROP: The popup that the extension sets is a URL relative to the extension's base URL, so that one of the
-    //          extension's own URLs, as runtime.getURL() and getPopup() give them, names its file too.
+    // The calling page resolves a relative popup URL. Check that the result names a file of this extension.
     fn popup_url_path_of(&self, extension: &Extension, popup: &str) -> Result<String, String> {
         let not_a_file = || "The popup is not a file of the extension".to_owned();
         let base_url = parse_url(self.base_url.as_str()).ok_or_else(not_a_file)?;
