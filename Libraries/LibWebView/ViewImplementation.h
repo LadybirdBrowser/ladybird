@@ -839,6 +839,10 @@ public:
     // user, is empty for an opaque origin.
     Function<void(bool locked, String const& host)> on_pointer_lock_change;
     Function<void(Color current_color)> on_request_color_picker;
+    // The page whose picker is open is gone, so nothing waits for an answer.
+    Function<void()> on_withdraw_color_picker;
+    Function<void()> on_withdraw_date_picker;
+    Function<void()> on_withdraw_file_picker;
     Function<void(Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum)> on_request_date_picker;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_request_geolocation_position;
     Function<void(WebContentPage& requesting_page, u64 request_id)> on_cancel_geolocation_position_request;

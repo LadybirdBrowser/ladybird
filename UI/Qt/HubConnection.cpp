@@ -1428,6 +1428,24 @@ void HubConnection::view_request_color_picker(u64 view_id, Color current_color)
         view->on_request_color_picker(move(current_color));
 }
 
+void HubConnection::view_withdraw_color_picker(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_withdraw_color_picker)
+        view->on_withdraw_color_picker();
+}
+
+void HubConnection::view_withdraw_date_picker(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_withdraw_date_picker)
+        view->on_withdraw_date_picker();
+}
+
+void HubConnection::view_withdraw_file_picker(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_withdraw_file_picker)
+        view->on_withdraw_file_picker();
+}
+
 void HubConnection::view_cancel_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_cancel_permission_prompt)

@@ -461,6 +461,9 @@ public:
     decltype(Hub::View::on_exit_fullscreen_window) on_exit_fullscreen_window;
     decltype(Hub::View::on_pointer_lock_change) on_pointer_lock_change;
     decltype(Hub::View::on_request_color_picker) on_request_color_picker;
+    decltype(Hub::View::on_withdraw_color_picker) on_withdraw_color_picker;
+    decltype(Hub::View::on_withdraw_date_picker) on_withdraw_date_picker;
+    decltype(Hub::View::on_withdraw_file_picker) on_withdraw_file_picker;
     decltype(Hub::View::on_request_date_picker) on_request_date_picker;
     decltype(Hub::View::on_request_permission) on_request_permission;
     Function<void(WebView::PermissionPromptRequest const&)> on_cancel_permission_prompt;

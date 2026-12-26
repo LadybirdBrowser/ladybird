@@ -349,7 +349,15 @@ void PageDialogs::connect_questions()
 
 void PageDialogs::connect_pickers()
 {
+    m_view.on_withdraw_color_picker = [this] { withdraw_color_picker(); };
+    m_view.on_withdraw_date_picker = [this] { withdraw_date_picker(); };
+    m_view.on_withdraw_file_picker = [this] { withdraw_file_picker(); };
+
     m_view.on_request_color_picker = [this](Color current_color) {
+        if (m_color_picker_dialog) {
+            m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+            return;
+        }
         m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &m_view);
 
         auto& dialog = *m_color_picker_dialog;
@@ -574,6 +582,38 @@ void PageDialogs::did_commit_navigation()
     m_javascript_dialogs_blocked_for_document = false;
 }
 
+void PageDialogs::withdraw_color_picker()
+{
+    if (!m_color_picker_dialog)
+        return;
+    auto* dialog = m_color_picker_dialog.data();
+    m_color_picker_dialog = nullptr;
+    QObject::disconnect(dialog, nullptr, this, nullptr);
+    dialog->close();
+    dialog->deleteLater();
+}
+
+void PageDialogs::withdraw_date_picker()
+{
+    if (!m_date_picker_dialog)
+        return;
+    auto* dialog = m_date_picker_dialog.data();
+    m_date_picker_dialog = nullptr;
+    QObject::disconnect(dialog, nullptr, this, nullptr);
+    dialog->close();
+    dialog->deleteLater();
+}
+
+void PageDialogs::withdraw_file_picker()
+{
+    if (!m_file_picker_dialog)
+        return;
+    auto* dialog = m_file_picker_dialog.data();
+    m_file_picker_dialog = nullptr;
+    QObject::disconnect(dialog, nullptr, this, nullptr);
+    dialog->close();
+}
+
 void PageDialogs::did_crash()
 {
     m_suppress_javascript_dialogs_until_navigation = false;
@@ -582,28 +622,9 @@ void PageDialogs::did_crash()
         m_javascript_dialog->reset();
     show_the_waiting_authentication_request();
 
-    // Close pickers owned by the crashed renderer with their completion signals disconnected; they
-    // must not reply to its replacement.
-    if (m_color_picker_dialog) {
-        auto* dialog = m_color_picker_dialog.data();
-        m_color_picker_dialog = nullptr;
-        QObject::disconnect(dialog, nullptr, this, nullptr);
-        dialog->close();
-        dialog->deleteLater();
-    }
-    if (m_date_picker_dialog) {
-        auto* dialog = m_date_picker_dialog.data();
-        m_date_picker_dialog = nullptr;
-        QObject::disconnect(dialog, nullptr, this, nullptr);
-        dialog->close();
-        dialog->deleteLater();
-    }
-    if (m_file_picker_dialog) {
-        auto* dialog = m_file_picker_dialog.data();
-        m_file_picker_dialog = nullptr;
-        QObject::disconnect(dialog, nullptr, this, nullptr);
-        dialog->close();
-    }
+    withdraw_color_picker();
+    withdraw_date_picker();
+    withdraw_file_picker();
     if (m_external_url_confirmation_dialog)
         m_external_url_confirmation_dialog->close();
     if (m_paste_popover)

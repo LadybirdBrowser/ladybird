@@ -64,6 +64,10 @@ private:
     void connect_javascript_dialogs();
     void connect_questions();
     void connect_pickers();
+    // These close what a page asked the user, without an answer.
+    void withdraw_color_picker();
+    void withdraw_date_picker();
+    void withdraw_file_picker();
     void will_open_javascript_dialog();
     void show_the_waiting_authentication_request();
     void update_page_cover();
