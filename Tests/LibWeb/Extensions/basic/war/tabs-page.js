@@ -180,16 +180,21 @@ addEventListener("message", async event => {
     );
     report(`onUpdated filters: ${[...matchingUpdates].sort().join(", ")}`);
     browser.tabs.onUpdated.removeListener(onStatus);
-    try {
-        browser.tabs.onUpdated.addListener(onStatus, { properties: ["bogus"] });
-    } catch (error) {
-        report(`onUpdated invalid property: ${error.name}, registered ${browser.tabs.onUpdated.hasListener(onStatus)}`);
-    }
-
-    try {
-        browser.tabs.onUpdated.addListener(onStatus, { urls: ["not a match pattern"] });
-    } catch (error) {
-        report(`onUpdated invalid URL: ${error.name}, registered ${browser.tabs.onUpdated.hasListener(onStatus)}`);
+    for (const [description, filter] of [
+        ["invalid property", { properties: ["bogus"] }],
+        ["invalid URL", { urls: [42] }],
+        ["empty properties", { properties: [] }],
+        ["empty URLs", { urls: [] }],
+        ["unknown key", { url: [first] }],
+    ]) {
+        try {
+            browser.tabs.onUpdated.addListener(onStatus, filter);
+        } catch (error) {
+            report(
+                `onUpdated ${description}: ${error.name}, registered ${browser.tabs.onUpdated.hasListener(onStatus)}`
+            );
+        }
+        browser.tabs.onUpdated.removeListener(onStatus);
     }
 
     const copy = await browser.tabs.duplicate(tab.id, { active: false });

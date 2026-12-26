@@ -256,12 +256,33 @@
     for (let i = 0; i < windowsEventNames.length; ++i)
         call(ArrayPrototypePush, hubEventNames, ["windows", windowsEventNames[i]]);
 
+    function checkPropertyNames(object, allowed, parameter, method) {
+        const keys = ObjectKeys(object);
+        const unexpected = [];
+        for (let i = 0; i < keys.length; ++i) {
+            if (!call(ArrayPrototypeIncludes, allowed, keys[i])) call(ArrayPrototypePush, unexpected, keys[i]);
+        }
+        if (unexpected.length !== 0) {
+            const reason =
+                unexpected.length === 1
+                    ? `Unexpected property "${unexpected[0]}"`
+                    : `Unexpected properties: ${call(ArrayPrototypeJoin, call(ArrayPrototypeSort, unexpected), ", ")}`;
+            throw new TypeErrorConstructor(`Type error for parameter ${parameter} (${reason}) for ${method}.`);
+        }
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated
     // Keep the filter as it was at registration. A listener receives only the changes it asked for.
     function wrapTabUpdateListener(listener, filter) {
         if (filter == null) return listener;
         if (typeof filter !== "object" || ArrayIsArray(filter))
             throw new TypeErrorConstructor("The filter must be an object");
+        checkPropertyNames(
+            filter,
+            ["tabId", "windowId", "cookieStoreId", "properties", "urls"],
+            "filter",
+            "tabs.onUpdated"
+        );
         const { tabId, windowId, cookieStoreId, properties, urls } = filter;
         if (tabId != null && !NumberIsInteger(tabId)) throw new TypeErrorConstructor("The tab ID is not an integer");
         if (windowId != null && !NumberIsInteger(windowId))
@@ -270,12 +291,14 @@
             throw new TypeErrorConstructor("The cookie store ID is not a string");
         let matchesURL = null;
         if (urls != null) {
-            if (!ArrayIsArray(urls)) throw new TypeErrorConstructor("urls is not an array");
+            if (!ArrayIsArray(urls) || urls.length === 0)
+                throw new TypeErrorConstructor("urls must be a non-empty array");
             matchesURL = compileTabUrlFilter(urls, new URLConstructor(bootstrap.baseURL).hostname);
         }
         let wanted = null;
         if (properties != null) {
-            if (!ArrayIsArray(properties)) throw new TypeErrorConstructor("properties is not an array");
+            if (!ArrayIsArray(properties) || properties.length === 0)
+                throw new TypeErrorConstructor("properties must be a non-empty array");
             wanted = new MapConstructor();
             for (let i = 0; i < properties.length; ++i) {
                 const property = properties[i];
@@ -1759,19 +1782,7 @@
         const query = args[0];
         if (args.length !== 1 || query === null || typeof query !== "object" || ArrayIsArray(query))
             throw new TypeErrorConstructor("Incorrect argument types for tabs.query.");
-        const keys = ObjectKeys(query);
-        const unexpected = [];
-        for (let i = 0; i < keys.length; ++i) {
-            if (!call(ArrayPrototypeIncludes, bootstrap.tabQueryKeys, keys[i]))
-                call(ArrayPrototypePush, unexpected, keys[i]);
-        }
-        if (unexpected.length !== 0) {
-            const reason =
-                unexpected.length === 1
-                    ? `Unexpected property "${unexpected[0]}"`
-                    : `Unexpected properties: ${call(ArrayPrototypeJoin, call(ArrayPrototypeSort, unexpected), ", ")}`;
-            throw new TypeErrorConstructor(`Type error for parameter queryInfo (${reason}) for tabs.query.`);
-        }
+        checkPropertyNames(query, bootstrap.tabQueryKeys, "queryInfo", "tabs.query");
         return [query];
     }
 

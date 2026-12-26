@@ -21,6 +21,9 @@ onUpdated current window: true
 onUpdated filters: combined, store, tab, url, window
 onUpdated invalid property: TypeError, registered false
 onUpdated invalid URL: TypeError, registered false
+onUpdated empty properties: TypeError, registered false
+onUpdated empty URLs: TypeError, registered false
+onUpdated unknown key: TypeError, registered false
 duplicate: true, ID second
 discard: error: tabs.discard() is not supported, warmup: undefined
 detectLanguage: und
