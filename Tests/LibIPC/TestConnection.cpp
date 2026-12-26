@@ -11,6 +11,7 @@
 #include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/MemoryStream.h>
+#include <AK/NumericLimits.h>
 #include <AK/Queue.h>
 #include <AK/RefPtr.h>
 #include <AK/Vector.h>
@@ -20,8 +21,11 @@
 #include <LibIPC/Connection.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+#include <LibIPC/Limits.h>
 #include <LibIPC/Message.h>
+#include <LibIPC/Reply.h>
 #include <LibIPC/Stub.h>
+#include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibIPC/Transport.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibTest/TestCase.h>
@@ -688,6 +692,165 @@ TEST_CASE(sync_request_to_a_closed_peer_dies_from_the_event_loop)
         ;
     EXPECT(connection->die_count() > 0);
     EXPECT_EQ(connection->lost_peer_during_sync_request_count(), 1u);
+}
+
+static IPC::MessageBuffer message_that_is_too_big_to_send()
+{
+    Vector<IPC::Attachment> attachments;
+    attachments.resize(IPC::MAX_MESSAGE_FD_COUNT + 1);
+    return { MUST(TestMessage { TARGET_MESSAGE_ID }.encode()).take_data(), move(attachments) };
+}
+
+static void pump_until(Core::EventLoop& loop, Function<bool()> const& condition)
+{
+    auto deadline = MonotonicTime::now() + AK::Duration::from_seconds(10);
+    while (!condition() && MonotonicTime::now() < deadline)
+        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+    // Anything that comes after what this waited for shows up here.
+    while (loop.pump(Core::EventLoop::WaitMode::PollForEvents) != 0)
+        ;
+}
+
+TEST_CASE(posting_a_message_that_is_too_big_ends_the_connection_from_the_event_loop)
+{
+    Core::EventLoop loop;
+
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    CountingStub stub;
+    auto connection = TestConnection::construct(stub, move(pair.local));
+    CountingStub peer_stub;
+    auto peer = TestConnection::construct(peer_stub, TRY_OR_FAIL(pair.remote_handle.create_transport()));
+
+    size_t reply_count = 0;
+    auto request = MUST(TestMessage { OTHER_MESSAGE_ID }.encode());
+    connection->send_request(request, OTHER_MESSAGE_ID, { [&](auto reply) {
+        ++reply_count;
+        EXPECT(reply.is_error());
+    } });
+
+    for (size_t i = 0; i < 2; ++i) {
+        auto message = message_that_is_too_big_to_send();
+        EXPECT(connection->post_message(message).is_error());
+        EXPECT(!connection->is_open());
+    }
+    EXPECT_EQ(connection->die_count(), 0u);
+    EXPECT_EQ(reply_count, 0u);
+
+    pump_until(loop, [&] { return connection->die_count() > 0 && peer->die_count() > 0 && reply_count > 0; });
+    EXPECT_EQ(connection->die_count(), 1u);
+    EXPECT_EQ(peer->die_count(), 1u);
+    EXPECT_EQ(reply_count, 1u);
+}
+
+TEST_CASE(posting_a_message_that_is_too_big_before_shutting_down_ends_the_connection_once)
+{
+    Core::EventLoop loop;
+
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    CountingStub stub;
+    auto connection = TestConnection::construct(stub, move(pair.local));
+
+    auto message = message_that_is_too_big_to_send();
+    EXPECT(connection->post_message(message).is_error());
+    connection->shutdown();
+    EXPECT_EQ(connection->die_count(), 1u);
+
+    message = message_that_is_too_big_to_send();
+    EXPECT(connection->post_message(message).is_error());
+
+    pump_until(loop, [] { return true; });
+    EXPECT_EQ(connection->die_count(), 1u);
+}
+
+TEST_CASE(sync_request_that_is_too_big_ends_the_connection)
+{
+    Core::EventLoop loop;
+
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    CountingStub stub;
+    auto connection = TestConnection::construct(stub, move(pair.local));
+
+    auto request = message_that_is_too_big_to_send();
+    EXPECT(connection->post_sync_request(request, TARGET_MESSAGE_ID).is_error());
+    EXPECT_EQ(connection->die_count(), 0u);
+
+    pump_until(loop, [&] { return connection->die_count() > 0; });
+    EXPECT_EQ(connection->die_count(), 1u);
+}
+
+TEST_CASE(posting_a_message_that_is_too_big_from_another_thread_ends_the_connection)
+{
+    Core::EventLoop loop;
+
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    CountingStub stub;
+    auto connection = TestConnection::construct(stub, move(pair.local));
+    auto poster = IPC::ThreadSafeMessagePoster::create(connection->transport());
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA Atomic<bool> was_posted { false };
+    auto thread = Threading::Thread::construct("Sender"sv, [poster, &was_posted]() -> intptr_t {
+        auto message = message_that_is_too_big_to_send();
+        was_posted = poster->try_post(message);
+        return 0;
+    });
+    thread->start();
+    // The thread's message ends this wait as well.
+    EXPECT(!connection->call_wait_for_specific_endpoint_message_impl(TEST_MAGIC, TARGET_MESSAGE_ID));
+    TRY_OR_FAIL(thread->join());
+    EXPECT(!was_posted.load());
+
+    pump_until(loop, [&] { return connection->die_count() > 0; });
+    EXPECT_EQ(connection->die_count(), 1u);
+    poster->detach_from_transport();
+}
+
+TEST_CASE(a_message_with_a_field_that_is_too_long_to_encode_is_too_big_to_send)
+{
+    Core::EventLoop loop;
+
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    CountingStub stub;
+    auto connection = TestConnection::construct(stub, move(pair.local));
+
+    auto message = TRY_OR_FAIL(TestMessage { TARGET_MESSAGE_ID }.encode());
+    IPC::Encoder encoder { message };
+    EXPECT(!message.is_too_big_to_send());
+    TRY_OR_FAIL(encoder.encode_size(static_cast<size_t>(NumericLimits<u32>::max()) + 1));
+    TRY_OR_FAIL(encoder.encode("The rest of the message"sv));
+    EXPECT(message.is_too_big_to_send());
+
+    size_t reply_count = 0;
+    connection->send_request(message, TARGET_MESSAGE_ID, { [&](auto reply) {
+        ++reply_count;
+        EXPECT(reply.is_error());
+    } });
+    pump_until(loop, [&] { return connection->die_count() > 0 && reply_count > 0; });
+    EXPECT_EQ(connection->die_count(), 1u);
+    EXPECT_EQ(reply_count, 1u);
+}
+
+TEST_CASE(a_reply_that_is_too_big_to_send_lets_go_of_the_request)
+{
+    auto pair = TRY_OR_FAIL(IPC::Transport::create_paired());
+    auto peer = TRY_OR_FAIL(pair.remote_handle.create_transport());
+    auto poster = IPC::ThreadSafeMessagePoster::create(*pair.local);
+
+    TestMessage request { TARGET_MESSAGE_ID };
+    request.set_request_id(7);
+    request.set_reply_poster(poster);
+    IPC::Reply<> reply { request, []() -> ErrorOr<IPC::MessageBuffer> { return message_that_is_too_big_to_send(); } };
+    reply();
+    EXPECT(pair.local->is_open());
+
+    peer->wait_until_readable();
+    Vector<IPC::MessageHeader> headers;
+    (void)peer->read_as_many_messages_as_possible_without_blocking([&](auto&& message) {
+        headers.append(*IPC::MessageHeader::read(message.bytes.bytes()));
+    });
+    EXPECT_EQ(headers.size(), 1uz);
+    EXPECT_EQ(headers[0].message_id, IPC::ABANDONED_REQUEST_MESSAGE_ID);
+    EXPECT_EQ(headers[0].request_id, 7u);
+    poster->detach_from_transport();
 }
 
 TEST_CASE(sync_wait_on_a_closed_peer_that_owns_this_process_shuts_down)

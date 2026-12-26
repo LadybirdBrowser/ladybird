@@ -923,10 +923,11 @@ impl MessagePortTransport {
             return false;
         };
         let mut encoder = Encoder::new();
-        message.encode_into(&mut encoder).expect("a message record encodes");
+        if let Err(error) = message.encode_into(&mut encoder) {
+            ak::warnln!("Failed to encode message: {error:?}");
+            return false;
+        }
         let (bytes, attachments) = encoder.finish();
-        assert!(bytes.len() <= libipc_rust::MAX_MESSAGE_PAYLOAD_SIZE);
-        assert!(attachments.len() <= libipc_rust::MAX_MESSAGE_ATTACHMENT_COUNT);
         if let Err(error) = socket.post_message(bytes, attachments) {
             ak::warnln!("Failed to post message: {error}");
             return false;

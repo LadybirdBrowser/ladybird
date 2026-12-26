@@ -912,7 +912,8 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
 
 Vector<WebView::ProcessSnapshot> Application::process_snapshots()
 {
-    auto snapshots = HubConnection::the().process_snapshots();
+    auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ProcessSnapshots>();
+    auto snapshots = response ? response->take_processes() : Vector<WebView::ProcessSnapshot> {};
 
     // NB: The Hub knows the processes that it launched. Only this one can always tell how it is doing itself.
     if (m_ui_process_statistics.processes.is_empty()) {

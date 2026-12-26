@@ -1424,14 +1424,16 @@ void PageClient::publish_accessibility_tree(bool whole_tree_requested)
     };
 
     // The UI has the tree of the document it was last sent, which is not this one's when the page shows another.
-    auto change = document->build_accessibility_tree_change(whole_tree_requested || m_last_accessibility_publish_document_id != document->unique_id());
+    auto change = document->build_accessibility_tree_change(whole_tree_requested || m_must_publish_whole_accessibility_tree || m_last_accessibility_publish_document_id != document->unique_id());
     if (change.is_whole_tree) {
         auto tree = WebView::EncodedAccessibilityTree::encode(change.nodes);
         change.nodes = {};
         if (tree.is_error()) {
             dbgln("Unable to encode the accessibility tree: {}", tree.error());
+            m_must_publish_whole_accessibility_tree = true;
             return;
         }
+        m_must_publish_whole_accessibility_tree = false;
         client().async_did_get_accessibility_tree(m_id, ++m_accessibility_tree_sequence, tree.release_value());
         return;
     }

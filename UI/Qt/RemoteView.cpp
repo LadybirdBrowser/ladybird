@@ -504,14 +504,18 @@ bool RemoteView::needs_beforeunload_check() const
 
 Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> RemoteView::session_history_traversal_items(int direction) const
 {
-    return HubConnection::the().view_session_history_traversal_items(view_id(), direction);
+    auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ViewSessionHistoryTraversalItems>(view_id(), direction);
+    return response ? response->take_items() : Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> {};
 }
 
-WebView::SessionHistorySnapshot RemoteView::session_history_snapshot() const
+Optional<WebView::SessionHistorySnapshot> RemoteView::session_history_snapshot() const
 {
     if (m_view_id == 0)
         return m_session_history_snapshot_once_opened.value_or({});
-    return HubConnection::the().view_session_history_snapshot(view_id()).value_or({});
+    auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ViewSessionHistorySnapshot>(view_id());
+    if (!response)
+        return {};
+    return response->take_snapshot();
 }
 
 ErrorOr<void> RemoteView::restore_session_history_from_snapshot(WebView::SessionHistorySnapshot snapshot)

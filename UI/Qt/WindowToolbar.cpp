@@ -2414,7 +2414,8 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     //     itself, as other browsers show them.
     if (m_tab && m_tab->is_loaded()) {
         auto view_id = m_tab->view().view_id();
-        for (auto const& extension_menu : HubConnection::the().extension_button_menu_items(view_id, extension_id)) {
+        auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ExtensionButtonMenuItems>(view_id, extension_id);
+        for (auto const& extension_menu : response ? response->take_menus() : Vector<WebView::ExtensionMenu> {}) {
             menu->addSeparator();
             add_extension_menu_items(*menu, view_id, extension_menu.items);
         }

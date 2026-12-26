@@ -1,10 +1,13 @@
 // Copyright (c) 2026-present, the Ladybird developers.
 
+#include <LibIPC/File.h>
+
 endpoint RustConnectionServer
 {
     note(u32 number) =|
     add(u32 a, u32 b) => (u32 sum)
     add_after_doubling(u32 a, u32 b) => (u32 sum)
     double_through_client(u32 number) =|
+    open_files(u32 count) => (Vector<IPC::File> files)
     stop() =|
 }

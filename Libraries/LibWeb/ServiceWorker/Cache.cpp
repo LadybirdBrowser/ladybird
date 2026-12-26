@@ -175,24 +175,24 @@ static CacheQueryParameters query_parameters(bool ignore_search, bool ignore_met
     return { .ignore_search = ignore_search, .ignore_method = ignore_method, .ignore_vary = ignore_vary };
 }
 
-static CachedRequest cached_request_from(Request const& request)
+static ErrorOr<CachedRequest> cached_request_from(Request const& request)
 {
     // NB: A request that add() or addAll() fetched keeps the URL it was made with, wherever it was redirected to.
     auto description = describe_request(request);
     description.url_list = request.url_list();
     description.redirect_chain = request.redirect_chain();
-    return {
+    return CachedRequest {
         .method = request.method(),
         .url_list = request.url_list(),
         .header_list = request.header_list()->headers(),
-        .description = description_bytes(description),
+        .description = TRY(description_bytes(description)),
     };
 }
 
-static CachedResponse cached_response_from(ResponseView const& response)
+static ErrorOr<CachedResponse> cached_response_from(ResponseView const& response)
 {
-    return {
-        .description = description_bytes(describe_response(*response.record())),
+    return CachedResponse {
+        .description = TRY(description_bytes(describe_response(*response.record()))),
         .body = {},
     };
 }
@@ -206,6 +206,13 @@ static Utf16String cache_name_from(u16 const* cache_name, size_t length)
 
 static void cache_storage_operation_finished(HTML::EnvironmentSettingsObject&, GC::Cell&, CacheStorageResult);
 
+static void queue_failure(HTML::EnvironmentSettingsObject& settings, GC::Cell& callback, CacheStorageError error)
+{
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, settings, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { callback }, error), [](auto& callback, auto& error) {
+        web_rust_service_worker_cache_operation_failed(*callback, to_underlying(error));
+    }));
+}
+
 // The Hub holds the caches, and runs the steps of the methods that work on them.
 static void perform(HTML::EnvironmentSettingsObject& settings, GC::Cell& callback, CacheStorageRequest request)
 {
@@ -216,9 +223,7 @@ static void perform(HTML::EnvironmentSettingsObject& settings, GC::Cell& callbac
         return;
 
     // Without a Hub to hold the caches, there are none to use.
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, settings, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { callback }), [](auto& callback) {
-        web_rust_service_worker_cache_operation_failed(*callback, to_underlying(CacheStorageError::SecurityError));
-    }));
+    queue_failure(settings, callback, CacheStorageError::SecurityError);
 }
 
 void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u8 operation, u16 const* cache_name, size_t cache_name_length)
@@ -232,9 +237,13 @@ void web_service_worker_cache_storage_name_operation(HTML::EnvironmentSettingsOb
 
 void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, Request* request, bool ignore_search, bool ignore_method, bool ignore_vary, bool has_cache_name, u16 const* cache_name, size_t cache_name_length)
 {
+    auto cached_request = cached_request_from(*request);
+    if (cached_request.is_error())
+        return queue_failure(*settings, callback, CacheStorageError::InvalidStateError);
+
     perform(*settings, callback,
         { CacheStorageMatchRequest {
-            .request = cached_request_from(*request),
+            .request = cached_request.release_value(),
             .options = query_parameters(ignore_search, ignore_method, ignore_vary),
             .cache_name = has_cache_name ? Optional<Utf16String> { cache_name_from(cache_name, cache_name_length) } : Optional<Utf16String> {},
         } });
@@ -242,11 +251,19 @@ void web_service_worker_cache_storage_match(HTML::EnvironmentSettingsObject* set
 
 void web_service_worker_cache_query(HTML::EnvironmentSettingsObject* settings, GC::Cell& callback, u64 cache_id, u8 kind, Request* request, bool ignore_search, bool ignore_method, bool ignore_vary)
 {
+    Optional<CachedRequest> cached_request;
+    if (request) {
+        auto request_or_error = cached_request_from(*request);
+        if (request_or_error.is_error())
+            return queue_failure(*settings, callback, CacheStorageError::InvalidStateError);
+        cached_request = request_or_error.release_value();
+    }
+
     perform(*settings, callback,
         { CacheQueryRequest {
             .cache = cache_id,
             .kind = static_cast<CacheQueryKind>(kind),
-            .request = request ? Optional<CachedRequest> { cached_request_from(*request) } : Optional<CachedRequest> {},
+            .request = move(cached_request),
             .options = query_parameters(ignore_search, ignore_method, ignore_vary),
         } });
 }
@@ -287,16 +304,22 @@ void web_service_worker_cache_batch(HTML::EnvironmentSettingsObject* settings_po
     //     does not send the batch early.
     batch->bodies_to_read = 1;
     for (auto const& operation : ReadonlySpan<FfiCacheBatchOperation> { operations, operation_count }) {
+        auto response = operation.response;
+        auto cached_request = cached_request_from(*operation.request);
+        auto cached_response = response ? cached_response_from(*response) : CachedResponse {};
+        if (cached_request.is_error() || cached_response.is_error()) {
+            batch->failed = true;
+            return queue_failure(settings, callback, CacheStorageError::QuotaExceededError);
+        }
         CacheBatchOperationDescriptor descriptor {
             .type = static_cast<CacheBatchOperationType>(operation.type),
-            .request = cached_request_from(*operation.request),
+            .request = cached_request.release_value(),
             .response = {},
             .options = query_parameters(operation.ignore_search, operation.ignore_method, operation.ignore_vary),
         };
         auto index = batch->request.operations.size();
-        auto response = operation.response;
         if (response)
-            descriptor.response = cached_response_from(*response);
+            descriptor.response = cached_response.release_value();
         batch->request.operations.append(move(descriptor));
 
         // https://w3c.github.io/ServiceWorker/#cache-put

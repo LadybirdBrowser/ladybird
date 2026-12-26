@@ -48,6 +48,7 @@ void ReplyBase::send(MessageBuffer response) const
     VERIFY(poster);
     // NB: What the callback captured goes last, as it can hold what holds this reply.
     auto cancellation_callback = poster->take_cancellation_callback(m_request_id);
+    response.abandon_request_if_too_big_to_send();
     response.set_request_id(m_request_id);
     (void)poster->try_post(response);
 }

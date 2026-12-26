@@ -91,7 +91,14 @@ impl Transport {
         payload: OutgoingPayload<'_>,
         attachments: Vec<Attachment>,
     ) -> std::io::Result<()> {
-        crate::validate_message_size(payload.bytes().len(), attachments.len())?;
+        if let Err(error) = crate::validate_message_size(payload.bytes().len(), attachments.len()) {
+            ak::warnln!(
+                "Transport: Refusing a message of {} bytes with {} attachments, which is too big to send",
+                payload.bytes().len(),
+                attachments.len()
+            );
+            return Err(error);
+        }
         self.post_message_with_any_number_of_attachments(payload, attachments)
     }
 }

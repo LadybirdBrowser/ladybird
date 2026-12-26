@@ -93,9 +93,11 @@ void resolve_accessibility_bounds(Span<AccessibilityNodeData> nodes)
 template<typename T>
 static ErrorOr<Core::AnonymousBuffer> encode_into_shared_memory(T const& value)
 {
-    IPC::MessageBuffer message;
+    auto message = IPC::MessageBuffer::for_shared_memory();
     IPC::Encoder encoder { message };
     TRY(encoder.encode(value));
+    if (message.is_too_big_to_send())
+        return Error::from_string_literal("Accessibility data is too big to encode");
     auto const& bytes = message.data();
     auto buffer = TRY(Core::AnonymousBuffer::create_with_size(bytes.size()));
     __builtin_memcpy(buffer.data<u8>(), bytes.data(), bytes.size());

@@ -116,18 +116,18 @@ static Vector<HTTP::Header> header_list_of(FetchEventResponse const& description
     return response_of_type(description.type, internal_response_from(description))->header_list()->headers();
 }
 
-ServiceWorkerCacheStorage::Item ServiceWorkerCacheStorage::item_from(FetchEventRequest const& request, FetchEventResponse const& response)
+ErrorOr<ServiceWorkerCacheStorage::Item> ServiceWorkerCacheStorage::item_from(FetchEventRequest const& request, FetchEventResponse const& response)
 {
-    return {
+    return Item {
         .request_response = {
             .request = {
                 .method = request.method,
                 .url_list = request.url_list,
                 .header_list = request.header_list,
-                .description = description_bytes(request),
+                .description = TRY(description_bytes(request)),
             },
             .response = {
-                .description = description_bytes(response),
+                .description = TRY(description_bytes(response)),
                 .body = {},
             },
         },
@@ -301,7 +301,8 @@ ServiceWorkerCacheStorage::RequestResponseList& ServiceWorkerCacheStorage::reque
             return cache.request_response_list;
         }
         for (auto const& stored_item : items.value()) {
-            auto item = item_from(stored_item.request, stored_item.response);
+            // The item's description fit into a message when the item was stored.
+            auto item = MUST(item_from(stored_item.request, stored_item.response));
             item.stored_item = stored_item.id;
             item.body_is_stored = stored_item.has_body;
             item.charged_size = stored_item.charged_size;
@@ -629,7 +630,10 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
                 response_description.value().padding = Web::Fetch::Infrastructure::Response::draw_padding();
 
             // 2.6.10. Append operation's request/operation's response to addedItems.
-            auto item = item_from(r, response_description.value());
+            auto item_or_error = item_from(r, response_description.value());
+            if (item_or_error.is_error())
+                return CacheStorageError::QuotaExceededError;
+            auto item = item_or_error.release_value();
             item.charged_size = item.request_response.request.description.size() + charged_size_of_response(response_description.value(), item.request_response.response.description, operation.response->body);
             added_items.append({
                 .request = move(r),

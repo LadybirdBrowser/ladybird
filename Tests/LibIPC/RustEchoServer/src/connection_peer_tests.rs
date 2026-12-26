@@ -13,16 +13,17 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use ak::time::MonotonicTime;
-use libipc_rust::transport::{OutgoingPayload, Transport};
+use libipc_rust::transport::{OutgoingPayload, ReceivedMessage, Transport};
 use libipc_rust::{
-    Arrival, Connection, ConnectionClosed, DispatchStatus, Dispatcher, Encoder, Endpoint, EndpointMessage,
-    MessageHeader, Misbehavior, RequestError,
+    Arrival, Connection, ConnectionClosed, DecodeError, DispatchError, DispatchStatus, Dispatcher, EncodeError,
+    EncodedMessage, Encoder, Endpoint, EndpointMessage, MessageHeader, Misbehavior, ReplyTo, RequestError,
 };
 
 use crate::connection_peer::{Event, Server};
 use crate::ipc_types::rust_connection_client::messages::{DidDoubleThroughClient, DoubleNumber, DoubleNumberResponse};
 use crate::ipc_types::rust_connection_server::messages::{
-    Add, AddAfterDoubling, AddAfterDoublingResponse, AddResponse, DoubleThroughClient, Note, Stop,
+    Add, AddAfterDoubling, AddAfterDoublingResponse, AddResponse, DoubleThroughClient, Note, OpenFiles,
+    OpenFilesResponse, Stop,
 };
 use crate::ipc_types::{rust_connection_client, rust_connection_server};
 
@@ -228,6 +229,48 @@ fn messages_that_arrive_while_the_dispatcher_requests_are_dispatched_afterwards(
     );
     client.dispatch_until_closed(&mut handler);
     assert_eq!(handler.peer_disconnected_count, 1);
+}
+
+/// The endpoint of a server whose responses never encode. Notes do nothing.
+struct EndpointWithResponsesThatDoNotEncode;
+
+impl Endpoint for EndpointWithResponsesThatDoNotEncode {
+    const MAGIC: u32 = rust_connection_server::Endpoint::MAGIC;
+    type End = <rust_connection_server::Endpoint as Endpoint>::End;
+    type Message = <rust_connection_server::Endpoint as Endpoint>::Message;
+    type Handler = usize;
+
+    fn decode(message: ReceivedMessage) -> Result<Self::Message, DecodeError> {
+        rust_connection_server::Endpoint::decode(message)
+    }
+
+    fn handle(_: &mut usize, _: Self::Message, _: ReplyTo) -> Result<Option<EncodedMessage>, DispatchError> {
+        Err(EncodeError::SizeTooLarge(usize::MAX).into())
+    }
+
+    fn peer_disconnected(disconnection_count: &mut usize) {
+        *disconnection_count += 1;
+    }
+}
+
+#[test]
+fn a_response_that_does_not_encode_lets_go_of_only_its_request() {
+    let (server, client) = transports();
+    let mut server = End::<EndpointWithResponsesThatDoNotEncode, rust_connection_client::Endpoint>::new(server);
+    let client = ClientEnd::new(client);
+    let server = thread::spawn(move || {
+        let mut disconnection_count = 0;
+        server.dispatch_until_closed(&mut disconnection_count);
+        disconnection_count
+    });
+    for _ in 0..2 {
+        assert!(matches!(
+            client.connection.request(Add { a: 1, b: 2 }),
+            Err(RequestError::Abandoned)
+        ));
+    }
+    client.connection.close();
+    assert_eq!(server.join().unwrap(), 1);
 }
 
 #[test]
@@ -639,6 +682,10 @@ impl rust_connection_server::Handler for ScriptedServer {
     }
 
     fn double_through_client(&mut self, _: DoubleThroughClient) -> Result<(), Misbehavior> {
+        Err(Misbehavior("the scripted server only takes notes"))
+    }
+
+    fn open_files(&mut self, _: OpenFiles) -> Result<OpenFilesResponse, Misbehavior> {
         Err(Misbehavior("the scripted server only takes notes"))
     }
 

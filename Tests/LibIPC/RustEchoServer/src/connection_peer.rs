@@ -10,11 +10,13 @@ use std::sync::Arc;
 use std::sync::mpsc;
 
 use libipc_rust::transport::Transport;
+use libipc_rust::wire::File;
 use libipc_rust::{Connection, DispatchStatus, Misbehavior};
 
 use crate::ipc_types::rust_connection_client::messages::{DidDoubleThroughClient, DoubleNumber};
 use crate::ipc_types::rust_connection_server::messages::{
-    Add, AddAfterDoubling, AddAfterDoublingResponse, AddResponse, DoubleThroughClient, Note, Stop,
+    Add, AddAfterDoubling, AddAfterDoublingResponse, AddResponse, DoubleThroughClient, Note, OpenFiles,
+    OpenFilesResponse, Stop,
 };
 use crate::ipc_types::{rust_connection_client, rust_connection_server};
 
@@ -76,6 +78,15 @@ impl rust_connection_server::Handler for Server {
         self.events.push(Event::DoubledThroughClient { number, doubled });
         let _ = self.connection.post(DidDoubleThroughClient { number, doubled });
         Ok(())
+    }
+
+    fn open_files(&mut self, message: OpenFiles) -> Result<OpenFilesResponse, Misbehavior> {
+        let path = std::env::current_exe().map_err(|_| Misbehavior("the server did not find a file"))?;
+        let files: Result<Vec<_>, _> = (0..message.count)
+            .map(|_| std::fs::File::open(&path).map(|file| File(file.into())))
+            .collect();
+        let files = files.map_err(|_| Misbehavior("the server did not open a file"))?;
+        Ok(OpenFilesResponse { files })
     }
 
     fn stop(&mut self, _: Stop) -> Result<(), Misbehavior> {

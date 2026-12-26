@@ -143,12 +143,14 @@ NonnullRefPtr<Fetch::Infrastructure::Response> response_of_type(Fetch::Infrastru
 }
 
 template<typename T>
-static ByteBuffer encoded(T const& description)
+static ErrorOr<ByteBuffer> encoded(T const& description)
 {
     IPC::MessageBuffer message;
     IPC::Encoder encoder { message };
-    MUST(encoder.encode(description));
-    return MUST(ByteBuffer::copy(message.data().span()));
+    TRY(encoder.encode(description));
+    if (message.is_too_big_to_send())
+        return Error::from_string_literal("The description is too big to encode");
+    return ByteBuffer::copy(message.data().span());
 }
 
 template<typename T>
@@ -160,12 +162,12 @@ static ErrorOr<T> decoded(ReadonlyBytes bytes)
     return decoder.decode<T>();
 }
 
-ByteBuffer description_bytes(FetchEventRequest const& description)
+ErrorOr<ByteBuffer> description_bytes(FetchEventRequest const& description)
 {
     return encoded(description);
 }
 
-ByteBuffer description_bytes(FetchEventResponse const& description)
+ErrorOr<ByteBuffer> description_bytes(FetchEventResponse const& description)
 {
     return encoded(description);
 }

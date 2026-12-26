@@ -190,6 +190,27 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             .map_err(PostError::Transport)
     }
 
+    /// The peer may wait for the response for as long as the connection is open, so one that cannot be sent abandons the
+    /// request.
+    fn post_response(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) {
+        let header = MessageHeader::read(&bytes);
+        if self.transport.post_message(bytes, attachments).is_ok() || !self.transport.is_open() {
+            return;
+        }
+        let Some(header) = header else {
+            return;
+        };
+        let mut encoder = Encoder::new();
+        let abandonment = MessageHeader {
+            message_id: ABANDONED_REQUEST_MESSAGE_ID,
+            ..header
+        };
+        if encoder.encode(&abandonment).is_ok() {
+            let (bytes, attachments) = encoder.finish();
+            let _ = self.transport.post_message(bytes, attachments);
+        }
+    }
+
     /// Blocks the calling thread until the response arrives. Messages that arrive meanwhile wait for the dispatcher.
     pub fn request<Request: SyncMessage<Endpoint = Peer>>(
         &self,
@@ -481,7 +502,11 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 Ok(None) => {}
                 Ok(Some((mut bytes, attachments))) => {
                     set_request_id(&mut bytes, request_id);
-                    let _ = self.connection.transport.post_message(bytes, attachments);
+                    self.connection.post_response(bytes, attachments);
+                }
+                Err(DispatchError::EncodeResponse(error)) => {
+                    ak::warnln!("IPC: A response does not encode: {error:?}");
+                    self.reply_to(request_id).abandon(Local::MAGIC);
                 }
                 Err(error) => {
                     ak::warnln!("IPC: Closing a connection over a message: {error:?}");
@@ -492,7 +517,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                         DispatchError::Misbehavior(Misbehavior(what_the_peer_did)) => self
                             .connection
                             .close_over_peer_misbehavior(what_the_peer_did.to_string()),
-                        DispatchError::EncodeResponse(_) => self.connection.close(),
+                        DispatchError::EncodeResponse(_) => unreachable!("handled above"),
                     }
                     self.finish(handler);
                 }
@@ -664,7 +689,7 @@ impl<Local: Endpoint, Peer: Endpoint> Drop for Dispatcher<Local, Peer> {
 
 impl<Local: Endpoint, Peer: Endpoint> ReplyPoster for Connection<Local, Peer> {
     fn post_reply(&self, bytes: Vec<u8>, attachments: Vec<Attachment>) {
-        let _ = self.transport.post_message(bytes, attachments);
+        self.post_response(bytes, attachments);
     }
 
     fn set_cancellation_callback(&self, request_id: u64, callback: Option<CancellationCallback>) {

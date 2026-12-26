@@ -514,6 +514,8 @@ private:
     bool m_accessibility_publish_is_queued { false };
     AK::Duration m_last_accessibility_publish_duration;
     Web::UniqueNodeID m_last_accessibility_publish_document_id { 0 };
+    // Set while the UI process waits for a tree that couldn't be sent, as it ignores changes until it has one.
+    bool m_must_publish_whole_accessibility_tree { false };
     // What the UI process was last sent of the accessibility tree, and the number of the last tree sent: Each change
     // names the number of the tree it applies to, so the UI process can tell when it doesn't hold that tree.
     u64 m_accessibility_tree_sequence { 0 };

@@ -116,7 +116,7 @@ private:
         Yes,
     };
 
-    static Item item_from(Web::ServiceWorker::FetchEventRequest const&, Web::ServiceWorker::FetchEventResponse const&);
+    static ErrorOr<Item> item_from(Web::ServiceWorker::FetchEventRequest const&, Web::ServiceWorker::FetchEventResponse const&);
     Web::ServiceWorker::CacheStorageResult perform_name_operation(ServiceWorkerPartition const&, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::CacheStorageNameRequest const&);
     Web::ServiceWorker::CacheStorageResult match(ServiceWorkerPartition const&, Web::ServiceWorker::CacheStorageMatchRequest const&);
     Web::ServiceWorker::CacheStorageResult query(ServiceWorkerPartition const&, Web::ServiceWorker::CacheQueryRequest const&);

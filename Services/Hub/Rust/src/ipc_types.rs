@@ -129,6 +129,7 @@ macro_rules! native_arguments {
 pub struct Native_Fields {
     bytes: Vec<u8>,
     attachments: Vec<Attachment>,
+    are_too_big_to_send: bool,
 }
 
 impl Decode for Native_Fields {
@@ -136,6 +137,7 @@ impl Decode for Native_Fields {
         Ok(Self {
             bytes: decoder.read_bytes(decoder.remaining_bytes())?.to_vec(),
             attachments: take_attachments(decoder)?,
+            are_too_big_to_send: false,
         })
     }
 }
@@ -150,6 +152,9 @@ impl Encode for Native_Fields {
     }
 
     fn encode_owned(self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        if self.are_too_big_to_send {
+            return Err(EncodeError::InvalidValue("The fields are too big to send"));
+        }
         encoder.append_bytes(&self.bytes);
         for attachment in self.attachments {
             encoder.append_attachment(attachment);
@@ -178,14 +183,39 @@ pub unsafe extern "C" fn hub_append_fields(
     });
 }
 
+/// # Safety
+///
+/// `fields` must come from `Native_Fields::from_cpp()`, and each descriptor or port is handed over once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn hub_set_reply_fields(
+    fields: *mut c_void,
+    are_too_big_to_send: bool,
+    bytes: Span<'_, u8>,
+    attachments: Span<'_, RawAttachment>,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller promises both.
+        let (fields, attachments) = unsafe {
+            (
+                &mut *fields.cast::<Native_Fields>(),
+                RawAttachment::take_all(attachments.as_slice()),
+            )
+        };
+        *fields = Native_Fields {
+            bytes: bytes.as_slice().to_vec(),
+            attachments,
+            are_too_big_to_send,
+        };
+    });
+}
+
 include!(concat!(env!("OUT_DIR"), "/endpoints.rs"));
 
 impl Native_Fields {
     fn from_cpp(encode: impl FnOnce(*mut c_void)) -> Self {
-        let mut encoder = Encoder::new();
-        encode(std::ptr::from_mut(&mut encoder).cast());
-        let (bytes, attachments) = encoder.finish();
-        Self { bytes, attachments }
+        let mut fields = Self::default();
+        encode(std::ptr::from_mut(&mut fields).cast());
+        fields
     }
 }
 
@@ -214,9 +244,29 @@ pub unsafe extern "C" fn hub_finish_reply(
         let fields = Native_Fields {
             bytes: bytes.as_slice().to_vec(),
             attachments: unsafe { RawAttachment::take_all(attachments.as_slice()) },
+            are_too_big_to_send: false,
         };
         if answered {
             (reply.0)(fields);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reply_fields_that_are_too_big_to_send_do_not_encode() {
+        let fields = |are_too_big_to_send| {
+            Native_Fields::from_cpp(|fields| {
+                // SAFETY: The fields come from from_cpp(), and there are no attachments.
+                unsafe { hub_set_reply_fields(fields, are_too_big_to_send, Span::new(b"fields"), Span::new(&[])) };
+            })
+        };
+        let mut encoder = Encoder::new();
+        encoder.encode_owned(fields(false)).unwrap();
+        assert_eq!(encoder.finish().0, b"fields");
+        assert!(Encoder::new().encode_owned(fields(true)).is_err());
+    }
 }
