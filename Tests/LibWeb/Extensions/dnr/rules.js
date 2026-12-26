@@ -58,6 +58,29 @@ async function checkRules() {
         ],
     });
     lines.push(`filtered: ${ids(await api.getSessionRules({ ruleIds: [3] }))}`);
+    for (const type of ["Dynamic", "Session"]) {
+        const get = api[`get${type}Rules`];
+        const update = api[`update${type}Rules`];
+        const extra = { ...block, id: 4 };
+        const before = ids(await get());
+        let rejected = 0;
+        for (const call of [
+            () => get({ ruleIDs: [1] }),
+            () => get({ ruleIds: [1] }, {}),
+            () => update({ addRules: [extra], removeRuleIDs: [1] }),
+            () => update({ removeRuleIds: [1, 2], rules: undefined }),
+            () => update({ removeRuleIds: [3, 4] }, {}),
+        ]) {
+            try {
+                await call();
+            } catch {
+                ++rejected;
+            }
+        }
+        await update({}, null);
+        const unchanged = ids(await get(null, undefined)) === before;
+        lines.push(`${type}: rejected ${rejected}, unchanged: ${unchanged}`);
+    }
     return lines;
 }
 checkRules().then(
