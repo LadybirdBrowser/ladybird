@@ -135,6 +135,7 @@ static FileDownloader::Download to_download(FFI::FfiDownload const& download)
         .url = move(url),
         .destination = LexicalPath { string_view(download.destination) },
         .status = static_cast<FileDownloader::DownloadStatus>(download.status),
+        .mime_type = MUST(String::from_utf8(string_view(download.mime_type))),
         .downloaded_size = download.downloaded_size,
         .total_size = to_optional(download.total_size),
         .error = download.error.data ? MUST(String::from_utf8(string_view(download.error))) : Optional<String> {},

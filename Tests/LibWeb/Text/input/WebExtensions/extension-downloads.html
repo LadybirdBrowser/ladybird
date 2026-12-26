@@ -67,6 +67,7 @@
             println(
                 `fileSize: created ${created.data.argument.fileSize}, changed ${change.fileSize?.previous} -> ${change.fileSize?.current}, search ${item.fileSize}`
             );
+            println(`MIME: created "${created.data.argument.mime}", search "${item.mime}"`);
             const hasOwner = entry =>
                 entry.byExtensionId === own.id && entry.byExtensionName === "Downloads test extension";
             println(`extension owner: created ${hasOwner(created.data.argument)}, search ${hasOwner(item)}`);
@@ -75,7 +76,7 @@
         };
 
         await save("download", { url: "data:text/plain,data%20bytes", filename: `${token}-data.txt` }, "data bytes");
-        const first = await save("downloadBlob", { text: "blob bytes", filename: `${token}-blob.txt` }, "blob bytes");
+        const first = await save("downloadBlob", { text: "blob bytes", type: "Text/CSV; charset=utf-8", filename: `${token}-blob.txt` }, "blob bytes");
         await save("downloadBlob", { text: "more blob bytes", filename: `${token}-blob.txt` }, "more blob bytes");
 
         for (const filename of ["a/b.txt", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
@@ -110,6 +111,8 @@
         println(`bad terms: ${await search({ query: [1] })}`);
         println(`last match: ${await search({ orderBy: ["-startTime", "-id"], filenameRegex, limit: 1 })}`);
         println(`by filename: ${await search({ orderBy: ["filename"], query: [token] })}`);
+        println(`by MIME: ${await search({ query: [token], mime: "text/csv" })}`);
+        println(`ordered by MIME: ${await search({ query: [token], orderBy: ["mime"] })}`);
         println(`by size: ${await search({ orderBy: ["fileSize", "-id"], query: [token], limit: 2 })}`);
         println(`bad order: ${await search({ orderBy: ["-size"] })}`);
         println(`received 15: ${await search({ query: [token], bytesReceived: 15 })}`);
@@ -168,7 +171,12 @@
         const text = "one chunk and another";
         const resumableURL = await server.createEcho("GET", `/resumable-${token}`, {
             status: 200,
-            headers: { "Accept-Ranges": "bytes", "Content-Length": String(text.length), ETag: '"v1"' },
+            headers: {
+                "Accept-Ranges": "bytes",
+                "Content-Length": String(text.length),
+                "Content-Type": "Text/Plain; charset=utf-8",
+                ETag: '"v1"',
+            },
             body: text,
         });
         const resumable = await call(page, "download", {
@@ -177,7 +185,8 @@
         });
         const changed = key =>
             nextMessage(({ data }) => data.event === "onChanged" && data.argument.id === resumable && key in data.argument);
-        await changed("totalBytes");
+        const headers = (await changed("totalBytes")).data.argument;
+        println(`MIME from HTTP: "${headers.mime?.previous}" -> "${headers.mime?.current}"`);
         // bytesReceived is available in search results but does not produce change events.
         for (let i = 0; i < 100; ++i) {
             const [item] = await call(page, "search", { id: resumable });
@@ -198,6 +207,7 @@
             println(`resumed: paused ${resumed.paused.current}, canResume ${resumed.canResume.current}`);
             const done = (await ended(resumable)).data.argument;
             const response = await fetch(`${server.baseURL}/downloads/${token}-resumable.txt`);
+            println(`MIME after resume: ${await search({ id: resumable, mime: "text/plain" })}`);
             println(`resumed file: ${done.state.current}, same bytes: ${(await response.text()) === text}`);
             const cannotResume = await call(page, "resume", resumable);
             println(`resume completed: ${cannotResume?.replace(String(resumable), "<id>")}`);

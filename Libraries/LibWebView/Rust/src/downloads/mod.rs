@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use ak::time::UnixDateTime;
 use libhttp_rust::header_list::HeaderListView;
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use files::MustBeNew;
 use ranges::{MINIMUM_SEGMENT_SIZE, RangeValidator};
@@ -151,6 +152,7 @@ pub struct Download {
     pub url: Url,
     pub destination: PathBuf,
     pub status: DownloadStatus,
+    pub mime_type: String,
     pub downloaded_size: u64,
     pub total_size: Option<u64>,
     pub error: Option<String>,
@@ -480,6 +482,7 @@ impl Downloads {
             url: new.url,
             destination: new.destination,
             status: DownloadStatus::InProgress,
+            mime_type: String::new(),
             downloaded_size: 0,
             total_size: new.total_size,
             error: None,
@@ -718,6 +721,11 @@ impl Downloads {
             }
             return;
         }
+
+        // This is the response for the whole file. A later request for a range may omit Content-Type.
+        download.mime_type = extract_mime_type(headers)
+            .map(|mime| format!("{}/{}", mime.type_(), mime.subtype()))
+            .unwrap_or_default();
 
         if let Some(size) = ranges::total_size(headers) {
             download.total_size = Some(size);
