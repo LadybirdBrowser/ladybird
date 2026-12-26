@@ -1,0 +1,12 @@
+colgroup: -webkit-right, bottom
+colgroup middle, middle: -webkit-center, middle
+colgroup absmiddle, text-top: center, text-top
+colgroup end, 10px: end, 10px
+colgroup justify, bottom: justify, bottom
+colgroup removed: start, baseline
+col: -webkit-left, top
+col middle, middle: -webkit-center, middle
+col absmiddle, text-top: center, text-top
+col end, 10px: end, 10px
+col justify, bottom: justify, bottom
+col removed: start, baseline

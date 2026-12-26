@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<table>
+    <colgroup align="right" valign="bottom">
+        <col align="left" valign="top" />
+    </colgroup>
+    <tr><td>Cell</td></tr>
+</table>
+<script>
+    test(() => {
+        for (const tag of ["colgroup", "col"]) {
+            const element = document.querySelector(tag);
+            const style = getComputedStyle(element);
+            println(`${tag}: ${style.textAlign}, ${style.verticalAlign}`);
+            for (const [align, valign] of [["middle", "middle"], ["absmiddle", "text-top"], ["end", "10px"], ["justify", "bottom"]]) {
+                element.setAttribute("align", align);
+                element.setAttribute("valign", valign);
+                println(`${tag} ${align}, ${valign}: ${style.textAlign}, ${style.verticalAlign}`);
+            }
+            element.removeAttribute("align");
+            element.removeAttribute("valign");
+            println(`${tag} removed: ${style.textAlign}, ${style.verticalAlign}`);
+        }
+    });
+</script>

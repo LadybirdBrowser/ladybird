@@ -679,18 +679,25 @@ fn table_caption_presentational_hints(element: Element<'_>, hints: &mut Presenta
 }
 
 pub(crate) const TABLE_COL: ElementSteps = ElementSteps {
-    is_presentational_hint: Some(|_, name| name == ak::fly_string_raw!("width")),
+    is_presentational_hint: Some(|_, name| {
+        matches!(
+            name,
+            ak::fly_string_raw!("align") | ak::fly_string_raw!("valign") | ak::fly_string_raw!("width")
+        )
+    }),
     presentational_hints: Some(table_col_presentational_hints),
     ..ElementSteps::NONE
 };
 
 fn table_col_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
     for (name, value) in attributes(element) {
-        // https://html.spec.whatwg.org/multipage/rendering.html#tables-2:maps-to-the-dimension-property-2
-        if name == ak::fly_string_raw!("width")
-            && let Some(width) = parse_dimension_value(&code_units(value))
-        {
-            hints.set(property_id::WIDTH, dimension_value(width));
+        match name {
+            // INTEROP: Chromium and WebKit parse column alignment like row alignment.
+            ak::fly_string_raw!("align") => table_child_align_hint(element, hints, value),
+            ak::fly_string_raw!("valign") => css_value_hint(element, hints, value, property_id::VERTICAL_ALIGN),
+            // https://html.spec.whatwg.org/multipage/rendering.html#tables-2:maps-to-the-dimension-property-2
+            ak::fly_string_raw!("width") => dimension_hint(hints, value, parse_dimension_value, &[property_id::WIDTH]),
+            _ => {}
         }
     }
 }
