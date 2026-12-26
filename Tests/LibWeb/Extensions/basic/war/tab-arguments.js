@@ -1,0 +1,37 @@
+(async () => {
+    const { tabs } = browser;
+    const lines = [];
+    const { id } = await tabs.create({ url: "about:blank", active: false }, null);
+    const check = async (label, method, ...args) => {
+        try {
+            const result = await tabs[method](...args);
+            if (method === "create" || method === "duplicate") await tabs.remove(result.id);
+            lines.push(`${label}: accepted`);
+        } catch (error) {
+            lines.push(`${label}: ${error.name}`);
+        }
+    };
+    try {
+        await check("missing properties", "create");
+        await check("null properties", "create", null);
+        await check("Map", "create", new Map());
+        await check("misspelled active", "create", { activate: false });
+        await check("extra create argument", "create", { active: false }, { pinned: true });
+        await check("invalid reader mode", "create", { openInReaderMode: "false" });
+
+        await check("missing update", "update", id);
+        await check("Date", "update", id, new Date(0));
+        await check("misspelled pinned", "update", id, { muted: true, pin: true });
+        await check("extra update argument", "update", id, { muted: true }, false);
+        lines.push(`still unmuted: ${!(await tabs.get(id)).mutedInfo.muted}`);
+        await check("trailing null", "update", id, { muted: true }, null);
+        lines.push(`muted: ${(await tabs.get(id)).mutedInfo.muted}`);
+
+        await check("duplicate with null", "duplicate", id, null);
+        await check("unknown duplicate property", "duplicate", id, { pinned: true });
+        await check("extra duplicate argument", "duplicate", id, { active: false }, 1);
+    } finally {
+        await tabs.remove(id);
+        parent.postMessage(lines, "*");
+    }
+})();
