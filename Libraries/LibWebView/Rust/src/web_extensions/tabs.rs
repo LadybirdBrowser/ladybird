@@ -471,6 +471,8 @@ pub struct Injection {
     pub all_frames: bool,
     /// The frames that it goes into. With all_frames, the frame that it needs the host permission for, if any.
     pub frame_ids: Vec<u64>,
+    /// The documents that it goes into, instead of naming frames.
+    pub document_ids: Vec<[u64; 2]>,
     /// Whether it goes into about:blank and about:srcdoc frames, as the document that they inherit their origin from.
     pub match_about_blank: bool,
     pub run_at: RunAt,
@@ -1076,6 +1078,7 @@ impl TabAccess {
             all_frames,
             // NB: The injection needs the host permission for the top-level frame, also when it goes into every frame.
             frame_ids: vec![frame_id.unwrap_or(0)],
+            document_ids: Vec::new(),
             match_about_blank: optional_bool(details, "matchAboutBlank")?.unwrap_or(false),
             run_at,
             world: ContentScriptWorld::Isolated,
@@ -2512,6 +2515,7 @@ mod tests {
                     sources: vec![InjectionSource::Code("1".to_owned())],
                     all_frames: false,
                     frame_ids: vec![0],
+                    document_ids: Vec::new(),
                     match_about_blank: false,
                     run_at: RunAt::DocumentIdle,
                     world: ContentScriptWorld::Isolated,
@@ -2535,6 +2539,7 @@ mod tests {
                     }],
                     all_frames: false,
                     frame_ids: vec![3],
+                    document_ids: Vec::new(),
                     match_about_blank: true,
                     run_at: RunAt::DocumentStart,
                     world: ContentScriptWorld::Isolated,
