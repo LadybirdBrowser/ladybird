@@ -174,10 +174,9 @@ impl MetaCharsetScanner {
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead (a start tag whose tag name is "meta")
 fn declares_encoding(attributes: &[Attribute], is_encoding: &mut impl FnMut(Utf16View<'_>, bool) -> bool) -> bool {
     // If the element has a charset attribute, and getting an encoding from its value results in an encoding, ...
-    if let Some(charset) = attribute_value(attributes, attribute_name!("charset"))
-        && is_encoding(charset, false)
-    {
-        return true;
+    // INTEROP: A charset attribute takes precedence over http-equiv even when its label is invalid.
+    if let Some(charset) = attribute_value(attributes, attribute_name!("charset")) {
+        return is_encoding(charset, false);
     }
     // Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match for the
     // string "Content-Type", and the element has a content attribute, and applying the algorithm for extracting a
