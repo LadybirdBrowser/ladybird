@@ -278,7 +278,9 @@ addEventListener("message", async event => {
     await browser.tabs.remove(opener.id);
     report(`opener after close: ${(await browser.tabs.get(child.id)).openerTabId}`);
     report(`query after close: ${(await queryByOpener(opener.id)).length}`);
-    await browser.tabs.remove(child.id);
+    const duplicate = await browser.tabs.duplicate(child.id, { active: false });
+    report(`duplicate kept mute: ${duplicate.mutedInfo.muted && mutedByUs(duplicate.mutedInfo)}`);
+    await browser.tabs.remove([child.id, duplicate.id]);
 
     report(`remove none: ${await describe(browser.tabs.remove([]))}`);
     report(`get not a tab: ${await describe(browser.tabs.get(-5))}`);

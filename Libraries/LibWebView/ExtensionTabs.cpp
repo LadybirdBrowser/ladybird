@@ -1697,8 +1697,11 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         }
         if (action.opener_tab_id.has_value())
             FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id);
-        if (action.muted == true)
-            view->set_page_mute_state(Web::HTML::MuteState::Muted, extension.id());
+        if (action.muted == true) {
+            // Duplicating a muted tab keeps the reason it was muted, even if another extension duplicates it.
+            auto muted_by = function_name == "duplicate"sv ? view_of_tab(action.tab_id)->last_mute_extension_id().value_or(String {}) : extension.id();
+            view->set_page_mute_state(Web::HTML::MuteState::Muted, muted_by);
+        }
         view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
             return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
         }));

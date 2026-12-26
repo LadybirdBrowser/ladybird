@@ -1311,7 +1311,7 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: Some(url),
                     active: active.unwrap_or(true),
-                    muted: false,
+                    muted: tab.muted,
                     source_tab: Some(SourceTab::Related(tab.id)),
                     opens_window: false,
                     placement,
