@@ -1,0 +1,16 @@
+span calc(-1): span calc(-1) -> span 1
+calc(0) span: span calc(0) -> span 1
+span calc(0.25): span calc(0.25) -> span 1
+min(-1, 1) span: span calc(-1) -> span 1
+span calc(3 - 1): span calc(2) -> span 2
+span item calc(0): span calc(0) item -> span item
+item calc(-2) span: span calc(-2) item -> span item
+calc(-2): calc(-2) -> -2
+span 0: invalid -> auto
+span -1: invalid -> auto
+span span 1: invalid -> auto
+2 span item: invalid -> auto
+span auto: invalid -> auto
+span 1
+span 3
+span 1, span 1

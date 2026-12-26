@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        for (const value of [
+            "span calc(-1)",
+            "calc(0) span",
+            "span calc(0.25)",
+            "min(-1, 1) span",
+            "span calc(3 - 1)",
+            "span item calc(0)",
+            "item calc(-2) span",
+            "calc(-2)",
+            "span 0",
+            "span -1",
+            "span span 1",
+            "2 span item",
+            "span auto",
+        ]) {
+            target.style.cssText = `grid-row-end: ${value}`;
+            println(`${value}: ${target.style.gridRowEnd || "invalid"} -> ${style.gridRowEnd}`);
+        }
+
+        target.style.cssText = "grid-column: 2 / span calc(var(--count) - 2); --count: 1";
+        println(style.gridColumnEnd);
+        target.style.setProperty("--count", "5");
+        println(style.gridColumnEnd);
+        target.style.gridArea = "1 / 2 / calc(-3) span / span calc(0)";
+        println(`${style.gridRowEnd}, ${style.gridColumnEnd}`);
+    });
+</script>
