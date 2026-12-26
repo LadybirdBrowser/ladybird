@@ -26,6 +26,7 @@ namespace Web::SVG::AttributeNames {
     __ENUMERATE_SVG_ATTRIBUTE(bias, "bias")                                             \
     __ENUMERATE_SVG_ATTRIBUTE(calcMode, "calcMode")                                     \
     __ENUMERATE_SVG_ATTRIBUTE(class_, "class")                                          \
+    __ENUMERATE_SVG_ATTRIBUTE(clip, "clip")                                             \
     __ENUMERATE_SVG_ATTRIBUTE(clip_path, "clip-path")                                   \
     __ENUMERATE_SVG_ATTRIBUTE(clip_rule, "clip-rule")                                   \
     __ENUMERATE_SVG_ATTRIBUTE(clipPathUnits, "clipPathUnits")                           \
