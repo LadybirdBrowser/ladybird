@@ -181,6 +181,33 @@
   "-webkit-clip-path": {
     "legacy-alias-for": "clip-path"
   },
+  "-webkit-column-count": {
+    "legacy-alias-for": "column-count"
+  },
+  "-webkit-column-gap": {
+    "legacy-alias-for": "column-gap"
+  },
+  "-webkit-column-rule": {
+    "legacy-alias-for": "column-rule"
+  },
+  "-webkit-column-rule-color": {
+    "legacy-alias-for": "column-rule-color"
+  },
+  "-webkit-column-rule-style": {
+    "legacy-alias-for": "column-rule-style"
+  },
+  "-webkit-column-rule-width": {
+    "legacy-alias-for": "column-rule-width"
+  },
+  "-webkit-column-span": {
+    "legacy-alias-for": "column-span"
+  },
+  "-webkit-column-width": {
+    "legacy-alias-for": "column-width"
+  },
+  "-webkit-columns": {
+    "legacy-alias-for": "columns"
+  },
   "-webkit-filter": {
     "legacy-alias-for": "filter"
   },
@@ -218,6 +245,9 @@
     "valid-types": [
       "font-smoothing"
     ]
+  },
+  "-webkit-hyphenate-character": {
+    "legacy-alias-for": "hyphenate-character"
   },
   "-webkit-justify-content": {
     "legacy-alias-for": "justify-content"
@@ -310,6 +340,9 @@
   "-webkit-min-logical-width": {
     "legacy-alias-for": "min-inline-size"
   },
+  "-webkit-opacity": {
+    "legacy-alias-for": "opacity"
+  },
   "-webkit-order": {
     "legacy-alias-for": "order"
   },
@@ -330,6 +363,27 @@
   },
   "-webkit-perspective-origin": {
     "legacy-alias-for": "perspective-origin"
+  },
+  "-webkit-shape-image-threshold": {
+    "legacy-alias-for": "shape-image-threshold"
+  },
+  "-webkit-shape-margin": {
+    "legacy-alias-for": "shape-margin"
+  },
+  "-webkit-shape-outside": {
+    "legacy-alias-for": "shape-outside"
+  },
+  "-webkit-text-emphasis": {
+    "legacy-alias-for": "text-emphasis"
+  },
+  "-webkit-text-emphasis-color": {
+    "legacy-alias-for": "text-emphasis-color"
+  },
+  "-webkit-text-emphasis-position": {
+    "legacy-alias-for": "text-emphasis-position"
+  },
+  "-webkit-text-emphasis-style": {
+    "legacy-alias-for": "text-emphasis-style"
   },
   "-webkit-text-fill-color": {
     "style-group": "InheritedTextValues",
