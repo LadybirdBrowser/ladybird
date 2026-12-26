@@ -41,6 +41,7 @@ use crate::css::parser::component_value::{
 use crate::css::parser::query_parser::{
     FeatureComparison, FfiMediaEnvironment, MatchResult, StyleFeature, StyleRangeValue as ParsedStyleRangeValue,
     parse_and_evaluate_media_if_condition, parse_and_evaluate_supports_if_condition, parse_style_range,
+    strip_important,
 };
 use crate::css::parser::syntax::{SyntaxNode, SyntaxType, parse_with_syntax_component_values};
 use crate::css::parser::value_parser::{
@@ -2915,18 +2916,24 @@ fn has_comparison(values: &[ComponentValue]) -> bool {
         .any(|value| value.is_delim(b'<') || value.is_delim(b'>') || value.is_delim(b'='))
 }
 
-fn validate_style_feature(tokens: &[ComponentValue]) -> bool {
-    let tokens = trim_whitespace(tokens);
-    // A `<style-feature-value>` is a `<declaration-value>`, which holds no top-level `!`.
-    if tokens.iter().any(|value| value.is_delim(b'!')) {
-        return false;
-    }
-    if has_comparison(tokens) {
-        return true;
-    }
+fn parse_named_style_feature(tokens: &[ComponentValue]) -> Option<(&ParserString, Option<&[ComponentValue]>)> {
     let colon = tokens.iter().position(ComponentValue::is_colon);
-    let name_tokens = trim_whitespace(&tokens[..colon.unwrap_or(tokens.len())]);
-    matches!(name_tokens, [value] if value.ident_string().is_some_and(|name| name.starts_with_ascii("--")))
+    let [name] = trim_whitespace(&tokens[..colon.unwrap_or(tokens.len())]) else {
+        return None;
+    };
+    let name = name.ident_string().filter(|name| name.starts_with_ascii("--"))?;
+    let query = colon.map(|colon| strip_important(&tokens[colon + 1..]));
+    if query.is_some_and(|values| values.iter().any(|value| value.is_delim(b'!'))) {
+        return None;
+    }
+    Some((name, query))
+}
+
+fn validate_style_feature(tokens: &[ComponentValue]) -> bool {
+    if has_comparison(tokens) {
+        return !tokens.iter().any(|value| value.is_delim(b'!'));
+    }
+    parse_named_style_feature(tokens).is_some()
 }
 
 fn evaluate_style_feature(
@@ -2944,15 +2951,9 @@ fn evaluate_style_feature(
         };
         return evaluate_style_range(store, registry, &range, context, recursion_depth + 1);
     }
-    let colon = tokens.iter().position(ComponentValue::is_colon);
-    let name_tokens = trim_whitespace(&tokens[..colon.unwrap_or(tokens.len())]);
-    let [name] = name_tokens else {
+    let Some((name, query)) = parse_named_style_feature(tokens) else {
         return ConditionEvaluation::Unknown;
     };
-    let Some(name) = name.ident_string() else {
-        return ConditionEvaluation::Unknown;
-    };
-    let query = colon.map(|colon| &tokens[colon + 1..]);
     evaluate_named_style_feature(store, registry, name, query, context, recursion_depth)
 }
 

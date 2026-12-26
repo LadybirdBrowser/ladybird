@@ -586,7 +586,7 @@ fn contains_only_declaration_value(values: &[ComponentValue]) -> bool {
         .is_ok()
 }
 
-fn strip_important(values: &[ComponentValue]) -> &[ComponentValue] {
+pub fn strip_important(values: &[ComponentValue]) -> &[ComponentValue] {
     let values = trim_whitespace(values);
     let Some(last) = values.last() else {
         return values;
