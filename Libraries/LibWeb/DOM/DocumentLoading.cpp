@@ -99,7 +99,7 @@ void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document,
 
 void web_dom_document_support_light_and_dark_color_schemes(DOM::Document& document)
 {
-    document.set_supported_color_schemes({ "light"_utf16_fly_string, "dark"_utf16_fly_string });
+    document.set_supported_color_schemes(Vector { "light"_utf16_fly_string, "dark"_utf16_fly_string });
 }
 
 static void set_inline_style_declarations(DOM::Element& element, Utf16View declarations)

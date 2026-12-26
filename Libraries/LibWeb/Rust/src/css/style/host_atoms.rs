@@ -471,12 +471,6 @@ pub extern "C" fn document_host_take_withheld_states_now_read(
 /// Whether the host knows that nothing of the engine reads the attribute name `name`: no selector tests it, by `name` or
 /// the other forms the host published with it, and no `attr()` reads it, by its local name if it has one. Where it does
 /// not know, the host hands the engine each change to the attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_attribute_is_known_unread(host: &DocumentHost, name: u32) -> bool {
-    attribute_is_known_unread(host, StyleAtomID(name))
-}
-
-/// See [`document_host_attribute_is_known_unread`].
 pub(crate) fn attribute_is_known_unread(host: &DocumentHost, name: StyleAtomID) -> bool {
     // The host knows nothing of the selectors where it queued a rule since its last job.
     if host

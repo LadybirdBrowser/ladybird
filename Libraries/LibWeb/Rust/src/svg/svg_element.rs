@@ -13,6 +13,7 @@
 use crate::css::parser::positions_shapes_parser::path_value;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
+use crate::css::style::document_style::presentation_attribute_style_changed;
 use crate::css::style::pipeline::Record;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::attributes::changed_attribute_value;
@@ -45,7 +46,6 @@ use std::collections::HashMap;
 
 unsafe extern "C" {
     /// Has the changed presentation attribute style of the connected `element` published.
-    fn web_svg_presentation_attribute_style_changed(element: RawNodeRef);
     /// Notes that what the paint servers and the filters of `document` describe may have changed.
     fn web_svg_note_paint_resources_changed(document: RawNodeRef);
     /// Has `document` painted again without a resource element that left it.
@@ -323,8 +323,7 @@ pub(crate) fn attribute_change_steps_before_base(
         && update_presentation_attribute_style(main_thread, element, name)
         && element.is_connected()
     {
-        // SAFETY: The element is live.
-        unsafe { web_svg_presentation_attribute_style_changed(element) };
+        presentation_attribute_style_changed(main_thread, element);
     }
 }
 

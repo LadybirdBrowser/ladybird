@@ -133,9 +133,9 @@ static DOM::Element const* hovered_element_of(DOM::Node const* node)
     return node->parent_element().ptr();
 }
 
-bool StyleEngineFFI::web_css_is_in_style_stabilization_epoch(DOM::Node const* document)
+void StyleEngineFFI::web_css_publish_presentational_hints(DOM::Node const* element)
 {
-    return as<DOM::Document>(*document).is_in_style_stabilization_epoch();
+    publish_presentational_hints(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
 }
 
 void publish_presentational_hints(DOM::Element& element)
@@ -594,7 +594,17 @@ void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document_no
 
 void StyleEngineFFI::web_css_note_matching_dark_color_scheme_query(DOM::Node const* document)
 {
-    document_of(document).note_matching_dark_color_scheme_query();
+    document_of(document).did_match_dark_color_scheme_query();
+}
+
+void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const* document)
+{
+    document_of(document).did_enter_style_stabilization_epoch();
+}
+
+void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const* document)
+{
+    document_of(document).did_leave_style_stabilization_epoch();
 }
 
 void StyleEngineFFI::web_css_take_in_pending_style_arrivals(DOM::Node const* document_node)

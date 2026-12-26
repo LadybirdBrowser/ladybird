@@ -23,15 +23,15 @@ use crate::css::style::bridge::{
 use crate::css::style::computed_style_read::{
     display_is_none_ignoring_animations, has_inclusive_ancestor_hidden_by_display_none,
 };
+use crate::css::style::document_style::{is_in_style_stabilization_epoch, style_stabilization_has_style_reactions};
 use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::{
-    apply_animated_style_to_layout_node, is_in_style_stabilization_epoch,
-    repaint_layout_node_after_animated_style_change, schedule_accumulated_visual_context_update,
+    apply_animated_style_to_layout_node, repaint_layout_node_after_animated_style_change,
+    schedule_accumulated_visual_context_update,
 };
 use crate::css::style::style_computer::{
     AnimationRefreshRequest, holds_style, publish_sampled_animation_overlays, record_published_style_to_recompute,
     record_transition_stabilization_baseline, refresh_animations_into_each, stop_publishing_animated_custom_properties,
-    style_stabilization_has_style_reactions,
 };
 use crate::css::style::style_invalidation::StyleInvalidation;
 use crate::css::style_compute::AnimationWorkingSet;

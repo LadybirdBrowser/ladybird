@@ -64,6 +64,7 @@ pub mod webdriver;
 // What libweb_bindings_rust, whose interfaces are implemented in Rust, uses of this crate.
 pub use animations::animation::AnimationRecordRef;
 pub use animations::bindings_api as web_animations;
+pub use css::custom_property_registration;
 pub use css::declaration_block::{CssomDeclarationContext, DeclarationBlock as NativeDeclarationBlock};
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
 pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult, MediaQueries as NativeMediaQueries};
@@ -178,16 +179,3 @@ pub fn concrete_object_size_without_specified_size(
 extern crate libweb_html_tokenizer;
 
 use crate::rust_panic::abort_on_panic;
-
-unsafe fn bytes_from_raw<'a>(bytes: *const u8, len: usize) -> Option<&'a [u8]> {
-    unsafe {
-        if len == 0 {
-            return Some(&[]);
-        }
-        if bytes.is_null() {
-            ak::warnln!("bytes_from_raw: null pointer with non-zero length {len}");
-            return None;
-        }
-        Some(ak::slice_from_raw_parts(bytes, len))
-    }
-}

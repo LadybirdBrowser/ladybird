@@ -476,11 +476,6 @@ pub extern "C" fn rust_syntax_release(syntax: OwnedArc<SyntaxNode>) {
     drop(syntax);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_syntax_is_universal(syntax: &SyntaxNode) -> bool {
-    matches!(syntax, SyntaxNode::Universal)
-}
-
 pub fn syntax_value_is_list(syntax: &SyntaxNode, value: &StyleValueData) -> bool {
     match syntax {
         SyntaxNode::Multiplier { .. } => true,
@@ -496,11 +491,6 @@ pub fn syntax_value_is_list(syntax: &SyntaxNode, value: &StyleValueData) -> bool
         }
         _ => false,
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_syntax_equals(left: &SyntaxNode, right: &SyntaxNode) -> bool {
-    left == right
 }
 
 /// Serializes a syntax handle into an owned native `AK::Utf16String`, which C++ must adopt.
@@ -539,7 +529,7 @@ pub unsafe extern "C" fn rust_parse_with_syntax(
 
 impl SyntaxNode {
     pub fn is_universal(&self) -> bool {
-        rust_syntax_is_universal(self)
+        matches!(self, Self::Universal)
     }
 
     pub(crate) fn is_single_component(&self) -> bool {

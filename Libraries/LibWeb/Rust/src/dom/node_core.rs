@@ -44,6 +44,7 @@ use super::trace::ForeignCellMember;
 use super::trace::WrappableMember;
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
+use crate::css::style::document_style::DocumentStyleField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
@@ -1121,6 +1122,9 @@ pub struct DocumentCore {
     style_environment_version: Cell<u64>,
     /// The style sheets of the document, see css/style/scope_sheets.rs.
     style_scope: StyleScopeField,
+    /// What the document keeps for its style, see css/style/document_style.rs.
+    #[gc(untraced = "it holds no cells")]
+    style: DocumentStyleField,
     /// The Picture-in-Picture element of the document, which C++ sets.
     /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     picture_in_picture_element: ElementMember,
@@ -1240,7 +1244,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 752);
+const _: () = assert!(size_of::<DocumentCore>() == 760);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1321,6 +1325,7 @@ impl DocumentCore {
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
+            style: DocumentStyleField::null(),
             picture_in_picture_element: ElementMember::new(None),
             number_of_things_delaying_the_load_event: Cell::new(0),
             number_of_pending_style_sheet_requests: Cell::new(0),
@@ -1628,6 +1633,8 @@ impl DocumentCore {
         // SAFETY: As above.
         unsafe { self.accessibility.release() };
         // SAFETY: As above.
+        unsafe { self.style.release() };
+        // SAFETY: As above.
         unsafe { self.hover_links.release() };
         // SAFETY: Nothing reads the strings of a document that is being destroyed.
         unsafe {
@@ -1647,6 +1654,10 @@ impl DocumentCore {
 
     pub(crate) fn accessibility(&self) -> &DocumentAccessibilityField {
         &self.accessibility
+    }
+
+    pub(crate) fn style(&self) -> &DocumentStyleField {
+        &self.style
     }
 
     /// The field that owns the document's find-in-page matches and custom highlights.
@@ -2112,6 +2123,13 @@ impl DocumentCore {
     pub(crate) fn set_image_map_areas_need_publication(&self) {
         self.extra_flags
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION);
+    }
+
+    pub(crate) fn take_needs_registered_properties_cache_update(&self) -> bool {
+        let flags = self.extra_flags.get();
+        self.extra_flags
+            .set(flags & !DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE);
+        flags & DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE != 0
     }
 
     pub(crate) fn set_needs_registered_properties_cache_update(&self) {

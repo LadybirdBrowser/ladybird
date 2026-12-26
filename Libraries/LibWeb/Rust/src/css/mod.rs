@@ -27,6 +27,7 @@ pub mod computed_values;
 pub(crate) mod counter_representation;
 pub(crate) mod counter_style;
 pub mod custom_properties;
+pub mod custom_property_registration;
 pub(crate) mod dom_selector_matching;
 pub(crate) mod element_states;
 pub(crate) mod font_feature_values;
