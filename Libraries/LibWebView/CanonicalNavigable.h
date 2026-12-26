@@ -303,7 +303,7 @@ public:
     void clear_ongoing_navigation();
     void cancel_navigation_for_client(WebContentClient&);
     void did_finish_finalizing_navigation(Utf16String const& navigation_id);
-    void did_cancel_navigation(Utf16String navigation_id);
+    void did_cancel_navigation(Utf16String navigation_id, Optional<Utf16String> tracked_load_id = {});
     Optional<Utf16String> tracked_load_navigation_id() const;
 
     ActiveDocumentLoad const& active_document_load() const { return m_active_document_load; }
