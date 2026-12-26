@@ -832,6 +832,7 @@ mod macro_assembler {
             "ldr w16, [x1]; cmn w16, #0x2; b.ge 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch32_memory_imm(Condition::GreaterThanOrEqual, &base(X1, 0), -2, l));
             "smull x17, w1, w2; cmp x17, w17, sxtw; b.ne 0x0; mov w0, w17" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_overflow(X0, X1, X2, l));
             "subs w0, w0, #0x1; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_add32_imm_overflow(X0, X0, -1, l));
+            "ldr x17, [x1, #0x8]; cmp sp, x17; b.lo 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_if_stack_pointer_below(&base(X1, 8), l));
             "fcmp d0, d1; b.eq 0x0; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::EqualOrUnordered, D0, D1, l));
             "fcmp d0, d1; b.mi 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::LessThan, D0, D1, l));
             "fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.ne 0x0; cbnz w0, 0x1c; fmov x17, d1; tbnz x17, #0x3f, 0x0" => |m| {
