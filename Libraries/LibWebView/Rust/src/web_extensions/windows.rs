@@ -294,11 +294,10 @@ impl TabAccess {
                     }
                 };
                 if let Some(store) = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty()) {
-                    if tab_id.is_none() {
-                        self.check_cookie_store(store, is_private)?;
-                    } else if store != super::cookies::store_id(is_private) {
+                    if tab_id.is_some() && store != super::cookies::store_id(is_private) {
                         return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
                     }
+                    self.check_cookie_store(store, is_private)?;
                 }
                 if tab_id.is_some() && requested_url.is_some() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
