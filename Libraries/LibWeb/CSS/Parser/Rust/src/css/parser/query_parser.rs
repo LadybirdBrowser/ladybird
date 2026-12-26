@@ -22,7 +22,7 @@ use crate::css::parser::value_parser::{
     is_valid_custom_ident, parse_integer_from_stream, parse_length_from_stream, parse_number_from_stream,
     parse_ratio_value_with_context, parse_resolution_from_stream,
 };
-use crate::css::property_metadata::property_id_from_name;
+use crate::css::property_metadata::is_custom_property_name;
 use crate::css::selector_operations::contains_unsupported_selector;
 use crate::css::selector_parser::{SelectorParsingMode, SelectorType, parse_selector_list};
 use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, serialize_component_values_to_utf16};
@@ -133,7 +133,9 @@ pub(crate) fn resolve_query_feature(kind: QueryKind, name: &[u16]) -> Option<(u8
                 .map(|metadata| (metadata.name, metadata.allows_range)),
             name,
         ),
-        QueryKind::Style => property_id_from_name(name).map(|_| (0, false)),
+        // INTEROP: As in Chromium and WebKit, only custom properties are supported
+        //          style features. Other property names must remain unknown under negation.
+        QueryKind::Style => is_custom_property_name(name).then_some((0, false)),
         QueryKind::Supports => None,
     }
 }
