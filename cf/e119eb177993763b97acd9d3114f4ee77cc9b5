@@ -1,0 +1,5 @@
+When an element moves to another document, Ladybird takes it out of
+the old document’s top layer. Chrome 159.0.8154.113, Firefox 162.0.2,
+and WebKit 26.5 all leave the element outside the top layer of the new
+document as well. In all of them, hiding a moved popover works, and
+showing it again puts it in the top layer of the new document.
