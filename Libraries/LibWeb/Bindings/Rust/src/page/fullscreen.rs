@@ -15,6 +15,7 @@ use std::collections::VecDeque;
 use libjs_rust::api::{GcRefCell, Trace, Value, Vm};
 use libweb_rust::dom::fullscreen::{self, FullscreenRequestType};
 use libweb_rust::dom::node::NodeCell;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use super::page_client::FullscreenClientRequest;
 use super::state::{PageState, PageStateRef};
@@ -26,14 +27,6 @@ use crate::bindings::promise::{deferred_invoke, promise_from_abi};
 use crate::bindings::world::{StoredPromise, on_main_thread};
 use crate::dom::document::{CppDocument, document_from, document_of};
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
-
-/// Laid out as HTML::CrossProcessId.
-#[repr(C)]
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct CrossProcessId {
-    pub(crate) namespace_id: u64,
-    pub(crate) local_id: u64,
-}
 
 unsafe extern "C" {
     /// Writes the ID of the navigable of the document, if another process holds the container of that.

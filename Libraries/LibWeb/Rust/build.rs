@@ -682,6 +682,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "LibWeb/HTMLTokenizerRustFFI.h".to_string(),
         "LibWeb/MediaClient/PlaybackManagerField.h".to_string(),
         "LibWebCommon/DOM/NodeType.h".to_string(),
+        "LibWebCommon/HTML/CrossProcessId.h".to_string(),
     ];
     dom_config.export.include = vec![
         "NodeCore".to_string(),
@@ -714,6 +715,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "EnvironmentSettingsObjectPrefix".to_string(),
         "WindowProxyPrefix".to_string(),
         "BrowsingContextPrefix".to_string(),
+        "NavigablePrefix".to_string(),
+        "LocalNavigablePrefix".to_string(),
         "WorkerGlobalScopePrefix".to_string(),
         "DedicatedWorkerGlobalScopePrefix".to_string(),
         "ServiceWorkerGlobalScopePrefix".to_string(),
@@ -850,6 +853,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("OriginField", "void const*"),
         ("PolicyContainerField", "RefPtr<Web::HTML::PolicyContainer>"),
         ("SandboxingFlagSet", "Web::HTML::SandboxingFlagSet"),
+        ("CrossProcessId", "Web::HTML::CrossProcessId"),
         ("CacheMode", "HTTP::CacheMode"),
         ("StyleNodeField", "Web::CSS::StyleNodeID"),
         ("TreeScopeField", "Web::CSS::TreeScopeID"),

@@ -17,12 +17,12 @@ use libweb_rust::crypto::crypto::generate_random_uuid;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::node_directory::{live_node_from_unique_id, unique_id_of};
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::html::navigable::{CppBrowsingContext, CppNavigable};
-use crate::page::fullscreen::CrossProcessId;
 use crate::webdriver::action_dispatch::window_not_found;
 use crate::webdriver::bidi::is_a;
 use crate::webdriver::json::{ErrorCode, ErrorSlot, Json, JsonObject, WebDriverError};

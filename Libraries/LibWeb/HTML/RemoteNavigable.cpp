@@ -45,7 +45,7 @@ GC::Ref<RemoteNavigable> RemoteNavigable::create(GC::Ref<Page> page, CrossProces
 }
 
 RemoteNavigable::RemoteNavigable(GC::Ref<Page> page, CrossProcessId id, GC::Ptr<Navigable> parent, ReplicatedNavigableState replicated_state)
-    : Navigable(page)
+    : Navigable(page, IsLocal::No)
     , m_replicated_state(move(replicated_state))
 {
     set_id(id);

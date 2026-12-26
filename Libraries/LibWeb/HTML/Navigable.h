@@ -33,7 +33,7 @@ public:
     virtual ~Navigable() override;
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-id
-    CrossProcessId id() const { return m_id; }
+    CrossProcessId id() const { return m_core.id; }
 
     GC::Ptr<Navigable> parent() const { return m_core.parent; }
 
@@ -45,8 +45,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
     GC::Ptr<DOM::Document> container_document() const;
-
-    DOM::RustFFI::NavigableCore& core() { return m_core; }
 
     Page& page() { return m_page; }
     Page const& page() const { return m_page; }
@@ -67,7 +65,7 @@ public:
     virtual GC::Ptr<WindowProxy> active_window_proxy() = 0;
     virtual Utf16String const& target_name() const = 0;
     virtual bool is_traversable() const { return false; }
-    virtual bool is_local_navigable() const { return false; }
+    bool is_local_navigable() const { return m_core.is_local; }
     GC::Ref<Navigable> traversable_navigable();
     GC::Ref<Navigable> top_level_traversable();
     virtual bool is_top_level_traversable() const { return false; }
@@ -75,7 +73,6 @@ public:
     virtual Optional<u64> browsing_context_group_id() const = 0;
     virtual Optional<URL::URL> active_document_url() const = 0;
     virtual Optional<URL::Origin> active_document_origin() const = 0;
-    virtual SandboxingFlagSet active_document_sandboxing_flag_set() const = 0;
     virtual bool active_document_is_fully_active() const = 0;
     virtual bool active_window_has_sticky_activation() const = 0;
     virtual bool active_document_is_completely_loaded() const = 0;
@@ -86,7 +83,6 @@ public:
 
     virtual Optional<URL::URL> active_document_top_level_creation_url() const = 0;
     virtual Optional<URL::Origin> active_document_top_level_origin() const = 0;
-    virtual bool active_document_has_cross_site_ancestor() const = 0;
     virtual OpenerPolicy const& active_document_opener_policy() const = 0;
     virtual bool active_browsing_context_is_auxiliary() const = 0;
     virtual GC::Ptr<Navigable> active_browsing_context_opener_navigable() const = 0;
@@ -117,15 +113,17 @@ public:
     virtual void continue_navigation_in_active_document_agent(PreparedNavigation) = 0;
 
 protected:
-    explicit Navigable(GC::Ref<Page>);
-    void set_id(CrossProcessId id) { m_id = id; }
+    enum class IsLocal : bool {
+        No,
+        Yes,
+    };
+    Navigable(GC::Ref<Page>, IsLocal);
+    void set_id(CrossProcessId id) { m_core.id = id; }
     void set_parent(GC::Ptr<Navigable>);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
-    CrossProcessId m_id;
-
     // NB: libweb_rust defines this state, see Rust/src/html/navigable.rs.
     DOM::RustFFI::NavigableCore m_core {};
 

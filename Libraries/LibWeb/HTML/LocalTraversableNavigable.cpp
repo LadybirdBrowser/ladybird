@@ -70,7 +70,7 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_a_new_top_l
     // 4. Let documentState be a new document state, with
     auto document_state = DocumentState::create(initial_entry.document_state.id);
 
-    // document: document (now owned by LocalNavigable::m_active_document, not DocumentState)
+    // document: document (now owned by the LocalNavigable, not DocumentState)
 
     // initiator origin: null if opener is null; otherwise, document's origin
     document_state->set_initiator_origin(opener ? document->origin() : Optional<URL::Origin> {});

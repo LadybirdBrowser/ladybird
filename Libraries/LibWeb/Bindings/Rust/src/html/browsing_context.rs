@@ -22,6 +22,7 @@ use libweb_rust::dom::node_core::{DocumentLoadTimingInfo, DocumentLoadingFlag};
 use libweb_rust::html::browsing_context::BrowsingContextRef;
 use libweb_rust::html::environments::CrossOriginIsolationMode;
 use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
@@ -35,7 +36,6 @@ use crate::html::environments::create_a_new_javascript_realm;
 use crate::html::scripts::about_blank;
 use crate::html::window::{create_window, set_associated_document};
 use crate::html::window_proxy::create_window_proxy;
-use crate::page::fullscreen::CrossProcessId;
 use crate::page::page::CppPage;
 
 unsafe extern "C" {
