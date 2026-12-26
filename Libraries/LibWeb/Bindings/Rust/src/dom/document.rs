@@ -548,11 +548,13 @@ impl CppDocument {
 
     /// https://dom.spec.whatwg.org/#concept-document-url
     pub(crate) fn url(&self) -> Url {
+        Url::clone(&self.shared_url())
+    }
+
+    /// The document's URL as url() returns it, without copying it.
+    pub(crate) fn shared_url(&self) -> Rc<Url> {
         // SAFETY: A Document is only used on the main thread.
-        Url::clone(&dom_bindings::document_url(
-            unsafe { OnMainThreadByContract::new() },
-            self.cell(),
-        ))
+        dom_bindings::document_url(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
     /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
