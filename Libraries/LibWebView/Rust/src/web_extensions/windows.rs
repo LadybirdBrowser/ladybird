@@ -263,7 +263,6 @@ impl TabAccess {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
                 let title_preface = title_preface(object)?;
-                let allow_scripts_to_close = optional_bool(object, "allowScriptsToClose")?.unwrap_or(false);
                 let urls = match object.get("url") {
                     None | Some(Value::Null) => Vec::new(),
                     Some(Value::String(url)) => vec![self.resolve_url(url)?],
@@ -273,6 +272,12 @@ impl TabAccess {
                         .collect::<Result<_, _>>()?,
                     Some(_) => return Err("url is not a URL or a short list of URLs".to_owned()),
                 };
+                // Firefox defaults this to true for a single extension page given as a string.
+                // A list of URLs, even one containing a single page, gets the ordinary default.
+                let allow_scripts_to_close = optional_bool(object, "allowScriptsToClose")?.unwrap_or_else(|| {
+                    matches!(object.get("url"), Some(Value::String(_)))
+                        && urls.first().is_some_and(|url| self.is_own_url(url))
+                });
                 let mut is_private = incognito == Some(true);
                 let tab_id = match object.get("tabId") {
                     None | Some(Value::Null) => None,

@@ -26,7 +26,7 @@
             windows.onRemoved.removeListener(listener);
         }
     }
-    for (const allowScriptsToClose of [true, false]) {
+    for (const allowScriptsToClose of [true, false, undefined]) {
         const search = `?${crypto.randomUUID()}`;
         const channel = new BroadcastChannel(search);
         let removed;
@@ -45,7 +45,7 @@
             });
             channel.postMessage("close");
             const didClose = await closed;
-            lines.push(`allowScriptsToClose ${allowScriptsToClose}: closed after pushState: ${didClose}`);
+            lines.push(`allowScriptsToClose ${allowScriptsToClose ?? "default"}: closed after pushState: ${didClose}`);
             if (!didClose) await windows.remove(created.id);
         } catch (error) {
             lines.push(error.message);

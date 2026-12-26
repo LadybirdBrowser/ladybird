@@ -164,6 +164,9 @@ const answer = answer => {
             error: "Skip opening the window",
         })
     );
+    for (const url of ["owned.html", ["owned.html"], "https://a.example/"]) {
+        await play(browser.windows.create({ url }), () => ({ error: "Skip opening the window" }));
+    }
     const popup = await play(
         browser.windows.create({ url: "https://a.example/", type: "panel", width: 50, top: 20, titlePreface: "[1] " }),
         async () => {
