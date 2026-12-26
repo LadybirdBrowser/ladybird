@@ -17,7 +17,7 @@ use crate::css::css_enums::{
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts;
-use crate::painting::chrome_geometry::{maximum_scroll_offset, minimum_scroll_offset};
+use crate::painting::chrome_geometry::scroll_offset_bounds;
 use crate::painting::host::{FfiSnapAreaGeometry, FfiSnapAreaIdentity, FfiSnapAxes, FfiSnapContainerGeometry};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
@@ -239,12 +239,12 @@ pub(crate) fn snap_container_geometry(
     if !axes.x && !axes.y {
         return None;
     }
-    paintable_geometry::scrollable_overflow_rect(arena, snap_container)?;
+    let (minimum_scroll_offset, maximum_scroll_offset) = scroll_offset_bounds(arena, snap_container)?;
     let scrollport = paintable_geometry::absolute_padding_box_rect(arena, snap_container);
     Some(FfiSnapContainerGeometry {
         snapport: shrink_by_scroll_padding(scrollport, &style.misc_interaction().scroll_padding).into(),
-        min_scroll_offset: minimum_scroll_offset(arena, snap_container).into(),
-        max_scroll_offset: maximum_scroll_offset(arena, snap_container).into(),
+        min_scroll_offset: minimum_scroll_offset.into(),
+        max_scroll_offset: maximum_scroll_offset.into(),
         strictness: style.misc_interaction().scroll_snap_strictness,
         axes,
         horizontal_writing_mode: style.writing_mode() == writing_mode::HORIZONTAL_TB,

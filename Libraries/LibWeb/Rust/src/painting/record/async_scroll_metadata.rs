@@ -9,7 +9,7 @@ use crate::painting::record::trace::Observer;
 
 use crate::css::css_pixels::{CssPixelRect, CssPixelSize};
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
-use crate::painting::chrome_geometry::{ChromeGeometry, maximum_scroll_offset, minimum_scroll_offset};
+use crate::painting::chrome_geometry::{ChromeGeometry, scroll_offset_bounds};
 use crate::painting::display_list::commands::*;
 use crate::painting::ffi::ScrollDirection;
 use crate::painting::paintable_geometry;
@@ -181,8 +181,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
             .compute_scrollbar_data(paintable, direction, true)
             .expect("an enlarged scrollbar must exist when the regular scrollbar exists");
         let scale = self.inputs.device_pixels_per_css_pixel;
-        let min_scroll_offset = css_point_to_device_point(minimum_scroll_offset(self.source, paintable), scale);
-        let max_scroll_offset = css_point_to_device_point(maximum_scroll_offset(self.source, paintable), scale);
+        let (minimum_scroll_offset, maximum_scroll_offset) =
+            scroll_offset_bounds(self.source, paintable).unwrap_or_default();
+        let min_scroll_offset = css_point_to_device_point(minimum_scroll_offset, scale);
+        let max_scroll_offset = css_point_to_device_point(maximum_scroll_offset, scale);
         let vertical = direction == ScrollDirection::Vertical;
         Some(CompositorScrollbar {
             scroll_node_index: self.data(paintable).own_scroll_node_index,
