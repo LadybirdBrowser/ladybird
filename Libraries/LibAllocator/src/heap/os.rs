@@ -92,6 +92,7 @@ pub(super) unsafe fn commit(_base: *mut u8, _length: usize) -> bool {
 
 // Whether the system ended all other threads, wherever they were, before
 // this one runs the last destructors. Only Windows does.
+#[cfg(target_os = "linux")]
 #[inline(always)]
 pub(super) fn is_exiting() -> bool {
     false
@@ -124,18 +125,6 @@ pub(super) fn wake_one(value: &core::sync::atomic::AtomicU32) {
         );
     }
 }
-
-// macOS has no public wait on an address before macOS 14.4. Yield instead.
-#[cfg(not(target_os = "linux"))]
-pub(super) fn wait(_value: &core::sync::atomic::AtomicU32, _expected: u32) {
-    // SAFETY: sched_yield has no arguments.
-    unsafe {
-        libc::sched_yield();
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(super) fn wake_one(_value: &core::sync::atomic::AtomicU32) {}
 
 pub(super) fn map(length: usize) -> *mut u8 {
     map_anonymous(null_mut(), length, libc::PROT_READ | libc::PROT_WRITE)
