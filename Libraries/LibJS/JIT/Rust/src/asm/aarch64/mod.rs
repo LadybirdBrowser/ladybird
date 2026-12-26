@@ -25,6 +25,7 @@ use super::buffer::Label;
 use ak::Column;
 use ak::Zone;
 use ak::ZoneVec;
+use core::cell::Cell;
 
 pub const X0: Gpr = Gpr(0);
 pub const X1: Gpr = Gpr(1);
@@ -193,6 +194,18 @@ impl MemOp {
     }
 }
 
+/// A load or store that ends at the current offset, which the next one may join as an LDP or STP.
+#[derive(Debug, Clone, Copy)]
+struct PairableAccess {
+    end: usize,
+    /// The instruction, to tell if the code was rewound and something else ends there now.
+    word: Option<u32>,
+    op: MemOp,
+    rt: u8,
+    base: Gpr,
+    offset: i32,
+}
+
 /// The addressing mode of a single-register load or store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemOperand {
@@ -343,6 +356,8 @@ pub struct Assembler<'a> {
     veneer_candidates: ZoneVec<'a, u32>,
     /// The offset at which the veneer candidates must be looked at again.
     next_veneer_check: usize,
+    /// The last access of `load_store_pairing()`, unless something refers to the offset after it.
+    pairable: Cell<Option<PairableAccess>>,
 }
 
 impl<'a> Assembler<'a> {
@@ -352,10 +367,14 @@ impl<'a> Assembler<'a> {
             buffer: CodeBuffer::new(code, work),
             veneer_candidates: ZoneVec::new_in(work),
             next_veneer_check: usize::MAX,
+            pairable: Cell::new(None),
         }
     }
 
+    /// The offset of the next instruction. As the caller may keep it, the next instruction does not become a part of
+    /// the last one (see `load_store_pairing()`).
     pub fn offset(&self) -> usize {
+        self.pairable.set(None);
         self.buffer.offset()
     }
 
@@ -372,6 +391,7 @@ impl<'a> Assembler<'a> {
     }
 
     pub fn bind(&mut self, label: Label) {
+        self.pairable.set(None);
         self.buffer.bind(label);
     }
 
@@ -409,15 +429,15 @@ impl<'a> Assembler<'a> {
     /// Pads with NOPs until the offset is a multiple of `alignment` (>= 4).
     pub fn align_code(&mut self, alignment: usize) {
         assert!(alignment.is_power_of_two() && alignment >= 4);
-        assert!(self.offset().is_multiple_of(4), "unaligned code offset");
-        while !self.offset().is_multiple_of(alignment) {
+        assert!(self.buffer.offset().is_multiple_of(4), "unaligned code offset");
+        while !self.buffer.offset().is_multiple_of(alignment) {
             self.nop();
         }
     }
 
     /// Pads with zero bytes until the offset is a multiple of `alignment`.
     pub fn align_data(&mut self, alignment: usize) {
-        let padding = self.offset().next_multiple_of(alignment) - self.offset();
+        let padding = self.buffer.offset().next_multiple_of(alignment) - self.buffer.offset();
         self.reserve(padding);
         self.buffer.align_with(alignment, 0);
     }
@@ -427,7 +447,7 @@ impl<'a> Assembler<'a> {
     /// Makes room for `size` bytes, emitting a veneer pool first if a pending
     /// branch would otherwise go out of range.
     fn reserve(&mut self, size: usize) {
-        if self.offset() + size >= self.next_veneer_check {
+        if self.buffer.offset() + size >= self.next_veneer_check {
             self.check_veneers(size);
         }
     }
@@ -460,7 +480,7 @@ impl<'a> Assembler<'a> {
             return;
         }
         let pool_size = 4 * (self.veneer_candidates.len() + 1);
-        let limit = self.offset() + size + pool_size + VENEER_SLACK;
+        let limit = self.buffer.offset() + size + pool_size + VENEER_SLACK;
         let earliest = self
             .veneer_candidates
             .iter()
@@ -495,7 +515,7 @@ impl<'a> Assembler<'a> {
                 continue;
             }
             let fixup = self.buffer.pending_fixup(id).unwrap();
-            let veneer = self.offset();
+            let veneer = self.buffer.offset();
             self.buffer.emit_u32(0x1400_0000);
             self.buffer.add_fixup(fixup.label, veneer, FixupKind::A64Branch26);
             self.buffer.redirect_fixup(id, veneer);
@@ -524,7 +544,7 @@ impl<'a> Assembler<'a> {
     /// them, so that code which patches the pair finds both. Returns the offset of the `movz`.
     pub fn mov_imm32_pair(&mut self, rd_: Gpr, imm: u32) -> usize {
         self.reserve(8);
-        let offset = self.offset();
+        let offset = self.buffer.offset();
         self.movz(Width::W32, rd_, imm as u16, 0);
         self.movk(Width::W32, rd_, (imm >> 16) as u16, 16);
         offset
@@ -1041,6 +1061,68 @@ impl<'a> Assembler<'a> {
         }
     }
 
+    /// Like `load_store()`, but turns the instruction before into an LDP or STP that does both accesses where it can.
+    ///
+    /// NB: This is not for accesses that may fault and have the code continue, since a pair faults as a whole.
+    pub fn load_store_pairing(&mut self, op: MemOp, rt: u8, operand: MemOperand) {
+        let MemOperand::Offset(base, offset) = operand else {
+            self.load_store(op, rt, operand);
+            return;
+        };
+        if let Some(first) = self.pairable.take()
+            && first.end == self.buffer.offset()
+            && first.word == self.buffer.last_u32()
+            && let Some(pair) = Self::pair_of(first, op, rt, base, offset)
+        {
+            self.buffer.replace_last_u32(pair);
+            return;
+        }
+        self.load_store(op, rt, operand);
+        self.pairable.set(Some(PairableAccess {
+            end: self.buffer.offset(),
+            word: self.buffer.last_u32(),
+            op,
+            rt,
+            base,
+            offset,
+        }));
+    }
+
+    /// The LDP or STP that does the access `first` and the given one after it, if there is one.
+    fn pair_of(first: PairableAccess, op: MemOp, rt: u8, base: Gpr, offset: i32) -> Option<u32> {
+        let (opcode, is_general_load) = match op {
+            MemOp::StrW => (0x2800_0000, false),
+            MemOp::LdrW => (0x2840_0000, true),
+            MemOp::StrX => (0xa800_0000, false),
+            MemOp::LdrX => (0xa840_0000, true),
+            MemOp::StrD => (0x6c00_0000, false),
+            MemOp::LdrD => (0x6c40_0000, false),
+            _ => return None,
+        };
+        if op != first.op || base != first.base {
+            return None;
+        }
+        // NB: The second load would use the value that the first one loaded as its base.
+        if is_general_load && first.rt == base.0 {
+            return None;
+        }
+        // NB: LDP must not load two values into one register.
+        if matches!(op, MemOp::LdrW | MemOp::LdrX | MemOp::LdrD) && first.rt == rt {
+            return None;
+        }
+        let size_log2 = op.size_log2();
+        let size = 1 << size_log2;
+        let (rt, rt2, lowest) = if first.offset.checked_add(size) == Some(offset) {
+            (first.rt, rt, first.offset)
+        } else if offset.checked_add(size) == Some(first.offset) {
+            (rt, first.rt, offset)
+        } else {
+            return None;
+        };
+        let is_encodable = lowest % size == 0 && (-64..64).contains(&(lowest / size));
+        is_encodable.then(|| Self::pair_word(opcode, size_log2, rt, rt2, PairOperand::Offset(base, lowest)))
+    }
+
     /// `ldr wt/xt, operand`.
     pub fn ldr(&mut self, width: Width, rt: Gpr, operand: MemOperand) {
         let op = match width {
@@ -1112,18 +1194,24 @@ impl<'a> Assembler<'a> {
         self.load_store(MemOp::StrD, rt.0, operand);
     }
 
-    fn load_store_pair(&mut self, opcode: u32, rt: u8, rt2: u8, operand: PairOperand) {
+    /// The LDP or STP `opcode` of registers of `1 << size_log2` bytes.
+    fn pair_word(opcode: u32, size_log2: u32, rt: u8, rt2: u8, operand: PairOperand) -> u32 {
         let (mode, base, offset) = match operand {
             PairOperand::PostIndex(base, offset) => (0b01, base, offset),
             PairOperand::Offset(base, offset) => (0b10, base, offset),
             PairOperand::PreIndex(base, offset) => (0b11, base, offset),
         };
+        let size = 1 << size_log2;
         assert!(
-            offset % 8 == 0 && (-512..512).contains(&offset),
+            offset % size == 0 && (-64..64).contains(&(offset / size)),
             "pair offset {offset} not encodable"
         );
-        let imm7 = ((offset / 8) as u32) & 0x7f;
-        self.emit(opcode | (mode << 23) | (imm7 << 15) | (u32::from(rt2 & 31) << 10) | rn(base) | u32::from(rt & 31));
+        let imm7 = ((offset / size) as u32) & 0x7f;
+        opcode | (mode << 23) | (imm7 << 15) | (u32::from(rt2 & 31) << 10) | rn(base) | u32::from(rt & 31)
+    }
+
+    fn load_store_pair(&mut self, opcode: u32, rt: u8, rt2: u8, operand: PairOperand) {
+        self.emit(Self::pair_word(opcode, 3, rt, rt2, operand));
     }
 
     /// `stp xt, xt2, operand`.
@@ -1153,7 +1241,7 @@ impl<'a> Assembler<'a> {
     fn branch_to_label(&mut self, word: u32, kind: FixupKind, label: Label, invert: impl FnOnce(u32) -> u32) {
         self.reserve(8);
         if let Some(target) = self.buffer.label_offset(label)
-            && !kind.reaches(self.offset(), target)
+            && !kind.reaches(self.buffer.offset(), target)
         {
             // Skip the B (8 bytes ahead) when the original condition fails.
             let skip = 2;
@@ -1161,7 +1249,7 @@ impl<'a> Assembler<'a> {
             self.b(label);
             return;
         }
-        let at = self.offset();
+        let at = self.buffer.offset();
         self.emit(word);
         let id = self.buffer.add_fixup(label, at, kind);
         self.track_short_branch(id);
@@ -1172,7 +1260,7 @@ impl<'a> Assembler<'a> {
     /// word.
     fn emit_with_fixup(&mut self, word: u32, label: Label, kind: FixupKind) {
         self.reserve(4);
-        let at = self.offset();
+        let at = self.buffer.offset();
         self.buffer.emit_u32(word);
         self.buffer.add_fixup(label, at, kind);
     }

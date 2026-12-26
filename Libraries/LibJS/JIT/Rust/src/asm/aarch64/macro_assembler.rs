@@ -244,7 +244,7 @@ impl MacroAssembler<'_> {
 
     fn load_store(&mut self, op: MemOp, rt: u8, address: &Address) {
         let operand = self.legalize(address, op.size_log2());
-        self.assembler.load_store(op, rt, operand);
+        self.assembler.load_store_pairing(op, rt, operand);
     }
 
     /// Stores `imm` with the store `op` of 32 bits or fewer, from the zero register where it can.
