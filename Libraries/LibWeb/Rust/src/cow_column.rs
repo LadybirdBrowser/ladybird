@@ -400,19 +400,11 @@ impl<T: Clone + Default + PartialEq, const CHUNK: usize> CowColumn<T, CHUNK> {
     /// Sets the row at `index` as [`Self::set`] does, answering what the row held. `None` if the column does not hold
     /// the row.
     pub(crate) fn replace(&mut self, index: usize, value: T) -> Option<T> {
-        let row = match self.try_edit_row(index, SharedChunk::Skip) {
-            Ok((row, version)) => {
-                *version += 1;
-                row
-            }
-            Err(column) => {
-                if *column.get(index)? == value {
-                    return Some(value);
-                }
-                column.owned_row(index)?
-            }
-        };
-        Some(std::mem::replace(row, value))
+        let row = self.get(index)?;
+        if !self.names_chunk(index / CHUNK) && *row == value {
+            return Some(value);
+        }
+        Some(std::mem::replace(self.owned_row(index)?, value))
     }
 
     /// Stops storing the chunk at `chunk_index` if every row of it is the default, which the rows go on reading as.
