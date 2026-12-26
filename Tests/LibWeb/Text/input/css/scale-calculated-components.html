@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target" style="width: 100px; height: 100px"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const value of [
+            "calc(50%)",
+            "calc(1 + 1) calc(50%)",
+            "calc(1) calc(1)",
+            "sibling-index() sibling-index()",
+            "calc(0.5) 50%",
+            "1 1 calc(100%)",
+            "2 2 calc(1 + 1)",
+            "50% 0.5 100%",
+        ]) {
+            target.style.scale = value;
+            println(`${value}: ${target.style.scale}, computed ${getComputedStyle(target).scale}`);
+        }
+
+        const animation = target.animate({ scale: ["calc(50%)", "1.5 2.5"] }, 1000);
+        animation.pause();
+        animation.currentTime = 500;
+        const bounds = target.getBoundingClientRect();
+        println(`halfway: ${getComputedStyle(target).scale}, ${bounds.width} by ${bounds.height}`);
+    });
+</script>
