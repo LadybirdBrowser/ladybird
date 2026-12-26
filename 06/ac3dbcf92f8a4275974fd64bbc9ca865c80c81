@@ -1,0 +1,20 @@
+Ladybird tests the point against the paths of the children of a
+referenced clipPath. A clip on the clipPath itself applies in the
+original target’s user space, including for objectBoundingBox units.
+
+Blink checks nested clips against the original target in its call
+to LayoutSVGResourceClipper::HitTestClipContent(). WebKit does the
+same in RenderSVGResourceClipper::hitTestClipContent(), and Gecko
+in SVGClipPathFrame::PointIsInsideClipPath().
+
+Chrome 159.0.8154.113, WebKit 26.5, and Firefox 162.0.2 agree on all
+20 cases of a hit-testing probe that covers groups, offset paths,
+transforms, clip-rule, nested clips, use, text, and empty clips, and
+Ladybird now matches them in every case. In all four, a missing
+reference or a mask never restricts hits.
+
+The clip test maps the point without the clips the clipped box
+inherits, so an absolutely positioned descendant that escapes an
+ancestor’s overflow clip stays hittable wherever Ladybird paints it.
+Firefox 162.0.2 and WebKit 26.5 hit that descendant too. Chrome
+159.0.8154.113 doesn’t, although the overflow clip doesn’t apply to it.
