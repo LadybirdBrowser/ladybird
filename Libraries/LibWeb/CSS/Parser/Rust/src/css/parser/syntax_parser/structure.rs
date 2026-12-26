@@ -487,8 +487,8 @@ pub(super) trait Sink {
     /// A rule starts. `rule` has no declarations and no children: they come next, up to [`Sink::end_rule`].
     /// `prelude` is the tokens of the prelude of a qualified rule that is a selector list, or none if they are nested
     /// too deep to be a list of component values.
-    /// A qualified rule ends the list of declarations that is open, unless it is an invalid rule error, which a nested
-    /// rule's invalid selector list makes it: the declarations around that one are a single list.
+    /// The sink decides whether a rule ends the current declaration list. Invalid nested rules can be
+    /// ignored without splitting the declarations around them.
     /// https://drafts.csswg.org/css-syntax-3/#consume-block-contents
     fn begin_rule(&mut self, rule: Rule, prelude: Option<&Rows>);
     fn end_rule(&mut self);
@@ -824,7 +824,6 @@ impl<'a, U: Unit> Core<'a, U> {
                     return;
                 }
                 Kind::AtKeyword => {
-                    sink.end_declarations();
                     self.consume_at_rule(Nested::Yes, sink);
                 }
                 kind => {
