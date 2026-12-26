@@ -197,6 +197,12 @@ impl CompiledSelector {
         compounds
     }
 
+    pub(crate) fn contains_pseudo_element(&self) -> bool {
+        self.components
+            .iter()
+            .any(|component| matches!(component, SimpleSelector::PseudoElement(_)))
+    }
+
     /// The compounds of the selector, to build another from.
     #[must_use]
     pub fn to_compounds(&self) -> Box<[CompoundSelector]> {
@@ -231,23 +237,6 @@ fn search_text_match_filter_of_pseudo_class(pseudo_class: &PseudoClassSelector) 
 pub fn search_text_match_filter(simple: &SimpleSelector) -> Option<SearchTextMatchFilter> {
     match simple {
         SimpleSelector::PseudoClass(pseudo_class) => search_text_match_filter_of_pseudo_class(pseudo_class),
-        _ => None,
-    }
-}
-
-/// Whether the selector's subject is a pseudo-element, which the parser checks where one is not allowed.
-pub fn target_pseudo_element(selector: &CompiledSelector) -> Option<PseudoElementType> {
-    let compounds = selector.compound_selectors();
-    let last = compounds.last()?;
-    match last.simple_selectors.first()? {
-        SimpleSelector::PseudoElement(selector)
-            if !matches!(
-                selector.pseudo_element,
-                PseudoElementType::Part | PseudoElementType::Slotted
-            ) =>
-        {
-            Some(selector.pseudo_element)
-        }
         _ => None,
     }
 }
