@@ -15,6 +15,7 @@ use std::rc::Rc;
 use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
 use libweb_rust::html::session_history_entry::{ScrollRestorationMode, SessionHistoryEntry};
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -260,6 +261,14 @@ impl History {
                 ));
             };
             new_url = parsed_url;
+
+            // AD-HOC: See is_url_too_long_to_navigate_to().
+            if is_url_too_long_to_navigate_to(&new_url) {
+                return Err(dom_exception(
+                    "SecurityError",
+                    "Cannot pushState or replaceState to a URL that is too long",
+                ));
+            }
 
             // 3. If document cannot have its URL rewritten to newURL, then throw a "SecurityError" DOMException.
             if !can_have_its_url_rewritten(document, &new_url) {

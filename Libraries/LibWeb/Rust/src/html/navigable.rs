@@ -28,6 +28,7 @@ use liburl_rust::{
 };
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use super::browsing_context::{BrowsingContextRef, RawNullableBrowsingContextRef};
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
@@ -1441,6 +1442,11 @@ pub(crate) fn navigate(
             // 4. Set initiatorBaseURLSnapshot to sourceDocument's document base URL.
             initiator_base_url_snapshot = source_document.document_object().base_url();
         }
+    }
+
+    // AD-HOC: See is_url_too_long_to_navigate_to().
+    if is_url_too_long_to_navigate_to(url) {
+        return Ok(());
     }
 
     // AD-HOC: See is_too_deeply_nested_to_load(). Only a navigation without a document resource or response can be one
