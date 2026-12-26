@@ -25,9 +25,8 @@ static OPERATOR_KEYWORDS: [Keyword; 7] = [
     Keyword::new("atop", 4),
     Keyword::new("xor", 5),
     Keyword::new("arithmetic", 6),
-    // NB: "lighter" is a valid value that has no constant in the IDL, so its numeric type value is
-    //     SVG_FECOMPOSITE_OPERATOR_UNKNOWN.
-    Keyword::new("lighter", 0),
+    // INTEROP: Firefox and WebKit expose SVG_FECOMPOSITE_OPERATOR_LIGHTER as 7.
+    Keyword::new("lighter", 7),
 ];
 
 /// https://drafts.fxtf.org/filter-effects/#dom-svgfecompositeelement-in1
