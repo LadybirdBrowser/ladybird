@@ -890,7 +890,7 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
 {
     // A tab that hasn't loaded keeps its history in the session store.
     Optional<WebView::SessionHistorySnapshot> history;
-    if (source_tab.is_loaded())
+    if (source_tab.is_loaded() && !source_tab.view().deferred_first_load().has_value())
         history = source_tab.view().session_history_snapshot();
     else if (auto session_tab_id = source_tab.session_tab_id(); session_tab_id.has_value())
         history = session().load_tab_history(*session_tab_id);
@@ -1163,7 +1163,7 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
         SessionStore::TabOpened opened {
             .window_id = m_session_window_id,
             // NB: A tab that hasn't loaded reports no history, so the session store knows its page only from here.
-            .initial_url = reopened.has_value() ? reopened->active_url : (tab->is_loaded() ? URL::URL {} : tab->url()),
+            .initial_url = reopened.has_value() ? reopened->active_url : (tab->is_loaded() && !tab->view().deferred_first_load().has_value() ? URL::URL {} : tab->url()),
             .insertion_index = insertion_index >= 0 ? Optional<i64> { insertion_index } : Optional<i64> {},
             .is_active = m_current_tab == tab ? SessionStore::IsActive::Yes : SessionStore::IsActive::No,
         };

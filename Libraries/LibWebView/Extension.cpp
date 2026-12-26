@@ -1283,6 +1283,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .pinned = tab.pinned,
         .audible = tab.audible,
         .muted = tab.muted,
+        .discarded = tab.discarded,
         .auto_discardable = tab.auto_discardable,
         .has_mute_reason = tab.last_mute_extension_id.has_value(),
         .mute_extension_id = tab.last_mute_extension_id.has_value() ? bytes_of(*tab.last_mute_extension_id) : FFI::FfiBytes {},
@@ -1411,6 +1412,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             action.active = ffi_action->active > 0;
         if (ffi_action->muted >= 0)
             action.muted = ffi_action->muted > 0;
+        if (ffi_action->discarded_title.length > 0)
+            action.discarded_title = string_of(ffi_action->discarded_title);
         if (ffi_action->auto_discardable >= 0)
             action.auto_discardable = ffi_action->auto_discardable > 0;
         action.zoom = ffi_action->zoom;
@@ -1502,7 +1505,7 @@ Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab,
         return {};
     Optional<String> arguments;
     auto ffi_tab = ffi_tab_of(tab);
-    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, changes.auto_discardable, changes.opener, changes.sharing_state, &arguments, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, changes.discarded, changes.auto_discardable, changes.opener, changes.sharing_state, &arguments, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return arguments;

@@ -3338,7 +3338,7 @@
             update: tabsFunction("update", updateTabArguments),
             remove: tabsFunction("remove"),
             reload: tabsFunction("reload", normalizeTabArguments),
-            discard: tabsFunction("discard", firstArgument, null, isChrome),
+            discard: tabsFunction("discard", firstArgument, nothing, isChrome),
             move: tabsFunction("move", firstTwoArguments),
             highlight: tabsFunction("highlight"),
             duplicate: tabsFunction("duplicate", args => [args[0], args[1] ?? null]),

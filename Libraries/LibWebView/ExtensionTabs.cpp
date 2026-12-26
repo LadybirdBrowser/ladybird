@@ -151,6 +151,7 @@ struct TabState {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool discarded { false };
     bool auto_discardable { true };
     ExtensionTabSharingState sharing_state;
     double zoom { 1 };
@@ -206,13 +207,14 @@ static TabState state_of(ViewImplementation const& view)
 {
     auto const& favicon_url = view.favicon_url();
     return {
-        .url = view.url().serialize().to_byte_string(),
+        .url = view.deferred_first_load().value_or(view.url()).serialize().to_byte_string(),
         .title = view.title().to_utf8().to_byte_string(),
         .favicon_url = favicon_url.has_value() ? favicon_url->serialize().to_byte_string() : ByteString {},
         .loading = view.is_loading(),
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
         .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
+        .discarded = view.deferred_first_load().has_value(),
         .auto_discardable = view.is_auto_discardable(),
         .sharing_state = sharing_state_of(view),
         .zoom = view.zoom_level(),
@@ -269,11 +271,12 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .opener_tab_id = placement.opener_tab_id,
         .index = placement.index,
         .window_id = placement.window_id,
-        .active = placement.active,
-        .focused = placement.active && placement.window_id == FFI::web_extensions_window_model_focused_window(&window_model()),
+        .active = placement.active && !state.discarded,
+        .focused = placement.active && !state.discarded && placement.window_id == FFI::web_extensions_window_model_focused_window(&window_model()),
         .pinned = state.pinned,
         .audible = state.audible,
         .muted = state.muted,
+        .discarded = state.discarded,
         .auto_discardable = state.auto_discardable,
         .last_mute_extension_id = view.last_mute_extension_id(),
         .sharing_state = state.sharing_state,
@@ -1110,6 +1113,7 @@ void view_did_change(ViewImplementation const& view)
         .pinned = state.pinned != previous->pinned,
         .audible = state.audible != previous->audible,
         .muted = state.muted != previous->muted,
+        .discarded = state.discarded != previous->discarded,
         .auto_discardable = state.auto_discardable != previous->auto_discardable,
         .sharing_state = state.sharing_state != previous->sharing_state,
     };
@@ -1793,10 +1797,13 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             // Each extension keeps its own values on a tab, regardless of which one duplicates it.
             for (auto const& owner : Application::extension_registry().extensions())
                 owner->duplicate_tab_values(action.tab_id, view->view_id());
-            auto history = view_of_tab(action.tab_id)->session_history_snapshot();
-            restored_history = !view->restore_session_history_from_snapshot(move(history)).is_error();
+            auto& source = *view_of_tab(action.tab_id);
+            if (!source.deferred_first_load().has_value())
+                restored_history = !view->restore_session_history_from_snapshot(source.session_history_snapshot()).is_error();
         }
-        if (!restored_history) {
+        if (action.discarded_title.has_value()) {
+            view->defer_first_load(*action.url, *action.discarded_title);
+        } else if (!restored_history) {
             view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
                 return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
             }));
@@ -1873,6 +1880,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
             view->load_from_browser_ui(*action.url, action.load_replace ? Web::Bindings::NavigationHistoryBehavior::Replace : Web::Bindings::NavigationHistoryBehavior::Auto);
+        else if (action.active == true && !has_ui())
+            view->load_if_deferred();
         if (action.opener_tab_id.has_value() && FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id))
             fire_tab_updated(*view, { .opener = true });
         if (action.auto_discardable.has_value())
@@ -2040,10 +2049,15 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goForward
     // NB: A tab with nowhere to go stays where it is.
     case ExtensionTabsAction::Kind::GoBack:
-    case ExtensionTabsAction::Kind::GoForward:
-        view_of_tab(action.tab_id)->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
+    case ExtensionTabsAction::Kind::GoForward: {
+        auto* view = view_of_tab(action.tab_id);
+        if (view->deferred_first_load().has_value())
+            view->load_if_deferred();
+        else
+            view->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
         resolve({});
         return;
+    }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoomSettings
     case ExtensionTabsAction::Kind::SetZoomScope:
         view_of_tab(action.tab_id)->set_zoom_is_per_tab(action.zoom_is_per_tab);

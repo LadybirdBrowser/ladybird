@@ -285,6 +285,7 @@ struct ExtensionTab {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool discarded { false };
     bool auto_discardable { true };
     Optional<String> last_mute_extension_id;
     ExtensionTabSharingState sharing_state;
@@ -310,11 +311,12 @@ struct ExtensionTabChanges {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool discarded { false };
     bool auto_discardable { false };
     bool opener { false };
     bool sharing_state { false };
 
-    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted && !auto_discardable && !opener && !sharing_state; }
+    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted && !discarded && !auto_discardable && !opener && !sharing_state; }
 };
 
 // What the Hub does for a request of the tabs API.
@@ -358,6 +360,7 @@ struct ExtensionTabsAction {
     Optional<URL::URL> url;
     Optional<bool> active;
     Optional<bool> muted;
+    Optional<String> discarded_title;
     Optional<bool> auto_discardable;
     double zoom { 0 };
     bool zoom_is_per_tab { false };

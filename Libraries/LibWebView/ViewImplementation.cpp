@@ -566,7 +566,7 @@ void ViewImplementation::did_traverse_to_another_document(Badge<CanonicalTravers
 
 void ViewImplementation::update_displayed_url()
 {
-    auto displayed_url = url();
+    auto displayed_url = m_deferred_first_load.value_or(url());
     if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value())
         displayed_url = *browser_ui_load_url;
     // NB: The page that the view shows is covered, so that it is not taken for the one that asks to sign in.
@@ -772,6 +772,7 @@ void ViewImplementation::set_current_tab_of_window(bool current_tab_of_window)
     if (current_tab_of_window) {
         m_hidden_since.clear();
         m_discard_requested = false;
+        load_if_deferred();
     } else if (m_top_level_traversable && traversable().system_visibility_state() == Web::HTML::VisibilityState::Hidden && !m_hidden_since.has_value()) {
         start_being_hidden();
     }
@@ -830,7 +831,7 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
     auto blockers = DiscardBlockers::None;
     // NB: The UI brings a discarded tab back from the session history it keeps for the tab, which it only keeps for the
     //     tabs that report it.
-    if (!m_reports_session_history)
+    if (!m_reports_session_history || m_deferred_first_load.has_value())
         blockers |= DiscardBlockers::NotRestorable;
     if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
         blockers |= DiscardBlockers::Visible;
@@ -1095,6 +1096,25 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
     traversable().set_has_system_focus(has_system_focus, {});
 }
 
+void ViewImplementation::defer_first_load(URL::URL const& url, String const& title)
+{
+    // A new tab can be the first tab of a new window, in which case it is already selected.
+    if (is_current_tab_of_window() && Application::the().ui_places_tabs_in_windows()) {
+        load_from_browser_ui(url);
+        return;
+    }
+    // Keep the destination separate from the URL of the actual initial empty document.
+    m_deferred_first_load = url;
+    update_displayed_url();
+    set_title(Utf16String::from_utf8(title));
+}
+
+void ViewImplementation::load_if_deferred()
+{
+    if (m_deferred_first_load.has_value())
+        load_from_browser_ui(*m_deferred_first_load);
+}
+
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
     load(traversable().prepare_navigation(url, {}, history_handling), {}, StartedInBrowserUI::Yes);
@@ -1123,6 +1143,11 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
+    // A navigation to another URL supersedes the deferred one without requesting it.
+    if (m_deferred_first_load.has_value()) {
+        m_deferred_first_load.clear();
+        ExtensionTabs::view_did_change(*this);
+    }
     prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui });
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
@@ -1285,6 +1310,10 @@ void ViewImplementation::answer_certificate_warning(Badge<CertificateUI>, URL::U
 
 void ViewImplementation::reload(BypassCache bypass_cache)
 {
+    if (m_deferred_first_load.has_value()) {
+        load_if_deferred();
+        return;
+    }
     m_history_visit_transition_for_next_load = HistoryVisitTransition::Reload;
 
     // A load stopped before its document was activated is loaded again, rather than the document it was to replace.

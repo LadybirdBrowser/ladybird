@@ -83,6 +83,7 @@ public:
     void set_tab_successor(Optional<u64> successor_id) { m_tab_successor = successor_id; }
     pid_t web_content_pid() const { return m_state.web_content_pid; }
     URL::URL url() const { return m_state.url; }
+    Optional<URL::URL> const& deferred_first_load() const { return m_state.deferred_first_load; }
     URL::URL const& displayed_url() const { return m_state.displayed_url; }
     Utf16String const& title() const { return m_state.title; }
     Optional<String> const& favicon_hash() const { return m_favicon_hash; }

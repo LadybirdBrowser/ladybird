@@ -680,7 +680,7 @@ URL::URL Tab::url() const
 {
     if (!is_loaded())
         return m_deferred_tab->url;
-    return view().url();
+    return view().deferred_first_load().value_or(view().url());
 }
 
 Optional<SessionTabId> Tab::session_tab_id() const

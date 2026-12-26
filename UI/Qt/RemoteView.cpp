@@ -828,6 +828,10 @@ void RemoteView::update_view_actions()
 void RemoteView::set_state(Hub::ViewState state)
 {
     auto previous_state = exchange(m_state, move(state));
+    // A tab awaiting its first load has no session history to report yet. Remember its intended URL
+    // so reopening the tab or restoring the session won't load the initial empty document.
+    if (m_session_tab_id.has_value() && m_state.deferred_first_load.has_value() && !previous_state.deferred_first_load.has_value())
+        Application::session_store(m_is_private).update_tab_state({ .tab_id = *m_session_tab_id, .history = {}, .url = *m_state.deferred_first_load });
     if (m_translate_action && m_state.is_translated != previous_state.is_translated)
         update_translation_icon();
     update_view_actions();

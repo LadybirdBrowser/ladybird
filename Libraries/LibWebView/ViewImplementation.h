@@ -334,6 +334,12 @@ public:
     virtual void did_change_how_page_host_shows_view() { }
     void set_has_system_focus(bool);
 
+    // A background tab created with tabs.create({ discarded: true }) has an ID and a place in
+    // the strip from the start, but the browser does not request its page until it is selected.
+    void defer_first_load(URL::URL const&, String const& title);
+    Optional<URL::URL> const& deferred_first_load() const { return m_deferred_first_load; }
+    void load_if_deferred();
+
     void load_from_browser_ui(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
 
     // Shown by about:certificate so only the user, never a web page, can answer it.
@@ -1152,6 +1158,7 @@ protected:
         URL::URL url;
     };
     Optional<BrowserUILoad> m_browser_ui_load;
+    Optional<URL::URL> m_deferred_first_load;
     URL::URL m_displayed_url { URL::about_blank() };
     bool m_text_fragment_indication_is_visible { false };
     String m_echo_server_hostname;

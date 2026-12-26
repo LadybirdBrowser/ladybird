@@ -3338,6 +3338,7 @@ pub struct FfiTab {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub discarded: bool,
     pub auto_discardable: bool,
     pub has_mute_reason: bool,
     pub mute_extension_id: FfiBytes,
@@ -3393,6 +3394,7 @@ impl FfiTab {
             pinned: self.pinned,
             audible: self.audible,
             muted: self.muted,
+            discarded: self.discarded,
             auto_discardable: self.auto_discardable,
             mute_reason: match (self.has_mute_reason, strings.mute_extension_id.as_str()) {
                 (false, _) => None,
@@ -3932,6 +3934,7 @@ pub struct FfiTabsAction {
     pub active: i8,
     /// Whether Update mutes the tab, as for `active`.
     pub muted: i8,
+    pub discarded_title: FfiBytes,
     pub auto_discardable: i8,
     /// The zoom factor that SetZoom sets, or 0 for the default one.
     pub zoom: f64,
@@ -4181,6 +4184,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             url: FfiBytes::from_slice(&[]),
             active: -1,
             muted: -1,
+            discarded_title: FfiBytes::from_slice(&[]),
             auto_discardable: -1,
             zoom: 0.0,
             zoom_is_per_tab: false,
@@ -4293,9 +4297,12 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 muted,
                 source_tab,
                 opens_window,
+                discarded_title,
                 placement,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
+                action.discarded_title =
+                    FfiBytes::from_slice(discarded_title.as_deref().unwrap_or_default().as_bytes());
                 match source_tab {
                     Some(tabs::SourceTab::Opener(id)) => {
                         action.tab_id = *id;
@@ -4538,6 +4545,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     pinned: bool,
     audible: bool,
     muted: bool,
+    discarded: bool,
     auto_discardable: bool,
     opener: bool,
     sharing_state: bool,
@@ -4555,6 +4563,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             pinned,
             audible,
             muted,
+            discarded,
             auto_discardable,
             opener,
             sharing_state,
