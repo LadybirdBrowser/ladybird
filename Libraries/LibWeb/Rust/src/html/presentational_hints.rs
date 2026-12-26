@@ -904,6 +904,7 @@ pub(crate) const TABLE: ElementSteps = ElementSteps {
                 | ak::fly_string_raw!("cellpadding")
                 | ak::fly_string_raw!("cellspacing")
                 | ak::fly_string_raw!("height")
+                | ak::fly_string_raw!("valign")
                 | ak::fly_string_raw!("width")
         )
     }),
@@ -928,6 +929,10 @@ fn table_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
                 } else {
                     css_value_hint(element, hints, value, property_id::FLOAT);
                 }
+            }
+            // INTEROP: Chromium and WebKit parse valign on the table itself as vertical-align.
+            ak::fly_string_raw!("valign") => {
+                css_value_hint(element, hints, value, property_id::VERTICAL_ALIGN);
             }
             ak::fly_string_raw!("background") => {
                 table_background_hint(hints, field);
