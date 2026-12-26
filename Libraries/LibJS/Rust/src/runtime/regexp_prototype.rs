@@ -2795,8 +2795,7 @@ impl RegExpPrototype {
             }
 
             // Add substring before this match.
-            array.indexed_put(
-                array_length,
+            array.indexed_append(
                 substring(vm, string, last_match_end, next_search_from - last_match_end),
                 DEFAULT_ATTRIBUTES,
             );
@@ -2813,7 +2812,7 @@ impl RegExpPrototype {
                     Some(capture) => substring(vm, string, capture.start, capture.length()),
                     None => Value::UNDEFINED,
                 };
-                array.indexed_put(array_length, captured_value, DEFAULT_ATTRIBUTES);
+                array.indexed_append(captured_value, DEFAULT_ATTRIBUTES);
                 array_length += 1;
                 if array_length == limit {
                     return finish(legacy_match);
@@ -2824,8 +2823,7 @@ impl RegExpPrototype {
         }
 
         // Add trailing substring.
-        array.indexed_put(
-            array_length,
+        array.indexed_append(
             substring(vm, string, last_match_end, size - last_match_end),
             DEFAULT_ATTRIBUTES,
         );
