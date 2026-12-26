@@ -1639,7 +1639,7 @@
         if (text === "settings.onChange") {
             const parsed = JSONParse(json);
             const settingEvent = call(MapPrototypeGet, settingChangeEvents, parsed[0] + "." + parsed[1]);
-            if (settingEvent !== undefined) dispatchEvent(settingEvent, [parsed[2]]);
+            if (settingEvent !== undefined) dispatchClonedEvent(settingEvent, [parsed[2]]);
             return;
         }
         if (text === "alarms.onAlarm") {
@@ -1652,7 +1652,7 @@
             try {
                 permissionsDidChange(changeAndBootstrap[1]);
             } finally {
-                dispatchEvent(text === "permissions.onAdded" ? onPermissionsAdded : onPermissionsRemoved, [
+                dispatchClonedEvent(text === "permissions.onAdded" ? onPermissionsAdded : onPermissionsRemoved, [
                     changeAndBootstrap[0],
                 ]);
             }

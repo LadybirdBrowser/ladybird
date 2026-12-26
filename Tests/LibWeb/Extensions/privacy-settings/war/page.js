@@ -8,6 +8,7 @@ const settle = async promise => {
 };
 const { network, websites } = browser.privacy;
 const changes = [];
+network.networkPredictionEnabled.onChange.addListener(details => (details.value = "edited"));
 network.networkPredictionEnabled.onChange.addListener(details => changes.push(JSON.stringify(details)));
 
 const steps = {
