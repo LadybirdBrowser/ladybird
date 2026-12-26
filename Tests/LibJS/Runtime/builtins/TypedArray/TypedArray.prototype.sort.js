@@ -73,6 +73,32 @@ test("basic functionality", () => {
     });
 });
 
+test("order of special numbers", () => {
+    [Float16Array, Float32Array, Float64Array].forEach(T => {
+        // The sign bit of a NaN has no meaning, so it must not affect where the NaN goes.
+        const typedArray = new T([1, 0, Infinity, -0, -Infinity, 0, -1, -0, 0.5, 0]);
+        const bytes = new Uint8Array(typedArray.buffer);
+        bytes.fill(0xff, 5 * T.BYTES_PER_ELEMENT, 6 * T.BYTES_PER_ELEMENT);
+        typedArray[1] = NaN;
+
+        const expected = [-Infinity, -1, -0, -0, 0, 0.5, 1, Infinity, NaN, NaN];
+        for (const sorted of [typedArray.toSorted(), typedArray.sort()]) {
+            for (let i = 0; i < expected.length; ++i) expect(sorted[i]).toBe(expected[i]);
+        }
+    });
+});
+
+test("many elements", () => {
+    TYPED_ARRAYS.forEach(T => {
+        const typedArray = new T(300);
+        for (let i = 0; i < typedArray.length; ++i) typedArray[i] = (i * 7919) % 251;
+
+        const expected = Array.from(typedArray).sort((a, b) => a - b);
+        expect(Array.from(typedArray.toSorted())).toEqual(expected);
+        expect(Array.from(typedArray.sort())).toEqual(expected);
+    });
+});
+
 test("detached buffer", () => {
     TYPED_ARRAYS.forEach(T => {
         const typedArray = new T(3);
