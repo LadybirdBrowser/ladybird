@@ -50,6 +50,7 @@ set(SOURCES
     ExtensionSidebar.cpp
     ExtensionMenus.cpp
     ExtensionNativeApplication.cpp
+    ExtensionOmnibox.cpp
     ExtensionTabs.cpp
     ExtensionToolbarIcons.cpp
     ExtensionWebNavigation.cpp

@@ -256,6 +256,7 @@
     const missingPermissionFunctions = new WeakSetConstructor();
     const onCommand = makeEvent();
     const onCommandChanged = makeEvent();
+    const onOmniboxInputEntered = makeEvent();
     const onActionClicked = makeEvent();
     const onPanelOpened = makeEvent();
     const onPanelClosed = makeEvent();
@@ -1618,6 +1619,10 @@
         }
         if (text === "runtime.onStartup") {
             dispatchEvent(onStartup, []);
+            return;
+        }
+        if (text === "omnibox.onInputEntered") {
+            dispatchClick(id, onOmniboxInputEntered, JSONParse(json));
             return;
         }
         if (text === "commands.onCommand") {
@@ -3486,8 +3491,6 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/omnibox
-        // The address bar does not invoke extension keywords yet. Extensions such as Sidebery
-        // register their listeners when the background page starts.
         const keyword = manifest.omnibox?.keyword;
         if (typeof keyword === "string" && keyword.length > 0) {
             api.omnibox = {
@@ -3499,7 +3502,7 @@
                 },
                 onInputStarted: makeEvent().event,
                 onInputChanged: makeEvent().event,
-                onInputEntered: makeEvent().event,
+                onInputEntered: onOmniboxInputEntered.event,
                 onInputCancelled: makeEvent().event,
                 onDeleteSuggestion: makeEvent().event,
             };

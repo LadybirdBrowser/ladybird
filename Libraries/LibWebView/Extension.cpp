@@ -70,6 +70,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     //     parses as it is.
     m_base_url = URL::Parser::basic_parse(string_view_of(info.base_url)).release_value();
     m_name = string_of(info.name);
+    m_omnibox_keyword = string_of(info.omnibox_keyword);
     m_version = string_of(info.version);
     m_content_security_policy = string_of(info.content_security_policy);
     m_has_browser_action = info.has_browser_action;

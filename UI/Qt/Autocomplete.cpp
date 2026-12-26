@@ -275,6 +275,8 @@ public:
         auto icon_color = selected ? QColor(Qt::white) : panel.muted;
         if (source == WebView::AutocompleteSuggestionSource::Search || source == WebView::AutocompleteSuggestionSource::ChooseSearchEngine)
             create_chrome_icon(ChromeIcon::Search, icon_color).paint(painter, icon_rect);
+        else if (source == WebView::AutocompleteSuggestionSource::Extension)
+            create_chrome_icon(ChromeIcon::Extensions, icon_color).paint(painter, icon_rect);
         else if (!favicon.isNull())
             favicon.paint(painter, icon_rect);
         else

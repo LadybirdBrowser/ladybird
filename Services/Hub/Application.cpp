@@ -176,8 +176,19 @@ void Application::send_extension_shortcuts_to_ui()
     auto* ui = ConnectionFromUI::the();
     if (!ui || !FFI::hub_ui_ready(&ui->service()))
         return;
+    Vector<ExtensionKeyword> keywords;
+    for (auto const& extension : extension_registry().extensions()) {
+        if (extension->is_loaded() && !extension->omnibox_keyword().is_empty()) {
+            keywords.append({
+                .load_serial = extension->load_serial(),
+                .keyword = extension->omnibox_keyword(),
+                .display_name = extension->name(),
+                .runs_in_private_windows = extension->may_run_in(WebView::IsPrivate::Yes),
+            });
+        }
+    }
     auto shortcuts = extension_registry().shortcuts();
-    ui->send<Messages::HubClient::ExtensionShortcutsChanged>(move(shortcuts.normal), move(shortcuts.private_windows));
+    ui->send<Messages::HubClient::ExtensionShortcutsChanged>(move(shortcuts.normal), move(shortcuts.private_windows), move(keywords));
 }
 
 void Application::extensions_did_change()

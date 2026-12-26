@@ -49,6 +49,7 @@ enum class AutocompleteSuggestionSource {
     RemoteURL,
     // Without a search engine, a query that would be searched for offers to choose one instead.
     ChooseSearchEngine,
+    Extension,
 };
 
 enum class AutocompleteMatchClass {

@@ -42,6 +42,7 @@
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -1249,10 +1250,14 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(ExtensionIdle::set_idle_time_for_testing(argument));
             return;
         }
-        if (action.is_one_of("click-action"sv, "action-state"sv)) {
+        if (action.is_one_of("click-action"sv, "action-state"sv, "omnibox"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
                 answer("The page has no view"_string);
+                return;
+            }
+            if (action == "omnibox"sv) {
+                answer(ExtensionOmnibox::input_for_testing(*view, argument));
                 return;
             }
             answer(action == "click-action"sv ? ExtensionActions::click_for_testing(*view, argument) : ExtensionActions::state_for_testing(*view, argument));

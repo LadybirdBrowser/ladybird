@@ -31,6 +31,8 @@ public:
 
     virtual void query(AutocompleteQueryID, String, size_t max_suggestions) = 0;
     virtual void cancel() = 0;
+    // Extension keywords do not navigate or contribute to autocomplete rankings.
+    virtual bool accept_extension_input(String const&) { return false; }
     virtual void record_engagement(OmniboxEngagement) { }
 };
 
@@ -140,6 +142,7 @@ public:
         enum class Kind {
             Search,
             Page,
+            Extension,
         };
 
         Kind kind { Kind::Search };
@@ -156,6 +159,7 @@ public:
     // Another row is selected, in the suggestions and, while the popup shows them, in the popup.
     Function<void()> on_selection_change;
     Function<void(String)> on_commit;
+    Function<void()> on_extension_input_accepted;
 
 private:
     enum class TextProvenance {
@@ -198,6 +202,7 @@ private:
     Optional<size_t> suggestion_index_for_return() const;
     void commit_suggestion(AutocompleteSuggestion, bool record_engagement, bool was_explicit);
     void commit_suggestion_text(String, OmniboxDestinationKind);
+    bool accept_extension_input(String const&);
     void commit_verbatim(String);
     void adopt_display_text_as_query();
     void apply_completion(String suggestion_text, String completion_text);
