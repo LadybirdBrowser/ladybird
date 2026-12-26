@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 33 tests
 
-28 Pass
-5 Fail
+30 Pass
+3 Fail
 Pass	":is(div )" should be a valid selector
 Pass	":where(div )" should be a valid selector
 Pass	":is(div + bar, div ~ .baz)" should be a valid selector
@@ -16,8 +16,8 @@ Pass	":host(:is(div))" should be a valid selector
 Pass	":host(:where(div))" should be a valid selector
 Pass	":host(:is(div ))" should be a valid selector
 Pass	":host(:where(div ))" should be a valid selector
-Fail	":host(:is(div .foo))" should be a valid selector
-Fail	":host(:where(div .foo))" should be a valid selector
+Pass	":host(:is(div .foo))" should be a valid selector
+Pass	":host(:where(div .foo))" should be a valid selector
 Pass	":is(:hover, :active)" should be a valid selector
 Pass	":where(:hover, :active)" should be a valid selector
 Pass	":is(div):hover" should be a valid selector

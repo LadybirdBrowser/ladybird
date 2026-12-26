@@ -468,6 +468,18 @@ impl<'a> SelectorParser<'a> {
                 }
                 break;
             }
+            // https://drafts.csswg.org/selectors-4/#logical-combination
+            // INTEROP: Chromium and Firefox require the arguments of :is(), :where() and :not() to be
+            //          compound selectors inside :host() and ::slotted().
+            if self.in_compound_selector_argument
+                && matches!(
+                    self.pseudo_class_context.last(),
+                    Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not)
+                )
+                && !self.pseudo_class_context.contains(&PseudoClassType::HostContext)
+            {
+                return Err(());
+            }
             compound.combinator = combinator;
             compounds.push(compound);
         }
