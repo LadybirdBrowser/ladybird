@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "div::before:hover",
+            "div::after:state(on)",
+            "div::first-line.active",
+            "div::first-letter#initial",
+            "div::marker[hidden]",
+            "div::backdrop:focus",
+            "div::part(tab):state(on)",
+            "div::part(tab):state(on)::before",
+            "div::part(tab):state(on)::before:state(on)",
+            "div::before:is(.active)",
+            "div::after:where(:hover)",
+            "div::before:not(:hover)",
+            "div::before:not(:is(.active))",
+            "div:hover::before",
+        ]) {
+            sheet.replaceSync(`${selector} { color: red }`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>
