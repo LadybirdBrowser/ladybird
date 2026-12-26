@@ -261,6 +261,9 @@ fn test_indexed_property(mut object: Gc<Object>, index: u32, test: PropertyTest)
         if present || test == PropertyTest::Own {
             return Some(present);
         }
+        if object.is_array_exotic_object() && object.default_array_prototype_chain_intact() {
+            return Some(false);
+        }
         if !object.has_ordinary_get_prototype_of() {
             return None;
         }
@@ -337,7 +340,12 @@ fn has_property(vm: &Vm, mut current: Gc<Object>, key: PropertyKey) -> u64 {
         match has_own_property(vm, current, &key) {
             Some(true) => return Value::TRUE.0,
             Some(false) if key.is_number() && current.is_typed_array() => return Value::FALSE.0,
-            Some(false) => {}
+            Some(false) => {
+                if key.is_number() && current.is_array_exotic_object() && current.default_array_prototype_chain_intact()
+                {
+                    return Value::FALSE.0;
+                }
+            }
             None => return Value::EMPTY.0,
         }
         let Some(prototype) = current.prototype() else {
