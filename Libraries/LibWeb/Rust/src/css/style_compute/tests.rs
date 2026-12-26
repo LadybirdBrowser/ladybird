@@ -445,7 +445,7 @@ fn every_unit_but_container_relative_ones_resolves_against_its_basis() {
         ("px", 1.0, false),
         ("cm", 96.0 / 2.54, false),
         ("mm", 96.0 / 25.4, false),
-        ("Q", 96.0 / 101.6, false),
+        ("q", 96.0 / 101.6, false),
         ("in", 96.0, false),
         ("pt", 96.0 / 72.0, false),
         ("pc", 16.0, false),
