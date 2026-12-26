@@ -2421,15 +2421,7 @@ impl ContextPresenting {
                 let layer = compositing.layer_in(stack);
                 let space = &stack.spaces[layer.placement.raster_space_index.0];
                 let reach_in_plane = match (space.raster_root(), compositing.space_to_frame) {
-                    (Some(raster_root), _) => {
-                        let reach = layer.reach.to_float();
-                        FloatRect::new(
-                            reach.x / raster_root.raster_scale,
-                            reach.y / raster_root.raster_scale,
-                            reach.width / raster_root.raster_scale,
-                            reach.height / raster_root.raster_scale,
-                        )
-                    }
+                    (Some(raster_root), _) => raster_root.raster_to_space().map_rect(layer.reach.to_float()),
                     (None, SpaceToFrame::Offset(offset)) => compositing_session
                         .bounds_in_node_of_rect_of_raster_pixels(
                             space.anchor,
