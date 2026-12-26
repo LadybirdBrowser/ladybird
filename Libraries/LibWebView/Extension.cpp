@@ -702,6 +702,12 @@ ExtensionDownloadsAnswer Extension::handle_downloads_request(StringView function
             case FFI::FfiDownloadsAnswerKind::Start:
                 answer.kind = ExtensionDownloadsAnswer::Kind::Start;
                 break;
+            case FFI::FfiDownloadsAnswerKind::Pause:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Pause;
+                break;
+            case FFI::FfiDownloadsAnswerKind::Resume:
+                answer.kind = ExtensionDownloadsAnswer::Kind::Resume;
+                break;
             case FFI::FfiDownloadsAnswerKind::Cancel:
                 answer.kind = ExtensionDownloadsAnswer::Kind::Cancel;
                 break;
@@ -747,6 +753,8 @@ Optional<String> Extension::download_changed(u64 id, DownloadState state, String
         switch (state) {
         case DownloadState::InProgress:
             return FFI::FfiDownloadState::InProgress;
+        case DownloadState::Paused:
+            return FFI::FfiDownloadState::Paused;
         case DownloadState::Interrupted:
             return FFI::FfiDownloadState::Interrupted;
         case DownloadState::Complete:

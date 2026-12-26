@@ -42,7 +42,7 @@
                 message =>
                     message.data.event === "onChanged" &&
                     message.data.argument.id === id &&
-                    message.data.argument.state?.current !== "in_progress"
+                    ["complete", "interrupted"].includes(message.data.argument.state?.current)
             );
         // NB: The name of the file is what follows the last separator of the path, of either kind.
         const relative = filename =>
@@ -139,11 +139,54 @@
         println(`search in progress: ${(await call(page, "search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
         println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
         println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
+        const cannotPause = await call(page, "pause", held);
+        println(`pause before headers: ${cannotPause?.replace(String(held), "<id>")}`);
         await call(page, "cancel", held);
         const canceled = (await ended(held)).data.argument;
         println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
         await fetch(`${server.baseURL}/unblock/${holdToken}`);
         println(`erase canceled: ${JSON.stringify(await call(page, "erase", { id: held, limit: 0 })) === JSON.stringify([held])}`);
+
+        // A server that supplies a strong validator and accepts ranges lets the download resume.
+        // Hold the body after the first chunk so that the extension has time to pause it.
+        const pauseToken = uniqueID();
+        const text = "one chunk and another";
+        const resumableURL = await server.createEcho("GET", `/resumable-${token}`, {
+            status: 200,
+            headers: { "Accept-Ranges": "bytes", "Content-Length": String(text.length), ETag: '"v1"' },
+            body: text,
+        });
+        const resumable = await call(page, "download", {
+            url: `${resumableURL}?chunks=9&chunk_unblock_tokens=${pauseToken}`,
+            filename: `${token}-resumable.txt`,
+        });
+        const changed = key =>
+            nextMessage(({ data }) => data.event === "onChanged" && data.argument.id === resumable && key in data.argument);
+        await changed("totalBytes");
+        // bytesReceived is available in search results but does not produce change events.
+        for (let i = 0; i < 100; ++i) {
+            const [item] = await call(page, "search", { id: resumable });
+            if (item.bytesReceived > 0) break;
+            await timeout(20);
+        }
+        const pause = await call(page, "pause", resumable);
+        await fetch(`${server.baseURL}/unblock/${pauseToken}`);
+        println(`pause: ${pause}`);
+        if (pause === undefined) {
+            const { paused, canResume } = (await changed("paused")).data.argument;
+            println(`paused: ${paused.previous} -> ${paused.current}, canResume: ${canResume.previous} -> ${canResume.current}`);
+            const [item] = await call(page, "search", { id: resumable, paused: true, state: "in_progress" });
+            println(`paused item: ${item.bytesReceived} bytes, ${item.paused}, ${item.canResume}, endTime: ${item.endTime}`);
+            println(`erase paused: ${JSON.stringify(await call(page, "erase", { id: resumable }))}`);
+            println(`resume: ${await call(page, "resume", resumable)}`);
+            const resumed = (await changed("paused")).data.argument;
+            println(`resumed: paused ${resumed.paused.current}, canResume ${resumed.canResume.current}`);
+            const done = (await ended(resumable)).data.argument;
+            const response = await fetch(`${server.baseURL}/downloads/${token}-resumable.txt`);
+            println(`resumed file: ${done.state.current}, same bytes: ${(await response.text()) === text}`);
+            const cannotResume = await call(page, "resume", resumable);
+            println(`resume completed: ${cannotResume?.replace(String(resumable), "<id>")}`);
+        }
 
         println(`open: ${await call(page, "open", 1)}`);
 

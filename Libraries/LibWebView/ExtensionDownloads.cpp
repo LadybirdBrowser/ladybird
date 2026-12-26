@@ -58,7 +58,9 @@ public:
         StringView error;
         switch (download.status) {
         case FileDownloader::DownloadStatus::InProgress:
+            break;
         case FileDownloader::DownloadStatus::Paused:
+            state = Extension::DownloadState::Paused;
             break;
         case FileDownloader::DownloadStatus::Completed:
             state = Extension::DownloadState::Complete;
@@ -191,6 +193,24 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
     case ExtensionDownloadsAnswer::Kind::Error:
         respond_error(move(answer.value));
         return;
+    case ExtensionDownloadsAnswer::Kind::Pause:
+    case ExtensionDownloadsAnswer::Kind::Resume: {
+        auto id = answer.value.to_number<u64>().value();
+        auto& downloader = Application::the().file_downloader();
+        if (answer.kind == ExtensionDownloadsAnswer::Kind::Pause) {
+            // The downloader can only pause once a server has supplied a validator for range requests.
+            auto download = downloader.download(id);
+            if (!download.has_value() || !download->can_resume) {
+                respond_error(MUST(String::formatted("Download {} cannot be paused", id)));
+                return;
+            }
+            downloader.pause_download(id);
+        } else {
+            downloader.resume_download(id);
+        }
+        reply({}, {});
+        return;
+    }
     case ExtensionDownloadsAnswer::Kind::Cancel: {
         auto id = answer.value.to_number<u64>();
         if (id.has_value())

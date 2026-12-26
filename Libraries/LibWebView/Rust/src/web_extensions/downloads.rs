@@ -84,6 +84,7 @@ pub struct Item {
     pub url: String,
     pub filename: String,
     pub state: State,
+    pub paused: bool,
     pub error: Option<String>,
     pub bytes_received: u64,
     pub total_bytes: Option<u64>,
@@ -96,6 +97,7 @@ pub struct Item {
 /// What the Hub tells of a download now.
 pub struct Progress<'a> {
     pub state: State,
+    pub paused: bool,
     pub error: Option<&'a str>,
     pub filename: &'a str,
     pub bytes_received: u64,
@@ -260,6 +262,8 @@ pub enum Outcome {
     Result(Value),
     /// The Hub starts the download, and the call resolves with its ID.
     Start(DownloadRequest),
+    Pause(u64),
+    Resume(u64),
     /// The Hub cancels the download, and the call resolves.
     Cancel(u64),
     /// The Hub forgets the downloads, and the call resolves with their IDs.
@@ -305,10 +309,10 @@ fn sort_keys(details: &Map<String, Value>) -> Result<Vec<SortKey>, String> {
             "bytesReceived" => |a, b| a.0.bytes_received.cmp(&b.0.bytes_received),
             "totalBytes" => |a, b| a.0.total_bytes.cmp(&b.0.total_bytes),
             "fileSize" => |a, b| a.0.file_size().cmp(&b.0.file_size()),
+            "paused" | "canResume" => |a, b| a.0.paused.cmp(&b.0.paused),
             "exists" => |a, b| a.1.cmp(&b.1),
             // These fields have the same value for every download this extension sees.
-            "referrer" | "danger" | "mime" | "estimatedEndTime" | "paused" | "canResume" | "byExtensionId"
-            | "byExtensionName" => continue,
+            "referrer" | "danger" | "mime" | "estimatedEndTime" | "byExtensionId" | "byExtensionName" => continue,
             _ => return Err(format!("Invalid orderBy field {name}")),
         };
         keys.push(SortKey {
@@ -328,6 +332,7 @@ struct Query<'a> {
     filename: Option<&'a str>,
     cookie_store_id: Option<&'a str>,
     state: Option<State>,
+    paused: Option<bool>,
     bytes_received: Option<f64>,
     file_size: Option<f64>,
     total_bytes: Option<f64>,
@@ -341,7 +346,8 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     for (key, value) in details {
         let supported = match key.as_str() {
             "bytesReceived" | "fileSize" | "totalBytes" | "totalBytesGreater" | "totalBytesLess" => true,
-            "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" | "query" | "orderBy" => true,
+            "id" | "url" | "filename" | "cookieStoreId" | "state" | "paused" | "exists" | "limit" | "query"
+            | "orderBy" => true,
             _ => value.is_null(),
         };
         if !supported {
@@ -393,6 +399,7 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         total_bytes: size("totalBytes")?,
         total_bytes_greater: size("totalBytesGreater")?,
         total_bytes_less: size("totalBytesLess")?,
+        paused: optional_bool(details, "paused")?,
         exists: optional_bool(details, "exists")?,
         // A limit of zero asks for all matching downloads.
         limit: number("limit")?
@@ -464,12 +471,20 @@ impl ExtensionDownloads {
                 )))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/cancel
-            "cancel" => {
+            "pause" | "resume" | "cancel" => {
                 let id = id_argument(arguments)?;
-                match self.items.get(&id) {
-                    None => Err(format!("Invalid download id {id}")),
-                    Some(item) if item.state == State::InProgress => Ok(Outcome::Cancel(id)),
-                    Some(_) => Ok(Outcome::Result(Value::Null)),
+                let item = self.items.get(&id).ok_or_else(|| format!("Invalid download id {id}"))?;
+                match function {
+                    "pause" if item.state != State::InProgress => Err(format!(
+                        "Download {id} cannot be paused since it is in state {}",
+                        item.state.name()
+                    )),
+                    "pause" if item.paused => Ok(Outcome::Result(Value::Null)),
+                    "pause" => Ok(Outcome::Pause(id)),
+                    "resume" if item.paused => Ok(Outcome::Resume(id)),
+                    "resume" => Err(format!("Download {id} cannot be resumed")),
+                    _ if item.state == State::InProgress => Ok(Outcome::Cancel(id)),
+                    _ => Ok(Outcome::Result(Value::Null)),
                 }
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/erase
@@ -496,6 +511,7 @@ impl ExtensionDownloads {
                 || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
                 || query.state.is_some_and(|state| state != item.state)
+                || query.paused.is_some_and(|paused| paused != item.paused)
                 || !query.matches_size(item)
             {
                 continue;
@@ -592,6 +608,7 @@ impl ExtensionDownloads {
             url: url.to_owned(),
             filename: filename.to_owned(),
             state: State::InProgress,
+            paused: false,
             error: None,
             bytes_received: 0,
             total_bytes,
@@ -609,6 +626,7 @@ impl ExtensionDownloads {
     pub fn changed(&mut self, id: u64, progress: &Progress, now_ms: f64) -> Option<Value> {
         let Progress {
             state,
+            paused,
             error,
             filename,
             bytes_received,
@@ -623,6 +641,9 @@ impl ExtensionDownloads {
         };
         change("filename", json!(item.filename), json!(filename));
         change("state", json!(item.state.name()), json!(state.name()));
+        // The downloader can resume every paused download and no other download.
+        change("paused", json!(item.paused), json!(paused));
+        change("canResume", json!(item.paused), json!(paused));
         change("error", json!(item.error), json!(error));
         change("totalBytes", size_json(item.total_bytes), size_json(total_bytes));
         change(
@@ -637,6 +658,7 @@ impl ExtensionDownloads {
         }
         item.filename = filename.to_owned();
         item.state = state;
+        item.paused = paused;
         item.error = error.map(str::to_owned);
         item.bytes_received = bytes_received;
         item.total_bytes = total_bytes;
@@ -710,8 +732,8 @@ impl Item {
             "mime": "",
             "startTime": self.start_time,
             "state": self.state.name(),
-            "paused": false,
-            "canResume": false,
+            "paused": self.paused,
+            "canResume": self.paused,
             "bytesReceived": self.bytes_received,
             "totalBytes": size_json(self.total_bytes),
             "fileSize": size_json(self.file_size()),
@@ -827,6 +849,7 @@ mod tests {
     fn progress(state: State, filename: &str, bytes_received: u64, total_bytes: Option<u64>) -> Progress<'_> {
         Progress {
             state,
+            paused: false,
             error: None,
             filename,
             bytes_received,

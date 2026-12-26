@@ -1932,6 +1932,8 @@ pub enum FfiDownloadsAnswerKind {
     /// The Hub starts the download of the JSON `{ "url", "filename" }`, the file name being null to name the file
     /// after the URL, and the call resolves with its ID.
     Start,
+    Pause,
+    Resume,
     /// The Hub cancels the download of the JSON ID, and the call resolves.
     Cancel,
     /// The Hub forgets the downloads of the JSON list of IDs, and the call resolves with it.
@@ -1974,6 +1976,8 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_request(
                     .to_string(),
                 request.save_as,
             ),
+            Ok(downloads::Outcome::Pause(id)) => (FfiDownloadsAnswerKind::Pause, id.to_string(), false),
+            Ok(downloads::Outcome::Resume(id)) => (FfiDownloadsAnswerKind::Resume, id.to_string(), false),
             Ok(downloads::Outcome::Cancel(id)) => (FfiDownloadsAnswerKind::Cancel, id.to_string(), false),
             Ok(downloads::Outcome::Erase(ids)) => (FfiDownloadsAnswerKind::Erase, Value::from(ids).to_string(), false),
             Err(error) => (FfiDownloadsAnswerKind::Error, error, false),
@@ -2023,6 +2027,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
 #[repr(u8)]
 pub enum FfiDownloadState {
     InProgress,
+    Paused,
     Interrupted,
     Complete,
 }
@@ -2052,15 +2057,17 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
         if extension.downloads.item(id).is_none() {
             return false;
         }
-        let state = match state {
-            FfiDownloadState::InProgress => downloads::State::InProgress,
-            FfiDownloadState::Interrupted => downloads::State::Interrupted,
-            FfiDownloadState::Complete => downloads::State::Complete,
+        let (state, paused) = match state {
+            FfiDownloadState::InProgress => (downloads::State::InProgress, false),
+            FfiDownloadState::Paused => (downloads::State::InProgress, true),
+            FfiDownloadState::Interrupted => (downloads::State::Interrupted, false),
+            FfiDownloadState::Complete => (downloads::State::Complete, false),
         };
         let error = (!error.is_empty()).then_some(error.as_str());
         let total_bytes = u64::try_from(total_bytes).ok();
         let progress = downloads::Progress {
             state,
+            paused,
             error,
             filename: &filename,
             bytes_received,

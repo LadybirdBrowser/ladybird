@@ -568,7 +568,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         //     of a URL in at most two, as only quotes and backslashes need escaping in one.
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
-        ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("downloads", "cancel" | "pause" | "resume") => Some(SMALL_ARGUMENTS_LENGTH),
         ("notifications", "create" | "update" | "clear") => Some(MAX_NOTIFICATION_ARGUMENTS_LENGTH),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
