@@ -8,21 +8,17 @@
 //! loop only.
 
 use crate::core::animated_image::AnimatedImage;
-use crate::core::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
-use crate::core::presenting::PresentationCapabilities;
+use crate::core::messages::{MessagesFromControl, MessagesFromWebContent};
 use crate::core::video_sinks::VideoSinks;
 use crate::core::{CompositorCore, ContextOwnerCheckResult};
-use crate::host::{
-    ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, PresentationId, WebContentClientId,
-};
+use crate::host::{ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, WebContentClientId};
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::{
-    Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
-    compositor_web_content_server,
+    Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_web_content_server,
 };
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
@@ -97,40 +93,6 @@ pub extern "C" fn compositor_core_create_context(
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_destroy_context(core: &mut CompositorCore, context_id: u64, now_nanoseconds: i64) {
     core.destroy_context(CompositorContextId(context_id), time(now_nanoseconds));
-}
-
-/// What a presentation makes of the frames and the scrolling of the contexts it shows.
-#[repr(C)]
-pub struct FfiPresentationCapabilities {
-    pub synthesizes_scroll_momentum: bool,
-    pub scrolls_elastically: bool,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_register_presentation(
-    core: &CompositorCore,
-    presentation_id: u64,
-    capabilities: &FfiPresentationCapabilities,
-) {
-    core.register_presentation(
-        PresentationId(presentation_id),
-        PresentationCapabilities {
-            synthesizes_scroll_momentum: capabilities.synthesizes_scroll_momentum,
-            scrolls_elastically: capabilities.scrolls_elastically,
-            scrollbar_track_press_jumps: false,
-            scrollbars_always_shown: false,
-            reduces_motion: false,
-        },
-    );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_unregister_presentation(
-    core: &CompositorCore,
-    presentation_id: u64,
-    now_nanoseconds: i64,
-) {
-    core.unregister_presentation(PresentationId(presentation_id), time(now_nanoseconds));
 }
 
 #[unsafe(no_mangle)]
@@ -257,32 +219,6 @@ pub unsafe extern "C" fn compositor_core_handle_web_content_message(
     unsafe {
         message.hand_to(|bytes, attachments, reply_to| {
             compositor_web_content_server::dispatch(&mut stub, bytes, attachments, reply_to)
-        });
-    };
-    core.finish_message(time(now_nanoseconds));
-}
-
-/// Takes a message of the CompositorPresentationServer endpoint that is marked [RustReceiver].
-///
-/// # Safety
-///
-/// `message` must be one `IPC::RawMessage::hand_to_rust()` made.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_handle_presentation_message(
-    core: &CompositorCore,
-    presentation_id: u64,
-    message: RawMessage<'_>,
-    now_nanoseconds: i64,
-) {
-    let mut stub = MessagesFromPresentation {
-        core,
-        presentation_id: PresentationId(presentation_id),
-        now: time(now_nanoseconds),
-    };
-    // SAFETY: The caller hands over a message of that endpoint.
-    unsafe {
-        message.hand_to(|bytes, attachments, reply_to| {
-            compositor_presentation_server::dispatch(&mut stub, bytes, attachments, reply_to)
         });
     };
     core.finish_message(time(now_nanoseconds));

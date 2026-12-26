@@ -5,7 +5,6 @@
  */
 
 #include <Compositor/ConnectionFromClient.h>
-#include <Compositor/ConnectionFromPresentation.h>
 #include <Compositor/ConnectionFromWebContent.h>
 #include <LibCore/Process.h>
 #include <LibGfx/Font/FontDatabase.h>
@@ -48,22 +47,6 @@ void ConnectionFromClient::connect_video_presentation(i32 web_content_connection
 {
     if (auto connection = m_web_content_connections.get(web_content_connection_id); connection.has_value())
         m_compositor_state->connect_video_presentation((*connection)->web_content_client_id(), end);
-}
-
-Messages::CompositorControlServer::CreatePresentationConnectionResponse ConnectionFromClient::create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically)
-{
-    // NB: The capabilities come with the connection, so the first backing stores of a context bound to it match them.
-    auto capabilities = RustFFI::FfiPresentationCapabilities {
-        .synthesizes_scroll_momentum = synthesizes_scroll_momentum,
-        .scrolls_elastically = scrolls_elastically,
-    };
-    auto connection = MUST(client.connect<ConnectionFromPresentation>(m_compositor_state, capabilities));
-    auto presentation_id = connection->presentation_id().value();
-    connection->set_on_death([this, presentation_id] {
-        m_presentation_connections.remove(presentation_id);
-    });
-    m_presentation_connections.set(presentation_id, move(connection));
-    return presentation_id;
 }
 
 ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromClient::handle_raw(IPC::RawMessage& message)

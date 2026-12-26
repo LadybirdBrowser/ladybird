@@ -9,6 +9,7 @@
 
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::PresentableSurface;
+use libcompositing_rust::ipc_types::Gfx_SharedImage;
 use libgfx_rust::IntSize;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -71,28 +72,6 @@ impl Drop for SharedImageBuffer {
     }
 }
 
-/// An image of a store for the presentation to import, which is C++, and which is destroyed unless it is handed over.
-pub struct SharedImageToPublish {
-    image: NonNull<c_void>,
-    destroy: unsafe extern "C" fn(*mut c_void),
-}
-
-impl SharedImageToPublish {
-    /// Hands the image over to whoever publishes it.
-    pub fn into_raw(self) -> *mut c_void {
-        let image = self.image.as_ptr();
-        std::mem::forget(self);
-        image
-    }
-}
-
-impl Drop for SharedImageToPublish {
-    fn drop(&mut self) {
-        // SAFETY: This owns the image.
-        unsafe { (self.destroy)(self.image.as_ptr()) };
-    }
-}
-
 /// A store the raster host made, as it hands it over: one reference to each surface, and the C++ objects with the
 /// functions that answer for and destroy them.
 #[repr(C)]
@@ -104,9 +83,6 @@ pub struct FfiNewStore {
     pub shared_image_buffer: *mut c_void,
     pub shared_image_buffer_is_in_use: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
     pub destroy_shared_image_buffer: Option<unsafe extern "C" fn(*mut c_void)>,
-    /// Null for a store the presentation does not import.
-    pub shared_image: *mut c_void,
-    pub destroy_shared_image: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
 impl Default for FfiNewStore {
@@ -117,8 +93,6 @@ impl Default for FfiNewStore {
             shared_image_buffer: std::ptr::null_mut(),
             shared_image_buffer_is_in_use: None,
             destroy_shared_image_buffer: None,
-            shared_image: std::ptr::null_mut(),
-            destroy_shared_image: None,
         }
     }
 }
@@ -127,14 +101,15 @@ pub struct NewStore {
     pub surface: Rc<PaintingSurface>,
     pub window_server_surface: Option<Rc<PresentableSurface>>,
     pub shared_image_buffer: Option<SharedImageBuffer>,
-    pub shared_image: Option<SharedImageToPublish>,
+    /// The image of the store that the presentation imports, if it does.
+    pub shared_image: Option<Gfx_SharedImage>,
 }
 
 impl NewStore {
     /// # Safety
     ///
     /// Every pointer of the store must be live and handed over, with the functions that go with it.
-    pub unsafe fn adopt(store: FfiNewStore) -> Option<NewStore> {
+    pub unsafe fn adopt(store: FfiNewStore, shared_image: Option<Gfx_SharedImage>) -> Option<NewStore> {
         // SAFETY: The caller hands over one reference to each surface, or null.
         let (surface, window_server_surface) = unsafe {
             (
@@ -150,12 +125,6 @@ impl NewStore {
             destroy: store
                 .destroy_shared_image_buffer
                 .expect("a shared buffer comes with its destroy function"),
-        });
-        let shared_image = NonNull::new(store.shared_image).map(|image| SharedImageToPublish {
-            image,
-            destroy: store
-                .destroy_shared_image
-                .expect("a shared image comes with its destroy function"),
         });
         Some(NewStore {
             surface: surface?,
@@ -181,7 +150,7 @@ impl<F: FnMut(StoreKind, IntSize) -> Option<NewStore>> StoreFactory for F {
 #[derive(Default)]
 pub struct Publication {
     pub bitmap_ids: Vec<i32>,
-    pub shared_images: Vec<SharedImageToPublish>,
+    pub shared_images: Vec<Gfx_SharedImage>,
 }
 
 pub enum AllocationOutcome {
@@ -211,7 +180,7 @@ struct BackingStore {
 }
 
 impl BackingStore {
-    fn new(store: NewStore, bitmap_id: i32, state: StoreState) -> (BackingStore, Option<SharedImageToPublish>) {
+    fn new(store: NewStore, bitmap_id: i32, state: StoreState) -> (BackingStore, Option<Gfx_SharedImage>) {
         (
             BackingStore {
                 surface: store.surface,
@@ -651,10 +620,7 @@ mod tests {
                     is_in_use: shared_buffer_in_use,
                     destroy: destroy_nothing,
                 }),
-                shared_image: published.then(|| SharedImageToPublish {
-                    image: NonNull::dangling(),
-                    destroy: destroy_nothing,
-                }),
+                shared_image: published.then(Gfx_SharedImage::default),
             })
         }
     }

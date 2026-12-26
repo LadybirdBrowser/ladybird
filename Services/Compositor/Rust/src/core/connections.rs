@@ -7,11 +7,12 @@
 //! The connections that the core owns, and takes the messages of.
 
 use super::CompositorCore;
-use super::messages::MessagesFromWebContent;
-use crate::host::WebContentClientId;
+use super::messages::{MessagesFromPresentation, MessagesFromWebContent};
+use super::presenting::PresentationCapabilities;
+use crate::host::{PresentationId, WebContentClientId};
 use crate::hosted_connection::HostedConnection;
 use ak::time::MonotonicTime;
-use libcompositing_rust::ipc_types::render_clock_server;
+use libcompositing_rust::ipc_types::{compositor_presentation_server, render_clock_server};
 use libipc_rust::Endpoint;
 
 impl CompositorCore {
@@ -45,6 +46,35 @@ impl CompositorCore {
             Ok(connection) => self.host.set_render_clock_of_web_content(client_id, connection),
             Err(error) => ak::dbgln!("Compositor: Could not take up a render clock channel: {error}"),
         }
+    }
+
+    /// The capabilities come with the connection, so the first backing stores of a context bound to it match them.
+    pub(super) fn create_presentation_connection(
+        &self,
+        end: <compositor_presentation_server::Endpoint as Endpoint>::End,
+        capabilities: PresentationCapabilities,
+    ) -> PresentationId {
+        let presentation_id = PresentationId(self.last_presentation_id.get() + 1);
+        self.last_presentation_id.set(presentation_id.0);
+        let core: *const Self = self;
+        let connection =
+            HostedConnection::<compositor_presentation_server::Endpoint, _>::take_up(end, move |mut messages| {
+                // SAFETY: As for a render clock.
+                let core = unsafe { &*core };
+                core.take_messages(|now| {
+                    messages.dispatch_next(&mut MessagesFromPresentation {
+                        core,
+                        presentation_id,
+                        now,
+                    })
+                });
+            });
+        self.host.add_presentation(
+            presentation_id,
+            connection.expect("the Browser hands over the end of a channel"),
+        );
+        self.register_presentation(presentation_id, capabilities);
+        presentation_id
     }
 
     pub fn forget_render_clock_of_client(&self, client_id: WebContentClientId) {

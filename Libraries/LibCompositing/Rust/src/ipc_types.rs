@@ -15,6 +15,7 @@ use crate::display_list::chunks::ChunkId;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, UniqueNodeId};
 use crate::display_list::storage::PackedChunkSize;
 use crate::visual_context::VisualContextTree;
+use libipc_rust::Attachment;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File};
 use std::sync::Arc;
 
@@ -53,6 +54,33 @@ pub struct SharedBitmap {
     pub format: u32,
     /// The number of a `Gfx::AlphaType`.
     pub alpha_type: u32,
+}
+
+/// `Gfx::SharedImage` as C++ encoded it, which Rust hands on once.
+#[derive(Debug, Default)]
+pub struct Gfx_SharedImage {
+    pub bytes: Vec<u8>,
+    pub attachments: Vec<Attachment>,
+}
+
+impl Encode for Gfx_SharedImage {
+    fn encode(&self, _: &mut Encoder) -> Result<(), EncodeError> {
+        Err(EncodeError::InvalidValue("a shared image that is not handed over"))
+    }
+
+    fn encode_owned(self, encoder: &mut Encoder) -> Result<(), EncodeError> {
+        encoder.append_bytes(&self.bytes);
+        for attachment in self.attachments {
+            encoder.append_attachment(attachment);
+        }
+        Ok(())
+    }
+}
+
+impl Decode for Gfx_SharedImage {
+    fn decode(_: &mut Decoder<'_>) -> Result<Self, DecodeError> {
+        Err(DecodeError::InvalidValue("a shared image, which only C++ decodes"))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
