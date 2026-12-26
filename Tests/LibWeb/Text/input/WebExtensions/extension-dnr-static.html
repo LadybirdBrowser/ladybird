@@ -54,6 +54,28 @@
                 println(`accepted extra argument for ${method}`);
             } catch {}
         }
+        const update = (options, callback) => call("updateEnabledRulesets", [options], callback);
+        await update({ enableRulesetIds: ["second", "second"] }, true);
+        await counts();
+        // Among static rules with the same priority and action, the first declared ruleset wins.
+        await report("all");
+        for (const options of [
+            { disableRulesetIds: ["third"], enableRulesetIds: ["missing"] },
+            { disableRulesetIds: ["first", 3] },
+            { disableRulesetIds: ["first"], enableRulesets: ["second"] },
+            { enableRulesetIds: "second" },
+        ]) {
+            try {
+                await update(options);
+                println(`accepted invalid update: ${JSON.stringify(options)}`);
+            } catch {}
+        }
+        await report("after rejected updates");
+        // An explicitly enabled ruleset wins if it is in both lists.
+        await update({ enableRulesetIds: ["second"], disableRulesetIds: ["first", "second", "third"] });
+        await counts();
+        await report("second only");
+
         const add = type => call(`update${type}Rules`, [{ addRules: [{
             id: 20,
             action: { type: "redirect", redirect: { transform: { query: `?${type}` } } },
@@ -67,6 +89,8 @@
         frame.remove();
         await internals.restartExtensionAsAtBrowserStart(id);
         await report("restarted");
+        await internals.forgetExtensionAndLoadAgain(id);
+        await report("reinstalled");
         await internals.unloadExtension(id);
         await report("unloaded");
     }));
