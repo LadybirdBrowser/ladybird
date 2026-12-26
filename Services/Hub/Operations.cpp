@@ -619,6 +619,13 @@ void hub_view_tab_menu_items(View* view, u64 request_id, void* reply)
     return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view, request_id));
 }
 
+void hub_view_tools_menu_items(View* view, u64 request_id, void* reply)
+{
+    if (!view)
+        return respond(reply, Vector<WebView::ExtensionMenu> {});
+    return respond(reply, WebView::ExtensionMenus::tools_menu_for(*view, request_id));
+}
+
 void hub_extension_button_menu_items(View* view, u64 request_id, Arguments::ExtensionButtonMenuItems& arguments, void* reply)
 {
     if (!view)

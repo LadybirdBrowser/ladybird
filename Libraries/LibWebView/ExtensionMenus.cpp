@@ -373,18 +373,28 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest& re
     return build(view, context, request.id);
 }
 
-Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, u64 request_id, Optional<StringView> button_of)
+static Vector<ExtensionMenu> browser_menu_for(ViewImplementation& view, u64 request_id, StringView location, Optional<StringView> only_extension_id)
 {
     forget_menu(view);
     if (!ExtensionTabs::is_tab(view))
         return {};
     // These menus are for the tab and for no particular document of its page.
     JsonObject context;
-    context.set("location"sv, button_of.has_value() ? "button"sv : "tab"sv);
+    context.set("location"sv, location);
     context.set("pageUrl"sv, view.url().serialize());
     context.set("documentUrls"sv, JsonArray {});
     context.set("tabId"sv, view.view_id());
-    return build(view, context, request_id, button_of);
+    return build(view, context, request_id, only_extension_id);
+}
+
+Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, u64 request_id, Optional<StringView> button_of)
+{
+    return browser_menu_for(view, request_id, button_of.has_value() ? "button"sv : "tab"sv, button_of);
+}
+
+Vector<ExtensionMenu> tools_menu_for(ViewImplementation& view, u64 request_id)
+{
+    return browser_menu_for(view, request_id, "tools"sv, {});
 }
 
 Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, u64 request_id, StringView bookmark_id)
@@ -491,6 +501,8 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
             menus = bookmark_menu_for(view, 0, *bookmark_id);
         } else if (parsed.value().as_object().get_bool("tabMenu"sv).value_or(false)) {
             menus = tab_menu_for(view, 0);
+        } else if (parsed.value().as_object().get_bool("toolsMenu"sv).value_or(false)) {
+            menus = tools_menu_for(view, 0);
         } else {
             forget_menu(view);
             auto view_type = menu_view_type(view);
