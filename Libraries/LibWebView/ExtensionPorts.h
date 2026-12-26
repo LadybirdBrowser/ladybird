@@ -37,8 +37,8 @@ struct PortEnd {
 WEBVIEW_API void connect(Extension const&, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, String const& name_json);
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
-// Opens a port with the name, as JSON, from the end to the content scripts of the extension in the pages of the
-// traversable, or in its frame with the ID.
+// Opens a port with the name, as JSON, from the end to the documents that ExtensionContentScripts::
+// for_each_message_target() finds.
 void connect_to_tab(Extension const&, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, CanonicalTraversable const&, ExtensionTabsAction const&);
 
 void connect_to_native_application(Extension const&, PortEnd opener, ExtensionAPIReply const& reply, String const& host_json);

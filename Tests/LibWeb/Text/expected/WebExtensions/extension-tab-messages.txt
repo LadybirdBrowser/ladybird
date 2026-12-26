@@ -1,0 +1,16 @@
+message from the page in content script
+message from the page in frame.html
+message in content script
+message in frame.html
+message in page.html
+message to the document in page.html
+message to the frame in page.html
+port from the page in content script
+port from the page in frame.html
+port in content script
+port in frame.html
+port in page.html
+port to the frame in page.html
+After the reload:
+message: Could not establish connection. Receiving end does not exist.
+port: disconnected

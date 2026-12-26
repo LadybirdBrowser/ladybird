@@ -191,7 +191,7 @@ void for_each_document(Extension const& extension, Function<void(WebContentPage&
     });
 }
 
-void for_each_message_target(Extension const& extension, CanonicalTraversable const& traversable, ExtensionTabsAction const& action, Function<void(WebContentPage&, Web::HTML::CrossProcessId, String const&)> const& callback)
+void for_each_message_target(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, CanonicalTraversable const& traversable, ExtensionTabsAction const& action, Function<void(WebContentPage&, Web::HTML::CrossProcessId, Optional<String>)> const& callback)
 {
     for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
         if (&page.traversable() != &traversable)
@@ -205,6 +205,8 @@ void for_each_message_target(Extension const& extension, CanonicalTraversable co
             callback(page, document_id, extension.uuid());
         if (user_scripts_run_in(extension, page, navigable.active_document()))
             callback(page, document_id, extension.user_script_context_id());
+        if (document_id != sender_document_id && extension.may_run_in(page.client().is_private()) && page.client().hosted_extension().ptr() == &extension && navigable.active_document().extension_uuid() == extension.uuid())
+            callback(page, document_id, {});
     });
 }
 

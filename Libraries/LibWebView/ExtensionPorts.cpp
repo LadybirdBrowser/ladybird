@@ -133,8 +133,8 @@ void connect_to_tab(Extension const& extension, PortEnd opener, String const& se
         return;
     }
     Vector<PortEnd> receivers;
-    ExtensionContentScripts::for_each_message_target(extension, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, String const& context_id) {
-        receivers.append({ page, document_id, context_id });
+    ExtensionContentScripts::for_each_message_target(extension, opener.document_id, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, Optional<String> context_id) {
+        receivers.append({ page, document_id, move(context_id) });
     });
     open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", action.string, sender_json)));
 }

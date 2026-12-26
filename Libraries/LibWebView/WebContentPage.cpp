@@ -2409,7 +2409,7 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     pending_extension_messages().set(token, move(message));
 }
 
-void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, String const& sender_json, ExtensionAPIReply reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
+void WebContentPage::send_extension_message_to_tab(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, String const& sender_json, ExtensionAPIReply reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
 {
     if (!may_send_one_more_extension_message(*this, reply))
         return;
@@ -2418,9 +2418,9 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     auto arguments_json = MUST(String::formatted("[{},{}]", action.string, sender_json));
 
     PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };
-    ExtensionContentScripts::for_each_message_target(extension, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, String const& context_id) {
+    ExtensionContentScripts::for_each_message_target(extension, sender_document_id, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, Optional<String> context_id) {
         message.awaited_receivers.set({ document_id, context_id }, page);
-        page.async_deliver_extension_event(document_id, context_id, token, "runtime.onMessage"_string, arguments_json);
+        page.async_deliver_extension_event(document_id, move(context_id), token, "runtime.onMessage"_string, arguments_json);
     });
 
     if (message.awaited_receivers.is_empty()) {
