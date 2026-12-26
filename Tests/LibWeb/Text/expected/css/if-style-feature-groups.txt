@@ -1,0 +1,14 @@
+style(--x) -> yes
+style((--x) and (--y)) -> yes
+style(--x and --y) -> no
+style(--x or (--y)) -> no
+style((--x) or --y) -> no
+style((--x) or unknown) -> no
+style((--x) or (unknown)) -> yes
+style(not --z) -> no
+style(not (--z)) -> yes
+style(not --x: 2) -> no
+style(not (--x: 2)) -> yes
+style(not (unknown)) -> no
+not style(width: 10px) -> no
+not style((--x) and unknown) -> no
