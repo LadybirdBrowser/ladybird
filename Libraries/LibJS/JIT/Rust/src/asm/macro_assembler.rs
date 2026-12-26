@@ -284,6 +284,8 @@ pub trait PortableMacroAssembler: Sized {
         self.move32(dst, src);
         self.or64_imm(dst, dst, u64::from(high) << 48);
     }
+    /// `dst` = `src`, whose high 32 bits are zero, with `high` in the high 16 bits.
+    fn set_high16(&mut self, dst: Gpr, src: Gpr, high: u16);
     /// Reverses the order of the 4 low bytes of `src`, zero-extending.
     fn byte_swap32(&mut self, dst: Gpr, src: Gpr);
     /// Reverses the order of the 8 bytes of `src`.

@@ -945,22 +945,24 @@ impl<'w> Allocator<'_, 'w> {
         }
 
         // NB: Two-address instructions (like those of x86) write their output
-        //     over their first input, which then needs no copy where it dies
-        //     here. Nodes that may exit keep their inputs for the exit.
-        let first_input = self.allocation.locations[inputs_start..].first().copied();
-        let first_input_register = match first_input {
-            Some(Location::Register(register))
-                if node.frame_state.is_none()
-                    && constraints.reuses_first_input
-                    && is_allocated_value(self.graph, node.inputs[0])
-                    && self.liveness.dies_at(node_id).contains(&node.inputs[0])
-                    && RegisterClass::of_register(register) == RegisterClass::of(node.repr)
-                    && !temps[..temp_count].contains(&register) =>
-            {
-                Some(register)
-            }
-            _ => None,
+        //     over an input, which then needs no copy where it dies here.
+        //     Nodes that may exit keep their inputs for the exit.
+        let reusable_inputs = if node.frame_state.is_none() {
+            constrained_inputs.min(constraints.in_place.input_count())
+        } else {
+            0
         };
+        let reused_register = (0..reusable_inputs).find_map(|index| {
+            let input = node.inputs[index];
+            let Location::Register(register) = self.allocation.locations[inputs_start + index] else {
+                return None;
+            };
+            let is_reusable = is_allocated_value(self.graph, input)
+                && self.liveness.dies_at(node_id).contains(&input)
+                && RegisterClass::of_register(register) == RegisterClass::of(node.repr)
+                && !temps[..temp_count].contains(&register);
+            is_reusable.then_some(register)
+        });
 
         // Pick the output register before recording where exits find their
         // values: a node may exit after writing its output (a check of a value
@@ -968,7 +970,7 @@ impl<'w> Allocator<'_, 'w> {
         let pick_output = |allocator: &mut Self| match constraints.output {
             OutputConstraint::None => None,
             OutputConstraint::Register => Some(
-                first_input_register
+                reused_register
                     .unwrap_or_else(|| allocator.pick_register(node_id, blocked, RegisterClass::of(node.repr))),
             ),
             OutputConstraint::Return => {

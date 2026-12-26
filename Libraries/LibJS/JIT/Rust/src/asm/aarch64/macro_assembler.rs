@@ -1027,6 +1027,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.movk(W64, dst, high, 48);
     }
 
+    fn set_high16(&mut self, dst: Gpr, src: Gpr, high: u16) {
+        self.move64(dst, src);
+        self.assembler.movk(W64, dst, high, 48);
+    }
+
     fn byte_swap32(&mut self, dst: Gpr, src: Gpr) {
         self.assembler.rev(W32, dst, src);
     }

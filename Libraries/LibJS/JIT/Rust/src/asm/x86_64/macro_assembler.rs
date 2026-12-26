@@ -896,6 +896,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.bit_count(BitCount::Lzcnt, W32, dst, src);
     }
 
+    fn set_high16(&mut self, dst: Gpr, src: Gpr, high: u16) {
+        self.or64_imm(dst, src, u64::from(high) << 48);
+    }
+
     fn byte_swap32(&mut self, dst: Gpr, src: Gpr) {
         // NB: The 32-bit bswap zero-extends, like the 32-bit move.
         self.mov_if_needed(W32, dst, src);

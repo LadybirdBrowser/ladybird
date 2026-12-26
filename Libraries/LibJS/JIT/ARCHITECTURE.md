@@ -524,15 +524,14 @@ or anywhere, its stack slot included), where its output goes (a register or the 
 how many temps it takes (with a comment saying what each is for), what its code clobbers beyond
 those (nothing; the caller-saved registers that hold no value living across it, for nodes whose out
 of line code calls the runtime saving the registers of both classes that do; or every caller-saved
-register, for calls), whether its
-output may take the register of its first input where that dies, and which parts of the JIT frame it
-uses (the saves area, the operand record). The register allocator, its verifier and the frame layout
-read it instead of keeping lists of ops of their own. In debug builds and with `verify-ir`, code
-generation checks the lowerings against it: each lowering takes exactly the temps it declares
-(through `Codegen::temp()`, also on paths that do not use them), and only nodes that declare it use
-the saves area. The verifier of the allocation checks that every node got the temps it declares,
-that inputs of a fixed register are in it, and that no value an exit needs is in the node's output
-register.
+register, for calls), whether its output may take the register of its first input, or of either
+operand, where that dies, and which parts of the JIT frame it uses (the saves area, the operand
+record). The register allocator, its verifier and the frame layout read it instead of keeping lists
+of ops of their own. In debug builds and with `verify-ir`, code generation checks the lowerings
+against it: each lowering takes exactly the temps it declares (through `Codegen::temp()`, also on
+paths that do not use them), and only nodes that declare it use the saves area. The verifier of the
+allocation checks that every node got the temps it declares, that inputs of a fixed register are in
+it, and that no value an exit needs is in the node's output register.
 
 A value loaded from one of `Graph::unwritten_slots` has that frame slot as its home
 (`regalloc::frame_home()`): it gets no spill slot and no store after its definition, and wherever
