@@ -78,9 +78,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// `dst` = the tagged value of the int32 in `int32`.
+    /// `dst` = the tagged value of the `Repr::Int32` value in `int32`.
     pub(super) fn emit_box_int32(&mut self, dst: Gpr, int32: Gpr) {
-        self.masm.zero_extend32_with_high16(dst, int32, value::INT32_TAG);
+        self.masm.set_high16(dst, int32, value::INT32_TAG);
     }
 
     /// `dst` = the tagged boolean of the 0 or 1 in `boolean`.
@@ -92,13 +92,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// register number `register` of either class.
     pub(super) fn emit_box_register(&mut self, dst: Gpr, register: u8, repr: Repr) {
         match super::register_of(register) {
+            super::Register::General(register) if repr == Repr::Int32 => self.emit_box_int32(dst, register),
             super::Register::General(register) => self.emit_box(dst, register, repr),
             super::Register::Float(register) => self.box_number(dst, register),
         }
     }
 
     /// `dst` = the tagged value of `value`, whose representation is `repr`.
-    /// `dst` may be `value`.
+    /// `dst` may be `value`. Only the low 32 bits of an int32 have to be those of a `Repr::Int32` value, since runtime
+    /// functions return int32 values with anything in the other ones.
     pub(super) fn emit_box(&mut self, dst: Gpr, value: Gpr, repr: Repr) {
         match repr {
             Repr::Tagged => {
@@ -106,7 +108,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     self.masm.move64(dst, value);
                 }
             }
-            Repr::Int32 => self.emit_box_int32(dst, value),
+            Repr::Int32 => self.masm.zero_extend32_with_high16(dst, value, value::INT32_TAG),
             Repr::Bool => self.emit_box_bool(dst, value),
             Repr::Float64 => {
                 let number = Self::lowering_fpr(0);

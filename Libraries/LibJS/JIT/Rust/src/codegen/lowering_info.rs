@@ -152,6 +152,27 @@ pub enum OutputConstraint {
     Return,
 }
 
+/// Which inputs a node computes its output from as two-address instructions do (those that write their result over an
+/// operand), so that the output may take the register of such an input where it dies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InPlace {
+    Never,
+    FirstInput,
+    /// Input 0 or input 1: the operation is commutative.
+    EitherInput,
+}
+
+impl InPlace {
+    /// How many inputs, from the first one on, the output may take the register of.
+    pub fn input_count(self) -> usize {
+        match self {
+            InPlace::Never => 0,
+            InPlace::FirstInput => 1,
+            InPlace::EitherInput => 2,
+        }
+    }
+}
+
 /// The registers a node's code clobbers, beyond its temps, its output and the scratch register.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Clobbers {
@@ -182,9 +203,7 @@ pub struct LoweringInfo {
     /// How many general purpose registers it computes with, besides its inputs and its output, which no input is in.
     pub temps: u8,
     pub clobbers: Clobbers,
-    /// Whether it computes its output from its first input as two-address instructions do, so that the output may take
-    /// the register of that input where it dies.
-    pub reuses_first_input: bool,
+    pub in_place: InPlace,
     /// Whether its code uses the saves area (see `Locals::saves`), wherever it runs.
     pub uses_saves_area: bool,
     /// Whether, in an inlined callee, it runs in the published frames of the inlined calls it is in (see
@@ -212,7 +231,7 @@ impl LoweringInfo {
             } else {
                 Clobbers::Nothing
             },
-            reuses_first_input: false,
+            in_place: InPlace::Never,
             uses_saves_area: false,
             publishes_frames: false,
             may_leave_from_inlined_callee: false,
@@ -400,11 +419,15 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             may_leave_from_inlined_callee: true,
             ..plain
         },
-        Op::CheckInt32 | Op::CheckNumber | Op::BoxInt32 | Op::BoxBool => plain,
+        Op::CheckInt32 | Op::CheckNumber | Op::BoxBool => plain,
+        Op::BoxInt32 => LoweringInfo {
+            in_place: InPlace::FirstInput,
+            ..plain
+        },
         // NB: Comparisons and int32 arithmetic take a constant right-hand side as an immediate.
         // The quotient of a remainder.
         Op::Int32Binary { op: BinaryOp::Mod } => LoweringInfo {
-            reuses_first_input: true,
+            in_place: InPlace::FirstInput,
             ..plain.with_immediate(1).with_temps(1)
         },
         Op::Int32Binary {
@@ -413,11 +436,20 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::Int32WrappingBinary {
             op: BinaryOp::UnsignedRightShift,
         } => LoweringInfo {
-            reuses_first_input: true,
+            in_place: InPlace::FirstInput,
             ..plain.with_shift_amount(1)
         },
+        Op::Int32Binary {
+            op: BinaryOp::BitwiseAnd | BinaryOp::BitwiseOr | BinaryOp::BitwiseXor,
+        }
+        | Op::Int32WrappingBinary {
+            op: BinaryOp::Add | BinaryOp::Mul,
+        } => LoweringInfo {
+            in_place: InPlace::EitherInput,
+            ..plain.with_immediate(1)
+        },
         Op::Int32Binary { .. } | Op::Int32WrappingBinary { .. } => LoweringInfo {
-            reuses_first_input: true,
+            in_place: InPlace::FirstInput,
             ..plain.with_immediate(1)
         },
         Op::Int32Compare { .. } | Op::TaggedEquals { .. } => plain.with_immediate(1),
@@ -433,7 +465,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::LoadTypedArrayKind
         | Op::LoadDateValue => plain,
         Op::TypedArrayDataAddress => LoweringInfo {
-            reuses_first_input: true,
+            in_place: InPlace::FirstInput,
             ..plain.with_immediate(0)
         },
         Op::CheckTypedArrayStorage => plain,
@@ -553,7 +585,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::Uint32Min
         | Op::Int32ToFloat64 => plain,
         Op::BoolToInt32 => LoweringInfo {
-            reuses_first_input: true,
+            in_place: InPlace::FirstInput,
             ..plain
         },
         // NB: Rounding reads its input after writing its output.
@@ -563,9 +595,15 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             op: Float64UnaryOp::Round,
         } => plain,
         // OPTIMIZATION: The SSE instructions of x86 write their result over their first operand, which then needs no
-        //     copy where it dies.
+        //     copy where it dies. Those of commutative operations may take the operands in any order.
+        Op::Float64Binary {
+            op: BinaryOp::Add | BinaryOp::Mul,
+        } => LoweringInfo {
+            in_place: InPlace::EitherInput,
+            ..plain
+        },
         Op::Float64Unary { .. } | Op::Float64Binary { .. } => LoweringInfo {
-            reuses_first_input: true,
+            in_place: InPlace::FirstInput,
             ..plain
         },
         Op::Float64Min | Op::Float64Max | Op::CallFloat64Function { .. } | Op::Float64Compare { .. } => plain,

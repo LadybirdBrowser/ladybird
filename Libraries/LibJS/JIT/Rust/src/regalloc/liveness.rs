@@ -449,7 +449,7 @@ impl<'w> ValueLiveness<'w> {
                     && node
                         .inputs
                         .iter()
-                        .take(usize::from(info.reuses_first_input))
+                        .take(info.in_place.input_count())
                         .any(|input| self.dying[deaths..].contains(input));
                 if is_allocated_value(graph, *node_id) && !is_in_place {
                     needed[class_of(*node_id)] += 1;
