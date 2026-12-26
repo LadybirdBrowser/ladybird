@@ -1995,8 +1995,18 @@ impl Vm {
 
     /// Whether the errors of the code that is running are muted (see SourceCode::has_muted_errors()).
     pub fn is_running_code_with_muted_errors(&self) -> bool {
-        self.innermost_source_range()
-            .is_some_and(|source_range| source_range.code.has_muted_errors())
+        let mut has_muted_errors = false;
+        self.for_each_stack_frame_top_to_bottom(|frame| {
+            let Some(executable) = frame.executable_with_source() else {
+                return ControlFlow::Continue(());
+            };
+            has_muted_errors = executable
+                .source_code
+                .as_ref()
+                .is_some_and(|source_code| source_code.has_muted_errors());
+            ControlFlow::Break(())
+        });
+        has_muted_errors
     }
 
     /// Calls `callback` with each frame from the running one down, until it breaks, like
@@ -3061,14 +3071,18 @@ pub struct StackFrame<'a> {
 }
 
 impl StackFrame<'_> {
-    /// Where the frame is in the source of its executable, which is nowhere for a frame that runs no bytecode.
-    pub fn source_range(&self) -> Option<SourceRange> {
+    /// The executable whose source the frame is in, or none for a frame that runs no bytecode.
+    fn executable_with_source(&self) -> Option<Gc<Executable>> {
         // NB: Builtins written in JavaScript show up like other builtins, without a position in their source.
         let runs_builtin = self
             .function
             .is_some_and(|function| function.is::<NativeJavaScriptBackedFunction>());
-        self.executable
-            .filter(|_| !runs_builtin)
+        self.executable.filter(|_| !runs_builtin)
+    }
+
+    /// Where the frame is in the source of its executable, which is nowhere for a frame that runs no bytecode.
+    pub fn source_range(&self) -> Option<SourceRange> {
+        self.executable_with_source()
             .map(|executable| executable.get_source_range(self.program_counter))
     }
 }
