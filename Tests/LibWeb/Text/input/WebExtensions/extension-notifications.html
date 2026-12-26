@@ -81,6 +81,11 @@
             await event("onShown");
             const [fallback] = await call("shown");
             println(`missing icon: ${fallback.hasIcon}, ${fallback.title}`);
+            const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="16"><rect width="8" height="16"/></svg>';
+            await call("update", "icon", { iconUrl: `data:image/svg+xml,${encodeURIComponent(svg)}` });
+            await event("onShown");
+            const [inline] = await call("shown");
+            println(`inline SVG: ${inline.hasIcon}, ${inline.iconWidth}x${inline.iconHeight}`);
             await call("clear", "icon");
             await event("onClosed");
             println(`cleared while loading: ${await call("createAndClear", withIcon)}`);
