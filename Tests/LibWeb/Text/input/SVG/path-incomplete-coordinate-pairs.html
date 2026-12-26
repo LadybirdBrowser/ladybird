@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><path id="path"/></svg>
+<script>
+    test(() => {
+        for (const data of ["M0 0 3 4 5", "M0 0 L3 4 5 Z", "M0 0 l3 4 5 L6 8", "M0 0 3 4 6 8 Z"]) {
+            path.setAttribute("d", data);
+            const valid = CSS.supports("offset-path", `path("${data}")`);
+            println(`${data}: CSS ${valid}, SVG length ${path.getTotalLength()}`);
+        }
+    });
+</script>
