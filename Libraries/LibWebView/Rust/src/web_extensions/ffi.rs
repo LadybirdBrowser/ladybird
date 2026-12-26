@@ -4315,22 +4315,41 @@ pub extern "C" fn web_extensions_extension_release_session_values(
     });
 }
 
-/// Drop an extension's session values when a tab or window goes away, even if it listens for no events.
+/// Forget the values of a tab or window that went away, even if the extension listens for no events.
+/// Return whether a tab left or became active in a window with its own toolbar button values.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_extensions_extension_forget_session_values(
+pub extern "C" fn web_extensions_extension_did_change_placement(
     extension: &mut FfiExtension,
     event: &FfiPlacementEvent,
-) {
+) -> bool {
     abort_on_panic(|| {
-        let Some(values) = &mut extension.tabs.session_values else {
-            return;
+        let target = match event.kind {
+            FfiPlacementEventKind::TabRemoved => sessions::Target::Tab(event.tab_id),
+            FfiPlacementEventKind::WindowRemoved => {
+                if let Some(action) = &mut extension.action {
+                    action.clear_window(event.window_id);
+                }
+                sessions::Target::Window(event.window_id)
+            }
+            FfiPlacementEventKind::TabDetached => {
+                return extension
+                    .action
+                    .as_ref()
+                    .is_some_and(|action| action.has_window_values(event.other_id));
+            }
+            FfiPlacementEventKind::TabActivated => {
+                return extension
+                    .action
+                    .as_ref()
+                    .is_some_and(|action| action.has_window_values(event.window_id));
+            }
+            _ => return false,
         };
-        match event.kind {
-            FfiPlacementEventKind::TabRemoved => values.forget(sessions::Target::Tab(event.tab_id)),
-            FfiPlacementEventKind::WindowRemoved => values.forget(sessions::Target::Window(event.window_id)),
-            _ => {}
+        if let Some(values) = &mut extension.tabs.session_values {
+            values.forget(target);
         }
-    });
+        false
+    })
 }
 
 /// `sender_tab_id` and `sender_window_id` are 0 for none. See tabs::TabAccess::handle().
@@ -5222,6 +5241,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
     arguments_json: FfiBytes,
     tab_ids: *const u64,
     tab_count: usize,
+    model: &WindowModel,
+    current_window: u64,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, changed: bool, string: FfiBytes),
 ) {
@@ -5241,6 +5262,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
                 function: &function,
                 arguments: &arguments,
                 tab_ids,
+                model,
+                current_window: (current_window != 0).then_some(current_window),
             };
             let unavailable = || format!("The extension has no {namespace} API");
             if namespace == "sidebarAction" || namespace == "sidePanel" {
@@ -5273,6 +5296,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_action_state(
     extension: &FfiExtension,
+    model: &WindowModel,
     has_tab: bool,
     tab_id: u64,
     ctx: *mut c_void,
@@ -5283,8 +5307,8 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
             return;
         };
         let tab_id = has_tab.then_some(tab_id);
-        let resolved = state.resolved(tab_id);
-        let shown = state.shown(tab_id);
+        let resolved = state.resolved(action::Target::for_tab(tab_id, model));
+        let shown = state.shown(&resolved);
         let icon = resolved.icon;
         let opens_sidebar = extension
             .sidebar
@@ -5331,6 +5355,7 @@ pub unsafe extern "C" fn web_extensions_extension_action_namespace(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_action_tabs(
     extension: &FfiExtension,
+    model: &WindowModel,
     ctx: *mut c_void,
     on_tab: unsafe extern "C" fn(ctx: *mut c_void, tab_id: u64),
 ) {
@@ -5338,7 +5363,7 @@ pub unsafe extern "C" fn web_extensions_extension_action_tabs(
         let Some(state) = &extension.action else {
             return;
         };
-        for tab_id in state.tabs_with_values() {
+        for tab_id in state.tabs_with_values(model) {
             // SAFETY: The caller passes a callback for `ctx`.
             unsafe { on_tab(ctx, tab_id) };
         }

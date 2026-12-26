@@ -518,12 +518,13 @@ void release_tab_links(u64 tab_id, Optional<u64> replacement)
 static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverEvents when = DeliverEvents::Now)
 {
     schedule_tick();
+    bool refresh_actions = false;
     send_changed_successors();
     for (auto const& event : events) {
         using Kind = FFI::FfiPlacementEventKind;
-        if (s_an_extension_is_loaded && first_is_one_of(event.kind, Kind::WindowCreated, Kind::WindowRemoved, Kind::TabCreated, Kind::TabRemoved)) {
+        if (s_an_extension_is_loaded && first_is_one_of(event.kind, Kind::WindowCreated, Kind::WindowRemoved, Kind::TabCreated, Kind::TabRemoved, Kind::TabDetached, Kind::TabActivated)) {
             for (auto const& extension : Application::extension_registry().extensions())
-                extension->did_change_placement(event);
+                refresh_actions |= extension->did_change_placement(event);
         }
         if (event.kind == FFI::FfiPlacementEventKind::TabDetached)
             Application::the().close_extension_sidebar_for_tab(event.other_id, event.tab_id);
@@ -545,6 +546,8 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
             tab_states().set(event.tab_id, state_of(*view));
         send_window_to_pages(*view);
     }
+    if (refresh_actions)
+        Application::the().extensions_did_change();
     // Schedule delivery before the callbacks that wait for the change, so that windows.onRemoved
     // also precedes the resolution of windows.remove() when the last tab closes.
     if (when == DeliverEvents::Later)

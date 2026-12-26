@@ -358,13 +358,13 @@ ErrorOr<URL::URL, String> Extension::popup_url(Optional<u64> tab_id) const
     return url.release_value();
 }
 
-ExtensionActionAnswer Extension::handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids)
+ExtensionActionAnswer Extension::handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids, Optional<u64> current_window)
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension)
         return { .is_error = true, .value = "The extension is not loaded"_string };
     ExtensionActionAnswer answer;
-    FFI::web_extensions_extension_handle_action_request(m_extension, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), tab_ids.data(), tab_ids.size(), &answer, [](void* context, bool is_error, bool changed, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_handle_action_request(m_extension, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), tab_ids.data(), tab_ids.size(), &ExtensionTabs::window_model(), current_window.value_or(0), &answer, [](void* context, bool is_error, bool changed, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionActionAnswer*>(context);
         answer.is_error = is_error;
         answer.changed = changed;
@@ -438,12 +438,9 @@ void Extension::release_session_values(u64 source, bool is_window, Optional<u64>
         FFI::web_extensions_extension_release_session_values(m_extension, &ExtensionTabs::window_model(), source, is_window, destination.value_or(0));
 }
 
-void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
+bool Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
 {
     using Kind = FFI::FfiPlacementEventKind;
-    if (m_extension && first_is_one_of(event.kind, Kind::WindowRemoved, Kind::TabRemoved))
-        FFI::web_extensions_extension_forget_session_values(m_extension, &event);
-
     if (event.kind == Kind::WindowRemoved)
         m_side_panel_windows.remove(event.window_id);
     else if (event.kind == Kind::TabRemoved)
@@ -452,6 +449,7 @@ void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
         m_side_panel_windows.set(event.window_id);
     else if (has_side_panel_permission() && event.kind == Kind::TabCreated)
         m_side_panel_tabs.set(event.tab_id);
+    return m_extension && FFI::web_extensions_extension_did_change_placement(m_extension, &event);
 }
 
 bool Extension::has_side_panel_registration(u64 window_id, Optional<u64> tab_id) const
@@ -488,7 +486,7 @@ Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) con
     if (!m_extension)
         return {};
     Optional<ExtensionActionState> result;
-    FFI::web_extensions_extension_action_state(m_extension, tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiActionState const* ffi_state) {
+    FFI::web_extensions_extension_action_state(m_extension, &ExtensionTabs::window_model(), tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiActionState const* ffi_state) {
         ExtensionActionState state;
         state.title = string_of(ffi_state->title);
         state.badge_text = string_of(ffi_state->badge_text);
@@ -522,7 +520,7 @@ Vector<u64> Extension::action_tabs() const
 {
     Vector<u64> tab_ids;
     if (m_extension) {
-        FFI::web_extensions_extension_action_tabs(m_extension, &tab_ids, [](void* context, u64 tab_id) {
+        FFI::web_extensions_extension_action_tabs(m_extension, &ExtensionTabs::window_model(), &tab_ids, [](void* context, u64 tab_id) {
             static_cast<Vector<u64>*>(context)->append(tab_id);
         });
     }

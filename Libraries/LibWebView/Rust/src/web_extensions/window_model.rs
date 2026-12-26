@@ -575,6 +575,10 @@ impl WindowModel {
             .unwrap_or_else(UnixDateTime::now)
     }
 
+    pub(super) fn placements(&self) -> &[(u64, Placement)] {
+        &self.derived.tabs
+    }
+
     /// The windows that extensions see, in the order of their IDs.
     pub fn windows(&self) -> &[Window] {
         &self.derived.windows
