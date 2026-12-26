@@ -636,6 +636,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.mov_mr(W64, address, src);
     }
 
+    fn store_sum64(&mut self, address: &StoreAddress, lhs: Gpr, rhs: Gpr) {
+        self.assembler
+            .lea(W64, SCRATCH, &Address::indexed(lhs, rhs, Scale::One, 0));
+        self.store64(address, SCRATCH);
+    }
+
     fn store_imm8(&mut self, address: &StoreAddress, imm: u8) {
         let address = &self.store_target(address);
         self.assembler.mov8_mi(address, imm);
@@ -826,6 +832,15 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn xor64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u64) {
         self.with_imm64(AluOp::Xor, dst, lhs, imm as i64);
+    }
+
+    fn xor64_imm_of_u48(&mut self, dst: Gpr, src: Gpr, imm: u64) {
+        if dst == src {
+            self.xor64_imm(dst, src, imm);
+        } else {
+            self.move_imm64(dst, imm);
+            self.xor64(dst, dst, src);
+        }
     }
 
     fn mul32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr) {

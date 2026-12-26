@@ -75,12 +75,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     ///     decoded with `emit_unbox_cell()`, which masks them.
     pub(super) fn box_cell_with_tag(&mut self, dst: Gpr, src: Gpr, tag: u16) {
         let difference = (u64::from(tag) << value::TAG_SHIFT) | self.runtime.heap_region_base;
-        if dst == src {
-            self.masm.xor64_imm(dst, src, difference);
-        } else {
-            self.masm.move_imm64(dst, difference);
-            self.masm.xor64(dst, dst, src);
-        }
+        self.masm.xor64_imm_of_u48(dst, src, difference);
     }
 
     /// `dst = the object value of the cell pointer in dst`.
@@ -381,10 +376,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load64(cell, &cursor);
         self.masm.branch64_memory(Condition::BelowOrEqual, &end, cell, slow);
         self.masm.load64(temp, &stride);
-        self.masm.add64(temp, temp, cell);
-        self.masm.store64(&cursor, temp);
+        self.masm.store_sum64(&cursor, cell, temp);
         // A word stride steps through addresses instead of cells.
-        self.masm.branch64_memory_imm(Condition::NotEqual, &stride, 8, done);
+        self.masm.branch64_imm(Condition::NotEqual, temp, 8, done);
         self.masm.load64(cell, &Address::new(cell, 0));
         done
     }

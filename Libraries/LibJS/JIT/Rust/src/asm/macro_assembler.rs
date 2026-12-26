@@ -214,6 +214,8 @@ pub trait PortableMacroAssembler: Sized {
     fn load_imm128(&mut self, dst: Fpr, imm: u128);
     /// Stores all 16 bytes of `src` at `address`.
     fn store128(&mut self, address: &StoreAddress, src: Fpr);
+    /// Stores the 64-bit sum of `lhs` and `rhs` at `address`.
+    fn store_sum64(&mut self, address: &StoreAddress, lhs: Gpr, rhs: Gpr);
     /// Adds `imm` to the 32-bit value at `address`.
     fn add32_to_memory_imm(&mut self, address: &StoreAddress, imm: i32);
     /// Adds `imm` to the 64-bit value at `address`.
@@ -250,6 +252,10 @@ pub trait PortableMacroAssembler: Sized {
     fn xor32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
     fn xor64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn xor64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u64);
+    /// Like `xor64_imm()`, for a `src` below 2^48, as addresses are.
+    fn xor64_imm_of_u48(&mut self, dst: Gpr, src: Gpr, imm: u64) {
+        self.xor64_imm(dst, src, imm);
+    }
     fn mul32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);
     fn mul32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u32);
     fn mul64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr);

@@ -796,6 +796,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.load_store(MemOp::StrX, src.0, address);
     }
 
+    fn store_sum64(&mut self, address: &StoreAddress, lhs: Gpr, rhs: Gpr) {
+        self.assembler.add(W64, VALUE_SCRATCH, lhs, rhs, Shift::Lsl, 0);
+        self.store64(address, VALUE_SCRATCH);
+    }
+
     fn store_imm8(&mut self, address: &StoreAddress, imm: u8) {
         let address = &self.store_target(address);
         self.store_imm32_with(MemOp::Strb, address, u32::from(imm));
@@ -979,6 +984,17 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn xor64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: u64) {
         self.logical_imm(LogicalOp::Xor, W64, dst, lhs, imm);
+    }
+
+    fn xor64_imm_of_u48(&mut self, dst: Gpr, src: Gpr, imm: u64) {
+        let (low, high) = (imm & 0xffff_ffff_ffff, (imm >> 48) as u16);
+        if low == 0 || encode_logical_immediate(low, W64).is_some() {
+            self.logical_imm(LogicalOp::Xor, W64, dst, src, low);
+            // Zero bits become the bits of the constant.
+            self.assembler.movk(W64, dst, high, 48);
+        } else {
+            self.xor64_imm(dst, src, imm);
+        }
     }
 
     fn mul32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr) {

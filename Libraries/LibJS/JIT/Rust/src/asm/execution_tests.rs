@@ -694,6 +694,43 @@ fn additions_to_memory() {
 }
 
 #[test]
+fn sums_stored_to_memory() {
+    type Store = extern "sysv64" fn(*mut u64, u64, u64);
+    let code = assemble(|masm| {
+        masm.store_sum64(&StoreAddress::outside_heap(Address::new(RDI, 8)), RSI, RDX);
+        masm.ret();
+    });
+    // SAFETY: The code implements `Store`.
+    let function: Store = unsafe { code.function() };
+    for lhs in VALUES {
+        for rhs in VALUES {
+            let mut memory = [1u64, 2, 3];
+            function(memory.as_mut_ptr(), lhs, rhs);
+            assert_eq!(memory, [1, lhs.wrapping_add(rhs), 3], "{lhs:#x} {rhs:#x}");
+        }
+    }
+}
+
+#[test]
+fn flipped_bits_of_48_bit_values() {
+    type Flip = extern "sysv64" fn(u64) -> u64;
+    for imm in [0xfff9_0100_0000_0000, 0xfff9 << 48, 0xfff9_0500_0000_0000, 0] {
+        for output in [RAX, RDI] {
+            let code = assemble(|masm| {
+                masm.xor64_imm_of_u48(output, RDI, imm);
+                masm.move64(RAX, output);
+                masm.ret();
+            });
+            // SAFETY: The code implements `Flip`.
+            let function: Flip = unsafe { code.function() };
+            for value in VALUES.map(|value| value & 0xffff_ffff_ffff) {
+                assert_eq!(function(value), value ^ imm, "{value:#x} {imm:#x}");
+            }
+        }
+    }
+}
+
+#[test]
 fn loads_and_stores_of_128_bit_constants() {
     type Store = extern "sysv64" fn(*mut u64);
     let first = 0x0123_4567_89ab_cdef_fedc_ba98_7654_3210u128;
