@@ -25,6 +25,7 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::hyperlink::{href_or_xlink_href_value, svg_href_after_change};
+use crate::html::image::CORS_SETTING_NO_CORS;
 use crate::html::image_provider::{ElementImage, shared_resource_request_for_url};
 use crate::stage::MainThread;
 use crate::svg::use_element::{ensure_svg_image_state, svg_image_state};
@@ -169,7 +170,7 @@ fn fetch_the_document(image: NodeRef, state: &ImageElementState, url: &Url) {
     state
         .load_event_delayer
         .replace(Some(DocumentLoadEventDelayer::new(image.document())));
-    let resource_request = shared_resource_request_for_url(image.document(), url);
+    let resource_request = shared_resource_request_for_url(image.document(), url, CORS_SETTING_NO_CORS);
     state.image.set_resource_request(image, Some(resource_request));
     let fetch_id = state.current_fetch_id.get() + 1;
     state.current_fetch_id.set(fetch_id);

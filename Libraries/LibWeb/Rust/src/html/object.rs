@@ -23,6 +23,7 @@ use libwebcommon_rust::mime_sniff::resource::{SniffingContext, sniff};
 use super::box_kinds;
 use super::embed;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
+use super::image::CORS_SETTING_NO_CORS;
 use super::image_provider::{ElementImage, absent_natural_size, shared_resource_request_for_url};
 use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
@@ -696,7 +697,7 @@ fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
     let delayer = DocumentLoadEventDelayer::new(object.document());
     core.load_event_delayers_for_resource_loads.borrow_mut().push(delayer);
 
-    let request = shared_resource_request_for_url(object.document(), &url);
+    let request = shared_resource_request_for_url(object.document(), &url, CORS_SETTING_NO_CORS);
     core.image.set_resource_request(object, Some(request));
     // An image representation has a box only once the new request has image data.
     record_element_facts(main_thread, object, ELEMENT_FACTS_BOX_KIND);

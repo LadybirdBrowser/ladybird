@@ -31,13 +31,12 @@ use libmediaclient_rust::client::Client;
 use libmediaclient_rust::ffi::playback_manager_from_facade;
 use libmediaclient_rust::ffi::release_playback_manager_of_facade;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
-use liburl_rust::Url;
-use liburl_rust::url::ExcludeFragment;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::document::is_fully_active;
+use crate::dom::document::serialized_url;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::element_objects::PayloadClass;
@@ -2421,10 +2420,6 @@ pub(super) fn failed_with_attribute(main_thread: &mut MainThread<'_>, element: N
 fn set_current_src(element: NodeRef, current_src: ak::Utf16String) {
     // SAFETY: This runs on the main thread, and nothing borrows the string.
     drop(unsafe { media_core(&element).current_src.replace(current_src) });
-}
-
-fn serialized_url(url: &Url) -> ak::Utf16String {
-    ak::Utf16String::from_ascii(url.serialize(ExcludeFragment::No).as_bytes())
 }
 
 /// The value of the attribute `name` of `node`, an element, or the empty string where it has none.

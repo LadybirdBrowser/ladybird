@@ -300,12 +300,12 @@ void web_html_shared_resource_request_prune_image_resource_caches(DOM::Document&
 
 namespace Web::DOM::RustFFI {
 
-// NB: The SVG elements in Rust/src/svg that show an image fetch it with these.
-void* web_html_shared_resource_request_for_url(Node* document, void const* raw_url)
+// NB: The elements in Rust/src that show an image fetch it with these.
+void* web_html_shared_resource_request_for_url(Node* document, void const* raw_url, u8 cors_setting)
 {
     URL::URL url;
     url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
-    return HTML::SharedResourceRequest::get_or_create(as<Document>(*document), url, HTML::CORSSettingAttribute::NoCORS).ptr();
+    return HTML::SharedResourceRequest::get_or_create(as<Document>(*document), url, static_cast<HTML::CORSSettingAttribute>(cors_setting)).ptr();
 }
 
 static void fetch_image_if_needed(HTML::SharedResourceRequest& resource_request, Document& document)

@@ -531,10 +531,13 @@ impl DocumentObject {
         let url = url?;
 
         // 3. Return the result of applying the URL serializer to url.
-        Some(ak::Utf16String::from_ascii(
-            url.serialize(ExcludeFragment::No).as_bytes(),
-        ))
+        Some(serialized_url(&url))
     }
+}
+
+/// The result of applying the URL serializer to `url`.
+pub(crate) fn serialized_url(url: &Url) -> ak::Utf16String {
+    ak::Utf16String::from_ascii(url.serialize(ExcludeFragment::No).as_bytes())
 }
 
 pub(crate) fn serialized_document_url(document: NodeRef) -> ak::Utf16String {

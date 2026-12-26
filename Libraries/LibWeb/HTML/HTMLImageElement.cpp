@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -183,10 +182,6 @@ size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep st
     auto& image = as<HTMLImageElement>(*node);
     auto* shared_resource_request = static_cast<SharedResourceRequest*>(cell);
     switch (step) {
-    case SharedResourceRequestForUrl:
-        if (auto parsed_url = DOMURL::parse(url()); parsed_url.has_value())
-            return bit_cast<FlatPtr>(SharedResourceRequest::get_or_create(image.document(), parsed_url.release_value(), static_cast<CORSSettingAttribute>(static_cast<u8>(number))).ptr());
-        return 0;
     case RemoveCallbacks:
         shared_resource_request->remove_callbacks(static_cast<u64>(number));
         return 0;
