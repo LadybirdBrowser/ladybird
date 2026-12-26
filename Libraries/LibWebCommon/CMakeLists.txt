@@ -30,7 +30,6 @@ set(SOURCES
     HTML/DocumentLoading.cpp
     HTML/EmbedderPolicy.cpp
     HTML/FileFilter.cpp
-    HTML/HistoryOperation.cpp
     HTML/NavigationPopulationRequest.cpp
     HTML/NavigationSourceSnapshot.cpp
     HTML/PolicyContainers.cpp
@@ -38,7 +37,6 @@ set(SOURCES
     HTML/RegistrableDomainSuffix.cpp
     HTML/RendererSeed.cpp
     HTML/ReplicatedNavigableState.cpp
-    HTML/SameDocumentNavigationEntry.cpp
     HTML/SandboxingFlagSet.cpp
     HTML/Scripting/EnvironmentId.cpp
     HTML/Scripting/SerializedEnvironmentSettingsObject.cpp
@@ -46,7 +44,6 @@ set(SOURCES
     HTML/SelectItem.cpp
     HTML/SerializationRecords.cpp
     HTML/SessionHistoryEntryDescriptor.cpp
-    HTML/SessionHistoryEntryIdentity.cpp
     HTML/URLLength.cpp
     HTML/URLRewriting.cpp
     HTML/XFrameOptions.cpp
@@ -126,6 +123,7 @@ compile_ipc(HTML/BroadcastChannelMessage.ipc HTML/BroadcastChannelMessageCodecs.
 compile_ipc(HTML/CORSSettingAttribute.ipc HTML/CORSSettingAttributeCodecs.h)
 compile_ipc(HTML/CrossProcessId.ipc HTML/CrossProcessIdCodecs.h)
 compile_ipc(HTML/FileFilter.ipc HTML/FileFilterCodecs.h)
+compile_ipc(HTML/HistoryOperation.ipc HTML/HistoryOperationCodecs.h)
 compile_ipc(HTML/NavigationParamsDescriptor.ipc HTML/NavigationParamsDescriptorCodecs.h)
 compile_ipc(HTML/NavigationPopulationRequest.ipc HTML/NavigationPopulationRequestCodecs.h)
 compile_ipc(HTML/NavigationSourceSnapshot.ipc HTML/NavigationSourceSnapshotCodecs.h)
@@ -134,10 +132,13 @@ compile_ipc(HTML/PostedMessageDescriptor.ipc HTML/PostedMessageDescriptorCodecs.
 compile_ipc(HTML/PreparedNavigationDescriptor.ipc HTML/PreparedNavigationDescriptorCodecs.h)
 compile_ipc(HTML/ReplicatedNavigableState.ipc HTML/ReplicatedNavigableStateCodecs.h)
 compile_ipc(HTML/ResourceRequestSettings.ipc HTML/ResourceRequestSettingsCodecs.h)
+compile_ipc(HTML/SameDocumentNavigationEntry.ipc HTML/SameDocumentNavigationEntryCodecs.h)
 compile_ipc(HTML/Scripting/ScriptRegistryTypes.ipc HTML/Scripting/ScriptRegistryTypesCodecs.h)
 compile_ipc(HTML/Scripting/SerializedEnvironmentSettingsObject.ipc HTML/Scripting/SerializedEnvironmentSettingsObjectCodecs.h)
 compile_ipc(HTML/SelectItem.ipc HTML/SelectItemCodecs.h)
 compile_ipc(HTML/SerializedPolicyContainer.ipc HTML/SerializedPolicyContainerCodecs.h)
+compile_ipc(HTML/SessionHistoryEntryDescriptor.ipc HTML/SessionHistoryEntryDescriptorCodecs.h)
+compile_ipc(HTML/SessionHistoryEntryIdentity.ipc HTML/SessionHistoryEntryIdentityCodecs.h)
 compile_ipc(HTML/WebViewHints.ipc HTML/WebViewHintsCodecs.h)
 compile_ipc(HTML/WorkerAgentTypes.ipc HTML/WorkerAgentTypesCodecs.h)
 compile_ipc(MixedContent/ProhibitsMixedSecurityContexts.ipc MixedContent/ProhibitsMixedSecurityContextsCodecs.h)

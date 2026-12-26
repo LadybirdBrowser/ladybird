@@ -8,8 +8,6 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/ApplyHistoryStep.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
@@ -112,51 +110,4 @@ using HistoryOperationOutcome = Variant<Empty, HTML::HistoryStepResult, Navigati
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::NavigationAPITraversalRejected const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::NavigationAPITraversalRejected> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::JavaScriptURLHistoryEntry const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::JavaScriptURLHistoryEntry> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::FinalizeCrossDocumentNavigationHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::ReloadHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::ReloadHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TraverseByDeltaHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::TraverseByDeltaHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::NavigationAPITraverseHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::NavigationAPITraverseHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::ResumeTraverseHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::ResumeTraverseHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FinalizeSameDocumentNavigationHistoryOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::FinalizeSameDocumentNavigationHistoryOperationParameters> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::FlushSessionHistoryTraversalQueueOperationParameters const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::FlushSessionHistoryTraversalQueueOperationParameters> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/HistoryOperationCodecs.h>

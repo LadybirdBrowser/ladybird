@@ -145,39 +145,11 @@ WEBCOMMON_API SessionHistoryEntryIdentity session_history_entry_identity(Session
 namespace IPC {
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HistoryEntryUpdates const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::HistoryEntryUpdates> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SessionHistoryEntryDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SessionHistoryEntryDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::PendingSessionHistoryEntryDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::PendingSessionHistoryEntryDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SessionHistoryEntryScrollPositionData const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SessionHistoryEntryScrollPositionData> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SessionHistoryEntryPersistedState const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SessionHistoryEntryPersistedState> decode(Decoder&);
-
-template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SessionHistoryDocumentStateDescriptor const&);
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::SessionHistoryDocumentStateDescriptor> decode(Decoder&);
 
 }
+
+#include <LibWebCommon/HTML/SessionHistoryEntryDescriptorCodecs.h>

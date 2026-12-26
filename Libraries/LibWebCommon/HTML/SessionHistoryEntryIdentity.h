@@ -7,8 +7,6 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 
 namespace Web::HTML {
@@ -22,12 +20,4 @@ struct SessionHistoryEntryIdentity {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SessionHistoryEntryIdentity const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SessionHistoryEntryIdentity> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/SessionHistoryEntryIdentityCodecs.h>

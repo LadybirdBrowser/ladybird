@@ -1,0 +1,17 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/SameDocumentNavigationEntry.h>
+
+[ExistingCpp]
+struct Web::HTML::SameDocumentNavigationEntry {
+    URL::URL url;
+    Web::HTML::CrossProcessId document_state_id;
+    Web::HTML::StorageSerializationRecord classic_history_api_state;
+    Web::HTML::StorageSerializationRecord navigation_api_state;
+    Utf16String navigation_api_key;
+    Utf16String navigation_api_id;
+    Web::HTML::ScrollRestorationMode scroll_restoration_mode;
+    Web::HTML::SessionHistoryEntryScrollPositionData scroll_position_data;
+    Web::HTML::CrossProcessId directive_state_id;
+    Optional<String> directive_state_value;
+}
