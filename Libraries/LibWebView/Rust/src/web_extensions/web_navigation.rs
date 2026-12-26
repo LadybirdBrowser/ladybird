@@ -473,6 +473,7 @@ pub struct Frame<'a> {
 fn frame_json(frame: &Frame) -> Value {
     json!({
         "errorOccurred": frame.error_occurred,
+        "tabId": frame.tab_id,
         "frameId": frame.frame_id,
         "parentFrameId": frame.parent_frame_id,
         "url": frame.url,
@@ -783,7 +784,14 @@ mod tests {
         };
         assert_eq!(
             request("getFrame", r#"{"tabId":1,"frameId":4}"#),
-            Ok(r#"{"errorOccurred":true,"frameId":4,"parentFrameId":0,"url":"https://example.org/"}"#.to_owned())
+            Ok(json!({
+                "errorOccurred": true,
+                "tabId": 1,
+                "frameId": 4,
+                "parentFrameId": 0,
+                "url": "https://example.org/",
+            })
+            .to_string())
         );
         assert_eq!(request("getFrame", r#"{"tabId":1,"frameId":9}"#), Ok("null".to_owned()));
         assert_eq!(

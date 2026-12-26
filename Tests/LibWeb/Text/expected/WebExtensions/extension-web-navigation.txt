@@ -20,6 +20,7 @@ unmatched listener: 0
 javascript: URLs: 0
 getFrame(): pushed#hash, parent true
 getAllFrames(): true
+tab IDs: true
 missing frame: null
 missing tab: Invalid tab ID: 1000000000
 onBeforeNavigate: refused
