@@ -10,11 +10,11 @@ namespace Web::HTML {
 
 using Request = Fetch::Infrastructure::Request;
 
-// "Create a classic worker script request" of https://github.com/whatwg/html/pull/12837
+// https://whatpr.org/html/12837/webappapis.html#create-a-classic-worker-script-request
 NonnullRefPtr<Request> create_a_classic_worker_script_request(URL::URL url, NonnullRefPtr<RemoteEnvironmentSettings const> fetch_client, Request::Destination destination)
 {
     // return a new request whose URL is url, client is fetchClient, destination is destination, initiator type is
-    // "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is "not-parser-inserted", and
+    // "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is "not parser-inserted", and
     // whose use-URL-credentials flag is set.
     auto request = Request::create();
     request->set_url(move(url));
@@ -28,7 +28,7 @@ NonnullRefPtr<Request> create_a_classic_worker_script_request(URL::URL url, Nonn
     return request;
 }
 
-// "Create a module script request" of https://github.com/whatwg/html/pull/12837
+// https://whatpr.org/html/12837/webappapis.html#create-a-module-script-request
 NonnullRefPtr<Request> create_a_module_worker_script_request(URL::URL url, NonnullRefPtr<RemoteEnvironmentSettings const> fetch_client, Request::Destination destination, Request::CredentialsMode credentials_mode)
 {
     // 1. Let request be a new request whose URL is url, mode is "cors", referrer is referrer, and client is fetchClient.
