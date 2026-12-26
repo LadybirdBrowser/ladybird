@@ -1,0 +1,72 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        // The same extension can read its values from another page. Each extension has its own set.
+        const openPage = async uuid => {
+            const iframe = document.createElement("iframe");
+            const receive = predicate =>
+                new Promise(resolve => {
+                    function listener(event) {
+                        if (event.source !== iframe.contentWindow || !predicate(event.data)) return;
+                        removeEventListener("message", listener);
+                        resolve(event.data);
+                    }
+                    addEventListener("message", listener);
+                });
+            iframe.src = `moz-extension://${uuid}/sessions-page.html`;
+            document.body.appendChild(iframe);
+            await receive(data => data.ready);
+            let nextId = 0;
+            return async (name, ...args) => {
+                const id = ++nextId;
+                const reply = receive(data => data.id === id);
+                iframe.contentWindow.postMessage({ id, name, args }, "*");
+                const { result, error } = await reply;
+                if (error !== undefined) throw new Error(error);
+                return result;
+            };
+        };
+        const load = async () => JSON.parse(await internals.loadTestExtension("sessions")).uuid;
+        const uuid = await load();
+        const call = await openPage(uuid);
+        const otherPage = await openPage(uuid);
+        const otherExtension = await openPage(await load());
+        const { id, windowId } = await call("tabs.getCurrent");
+        const rejected = async (name, ...args) => {
+            try {
+                await call(name, ...args);
+                return false;
+            } catch {
+                return true;
+            }
+        };
+
+        println(`missing: ${await call("getTabValue", id, "key")}`);
+        println(`set: ${await call("setTabValue", id, "key", { list: [1, false] })}`);
+        await call("setWindowValue", windowId, "key", "window");
+        println(`undefined value: ${await rejected("setTabValue", id, "key", undefined)}`);
+        println(`tab: ${JSON.stringify(await otherPage("getTabValue", id, "key"))}`);
+        println(`window: ${await otherPage("getWindowValue", -2, "key")}`);
+        println(`other extension: ${await otherExtension("getTabValue", id, "key")}`);
+        await call("setTabValue", id, "key", null);
+        println(`overwritten: ${await call("getTabValue", id, "key")}`);
+        await call("setTabValue", id, "", 42);
+        await call("removeTabValue", id, "key");
+        println(`remove again: ${await call("removeTabValue", id, "key")}`);
+        println(`removed: ${await call("getTabValue", id, "key")}`);
+        println(`empty key: ${await call("getTabValue", id, "")}`);
+        println(`unchanged: ${await call("getWindowValue", windowId, "key")}`);
+        await call("removeWindowValue", windowId, "key");
+        println(`removed from window: ${await call("getWindowValue", windowId, "key")}`);
+        println(`invalid window: ${await rejected("getWindowValue", 99999999, "")}`);
+        println(`invalid key: ${await rejected("getTabValue", id, 42)}`);
+        println(`missing value: ${await rejected("setTabValue", id, "")}`);
+
+        const tab = await call("tabs.create", { active: false, url: "about:blank" });
+        println(`other tab: ${await call("getTabValue", tab.id, "")}`);
+        await call("setTabValue", tab.id, "", 123);
+        await call("tabs.remove", tab.id);
+        println(`closed tab: ${await rejected("getTabValue", tab.id, "")}`);
+    });
+</script>

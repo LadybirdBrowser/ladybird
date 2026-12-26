@@ -47,7 +47,7 @@ const SYNC_QUOTAS: Quotas = Quotas {
     items: Some(512),
 };
 // https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
-const SESSION_QUOTA_BYTES: usize = 10 * 1024 * 1024;
+pub(super) const SESSION_QUOTA_BYTES: usize = 10 * 1024 * 1024;
 /// How much an extension with the unlimitedStorage permission may keep in storage.local. Other browsers bound it only by
 /// the disk; a bound keeps one extension from filling the disk, and the memory of the Hub, which holds all of the items
 /// as it writes them.

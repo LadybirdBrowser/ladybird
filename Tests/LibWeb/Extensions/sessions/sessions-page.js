@@ -3,7 +3,8 @@ browser.sessions.onChanged.addListener(() => parent.postMessage({ changed: true 
 addEventListener("message", async event => {
     const { id, name, args } = event.data;
     try {
-        parent.postMessage({ id, result: await browser.sessions[name](...args) }, "*");
+        const method = name.startsWith("tabs.") ? browser.tabs[name.slice(5)] : browser.sessions[name];
+        parent.postMessage({ id, result: await method(...args) }, "*");
     } catch (error) {
         parent.postMessage({ id, error: error.message }, "*");
     }
