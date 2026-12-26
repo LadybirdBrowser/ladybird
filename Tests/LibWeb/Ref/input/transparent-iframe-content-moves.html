@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/transparent-iframe-content-moves-ref.html" />
+<style>
+    body {
+        background: yellow;
+    }
+    iframe {
+        border: none;
+        width: 200px;
+        height: 200px;
+    }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.onload = async () => {
+        const box = iframe.contentDocument.getElementById("box");
+        const twoFrames = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await twoFrames();
+        box.style.left = "100px";
+        box.style.top = "120px";
+        box.style.width = "30px";
+        await twoFrames();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+    iframe.srcdoc = `
+        <!DOCTYPE html>
+        <style>
+            body { margin: 0; height: 2000px; }
+            html { scrollbar-width: none; }
+            #box { position: absolute; left: 10px; top: 10px; width: 60px; height: 50px; background: green; border: 5px solid blue; }
+        </style>
+        <div id="box"></div>`;
+</script>
+</html>

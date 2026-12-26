@@ -209,7 +209,12 @@ impl ContextPresenting {
                 .painted_frame
                 .as_ref()
                 .is_some_and(|painted_frame| painted_frame.frame_inputs.raster_to_frame.is_some());
+        let frame_before_painted_tiles_straight = self
+            .painted_frame
+            .as_ref()
+            .is_some_and(|painted_frame| painted_frame.layers.painted_tiles_straight);
         let repaints_everything = repaints_store_in_full
+            || frame_before_painted_tiles_straight
             || damage_of_layers_moved_by_animated_transforms.is_none()
             || self.layer_overlay.repaints_everything()
             || frame_or_frame_before_maps_raster_through_transform;
