@@ -4212,13 +4212,7 @@ pub(crate) fn parse_keyframe_rule(source: TokenizerInput<'_>) -> Option<Rc<Nativ
         random_function_index: Some(&random_function_index),
         ..ParseContext::default()
     };
-    let parse = parse_shared_block(source, vec![RuleContext::AtKeyframes], Some(&parse_context), false);
-    if rust_css_syntax_root_count(&parse) != 1 {
-        return None;
-    }
-    let rules = NativeRuleList::from_parsed(parse);
-    (rules.len() == 1)
-        .then(|| rules.rule_at(0))
+    parse_one_native_rule(source, vec![RuleContext::AtKeyframes], false, &parse_context)
         .filter(|rule| rule.cssom_type() == NativeRuleType::Keyframe)
 }
 
