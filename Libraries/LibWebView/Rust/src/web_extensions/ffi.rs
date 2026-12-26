@@ -5368,6 +5368,24 @@ pub unsafe extern "C" fn web_extensions_history_visited_event(
     });
 }
 
+/// Calls `on_event` with the arguments of history.onTitleChanged.
+///
+/// # Safety
+/// Both strings must lend their bytes for the call, and `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_history_title_changed_event(
+    url: FfiBytes,
+    title: FfiBytes,
+    ctx: *mut c_void,
+    on_event: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends both strings.
+        let (url, title) = unsafe { (url.to_string_lossy(), title.to_string_lossy()) };
+        report(ctx, on_event, &history::title_changed_event(&url, &title));
+    });
+}
+
 /// Calls `on_event` with the arguments of history.onVisitRemoved, see history::visit_removed_event(), for the URLs,
 /// a JSON array of strings.
 ///

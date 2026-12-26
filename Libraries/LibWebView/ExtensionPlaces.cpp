@@ -275,10 +275,17 @@ void bookmark_changed(String const& change_json)
     });
 }
 
-void history_page_visited(ExtensionHistoryPage const& page)
+void history_page_visited(ExtensionHistoryPage const& page, bool title_changed)
 {
     if (auto arguments = Extension::history_visited_event(page_json(page).serialized()); arguments.has_value())
         fire_event("history"sv, "history.onVisited"sv, *arguments);
+    if (title_changed && page.title.has_value())
+        history_title_changed(page.url, *page.title);
+}
+
+void history_title_changed(StringView url, StringView title)
+{
+    fire_event("history"sv, "history.onTitleChanged"sv, Extension::history_title_changed_event(url, title));
 }
 
 void history_pages_removed(bool all_history, Vector<String> const& urls)
@@ -324,9 +331,15 @@ String play_ui_for_testing(StringView action, StringView json)
         auto time = UnixDateTime::from_milliseconds_since_epoch(object.get_i64("time"sv).value_or(0));
         auto title = object.get_string("title"sv);
         auto transition = object.get_bool("typed"sv).value_or(false) ? HistoryVisitTransition::Omnibox : HistoryVisitTransition::Link;
-        store.record_visit(*url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition);
-        if (auto entry = store.entry_for_url(*url); entry.has_value())
-            history_page_visited(history_page(*entry));
+        auto visit = store.record_visit(*url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition);
+        if (visit.entry.has_value())
+            history_page_visited(history_page(*visit.entry), visit.title_changed);
+        return {};
+    }
+    if (action == "history-title"sv) {
+        auto title = object.get_string("title"sv).value_or({});
+        if (auto changed_url = store.update_title(*url, title); changed_url.has_value())
+            history_title_changed(*changed_url, title);
         return {};
     }
     if (action == "history-remove"sv) {

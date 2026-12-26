@@ -243,6 +243,7 @@
     const onManagementEnabled = makeEvent();
     const onManagementDisabled = makeEvent();
     const onHistoryVisited = makeEvent();
+    const onHistoryTitleChanged = makeEvent();
     const onSessionsChanged = makeEvent();
     const onHistoryVisitRemoved = makeEvent();
     const onPermissionsAdded = makeEvent();
@@ -1693,6 +1694,10 @@
         }
         if (text === "history.onVisited") {
             dispatchJSONEvent(onHistoryVisited, json);
+            return;
+        }
+        if (text === "history.onTitleChanged") {
+            dispatchJSONEvent(onHistoryTitleChanged, json);
             return;
         }
         if (text === "history.onVisitRemoved") {
@@ -4175,6 +4180,7 @@
             api.history = {
                 search: hubFunctions("history")("search", args => [historyQuery(args[0])]),
                 onVisited: onHistoryVisited.event,
+                onTitleChanged: onHistoryTitleChanged.event,
                 onVisitRemoved: onHistoryVisitRemoved.event,
             };
         }

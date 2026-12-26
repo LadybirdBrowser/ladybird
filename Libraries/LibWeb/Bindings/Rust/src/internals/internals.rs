@@ -2106,6 +2106,7 @@ impl Internals {
     ) -> WebIdlResult<world::Promise<'w>> {
         if ![
             "history-visit",
+            "history-title",
             "history-remove",
             "bookmarks-set",
             "bookmarks-change",

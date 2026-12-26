@@ -252,7 +252,8 @@ endpoint HubServer
     // A complete report of a window, at each change of it. See LibWebView/ExtensionTabs.h.
     window_did_report(WebView::WindowReport report) =|
     bookmark_changed(String change_json) =|
-    history_page_visited(WebView::ExtensionHistoryPage page) =|
+    history_page_visited(WebView::ExtensionHistoryPage page, bool title_changed) =|
+    history_title_changed(String url, String title) =|
     history_pages_removed(bool all_history, Vector<String> urls) =|
     closed_tabs_changed() =|
     update_settings(u64 change_id, ByteString changes_json) =|

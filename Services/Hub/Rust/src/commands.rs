@@ -559,6 +559,7 @@ impl Handler for Rc<Service> {
         window_did_report => WindowDidReport,
         bookmark_changed => BookmarkChanged,
         history_page_visited => HistoryPageVisited,
+        history_title_changed => HistoryTitleChanged,
         history_pages_removed => HistoryPagesRemoved,
         closed_tabs_changed => ClosedTabsChanged,
         update_settings => UpdateSettings,

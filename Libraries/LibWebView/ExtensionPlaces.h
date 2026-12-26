@@ -67,7 +67,8 @@ WEBVIEW_API void closed_tabs_changed();
 WEBVIEW_API void bookmark_changed(String const& change_json);
 
 // The UI recorded a visit of the page, which fires history.onVisited.
-WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);
+WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&, bool title_changed);
+WEBVIEW_API void history_title_changed(StringView url, StringView title);
 // The most URLs of removed pages that the UI tells of at once. For more, it tells that all history was removed, which
 // tells extensions to forget more than was removed, never less.
 static constexpr size_t max_removed_history_urls = 100'000;

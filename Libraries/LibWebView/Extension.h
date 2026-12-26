@@ -559,6 +559,7 @@ public:
     static String history_search_result(StringView pages_json, u32 max_results);
     // The arguments of history.onVisited for the page, as JSON, if it is one that the event tells of.
     static Optional<String> history_visited_event(StringView page_json);
+    static String history_title_changed_event(StringView url, StringView title);
     // The arguments of history.onVisitRemoved for the URLs, a JSON array, or for all history.
     static String history_visit_removed_event(bool all_history, StringView urls_json);
     static void for_each_bookmark_event(StringView change_json, Function<void(StringView name, String const& arguments)> const&);

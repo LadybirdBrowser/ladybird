@@ -640,16 +640,17 @@ void RemoteView::did_visit_page(URL::URL const& url, Optional<String> const& tit
     if (is_private() == WebView::IsPrivate::Yes)
         return;
     auto& history = Application::history_store();
-    history.record_visit(url, title, UnixDateTime::now(), transition);
     // NB: Extensions hear only of the visits that the history kept.
-    if (auto entry = history.entry_for_url(url); entry.has_value())
-        HubConnection::the().async_history_page_visited(WebView::ExtensionPlaces::history_page(*entry));
+    if (auto visit = history.record_visit(url, title, UnixDateTime::now(), transition); visit.entry.has_value())
+        HubConnection::the().async_history_page_visited(WebView::ExtensionPlaces::history_page(*visit.entry), visit.title_changed);
 }
 
 void RemoteView::did_change_visited_page_title(URL::URL const& url, String const& title)
 {
-    if (is_private() == WebView::IsPrivate::No)
-        Application::history_store().update_title(url, title);
+    if (is_private() == WebView::IsPrivate::Yes)
+        return;
+    if (auto changed_url = Application::history_store().update_title(url, title); changed_url.has_value())
+        HubConnection::the().async_history_title_changed(*changed_url, title);
 }
 
 void RemoteView::did_finish_loading(URL::URL const& url)
