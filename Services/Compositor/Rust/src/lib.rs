@@ -37,7 +37,6 @@ pub mod elastic_overscroll_controller;
 pub mod ffi;
 pub mod frame_inputs;
 pub mod host;
-pub mod hosted_connection;
 pub mod input_event;
 pub mod keyboard_scroll_controller;
 mod layer_plan;

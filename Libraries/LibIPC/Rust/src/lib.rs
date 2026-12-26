@@ -38,6 +38,7 @@ pub mod cpp_transport;
 mod dispatcher_slot;
 #[cfg(windows)]
 mod handle_broker;
+pub mod hosted_connection;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod poller;
 mod receive_queue;

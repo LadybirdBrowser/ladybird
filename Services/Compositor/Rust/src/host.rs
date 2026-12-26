@@ -8,7 +8,6 @@
 //! that logic before it returns.
 
 use crate::core::web_content_connection::WebContentConnection;
-use crate::hosted_connection::HostedConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use crate::raster_host::NativeHandle;
 use crate::resources::{DrawnFont, Resources};
@@ -24,6 +23,7 @@ use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
 use libgfx_rust::font::FontHandle;
 use libipc_rust::CallId;
+use libipc_rust::hosted_connection::HostedConnection;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
