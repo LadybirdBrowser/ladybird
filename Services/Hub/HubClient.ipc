@@ -104,6 +104,14 @@ struct WebView::ExtensionHistoryPage {
 }
 
 [ExistingCpp]
+struct WebView::ExtensionHistoryVisit {
+    URL::URL url;
+    Optional<String> title;
+    UnixDateTime time;
+    WebView::HistoryVisitTransition transition;
+}
+
+[ExistingCpp]
 struct WebView::ExtensionHistorySearch {
     String text;
     UnixDateTime visited_since;
@@ -525,6 +533,7 @@ endpoint HubClient
     window_request(WebView::WindowRequest request) => async (Optional<String> error, Optional<u64> window_key)
     extension_idle_time() => async (u64 seconds)
     extension_history_search(WebView::ExtensionHistorySearch search) => async (Vector<WebView::ExtensionHistoryPage> pages)
+    extension_add_history_visit(WebView::ExtensionHistoryVisit visit) => async (bool recorded)
     extension_bookmarks_read() => async (String items_json)
     extension_read_closed_tabs() => async (String closed_tabs_json)
     extension_restore_closed_tab(Optional<u64> closed_tab_id) => async (Optional<String> error, u64 tab_id)

@@ -4177,8 +4177,22 @@
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
         if (hasPermission("history")) {
+            const historyFunction = hubFunctions("history");
             api.history = {
-                search: hubFunctions("history")("search", args => [historyQuery(args[0])]),
+                search: historyFunction("search", args => [historyQuery(args[0])]),
+                addUrl: historyFunction(
+                    "addUrl",
+                    args => {
+                        const { url, title, transition, visitTime } = queryObject(
+                            args,
+                            "history.addUrl",
+                            ["url", "title", "transition", "visitTime"],
+                            "details"
+                        );
+                        return [{ url, title, transition, visitTime: queryTime(visitTime) }];
+                    },
+                    nothing
+                ),
                 onVisited: onHistoryVisited.event,
                 onTitleChanged: onHistoryTitleChanged.event,
                 onVisitRemoved: onHistoryVisitRemoved.event,

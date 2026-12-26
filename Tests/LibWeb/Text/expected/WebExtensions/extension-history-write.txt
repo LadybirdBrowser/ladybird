@@ -1,0 +1,15 @@
+addUrl: undefined, title="First", visits=1, typed=1, at=5000
+addUrl: undefined, title="First", visits=2, typed=1, at=6000
+addUrl: undefined, title="Second", visits=3, typed=1, at=7000
+title change: Second, same id: true
+found "Second", same id: true, visits=3, typed=1
+default time: true
+rejected url
+rejected url
+rejected title
+rejected transition
+rejected visitTime
+rejected visitTime
+rejected extra
+visits after invalid calls: 4
+unexpected visit: false

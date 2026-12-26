@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The history API, which reads the history of the session that is not private. The UI keeps the history, so the Hub
+//! The history API, for the history of the session that is not private. The UI keeps the history, so the Hub
 //! checks a call here, asks the UI, and builds the answer here from what the UI found.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
 
@@ -12,7 +12,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde_json::{Map, Value, json};
 
-use super::api::{MAX_TIME, time_of};
+use super::api::{MAX_TIME, expect_properties, time_of};
+use super::tabs::optional_string;
 
 /// The number of pages that history.search() finds when the query names none, as in the other browser.
 const DEFAULT_MAX_RESULTS: u64 = 100;
@@ -74,6 +75,50 @@ pub fn search(arguments: &[Value], now: i64) -> Result<Search, String> {
         start_time,
         end_time,
         max_results: max_results as u32,
+    })
+}
+
+// The transitions of history.addUrl() that the history store distinguishes.
+#[repr(u8)]
+pub enum HistoryTransition {
+    Link,
+    Omnibox,
+    Reload,
+    Other,
+}
+
+pub struct Visit<'a> {
+    pub url: &'a str,
+    pub title: &'a str,
+    pub time: i64,
+    pub transition: HistoryTransition,
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/addUrl
+pub fn visit(arguments: &[Value], now: i64) -> Result<Visit<'_>, String> {
+    let [Value::Object(details)] = arguments else {
+        return Err("history.addUrl() takes a details object".to_owned());
+    };
+    expect_properties(details, &["url", "title", "visitTime", "transition"])?;
+    // The Hub parses the URL and checks that the history store accepts it.
+    let url = optional_string(details, "url")?.ok_or("Missing URL")?;
+    let title = optional_string(details, "title")?.unwrap_or_default();
+    let time = time_of(details.get("visitTime"), "visitTime")?.unwrap_or(now);
+    if time > now {
+        return Err("visitTime cannot be in the future".to_owned());
+    }
+    let transition = match optional_string(details, "transition")?.unwrap_or("link") {
+        "link" => HistoryTransition::Link,
+        "typed" => HistoryTransition::Omnibox,
+        "reload" => HistoryTransition::Reload,
+        "auto_bookmark" | "auto_subframe" | "manual_subframe" => HistoryTransition::Other,
+        _ => return Err("Unsupported history transition".to_owned()),
+    };
+    Ok(Visit {
+        url,
+        title,
+        time,
+        transition,
     })
 }
 
