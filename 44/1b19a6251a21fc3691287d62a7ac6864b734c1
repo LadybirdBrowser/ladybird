@@ -1,0 +1,33 @@
+Ladybird mutes an error if the code that threw it is from a script with
+muted errors. For an error that nothing threw, which reportError() can
+be given, the code that created the error decides.
+
+Blink and WebKit do the same. In Blink, the message handlers in
+v8_initializer.cc sanitize the event unless IsSharedCrossOrigin() is
+true for the message, which V8 creates for the place of the throw. In
+WebKit, ScriptExecutionContext::canIncludeErrorDetails() checks the URL
+of the source that the exception came from.
+
+Gecko decides when the error object is created: PopulateReportBlame()
+sets isMuted from the innermost script frame. In practice, Firefox 151
+and 162 show errors that such a script creates with “new”, and hide only
+those that the engine creates and values that aren’t errors.
+
+The HTML spec leaves the choice of script to the implementation, and
+whatwg/html issue 10514 is open about what it should be.
+
+Compared in Chrome 159, Firefox 151 and 162, and WebKit 26.5, with
+timers, microtasks, animation frames, observers, custom element
+reactions, event listeners, promise jobs, and reportError(). Chrome and
+WebKit agree in all of those. For code from eval() and new Function(),
+Chrome mutes the error and WebKit doesn’t; Ladybird mutes it.
+
+An error that a built-in function like Array.prototype.forEach() throws
+counts as thrown by the code that called it. Chrome mutes all of those,
+WebKit all but the ones that pass through eval(), and Firefox only the
+ones that the engine creates.
+
+One difference is left: When an error passes through a finally block of
+the page, Chrome and WebKit still mute it, and Ladybird doesn’t, since
+the end of the block throws it again. The page could just as well catch
+that error itself, and read all of it.
