@@ -370,6 +370,28 @@ pub unsafe extern "C" fn rust_dom_set_data(node: EntryNode<'_>, data: usize) {
     replace_data(&mut main_thread, node, 0, length, data.units(), Some(data));
 }
 
+/// Marks `element`, whose style started or stopped collapsing white space, and each white space text in it, which may
+/// gain or lose its box.
+///
+/// # Safety
+///
+/// `element` must be a live element.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_white_space_collapse_changed(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    // NB: The list of the element may be built again only around its marked children, so its own mark is not enough.
+    for child in element.children() {
+        if is_text(child) && units_are_ascii_whitespace(child.read(&main_thread).data().units()) {
+            set_needs_layout_tree_update(&mut main_thread, child, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+        }
+    }
+    set_needs_layout_tree_update(
+        &mut main_thread,
+        element,
+        LayoutTreeUpdateReason::WhitespaceTextBoxChange,
+    );
+}
+
 /// "Substring data" of the CharacterData node with `offset` and `count`, or none where it throws an "IndexSizeError"
 /// DOMException.
 /// https://dom.spec.whatwg.org/#concept-cd-substring

@@ -1,0 +1,12 @@
+textarea, normal to pre: PASS
+textarea, pre to normal: PASS
+select, normal to pre: PASS
+select, pre to normal: PASS
+block select, normal to pre: PASS
+block select, pre to normal: PASS
+block before, normal to pre: PASS
+block before, pre to normal: PASS
+blocks around, normal to pre: PASS
+blocks around, pre to normal: PASS
+inline content, normal to pre: PASS
+inline content, pre to normal: PASS
