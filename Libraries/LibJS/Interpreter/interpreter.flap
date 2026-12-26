@@ -3782,21 +3782,19 @@ inline fn enter_ecmascript_function_call(
     let registers_and_locals_count = executable_pointer.registers_and_locals_count;
     let callee_slot_count = executable_pointer.registers_and_locals_and_constants_count;
     assert(callee_slot_count >= registers_and_locals_count);
-    let maximum_slot_count: u32 = 4294967295;
-    let available_argument_slot_count: u32 = maximum_slot_count - callee_slot_count;
-    guard available_argument_slot_count >= formal_count else slow;
-    let frame_slot_count: u32 = callee_slot_count + formal_count;
+    # NB: A count that does not fit in 32 bits puts the end of the frame far past the stack limit.
+    let frame_slot_count: u64 = alias(callee_slot_count) + alias(formal_count);
     let stack_vm = current_vm();
     let frame_base = stack_vm.interpreter_stack_top;
     let stack_limit = stack_vm.interpreter_stack_limit;
     let frame: ExecutionContext = alias(frame_base);
     # OPTIMIZATION: Adding the scaled slot count to the base first makes that a single instruction.
-    let frame_end: u64 = frame_base + alias(frame_slot_count) * SIZEOF_VALUE + SIZEOF_EXECUTION_CONTEXT;
+    let frame_end: u64 = frame_base + frame_slot_count * SIZEOF_VALUE + SIZEOF_EXECUTION_CONTEXT;
     assert(frame_end >= frame_base);
     guard frame_end <= stack_limit else slow;
     let stack_update_vm = current_vm();
     stack_update_vm.interpreter_stack_top = frame_end;
-    frame.slot_count = frame_slot_count;
+    frame.slot_count = u32(frame_slot_count);
     assert(formal_count >= actual_argument_count);
     frame.argument_count = formal_count;
     frame.passed_argument_count = actual_argument_count;
