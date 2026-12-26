@@ -120,11 +120,16 @@ const answer = answer => {
         window.current = window.tabs.indexOf(request.tab);
         await reportWindow(second.window);
     };
-    const highlighted = await play(browser.tabs.highlight({ windowId: secondId, tabs: [1], populate: true }), activate);
-    report(`highlight: active ${highlighted.tabs.filter(each => each.active).map(each => tabName(each.id))}`);
+    const highlighted = await play(browser.tabs.highlight({ windowId: secondId, tabs: [1] }), activate);
+    report(`highlight: active ${highlighted.tabs?.filter(each => each.active).map(each => tabName(each.id))}`);
     // NB: A UI that answers without a report of the change still settles the call, with the window as it is.
     const unchanged = await play(browser.tabs.highlight({ windowId: secondId, tabs: 0 }), () => {});
     report(`highlight without a report: settled with window ${windowName(unchanged.id)}`);
+    report(
+        `highlight without a report: active ${unchanged.tabs?.filter(each => each.active).map(each => tabName(each.id))}`
+    );
+    const brief = await browser.tabs.highlight({ windowId: secondId, tabs: 1, populate: false });
+    report(`highlight with populate false: tabs ${"tabs" in brief}`);
     report(`highlight of two tabs: ${await describe(browser.tabs.highlight({ windowId: secondId, tabs: [0, 1] }))}`);
 
     // The UI pins a tab, or refuses to.
