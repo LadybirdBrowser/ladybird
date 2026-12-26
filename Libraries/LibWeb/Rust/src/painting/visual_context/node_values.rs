@@ -1171,12 +1171,12 @@ pub(super) fn mask_layer_presence(
 ) -> Vec<MaskLayerPresenceEntry> {
     use super::MaskLayerOrigin;
     let mut layers = Vec::new();
-    if let Some(style) = layout_arena.node_style_if_live(slot)
+    if establishes_stacking_context
+        && let Some(style) = layout_arena.node_style_if_live(slot)
         && css_mask_layers_paint(layout_arena, slot, style.mask())
         && layout_arena
             .node_kind_if_live(slot)
             .is_some_and(node_painting::has_paintable)
-        && establishes_stacking_context
     {
         let mut area = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
         // NB: mask-clip does not clip a mask layer that names a mask element, whose masking area can extend beyond
