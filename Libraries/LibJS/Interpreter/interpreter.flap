@@ -1340,6 +1340,8 @@ inline fn enter_jit_code_after_catch() @profiling {
 # interpreter otherwise.
 inline fn enter_new_frame(executable: Executable) {
     enter_jit_code_if_any(executable);
+    pb = executable.bytecode_data;
+    switch_dispatch_table(executable);
     pc = 0;
     goto_handler(pc);
 }
@@ -3909,8 +3911,6 @@ inline fn enter_ecmascript_function_call(
             argument_index = argument_index + 1;
         } while argument_index < formal_count;
     }
-    pb = executable_pointer.bytecode_data;
-    switch_dispatch_table(executable_pointer);
     let direct_vm = current_vm();
     direct_vm.running_execution_context = frame;
     exec_ctx = frame;
@@ -4145,8 +4145,6 @@ handler Call(
         values = exec_ctx.slots;
         let inline_executable = exec_ctx.executable;
         assert(inline_executable != 0);
-        pb = inline_executable.bytecode_data;
-        switch_dispatch_table(inline_executable);
         enter_new_frame(inline_executable);
     };
     let invoke_try_native = |function: Object, flags: u16| {

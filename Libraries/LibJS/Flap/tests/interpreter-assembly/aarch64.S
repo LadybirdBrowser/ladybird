@@ -5591,11 +5591,11 @@ asm_handler_Call:
     cmp x1, x4
     b.lo .Lasm_Call.ssa_block_34
 .Lasm_Call.ssa_block_33:
-    ldr x26, [x3, #40]
-    cbz x26, .Lasm_Call.assert_failure_5
     str x0, [x20]
     mov x28, x0
     add x27, x28, #136
+    ldr x26, [x3, #40]
+    cbz x26, .Lasm_Call.assert_failure_5
     mov w17, #0
     add x21, x26, w17, uxtw
     ldrb w9, [x21]
@@ -11541,11 +11541,11 @@ asm_handler_GetById_cold:
     cmp x1, x3
     b.lo .Lasm_GetById.ssa_block_90
 .Lasm_GetById.ssa_block_89:
-    ldr x26, [x2, #40]
-    cbz x26, .Lasm_GetById.assert_failure_12
     str x0, [x20]
     mov x28, x0
     add x27, x28, #136
+    ldr x26, [x2, #40]
+    cbz x26, .Lasm_GetById.assert_failure_12
     mov w17, #0
     add x21, x26, w17, uxtw
     ldrb w9, [x21]
