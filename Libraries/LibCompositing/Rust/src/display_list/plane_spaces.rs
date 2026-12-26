@@ -12,7 +12,7 @@ use crate::display_list::commands::SpatialNodeIndex;
 use crate::display_list::layers::SpaceToFrame;
 use crate::visual_context::world_transforms::MINIMUM_PROJECTION_W;
 use crate::visual_context::{SpatialData, VisualContextTree};
-use libgfx_rust::{AffineTransform, FloatMatrix4x4, FloatRect, scale_matrix};
+use libgfx_rust::{AffineTransform, FloatMatrix4x4, FloatRect, affine_to_matrix};
 use std::collections::HashMap;
 
 /// The most planes that get spaces of their own. A context whose planes do not all fit within it gets none, and is
@@ -156,12 +156,14 @@ pub(crate) fn raster_scale_of_plane(
     }
 }
 
-/// How a frame composites the rasters of a plane that is rastered in its own coordinates, which hold the content of
-/// the plane at `raster_scale` times the coordinates that `plane_to_frame` maps to the frame's pixels: through a 2D
-/// affine transform where the frame shows the plane without perspective, and through the matrix otherwise.
-pub(crate) fn space_to_frame_of_plane(plane_to_frame: FloatMatrix4x4, raster_scale: f32) -> SpaceToFrame {
-    let raster_to_plane = 1.0 / raster_scale;
-    let matrix = plane_to_frame.multiplied(scale_matrix(raster_to_plane, raster_to_plane, 1.0));
+/// How a frame composites the rasters of a plane that is rastered in its own coordinates, which `raster_to_plane` takes
+/// to the coordinates that `plane_to_frame` maps to the frame's pixels: through a 2D affine transform where the frame
+/// shows the plane without perspective, and through the matrix otherwise.
+pub(crate) fn space_to_frame_of_plane(
+    plane_to_frame: FloatMatrix4x4,
+    raster_to_plane: AffineTransform,
+) -> SpaceToFrame {
+    let matrix = plane_to_frame.multiplied(affine_to_matrix(raster_to_plane));
     let m = &matrix.elements;
     let w = m[3][3];
     if m[3][0] == 0.0 && m[3][1] == 0.0 && w != 0.0 && w.is_finite() {
@@ -262,11 +264,11 @@ mod tests {
     fn a_frame_composites_a_plane_it_shows_without_perspective_through_a_2d_affine_transform() {
         let at_rest = translation_matrix(10.0, 20.0, 5.0);
         assert_eq!(
-            space_to_frame_of_plane(at_rest, 2.0),
+            space_to_frame_of_plane(at_rest, AffineTransform::identity().scaled(0.5, 0.5)),
             SpaceToFrame::Transform(AffineTransform::new(0.5, 0.0, 0.0, 0.5, 10.0, 20.0))
         );
         assert!(matches!(
-            space_to_frame_of_plane(with_right_side_nearer_by(2.0), 1.0),
+            space_to_frame_of_plane(with_right_side_nearer_by(2.0), AffineTransform::identity()),
             SpaceToFrame::Projective(_)
         ));
     }

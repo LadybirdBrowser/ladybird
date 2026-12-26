@@ -63,6 +63,10 @@ pub(super) const MAXIMUM_RASTER_SPACE_COUNT: usize = 1
 pub(super) const MAXIMUM_ROUNDED_OR_PATH_COMPOSITE_CLIP_COUNT_OF_NODE: usize = 8;
 /// How far past its bounds antialiasing can show content.
 pub(crate) const ANTIALIASING_MARGIN_IN_DEVICE_PIXELS: i32 = 3;
+/// How far into the rasters of a layer that is rastered in the coordinates of a node the origin of the node's space is,
+/// which is where a box with a transform starts: past what antialiasing draws around the box. The box would start at the
+/// edge of a tile otherwise, with nothing past the edge to blend with where the tile is composited at an angle.
+const ROOM_BEFORE_ORIGIN_OF_RASTERED_SPACE: f32 = ANTIALIASING_MARGIN_IN_DEVICE_PIXELS as f32 + 1.0;
 const LARGEST_DEVICE_PIXEL_RATIO_EXTENTS_COVER_PAGES_AT: f32 = 8.0;
 // Small enough that a rect twice as wide still fits in an `IntRect`.
 pub(crate) const EXTENT_LIMIT_IN_DEVICE_PIXELS: f32 =
@@ -152,6 +156,7 @@ impl RasterSpace {
             } => Some(RasterRoot {
                 anchor: self.anchor,
                 raster_scale,
+                room_before_origin: ROOM_BEFORE_ORIGIN_OF_RASTERED_SPACE,
             }),
             _ => None,
         }

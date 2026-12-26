@@ -73,6 +73,7 @@ fn raster_root(context: ContextRef, raster_scale: f32) -> RasterRoot {
     RasterRoot {
         anchor: context.spatial,
         raster_scale,
+        room_before_origin: 0.0,
     }
 }
 
@@ -271,7 +272,8 @@ mod tests {
             selection.raster_root,
             Some(RasterRoot {
                 anchor: context.spatial,
-                raster_scale: 2.0
+                raster_scale: 2.0,
+                room_before_origin: 0.0,
             })
         );
     }

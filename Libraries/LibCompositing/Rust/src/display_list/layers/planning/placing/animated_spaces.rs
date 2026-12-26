@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::display_list::animated_transform_spaces::roots_of_transform_animations;
-use crate::display_list::placement::{RasterOfPlane, enclosing_int_rect_within_extent_limit, is_finite_rect};
+use crate::display_list::placement::{enclosing_int_rect_within_extent_limit, is_finite_rect};
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
 
 impl ListBeingPlaced<'_> {
@@ -49,15 +49,10 @@ impl ListBeingPlaced<'_> {
     }
 
     pub(super) fn sweep_animated_rect(&self, space: &RasterSpace, rect: IntRect) -> Option<IntRect> {
-        let RasterSpaceAnchorKind::AnimatedTransform { raster_scale } = space.anchor_kind else {
-            unreachable!("only animated spaces are swept through a transform");
-        };
-        let rect_in_anchor_space = FloatRect::new(
-            rect.x as f32 / raster_scale,
-            rect.y as f32 / raster_scale,
-            rect.width as f32 / raster_scale,
-            rect.height as f32 / raster_scale,
-        );
+        let raster_root = space
+            .raster_root()
+            .expect("only animated spaces are swept through a transform");
+        let rect_in_anchor_space = raster_root.raster_to_space().map_rect(rect.to_float());
         self.swept_reach_in_space(space.parent_index, space.anchor, rect_in_anchor_space)
     }
 
@@ -70,14 +65,12 @@ impl ListBeingPlaced<'_> {
     /// the space it is in, with what antialiasing draws around it. None where part of it lies behind the eye, or where a
     /// transform the compositor animates moves the plane within that space.
     pub(super) fn project_plane_rect(&self, space: &RasterSpace, rect: IntRect) -> Option<IntRect> {
-        let raster_scale = match space.anchor_kind {
-            RasterSpaceAnchorKind::Plane {
-                raster: RasterOfPlane::InOwnCoordinates { raster_scale },
-            } => raster_scale,
-            RasterSpaceAnchorKind::Plane {
-                raster: RasterOfPlane::AsContentOfSpaceAround,
-            } => return Some(rect),
-            _ => unreachable!("only the space of a plane is projected into the space it is in"),
+        debug_assert!(
+            space.is_of_a_plane(),
+            "only the space of a plane is projected into the space it is in"
+        );
+        let Some(raster_root) = space.raster_root() else {
+            return Some(rect);
         };
         let compositor_animates_plane = roots_of_transform_animations(self.tree, |node| node == space.anchor)
             .next()
@@ -89,12 +82,7 @@ impl ListBeingPlaced<'_> {
         {
             return None;
         }
-        let rect_in_plane = FloatRect::new(
-            rect.x as f32 / raster_scale,
-            rect.y as f32 / raster_scale,
-            rect.width as f32 / raster_scale,
-            rect.height as f32 / raster_scale,
-        );
+        let rect_in_plane = raster_root.raster_to_space().map_rect(rect.to_float());
         let plane_to_parent = self.geometries[space.parent_index.0]
             .raster
             .world

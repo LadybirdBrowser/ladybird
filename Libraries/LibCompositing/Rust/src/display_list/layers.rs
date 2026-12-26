@@ -34,7 +34,9 @@ use crate::visual_context::{
     EntriesWorkedOutAsRead, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
     device_offset_for_index,
 };
-use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, affine_to_matrix};
+use libgfx_rust::{
+    AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, affine_to_matrix, multiply_affine,
+};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::Range;
@@ -1062,23 +1064,21 @@ impl LayerStack {
         self.spaces
             .iter()
             .zip(composite_offsets)
-            .map(|(space, &composite_offset)| match space.anchor_kind {
-                RasterSpaceAnchorKind::AnimatedTransform { raster_scale } => {
-                    let anchor_to_frame = draw_matrix_in_frame(space.anchor);
-                    if !anchor_to_frame.is_2d_affine() {
-                        return SpaceToFrame::Offset(composite_offset);
-                    }
-                    let raster_to_anchor = 1.0 / raster_scale;
-                    SpaceToFrame::Transform(
-                        anchor_to_frame
-                            .extract_2d_affine()
-                            .scaled(raster_to_anchor, raster_to_anchor),
-                    )
+            .map(|(space, &composite_offset)| {
+                let Some(raster_root) = space.raster_root() else {
+                    return SpaceToFrame::Offset(composite_offset);
+                };
+                let anchor_to_frame = draw_matrix_in_frame(space.anchor);
+                if space.is_of_a_plane() {
+                    return space_to_frame_of_plane(anchor_to_frame, raster_root.raster_to_space());
                 }
-                RasterSpaceAnchorKind::Plane {
-                    raster: RasterOfPlane::InOwnCoordinates { raster_scale },
-                } => space_to_frame_of_plane(draw_matrix_in_frame(space.anchor), raster_scale),
-                _ => SpaceToFrame::Offset(composite_offset),
+                if !anchor_to_frame.is_2d_affine() {
+                    return SpaceToFrame::Offset(composite_offset);
+                }
+                SpaceToFrame::Transform(multiply_affine(
+                    anchor_to_frame.extract_2d_affine(),
+                    raster_root.raster_to_space(),
+                ))
             })
             .collect()
     }
