@@ -1,0 +1,18 @@
+Modal dialog opened with Enter, closed with a script: focus moved in=true, focus moved back=true, matches=true
+Modal dialog opened with Enter, closed with Escape: focus moved in=true, focus moved back=true, matches=true
+Modal dialog opened with Enter, closed with a click on its button: focus moved in=true, focus moved back=true, matches=false
+Modal dialog opened with a click, closed with a script: focus moved in=true, focus moved back=true, matches=false
+Modal dialog opened with a click, closed with Enter on its button: focus moved in=true, focus moved back=true, matches=true
+Modal dialog opened with a click, closed with a click on its button: focus moved in=true, focus moved back=true, matches=false
+Non-modal dialog opened with Enter, closed with a script: focus moved in=true, focus moved back=true, matches=true
+Non-modal dialog opened with Enter, closed with Escape: focus moved in=true, focus moved back=true, matches=true
+Non-modal dialog opened with Enter, closed with a click on its button: focus moved in=true, focus moved back=true, matches=false
+Non-modal dialog opened with a click, closed with a script: focus moved in=true, focus moved back=true, matches=false
+Non-modal dialog opened with a click, closed with Enter on its button: focus moved in=true, focus moved back=true, matches=true
+Non-modal dialog opened with a click, closed with a click on its button: focus moved in=true, focus moved back=true, matches=false
+Popover opened with Enter, closed with a script: focus moved in=true, focus moved back=true, matches=true
+Popover opened with Enter, closed with Escape: focus moved in=true, focus moved back=true, matches=true
+Popover opened with Enter, closed with a click on its button: focus moved in=true, focus moved back=true, matches=false
+Popover opened with a click, closed with a script: focus moved in=true, focus moved back=true, matches=false
+Popover opened with a click, closed with Enter on its button: focus moved in=true, focus moved back=true, matches=true
+Popover opened with a click, closed with a click on its button: focus moved in=true, focus moved back=true, matches=false

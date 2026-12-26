@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #opener { display: block; width: 100px; height: 50px; }
+    dialog, [popover] { inset: 100px auto auto 0; margin: 0; }
+</style>
+<button id="opener">Open</button>
+<dialog id="dialog" closedby="closerequest"><textarea autofocus></textarea><button>Close</button></dialog>
+<div id="popover" popover><textarea autofocus></textarea><button>Close</button></div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const opener = document.getElementById("opener");
+        const dialog = document.getElementById("dialog");
+        const popover = document.getElementById("popover");
+
+        const click = element => {
+            const rect = element.getBoundingClientRect();
+            internals.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        };
+
+        const run = (name, element, open, close) => {
+            const closeButton = element.querySelector("button");
+            opener.onclick = open;
+            closeButton.onclick = close;
+
+            const openWith = {
+                Enter: () => internals.sendKey(opener, "Return"),
+                "a click": () => click(opener),
+            };
+            const closeWith = {
+                "a script": close,
+                Escape: () => internals.sendKey(document.activeElement, "Escape"),
+                "Enter on its button": () => internals.sendKey(closeButton, "Return"),
+                "a click on its button": () => click(closeButton),
+            };
+
+            const report = (openedWith, closedWith) => {
+                opener.blur();
+                openWith[openedWith]();
+                const focusMovedIn = element.contains(document.activeElement);
+                closeWith[closedWith]();
+                const focusMovedBack = document.activeElement === opener;
+                println(`${name} opened with ${openedWith}, closed with ${closedWith}: focus moved in=${focusMovedIn}, focus moved back=${focusMovedBack}, matches=${opener.matches(":focus-visible")}`);
+            };
+
+            report("Enter", "a script");
+            report("Enter", "Escape");
+            report("Enter", "a click on its button");
+            report("a click", "a script");
+            report("a click", "Enter on its button");
+            report("a click", "a click on its button");
+        };
+
+        run("Modal dialog", dialog, () => dialog.showModal(), () => dialog.close());
+        run("Non-modal dialog", dialog, () => dialog.show(), () => dialog.close());
+        run("Popover", popover, () => popover.showPopover(), () => popover.hidePopover());
+    });
+</script>
