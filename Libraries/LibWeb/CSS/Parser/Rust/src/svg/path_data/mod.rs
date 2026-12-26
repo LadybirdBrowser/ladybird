@@ -236,6 +236,10 @@ impl<'a, T: Unit, const SIMD: bool> Cursor<'a, T, SIMD> {
             let after_dot = self.input.len();
             value = self.digits(value);
             fraction = after_dot - self.input.len();
+            if fraction == 0 {
+                self.input = start;
+                return None;
+            }
         }
         let digits = integer_digits + fraction;
         if digits == 0 {
