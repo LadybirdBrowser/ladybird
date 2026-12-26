@@ -75,6 +75,10 @@ search typo: error: Type error for parameter query (Unexpected property "fileNam
 wrong time type: error: The startTime is not a string
 erase typo: error: Type error for parameter query (Unexpected property "fileName") for downloads.erase.
 search without array iterator: 1
+search negative ID: []
+erase negative ID: []
+search fractional ID: error: The id is not an integer
+erase negative limit: error: The limit is not a non-negative integer
 search with limit 0: 1
 erase: true
 onErased: true
