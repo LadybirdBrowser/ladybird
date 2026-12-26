@@ -21,6 +21,7 @@ libhttp_rust = { path = "../../LibHTTP/Rust" }
 libwebcommon_rust = { path = "../../LibWebCommon/Rust" }
 libunicode_rust = { path = "../../LibUnicode/Rust", features = ["idna"] }
 liburl_rust = { path = "../../LibURL/Rust", default-features = false }
+regex = { version = "1", default-features = false, features = ["std", "perf-inline", "perf-literal"] }
 rustc-demangle = "0.1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 

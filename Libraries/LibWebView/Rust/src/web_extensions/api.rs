@@ -548,7 +548,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The filter of a listener may have many URL patterns.
         (
             "declarativeNetRequest",
-            "getSessionRules" | "getDynamicRules" | "updateSessionRules" | "updateDynamicRules",
+            "getSessionRules" | "getDynamicRules" | "updateSessionRules" | "updateDynamicRules" | "isRegexSupported",
         ) => Some(MAX_ARGUMENTS_LENGTH),
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
