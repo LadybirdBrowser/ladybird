@@ -81,7 +81,7 @@ All sizes are in logical pixels.
 |---|---|---|
 | Traffic lights inset | 12 px from the top, 12 px from the left (centered 18 px down; if the system draws larger lights, keep the center) | The same on both sides. Never change one without the other. |
 | Tab strip | 35 px | Window-level items (traffic lights, Ladybird button, Linux close button) sit on one line 18 px from the top. The Ladybird button and the all-tabs button run from 5 to 31 px: their tops are level with the active tab's top, with 4 px below. Tab contents and the new tab button are centered on the tab row, 20 px from the top, the exact middle of the active tab. |
-| Toolbar | 40 px | Directly below the tab strip, in the toolbar color. |
+| Toolbar | 40 px | Below horizontal tabs or across the full window with tabs on the side. |
 | Drag space | 44 px | Always kept free after the + button (before the window controls on Windows). |
 | Bookmarks bar | 30 px | Optional, below the toolbar. Set to show on hover, it slides down over the page while the pointer is over the toolbar, the sidebar or the bar itself. |
 | Window corner radius | 10 px (macOS), 6 px (client-side decorations elsewhere) | Custom corners become square when maximized or full screen. Native window frames follow the platform. |
@@ -106,10 +106,11 @@ All sizes are in logical pixels.
 
 | Element | Size | Notes |
 |---|---|---|
-| Toolbar buttons | 32 × 28 px | 6 px radius, 18 px icons, 2 px apart |
-| Address field | 28 px tall | 7 px radius, no border, 8 px after the reload button |
-| Icons inside the field | 16 px | Site settings (left), zoom chip and star (right). The left icon's 16 px box sits 10 px from the field's left edge and the text starts 36 px in, in every state but the "Not secure" pill, which the text follows. |
-| Downloads button | 32 × 28 px | Appears at the right end of the toolbar, 6 px after the field, only while there are downloads |
+| Toolbar buttons | 32 × 28 px | 6 px radius, 18 px icons, 2 px apart. Leave 8 px before Back and after the last icon at the window edges. |
+| Address field | 28 px tall | 7 px radius, no border, 8 px after the last navigation button |
+| Icons inside the field | 16 px | Site settings (left), star (right). The left icon's 16 px box sits 10 px from the field's left edge and the text starts 36 px in, in every state but the "Not secure" pill, which the text follows. |
+| Extensions button | 32 × 28 px | 18 px diagonal puzzle piece after pinned extensions |
+| Downloads button | 32 × 28 px | Follows the extension buttons while there are downloads. The first button after the field is 6 px from it. |
 
 ### Ladybird button
 
@@ -120,8 +121,8 @@ All sizes are in logical pixels.
 | Rest | No fill and no outline |
 | Hover | The hover fill of the other buttons on the chrome. White 12% in a private window. |
 | Menu open | The pressed fill of the other buttons on the chrome. White 16% in a private window. |
-| Clear space | 24 px from the traffic lights to the button. Then 6 px to the all-tabs button, and 24 px from that to the first tab's straight left edge (the active tab's foot reaches 8 px closer). On Windows and Linux the button comes first, with the same 6 and 24 px after it. |
-| All-tabs button | 28 × 26 px, 16 px card-stack glyph (a wide rounded card with two shorter lines stacked above it) in the `icon` color, no outline, with hover and pressed fills like other buttons. Always shown, in every tab layout, right after the Ladybird button. Opens the all-tabs panel (list with a filter field) directly below it, left-aligned to it. There is no separate overflow button at the end of the strip. |
+| Clear space | 24 px from the traffic lights to the Ladybird button. Leave 6 px before All Tabs when shown, then 24 px from the last button to the first tab's straight left edge. |
+| All-tabs button | Hidden by default. Enable "Show tab search button" in Settings → Appearance. Use a 28 × 26 px button with a 16 px card-stack glyph. Search Tabs works with the button hidden. |
 | Purpose | Opens the Ladybird menu. It sits in the same place, right after the traffic lights, in every tab layout. |
 
 ### Sidebar (vertical tabs)
@@ -129,12 +130,12 @@ All sizes are in logical pixels.
 | Element | Size |
 |---|---|
 | Sidebar width | 236 px |
-| Tab rows | 30 px, 6 px radius. Selected: toolbar color with a soft shadow in light; white 15% fill only in dark and private, with no ring. The × on each row is dimmed at rest and at full opacity on the hovered and selected rows, as on a horizontal tab. |
+| Tab rows | 30 px tall, 6 px radius. Selected rows and rail tiles have a top hairline and a soft shadow. The × on each row is dimmed at rest and at full opacity on the hovered and selected rows, as on a horizontal tab. |
 | Collapsed rail | 52 px. Tiles are 36 × 32 with the favicon centered. Badges sit on the favicon's corners, 18 px round on a toolbar-colored backing with a hairline ring: × top left (on hover only), speaker bottom right (while playing or muted), microphone bottom left and camera top right (while in use). The × and the speaker are buttons, and opposite corners keep them apart. The microphone and the camera are not buttons. The microphone sits 2 px from the speaker and touches the × while that shows on hover. The camera sits 2 px from the × and touches the speaker. |
-| Header | Traffic lights, Ladybird button, all tabs, then empty space, then the hide-sidebar toggle at the sidebar's right edge. With the sidebar collapsed, the toolbar starts the same way: traffic lights, Ladybird button, all tabs, show-sidebar toggle. |
-| Background | `sidebar` token: the strip color in light, the toolbar color in dark and private. The page must never sit directly against near-black chrome. |
-| Sidebar on the right | Only the sidebar moves: tab list, rail and the hide/show toggle, which sits at the sidebar's inner edge (facing the page). The traffic lights, Ladybird button and All tabs button stay top left, at the start of the toolbar row, exactly as in collapsed mode. Rail badges keep their corners (× top left, speaker bottom right). Dragging a tab out of the sidebar goes sideways toward the page. On Windows, the sidebar header holds the minimize, maximize and close buttons, with the toggle to their left. |
-| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field directly below it, 4 px down (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and All tabs on the left and Feedback and Downloads on the right. This is the one layout where All tabs and the toggle leave the top row. Same `sidebar` color and opaque chrome as the normal sidebar: no inset page card, no gradients, no translucency. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `sidebar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
+| Header | Traffic lights, Ladybird button, optional All Tabs button, then empty space, then the hide-sidebar toggle at the sidebar's right edge. With the sidebar collapsed, the toolbar starts the same way: traffic lights, Ladybird button, optional All Tabs, show-sidebar toggle. |
+| Background | Opaque `sidebar` fill with a 1 px `divider` against the page. Continue the toolbar gradient across the header, including during collapse and expansion. |
+| Sidebar on the right | All Tabs and the toggle move to the right, before any window controls. The Ladybird button stays on the left. Rail badges keep their corners. Drag tabs toward the page to detach them. |
+| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field below it, inset 8 px on the sides and bottom (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and optional All Tabs and Bookmarks on the left and extensions, Downloads, Feedback and updates on the right. This is the one layout where All tabs and the toggle leave the top row. One gradient spans both header rows. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `sidebar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
 
 ### Popovers and pages
 
@@ -143,7 +144,7 @@ All sizes are in logical pixels.
 | Menus | 10 px radius, 6 px padding, 13 px text |
 | Panels (site settings, downloads, zoom, …) | 12 px radius, 14 px padding |
 | Popover offset | 4 px below the control it belongs to, aligned to its edge |
-| Settings sidebar | 232 px, then content in a fixed 600 px column |
+| Settings sidebar | Fixed at 232 px. Center a column up to 600 px wide in the remaining space. |
 | Page content column | Centered; 560 to 640 px for forms, 860 px for lists |
 
 ---
@@ -176,8 +177,9 @@ Numbers that change in place (zoom, counts, sizes, times) use tabular figures.
 |---|---|---|---|---|
 | `strip` | Tab strip | `#DCDCE0` | `#141416` | `#CFCFD4` |
 | `toolbar` | Toolbar, active tab | `#FFFFFF` | `#2E2E31` | `#FFFFFF` |
-| `sidebar` | Vertical tabs sidebar and rail | `#DCDCE0` | `#2E2E31` | `#CFCFD4` |
-| `field` | Address field fill | Black 8% | White 8% | White + 1 px `#6E6E73` border |
+| `sidebar` | Vertical tabs sidebar and rail | `#E2E2E6` | `#29292C` | `#CFCFD4` |
+| `field` | Address field with tabs on top | Black 8% | Black 38% | White + 1 px `#6E6E73` border |
+| `sidebar-field` | Address field with vertical tabs | `#E7E7EA` | `#1F1F22` | White + 1 px `#6E6E73` border |
 | `text` | Titles, URL domain | `#1D1D1F` | `#F2F2F5` | `#000000` |
 | `muted` | Tab titles in inactive windows, URL path, secondary text | `#5D5D64` | `#ACACB4` | `#3A3A40` |
 | `icon` | Toolbar icons | `#3A3A40` | `#DCDCE1` | `#1D1D1F` |
@@ -195,6 +197,9 @@ Numbers that change in place (zoom, counts, sizes, times) use tabular figures.
 |---|---|---|---|
 | `pop` | Menus, panels | `#FBFBFC` | `#333336` |
 | `page` | Ladybird pages, blank tab | `#FFFFFF` | `#1C1C1E` |
+| `settings-page` | Settings background | `#FAFAFC` | `#1C1C1F` |
+| `settings-sidebar` | Settings navigation | `#EFEFF2` | `#232326` |
+| `settings-group` | Settings and Welcome groups | `#FFFFFF` | `#27272B` |
 | `body` | Body text in panels | `#3A3A40` | `#DCDCE1` |
 | `sep` | Dividers in panels | `#DCDCE0` | `#3D3D42` |
 | `sep-soft` | Row dividers, list groups | `#ECECEF` | `#333337` |
@@ -260,7 +265,9 @@ bluer, lighter lavender, and its dark surfaces carry less tint than other themes
 | `muted` | `#B3AAC4` |
 | `icon` | `#E2DCEF` |
 | `disabled` | `#5E566E` |
-| `field` | White 9% |
+| `field` | Black 38% |
+| `sidebar` | `#2A1F3F` |
+| `sidebar-field` | `#201930` |
 | `hover` | White 7% (toolbar and sidebar) |
 | `strip-hover` | White 6% (background tabs, the + button and the All tabs button on the strip) |
 | `separator` | `#4A3D63` |
@@ -304,6 +311,22 @@ text badge in the toolbar.
 | 10 px | Menus, selection cards, list groups |
 | 12 px | Panels and popovers |
 
+### Active tab and toolbar
+
+Horizontal tabs join the toolbar without a seam. Sidebar rows and rail tiles
+have four rounded corners. Fade the 1 px hairline toward the corners and the
+shading below it within 6 px. In increased contrast, use a 1 px `divider`
+outline and omit gradients and shadows.
+
+| Detail | Light | Dark | Private |
+|---|---|---|---|
+| Hairline at center | `#949BA9` at 25% | `#FCFDFF` at 26% | Same as dark |
+| Shading below | `#E2E4EA` at 22% | `#F2F4FF` at 3.5% | Same as dark |
+| Horizontal tab and toolbar top | `toolbar` | White 9% over `toolbar` | Same as dark |
+| Toolbar bottom | Black 4% over `toolbar` | White 3% over `toolbar` | Same as dark |
+| Active sidebar row or tile | `#FFFFFF` | `#46464A` | `#483E5A` |
+| Sidebar header, top to bottom | `#FDFDFE` to `#F8F8FA` | `#3E3E42` to `#3B3B3F` | `#403556` to `#3D3153` |
+
 ### Elevation
 
 Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by level:
@@ -341,7 +364,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 - The mark is a 2:3 Lissajous figure (x = sin 2t, y = sin 3t), scaled 179 : 145, drawn as
   one continuous line on a 22 × 18.4 grid.
 - The artwork has a gradient along its strands, in a dark version for light surfaces and a
-  bright one for dark surfaces. No shadows inside the window.
+  bright one for dark surfaces. No shadow on the mark inside the window.
 - The mark appears in the window only on the Ladybird button. Ladybird pages may show it
   large (About, welcome).
 
@@ -374,7 +397,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 | Toolbar button | No fill at rest; `hover` fill on hover; `press` while pressed | Icon-only controls in the chrome |
 
 - Push buttons are 28 px tall with a 7 px radius and 13 px text. Page-level actions (error
-  pages, welcome) may use 32 px with an 8 px radius.
+  pages, welcome) may use 32 px with an 8 px radius. Drop the top highlight when pressed.
 - At most one primary button per surface. Primary goes last (rightmost).
 - Button labels are verbs: "Restore tabs", "Start browsing", "Send report".
 
@@ -396,7 +419,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 |---|---|
 | Switch | 32 × 18 px, 14 px knob. On: accent. Off: `track-off`. |
 | Checkbox | 16 px, 4 px radius. Checked: accent fill with a white ✓. Unchecked: 1.5 px inset ring in `#6E6E75` (dark `#9A9AA2`). |
-| Segmented control | `ctl` track, 2 px padding, 24 px segments with a 5 px radius. Selected segment: white fill (dark `#48484E`) with a small shadow. |
+| Segmented control | Recessed track, 2 px padding, 24 px segments with a 5 px radius. Selected segment: white fill (dark `#48484E`) with a top highlight and a small shadow. |
 | Selection cards | Used for choices with a picture (tab layout, search engine on the welcome page). Unselected: 1 px `sep` ring. Selected: accent outline and tint (see [Color](#5-color)). Don't add bold text or extra checkmarks on top. |
 | Lists with a choice | Grouped list (10 px radius, `sep` ring, `sep-soft` row dividers). The selected row gets the light accent tint and a trailing accent ✓. |
 
@@ -408,10 +431,12 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 
 ### Pills and chips
 
-- 22 px tall, 5 px radius, 12 px weight 500 text.
+- Warning and permission chips are 22 px tall, 5 px radius, 12 px weight 500 text.
 - Warning pills ("Not secure", "Not wikipedia.org") use `warning-fill` with `warning-ink`
   text and icon.
-- The zoom chip is a neutral chip shown only while the zoom isn't 100%.
+- Show the zoom percentage before the star only when zoom differs from 100%.
+  Use an 18 px pill at least 46 px wide with 11.5 px tabular figures and a
+  full-height hit area. Drop the highlight and shadow while pressed or open.
 - The location and microphone chips are neutral chips with a 16 px icon before their words.
 
 ### Focus
@@ -427,7 +452,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 
 | State | Look |
 |---|---|
-| Active | Joins the toolbar; title in full `text` color, weight 400 |
+| Active | Horizontal tabs join the toolbar; title in full `text` color, weight 400 |
 | Dragging | Stays in the strip with a Lift shadow, flat (no tilt), slides sideways only |
 | Loading | Accent ring (20 px, 1.5 px line) around the favicon, reaching only 2 px past the favicon slot so the title keeps about 6 px of room and nothing moves. The favicon shrinks to 10 px inside the ring so square icons never touch it. |
 | Playing audio / muted | 20 px speaker button left of the close slot, shown while the tab was heard in the last 3.5 s; click to mute. Muted keeps the struck speaker. In sidebar rows (13 px titles) the speaker is a 16 px glyph in a 22 px button, in the `icon` color, so it matches the × in weight. In the collapsed sidebar rail, its badge has a 13 px glyph and overlaps the favicon's corner by about 7 px. |
@@ -441,9 +466,9 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 
 | State | Look |
 |---|---|
-| Idle | Registrable domain in `text`, the rest of the URL in `muted` |
-| Hover | Fill deepens to black 11% |
-| Focused | White fill, focus ring, full URL selected |
+| Idle | Registrable domain in `text`, the rest in `muted`. Inset shadow at the top and a 1 px highlight below. |
+| Hover | Black 11% in light mode, 41% in dark and private windows. With vertical tabs, add black 3% over `sidebar-field`. |
+| Focused | White in light mode, `toolbar` in dark and private windows. Remove the inset and highlight. Select the full URL and show the focus ring for keyboard focus. |
 | Typing | Inline completion only from addresses the person typed before |
 | Not secure | "Not secure" warning pill replaces the site settings icon |
 | Lookalike domain | "Not wikipedia.org" warning pill, and the odd character highlighted in `warning-fill` |
@@ -632,44 +657,43 @@ white). The tab is titled "New Tab", and the address field never shows "about:ne
 - About: the logomark, "Ladybird" in 40 px with the release badge, one tagline, and a card
   with version, build and platform plus a Copy button. Nothing else.
 - Welcome (`about:welcome`): the logomark at 56 px, the title, then one centered column, in this order: search engine (optional,
-  nothing preselected, engines in alphabetical order; shown by name only in a five-column
+  nothing preselected, engines in alphabetical order; shown by name only in a three-column
   grid, never with logos or letter tiles, which
   would mean shipping other companies' trademarks or contacting their servers before anyone
-  has chosen), Layout (all three layouts), Color, content blocking switch, "Start browsing" (enabled as soon as the
-  current settings are loaded; it never waits for a choice).
+  has chosen), Layout (all three layouts), Color, content blocking, update checks,
+  default browser where available, then "Start browsing" (enabled when settings load).
 - Error pages: icon, title, one line of detail, buttons, centered like every other
   single-message page ("Report sent"). Security errors may use two lines, because the
   second line protects people.
 
 ### Settings
 
-- Sections, in this order: Appearance, Search, Tabs and startup, Privacy and security,
-  Permissions, Content blocking, Languages, Feedback, Advanced. Settings opens on
-  Appearance. The order is by how often people come looking, not by how the code is split.
-- No "General" or "Other" section.
-- Appearance, top to bottom: Theme, Color theme, Website appearance, Force dark mode,
-  Layout, Show bookmarks bar, Default page zoom.
-- Color theme is a row of round swatches. The first is System (a multicolor wheel, as in
+- Sections in order are Appearance, Search, Startup and browsing, Memory, Privacy and
+  security, Permissions, Content blocking, Feedback, Advanced. Open on Appearance.
+  Link to `about:extensions` below the sections.
+- The sidebar scrolls independently. At 760 px or narrower, use a section picker.
+  At 520 px or narrower, stack controls below their labels.
+- "Appearance" controls the browser theme. When "Websites" is set to System,
+  sites follow the OS independently of the browser theme.
+- Accent color is a row of round swatches. The first is System (a multicolor wheel, as in
   macOS), selected by default: the browser follows the OS accent until someone picks a
   color. Names live in tooltips and accessible names, never under the swatches. The
   welcome page shows the same row under "Color", right after Layout, and picking a swatch
   there recolors the real window around the page at once.
 - Layout is three picture cards: Tabs on top, Tabs on the side, Everything in the sidebar.
-  It is called Layout, not Tabs, because the third choice moves the toolbar too. Each
-  label names what is different about it, and each picture draws the address field where
-  it really is (in the toolbar row, or at the top of the sidebar). With Tabs on the side, a
-  "Sidebar on: Left / Right" control appears below the cards. Everything in the sidebar
-  is always on the left, where the traffic lights are. The welcome page
-  offers the same three cards, with the same heading, labels and pictures; in its
-  three-column grid they line up with the search engine buttons above.
+  Update the previews with the theme, accent, sidebar position and website color
+  scheme. With Tabs on the side, show "Sidebar position" below the cards.
+  Everything in the sidebar stays on the left. Welcome uses the same previews.
+- Website languages is under Startup and browsing. Memory holds the tab
+  unloading and process settings.
 - Permissions: one row per permission (camera, microphone, location, notifications, …),
   each with its default and an "Exceptions…" button. Never one long list of sites.
-- Advanced holds network, cache and developer settings: Disk cache size, DNS, proxy, and
-  "Show Debug menu".
+- Advanced groups DNS settings above the Developer list, which includes
+  "Maximum disk cache size" and "Show Debug menu".
 - The sidebar shows the selected section with the `hover` fill.
-- Within a section, groups get a 13 px weight 600 subheading above them ("Layout",
-  "Crash reports"), the same in every section and on the welcome page. Single rows don't
-  get one.
+- Settings and Welcome share groups with a 10 px radius, a 1 px `sep` border
+  and inset `sep-soft` dividers. Rows are at least 52 px high with 16 px side
+  padding. Use 13 px labels and 12 px `muted` descriptions.
 - Setting names say what they do: "Show Debug menu", not "Advanced Debug Menu" or "Enable
   debug menu".
 
