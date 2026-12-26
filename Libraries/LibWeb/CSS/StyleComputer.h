@@ -155,7 +155,9 @@ public:
     void record_transition_stabilization_baseline(StyleNodeID, Optional<PseudoElement>, InstalledStyle const& before_change_style) const;
     // Keeps `before_change_style` that way for a later pass of the stabilization epoch, should one run.
     void record_transition_baseline_for_later_passes(StyleNodeID, Optional<PseudoElement>, InstalledStyle const& before_change_style) const;
+    void make_room_for_transition_baselines(size_t count) const;
     void record_first_pass_transition_baselines() const;
+    void forget_first_pass_transition_baselines() const;
     // Decide the transitions over the installed record and return a sample only if it changes the style.
     [[nodiscard]] Optional<SampledAnimationOverlay> sample_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
     [[nodiscard]] RequiredInvalidationAfterStyleChange publish_transition_steps(Layout::BegunRead const&, Span<SampledAnimationOverlay>) const;
@@ -229,8 +231,11 @@ private:
 
     // Whether the engine keeps a before-change style the current stabilization epoch recorded.
     mutable bool m_transition_baselines_recorded { false };
-    mutable HashMap<u64, InstalledStyle> m_first_pass_transition_baselines;
-    mutable Vector<u64> m_first_pass_targets_without_style;
+    // The before-change styles of the epoch's first pass in the order it named them, of which the first of a target is
+    // its baseline, and where that one is, for as many as a transition of the pass has had indexed.
+    mutable Vector<TransitionBaseline> m_first_pass_transition_baselines;
+    mutable HashMap<u64, size_t> m_first_pass_transition_baseline_indices;
+    mutable size_t m_indexed_first_pass_transition_baseline_count { 0 };
 
     CSSPixelRect m_viewport_rect;
 
