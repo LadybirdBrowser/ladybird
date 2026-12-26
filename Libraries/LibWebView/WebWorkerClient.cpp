@@ -147,6 +147,8 @@ void WebWorkerClient::set_inside_settings(NonnullOwnPtr<CanonicalWorkerEnvironme
 
 void WebWorkerClient::forget_inside_settings_of_closing_worker()
 {
+    if (m_inside_settings)
+        m_closing_worker_environment_id = m_inside_settings->id();
     m_inside_settings = nullptr;
     m_script_blob_url = {};
 }
@@ -539,6 +541,12 @@ void WebWorkerClient::did_request_service_worker_match(u64 request_id, Web::HTML
     // A service worker is not a service worker client, so its environment never uses a registration.
     if (m_agent_type == Web::HTML::AgentType::ServiceWorker) {
         did_misbehave("did_request_service_worker_match"sv, "a service worker asked to be matched with a registration"sv);
+        return;
+    }
+
+    // A worker can ask before it learns that it is closing.
+    if (m_closing_worker_environment_id == reserved_client) {
+        async_service_worker_match_finished(request_id, {});
         return;
     }
 

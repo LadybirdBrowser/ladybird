@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (let round = 0; round < 4; ++round) {
+            for (let delay = 0; delay < 8; ++delay) {
+                const iframe = document.createElement("iframe");
+                iframe.srcdoc = `<!DOCTYPE html><script>
+                    for (let i = 0; i < 3; ++i)
+                        new SharedWorker("../Worker/worker.js?" + Math.random());
+                <\/script>`;
+                document.body.append(iframe);
+                await new Promise(resolve => (iframe.onload = resolve));
+                await timeout(delay);
+                iframe.remove();
+            }
+        }
+        const allEnded = await waitForCondition(() => internals.workerAgentCount() === 0);
+        println(allEnded ? "PASS (didn't crash)" : "FAIL: a worker is still there");
+    });
+</script>
