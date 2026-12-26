@@ -1,0 +1,5 @@
+linear(0): transition false, animation-timing-function false
+linear(0 0% 100%): transition false, animation-timing-function false
+linear(0% 100% 0): transition false, animation-timing-function false
+linear(0, 1): transition true, animation-timing-function true
+linear(0 0% 50%, 1 50% 100%): transition true, animation-timing-function true

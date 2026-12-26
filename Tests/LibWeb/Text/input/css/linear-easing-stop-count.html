@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const stops of ["0", "0 0% 100%", "0% 100% 0", "0, 1", "0 0% 50%, 1 50% 100%"]) {
+            const easing = `linear(${stops})`;
+            const shorthand = CSS.supports("transition", `opacity 1s ${easing}`);
+            const longhand = CSS.supports("animation-timing-function", easing);
+            println(`${easing}: transition ${shorthand}, animation-timing-function ${longhand}`);
+        }
+    });
+</script>
