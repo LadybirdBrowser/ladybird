@@ -16,6 +16,7 @@ onCompleted: second, same tab true, same frame true
 onBeforeNavigate: pushed#hash, same tab true, same frame true
 onCommitted: pushed#hash, same tab true, same frame true, auto_subframe [forward_back]
 frame of a frame: true
+subframe events: sub_frame active
 unmatched listener: 0
 javascript: URLs: 0
 getFrame(): pushed#hash, parent true
@@ -23,6 +24,8 @@ getAllFrames(): true
 tab IDs: true
 parent document: true
 top has no parent document: true
+getAllFrames() top: outermost_frame active
+getFrame() child: sub_frame active, by document: sub_frame active
 document before commit: undefined
 same document through history updates: true
 same parent through navigations: true
@@ -42,6 +45,7 @@ extra tab argument: Incorrect argument types for webNavigation.getAllFrames.
 onBeforeNavigate: refused
 onErrorOccurred: refused, net::ERR_FAILED
 failed frame: true, error occurred true
+new target: undefined undefined, top update: outermost_frame active
 onCreatedNavigationTarget: second, source tab true, source frame true, new tab true
 early history update: new tab true, onHistoryStateUpdated
 blank tab, about:blank: onCreatedNavigationTarget, onBeforeNavigate, onCommitted, onDOMContentLoaded, onCompleted
