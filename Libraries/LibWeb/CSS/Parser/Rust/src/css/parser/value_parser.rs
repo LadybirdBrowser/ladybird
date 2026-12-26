@@ -6375,6 +6375,52 @@ pub fn unresolved_value_from_string(
     unresolved_value(unresolved_source, &values, presence)
 }
 
+// INTEROP: Firefox and WebKit close unfinished string and URL tokens so appending another
+//          declaration doesn't change their contents. Chromium and WebKit replace an escaped
+//          EOF with U+FFFD, except in strings where the escape is ignored.
+fn recover_unfinished_token(source: &[u16], values: &[ComponentValue]) -> Option<Vec<u16>> {
+    let last = *source.last()?;
+    let mut value = values.last()?;
+    while let ComponentKind::Function { values, .. } | ComponentKind::SimpleBlock { values, .. } = &value.kind {
+        if value.closing_source_length != 0 {
+            return None;
+        }
+        value = values.last()?;
+    }
+
+    let backslash = u16::from(b'\\');
+    let closing = match &value.kind {
+        ComponentKind::Token(ParserTokenKind::String(_)) => Some(value.original_source_text.iter().next()?),
+        ComponentKind::Token(ParserTokenKind::Url(_)) => Some(u16::from(b')')),
+        ComponentKind::Token(ParserTokenKind::Delim(_)) => return None,
+        _ if last == backslash => None,
+        _ => return None,
+    };
+    if closing == Some(last) && value.original_source_text.len() > 1 {
+        return None;
+    }
+
+    let escaped_eof = last == backslash
+        && !source
+            .iter()
+            .rev()
+            .take_while(|&&unit| unit == backslash)
+            .count()
+            .is_multiple_of(2);
+    if !escaped_eof && closing.is_none() {
+        return None;
+    }
+    let mut text = source.to_vec();
+    if escaped_eof {
+        text.pop();
+        if !matches!(value.kind, ComponentKind::Token(ParserTokenKind::String(_))) {
+            text.push(char::REPLACEMENT_CHARACTER as u16);
+        }
+    }
+    text.extend(closing);
+    Some(text)
+}
+
 /// An unresolved value of `values`, whose source text `unresolved_source` is, and which it tokenizes again when its
 /// components are read.
 pub(crate) fn unresolved_value(
@@ -6383,6 +6429,8 @@ pub(crate) fn unresolved_value(
     presence: SubstitutionFunctionsPresence,
 ) -> StyleValueData {
     let source_text = trim_component_value_boundary_whitespace(unresolved_source);
+    let recovered = recover_unfinished_token(source_text, values);
+    let source_text = recovered.as_deref().unwrap_or(source_text);
     StyleValueData::Unresolved(crate::css::style_value::UnresolvedBox::new(
         TokenizerInput::Utf16(source_text),
         values,
