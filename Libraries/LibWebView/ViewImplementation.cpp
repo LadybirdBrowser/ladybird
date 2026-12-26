@@ -30,6 +30,7 @@
 #include <LibURL/InternalURLs.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
+#include <LibWebCommon/HTML/URLLength.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
@@ -1105,6 +1106,12 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (navigation.url.scheme() == "file"sv && navigation.source_snapshot_params.fetch_client.has_value()) {
         if (!source.has_value() || source->may_read_local_file == MayReadLocalFile::No)
             return;
+    }
+
+    // AD-HOC: See is_url_too_long_to_navigate_to(). The navigation only fails, and the view stays as it is.
+    if (Web::HTML::is_url_too_long_to_navigate_to(navigation.url)) {
+        traversable().begin_navigation(move(navigation));
+        return;
     }
 
     if (on_before_browser_initiated_navigation)
