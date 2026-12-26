@@ -11,5 +11,11 @@ update of none: error: Content script with id "registered-<id>-5" does not exist
 after update: runAt document_end, js ["war/scripting/registered.js"], cssOrigin user
 content script: color rgb(1, 2, 3), page global undefined
 unregister of none: error: Content script with id "registered-<id>-6" does not exist.
+getRegisteredContentScripts with unknown key: TypeError
+unregisterContentScripts with invalid ID: TypeError
+unregisterContentScripts with unknown key: TypeError
+unregisterContentScripts with Map: TypeError
+unregisterContentScripts with extra argument: TypeError
+after bad and empty filters: 1
 unregister: undefined
 get after unregister: []
