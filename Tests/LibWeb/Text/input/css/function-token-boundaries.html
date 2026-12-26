@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style id="rules"></style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rules = document.getElementById("rules");
+        const target = document.getElementById("target");
+        for (const type of [
+            "type(<len/**/gth>)",
+            "type(<length> | <num/**/ber>)",
+            "type(foo/**/bar)",
+            "type(<length>/**/+)",
+            "type(<length> /* comment */ | <percentage>)",
+        ]) {
+            for (const signature of [`(--x ${type})`, `() returns ${type}`]) {
+                rules.textContent = `@function --f${signature} { result: 12px; }`;
+                println(`${signature}: ${rules.sheet.cssRules.length === 1}`);
+            }
+        }
+
+        for (const value of [
+            "1/**/px var(--empty,)",
+            "var(--empty,) 1p/**/x",
+            "calc/**/(12px) var(--empty,)",
+            "1px var(--empty,)",
+        ]) {
+            rules.textContent = `
+                @function --f(--x <length>: ${value}) returns <length> { result: var(--x); }
+                #target { margin-left: --f(); }
+            `;
+            const defaultValue = rules.sheet.cssRules[0].getParameters?.()[0].defaultValue;
+            println(`${defaultValue}: ${getComputedStyle(target).marginLeft}`);
+        }
+    });
+</script>
