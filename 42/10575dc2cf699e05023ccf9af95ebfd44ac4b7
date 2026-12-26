@@ -1,0 +1,8 @@
+When a fullscreen element is removed from its document, Ladybird
+unsets its fullscreen flag at once, so it no longer matches :fullscreen
+wherever it’s inserted next. Firefox 162.0.2 does the same. The other
+two each miss one case: In Chrome 159.0.8154.113, an element from an
+iframe that was itself removed goes on matching :fullscreen. In WebKit
+26.5, an element from an iframe that’s still in the page does. In all
+three, the fullscreenElement of the old document is null right after the
+removal, and the page gets one fullscreenchange event.
