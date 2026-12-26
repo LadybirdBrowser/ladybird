@@ -22,6 +22,7 @@
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
+#include <RustFFI.h>
 
 namespace WebView::ExtensionPlaces {
 
@@ -399,12 +400,16 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
 
 void keep_session_values(u64 source, bool is_window)
 {
+    if (!is_window)
+        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source);
     for (auto const& extension : Application::extension_registry().extensions())
         extension->keep_session_values(source, is_window);
 }
 
 void release_session_values(u64 source, bool is_window, Optional<u64> destination)
 {
+    if (!is_window)
+        FFI::web_extensions_window_model_release_closed_tab(&ExtensionTabs::window_model(), source);
     if (!is_window && destination.has_value() && !ViewImplementation::find_view_by_id(*destination).has_value())
         destination.clear();
     for (auto const& extension : Application::extension_registry().extensions())

@@ -1546,7 +1546,7 @@ static RefPtr<SavedSessionValues> keep_session_values(u64 source, bool is_window
     if (!hub || !has_loaded_extensions())
         return nullptr;
     hub->async_extension_keep_session_values(source, is_window);
-    return adopt_ref(*new SavedSessionValues([source, is_window](Optional<u64> destination) {
+    return adopt_ref(*new SavedSessionValues(source, [is_window](u64 source, Optional<u64> destination) {
         if (auto* connection = HubConnection::the_if_connected())
             connection->async_extension_release_session_values(source, is_window, destination);
     }));

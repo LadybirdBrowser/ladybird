@@ -201,6 +201,8 @@ pub struct WindowModel {
     announced: HashMap<u64, Placement>,
     /// When each inactive tab last stopped being the one its window shows, or opened in the background.
     inactive_since: HashMap<u64, UnixDateTime>,
+    /// The time a tab was last used, for the lifetime of the UI's saved session values.
+    closed_last_accessed: HashMap<u64, UnixDateTime>,
     /// The openers that extensions named for tabs, independent of the opener of a browsing context.
     openers: HashMap<u64, u64>,
     /// Opener changes caused by tab placement or lifetime, rather than an explicit tabs.update().
@@ -573,6 +575,19 @@ impl WindowModel {
             .get(&tab_id)
             .copied()
             .unwrap_or_else(UnixDateTime::now)
+    }
+
+    pub fn keep_closed_tab(&mut self, tab_id: u64) {
+        let last_accessed = self.last_accessed(tab_id);
+        self.closed_last_accessed.insert(tab_id, last_accessed);
+    }
+
+    pub fn release_closed_tab(&mut self, tab_id: u64) {
+        self.closed_last_accessed.remove(&tab_id);
+    }
+
+    pub fn closed_last_accessed(&self, tab_id: u64) -> Option<UnixDateTime> {
+        self.closed_last_accessed.get(&tab_id).copied()
     }
 
     /// The windows that extensions see, in the order of their IDs.

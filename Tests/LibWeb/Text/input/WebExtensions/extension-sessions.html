@@ -36,10 +36,10 @@
             await internals.reportWindowForTesting(JSON.stringify({ tabs: ["this"], current: 0 }))
         );
         const { windowId } = (await call("tabs.getCurrent")).result;
-        const close = async (url, time, source = windowKey) => {
+        const close = async (url, time, source = windowKey, sourceView) => {
             const answer = await internals.changeHistoryForTesting(
                 "sessions-close",
-                JSON.stringify({ extension, url, time, window: source, title: time === 1024 ? "" : `Title ${time}` })
+                JSON.stringify({ extension, url, time, window: source, sourceView, title: time === 1024 ? "" : `Title ${time}` })
             );
             if (answer !== "") println(`close: ${answer}`);
             await nextMessage(message => message.changed);
@@ -92,6 +92,10 @@
                 JSON.stringify({ window: other.window, tabs: [other.tabs[0], "new"], current: 1 })
             )
         );
+        // Preserve the time at which the first tab became inactive, even after its window closed.
+        const sourceView = replacement.tabs[0];
+        const lastAccessed = (await call("tabs.get", sourceView)).result.lastAccessed;
+        await internals.changeHistoryForTesting("sessions-keep-values", JSON.stringify({ source: sourceView }));
         const closeWindow = async () => {
             const answer = await internals.changeHistoryForTesting(
                 "sessions-close",
@@ -101,7 +105,7 @@
                     maximized: true,
                     restoreAs: replacement.tabs[1],
                     tabs: [
-                        { url: "https://hidden.test/", title: "Hidden", pinned: true },
+                        { url: "https://hidden.test/", title: "Hidden", pinned: true, sourceView },
                         { url: "https://page.seen.sessions.test/", title: "Visible", active: true },
                     ],
                 })
@@ -112,6 +116,7 @@
         await closeWindow();
         const latest = (await call("getRecentlyClosed", { maxResults: 1 })).result;
         const closed = latest[0].window;
+        println(`closed window keeps access time: ${typeof lastAccessed === "number" && closed.tabs[0].lastAccessed === lastAccessed}`);
         println(`closed window: ${latest.length} result, ${latest[0].lastModified}, ${closed.state}, ${closed.tabs.length} tabs`);
         for (const tab of closed.tabs)
             println(`tab ${tab.index}: ${tab.url} ${tab.title}, active ${tab.active}, pinned ${tab.pinned}`);
@@ -147,6 +152,13 @@
         println(`kept individual tab: ${kept.tab.sessionId === keep.tab.sessionId}`);
         await call("tabs.remove", replacement.tabs[1]);
         await call("tabs.remove", other.tabs[0]);
+        const closeIndividual = async () => {
+            await close("https://hidden.test/", 2850, windowKey, sourceView);
+            return (await call("getRecentlyClosed", { maxResults: 1 })).result[0].tab;
+        };
+        println(`closed tab keeps access time: ${(await closeIndividual()).lastAccessed === lastAccessed}`);
+        await internals.changeHistoryForTesting("sessions-release-values", JSON.stringify({ source: sourceView }));
+        println(`released tab: ${(await closeIndividual()).lastAccessed}`);
 
         await close("https://old.seen.sessions.test/", 3000, 0);
         const [fromOldWindow] = (await call("getRecentlyClosed", { maxResults: 1 })).result;

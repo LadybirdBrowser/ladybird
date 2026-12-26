@@ -43,25 +43,29 @@ struct SessionWindowGeometry {
 // A failed write can leave several copies of the same close in the session store.
 class SavedSessionValues final : public RefCounted<SavedSessionValues> {
 public:
-    explicit SavedSessionValues(Function<void(Optional<u64>)> release)
-        : m_release(move(release))
+    SavedSessionValues(u64 source, Function<void(u64, Optional<u64>)> release)
+        : m_source(source)
+        , m_release(move(release))
     {
     }
 
     ~SavedSessionValues()
     {
         if (m_release)
-            m_release({});
+            m_release(m_source, {});
     }
 
     void restore(u64 destination)
     {
         if (auto release = move(m_release))
-            release(destination);
+            release(m_source, destination);
     }
 
+    u64 source() const { return m_source; }
+
 private:
-    Function<void(Optional<u64>)> m_release;
+    u64 m_source;
+    Function<void(u64, Optional<u64>)> m_release;
 };
 
 struct ClosedSessionTab {
@@ -105,11 +109,13 @@ struct RecentlyClosedSessionUnit {
     Optional<i64> source_tab_index;
     bool pinned { false };
     String title {};
+    Optional<u64> source_view_id;
     struct Tab {
         URL::URL url;
         String title;
         bool active;
         bool pinned;
+        Optional<u64> source_view_id;
     };
     Vector<Tab> tabs {};
     bool maximized { false };
@@ -183,6 +189,13 @@ public:
     struct TabCloseData {
         String title;
         RefPtr<SavedSessionValues> extension_values;
+
+        Optional<u64> source_view_id() const
+        {
+            if (extension_values)
+                return extension_values->source();
+            return {};
+        }
     };
 
     struct TabClosed {

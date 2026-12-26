@@ -2488,6 +2488,7 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             .source_tab_index = unit.source_tab_index,
             .pinned = unit.tabs[active_tab_index].pinned,
             .title = unit.tabs[active_tab_index].data.title,
+            .source_view_id = unit.tabs[active_tab_index].data.source_view_id(),
         });
         if (include_window_tabs == IncludeWindowTabs::Yes && unit.kind == UnitKind::ClosedWindow) {
             auto& window = units.last();
@@ -2495,7 +2496,7 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             window.tabs.ensure_capacity(unit.tabs.size());
             for (size_t j = 0; j < unit.tabs.size(); ++j) {
                 auto const& tab = unit.tabs[j];
-                window.tabs.unchecked_append({ tab.active_url, tab.data.title, index_as_i64(j) == active_tab_index, tab.pinned });
+                window.tabs.unchecked_append({ tab.active_url, tab.data.title, index_as_i64(j) == active_tab_index, tab.pinned, tab.data.source_view_id() });
             }
         }
     }

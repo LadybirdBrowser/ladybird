@@ -22,6 +22,7 @@ forget: undefined
 forget again: Could not find the closed tab in this window
 remaining: 24, first true, second false
 current window: undefined
+closed window keeps access time: true
 closed window: 1 result, 2500, maximized, 2 tabs
 tab 0: undefined undefined, active false, pinned true
 tab 1: https://page.seen.sessions.test/ Visible, active true, pinned false
@@ -37,4 +38,6 @@ extra window ID: Incorrect argument types for sessions.forgetClosedWindow.
 forget window: undefined
 forget window again: Could not find the closed window
 kept individual tab: true
+closed tab keeps access time: true
+released tab: undefined
 gone window: undefined

@@ -470,6 +470,8 @@ void HubConnection::extension_read_closed_sessions(u64 max_results, IPC::Reply<S
                 item.set("title"sv, tab.title);
                 item.set("active"sv, tab.active);
                 item.set("pinned"sv, tab.pinned);
+                if (tab.source_view_id.has_value())
+                    item.set("sourceView"sv, *tab.source_view_id);
                 tabs.must_append(move(item));
             }
             object.set("tabs"sv, move(tabs));
@@ -477,6 +479,8 @@ void HubConnection::extension_read_closed_sessions(u64 max_results, IPC::Reply<S
         } else {
             object.set("url"sv, unit.active_url.serialize());
             object.set("title"sv, unit.title);
+            if (unit.source_view_id.has_value())
+                object.set("sourceView"sv, *unit.source_view_id);
             if (unit.source_window_id.has_value()) {
                 if (auto key = window_keys.get(*unit.source_window_id); key.has_value())
                     object.set("window"sv, *key);
