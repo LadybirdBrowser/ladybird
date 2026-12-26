@@ -150,9 +150,13 @@ pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -
         ak::fly_string_raw!("text-decoration") => (property_id::TEXT_DECORATION, true),
         ak::fly_string_raw!("text-rendering") => (property_id::TEXT_RENDERING, true),
         ak::fly_string_raw!("text-overflow") => (property_id::TEXT_OVERFLOW, true),
-        // NB: The pattern and gradient elements take patternTransform and gradientTransform instead of the plain
-        //     transform presentation attribute.
-        ak::fly_string_raw!("transform") => (property_id::TRANSFORM, !is_gradient && !is_pattern),
+        // INTEROP: mask and view derive from SVGGraphicsElement internally, but browsers ignore
+        //          their transform attribute.
+        ak::fly_string_raw!("transform") => (
+            property_id::TRANSFORM,
+            class.is_a(NodeClassId::SVGGraphicsElement)
+                && !matches!(class, NodeClassId::SVGMaskElement | NodeClassId::SVGViewElement),
+        ),
         ak::fly_string_raw!("gradientTransform") => (property_id::TRANSFORM, is_gradient),
         ak::fly_string_raw!("patternTransform") => (property_id::TRANSFORM, is_pattern),
         ak::fly_string_raw!("transform-origin") => (property_id::TRANSFORM_ORIGIN, true),
