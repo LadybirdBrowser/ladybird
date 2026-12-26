@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include <AK/HashMap.h>
+#include <AK/JsonObject.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
@@ -50,6 +52,9 @@ public:
     // Drops everything a page's tests left behind: its live notifications and the clicks it owes an answer for.
     void reset_page_for_testing(WebContentPage&);
 
+    void handle_extension_request(Extension const&, Web::PageId, StringView function, String const& request_json, ExtensionAPIReply);
+    void close_extension_notifications(Extension const&);
+
     NotificationBackend& backend();
     void set_backend(NonnullOwnPtr<NotificationBackend>);
 
@@ -77,11 +82,21 @@ private:
         IsPrivate is_private { IsPrivate::No };
     };
 
+    // An extension notification belongs to the loaded extension, independent of the page that created it.
+    struct ExtensionRecord {
+        NonnullRefPtr<Extension const> owner;
+        String id;
+        JsonObject options;
+
+        void fire(String event, Optional<bool> by_user = {}) const;
+    };
+
     NotificationManager() = default;
 
     void install_backend_callbacks();
     Optional<size_t> index_of(u64 id) const;
     Optional<size_t> index_of(WebContentPage const&, u64 page_notification_id) const;
+    void close_extension_notification(u64 id);
     void close_record_from_browser(size_t index);
     void report_closed(Record const&, bool by_user);
 
@@ -97,6 +112,7 @@ private:
     };
 
     OwnPtr<NotificationBackend> m_backend;
+    OrderedHashMap<u64, ExtensionRecord> m_extension_notifications;
     Vector<Record> m_records;
     Vector<PendingClickReply> m_clicks_awaiting_reply;
     u64 m_next_id { 1 };

@@ -88,6 +88,7 @@
 #include <LibWebView/NoOpCaptureAuthorizer.h>
 #include <LibWebView/NoOpDefaultBrowser.h>
 #include <LibWebView/NoOpNotificationBackend.h>
+#include <LibWebView/NotificationManager.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
@@ -1092,6 +1093,7 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     // NB: What waits for the extension fails before its pages go away, as a page that closes would settle some of it as
     //     if it had been answered.
     ExtensionIdentity::cancel_for_extension(uuid);
+    NotificationManager::the().close_extension_notifications(*extension);
     ExtensionPorts::extension_did_unload(uuid);
     WebContentPage::extension_did_unload(uuid);
     deny_extension_permission_prompts_if([&](auto const& pending) { return pending.extension == extension; });
@@ -1462,6 +1464,8 @@ bool Application::extension_permissions_did_change(Extension& extension, String 
     }
     if (!extension.has_api_permission("identity"sv))
         ExtensionIdentity::cancel_for_extension(extension.uuid());
+    if (!extension.has_api_permission("notifications"sv))
+        NotificationManager::the().close_extension_notifications(extension);
     if (!extension.has_api_permission("nativeMessaging"sv))
         ExtensionPorts::close_native_ports(extension.uuid(), "The extension no longer has the nativeMessaging permission"sv);
     ExtensionWebRequests::extension_permissions_did_change(extension);

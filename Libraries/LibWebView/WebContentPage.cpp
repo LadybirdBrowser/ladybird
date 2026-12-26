@@ -2024,6 +2024,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::Error:
         reply(move(answer.value), {});
         break;
+    case ExtensionAPIAnswer::Kind::Notification:
+        NotificationManager::the().handle_extension_request(*extension, id(), function_name, answer.value, move(reply));
+        break;
     case ExtensionAPIAnswer::Kind::DeliverMessage: {
         send_extension_message(*extension, document_id, {}, extension_page_sender(*extension, *this, *sender), move(reply), answer.value);
         break;
@@ -2164,6 +2167,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     case ExtensionAPIAnswer::Kind::DisconnectPort:
         ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, reply, answer.port_id);
         break;
+    case ExtensionAPIAnswer::Kind::Notification:
     case ExtensionAPIAnswer::Kind::Reload:
     case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
     case ExtensionAPIAnswer::Kind::ResolveHost:
