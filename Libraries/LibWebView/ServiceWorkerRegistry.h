@@ -132,7 +132,9 @@ public:
     void load_stored_registrations();
     void load_stored_caches();
 
-    // Clears the registrations that changed at or after the time, as an unregistration that waits for nothing does.
+    // Clearing a registration does not by itself clear the origin's caches, or vice versa.
+    void clear_registrations_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
+    void clear_caches_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
     void clear_site_data_since(UnixDateTime);
     void clear_site_data_of(Web::StorageAPI::StorageKey const&);
 

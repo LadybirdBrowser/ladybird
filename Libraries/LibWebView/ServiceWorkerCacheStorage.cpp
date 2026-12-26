@@ -811,11 +811,11 @@ void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bo
     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
 }
 
-void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
+void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
     Vector<CacheId> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
-        if (cache->last_write >= since)
+        if (cache->last_write >= since && (!matches || matches(cache->partition.storage_key.origin)))
             removed_caches.append(cache_id);
     }
     for (auto cache_id : removed_caches)

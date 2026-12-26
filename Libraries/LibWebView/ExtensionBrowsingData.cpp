@@ -16,6 +16,7 @@
 #include <LibWebView/ExtensionBrowsingData.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/IndexedDBRegistry.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
 
@@ -58,6 +59,16 @@ static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const&
             }));
         });
     }
+
+    // https://developer.chrome.com/docs/extensions/reference/api/browsingData#method-removeServiceWorkers
+    // https://developer.chrome.com/docs/extensions/reference/api/browsingData#method-removeCacheStorage
+    Function<bool(URL::Origin const&)> matches_worker_origin = [&](URL::Origin const& origin) {
+        return matches(origin.serialize(), IncludePort::No);
+    };
+    if (options.get_bool("serviceWorkers"sv).value())
+        session.service_worker_registry->clear_registrations_since(since, matches_worker_origin);
+    if (options.get_bool("cacheStorage"sv).value())
+        session.service_worker_registry->clear_caches_since(since, matches_worker_origin);
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCookies
     if (options.get_bool("cookies"sv).value()) {
@@ -102,11 +113,9 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
             .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
             .include_private_data = include_private_data,
         };
-        if (data.get_bool("cookies"sv).value() || data.get_bool("indexedDB"sv).value() || data.get_bool("localStorage"sv).value()) {
-            if (auto result = clear_site_data(data, options.since, include_private_data); result.is_error()) {
-                warnln("Unable to clear site data: {}", result.error());
-                return reply("Could not clear site data"_string, {});
-            }
+        if (auto result = clear_site_data(data, options.since, include_private_data); result.is_error()) {
+            warnln("Unable to clear site data: {}", result.error());
+            return reply("Could not clear site data"_string, {});
         }
         Application::the().clear_browsing_data(options)->when_resolved([reply = move(reply)](Empty) { reply({}, {}); });
     };

@@ -3636,10 +3636,22 @@ void ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registrat
 // FIXME: Clear the registrations of an origin whose response has the `Clear-Site-Data` header with "storage".
 void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
 {
+    clear_registrations_since(since);
+    clear_caches_since(since);
+}
+
+void ServiceWorkerRegistry::clear_registrations_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+{
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
-    clear_registrations_matching([&](Registration const& registration) { return registration.last_write >= since; });
-    m_cache_storage.remove_caches_written_since(since);
+    clear_registrations_matching([&](Registration const& registration) {
+        return registration.last_write >= since && (!matches || matches(registration.key.partition.storage_key.origin));
+    });
+}
+
+void ServiceWorkerRegistry::clear_caches_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
+{
+    m_cache_storage.remove_caches_written_since(since, matches);
 }
 
 void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)
