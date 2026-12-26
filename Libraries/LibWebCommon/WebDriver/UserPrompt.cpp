@@ -7,8 +7,6 @@
 #include <AK/Array.h>
 #include <AK/JsonObject.h>
 #include <AK/NeverDestroyed.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
 #include <LibWebCommon/WebDriver/Error.h>
 #include <LibWebCommon/WebDriver/UserPrompt.h>
 
@@ -304,22 +302,4 @@ Error create_annotated_unexpected_alert_open_error(Optional<Utf16String> const& 
     return Error::from_code(ErrorCode::UnexpectedAlertOpen, "A user prompt is open"sv, move(data));
 }
 
-}
-
-template<>
-ErrorOr<void> IPC::encode(Encoder& encoder, Web::WebDriver::PromptHandlerConfiguration const& configuration)
-{
-    TRY(encoder.encode(configuration.handler));
-    TRY(encoder.encode(configuration.notify));
-
-    return {};
-}
-
-template<>
-ErrorOr<Web::WebDriver::PromptHandlerConfiguration> IPC::decode(Decoder& decoder)
-{
-    auto handler = TRY(decoder.decode<Web::WebDriver::PromptHandler>());
-    auto notify = TRY(decoder.decode<Web::WebDriver::PromptHandlerConfiguration::Notify>());
-
-    return Web::WebDriver::PromptHandlerConfiguration { .handler = handler, .notify = notify };
 }

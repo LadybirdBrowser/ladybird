@@ -6,9 +6,6 @@
 
 #pragma once
 
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
-
 namespace WebView {
 
 struct BrowsingBehavior {
@@ -18,12 +15,4 @@ struct BrowsingBehavior {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::BrowsingBehavior const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::BrowsingBehavior> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebView/BrowsingBehaviorCodecs.h>

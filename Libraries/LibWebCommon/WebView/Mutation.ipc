@@ -1,0 +1,29 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/Mutation.h>
+
+[ExistingCpp]
+struct WebView::AttributeMutation {
+    Utf16FlyString attribute_name;
+    Optional<Utf16String> new_value;
+}
+
+[ExistingCpp]
+struct WebView::CharacterDataMutation {
+    String new_value;
+}
+
+[ExistingCpp]
+struct WebView::ChildListMutation {
+    Vector<Web::UniqueNodeID> added;
+    Vector<Web::UniqueNodeID> removed;
+    size_t target_child_count;
+}
+
+[ExistingCpp]
+struct WebView::Mutation {
+    String type;
+    Web::UniqueNodeID target;
+    String serialized_target;
+    WebView::Mutation::Type mutation;
+}

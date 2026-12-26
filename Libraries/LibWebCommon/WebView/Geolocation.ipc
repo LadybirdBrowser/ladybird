@@ -1,0 +1,14 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/Geolocation.h>
+
+[ExistingCpp]
+struct WebView::GeolocationPositionData {
+    Optional<double> latitude;
+    Optional<double> longitude;
+    Optional<double> accuracy;
+    Optional<double> altitude;
+    Optional<double> altitude_accuracy;
+    Optional<double> heading;
+    Optional<double> speed;
+}

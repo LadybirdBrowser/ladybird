@@ -85,3 +85,13 @@ struct WebView::AccessibilityTreeDelta {
     Vector<WebView::AccessibilityNodeData> changed_nodes;
     Vector<i64> removed_ids;
 }
+
+[ExistingCpp]
+struct WebView::EncodedAccessibilityTree {
+    Core::AnonymousBuffer buffer;
+}
+
+[ExistingCpp]
+struct WebView::EncodedAccessibilityTreeDelta {
+    Core::AnonymousBuffer buffer;
+}

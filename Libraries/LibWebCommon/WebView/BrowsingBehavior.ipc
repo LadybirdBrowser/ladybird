@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/BrowsingBehavior.h>
+
+[ExistingCpp]
+struct WebView::BrowsingBehavior {
+    bool enable_autoscroll;
+    bool enable_primary_paste;
+}

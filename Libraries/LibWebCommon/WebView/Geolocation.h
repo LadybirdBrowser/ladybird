@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Optional.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 
 namespace WebView {
@@ -24,12 +23,4 @@ struct WEBCOMMON_API GeolocationPositionData {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::GeolocationPositionData const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::GeolocationPositionData> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebView/GeolocationCodecs.h>

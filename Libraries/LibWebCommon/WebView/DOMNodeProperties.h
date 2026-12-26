@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/JsonValue.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
@@ -27,12 +26,4 @@ struct WEBCOMMON_API DOMNodeProperties {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DOMNodeProperties const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DOMNodeProperties> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebView/DOMNodePropertiesCodecs.h>

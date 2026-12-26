@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/DOMNodeProperties.h>
+
+[ExistingCpp]
+struct WebView::DOMNodeProperties {
+    WebView::DOMNodeProperties::Type type;
+    JsonValue properties;
+}

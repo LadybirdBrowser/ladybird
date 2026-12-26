@@ -11,7 +11,6 @@
 #include <AK/Time.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
@@ -83,42 +82,4 @@ struct WEBCOMMON_API ConsoleOutput {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::ConsoleLog const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::ConsoleLog> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::StackFrame const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::StackFrame> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::ConsoleError const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::ConsoleError> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::ConsoleTrace const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::ConsoleTrace> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::ConsoleGroupEnd const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::ConsoleGroupEnd> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::ConsoleOutput const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::ConsoleOutput> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebView/ConsoleOutputCodecs.h>
