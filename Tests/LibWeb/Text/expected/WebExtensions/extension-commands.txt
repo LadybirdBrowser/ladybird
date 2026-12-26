@@ -4,6 +4,9 @@ Unknown command "unknown"
 Invalid command shortcut
 Invalid command shortcut
 Incorrect argument types for commands.getAll.
+Incorrect argument types for commands.openShortcutSettings.
+Incorrect argument types for commands.openShortcutSettings.
+Incorrect argument types for commands.openShortcutSettings.
 Type error for parameter detail (Unexpected property "desc") for commands.update.
 Incorrect argument types for commands.update.
 Incorrect argument types for commands.reset.

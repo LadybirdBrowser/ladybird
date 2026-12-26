@@ -3646,6 +3646,7 @@
                 getAll: command("getAll", 0, null, null, true),
                 update: command("update", 1, updateArguments, nothing, isChrome),
                 reset: command("reset", 1, resetArguments, nothing, isChrome),
+                openShortcutSettings: command("openShortcutSettings", 0, null, nothing, isChrome),
                 onCommand: onCommand.event,
                 onChanged: onCommandChanged.event,
             };
