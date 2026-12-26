@@ -704,7 +704,19 @@ impl Value {
         Ok(big_int_algorithms::to_u64(bigint.big_integer()))
     }
 
+    #[inline]
     pub fn to_double(self, vm: &Vm) -> ThrowCompletionOr<f64> {
+        if self.is_int32() {
+            return Ok(f64::from(self.as_i32()));
+        }
+        if self.is_double() {
+            return Ok(f64::from_bits(self.0));
+        }
+        self.to_double_slow_case(vm)
+    }
+
+    #[cold]
+    fn to_double_slow_case(self, vm: &Vm) -> ThrowCompletionOr<f64> {
         Ok(self.to_number(vm)?.as_f64())
     }
 
