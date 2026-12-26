@@ -32,6 +32,8 @@ main world API: top "undefined"
 injectImmediately: top 3
 insertCSS: undefined, color top "rgb(1, 2, 3)"
 removeCSS: undefined, color top "rgb(0, 0, 0)"
+insertCSS file: undefined, color top "rgb(1, 2, 3)"
+removeCSS file: undefined, color top "rgb(0, 0, 0)"
 insertCSS by document: undefined, top "rgb(0, 0, 0)", frame "rgb(1, 2, 3)"
 removeCSS by document: undefined, top "rgb(0, 0, 0)", frame "rgb(0, 0, 0)"
 insertCSS of the user origin: undefined, color top "rgb(1, 2, 3)"

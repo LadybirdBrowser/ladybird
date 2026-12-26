@@ -2541,6 +2541,13 @@
         return matches;
     }
 
+    function styleInjectionArguments(args) {
+        const details = args[0] ?? null;
+        if (!isPlainObject(details)) return [details];
+        const { files, ...rest } = details;
+        return [{ ...rest, files: mapArgumentArray(files, resolveExtensionPageURL) }];
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
     // The details go to the Hub with func as the source text of a script that calls it with args. The arguments are in
     // the script as the text of their JSON, which it parses, so that no argument is ever part of the source text.
@@ -2551,6 +2558,7 @@
         if (hubDetails.files !== undefined && hubDetails.files !== null && hasArgs)
             throw new ErrorConstructor("'args' may not be used with file injections.");
         if (hasArgs && !ArrayIsArray(args)) throw new TypeErrorConstructor("'args' must be an array.");
+        hubDetails.files = mapArgumentArray(hubDetails.files, resolveExtensionPageURL);
         hubDetails.func = null;
         if (func !== undefined && func !== null) {
             let argsJSON = "[]";
@@ -2647,8 +2655,8 @@
                 }
                 return call(PromisePrototypeThen, request("scripting", "executeScript", [details]), scriptingResults);
             }),
-            insertCSS: scriptingFunction("insertCSS", firstArgument, nothing),
-            removeCSS: scriptingFunction("removeCSS", firstArgument, nothing),
+            insertCSS: scriptingFunction("insertCSS", styleInjectionArguments, nothing),
+            removeCSS: scriptingFunction("removeCSS", styleInjectionArguments, nothing),
             registerContentScripts: scriptingFunction(
                 "registerContentScripts",
                 registrations("scripting.registerContentScripts"),
