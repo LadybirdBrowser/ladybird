@@ -221,7 +221,12 @@ pub(crate) fn normalize_local_date_and_time_string(value: &[u16]) -> Vec<u16> {
         .iter()
         .position(|&unit| unit == u16::from(b'T') || unit == u16::from(b' '))
         .expect("a valid local date and time string has a separator");
-    let (date, time) = (&value[..separator], &value[separator + 1..]);
+    let (mut date, time) = (&value[..separator], &value[separator + 1..]);
+
+    // INTEROP: Chromium and WebKit strip leading zeros from the year, keeping at least four digits.
+    while date.len() > "YYYY-MM-DD".len() && date[0] == u16::from(b'0') {
+        date = &date[1..];
+    }
 
     let mut normalized_length = time.len();
     while normalized_length > 9 {
