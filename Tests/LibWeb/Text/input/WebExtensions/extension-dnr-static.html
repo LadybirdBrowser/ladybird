@@ -30,10 +30,13 @@
         println(`no host access: ${await load(outside)}`);
 
         const frame = document.createElement("iframe");
-        const loaded = new Promise(resolve => (frame.onload = resolve));
-        frame.src = `moz-extension://${uuid}/rules.html`;
-        document.body.appendChild(frame);
-        await loaded;
+        const open = async () => {
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = `moz-extension://${uuid}/rules.html`;
+            document.body.appendChild(frame);
+            await loaded;
+        };
+        await open();
         const call = async (method, args = [], callback = false) => {
             const reply = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
             frame.contentWindow.postMessage({ method, args, callback }, "*");
@@ -71,10 +74,36 @@
             } catch {}
         }
         await report("after rejected updates");
+        const disabled = rulesetId => call("getDisabledRuleIds", [{ rulesetId }], true);
+        const edit = (rulesetId, options) => call("updateStaticRules", [{ rulesetId, ...options }]);
+        await edit("first", { disableRuleIds: [6, 1, 6] });
+        println(`disabled: ${await disabled("first")}, second: ${(await disabled("second")).length}`);
+        // The same ID in a different ruleset is unaffected. Disabled rules still count towards the limit.
+        await report("two rules disabled");
+        await counts();
+        await edit("first", { disableRuleIds: [6, 7], enableRuleIds: [1, 6, 7] });
+        println(`overlap: ${await disabled("first")}`);
+        for (const [rulesetId, options] of [
+            ["unknown", {}],
+            ["first", { disableRuleIds: [1, "7"] }],
+            ["first", { enableRuleIds: [6], disableRuleId: 7 }],
+            ["first", { enableRuleIds: [6], disableRuleIds: Array.from({ length: 5001 }, (_, i) => i + 10) }],
+        ]) {
+            try {
+                await edit(rulesetId, options);
+                println("accepted invalid static rule update");
+            } catch {}
+        }
+        println(`after rejected edits: ${await disabled("first")}`);
+        await report("after rejected edits");
+
         // An explicitly enabled ruleset wins if it is in both lists.
         await update({ enableRulesetIds: ["second"], disableRulesetIds: ["first", "second", "third"] });
         await counts();
         await report("second only");
+        await edit("second", { disableRuleIds: [1] });
+        // A disabled ruleset can be edited before enabling it again.
+        await edit("first", { enableRuleIds: [6], disableRuleIds: [5] });
 
         const add = type => call(`update${type}Rules`, [{ addRules: [{
             id: 20,
@@ -89,6 +118,14 @@
         frame.remove();
         await internals.restartExtensionAsAtBrowserStart(id);
         await report("restarted");
+        await open();
+        await counts();
+        println(`after restart: ${await disabled("first")}, ${await disabled("second")}`);
+        await update({ enableRulesetIds: ["first"] });
+        println(`disabled redirect: ${await query(post + "?tl=fr")}`);
+        await edit("first", { enableRuleIds: [5] });
+        println(`enabled redirect: ${await query(post + "?tl=fr") || "none"}`);
+        frame.remove();
         await internals.forgetExtensionAndLoadAgain(id);
         await report("reinstalled");
         await internals.unloadExtension(id);

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,11 +12,20 @@ use serde_json::{Value, json};
 
 use super::super::profile_files::{self, MissingDirectory};
 use super::super::registry::{Extension, ResourceAccess, url_path_of};
-use super::{REGEX_LIMIT, Rule, Rules, array};
+use super::{REGEX_LIMIT, Rule, Rules, array, ids};
 
 pub(super) const STATIC_RULE_LIMIT: usize = 30000;
 pub(super) const RULESET_LIMIT: usize = 100;
 pub(super) const ENABLED_RULESET_LIMIT: usize = 20;
+pub(super) const DISABLED_RULE_LIMIT: usize = 5000;
+
+// Keep the insertion order of the IDs, including those of currently disabled rulesets.
+pub(super) type DisabledRules = BTreeMap<String, Vec<i64>>;
+
+struct Settings {
+    enabled: HashSet<String>,
+    disabled: DisabledRules,
+}
 
 #[derive(Clone)]
 pub(super) struct StaticRuleset {
@@ -84,7 +93,7 @@ fn read_rules(extension: &Extension, path: &str) -> Option<Vec<Rule>> {
 }
 
 // A change of extension version restores the defaults in the new manifest.
-fn read_enabled(file: &Path, version: &str) -> Result<Option<HashSet<String>>, String> {
+fn read_settings(file: &Path, version: &str) -> Result<Option<Settings>, String> {
     let bytes = match std::fs::read(file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -96,9 +105,24 @@ fn read_enabled(file: &Path, version: &str) -> Result<Option<HashSet<String>>, S
     if data["version"] != version {
         return Ok(None);
     }
-    Ok(data["enabled"]
+    let Some(enabled) = data["enabled"]
         .as_array()
-        .and_then(|ids| ids.iter().map(|id| id.as_str().map(str::to_owned)).collect()))
+        .and_then(|ids| ids.iter().map(|id| id.as_str().map(str::to_owned)).collect())
+    else {
+        return Ok(None);
+    };
+    let mut disabled = DisabledRules::new();
+    if let Some(sets) = data["disabled"].as_object() {
+        for (id, entries) in sets.iter().take(RULESET_LIMIT) {
+            if let Some(entries) = entries
+                .as_array()
+                .filter(|entries| entries.len() <= DISABLED_RULE_LIMIT)
+            {
+                disabled.insert(id.clone(), entries.iter().filter_map(Value::as_i64).collect());
+            }
+        }
+    }
+    Ok(Some(Settings { enabled, disabled }))
 }
 
 impl Rules {
@@ -112,7 +136,7 @@ impl Rules {
             return;
         }
         let saved = self.settings_file().and_then(|file| {
-            read_enabled(&file, &extension.manifest.version).unwrap_or_else(|error| {
+            read_settings(&file, &extension.manifest.version).unwrap_or_else(|error| {
                 eprintln!(
                     "Could not load static request rule settings from {}: {error}",
                     file.display()
@@ -120,13 +144,18 @@ impl Rules {
                 None
             })
         });
-        let enabled = saved.unwrap_or_else(|| {
-            resources
-                .iter()
-                .filter(|item| item.enabled)
-                .map(|item| item.id.to_owned())
-                .collect()
-        });
+        let enabled = saved
+            .map(|settings| {
+                self.disabled_static = settings.disabled;
+                settings.enabled
+            })
+            .unwrap_or_else(|| {
+                resources
+                    .iter()
+                    .filter(|item| item.enabled)
+                    .map(|item| item.id.to_owned())
+                    .collect()
+            });
         match self.prepare_rulesets(extension, &resources, &enabled) {
             Ok(sets) => self.static_rulesets = sets,
             Err(error) => eprintln!("Ignoring static request rules for {}: {error}", extension.id),
@@ -170,23 +199,67 @@ impl Rules {
         Ok(sets)
     }
 
-    pub fn update_enabled_rulesets(&mut self, extension: &Extension, arguments: &[Value]) -> Result<Value, String> {
+    pub fn handle_static(
+        &mut self,
+        extension: &Extension,
+        function: &str,
+        arguments: &[Value],
+    ) -> Result<Value, String> {
         let [options @ Value::Object(_)] = arguments else {
             return Err("Expected ruleset update options".into());
         };
         let resources = resources(extension);
         let file = self.settings_file();
+        let ruleset = if function == "updateEnabledRulesets" {
+            None
+        } else {
+            let id = options["rulesetId"].as_str().ok_or("Expected a ruleset ID")?;
+            if !resources.iter().any(|resource| resource.id == id) {
+                return Err(format!("Invalid ruleset id: {id:?}"));
+            }
+            if function == "getDisabledRuleIds" {
+                return Ok(json!(
+                    self.disabled_static.get(id).map(Vec::as_slice).unwrap_or_default()
+                ));
+            }
+            Some(id)
+        };
         let _lock = file
             .as_ref()
             .map(|file| profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Create))
             .transpose()?;
         let version = &extension.manifest.version;
-        let mut enabled = file
+        let mut settings = file
             .as_deref()
-            .map(|file| read_enabled(file, version))
+            .map(|file| read_settings(file, version))
             .transpose()?
             .flatten()
-            .unwrap_or_else(|| self.static_rulesets.iter().map(|set| set.id.clone()).collect());
+            .unwrap_or_else(|| Settings {
+                enabled: self.static_rulesets.iter().map(|set| set.id.clone()).collect(),
+                disabled: self.disabled_static.clone(),
+            });
+        if let Some(id) = ruleset {
+            settings.update_rules(id, options)?;
+        } else {
+            settings.update_sets(&resources, options)?;
+        }
+        let sets = self.prepare_rulesets(extension, &resources, &settings.enabled)?;
+        // Do not publish a partial update if validation, compilation or saving fails.
+        if let Some(file) = &file {
+            let enabled: Vec<_> = sets.iter().map(|set| &set.id).collect();
+            let data = json!({ "version": version, "enabled": enabled, "disabled": settings.disabled });
+            profile_files::replace(file, data.to_string().as_bytes(), MissingDirectory::Fail)
+                .map_err(|error| error.to_string())?;
+        }
+        self.static_rulesets = sets;
+        self.disabled_static = settings.disabled;
+        self.sort_for_evaluation();
+        Ok(Value::Null)
+    }
+}
+
+impl Settings {
+    fn update_sets(&mut self, resources: &[Resource<'_>], options: &Value) -> Result<(), String> {
         for (field, enable) in [("disableRulesetIds", false), ("enableRulesetIds", true)] {
             for value in array(options, field)? {
                 let id = value.as_str().ok_or("Expected a ruleset ID")?;
@@ -194,23 +267,35 @@ impl Rules {
                     return Err(format!("Invalid ruleset id: {id:?}"));
                 }
                 if enable {
-                    enabled.insert(id.to_owned());
+                    self.enabled.insert(id.to_owned());
                 } else {
-                    enabled.remove(id);
+                    self.enabled.remove(id);
                 }
             }
         }
 
-        // Do not publish a partial update if validation, compilation or saving fails.
-        let sets = self.prepare_rulesets(extension, &resources, &enabled)?;
-        if let Some(file) = &file {
-            let enabled: Vec<_> = sets.iter().map(|set| &set.id).collect();
-            let data = json!({ "version": version, "enabled": enabled });
-            profile_files::replace(file, data.to_string().as_bytes(), MissingDirectory::Fail)
-                .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    fn update_rules(&mut self, id: &str, options: &Value) -> Result<(), String> {
+        let enable = ids(options, "enableRuleIds")?;
+        let disable = ids(options, "disableRuleIds")?;
+        let disabled = self.disabled.entry(id.to_owned()).or_default();
+        // Firefox leaves a rule alone when it occurs in both lists.
+        disabled.retain(|rule| !enable.contains(rule) || disable.contains(rule));
+        let mut seen: HashSet<_> = disabled.iter().copied().collect();
+        for entry in array(options, "disableRuleIds")? {
+            let rule = entry.as_i64().ok_or("Invalid rule ID")?;
+            if !enable.contains(&rule) && seen.insert(rule) {
+                if disabled.len() == DISABLED_RULE_LIMIT {
+                    return Err("Number of individually disabled static rules exceeds MAX_NUMBER_OF_DISABLED_STATIC_RULES limit".into());
+                }
+                disabled.push(rule);
+            }
         }
-        self.static_rulesets = sets;
-        self.sort_for_evaluation();
-        Ok(Value::Null)
+        if disabled.is_empty() {
+            self.disabled.remove(id);
+        }
+        Ok(())
     }
 }
