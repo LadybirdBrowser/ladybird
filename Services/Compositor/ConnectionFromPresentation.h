@@ -32,9 +32,6 @@ private:
     virtual void die() override;
 
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
-    virtual void take_frame_snapshot(Web::CompositorContextId, IPC::Reply<Optional<Gfx::ShareableBitmap>>) override;
-
-    bool is_bound_to(Web::CompositorContextId) const;
 
     NonnullRefPtr<CompositorState> m_compositor_state;
     PresentationId m_presentation_id;

@@ -32,7 +32,6 @@
 #include <LibGfx/Size.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/RawMessage.h>
-#include <LibIPC/Reply.h>
 
 class ImageDecoderClientEndpoint;
 class VideoPresentationClientEndpoint;
@@ -52,7 +51,6 @@ public:
     // Each root context presents to the presentation it is bound to. Unbound contexts keep rendering, but publish nothing.
     PresentationId register_presentation(ConnectionFromPresentation&, RustFFI::FfiPresentationCapabilities const&);
     void unregister_presentation(ConnectionFromPresentation&);
-    ConnectionFromPresentation* presentation_for_context(Web::CompositorContextId) const;
     WebContentClientId register_web_content_client(ConnectionFromWebContent&);
     ContextOwnerCheckResult check_context_owner(Web::CompositorContextId, WebContentClientId);
     void destroy_contexts_for_web_content_client(ConnectionFromWebContent&);
@@ -91,7 +89,6 @@ public:
     IPC::RawMessage::OutcomeInRust handle_message_from_render_clock(WebContentClientId, IPC::RawMessage&);
     void did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval);
     void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility);
-    Optional<Gfx::ShareableBitmap> take_frame_snapshot(Web::CompositorContextId);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
     // The size of an image frame that the client registered, or none if it has not registered one under the id.

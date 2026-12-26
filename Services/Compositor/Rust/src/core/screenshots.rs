@@ -5,21 +5,26 @@
  */
 
 //! The screenshots that the Browser asks for. The WebContent process it asks one of names the context and the area that the
-//! screenshot shows, once it has handed over their frames. The screenshot then waits until what it draws is ready.
+//! screenshot shows, once it has handed over their frames. The screenshot then waits until what it draws is ready. A
+//! snapshot of the frame on screen waits for nothing.
 
 use super::video_sinks::VideoSinkOfClient;
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{Timer, WebContentClientId};
+use crate::presenting::rect_of_size;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::ipc_types::compositor_control_server::messages::TakeScreenshotResponse;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     PrepareRemoteDescendantsForScreenshotResponse, ScreenshotFrameReady,
 };
-use libcompositing_rust::ipc_types::{Compositing_ScreenshotRequestId as ScreenshotRequestId, SharedBitmap};
+use libcompositing_rust::ipc_types::{
+    Compositing_ScreenshotRequestId as ScreenshotRequestId, Gfx_AlphaType, SharedBitmap,
+    Web_Bindings_PredefinedColorSpace,
+};
 use libcompositing_rust::scrolling::CompositorContextId;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::{IntPoint, IntSize};
-use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat};
+use libimagedecoderclient_rust::image::BitmapFormat;
 use libipc_rust::Reply;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -63,6 +68,19 @@ impl Drop for ReplyOncePainted {
 fn is_valid_size(size: IntSize) -> bool {
     let is_valid_length = |length| (1..=MAXIMUM_SCREENSHOT_LENGTH).contains(&length);
     is_valid_length(size.width) && is_valid_length(size.height)
+}
+
+fn create_pixels(size: IntSize) -> Option<AnonymousBuffer> {
+    AnonymousBuffer::create(size.width as usize * size.height as usize * size_of::<u32>()).ok()
+}
+
+fn bitmap_of_pixels(pixels: AnonymousBuffer, size: IntSize) -> Option<SharedBitmap> {
+    Some(SharedBitmap {
+        pixels: pixels.shared_memory?.1.into(),
+        size,
+        format: BitmapFormat::BGRA8888 as u32,
+        alpha_type: Gfx_AlphaType::Premultiplied as u32,
+    })
 }
 
 impl CompositorCore {
@@ -246,20 +264,32 @@ impl CompositorCore {
     }
 
     fn paint_frame_of_screenshot(&self, frame: &ScreenshotFrame, now: MonotonicTime) -> Option<SharedBitmap> {
-        let (width, height) = (frame.size.width as usize, frame.size.height as usize);
-        let pixels = AnonymousBuffer::create(width * height * size_of::<u32>()).ok()?;
+        let pixels = create_pixels(frame.size)?;
         let surface = self
             .raster
             .create_surface_over_pixels(frame.size, pixels.map_read_write().ok()?);
         if !self.paint_screenshot(frame.context_id, &surface, frame.origin, now) {
             return None;
         }
-        Some(SharedBitmap {
-            pixels: pixels.shared_memory?.1.into(),
-            size: frame.size,
-            format: BitmapFormat::BGRA8888 as u32,
-            alpha_type: AlphaType::Premultiplied as u32,
-        })
+        bitmap_of_pixels(pixels, frame.size)
+    }
+
+    /// The frame of the context that is on screen, if there is one.
+    pub(super) fn take_frame_snapshot(
+        &self,
+        context_id: CompositorContextId,
+        now: MonotonicTime,
+    ) -> Option<SharedBitmap> {
+        let (surface, size) = self.presented_frame_for_snapshot(context_id, now)?;
+        let pixels = create_pixels(size)?;
+        self.raster.read_back_surface(
+            &surface,
+            rect_of_size(size),
+            Gfx_AlphaType::Premultiplied,
+            Web_Bindings_PredefinedColorSpace::Srgb,
+            &pixels.map_read_write().ok()?,
+        )?;
+        bitmap_of_pixels(pixels, size)
     }
 
     fn fail_screenshot(&self, request_id: ScreenshotRequestId) {

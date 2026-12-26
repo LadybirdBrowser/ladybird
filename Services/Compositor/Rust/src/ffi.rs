@@ -99,20 +99,6 @@ pub extern "C" fn compositor_core_destroy_context(core: &mut CompositorCore, con
     core.destroy_context(CompositorContextId(context_id), time(now_nanoseconds));
 }
 
-/// Answers whether the context is bound to a presentation, which is written through `presentation_id`.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_bound_presentation(
-    core: &CompositorCore,
-    context_id: u64,
-    presentation_id: &mut u64,
-) -> bool {
-    let Some(bound_presentation) = core.bound_presentation(CompositorContextId(context_id)) else {
-        return false;
-    };
-    *presentation_id = bound_presentation.0;
-    true
-}
-
 /// What a presentation makes of the frames and the scrolling of the contexts it shows.
 #[repr(C)]
 pub struct FfiPresentationCapabilities {
@@ -180,24 +166,6 @@ pub extern "C" fn compositor_core_gpu_work_finished(core: &CompositorCore, token
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_frame_ready_for_hand_off(core: &CompositorCore, token: u64, now_nanoseconds: i64) {
     core.frame_ready_for_hand_off(token, time(now_nanoseconds));
-}
-
-/// The surface that holds the frame on screen as a whole, with one reference that the caller takes over, and the size
-/// of the frame in it. Answers null where no frame is on screen.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_presented_frame_for_snapshot(
-    core: &CompositorCore,
-    context_id: u64,
-    now_nanoseconds: i64,
-    frame_size: &mut IntSize,
-) -> *const PaintingSurface {
-    let Some((source, size)) =
-        core.presented_frame_for_snapshot(CompositorContextId(context_id), time(now_nanoseconds))
-    else {
-        return std::ptr::null();
-    };
-    *frame_size = size;
-    PaintingSurface::into_ffi(source)
 }
 
 #[unsafe(no_mangle)]
