@@ -12,6 +12,7 @@ use std::collections::HashSet;
 use ak::Utf16FlyString;
 use libjs_abi::PutKind;
 use libjs_abi::value as nan_box;
+use smallvec::SmallVec;
 
 use super::{calls, feedback, strict_at, throw_error};
 use crate::bytecode::encoding::Operand;
@@ -40,7 +41,7 @@ use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{ElementType, Order};
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::ThrowCompletionOr;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::{EcmascriptFunctionObject, as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -812,11 +813,7 @@ pub fn put_by_spread(vm: &Vm, pc: u32, values: &mut op::PutBySpreadValues) -> Sl
     // a. Let baseObj be ? ToObject(V.[[Base]]).
     let object = asm_try!(vm, pc, base.to_object(vm));
 
-    asm_try!(
-        vm,
-        pc,
-        object.copy_data_properties(vm, value, &MarkedVec::new(vm), &MarkedVec::new(vm))
-    );
+    asm_try!(vm, pc, object.copy_data_properties(vm, value, &[], &[]));
     SlowPathControl::continue_at(pc + op::PutBySpread::LENGTH)
 }
 
@@ -892,15 +889,20 @@ pub fn copy_object_excluding_properties(
     let from_object = values.from_object;
     let to_object = Object::create(vm, realm, Some(realm.object_prototype()));
 
-    let excluded_name_keys = MarkedVec::with_capacity(vm, excluded_names.len());
-    for &excluded_name in excluded_names {
-        excluded_name_keys.push(asm_try!(vm, pc, excluded_name.to_property_key(vm)));
-    }
+    // NB: The names are primitives, so making their keys runs no code.
+    #[cfg_attr(
+        ladybird_gc_lints,
+        expect(gc_container_on_stack, reason = "the operands keep the symbols among the keys alive")
+    )]
+    let excluded_name_keys: SmallVec<[PropertyKey; 8]> = excluded_names
+        .iter()
+        .map(|name| name.to_property_key(vm).must())
+        .collect();
 
     asm_try!(
         vm,
         pc,
-        to_object.copy_data_properties(vm, from_object, &excluded_name_keys, &MarkedVec::new(vm))
+        to_object.copy_data_properties(vm, from_object, &excluded_name_keys, &[])
     );
     values.dst = Value::from_object(to_object);
     SlowPathControl::continue_at(pc + instruction.length())
