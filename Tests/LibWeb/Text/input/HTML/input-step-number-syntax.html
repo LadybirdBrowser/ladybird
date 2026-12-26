@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [type, value] of [
+            ["number", "3"],
+            ["range", "3"],
+            ["date", "1970-01-04"],
+            ["time", "00:00:02"],
+            ["datetime-local", "1970-01-01T00:00:02"],
+        ]) {
+            const input = document.createElement("input");
+            input.type = type;
+            for (const step of ["any", "2", "2e0", "2.E+0", "2.e1x", "2.", "2e", "2px", " 2", "+2", "2 ", "2.0%"]) {
+                input.step = step;
+                input.value = value;
+                println(`${type} step=${JSON.stringify(step)} => ${input.value}, mismatch: ${input.validity.stepMismatch}`);
+            }
+        }
+    });
+</script>
