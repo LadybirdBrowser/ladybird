@@ -268,7 +268,7 @@ inline fn load_initialized_binding(
 inline fn walk_environment_chain(coordinate: EnvironmentCoordinate) -> (DeclarativeEnvironment, u32) {
     let mut environment = exec_ctx.lexical_environment;
     let coordinate = &coordinate;
-    let mut hops = u32(coordinate.hops);
+    let mut hops: u64 = alias(coordinate.hops);
     let binding_index = u32(coordinate.binding_index);
     assert(environment != 0);
     if hops != 0 {
