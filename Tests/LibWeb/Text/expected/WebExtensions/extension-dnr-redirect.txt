@@ -1,0 +1,5 @@
+redirect: true, 27, Blue, whole: true, [], $1\1
+redirect: true, 27, Blue, whole: true, [], $1\1
+invalid result: true
+same URL: true
+extension page and query: true

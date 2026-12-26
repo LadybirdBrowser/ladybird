@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const { uuid, update, unload } = await loadRulesExtension();
+        const token = crypto.randomUUID();
+        const echo = name => httpTestServer().createEcho("GET", `/${token}/${name}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: '<script>if (opener) opener.postMessage(location.href, "*");<\/script>',
+        });
+        const source = await echo("item-Blue-27");
+        const destination = await echo("result");
+        const regexFilter = `/${token}/item-([a-z]+)-([0-9]+)(-more)?`;
+        const redirect = (regexSubstitution, condition = { regexFilter }, extra) => update("updateSessionRules", [{
+            id: 1,
+            action: { type: "redirect", redirect: { regexSubstitution, ...extra } },
+            condition,
+        }]);
+
+        await redirect(`${destination}?id=\\2&name=\\1&whole=\\0&optional=[\\3]&literal=$1\\\\1`);
+        const report = async () => {
+            const response = await fetch(source);
+            const params = new URL(response.url).searchParams;
+            const whole = params.get("whole") === `/${token}/item-Blue-27`;
+            println(`redirect: ${response.url.startsWith(destination)}, ${params.get("id")}, ${params.get("name")}, whole: ${whole}, ${params.get("optional")}, ${params.get("literal")}`);
+        };
+        await report();
+        for (const call of [
+            () => redirect(destination, { urlFilter: token }),
+            () => redirect(destination, { regexFilter }, { url: destination }),
+            () => redirect(`${destination}?bad=\\x`),
+            () => redirect(`${destination}\\`),
+        ]) {
+            try {
+                await call();
+                println("accepted invalid substitution");
+            } catch {}
+        }
+        await report();
+
+        await redirect("/relative");
+        println(`invalid result: ${(await fetch(source)).url === source}`);
+        await redirect("\\0", { regexFilter: `^http://.+/${token}/.+$` });
+        println(`same URL: ${(await fetch(source)).url === source}`);
+
+        // A subscription link opens an extension page with the original query intact.
+        const page = `moz-extension://${uuid}/rules.html`;
+        const query = "?name=Blue%20List&url=https%3A%2F%2Fexample.org";
+        await redirect(`${page}\\1`, {
+            regexFilter: `/${token}/subscribe(\\?.*)$`,
+            resourceTypes: ["main_frame"],
+        });
+        const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const tab = window.open((await echo("subscribe")) + query);
+        println(`extension page and query: ${(await result) === page + query}`);
+        tab.close();
+        await unload();
+    });
+</script>

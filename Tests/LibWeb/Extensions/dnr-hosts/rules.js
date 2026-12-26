@@ -1,3 +1,5 @@
+if (window.opener) window.opener.postMessage(location.href, "*");
+
 addEventListener("message", async event => {
     const { method, addRules, options, callback } = event.data;
     try {
