@@ -825,13 +825,14 @@ impl<'run> TreeBuilder<'run> {
             if !self.next_token(&mut token, stop_at_insertion_point, cdata_allowed) {
                 break;
             }
+            let is_character = token.token_type == TokenType::Character;
             if self.next_line_feed_can_be_ignored {
-                self.next_line_feed_can_be_ignored = false;
-                if token.token_type == TokenType::Character && token.code_point == '\n' as u32 {
+                // INTEROP: Ignored null characters after <pre> or <listing> do not count as the first token.
+                self.next_line_feed_can_be_ignored = is_character && token.code_point == 0;
+                if is_character && token.code_point == '\n' as u32 {
                     continue;
                 }
             }
-            let is_character = token.token_type == TokenType::Character;
             if !is_character {
                 self.flush_character_insertions();
             }
