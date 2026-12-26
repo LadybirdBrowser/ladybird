@@ -41,3 +41,10 @@ onChanged without host access: added explicit last=8
 set refused next to a kept one: error: The cookie <prefix>-same could not be set
 set at the default path: same=9 path=/dir hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true
 left over: 
+extra set argument: error: Incorrect argument types for cookies.set.
+extra remove argument: error: Incorrect argument types for cookies.remove.
+unchanged: kept
+extra get argument: error: Incorrect argument types for cookies.get.
+unknown option: error: Type error for parameter details (Unexpected property "storeID") for cookies.remove.
+getAll with Map: error: Incorrect argument types for cookies.getAll.
+extra store argument: error: Incorrect argument types for cookies.getAllCookieStores.

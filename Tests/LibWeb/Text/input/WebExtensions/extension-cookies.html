@@ -30,9 +30,9 @@
             return iframe.contentWindow;
         };
         let nextId = 0;
-        const call = async (target, name, details) => {
+        const call = async (target, name, details, ...extra) => {
             const id = ++nextId;
-            target.postMessage({ id, call: name, details }, "*");
+            target.postMessage({ id, call: name, details, extra }, "*");
             const { data } = await nextMessage(message => message.data.id === id);
             return data.error !== undefined ? `error: ${data.error.replaceAll(prefix, "<prefix>")}` : data.result;
         };
@@ -139,6 +139,17 @@
             for (const cookie of mine(await call(ownPage, "getAll", { name: name("same") })))
                 await call(ownPage, "remove", { url: `${url.slice(0, -1)}${cookie.path}`, name: cookie.name });
             println(`left over: ${describeAll(await call(ownPage, "getAll", { name: name("same") }))}`);
+
+            const details = { url, name: name("arguments") };
+            await call(ownPage, "set", { ...details, value: "kept" }, null);
+            println(`extra set argument: ${await call(ownPage, "set", { ...details, value: "changed" }, {})}`);
+            println(`extra remove argument: ${await call(ownPage, "remove", details, true)}`);
+            println(`unchanged: ${(await call(ownPage, "get", details, null))?.value}`);
+            println(`extra get argument: ${await call(ownPage, "get", details, "store")}`);
+            println(`unknown option: ${await call(ownPage, "remove", { ...details, storeID: undefined })}`);
+            println(`getAll with Map: ${describeAll(await call(ownPage, "getAll", new Map()))}`);
+            println(`extra store argument: ${await call(ownPage, "getAllCookieStores", {})}`);
+            await call(ownPage, "remove", details);
         } finally {
             await internals.unloadExtension(own.id);
             await internals.unloadExtension(other.id);

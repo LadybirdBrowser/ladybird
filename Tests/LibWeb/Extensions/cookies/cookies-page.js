@@ -3,9 +3,10 @@
 browser.cookies.onChanged.addListener(change => (change.cookie.value = "edited"));
 browser.cookies.onChanged.addListener(change => parent.postMessage({ changed: change }, "*"));
 addEventListener("message", async event => {
-    const { id, call, details } = event.data;
+    const { id, call, details, extra } = event.data;
     try {
-        const result = await (details === undefined ? browser.cookies[call]() : browser.cookies[call](details));
+        const args = details === undefined ? extra : [details, ...extra];
+        const result = await browser.cookies[call](...args);
         parent.postMessage({ id, result }, "*");
     } catch (error) {
         parent.postMessage({ id, error: error.message }, "*");
