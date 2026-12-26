@@ -124,4 +124,11 @@ test("many substrings", () => {
     expect(parts).toEqual(words);
     expect(words.join("").split("").length).toBe(words.join("").length);
     expect(words.join(",").split(",", 20)).toEqual(words.slice(0, 20));
+
+    for (let count = 1; count <= words.length; ++count) {
+        const firstWords = words.slice(0, count);
+        expect(firstWords.join(",").split(",")).toEqual(firstWords);
+        expect(firstWords.join(",").split(/,/)).toEqual(firstWords);
+        expect(firstWords.join(",").match(/\w+/g)).toEqual(firstWords);
+    }
 });
