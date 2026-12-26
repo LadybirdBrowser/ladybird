@@ -10,7 +10,8 @@
         const iframe = document.createElement("iframe");
         iframe.src = `moz-extension://${uuid}/history-page.html`;
         document.body.appendChild(iframe);
-        await nextMessage(message => message.ready);
+        const { transitions } = await nextMessage(message => message.ready);
+        println(`transitions: ${JSON.stringify(transitions)}`);
         let nextId = 0;
         const invoke = async (method, query, optional = [], inherited = false, callback = false) => {
             const id = ++nextId;
