@@ -16,6 +16,17 @@ addEventListener("message", async event => {
         lines.push(`injection return: ${typeof result}`);
     });
 
+    const rejected = async (method, ...args) => {
+        try {
+            await browser.tabs[method](tab.id, ...args);
+            return false;
+        } catch (error) {
+            return error instanceof TypeError;
+        }
+    };
+    const changeTitle = { code: "document.title = 'changed'" };
+    lines.push(`misspelled frame: ${await rejected("executeScript", { ...changeTitle, frameID: 1 })}`);
+    lines.push(`extra argument: ${await rejected("executeScript", changeTitle, {})}`);
     lines.push(`code: ${await run({ code: "document.title" })}`);
     lines.push(`all frames: ${await run({ code: "location.hostname", allFrames: true })}`);
     lines.push(`frame 0: ${await run({ code: "location.hostname", frameId: 0 })}`);
@@ -43,7 +54,10 @@ addEventListener("message", async event => {
 
     const color = () => run({ code: "getComputedStyle(document.body).color" });
     const css = { code: "body { color: rgb(1, 2, 3) }" };
+    const badSheet = { ...css, allFrame: true };
+    lines.push(`invalid insert: ${await rejected("insertCSS", badSheet)}, color ${await color()}`);
     lines.push(`insertCSS: ${await describe(browser.tabs.insertCSS(tab.id, css))}, color ${await color()}`);
+    lines.push(`invalid removal: ${await rejected("removeCSS", badSheet)}, color ${await color()}`);
     lines.push(`removeCSS: ${await describe(browser.tabs.removeCSS(tab.id, css))}, color ${await color()}`);
     const sheet = { file: "scripting/registered.css" };
     lines.push(`insertCSS file: ${await describe(browser.tabs.insertCSS(tab.id, sheet))}, color ${await color()}`);

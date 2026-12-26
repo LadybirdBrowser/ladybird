@@ -1,5 +1,7 @@
 injection return: undefined
 callbacks: [41], [42]
+misspelled frame: true
+extra argument: true
 code: ["Injected top"]
 all frames: ["top.executescript.localhost","frame.executescript.localhost"]
 frame 0: ["top.executescript.localhost"]
@@ -13,7 +15,9 @@ set testId: [null]
 file: ["top.executescript.localhost: extension, i18n, runtime, storage"]
 message from the injected script: top.executescript.localhost
 message to the injected script: "pong from top.executescript.localhost"
+invalid insert: true, color ["rgb(0, 0, 0)"]
 insertCSS: undefined, color ["rgb(1, 2, 3)"]
+invalid removal: true, color ["rgb(1, 2, 3)"]
 removeCSS: undefined, color ["rgb(0, 0, 0)"]
 insertCSS file: undefined, color ["rgb(1, 2, 3)"]
 removeCSS file: undefined, color ["rgb(0, 0, 0)"]

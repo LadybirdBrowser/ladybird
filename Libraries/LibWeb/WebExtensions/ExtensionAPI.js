@@ -2096,9 +2096,14 @@
         return { ...rest, file: resolveExtensionPageURL(file) };
     }
 
-    function tabInjectionArguments(args) {
-        const normalized = normalizeTabArguments(args);
-        return [normalized[0], injectionSource(normalized[1])];
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
+    function tabInjectionArguments(method) {
+        const keys = ["code", "file", "allFrames", "frameId", "matchAboutBlank", "runAt", "cssOrigin"];
+        return atMostArguments(method, 2, args => {
+            const normalized = normalizeTabArguments(args);
+            const details = queryObject([normalized[1]], method, keys, "details");
+            return [normalized[0], injectionSource(details)];
+        });
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
@@ -3885,9 +3890,9 @@
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
-            executeScript: tabsFunction("executeScript", tabInjectionArguments),
-            insertCSS: tabsFunction("insertCSS", tabInjectionArguments),
-            removeCSS: tabsFunction("removeCSS", tabInjectionArguments),
+            executeScript: tabsFunction("executeScript", tabInjectionArguments("tabs.executeScript")),
+            insertCSS: tabsFunction("insertCSS", tabInjectionArguments("tabs.insertCSS")),
+            removeCSS: tabsFunction("removeCSS", tabInjectionArguments("tabs.removeCSS")),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
         if (hasPermission("tabHide")) {
