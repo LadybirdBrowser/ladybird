@@ -132,7 +132,7 @@ void ConnectionBase::send_request(MessageBuffer& request, i32 response_message_i
     VERIFY(m_owner_thread_id.is_current_thread());
     auto request_id = ++m_last_request_id;
     request.set_request_id(request_id);
-    auto endpoint_magic = MessageHeader::read(request.data())->endpoint_magic;
+    auto endpoint_magic = request.header()->endpoint_magic;
     if (auto result = post_message(request); result.is_error()) {
         Core::deferred_invoke([on_reply = move(on_reply)] { on_reply.deliver(ReplyError::PeerDisconnected); });
         return;
@@ -419,6 +419,7 @@ void ConnectionBase::handle_messages()
             continue;
 
         if (auto response = handler_result.release_value()) {
+            response->abandon_request_if_too_big_to_send();
             response->set_request_id(request_id);
             if (auto post_result = post_message(*response); post_result.is_error())
                 dbgln("IPC::ConnectionBase::handle_messages: {}", post_result.error());

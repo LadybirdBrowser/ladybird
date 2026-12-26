@@ -13,6 +13,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/System.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibIPC/Limits.h>
 #include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
 
@@ -140,4 +141,22 @@ TEST_CASE(a_message_that_a_rust_handler_refuses_ends_the_cpp_connection)
     connection->async_note(NumericLimits<u32>::max());
     loop.spin_until([&] { return connection->die_count > 0; });
     EXPECT_EQ(connection->die_count, 1uz);
+}
+
+TEST_CASE(a_response_of_rust_that_is_too_big_to_send_fails_the_request)
+{
+    using Messages::RustConnectionServer::OpenFiles;
+#if !defined(AK_OS_WINDOWS)
+    TRY_OR_FAIL(Core::System::set_resource_limits(RLIMIT_NOFILE, 65536));
+#endif
+    Core::EventLoop loop;
+    auto connection = ConnectionToRust::construct(start_peer());
+
+    auto response = connection->send_sync_but_allow_failure<OpenFiles>(2u);
+    VERIFY(response);
+    EXPECT_EQ(response->files().size(), 2uz);
+
+    EXPECT(!connection->send_sync_but_allow_failure<OpenFiles>(static_cast<u32>(IPC::MAX_MESSAGE_FD_COUNT + 1)));
+    EXPECT(connection->is_open());
+    EXPECT_EQ(connection->add(2, 3), 5u);
 }

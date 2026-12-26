@@ -16,6 +16,7 @@
 #include <AK/Vector.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Forward.h>
+#include <LibIPC/Limits.h>
 #include <LibIPC/Transport.h>
 
 namespace IPC {
@@ -48,6 +49,9 @@ public:
 
     MessageBuffer();
 
+    // A buffer for shared memory, which can hold more than the payload of a message.
+    static MessageBuffer for_shared_memory();
+
     MessageBuffer(MessageDataType data, Vector<Attachment> attachments)
         : m_data(move(data))
         , m_attachments(move(attachments))
@@ -61,10 +65,28 @@ public:
     // Numbers a request, or the response to one. The message must have been encoded with its header.
     void set_request_id(u64);
 
+    // What is encoded is lost once it's too big, so only the header can still be read then.
+    void set_too_big_to_send() { m_is_too_big_to_send = true; }
+    bool is_too_big_to_send() const;
+
+    // Turns a response that's too big to send into one that lets go of the request.
+    void abandon_request_if_too_big_to_send();
+
+    // Closes the transport if the message is too big to send.
     ErrorOr<void> transfer_message(Transport& transport);
 
-    MessageDataType const& data() const { return m_data; }
-    MessageDataType take_data() { return move(m_data); }
+    Optional<MessageHeader> header() const { return MessageHeader::read(m_data); }
+
+    MessageDataType const& data() const
+    {
+        VERIFY(!m_is_too_big_to_send);
+        return m_data;
+    }
+    MessageDataType take_data()
+    {
+        VERIFY(!m_is_too_big_to_send);
+        return move(m_data);
+    }
 
     Vector<Attachment> const& attachments() const { return m_attachments; }
     Vector<Attachment> take_attachments() { return move(m_attachments); }
@@ -72,6 +94,8 @@ public:
 private:
     MessageDataType m_data;
     Vector<Attachment> m_attachments;
+    size_t m_maximum_data_size { MAX_MESSAGE_PAYLOAD_SIZE };
+    bool m_is_too_big_to_send { false };
 };
 
 enum class ErrorCode : u32 {

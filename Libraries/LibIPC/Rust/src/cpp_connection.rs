@@ -161,7 +161,8 @@ impl RawMessage<'_> {
             unsafe { (self.did_misbehave)(self.outcome, ak::Span::new(what_the_peer_did.as_bytes())) };
         };
         let bytes = self.bytes_including_header.as_slice();
-        let reply_to = match (self.make_reply_poster, MessageHeader::read(bytes)) {
+        let header = MessageHeader::read(bytes);
+        let reply_to = || match (self.make_reply_poster, &header) {
             (Some(make_reply_poster), Some(header)) => {
                 // SAFETY: The C++ message hands over one reference to a poster of its connection.
                 let poster = unsafe { ThreadSafeMessagePoster::adopt(make_reply_poster(self.outcome)) };
@@ -169,7 +170,7 @@ impl RawMessage<'_> {
             }
             _ => ReplyTo::nobody(),
         };
-        match dispatch(bytes, attachments, reply_to) {
+        match dispatch(bytes, attachments, reply_to()) {
             Ok(None) => {}
             Ok(Some((bytes, attachments))) => {
                 let raw_attachments: Vec<RawAttachment> =
@@ -179,7 +180,12 @@ impl RawMessage<'_> {
             }
             Err(DispatchError::Decode(error)) => did_misbehave(&format!("Message does not decode: {error:?}")),
             Err(DispatchError::Misbehavior(Misbehavior(what_the_peer_did))) => did_misbehave(what_the_peer_did),
-            Err(DispatchError::EncodeResponse(error)) => panic!("The response to a message does not encode: {error:?}"),
+            Err(DispatchError::EncodeResponse(error)) => {
+                ak::warnln!("IPC: A response does not encode: {error:?}");
+                if let Some(header) = &header {
+                    reply_to().abandon(header.endpoint_magic);
+                }
+            }
         }
     }
 }

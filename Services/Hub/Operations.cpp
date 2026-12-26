@@ -113,12 +113,6 @@ void hub_close_immediately(View* view)
     view->prepare_for_immediate_close();
 }
 
-static void append_fields(void* output, IPC::MessageBuffer& buffer)
-{
-    auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
-    hub_append_fields(output, buffer.data().span(), attachments);
-}
-
 template<typename... Fields>
 static void respond(void* output, Fields const&... fields)
 {
@@ -126,7 +120,10 @@ static void respond(void* output, Fields const&... fields)
     IPC::Encoder encoder { buffer };
     auto encode = [&](auto const& field) { MUST(encoder.encode(field)); };
     (encode(fields), ...);
-    append_fields(output, buffer);
+    if (buffer.is_too_big_to_send())
+        return hub_set_reply_fields(output, true, {}, {});
+    auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
+    hub_set_reply_fields(output, false, buffer.data().span(), attachments);
 }
 
 // The Rust endpoint has read the leading scalar arguments. Only the remaining fields and attachments cross
@@ -148,9 +145,10 @@ static bool decode_arguments(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachmen
         .encode = [](void const* object, void* output) {
             IPC::MessageBuffer buffer;
             IPC::Encoder encoder { buffer };
-            if (static_cast<Arguments const*>(object)->encode(encoder).is_error())
+            if (static_cast<Arguments const*>(object)->encode(encoder).is_error() || buffer.is_too_big_to_send())
                 return false;
-            append_fields(output, buffer);
+            auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
+            hub_append_fields(output, buffer.data().span(), attachments);
             return true; },
     };
     return true;
@@ -534,6 +532,8 @@ public:
         IPC::MessageBuffer buffer;
         IPC::Encoder encoder { buffer };
         MUST(encoder.encode(value));
+        if (buffer.is_too_big_to_send())
+            return hub_finish_reply(exchange(m_reply, nullptr), false, {}, {});
         auto attachments = IPC::release_raw_attachments(buffer.take_attachments());
         hub_finish_reply(exchange(m_reply, nullptr), true, buffer.data().span(), attachments);
     }
