@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function dump(template) {
+            println(`template children: ${template.childNodes.length}`);
+            for (const child of template.content.childNodes)
+                println(`${child.nodeName} ${child.nodeValue}`);
+        }
+
+        const children = "before<span/>after<!--comment--><?note data?><![CDATA[text]]>";
+        const source = `<template xmlns="http://www.w3.org/1999/xhtml">${children}</template>`;
+        const doc = new DOMParser().parseFromString(source, "application/xhtml+xml");
+        const template = doc.documentElement;
+        dump(template);
+
+        template.innerHTML = "start<template>nested&amp;text<b/></template>end";
+        dump(template);
+        dump(template.content.firstElementChild);
+    });
+</script>
