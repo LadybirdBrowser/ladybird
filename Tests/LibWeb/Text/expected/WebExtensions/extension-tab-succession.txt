@@ -1,0 +1,14 @@
+chain: A->B, B->C, C->D
+insert after B: A->B, B->E, C->D, E->C
+put D before B: A->D, B->E, D->B, E->C
+append to A: A->C, B->E, D->B
+skip missing and other window: A->C, B->E, C->E, D->B
+cycle: A->B, B->C, C->A, D->E
+no reference: B->C, C->B, D->A
+clear: B->C, C->B
+insert an existing successor: B->C, C->D, D->B
+duplicate rejected: true
+reference in list rejected: true
+no tabs rejected: true
+invalid option rejected: true
+unchanged: B->C, C->D, D->B
