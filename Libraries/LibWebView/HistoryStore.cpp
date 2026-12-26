@@ -482,7 +482,7 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
         FROM History
         WHERE favicon_hash IS NOT NULL;
     )#"sv));
-    statements.delete_entry = TRY(database.prepare_statement("DELETE FROM History WHERE url = ?;"sv));
+    statements.delete_entry = TRY(database.prepare_statement("DELETE FROM History WHERE url = ? RETURNING 1;"sv));
     statements.delete_entries_accessed_since = TRY(database.prepare_statement("DELETE FROM History WHERE last_visited_time >= ?;"sv));
     statements.all_urls = TRY(database.prepare_statement("SELECT url FROM History;"sv));
     statements.upsert_omnibox_engagement = TRY(database.prepare_statement(R"#(
@@ -798,17 +798,17 @@ Vector<StoredOmniboxEngagement> HistoryStore::omnibox_engagements(StringView inp
         limit);
 }
 
-void HistoryStore::remove_entry_for_url(URL::URL const& url, RemoveHistoryEntryEngagements remove_engagements)
+HistoryStore::Removal HistoryStore::remove_entry_for_url(URL::URL const& url, RemoveHistoryEntryEngagements remove_engagements)
 {
     if (m_is_disabled)
-        return;
+        return Removal::Missing;
 
     auto normalized_url = normalize_url_for_history(url);
     if (!normalized_url.has_value())
-        return;
+        return Removal::Missing;
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] Removing history entry for '{}'", *normalized_url);
-    m_storage->remove_entry_for_url(*normalized_url, remove_engagements);
+    return m_storage->remove_entry_for_url(*normalized_url, remove_engagements);
 }
 
 static Optional<String> site_key_for_history_entry(URL::URL const& url)
@@ -1103,11 +1103,11 @@ Vector<StoredOmniboxEngagement> HistoryStore::TransientStorage::omnibox_engageme
     return results;
 }
 
-void HistoryStore::TransientStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
+HistoryStore::Removal HistoryStore::TransientStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
 {
-    m_entries.remove(url);
+    auto result = m_entries.remove(url) ? Removal::Removed : Removal::Missing;
     if (remove_engagements == RemoveHistoryEntryEngagements::No)
-        return;
+        return result;
     m_omnibox_engagements.remove_all_matching([&](auto const& engagement) {
         if (engagement.destination_kind != OmniboxDestinationKind::URL)
             return false;
@@ -1115,6 +1115,7 @@ void HistoryStore::TransientStorage::remove_entry_for_url(String const& url, Rem
         return destination == url
             || (destination.bytes_as_string_view().starts_with(url) && destination.bytes_as_string_view()[url.bytes_as_string_view().length()] == '#');
     });
+    return result;
 }
 
 Vector<String> HistoryStore::TransientStorage::remove_entries_for_same_site(StringView site_key)
@@ -1437,11 +1438,22 @@ Vector<StoredOmniboxEngagement> HistoryStore::PersistedStorage::omnibox_engageme
     return results;
 }
 
-void HistoryStore::PersistedStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
+HistoryStore::Removal HistoryStore::PersistedStorage::remove_entry_for_url(String const& url, RemoveHistoryEntryEngagements remove_engagements)
 {
-    warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_entry, {}, url));
+    auto removal = Removal::Missing;
+    auto result = m_database->try_execute_statement(
+        m_statements.delete_entry,
+        [&](auto) -> ErrorOr<void> {
+            removal = Removal::Removed;
+            return {};
+        },
+        url);
+    warn_of_store_delete_failure("history"sv, result);
+    if (result.is_error())
+        return Removal::Failed;
     if (remove_engagements == RemoveHistoryEntryEngagements::Yes)
         warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, url));
+    return removal;
 }
 
 Vector<String> HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView site_key)

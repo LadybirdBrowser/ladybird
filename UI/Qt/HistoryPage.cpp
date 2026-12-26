@@ -123,13 +123,7 @@ void HistoryPage::remove_history_entry(JsonValue const& data)
     if (!parsed_url.has_value())
         return;
 
-    // NB: What was typed to reach a bookmarked page stays, so the omnibox keeps offering it.
-    auto remove_engagements = Application::bookmark_store().is_bookmarked(*parsed_url) ? WebView::RemoveHistoryEntryEngagements::No : WebView::RemoveHistoryEntryEngagements::Yes;
-    auto& history = Application::history_store();
-    auto entry = history.entry_for_url(*parsed_url);
-    history.remove_entry_for_url(*parsed_url, remove_engagements);
-    if (entry.has_value())
-        HubConnection::the().async_history_pages_removed(false, Vector<String> { entry->url });
+    HubConnection::the().remove_history_entry(*parsed_url);
 }
 
 void HistoryPage::forget_history_site(JsonValue const& data)

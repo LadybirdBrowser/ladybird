@@ -141,6 +141,14 @@ static bool add_visit_for_testing(ExtensionHistoryVisit const& visit)
     return true;
 }
 
+static bool remove_history_entry_for_testing(URL::URL const& url)
+{
+    auto result = history_store_for_testing().remove_entry_for_url(url);
+    if (result == HistoryStore::Removal::Removed)
+        history_pages_removed(false, { url.serialize(URL::ExcludeFragment::Yes) });
+    return result != HistoryStore::Removal::Failed;
+}
+
 static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistorySearch const& search)
 {
     auto entries = history_store_for_testing().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
@@ -191,6 +199,25 @@ static void closed_tab_restored(Request request, Optional<String> const& error, 
         else
             request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
     });
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/deleteUrl
+static ErrorOr<URL::URL, String> history_url_to_remove(Extension const& extension, StringView arguments_json)
+{
+    if (!extension.has_api_permission("history"sv))
+        return "The extension does not have the history permission"_string;
+    auto arguments = JsonValue::from_string(arguments_json);
+    if (arguments.is_error() || !arguments.value().is_array())
+        return "Invalid arguments"_string;
+    auto const& array = arguments.value().as_array();
+    if (array.size() != 1 || !array[0].is_string())
+        return "Expected a URL"_string;
+    auto url = URL::Parser::basic_parse(array[0].as_string());
+    if (!url.has_value())
+        return "Invalid URL"_string;
+    // Use the same key as the store when checking whether the page is bookmarked.
+    url->set_fragment({});
+    return url.release_value();
 }
 
 void handle_request(Extension const& extension, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
@@ -257,16 +284,32 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
             done(IPC::ReplyError::PeerDisconnected);
         return;
     }
+    auto begin_history_change = [&] {
+        return [request = begin()](IPC::ReplyOr<bool> success) {
+            request.did_receive_reply();
+            if (success.is_error() || !success.value())
+                return request.reply("Could not change history"_string, {});
+            request.reply({}, "null"_string);
+        };
+    };
+    if (namespace_name == "history"sv && function_name == "deleteUrl"sv) {
+        auto url = history_url_to_remove(extension, arguments_json);
+        if (url.is_error())
+            return reject(url.release_error());
+        auto done = begin_history_change();
+        if (s_ui->remove_history_entry)
+            s_ui->remove_history_entry(url.value(), move(done));
+        else if (is_test_mode())
+            done(remove_history_entry_for_testing(url.value()));
+        else
+            done(IPC::ReplyError::PeerDisconnected);
+        return;
+    }
     if (namespace_name == "history"sv && function_name == "addUrl"sv) {
         auto visit = extension.history_visit(arguments_json);
         if (visit.is_error())
             return reject(visit.release_error());
-        auto done = [request = begin()](IPC::ReplyOr<bool> recorded) {
-            request.did_receive_reply();
-            if (recorded.is_error() || !recorded.value())
-                return request.reply("Could not add the visit to history"_string, {});
-            request.reply({}, "null"_string);
-        };
+        auto done = begin_history_change();
         if (s_ui->add_history_visit)
             s_ui->add_history_visit(visit.value(), move(done));
         else if (is_test_mode())
@@ -426,10 +469,7 @@ String play_ui_for_testing(StringView action, StringView json)
         return {};
     }
     if (action == "history-remove"sv) {
-        if (auto entry = store.entry_for_url(*url); entry.has_value()) {
-            store.remove_entry_for_url(*url);
-            history_pages_removed(false, { entry->url });
-        }
+        remove_history_entry_for_testing(*url);
         return {};
     }
     return "Unknown action"_string;
