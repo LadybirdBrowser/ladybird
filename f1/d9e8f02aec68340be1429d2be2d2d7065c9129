@@ -1,0 +1,17 @@
+Ladybird loads its two theme files with the first view, and keeps them.
+A missing icon gives an empty icon, and a missing PDF viewer or
+error-page template gives a simpler error page.
+
+The other engines pack their resources into a few files, and open those
+once. Blink maps its .pak files into memory with
+DataPack::LoadFromPathInternal(), so they stay readable after an update
+removes them. When a bitmap isn’t in them, ResourceBundle’s
+BitmapImageSource gives an empty one. Gecko opens omni.ja in
+Omnijar::InitOne() and keeps the reader; Omnijar::Init() crashes when
+that fails, which can only happen at startup. In WebKitGTK, the PDF
+viewer comes from a GResource, and ResourceLoader::loadGResource() fails
+the load with an error when the resource isn’t there.
+
+That comes from reading their source. Running browsers were also updated
+with the Fedora packages: Chromium 154 to 159 and Firefox 158 to 162
+both kept opening new tabs.
