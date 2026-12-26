@@ -78,6 +78,7 @@ add_library(ladybird_impl STATIC
     StringUtils.cpp
     SuggestionProvider.cpp
     SystemAppearance.cpp
+    SystemPrompt.cpp
     Tab.cpp
     TabBar.cpp
     Theme.cpp

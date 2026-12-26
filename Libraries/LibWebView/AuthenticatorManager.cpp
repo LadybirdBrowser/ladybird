@@ -168,7 +168,12 @@ static void verify_user_with_platform(NonnullRefPtr<CeremonyWithUser> ceremony)
             ceremony->user_interface.request_pin(reason, ceremony->rp_id, move(on_pin));
         };
     }
-    auto user_verification_id = ceremony->backend->verify_user(ceremony->action, move(request_pin), [ceremony](bool is_verified) {
+    auto has_system_prompt = !ceremony->backend->verifies_user_with_pin();
+    if (has_system_prompt)
+        Application::the().did_open_system_prompt();
+    auto user_verification_id = ceremony->backend->verify_user(ceremony->action, move(request_pin), [ceremony, has_system_prompt](bool is_verified) {
+        if (has_system_prompt)
+            Application::the().did_close_system_prompt();
         ceremony->cancellation->on_cancel = nullptr;
         // NB: The prompt for the PIN waits for what came of the PIN.
         if (ceremony->backend->verifies_user_with_pin() && ceremony->user_interface.dismiss_passkey_prompt)

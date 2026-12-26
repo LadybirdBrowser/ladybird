@@ -289,6 +289,8 @@ void PageDialogs::connect_javascript_dialogs()
 void PageDialogs::connect_questions()
 {
     m_view.on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
+        if (on_open)
+            on_open();
         if (!m_paste_popover)
             m_paste_popover = new PastePopover(&m_view);
         m_paste_popover->close();
@@ -350,7 +352,7 @@ void PageDialogs::connect_questions()
 
 bool PageDialogs::is_asking_user() const
 {
-    return m_javascript_dialog->is_open() || m_external_url_confirmation_dialog || m_file_picker_dialog;
+    return m_javascript_dialog->is_open() || m_external_url_confirmation_dialog || m_file_picker_dialog || (m_paste_popover && m_paste_popover->isVisible());
 }
 
 void PageDialogs::connect_pickers()
@@ -368,6 +370,7 @@ void PageDialogs::connect_pickers()
 
         auto& dialog = *m_color_picker_dialog;
         dialog.setAttribute(Qt::WA_DeleteOnClose);
+        dialog.setProperty(PAGE_INPUT_DIALOG_PROPERTY, true);
         dialog.setWindowTitle(BROWSER_NAME);
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
         QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this, picker_id](QColor const& color) {
@@ -430,6 +433,7 @@ void PageDialogs::connect_pickers()
                                                     : QStringLiteral("HH:mm");
         auto* dialog = new QDialog(&m_view);
         m_date_picker_dialog = dialog;
+        dialog->setProperty(PAGE_INPUT_DIALOG_PROPERTY, true);
         dialog->setWindowTitle(BROWSER_NAME);
         auto* layout = new QVBoxLayout(dialog);
 

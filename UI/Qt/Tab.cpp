@@ -461,8 +461,8 @@ void Tab::initialize(Optional<u64> hub_view_id)
 
     view().on_fullscreen_window = [this]() {
         // NB: Only the tab on display goes full screen. A request from another tab came after the user moved on. And
-        //     while the browser asks the user something for the page, the address of the page stays in view.
-        if (m_window->current_tab() != this || m_page_dialogs->is_asking_user() || m_page_prompts->is_asking_user()) {
+        //     while the user is asked something, the address of the page stays in view.
+        if (m_window->current_tab() != this || !m_window->fullscreen_mode().may_enter() || m_page_dialogs->is_asking_user() || m_page_prompts->is_asking_user()) {
             view().deny_fullscreen_window();
             return;
         }

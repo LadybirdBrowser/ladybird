@@ -35,12 +35,14 @@
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SystemPrompt.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WebContentView.h>
 
 #include <QAction>
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QEventLoop>
@@ -2297,13 +2299,14 @@ static constexpr auto page_that_asks_in_fullscreen = R"~~~(
             "/prompt": () => prompt(),
             "/file": () => document.querySelector("input").click(),
             "/popup": () => open("about:blank", "", "width=200,height=200"),
+            "/none": () => {},
         };
         addEventListener("fullscreenchange", () => document.title = document.fullscreenElement ? "fullscreen" : "window");
         addEventListener("keydown", () => {
             if (document.fullscreenElement)
                 questions[location.pathname]();
             else
-                document.documentElement.requestFullscreen();
+                document.documentElement.requestFullscreen().catch(() => document.title = "refused");
         });
     </script>
 )~~~"sv;
@@ -2342,6 +2345,89 @@ TEST_CASE(a_page_leaves_fullscreen_when_it_asks_the_user_something)
         window.findChild<QFileDialog*>()->reject();
         EXPECT(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
     }
+}
+
+TEST_CASE(a_page_leaves_fullscreen_for_the_paste_button_and_stays_out_of_it)
+{
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = page_that_asks_in_fullscreen }; } };
+    auto& window = new_window_with_fullscreen_page(server, "/none"sv);
+    auto cleanup = delete_after_test(window);
+    auto paste_popover = [&] {
+        PastePopover* popover = nullptr;
+        for (auto* widget : window.view().findChildren<QWidget*>()) {
+            if (auto* candidate = as_if<PastePopover>(widget); candidate && candidate->isVisible())
+                popover = candidate;
+        }
+        return popover;
+    };
+
+    // In test mode, the Hub answers a paste question on its own, so the test asks the window what the Hub would.
+    window.view().on_request_paste_confirmation([](bool) { });
+    VERIFY(paste_popover());
+    EXPECT(!window.isFullScreen());
+    VERIFY(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+
+    press_key_in_page(window);
+    EXPECT(QTest::qWaitFor([&] { return window.view().title() == "refused"_utf16; }));
+    EXPECT(!window.isFullScreen());
+
+    VERIFY(paste_popover());
+    paste_popover()->close_immediately();
+    press_key_in_page(window);
+    EXPECT(QTest::qWaitFor([&] { return window.view().title() == "fullscreen"_utf16; }));
+}
+
+TEST_CASE(a_page_leaves_fullscreen_while_the_system_asks_the_user_something)
+{
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = page_that_asks_in_fullscreen }; } };
+    auto& window = new_window_with_fullscreen_page(server, "/none"sv);
+    auto cleanup = delete_after_test(window);
+
+    Optional<SystemPrompt> prompt;
+    prompt.emplace();
+    EXPECT(!window.isFullScreen());
+    VERIFY(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+    press_key_in_page(window);
+    EXPECT(QTest::qWaitFor([&] { return window.view().title() == "refused"_utf16; }));
+
+    prompt.clear();
+    press_key_in_page(window);
+    EXPECT(QTest::qWaitFor([&] { return window.view().title() == "fullscreen"_utf16; }));
+}
+
+TEST_CASE(a_page_leaves_fullscreen_for_every_dialog_but_that_of_its_own_input)
+{
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = page_that_asks_in_fullscreen }; } };
+    auto& window = new_window_with_fullscreen_page(server, "/none"sv);
+    auto cleanup = delete_after_test(window);
+    auto& other_view = window.create_new_tab(Web::HTML::ActivateTab::No, BrowserWindow::TabLocation::end()).view();
+
+    // The dialog that a page opens from its own controls is no question of the browser.
+    window.view().on_request_color_picker(1, Color::Black);
+    QPointer own_dialog = window.view().findChild<QColorDialog*>();
+    VERIFY(own_dialog);
+    EXPECT(window.isFullScreen());
+    own_dialog->reject();
+    VERIFY(QTest::qWaitFor([&] { return !own_dialog; }));
+
+    auto expect_no_fullscreen_until_closed = [&](QDialog& dialog) {
+        EXPECT(!window.isFullScreen());
+        VERIFY(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+        press_key_in_page(window);
+        EXPECT(QTest::qWaitFor([&] { return window.view().title() == "refused"_utf16; }));
+        dialog.reject();
+        press_key_in_page(window);
+        VERIFY(QTest::qWaitFor([&] { return window.view().title() == "fullscreen"_utf16; }));
+    };
+
+    other_view.on_request_color_picker(1, Color::Black);
+    auto* dialog_of_other_tab = other_view.findChild<QColorDialog*>();
+    VERIFY(dialog_of_other_tab);
+    expect_no_fullscreen_until_closed(*dialog_of_other_tab);
+
+    QDialog dialog_without_window;
+    dialog_without_window.open();
+    expect_no_fullscreen_until_closed(dialog_without_window);
 }
 
 TEST_CASE(a_page_leaves_fullscreen_when_it_opens_a_popup_window)
