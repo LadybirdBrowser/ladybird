@@ -100,12 +100,15 @@ impl ImageDecoders {
     ) -> bool {
         self.ask_decoder(client, host, |decoder| {
             let event_receiver = decoder.event_receiver.clone();
-            let call =
-                decoder
-                    .client
-                    .decode_image(encoded_data.share(), Some(size_for_decoder(size)), None, move |image| {
-                        event_receiver(ImageDecoderEvent::StillImageWasDecoded { id, size, image });
-                    });
+            let call = decoder.client.decode_image(
+                encoded_data.share(),
+                Some(size_for_decoder(size)),
+                None,
+                true,
+                move |image| {
+                    event_receiver(ImageDecoderEvent::StillImageWasDecoded { id, size, image });
+                },
+            );
             decoder.decodes_of_still_images.insert(id, call);
         })
     }

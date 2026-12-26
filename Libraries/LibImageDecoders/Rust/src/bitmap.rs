@@ -125,6 +125,27 @@ impl Bitmap {
         self
     }
 
+    pub fn into_unpremultiplied(self) -> Self {
+        let mut bitmap = self.0.lock().unwrap();
+        if !matches!(bitmap.format, BitmapFormat::BGRA8888 | BitmapFormat::RGBA8888)
+            || bitmap.rows().flatten().all(|pixel| pixel[3] == 255)
+        {
+            bitmap.alpha_type = AlphaType::Premultiplied;
+        } else if bitmap.alpha_type == AlphaType::Premultiplied {
+            for pixel in bitmap.rows_mut().flatten() {
+                let alpha = u16::from(pixel[3]);
+                if alpha != 0 && alpha != 255 {
+                    for component in &mut pixel[..3] {
+                        *component = ((u16::from(*component) * 255 + alpha / 2) / alpha).min(255) as u8;
+                    }
+                }
+            }
+            bitmap.alpha_type = AlphaType::Unpremultiplied;
+        }
+        drop(bitmap);
+        self
+    }
+
     /// As `BitmapBuffer::reduced()`, or the bitmap itself for a denominator of 1.
     pub fn reduced(&self, denominator: u8) -> Result<Self, DecodeError> {
         if denominator == 1 {
@@ -227,6 +248,20 @@ mod tests {
             (65535, 65535),
         ] {
             assert!(is_refused(width, height), "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn only_opaque_pixels_can_share_both_alpha_formats() {
+        for alpha in [0, 128, 255] {
+            let size = IntSize { width: 1, height: 2 };
+            let mut buffer = BitmapBuffer::new(BitmapFormat::RGBA8888, AlphaType::Unpremultiplied, size).unwrap();
+            buffer.rows_mut().next().unwrap()[0] = [1, 2, 3, 255];
+            buffer.rows_mut().last().unwrap()[0] = [200, 100, 50, alpha];
+            let bitmap = buffer.into_bitmap().into_unpremultiplied();
+            let bitmap = bitmap.0.lock().unwrap();
+            assert_eq!(bitmap.alpha_type == AlphaType::Premultiplied, alpha == 255);
+            assert_eq!(bitmap.rows().last().unwrap()[0], [200, 100, 50, alpha]);
         }
     }
 

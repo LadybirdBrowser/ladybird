@@ -349,7 +349,13 @@ impl SharedResourceRequest {
                 None => Self::did_fail(this, vm),
             }
         };
-        image_decoder::decode_image(encoded_data_for_decoder, ideal_size, still_frame_byte_limit, on_decoded);
+        image_decoder::decode_image(
+            encoded_data_for_decoder,
+            ideal_size,
+            still_frame_byte_limit,
+            true,
+            on_decoded,
+        );
     }
 
     fn did_load(this: RequestRef, vm: &Vm, image_data: NonNull<c_void>, is_cors_cross_origin: bool) {

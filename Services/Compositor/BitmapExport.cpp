@@ -11,10 +11,8 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 
-#include <core/SkCanvas.h>
 #include <core/SkColorSpace.h>
 #include <core/SkImage.h>
-#include <core/SkSurface.h>
 
 namespace Gfx {
 
@@ -113,7 +111,7 @@ static SkColorType export_format_to_skia_color_type(ExportFormat format)
     }
 }
 
-static ErrorOr<void> draw_bitmap_into_pixels(Bitmap const& bitmap, ColorSpace const& color_space, SkColorType color_type, int flags, int width, int height, void* pixels, size_t pitch)
+static ErrorOr<void> read_bitmap_into_pixels(Bitmap const& bitmap, ColorSpace const& color_space, SkColorType color_type, int flags, int width, int height, void* pixels, size_t pitch)
 {
     auto image = sk_image_from_bitmap(bitmap, color_space);
     if (!image)
@@ -125,36 +123,18 @@ static ErrorOr<void> draw_bitmap_into_pixels(Bitmap const& bitmap, ColorSpace co
         color_type,
         flags & ExportFlags::PremultiplyAlpha ? SkAlphaType::kPremul_SkAlphaType : SkAlphaType::kUnpremul_SkAlphaType,
         SkColorSpace::MakeSRGB());
-    if (color_type == SkColorType::kRGBA_F32_SkColorType) {
-        if (!image->readPixels(nullptr, image_info, pixels, pitch, 0, 0))
-            return Error::from_string_literal("Failed to read the bitmap into floating-point pixels");
-        if (flags & ExportFlags::FlipY) {
-            auto* bytes = static_cast<u8*>(pixels);
-            auto row_size = image_info.minRowBytes();
-            for (int y = 0; y < height / 2; ++y) {
-                auto* top = bytes + y * pitch;
-                auto* bottom = bytes + (height - y - 1) * pitch;
-                for (size_t offset = 0; offset < row_size; ++offset)
-                    swap(top[offset], bottom[offset]);
-            }
-        }
-        return {};
-    }
-    auto surface = SkSurfaces::WrapPixels(image_info, pixels, pitch);
-    if (!surface)
-        return Error::from_string_literal("Failed to create a Skia surface for the exported pixels");
-    auto* surface_canvas = surface->getCanvas();
-    auto dst_rect = Gfx::to_skia_rect(Gfx::Rect { 0, 0, width, height });
-
+    if (!image->readPixels(nullptr, image_info, pixels, pitch, 0, 0))
+        return Error::from_string_literal("Failed to read the bitmap into pixels");
     if (flags & ExportFlags::FlipY) {
-        surface_canvas->translate(0, dst_rect.height());
-        surface_canvas->scale(1, -1);
+        auto* bytes = static_cast<u8*>(pixels);
+        auto row_size = image_info.minRowBytes();
+        for (int y = 0; y < height / 2; ++y) {
+            auto* top = bytes + y * pitch;
+            auto* bottom = bytes + (height - y - 1) * pitch;
+            for (size_t offset = 0; offset < row_size; ++offset)
+                swap(top[offset], bottom[offset]);
+        }
     }
-
-    surface_canvas->drawImageRect(
-        image.get(),
-        dst_rect,
-        Gfx::to_skia_sampling_options(Gfx::ScalingMode::NearestNeighbor));
     return {};
 }
 
@@ -232,7 +212,7 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
     int height = bitmap.height();
 
     // Skia has no color type for 24 bit RGB, for 16 bit RGBA with 1 bit of alpha, for 8-bit red or RG, or for a
-    // luminance that's the red channel (its gray color type weighs all three channels), so we draw into 32 bit RGBA and
+    // luminance that's the red channel (its gray color type weighs all three channels), so we read into 32 bit RGBA and
     // pack that. The floating-point formats with fewer than four components are packed from RGBA floats the same way.
     auto float_components = float_components_to_pack(format);
     auto packs_8_bit_rgba = format == ExportFormat::RGB888 || format == ExportFormat::RGBA5551 || format == ExportFormat::Luminance8 || format == ExportFormat::LuminanceAlpha88 || format == ExportFormat::Red8 || format == ExportFormat::RG88;
@@ -248,7 +228,7 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
     if (width > 0 && height > 0) {
         if (!float_components.is_empty()) {
             auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch * height));
-            TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_F32_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch));
+            TRY(read_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_F32_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch));
 
             auto packs_half_floats = is_half_float_export_format(format);
             auto* destination = buffer.data();
@@ -267,7 +247,7 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
             }
         } else if (packs_8_bit_rgba) {
             auto rgba_buffer = TRY(ByteBuffer::create_zeroed(rgba_pitch * height));
-            TRY(draw_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_8888_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch));
+            TRY(read_bitmap_into_pixels(bitmap, color_space, SkColorType::kRGBA_8888_SkColorType, flags, width, height, rgba_buffer.data(), rgba_pitch));
 
             for (auto y = 0; y < height; y++) {
                 auto const* source_row = rgba_buffer.data() + (y * rgba_pitch);
@@ -303,7 +283,7 @@ ErrorOr<BitmapExportResult> export_bitmap_to_byte_buffer(
                 }
             }
         } else {
-            TRY(draw_bitmap_into_pixels(bitmap, color_space, export_format_to_skia_color_type(format), flags, width, height, buffer.data(), buffer_pitch));
+            TRY(read_bitmap_into_pixels(bitmap, color_space, export_format_to_skia_color_type(format), flags, width, height, buffer.data(), buffer_pitch));
         }
     } else {
         VERIFY(buffer.is_empty());

@@ -91,6 +91,7 @@ unsafe extern "C" {
         source_kind: CanvasImageSourceKind,
         raster_width: i32,
         raster_height: i32,
+        premultiply_alpha: bool,
         out_rasterized: *mut bool,
     ) -> *mut c_void;
     fn web_canvas_2d_capture_video_frame(source: *mut c_void, out_frame: *mut CapturedVideoFrameAbi) -> bool;
@@ -753,7 +754,7 @@ impl CanvasImageSourceKind {
 
     /// The frame of an image, if it has one.
     pub(crate) fn frame(self, source: CppInterface) -> Option<ImageFrameHandle> {
-        self.frame_rasterized_at(source, 0, 0).map(|(frame, _)| frame)
+        self.frame_rasterized_at(source, 0, 0, true).map(|(frame, _)| frame)
     }
 
     /// The frame of an image, as frame() returns it, except that a vector image is rasterized at the
@@ -763,6 +764,7 @@ impl CanvasImageSourceKind {
         source: CppInterface,
         raster_width: i32,
         raster_height: i32,
+        premultiply_alpha: bool,
     ) -> Option<(ImageFrameHandle, bool)> {
         let mut rasterized = false;
         let frame = unsafe {
@@ -771,6 +773,7 @@ impl CanvasImageSourceKind {
                 self,
                 raster_width,
                 raster_height,
+                premultiply_alpha,
                 &raw mut rasterized,
             )
         };

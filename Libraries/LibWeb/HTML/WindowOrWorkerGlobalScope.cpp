@@ -92,9 +92,8 @@ Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject& se
     auto output = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { width, height });
     if (output.is_error())
         return nullptr;
-    // NB: The pixels are scaled as they are, through a view of the frame in sRGB that shares its pixels, and the scaled
-    //     frame is in the color space of the frame.
-    auto input = frame.with_pixels_reinterpreted_in({});
+    // A premultiplied view keeps the draw from multiplying the colors by alpha before interpolating the four channels.
+    auto input = frame.with_pixels_reinterpreted_in({}, Gfx::AlphaType::Premultiplied);
     if (!Painting::rasterize_image_frame(*compositor_host, input, output.value()->rect().to_type<float>(), scaling_mode, output.value()))
         return nullptr;
     if (flip) {
@@ -106,7 +105,7 @@ Gfx::DecodedImageFrame* web_html_scale_image_frame(EnvironmentSettingsObject& se
                 AK::swap(top_row[x], bottom_row[x]);
         }
     }
-    auto scaled = Gfx::DecodedImageFrame::create(*output.release_value(), frame.color_space());
+    auto scaled = Gfx::DecodedImageFrame::create_over_shared_memory(output.value()->anonymous_buffer(), 0, output.value()->size(), output.value()->format(), frame.alpha_type(), frame.color_space());
     if (scaled.is_error())
         return nullptr;
     return new Gfx::DecodedImageFrame { scaled.release_value() };

@@ -240,13 +240,9 @@ impl Canvas {
         }
     }
 
-    /// The source pixels replace the canvas pixels. A pixel with no alpha also loses its color.
     fn copy_pixels(&mut self, location: (usize, usize), source: &Canvas, source_rect: &Rect) {
         self.for_each_frame_pixel(location, source, source_rect, |destination, source| {
             *destination = *source;
-            if source[3] == 0 {
-                destination[..3].fill(0);
-            }
         });
     }
 

@@ -114,7 +114,7 @@ void web_canvas_2d_canvas_environment(void* canvas, bool with_color_style, doubl
 void web_canvas_2d_canvas_update_style_for_filter(void* canvas);
 Gfx::DecodedImageFrame* web_canvas_2d_image_frame_from_pixels(u8 const* first_row, size_t pitch, i32 width, i32 height, u8 color_space);
 void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind, ImageSourceFactsWanted, ImageSourceFacts* out_facts);
-Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool* out_rasterized);
+Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind, i32 raster_width, i32 raster_height, bool premultiply_alpha, bool* out_rasterized);
 bool web_canvas_2d_capture_video_frame(void* source, CapturedVideoFrame* out_frame);
 bool web_canvas_2d_video_transport(void* source, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 }
@@ -293,7 +293,7 @@ void web_canvas_2d_image_source_facts(void* source, CanvasImageSourceKind kind, 
 
 // The frame of an image. A vector image is rasterized at the raster size instead of its natural size, if
 // that size is not empty and the raster can be made, and out_rasterized says whether it was.
-Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind kind, i32 raster_width, i32 raster_height, bool* out_rasterized)
+Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasImageSourceKind kind, i32 raster_width, i32 raster_height, bool premultiply_alpha, bool* out_rasterized)
 {
     *out_rasterized = false;
     auto frame = [&] -> Optional<Gfx::DecodedImageFrame> {
@@ -314,7 +314,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
         if (natural_size.width.has_value() && natural_size.height.has_value())
             size = { natural_size.width->to_int(), natural_size.height->to_int() };
 
-        return image_data->default_frame(size);
+        return image_data->default_frame(size, premultiply_alpha);
     }();
     if (!frame.has_value())
         return nullptr;

@@ -833,9 +833,11 @@ pub extern "C" fn web_rust_decoded_image_data_document_state_changed(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_decoded_image_data_animated_first_frame(
     cell: &EmbedderCell<DecodedImageData>,
+    premultiply_alpha: bool,
 ) -> *const c_void {
     let (_, data) = lent(cell);
     match &data.content {
+        Content::AnimatedBitmap(animated) if !premultiply_alpha => animated.image.unpremultiplied_first_frame(),
         Content::AnimatedBitmap(animated) => animated.image.first_frame().as_raw(),
         _ => core::ptr::null(),
     }
