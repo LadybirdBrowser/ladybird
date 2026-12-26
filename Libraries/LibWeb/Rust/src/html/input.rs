@@ -992,12 +992,16 @@ pub(crate) fn suffering_from_bad_input(main_thread: &mut MainThread<'_>, input: 
 }
 
 /// https://infra.spec.whatwg.org/#strip-newlines
-fn strip_newlines(value: &[u16]) -> Vec<u16> {
+fn strip_newlines(value: &[u16]) -> impl Iterator<Item = u16> {
     value
         .iter()
         .copied()
         .filter(|&unit| unit != u16::from(b'\r') && unit != u16::from(b'\n'))
-        .collect()
+}
+
+fn strip_newlines_and_trim(value: &[u16]) -> impl Iterator<Item = u16> {
+    // OPTIMIZATION: CR and LF are ASCII whitespace, so we can trim first without allocating an intermediate string.
+    strip_newlines(strip_leading_and_trailing_ascii_whitespace(value))
 }
 
 /// Whether `units` hold a newline, a U+000A LF or U+000D CR.
@@ -1029,19 +1033,19 @@ pub(crate) fn value_sanitization_algorithm(
         // https://html.spec.whatwg.org/multipage/input.html#password-state-(type=password):value-sanitization-algorithm
         INPUT_TYPE_STATE_TEXT | INPUT_TYPE_STATE_SEARCH | INPUT_TYPE_STATE_TELEPHONE | INPUT_TYPE_STATE_PASSWORD => {
             // Strip newlines from the value.
-            strip_newlines(value)
+            strip_newlines(value).collect()
         }
         // https://html.spec.whatwg.org/multipage/input.html#url-state-(type=url):value-sanitization-algorithm
         INPUT_TYPE_STATE_URL => {
             // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-            strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec()
+            strip_newlines_and_trim(value).collect()
         }
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm-2
         INPUT_TYPE_STATE_EMAIL => {
             if !input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple")) {
                 // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-                return strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec();
+                return strip_newlines_and_trim(value).collect();
             }
 
             // 1. Split on commas the element's value, strip leading and trailing ASCII whitespace from each resulting
@@ -1054,7 +1058,8 @@ pub(crate) fn value_sanitization_algorithm(
                 if index > 0 {
                     result.push(u16::from(b','));
                 }
-                result.extend_from_slice(strip_leading_and_trailing_ascii_whitespace(token));
+                // INTEROP: Browsers also strip newlines within each address, as for a single address.
+                result.extend(strip_newlines_and_trim(token));
             }
             result
         }

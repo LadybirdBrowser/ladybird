@@ -1,0 +1,7 @@
+"a@b,c@d" typeMismatch=false
+"a@b" typeMismatch=false
+"a@b,c@d" typeMismatch=false
+"a@b,c@d" typeMismatch=false
+"a\t@b,c@d" typeMismatch=true
+"a @b,c@d" typeMismatch=true
+"a@b,c@d" typeMismatch=false

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form>
+    <input id="email" type="email" multiple value=" a&#13;@b, c@&#10;d ">
+</form>
+<script>
+    test(() => {
+        function dump() {
+            println(`${JSON.stringify(email.value)} typeMismatch=${email.validity.typeMismatch}`);
+        }
+        dump();
+        for (const value of ["a\n@b", "a@\rb,c@d", "a@\r\nb,\nc@\nd", " a\t@b, \tc@d ", "a \n@b, c@d"]) {
+            email.value = value;
+            dump();
+        }
+        email.form.reset();
+        dump();
+    });
+</script>
