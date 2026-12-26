@@ -15,7 +15,7 @@ use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::member::RecordedCell;
-use crate::layout::object::{Object, ViewWindow, typed_array_kind};
+use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, ViewWindow, typed_array_kind};
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
     CanonicalIndexMode, IntrinsicDefaultPrototype, call_function_object, canonical_numeric_index_string, construct,
@@ -879,6 +879,11 @@ pub fn is_typed_array_fixed_length(typed_array: &TypedArrayBase) -> bool {
 
 // 10.4.5.16 IsValidIntegerIndex ( O, index ), https://tc39.es/ecma262/#sec-isvalidintegerindex
 pub fn is_valid_integer_index(typed_array: &TypedArrayBase, property_index: CanonicalIndex) -> bool {
+    // OPTIMIZATION: An array that caches the offset of its data is attached, in bounds and has a fixed length.
+    if typed_array.cached_data_offset() != TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID {
+        return property_index.is_index() && (property_index.as_index() as usize) < typed_array.array_length().length();
+    }
+
     // 1. If IsDetachedBuffer(O.[[ViewedArrayBuffer]]) is true, return false.
     let buffer = typed_array.viewed_array_buffer();
     if buffer.is_detached() {
