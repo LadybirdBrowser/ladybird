@@ -1137,14 +1137,29 @@ void CanonicalNavigable::hand_pending_webdriver_commands_to(WebContentPage& new_
 
 static auto const serialized_file_origin = "file://"sv;
 
-// The serialized origin of a URL a document can be fetched from, or nothing for a URL that holds its own content.
+// The serialized origin of a URL a document can be fetched from, or nothing for a URL that holds its own content, and for
+// a blob: URL of an opaque origin.
 static Optional<String> serialized_origin_of_fetched_url(URL::URL const& url)
 {
+    if (url.scheme() == "blob"sv) {
+        auto origin = url.origin();
+        if (origin.is_file_origin())
+            return String::from_utf8_without_validation(serialized_file_origin.bytes());
+        if (origin.is_opaque())
+            return {};
+        return origin.serialize();
+    }
     if (url.scheme().is_one_of("http"sv, "https"sv) || URL::is_extension_scheme(url.scheme()))
         return url.origin().serialize();
     if (url.scheme() == "file"sv)
         return String::from_utf8_without_validation(serialized_file_origin.bytes());
     return {};
+}
+
+static bool is_serialized_origin_of_extension(String const& origin)
+{
+    auto origin_url = URL::Parser::basic_parse(origin);
+    return origin_url.has_value() && URL::is_extension_scheme(origin_url->scheme());
 }
 
 // Whether the navigation to the document was started by the extension page, by the navigable's own document, or by a
@@ -1185,11 +1200,14 @@ static Optional<String> origin_of_sandboxed_document(CanonicalNavigable const& n
     for (auto const* ancestor = navigable.parent(); ancestor; ancestor = ancestor->parent()) {
         auto const& ancestor_url = ancestor->active_document().creation_url();
         auto origin = serialized_origin_of_fetched_url(ancestor_url);
+        // NB: What a document of a blob: URL of an opaque origin gave its frames stays with that document.
+        if (!origin.has_value() && ancestor_url.scheme() == "blob"sv)
+            return {};
         if (!origin.has_value())
             continue;
         // NB: The process that hosts the sandboxed documents of an extension's pages loads the files of the extension,
         //     so a document that an embedder of the page put into one of its frames stays with its initiator.
-        if (URL::is_extension_scheme(ancestor_url.scheme()) && !was_made_within_extension_page(navigable, document, *ancestor, *origin, initiator_origin))
+        if (is_serialized_origin_of_extension(*origin) && !was_made_within_extension_page(navigable, document, *ancestor, *origin, initiator_origin))
             return {};
         return origin;
     }
@@ -1203,10 +1221,9 @@ static RefPtr<Extension> extension_of_sandboxed_document(CanonicalNavigable cons
     auto origin = origin_of_sandboxed_document(navigable, document, initiator_origin);
     if (!origin.has_value())
         return nullptr;
-    auto origin_url = URL::Parser::basic_parse(*origin);
-    if (!origin_url.has_value() || !URL::is_extension_scheme(origin_url->scheme()))
+    if (!is_serialized_origin_of_extension(*origin))
         return nullptr;
-    return Application::extension_registry().extension_for_url(*origin_url);
+    return Application::extension_registry().extension_for_url(*URL::Parser::basic_parse(*origin));
 }
 
 static RefPtr<WebContentClient> lowest_process_hosting_only_tabs_like(CanonicalDocument const& document, BrowsingSession const& session)
@@ -1259,13 +1276,19 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
     // Any other opaque origin keys an agent cluster of its own, which nothing but the documents it was created from can
     // address: it goes with the initiator's agent. A traversable's document of an opaque origin that no such agent
     // hosts, as a file's opened from the browser's UI is, keeps the process of a document of an opaque origin.
+    // NB: The document of a blob: URL was created from what the origin of the URL's entry holds, whoever navigates to it,
+    //     so it goes with the agent of that origin instead, or to a process of its own.
     if (document.origin().is_opaque() && !sandboxed_origin.has_value()) {
-        if (initiator_origin.has_value()) {
-            if (auto initiator_agent = document.browsing_context().top_level_browsing_context().group()->similar_origin_window_agent_for(*initiator_origin)) {
-                if (auto process = initiator_agent->hosting_process())
+        auto const& url = document.creation_url();
+        auto const is_from_blob_url = url.scheme() == "blob"sv;
+        if (auto creator_origin = is_from_blob_url ? Optional<URL::Origin> { url.origin() } : initiator_origin; creator_origin.has_value()) {
+            if (auto creator_agent = document.browsing_context().top_level_browsing_context().group()->similar_origin_window_agent_for(*creator_origin)) {
+                if (auto process = creator_agent->hosting_process())
                     return process;
             }
         }
+        if (is_from_blob_url)
+            return nullptr;
         if (!parent() && active_document().origin().is_opaque())
             return process_holding_navigable;
     }
