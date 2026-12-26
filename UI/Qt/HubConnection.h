@@ -191,7 +191,7 @@ private:
     virtual void view_dismiss_passkey_prompt(u64 view_id) override;
     virtual void view_request_pin(u64 view_id, u64 answer_id, WebView::PinPromptReason reason, String rp_id) override;
     virtual void view_show_passkey_message(u64 view_id, WebView::PasskeyMessage message, String rp_id) override;
-    virtual void view_request_date_picker(u64 view_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
+    virtual void view_request_date_picker(u64 view_id, u64 picker_id, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum) override;
     virtual void view_request_dictionary_lookup(u64 view_id, WebView::DictionaryLookup lookup, Gfx::IntPoint position) override;
     virtual void view_open_new_view(u64 view_id, u64 new_view_id, Hub::ViewState new_view_state, Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints) override;
     virtual void view_update_zoom(u64 view_id) override;
@@ -258,7 +258,7 @@ private:
     virtual void view_fullscreen_window(u64 view_id) override;
     virtual void view_exit_fullscreen_window(u64 view_id) override;
     virtual void view_pointer_lock_change(u64 view_id, bool locked, String host) override;
-    virtual void view_request_color_picker(u64 view_id, Color current_color) override;
+    virtual void view_request_color_picker(u64 view_id, u64 picker_id, Color current_color) override;
     virtual void view_withdraw_color_picker(u64 view_id) override;
     virtual void view_withdraw_date_picker(u64 view_id) override;
     virtual void view_withdraw_file_picker(u64 view_id) override;
@@ -266,7 +266,7 @@ private:
     virtual void view_request_paste_confirmation(u64 view_id, u64 answer_id) override;
     virtual void view_cancel_paste_confirmation(u64 view_id) override;
     virtual void view_tab_indicator_change(u64 view_id, WebView::TabIndicator indicator, bool visible) override;
-    virtual void view_request_file_picker(u64 view_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) override;
+    virtual void view_request_file_picker(u64 view_id, u64 picker_id, Web::HTML::FileFilter accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files) override;
     virtual void view_show_validation_message(u64 view_id, Gfx::IntPoint position, Utf16String message) override;
     virtual void view_close_select_dropdown(u64 view_id) override;
     virtual void view_request_select_dropdown(u64 view_id, u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items) override;

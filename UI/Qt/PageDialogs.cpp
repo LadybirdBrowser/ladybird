@@ -353,9 +353,9 @@ void PageDialogs::connect_pickers()
     m_view.on_withdraw_date_picker = [this] { withdraw_date_picker(); };
     m_view.on_withdraw_file_picker = [this] { withdraw_file_picker(); };
 
-    m_view.on_request_color_picker = [this](Color current_color) {
+    m_view.on_request_color_picker = [this](u64 picker_id, Color current_color) {
         if (m_color_picker_dialog) {
-            m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+            m_view.color_picker_update(picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
             return;
         }
         m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &m_view);
@@ -364,16 +364,16 @@ void PageDialogs::connect_pickers()
         dialog.setAttribute(Qt::WA_DeleteOnClose);
         dialog.setWindowTitle(BROWSER_NAME);
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
-        QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this](QColor const& color) {
-            m_view.color_picker_update(Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
+        QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this, picker_id](QColor const& color) {
+            m_view.color_picker_update(picker_id, Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
         });
 
-        QObject::connect(m_color_picker_dialog, &QDialog::finished, this, [this](auto result) {
+        QObject::connect(m_color_picker_dialog, &QDialog::finished, this, [this, picker_id](auto result) {
             if (result == QDialog::Accepted) {
                 auto& dialog = *m_color_picker_dialog;
-                m_view.color_picker_update(Color(dialog.selectedColor().red(), dialog.selectedColor().green(), dialog.selectedColor().blue()), Web::HTML::ColorPickerUpdateState::Closed);
+                m_view.color_picker_update(picker_id, Color(dialog.selectedColor().red(), dialog.selectedColor().green(), dialog.selectedColor().blue()), Web::HTML::ColorPickerUpdateState::Closed);
             } else {
-                m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+                m_view.color_picker_update(picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
             }
 
             m_color_picker_dialog = nullptr;
@@ -382,9 +382,9 @@ void PageDialogs::connect_pickers()
         m_color_picker_dialog->open();
     };
 
-    m_view.on_request_date_picker = [this](Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum) {
+    m_view.on_request_date_picker = [this](u64 picker_id, Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum) {
         if (m_date_picker_dialog) {
-            m_view.date_picker_closed({});
+            m_view.date_picker_closed(picker_id, {});
             return;
         }
 
@@ -469,7 +469,7 @@ void PageDialogs::connect_pickers()
         QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
         layout->addWidget(buttons);
 
-        QObject::connect(dialog, &QDialog::finished, this, [this, dialog, calendar, time_edit, type, time_format](int result) {
+        QObject::connect(dialog, &QDialog::finished, this, [this, dialog, calendar, time_edit, type, time_format, picker_id](int result) {
             Optional<Utf16String> picked_value;
             if (result == QDialog::Accepted) {
                 QString picked;
@@ -494,13 +494,13 @@ void PageDialogs::connect_pickers()
             }
             m_date_picker_dialog = nullptr;
             dialog->deleteLater();
-            m_view.date_picker_closed(AK::move(picked_value));
+            m_view.date_picker_closed(picker_id, AK::move(picked_value));
         });
 
         dialog->open();
     };
 
-    m_view.on_request_file_picker = [this](auto const& accepted_file_types, auto allow_multiple_files) {
+    m_view.on_request_file_picker = [this](u64 picker_id, auto const& accepted_file_types, auto allow_multiple_files) {
         QStringList accepted_file_filters;
         QMimeDatabase mime_database;
 
@@ -552,7 +552,7 @@ void PageDialogs::connect_pickers()
         dialog->setAttribute(Qt::WA_DeleteOnClose);
         dialog->setFileMode(allow_multiple ? QFileDialog::ExistingFiles : QFileDialog::ExistingFile);
 
-        QObject::connect(dialog, &QDialog::finished, this, [this, dialog = QPointer<QFileDialog> { dialog }](int result) {
+        QObject::connect(dialog, &QDialog::finished, this, [this, picker_id, dialog = QPointer<QFileDialog> { dialog }](int result) {
             Vector<Web::HTML::SelectedFile> selected_files;
 
             if (dialog && result == QDialog::Accepted) {
@@ -568,7 +568,7 @@ void PageDialogs::connect_pickers()
 
             if (m_file_picker_dialog == dialog)
                 m_file_picker_dialog = nullptr;
-            m_view.file_picker_closed(std::move(selected_files));
+            m_view.file_picker_closed(picker_id, std::move(selected_files));
         });
 
         dialog->open();

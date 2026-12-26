@@ -3874,12 +3874,15 @@ void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebCont
     }
     m_color_picker_page = requesting_page;
     if (on_request_color_picker)
-        on_request_color_picker(current_color);
+        on_request_color_picker(++m_color_picker_id, current_color);
 }
 
-void ViewImplementation::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+void ViewImplementation::color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
-    NonnullRefPtr<WebContentPage> target = m_color_picker_page ? *m_color_picker_page : page();
+    // The UI may answer for a picker that was withdrawn before it heard so.
+    if (!m_color_picker_page || picker_id != m_color_picker_id)
+        return;
+    NonnullRefPtr<WebContentPage> target = *m_color_picker_page;
     if (state == Web::HTML::ColorPickerUpdateState::Closed)
         m_color_picker_page.clear();
     target->async_color_picker_update(picked_color, state);
@@ -3892,12 +3895,14 @@ void ViewImplementation::did_request_date_picker(Badge<WebContentPage>, WebConte
         return;
     }
     m_date_picker_page = requesting_page;
-    on_request_date_picker(input_type, value, minimum, maximum);
+    on_request_date_picker(++m_date_picker_id, input_type, value, minimum, maximum);
 }
 
-void ViewImplementation::date_picker_closed(Optional<Utf16String> picked_value)
+void ViewImplementation::date_picker_closed(u64 picker_id, Optional<Utf16String> picked_value)
 {
-    NonnullRefPtr<WebContentPage> target = m_date_picker_page ? *m_date_picker_page : page();
+    if (!m_date_picker_page || picker_id != m_date_picker_id)
+        return;
+    NonnullRefPtr<WebContentPage> target = *m_date_picker_page;
     m_date_picker_page.clear();
     target->async_date_picker_closed(move(picked_value));
 }
@@ -3910,12 +3915,14 @@ void ViewImplementation::did_request_file_picker(Badge<WebContentPage>, WebConte
     }
     m_file_picker_page = requesting_page;
     if (on_request_file_picker)
-        on_request_file_picker(accepted_file_types, allow_multiple_files);
+        on_request_file_picker(++m_file_picker_id, accepted_file_types, allow_multiple_files);
 }
 
-void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files)
+void ViewImplementation::file_picker_closed(u64 picker_id, Vector<Web::HTML::SelectedFile> selected_files)
 {
-    NonnullRefPtr<WebContentPage> target = m_file_picker_page ? *m_file_picker_page : page();
+    if (!m_file_picker_page || picker_id != m_file_picker_id)
+        return;
+    NonnullRefPtr<WebContentPage> target = *m_file_picker_page;
     m_file_picker_page.clear();
     target->async_file_picker_closed(move(selected_files));
 }

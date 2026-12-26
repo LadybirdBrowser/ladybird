@@ -632,9 +632,9 @@ public:
     void authentication_closed(AuthenticationRequestId, Optional<AuthenticationStore::Credentials>);
     // Nothing unless the page is covered, which it stays for as long as anything keeps this.
     RefPtr<PageCoverHold> page_cover_hold() const { return m_page_cover_hold.strong_ref(); }
-    void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
-    void date_picker_closed(Optional<Utf16String> picked_value);
-    void file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files);
+    void color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
+    void date_picker_closed(u64 picker_id, Optional<Utf16String> picked_value);
+    void file_picker_closed(u64 picker_id, Vector<Web::HTML::SelectedFile> selected_files);
     void select_dropdown_closed(u64 request_id, Optional<u32> const& selected_item_id);
 
     void copy_selection();
@@ -838,12 +838,12 @@ public:
     // go of the pointer as the lock ends. The host of the document that locks the pointer, which the UI names to the
     // user, is empty for an opaque origin.
     Function<void(bool locked, String const& host)> on_pointer_lock_change;
-    Function<void(Color current_color)> on_request_color_picker;
+    Function<void(u64 picker_id, Color current_color)> on_request_color_picker;
     // The page whose picker is open is gone, so nothing waits for an answer.
     Function<void()> on_withdraw_color_picker;
     Function<void()> on_withdraw_date_picker;
     Function<void()> on_withdraw_file_picker;
-    Function<void(Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum)> on_request_date_picker;
+    Function<void(u64 picker_id, Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum)> on_request_date_picker;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_request_geolocation_position;
     Function<void(WebContentPage& requesting_page, u64 request_id)> on_cancel_geolocation_position_request;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_start_geolocation_position_watch;
@@ -871,7 +871,7 @@ public:
     Function<void(PinPromptReason, String const& rp_id, Function<void(Optional<String>)> on_pin)> on_request_pin;
     Function<void(PasskeyMessage, String const& rp_id)> on_show_passkey_message;
     Function<void(TabIndicator, bool visible)> on_tab_indicator_change;
-    Function<void(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles)> on_request_file_picker;
+    Function<void(u64 picker_id, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles)> on_request_file_picker;
     Function<void(Gfx::IntPoint position, Utf16String const& message)> on_show_validation_message;
     Function<void(u64 request_id, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items)> on_request_select_dropdown;
     Function<void()> on_close_select_dropdown;
@@ -1472,8 +1472,11 @@ protected:
     Web::ViewportIsFullscreen m_is_fullscreen { Web::ViewportIsFullscreen::No };
 
     RefPtr<WebContentPage> m_color_picker_page;
+    u64 m_color_picker_id { 0 };
     RefPtr<WebContentPage> m_date_picker_page;
+    u64 m_date_picker_id { 0 };
     RefPtr<WebContentPage> m_file_picker_page;
+    u64 m_file_picker_id { 0 };
     RefPtr<WebContentPage> m_select_dropdown_page;
     u64 m_select_dropdown_page_request_id { 0 };
     Optional<Web::PageId> m_closed_select_dropdown_page_id;

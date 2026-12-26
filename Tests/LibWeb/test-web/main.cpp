@@ -1127,7 +1127,7 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
 
 static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& context, TestRunCapture& test_run_capture)
 {
-    view.on_request_file_picker = [&](auto const& accepted_file_types, auto allow_multiple_files) {
+    view.on_request_file_picker = [&](u64 picker_id, auto const& accepted_file_types, auto allow_multiple_files) {
         // Create some dummy files for tests.
         Vector<Web::HTML::SelectedFile> selected_files;
 
@@ -1193,12 +1193,12 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         }
 #endif
 
-        view.file_picker_closed(move(selected_files));
+        view.file_picker_closed(picker_id, move(selected_files));
     };
 
-    view.on_request_color_picker = [&](auto) {
-        view.color_picker_update(Color(255, 0, 0), Web::HTML::ColorPickerUpdateState::Update);
-        view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+    view.on_request_color_picker = [&](u64 picker_id, auto) {
+        view.color_picker_update(picker_id, Color(255, 0, 0), Web::HTML::ColorPickerUpdateState::Update);
+        view.color_picker_update(picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
     };
 
     view.on_request_alert = [&](auto const&) {

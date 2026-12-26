@@ -1276,15 +1276,15 @@ TEST_CASE(a_page_shows_one_color_picker_at_a_time)
     QPointer window = &open_window_with_loaded_page();
     auto& view = window->current_tab()->view();
 
-    view.on_request_color_picker(Color::Red);
+    view.on_request_color_picker(1, Color::Red);
     QPointer picker = view.findChild<QColorDialog*>();
     VERIFY(picker && picker->isVisible());
-    view.on_request_color_picker(Color::Blue);
+    view.on_request_color_picker(2, Color::Blue);
     EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
 
     static_cast<QDialog&>(*picker).accept();
     EXPECT(QTest::qWaitFor([&] { return !picker; }));
-    view.on_request_color_picker(Color::Blue);
+    view.on_request_color_picker(3, Color::Blue);
     EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
     window->close();
     VERIFY(QTest::qWaitFor([&] { return !window; }));
@@ -1353,7 +1353,7 @@ TEST_CASE(a_date_picker_closes_when_its_page_is_gone)
 {
     QPointer window = &open_window_with_loaded_page();
     auto& view = window->current_tab()->view();
-    view.on_request_date_picker("date"_utf16, {}, {}, {});
+    view.on_request_date_picker(1, "date"_utf16, {}, {}, {});
     QPointer picker = view.findChild<QDialog*>();
     VERIFY(picker && picker->isVisible());
     HubClientStub& ui = HubConnection::the();
