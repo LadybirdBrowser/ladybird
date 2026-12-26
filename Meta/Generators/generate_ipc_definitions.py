@@ -138,6 +138,9 @@ class Endpoint:
     def names_rust_for_some_message(self) -> bool:
         return any(message.is_received_in_rust() or message.is_sent_from_rust() for message in self.messages)
 
+    def names_rust_for_every_message(self) -> bool:
+        return all(message.is_received_in_rust() or message.is_sent_from_rust() for message in self.messages)
+
     def validate(self) -> None:
         if self.route is None:
             return
@@ -2093,7 +2096,8 @@ pub mod {rust_field_name(snake_case(endpoint.name))} {{
 """)
 
     out.write("\n    pub mod messages {\n")
-    only_messages_naming_rust = endpoint.names_rust_for_some_message()
+    # A process that owns its end of the connection in Rust needs every message of the endpoint.
+    only_messages_naming_rust = endpoint.names_rust_for_some_message() and not endpoint.names_rust_for_every_message()
     message_output = io.StringIO()
     variants: List[str] = []
     message_id = 0
@@ -2167,6 +2171,7 @@ pub mod {rust_field_name(snake_case(endpoint.name))} {{
         }
 """)
     out.write("    }\n")
+    write_rust_stub(out, endpoint)
     write_rust_handler(out, endpoint)
     out.write("}\n")
 
