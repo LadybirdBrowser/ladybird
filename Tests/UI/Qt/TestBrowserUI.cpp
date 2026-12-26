@@ -3439,8 +3439,8 @@ TEST_CASE(a_page_shows_one_color_picker_at_a_time)
 
 TEST_CASE(a_picker_closes_when_the_frame_that_opened_it_is_removed)
 {
-    auto check_picker = [&]<typename Picker>(StringView type, Picker*) {
-        bool remove_frame = false;
+    auto check_picker = [&](StringView type, StringView frame_host) {
+        auto frames_to_keep = 2;
         auto frame = MUST(String::formatted(R"(
             <!doctype html>
             <input type="{}">
@@ -3450,50 +3450,61 @@ TEST_CASE(a_picker_closes_when_the_frame_that_opened_it_is_removed)
             </script>
         )"sv,
             type));
+        auto top = MUST(String::formatted(R"(
+            <!doctype html>
+            <style>
+                body {{ margin: 0 }}
+                iframe {{ border: 0; width: 100vw; height: 100vh }}
+            </style>
+            <iframe></iframe><iframe></iframe>
+            <script>
+                let ready = 0;
+                onmessage = () => {{
+                    if (++ready === 2)
+                        document.title = "2 frames";
+                }};
+                for (const frame of document.querySelectorAll("iframe"))
+                    frame.src = "http://{}:" + location.port + "/frame";
+                setInterval(async () => {{
+                    const response = await fetch("/frames-to-keep");
+                    const count = Number(await response.text());
+                    if (count >= frames.length)
+                        return;
+                    document.querySelector("iframe:last-of-type").remove();
+                    document.title = `${{count}} frames`;
+                }}, 50);
+            </script>
+        )"sv,
+            frame_host));
         Test::PageServer server([&](StringView path) {
-            if (path == "/remove-frame"sv)
-                return Test::PageResponse { .body = remove_frame ? "yes"sv : "no"sv };
-            if (path == "/frame"sv)
-                return Test::PageResponse { .body = frame };
-            return Test::PageResponse { .body = R"(
-                <!doctype html>
-                <style>
-                    body { margin: 0 }
-                    iframe { border: 0; width: 100vw; height: 100vh }
-                </style>
-                <iframe></iframe>
-                <script>
-                    const frame = document.querySelector("iframe");
-                    onmessage = event => document.title = event.data;
-                    frame.src = "http://127.0.0.1:" + location.port + "/frame";
-                    const timer = setInterval(async () => {
-                        const response = await fetch("/remove-frame");
-                        if (await response.text() !== "yes")
-                            return;
-                        clearInterval(timer);
-                        frame.remove();
-                    }, 50);
-                </script>
-            )"sv };
+            if (path == "/frames-to-keep"sv)
+                return Test::PageResponse { .body = frames_to_keep == 2 ? "2"sv : (frames_to_keep == 1 ? "1"sv : "0"sv) };
+            return Test::PageResponse { .body = path == "/frame"sv ? frame : top };
         });
         QPointer window = &Application::the().new_window({ server.url("localhost"sv, "/"sv) });
         auto& view = window->current_tab()->view();
-        VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16; }));
+        VERIFY(QTest::qWaitFor([&] { return view.title() == "2 frames"_utf16; }));
         send_mouse_event(view, QEvent::MouseButtonPress, Qt::LeftButton);
         send_mouse_event(view, QEvent::MouseButtonRelease, Qt::NoButton);
 
-        QPointer<Picker> picker;
+        QPointer<QDialog> picker;
         VERIFY(QTest::qWaitFor([&] {
-            picker = view.template findChild<Picker*>();
+            picker = view.findChild<QDialog*>();
             return picker && picker->isVisible();
         }));
-        remove_frame = true;
-        EXPECT(QTest::qWaitFor([&] { return !picker; }));
+        frames_to_keep = 1;
+        VERIFY(QTest::qWaitFor([&] { return view.title() == "1 frames"_utf16; }));
+        EXPECT(picker && picker->isVisible());
+        frames_to_keep = 0;
+        EXPECT(QTest::qWaitFor([&] { return !picker || !picker->isVisible(); }));
         window->close();
         VERIFY(QTest::qWaitFor([&] { return !window; }));
     };
-    check_picker("color"sv, static_cast<QColorDialog*>(nullptr));
-    check_picker("file"sv, static_cast<QFileDialog*>(nullptr));
+    for (auto type : { "color"sv, "date"sv, "file"sv })
+        check_picker(type, "localhost"sv);
+    // showPicker() throws for a date input in a frame of another origin.
+    for (auto type : { "color"sv, "file"sv })
+        check_picker(type, "127.0.0.1"sv);
 }
 
 TEST_CASE(a_hidden_tab_awaiting_a_close_decision_cannot_be_unloaded)

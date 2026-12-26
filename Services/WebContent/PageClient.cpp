@@ -2238,6 +2238,7 @@ void PageClient::page_did_close()
     client().async_did_close_browsing_context(m_id);
     m_requests.cancel_all();
     m_geolocation_request.cancel_all();
+    m_picker_request.cancel_all();
     m_select_dropdown_request.cancel_all();
 
     page().drop_retired_page_compositor_context();
@@ -2529,16 +2530,22 @@ void PageClient::page_did_request_color_picker(Color current_color)
 
 void PageClient::page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)
 {
-    client().async_did_request_date_picker(m_id, move(input_type), move(value), move(minimum), move(maximum), m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
+    client().async_did_request_date_picker(m_id, move(input_type), move(value), move(minimum), move(maximum), m_picker_request.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
         callback->function()(reply.is_error() ? Optional<Utf16String> {} : reply.release_value());
     }));
 }
 
 void PageClient::page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, GC::Ref<GC::Function<void(Vector<Web::HTML::SelectedFile>)>> callback)
 {
-    client().async_did_request_file_picker(m_id, accepted_file_types, allow_multiple_files, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::HTML::SelectedFile>> reply) {
+    client().async_did_request_file_picker(m_id, accepted_file_types, allow_multiple_files, m_picker_request.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::HTML::SelectedFile>> reply) {
         callback->function()(reply.is_error() ? Vector<Web::HTML::SelectedFile> {} : reply.release_value());
     }));
+}
+
+void PageClient::page_did_withdraw_picker()
+{
+    client().async_did_withdraw_color_picker(m_id);
+    m_picker_request.cancel_all();
 }
 
 void PageClient::page_did_show_validation_message(Web::HTML::CrossProcessId local_root_id, Web::CSSPixelPoint position, Utf16String message)

@@ -4000,6 +4000,19 @@ void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebCont
     on_request_color_picker(current_color);
 }
 
+void ViewImplementation::did_withdraw_color_picker(Badge<WebContentPage>, WebContentPage& page)
+{
+    if (m_color_picker_page.ptr() == &page)
+        withdraw_color_picker();
+}
+
+void ViewImplementation::withdraw_color_picker()
+{
+    m_color_picker_page.clear();
+    if (on_withdraw_color_picker)
+        on_withdraw_color_picker();
+}
+
 void ViewImplementation::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
     NonnullRefPtr<WebContentPage> target = m_color_picker_page ? *m_color_picker_page : page();
@@ -4012,6 +4025,7 @@ void ViewImplementation::did_request_date_picker(Badge<WebContentPage>, WebConte
 {
     if (another_page_awaits(m_date_picker_page, requesting_page) || !on_request_date_picker)
         return;
+    reply.on_cancelled([this] { withdraw_date_picker(); });
     m_date_picker_page = requesting_page;
     m_date_picker_reply = move(reply);
     on_request_date_picker(input_type, value, minimum, maximum);
@@ -4024,10 +4038,18 @@ void ViewImplementation::date_picker_closed(Optional<Utf16String> picked_value)
         m_date_picker_reply.release_value()(picked_value);
 }
 
+void ViewImplementation::withdraw_date_picker()
+{
+    date_picker_closed({});
+    if (on_withdraw_date_picker)
+        on_withdraw_date_picker();
+}
+
 void ViewImplementation::did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply)
 {
     if (another_page_awaits(m_file_picker_page, requesting_page) || !on_request_file_picker)
         return;
+    reply.on_cancelled([this] { withdraw_file_picker(); });
     m_file_picker_page = requesting_page;
     m_file_picker_reply = move(reply);
     on_request_file_picker(accepted_file_types, allow_multiple_files);
@@ -4038,6 +4060,13 @@ void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> sele
     m_file_picker_page.clear();
     if (m_file_picker_reply.has_value())
         m_file_picker_reply.release_value()(selected_files);
+}
+
+void ViewImplementation::withdraw_file_picker()
+{
+    file_picker_closed({});
+    if (on_withdraw_file_picker)
+        on_withdraw_file_picker();
 }
 
 void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
@@ -5118,21 +5147,12 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
 
 void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPage& page, WebContentProcessLost process_lost)
 {
-    if (m_file_picker_page.ptr() == &page) {
-        file_picker_closed({});
-        if (on_withdraw_file_picker)
-            on_withdraw_file_picker();
-    }
-    if (m_color_picker_page.ptr() == &page) {
-        m_color_picker_page.clear();
-        if (on_withdraw_color_picker)
-            on_withdraw_color_picker();
-    }
-    if (m_date_picker_page.ptr() == &page) {
-        date_picker_closed({});
-        if (on_withdraw_date_picker)
-            on_withdraw_date_picker();
-    }
+    if (m_file_picker_page.ptr() == &page)
+        withdraw_file_picker();
+    if (m_color_picker_page.ptr() == &page)
+        withdraw_color_picker();
+    if (m_date_picker_page.ptr() == &page)
+        withdraw_date_picker();
     if (m_select_dropdown_page.ptr() == &page)
         close_select_dropdown();
 

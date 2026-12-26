@@ -2451,6 +2451,12 @@ void WebContentPage::did_request_color_picker(Color current_color)
     view().did_request_color_picker({}, *this, current_color);
 }
 
+void WebContentPage::did_withdraw_color_picker()
+{
+    if (auto* view = view_if_exists())
+        view->did_withdraw_color_picker({}, *this);
+}
+
 void WebContentPage::did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
 {
     view().did_request_date_picker({}, *this, move(input_type), move(value), move(minimum), move(maximum), move(reply));

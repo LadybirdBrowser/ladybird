@@ -348,6 +348,7 @@ private:
     virtual void page_did_request_color_picker(Color current_color) override;
     virtual void page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) override;
     virtual void page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles, GC::Ref<GC::Function<void(Vector<Web::HTML::SelectedFile>)>>) override;
+    virtual void page_did_withdraw_picker() override;
     virtual void page_did_show_validation_message(Web::HTML::CrossProcessId, Web::CSSPixelPoint, Utf16String) override;
     virtual void page_did_close_select_dropdown() override;
     virtual void page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>>) override;
@@ -454,6 +455,7 @@ private:
     bool m_frame_rate_capped { false };
     IPC::ReplyScope m_requests;
     IPC::ReplyScope m_geolocation_request;
+    IPC::ReplyScope m_picker_request;
     IPC::ReplyScope m_select_dropdown_request;
     struct WebAuthenticationRequest {
         AK_ALLOC_WITH_KMALLOC;

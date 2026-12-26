@@ -22,7 +22,7 @@ use super::state::{PageState, PageStateRef};
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::document_of;
+use crate::dom::document::{WeakCppDocument, document_of};
 
 unsafe extern "C" {
     /// Has the client show the items below the element, and answers where, in CSS pixels. The client answers with the
@@ -38,6 +38,8 @@ unsafe extern "C" {
     fn web_page_client_request_color_picker(input: *mut c_void, color: u32);
     fn web_page_client_request_date_picker(input: *mut c_void, input_type: usize, value: usize);
     fn web_page_client_request_file_picker(input: *mut c_void);
+    /// Has the client close the color, date, or file picker that shows.
+    fn web_page_client_withdraw_picker(document: *mut c_void);
 }
 
 enum Picker {
@@ -50,6 +52,8 @@ enum Picker {
 struct ShownPicker {
     picker: Picker,
     target: WeakCppCell,
+    /// The document that the target was in when it opened the picker.
+    document: WeakCppDocument,
 }
 
 impl ShownPicker {
@@ -93,9 +97,14 @@ impl Pickers {
     }
 
     fn set_shown(&self, vm: &Vm, picker: Picker, target: DomNode) {
+        let document = document_of(vm, target.cell()).downgrade(vm);
         // SAFETY: The element is live.
         let target = WeakCppCell::new(vm, &unsafe { CppCell::from_raw(target.as_ptr()) });
-        self.shown.replace(Some(ShownPicker { picker, target }));
+        self.shown.replace(Some(ShownPicker {
+            picker,
+            target,
+            document,
+        }));
     }
 
     /// Notes that the drop-down box closed, and answers its element, if that is still there.
@@ -288,21 +297,36 @@ pub extern "C" fn web_page_close_select_dropdown(element: &NodeCell) {
     }
 }
 
-/// The document is destroyed, and with it the element that a drop-down box may show for.
+/// The document is destroyed, and with it the element that a picker may show for.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_page_close_select_dropdown_of_destroyed_document(document: &NodeCell) {
+pub extern "C" fn web_page_close_picker_of_destroyed_document(document: &NodeCell) {
     let vm = Vm::of_this_thread();
     let document = document_of(vm, document);
     let page = PageState::of_document(&document);
-    if !page.pickers.shows_select() {
+    let (target, document_of_picker) = match &*page.pickers.shown.borrow() {
+        Some(shown) => (shown.target(), shown.document.get()),
+        None => return,
+    };
+    // NB: The target may be gone, or in another document by now.
+    let document_of_picker = target
+        .map(|target| document_of(vm, target.cell()))
+        .or(document_of_picker);
+    if document_of_picker.is_some_and(|document| !document.has_been_destroyed()) {
         return;
     }
-    let target = page.pickers.shown.borrow().as_ref().and_then(ShownPicker::target);
-    if target.is_none_or(|target| document_of(vm, target.cell()).has_been_destroyed()) {
+    if page.pickers.shows_select() {
         page.select_dropdown_closed(vm, page.select_dropdown_request_id(), None);
         // SAFETY: The document is live.
         unsafe { web_page_client_close_select_dropdown(document.as_ptr()) };
+        return;
     }
+    // NB: The client's answer then finds no picker, and runs no script.
+    page.pickers.shown.take();
+    if let Some(input) = target {
+        pickers::picker_withdrawn(on_main_thread(vm), input.cell());
+    }
+    // SAFETY: The document is live.
+    unsafe { web_page_client_withdraw_picker(document.as_ptr()) };
 }
 
 #[unsafe(no_mangle)]

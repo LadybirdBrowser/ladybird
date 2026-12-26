@@ -3999,7 +3999,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             // AD-HOC: A mouse interaction that began in this navigable holds input state outside the DOM, which goes
             //         away with the document it began in.
             page().navigable_document_destroyed({}, *navigable);
-            web_page_close_select_dropdown_of_destroyed_document(*this);
+            web_page_close_picker_of_destroyed_document(*this);
         }
         return;
     case RemoveFromOwnerSetsOfWorkers:

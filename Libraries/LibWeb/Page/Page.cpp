@@ -2304,6 +2304,7 @@ void web_page_client_request_spelling_menu_action_for_testing(PageClient&, Spell
 void web_page_client_request_translation(PageClient&, ReadonlySpan<TranslationRunABI>, GC::Cell& unit, void (*on_answer)(GC::Cell*, ReadonlySpan<TranslationRunABI> const*));
 void web_page_client_request_page_translation_for_testing(PageClient&, FlatPtr target_language);
 void web_page_client_close_select_dropdown(DOM::Node&);
+void web_page_client_withdraw_picker(DOM::Node&);
 void web_page_client_request_color_picker(DOM::Node& input, u32 color);
 void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value);
 
@@ -2534,6 +2535,11 @@ void web_page_client_request_text_replacement(PageClient& page_client, FlatPtr t
 void web_page_client_close_select_dropdown(DOM::Node& document)
 {
     document.document().page().client().page_did_close_select_dropdown();
+}
+
+void web_page_client_withdraw_picker(DOM::Node& document)
+{
+    document.document().page().client().page_did_withdraw_picker();
 }
 
 void web_page_client_request_color_picker(DOM::Node& input, u32 color)
