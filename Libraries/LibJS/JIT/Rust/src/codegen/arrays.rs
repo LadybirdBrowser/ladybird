@@ -264,7 +264,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// number of elements, below their capacity, and counts it, which makes
     /// the new number the output.
     pub(in crate::codegen) fn emit_append_element_node(&mut self, node: NodeId) {
-        let (object, index, value) = (self.input(node, 0), self.input(node, 1), self.input(node, 2));
+        let (object, index) = (self.input(node, 0), self.input(node, 1));
         let (elements, output, scratch) = (self.temp(node, 0), self.output(node), self.pinned.scratch);
         let layout = self.runtime.layout;
         let size = StoreAddress::without_cells(Address::new(object, layout.object_indexed_array_like_size as i32));

@@ -8,12 +8,15 @@
 //! next minor collection to look at them again (see `StoreAddress`).
 
 use super::Codegen;
+use super::InputValue;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::StoreAddress;
 use crate::asm::WriteBarrier;
+use crate::ir::NodeId;
+use crate::ir::Op;
 use crate::relocation::CellConstant;
 use crate::relocation::CompressedCell;
 
@@ -42,6 +45,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_imm(Condition::BelowOrEqual, value, (pattern - 1) as i64, done);
         self.dirty_card(slot);
         self.masm.bind(done);
+    }
+
+    /// Like `store_value_in_cell()`, for the tagged input `index` of `node`, which may be a constant. Leaves the barrier
+    /// out if the input is never a cell.
+    pub(super) fn store_input_in_cell(&mut self, slot: &Address, node: NodeId, index: usize) {
+        let value = match self.input_value(node, index) {
+            InputValue::Constant(value) => return self.store_constant_value_in_cell(slot, value),
+            InputValue::Register(value) => value,
+        };
+        let input = self.graph.node(node).inputs[index];
+        if matches!(self.graph.node(input).op, Op::BoxInt32 | Op::BoxBool | Op::BoxFloat64) {
+            self.masm
+                .store64(&StoreAddress::with_barrier(*slot, TakesBarrier), value);
+        } else {
+            self.store_value_in_cell(slot, value);
+        }
     }
 
     /// Like `store_value_in_cell()`, for a constant value.

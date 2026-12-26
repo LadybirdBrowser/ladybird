@@ -323,10 +323,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let slot = self.element_address(node, temp, kind);
         let ElementsKind::TypedArray(element) = kind else {
-            match self.input_value(node, 2) {
-                InputValue::Constant(bits) => self.store_constant_value_in_cell(&slot, bits),
-                InputValue::Register(source) => self.store_value_in_cell(&slot, source),
-            }
+            self.store_input_in_cell(&slot, node, 2);
             return;
         };
         let address = StoreAddress::outside_heap(slot);

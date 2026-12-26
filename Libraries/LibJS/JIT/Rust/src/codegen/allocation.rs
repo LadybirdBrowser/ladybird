@@ -303,7 +303,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.load64(storage, &storage_field);
             self.named_property_address(storage, offset)?
         };
-        self.store_value_in_cell(&slot, self.input(node, 1));
+        self.store_input_in_cell(&slot, node, 1);
         Ok(())
     }
 
@@ -524,7 +524,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_unbox_cell(elements, self.input(node, 0));
         let elements_field = Address::new(elements, self.runtime.layout.object_indexed_elements as i32);
         self.masm.load64(elements, &elements_field);
-        self.store_value_in_cell(&slot, self.input(node, 1));
+        self.store_input_in_cell(&slot, node, 1);
         Ok(())
     }
 
