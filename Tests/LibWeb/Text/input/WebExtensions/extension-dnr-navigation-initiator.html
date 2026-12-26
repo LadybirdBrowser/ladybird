@@ -14,7 +14,15 @@
             return url;
         };
         const source = "b.dnr.localhost";
-        const destination = await page("a.dnr.localhost", "loaded");
+        // Let the document start parsing before the transfer ends. The renderer will have
+        // adopted the response by the time the extension gets webRequest.onCompleted.
+        // Release the last chunk through this test's own origin. Parallel navigations
+        // can occupy every connection to the destination while waiting for that chunk.
+        const prefix = `<!doctype html><meta charset="utf-8">${" ".repeat(1500)}<script>
+            const token = new URL(location.href).searchParams.get("chunk_unblock_tokens");
+            if (token) fetch("${location.origin}/unblock/" + token, { mode: "no-cors" });
+        <\/script>`;
+        const destination = await page("a.dnr.localhost", prefix + "loaded");
         const ordinary = await page(source, "<body>ordinary");
         const sandboxed = await page(source, `<script>location.href = "${destination}";<\/script>`);
         const observer = document.createElement("iframe");
@@ -41,7 +49,7 @@
                             addEventListener("load", () => {
                                 const doc = document.querySelector("iframe").contentDocument;
                                 const link = doc.createElement("a");
-                                link.href = "${destination}";
+                                link.href = "${destination}?chunks=${prefix.length}&chunk_unblock_tokens=${crypto.randomUUID()}";
                                 link.target = "${target}";
                                 doc.body.appendChild(link);
                                 link.click();
@@ -52,7 +60,9 @@
                     const originUrl = kind === "ordinary" ? ordinary.href : start.href;
                     const documentUrl = target === "_top" ? undefined : start.href;
                     const correct = requests.every(r => r.type === type && r.initiator === start.origin &&
-                        r.originUrl === originUrl && r.documentUrl === documentUrl);
+                        r.originUrl === originUrl && r.documentUrl === documentUrl &&
+                        r.requestId === requests[0].requestId && r.frameId === requests[0].frameId &&
+                        r.parentFrameId === requests[0].parentFrameId);
                     const events = requests.map(r => r.event).join(",");
                     const expected = event === "onCompleted"
                         ? "onBeforeRequest,onBeforeSendHeaders,onHeadersReceived,onCompleted"

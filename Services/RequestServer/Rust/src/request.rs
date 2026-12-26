@@ -3274,7 +3274,10 @@ impl Request {
         }
         self.server
             .post_to_control(request_server_control_client::messages::WebRequestFinished {
-                client_id: self.client.id,
+                // A renderer can adopt a navigation's response while its body is still arriving.
+                // The Hub looks up the initiating frame and document by the original client,
+                // which we keep alive for the transfer.
+                client_id: self.network_connection_keep_alive.as_ref().unwrap_or(&self.client).id,
                 page_id: self.performance_origin.map(|(_, page_id)| page_id),
                 extension_request_id: self.web_request_extension_id,
                 url: self.wire_url.clone(),
