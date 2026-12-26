@@ -1,0 +1,13 @@
+3 channels: error 3
+5 channels: error 3
+7 channels: error 3
+9 channels: error 3
+21 channels: error 3
+22 channels: error 4
+3 channels, with a stereo mask: error 3
+3 channels, with a 5.1 mask: error 3
+5 channels, with one back speaker: error 3
+2 channels, with back speakers only: error 3
+2 channels, with side speakers only: error 3
+2 channels, with left and center speakers: error 3
+stereo: ended

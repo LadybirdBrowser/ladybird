@@ -900,13 +900,16 @@ impl PlaybackManagerInner {
         } else {
             PipelineStatus::HaveData
         };
-        let track_data = &self.core.audio_track_datas[index];
-        track_data
-            .producer
-            .set_checkpoint(self.core.latest_checkpoint.load(Ordering::Relaxed));
-        if let Some(audio_mixer) = &self.core.audio_mixer {
-            let input: Arc<dyn AudioProducer> = track_data.producer.clone();
-            audio_mixer.connect_input(&input).unwrap();
+        let producer = self.core.audio_track_datas[index].producer.clone();
+        producer.set_checkpoint(self.core.latest_checkpoint.load(Ordering::Relaxed));
+        if let Some(audio_mixer) = self.core.audio_mixer.clone() {
+            let input: Arc<dyn AudioProducer> = producer;
+            if let Err(error) = audio_mixer.connect_input(&input) {
+                self.core.dispatch_error(DecoderError::format(
+                    DecoderErrorCategory::NotImplemented,
+                    format_args!("Sample specification conversion failed: {}", error.string_literal()),
+                ));
+            }
             self.core.reseek_audio_sink_input();
         }
         self.core.audio_track_datas[index].enabled = true;
@@ -925,7 +928,9 @@ impl PlaybackManagerInner {
         };
         if let Some(audio_mixer) = &self.core.audio_mixer {
             let input: Arc<dyn AudioProducer> = self.core.audio_track_datas[index].producer.clone();
-            audio_mixer.disconnect_input(&input);
+            if audio_mixer.has_input(&input) {
+                audio_mixer.disconnect_input(&input);
+            }
             self.core.reseek_audio_sink_input();
         }
         self.core.audio_track_datas[index].enabled = false;
