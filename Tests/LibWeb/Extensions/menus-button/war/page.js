@@ -61,6 +61,25 @@ const commands = {
     async refresh() {
         return [`refresh: ${await describe(browser.menus.refresh())}`];
     },
+    async views() {
+        for (const [id, viewTypes] of [
+            ["Any", undefined],
+            ["Document", ["tab"]],
+            ["Panel", ["sidebar", "popup"]],
+        ]) {
+            await new Promise(resolve =>
+                browser.menus.create({ id, title: id, contexts: ["all", "tab"], viewTypes }, resolve)
+            );
+        }
+        return [];
+    },
+    async changeViews() {
+        return [
+            `add tab view: ${await describe(browser.menus.update("Panel", { viewTypes: ["tab", "popup"] }))}`,
+            `no views: ${await describe(browser.menus.update("Document", { viewTypes: [] }))}`,
+            `unknown view: ${await describe(browser.menus.update("Panel", { viewTypes: ["background"] }))}`,
+        ];
+    },
     async removeAll() {
         return [`removeAll: ${await describe(browser.menus.removeAll())}`];
     },

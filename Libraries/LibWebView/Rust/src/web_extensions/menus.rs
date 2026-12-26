@@ -104,6 +104,8 @@ struct Item {
     kind: Kind,
     title: String,
     contexts: u16,
+    /// Empty when no view type filter was supplied.
+    view_types: Vec<&'static str>,
     document_patterns: Option<MatchPatternSet>,
     target_patterns: Option<MatchPatternSet>,
     enabled: bool,
@@ -187,11 +189,14 @@ impl MenuContext<'_> {
         contexts
     }
 
+    fn view_type(&self) -> Option<&'static str> {
+        (self.location == MenuLocation::Page).then_some("tab")
+    }
+
     // Both onShown and onClicked describe the menu, but only a click can grant activeTab access.
     fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess) {
-        // NB: The toolbar button and the tab strip are outside the document.
-        if self.location == MenuLocation::Page {
-            info.insert("viewType".to_owned(), json!("tab"));
+        if let Some(view_type) = self.view_type() {
+            info.insert("viewType".to_owned(), json!(view_type));
         }
         if let MenuLocation::Bookmark(id) = self.location {
             info.insert("bookmarkId".to_owned(), json!(id));
@@ -399,6 +404,23 @@ impl ExtensionMenus {
                 }
             }
         }
+        if let Some(view_types) = properties.get("viewTypes").filter(|value| !value.is_null()) {
+            let Some(view_types) = view_types.as_array().filter(|types| !types.is_empty()) else {
+                return Err("viewTypes is not a nonempty list of view types".to_owned());
+            };
+            item.view_types.clear();
+            for value in view_types {
+                let Some(name) = ["tab", "popup", "sidebar"]
+                    .into_iter()
+                    .find(|&name| value.as_str() == Some(name))
+                else {
+                    return Err(format!("Invalid enumeration value {value} for viewTypes"));
+                };
+                if !item.view_types.contains(&name) {
+                    item.view_types.push(name);
+                }
+            }
+        }
         if let Some(patterns) = patterns(properties, "documentUrlPatterns", &self.extension_host)? {
             item.document_patterns = patterns;
         }
@@ -520,6 +542,7 @@ impl ExtensionMenus {
                     kind: Kind::Normal,
                     title: String::new(),
                     contexts: CONTEXTS[0].1,
+                    view_types: Vec::new(),
                     document_patterns: None,
                     target_patterns: None,
                     enabled: true,
@@ -598,16 +621,19 @@ impl ExtensionMenus {
             .filter_map(parse_url)
             .collect();
         let shows = |item: &Item| {
+            if !item.visible || item.contexts & contexts == 0 {
+                return false;
+            }
+            if !item.view_types.is_empty() && !context.view_type().is_some_and(|name| item.view_types.contains(&name)) {
+                return false;
+            }
             // The bookmark menu has neither a document nor a target URL for matching patterns.
             if matches!(context.location, MenuLocation::Bookmark(_)) {
-                return item.visible && item.contexts & contexts != 0;
+                return true;
             }
-            item.visible
-                && item.contexts & contexts != 0
-                && item
-                    .document_patterns
-                    .as_ref()
-                    .is_none_or(|patterns| document_url.as_ref().is_some_and(|url| patterns.matches(url)))
+            item.document_patterns
+                .as_ref()
+                .is_none_or(|patterns| document_url.as_ref().is_some_and(|url| patterns.matches(url)))
                 && item
                     .target_patterns
                     .as_ref()
