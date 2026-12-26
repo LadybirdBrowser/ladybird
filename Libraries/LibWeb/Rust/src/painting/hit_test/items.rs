@@ -396,7 +396,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
                     nested_content_indices.push(index);
                 }
             });
-            if box_itself_is_hit_testable && self.rows.paintable_data(paintable).establishes_stacking_context {
+            if box_itself_is_hit_testable && self.rows.paintable_data(paintable).establishes_stacking_context() {
                 self.append_piece_boxes(paintable);
             }
             for index in nested_content_indices {

@@ -2565,7 +2565,7 @@ impl<'a> MouseEventGeometry<'a> {
                     .find(|&slot| {
                         rows.paintable_row_is_populated(slot)
                             && (style_queries::is_positioned(rows, slot)
-                                || rows.paintable_data(slot).establishes_stacking_context)
+                                || rows.paintable_data(slot).establishes_stacking_context())
                     })?;
                 let corner = CssPixelRect::from_location_and_size(
                     paintable_geometry::first_fragment_border_box_rect(rows, layer).location(),

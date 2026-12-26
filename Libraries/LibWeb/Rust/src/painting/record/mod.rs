@@ -720,7 +720,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
     }
 
     fn has_stacking_context(&self, paintable: NodeSlotId) -> bool {
-        self.data(paintable).establishes_stacking_context
+        self.data(paintable).establishes_stacking_context()
     }
 
     fn display(&self, paintable: NodeSlotId) -> crate::css::display::FfiDisplay {

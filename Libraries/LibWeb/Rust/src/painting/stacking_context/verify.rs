@@ -65,9 +65,9 @@ impl Verifier<'_> {
             None => self.report.note(format_args!("{slot:?} has no visual context record")),
         }
         let paintable_rows = self.arena.paintable_rows();
-        if paintable_rows.paintable_data(slot).establishes_stacking_context != fresh.establishes_stacking_context {
+        if paintable_rows.paintable_data(slot).establishes_stacking_context() != fresh.establishes_stacking_context {
             self.report.note(format_args!(
-                "PaintableData.establishes_stacking_context of {slot:?} diverges from a fresh query"
+                "The stacking context flag of the row of {slot:?} diverges from a fresh query"
             ));
         }
 

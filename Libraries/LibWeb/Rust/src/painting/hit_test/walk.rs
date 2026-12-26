@@ -358,7 +358,7 @@ impl<R: PaintRead> PointWalk<'_, R> {
             return false;
         }
         let paints_boxes_hoisted_to_it =
-            child.kind == PaintScopeKind::PaintedAsStackingContext && data.establishes_stacking_context;
+            child.kind == PaintScopeKind::PaintedAsStackingContext && data.establishes_stacking_context();
         !paints_boxes_hoisted_to_it || child.owner_contains_the_boxes_hoisted_to_its_stacking_context(rows)
     }
 
@@ -423,7 +423,7 @@ impl<R: PaintRead> PointWalk<'_, R> {
             // one on top of the other when the document is rendered, and for determining which element is highest
             // when determining the target of a pointer event."
             // The walk of SVG content paints a child that establishes a stacking context between its siblings.
-            let flow = if self.rows.paintable_data(child).establishes_stacking_context {
+            let flow = if self.rows.paintable_data(child).establishes_stacking_context() {
                 let child_origin = paintable_geometry::absolute_rect(self.rows, child).location();
                 self.scope(PaintScope::stacking_context(child), child_origin)
             } else if self.point_misses_svg_clip(child) {

@@ -12,11 +12,13 @@ use crate::layout::script_entries::FfiCaretPosition;
 use crate::layout::svg_formatting_context;
 use crate::layout::used_values::FfiCssPixelPoint;
 use crate::layout::used_values::FfiCssPixelRect;
+use crate::painting::hit_test::to_css_point;
 use crate::painting::paint_changes::{PaintChange, queue};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_rows::{PaintableRowsRead, with_inline_pieces};
 use crate::painting::visual_animation_builder::CompositorAnimationEffectState;
+use crate::painting::visual_context::ClipBehavior;
 use crate::render_state::{DocumentHost, RenderWait};
 use std::ffi::c_void;
 
@@ -84,28 +86,11 @@ pub struct FfiPhysicalResizeAxes {
     pub vertical: bool,
 }
 
-/// Copies the row in `slot` to `row`, where it is populated. The host reads it from the rows it holds where they still
-/// read as the arena, and asks otherwise.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_row(host: &DocumentHost, slot: NodeSlotId, row: &mut PaintableData) -> bool {
-    let known = host.read_known_rows(|rows, _| {
-        rows.paintable
-            .paintable_row_is_populated(slot)
-            .then(|| *rows.paintable.paintable_data(slot))
-    });
-    let answer = known.unwrap_or_else(|| {
-        read_arena(host, node_read(), slot, |arena, slot| {
-            let paintable_rows = arena.paintable_rows();
-            paintable_rows
-                .paintable_row_is_populated(slot)
-                .then(|| *paintable_rows.paintable_data(slot))
-        })
-    });
-    let Some(answer) = answer else {
-        return false;
-    };
-    *row = answer;
-    true
+pub extern "C" fn render_state_row_has_stacking_context(host: &DocumentHost, slot: NodeSlotId) -> bool {
+    host.read_rows(node_read(), false, |rows| {
+        rows.paintable_row_is_populated(slot) && rows.paintable_data(slot).establishes_stacking_context()
+    })
 }
 
 /// Whether the row in `slot` is populated, which the host answers without asking where it knows.
@@ -399,6 +384,51 @@ pub enum FfiRecordingLanding {
 }
 
 /// The part of `rect`, in the viewport, that the content clips of the containing blocks of the box in `slot` leave.
+/// Maps `rect`, in the space the box in `slot` is painted in, into the viewport.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_rect_to_viewport(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
+    rect: FfiCssPixelRect,
+    space: crate::painting::viewport_mapping::ViewportSpace,
+    out: &mut FfiCssPixelRect,
+) {
+    let viewport_mapping = viewport_mapping.resolve();
+    let viewport_mapping = viewport_mapping.mapping();
+    *out = host.read_rows(node_read(), false, |rows| {
+        viewport_mapping.rect_to_viewport(rows, slot, rect.into(), space).into()
+    });
+}
+
+/// Maps `point`, in the viewport, into the space the box in `slot` is painted in, or gives false where the box has no
+/// such space or its transforms hide the point. Clips are ignored: C++ maps points over a box it hit or captured, and the
+/// corners of a rect it clipped already.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_state_point_to_local(
+    host: &DocumentHost,
+    slot: NodeSlotId,
+    viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
+    point: FfiCssPixelPoint,
+    space: crate::painting::viewport_mapping::ViewportSpace,
+    out: &mut FfiCssPixelPoint,
+) -> bool {
+    let viewport_mapping = viewport_mapping.resolve();
+    let viewport_mapping = viewport_mapping.mapping();
+    let local = host.read_rows(node_read(), false, |rows| {
+        if !rows.paintable_row_is_populated(slot) {
+            return None;
+        }
+        let context = rows.paintable_data(slot).accumulated_visual_context;
+        viewport_mapping.point_to_local(context, point.into(), space, ClipBehavior::Ignore)
+    });
+    let Some(local) = local else {
+        return false;
+    };
+    *out = to_css_point(local).into();
+    true
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_visible_rect_in_containing_blocks(
     host: &DocumentHost,
