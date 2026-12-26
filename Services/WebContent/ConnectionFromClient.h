@@ -344,7 +344,7 @@ private:
     virtual void toggle_media_controls_state(Web::PageId page_id) override;
 
     virtual void take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, bool from_the_viewport) override;
-    virtual void take_tab_screenshot(Web::PageId, Compositing::ScreenshotRequestId, Web::HTML::CrossProcessId document_id) override;
+    virtual void take_tab_screenshot(Web::PageId, Compositing::ScreenshotRequestId, Web::HTML::CrossProcessId document_id, Optional<Gfx::IntRect> rect, IPC::Reply<Optional<Gfx::IntRect>> reply) override;
     virtual void take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId, Web::UniqueNodeID node_id) override;
     virtual void screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId) override;
 
