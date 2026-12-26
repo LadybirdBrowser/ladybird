@@ -2,8 +2,10 @@
 if (browser.history !== undefined) {
     // Changes made by the first listeners stay local to them.
     browser.history.onVisited.addListener(item => (item.title = "edited"));
+    browser.history.onTitleChanged.addListener(item => (item.title = "edited"));
     browser.history.onVisitRemoved.addListener(removed => removed.urls.push("edited"));
     browser.history.onVisited.addListener(item => parent.postMessage({ visited: item }, "*"));
+    chrome.history.onTitleChanged.addListener(item => parent.postMessage({ titleChanged: item }, "*"));
     browser.history.onVisitRemoved.addListener(removed => parent.postMessage({ removed }, "*"));
 }
 addEventListener("message", async event => {

@@ -130,6 +130,11 @@ pub fn visited_event(page_json: &str) -> Option<String> {
     Some(json!([history_item(&page)?]).to_string())
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/onTitleChanged
+pub fn title_changed_event(url: &str, title: &str) -> String {
+    json!([{ "id": id_of(url), "url": url, "title": title }]).to_string()
+}
+
 /// The most URLs that one history.onVisitRemoved names. A removal of more says that all history was removed, which
 /// tells an extension to forget more than was removed, never less.
 pub const MAX_REMOVED_URLS: usize = 100_000;
