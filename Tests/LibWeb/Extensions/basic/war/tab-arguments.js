@@ -40,6 +40,24 @@
         await check("fractional duplicate index", "duplicate", id, { index: -0.5 });
         await check("unknown duplicate property", "duplicate", id, { pinned: true });
         await check("extra duplicate argument", "duplicate", id, { active: false }, 1);
+
+        await check("get with null callback", "get", id, null);
+        await check("query with null callback", "query", {}, null);
+        await check("extra getCurrent argument", "getCurrent", {});
+        for (const method of ["get", "getZoom", "getZoomSettings", "detectLanguage", "warmup", "goBack", "goForward"])
+            await check(`extra ${method} argument`, method, id, {});
+        await check("extra discard argument", "discard", [], {});
+        await check("null callback to promise-only discard", "discard", [], null);
+
+        const other = await tabs.create({ url: "about:blank", active: false });
+        await check("extra remove argument", "remove", other.id, {});
+        lines.push(
+            `still open: ${await tabs.get(other.id).then(
+                () => true,
+                () => false
+            )}`
+        );
+        await tabs.remove(other.id).catch(() => {});
     } finally {
         await tabs.remove(id);
         parent.postMessage(lines, "*");

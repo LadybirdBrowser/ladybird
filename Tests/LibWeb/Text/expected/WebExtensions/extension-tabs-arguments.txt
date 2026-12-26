@@ -19,3 +19,17 @@ negative duplicate index: accepted
 fractional duplicate index: TypeError
 unknown duplicate property: TypeError
 extra duplicate argument: TypeError
+get with null callback: accepted
+query with null callback: accepted
+extra getCurrent argument: TypeError
+extra get argument: TypeError
+extra getZoom argument: TypeError
+extra getZoomSettings argument: TypeError
+extra detectLanguage argument: TypeError
+extra warmup argument: TypeError
+extra goBack argument: TypeError
+extra goForward argument: TypeError
+extra discard argument: TypeError
+null callback to promise-only discard: TypeError
+extra remove argument: TypeError
+still open: true

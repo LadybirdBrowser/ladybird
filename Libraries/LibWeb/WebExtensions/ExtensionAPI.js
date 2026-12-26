@@ -2114,9 +2114,9 @@
 
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
     // can stand in for an omitted one.
-    function atMostArguments(method, count, normalize) {
+    function atMostArguments(method, count, normalize, takesCallback = true) {
         return args => {
-            if (args.length === count + 1 && args[count] == null) args.length = count;
+            if (takesCallback && args.length === count + 1 && args[count] == null) args.length = count;
             if (args.length > count) throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
             return normalize ? normalize(args) : args;
         };
@@ -3418,28 +3418,37 @@
                 atMostArguments("i18n.getPreferredSystemLanguages", 0)
             ),
         };
+        // Methods whose only argument is a tab ID or list of IDs. A second argument
+        // can only be a callback, where supported.
+        const byTabId = (name, normalizeResult, takesCallback = true) =>
+            tabsFunction(
+                name,
+                atMostArguments(`tabs.${name}`, 1, firstArgument, takesCallback),
+                normalizeResult,
+                takesCallback
+            );
         const tabs = {
             TAB_ID_NONE: -1,
             SPLIT_VIEW_ID_NONE: -1,
-            query: tabsFunction("query", normalizeTabQuery),
-            get: tabsFunction("get"),
-            getCurrent: tabsFunction("getCurrent", () => [], undefinedForNull),
+            query: tabsFunction("query", atMostArguments("tabs.query", 1, normalizeTabQuery)),
+            get: byTabId("get"),
+            getCurrent: tabsFunction("getCurrent", atMostArguments("tabs.getCurrent", 0), undefinedForNull),
             create: tabsFunction("create", tabNavigationArguments("create", isChrome)),
             update: tabsFunction("update", tabNavigationArguments("update", isChrome)),
-            remove: tabsFunction("remove"),
+            remove: byTabId("remove"),
             reload: tabsFunction("reload", normalizeTabArguments),
-            discard: tabsFunction("discard", firstArgument, nothing, isChrome),
+            discard: byTabId("discard", nothing, isChrome),
             move: tabsFunction("move", firstTwoArguments),
             highlight: tabsFunction("highlight"),
             duplicate: tabsFunction("duplicate", atMostArguments("tabs.duplicate", 2, duplicateTabArguments)),
-            goBack: tabsFunction("goBack"),
-            goForward: tabsFunction("goForward"),
-            getZoom: tabsFunction("getZoom"),
+            goBack: byTabId("goBack"),
+            goForward: byTabId("goForward"),
+            getZoom: byTabId("getZoom"),
             setZoom: tabsFunction("setZoom", normalizeOptionalTabArguments),
-            getZoomSettings: tabsFunction("getZoomSettings"),
+            getZoomSettings: byTabId("getZoomSettings"),
             setZoomSettings: tabsFunction("setZoomSettings", normalizeTabArguments, nothing),
-            warmup: tabsFunction("warmup", firstArgument, nothing, isChrome),
-            detectLanguage: tabsFunction("detectLanguage"),
+            warmup: byTabId("warmup", nothing, isChrome),
+            detectLanguage: byTabId("detectLanguage"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
             // NB: The browser gives extensions no pictures of pages. Nothing grants activeTab, so an extension without
             //     the permission for every host is refused as one that the user did not invoke.
