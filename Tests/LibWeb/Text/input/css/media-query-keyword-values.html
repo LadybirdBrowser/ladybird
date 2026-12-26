@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const condition of [
+            "(ORIENTATION  :PoRtRaIt )",
+            "(orientation: /* comment */ LANDSCAPE)",
+            "(prefers-color-scheme: D\\41 RK)",
+            "(hover: HoVeR)",
+            "(ORIENTATION  :red )",
+            "(orientation: 1.0)",
+            "(orientation:portrait landscape)",
+            "(PREFERS-COLOR-SCHEME:unknown)",
+            "(pointer: /* comment */ FINEST)",
+            "not (hover:always)",
+        ]) {
+            const media = matchMedia(condition);
+            sheet.replaceSync(`@media ${condition} {}`);
+            const rule = sheet.cssRules[0];
+            println(`${condition} -> ${media.media}`);
+            println(`Same in rule: ${rule.conditionText === media.media && rule.media.mediaText === media.media}`);
+        }
+        println(`Unknown: ${matchMedia("(orientation: red)").matches}`);
+        println(`Negated unknown: ${matchMedia("not (orientation: red)").matches}`);
+    });
+</script>

@@ -983,6 +983,17 @@ where
     if inner.has_next_token() {
         return None;
     }
+    // INTEROP: Leave unrecognized keyword values to <general-enclosed>, preserving the original text.
+    if let QueryFeature::Plain { id, value, .. } = &feature {
+        let metadata = &MEDIA_FEATURES[usize::from(*id)];
+        if metadata.accepted_value_types == 0
+            && value
+                .keyword
+                .is_none_or(|keyword| !metadata.accepted_keywords.contains(&keyword))
+        {
+            return None;
+        }
+    }
     transaction.commit();
     Some(Expression::QueryFeature(feature))
 }
@@ -1890,9 +1901,14 @@ fn push_utf16(sink: &mut TextSink, value: &[u16]) {
 
 fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue, id: u8, kind: QueryKind) {
     let media_feature_value_types = if kind == QueryKind::Media {
-        MEDIA_FEATURES
-            .get(usize::from(id))
-            .map_or(0, |metadata| metadata.accepted_value_types)
+        let metadata = &MEDIA_FEATURES[usize::from(id)];
+        if let Some(keyword) = value.keyword
+            && metadata.accepted_keywords.contains(&keyword)
+        {
+            sink.push_ascii(crate::css::css_enums::keyword::NAMES[usize::from(keyword)]);
+            return;
+        }
+        metadata.accepted_value_types
     } else {
         0
     };
