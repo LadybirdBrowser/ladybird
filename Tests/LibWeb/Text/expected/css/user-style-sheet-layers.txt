@@ -1,0 +1,14 @@
+unlayered over layers: 1px, in a shadow tree: 1px, expected 1px
+later layer: 2px, in a shadow tree: 2px, expected 2px
+later layer over specificity: 2px, in a shadow tree: 2px, expected 2px
+declared order: 1px, in a shadow tree: 1px, expected 1px
+important: 1px, in a shadow tree: 1px, expected 1px
+nested: 1px, in a shadow tree: 1px, expected 1px
+revert-layer: 1px, in a shadow tree: 1px, expected 1px
+the same names in author sheets: 2px, expected 2px, 1px, expected 1px
+another sheet: 3px, expected 3px
+without it: 2px, expected 2px
+without author sheets: 2px, expected 2px
+order in a media query that matches: 1px, expected 1px
+that does not: 2px, expected 2px
+that does again: 1px, expected 1px

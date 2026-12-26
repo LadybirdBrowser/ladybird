@@ -1462,6 +1462,9 @@ pub unsafe extern "C" fn rust_sheet_record_non_author_sheets(
     unsafe {
         super::non_author_sheets::record_non_author_sheets(host, key, &identities, context, prepare, &mut attach);
     };
+    if origins.contains(&FfiCascadeOrigin::User) {
+        super::scope_sheets::publish_cascade_layer_order(document, None);
+    }
 }
 
 /// The sheet the engine of `host` names `identity` as the source of rules of.

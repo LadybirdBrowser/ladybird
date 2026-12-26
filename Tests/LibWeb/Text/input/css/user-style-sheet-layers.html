@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="author"></style>
+<div id="container"><p id="target"></p></div>
+<div id="host"></div>
+<iframe id="frame" width="300" srcdoc="<!DOCTYPE html><p id='framed'></p>"></iframe>
+<script>
+    promiseTest(async () => {
+        const width = element => element.ownerDocument.defaultView.getComputedStyle(element).width;
+        const target = document.getElementById("target");
+        const shadowRoot = document.getElementById("host").attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = "<p></p>";
+        const inShadowTree = shadowRoot.firstChild;
+
+        const cases = [
+            ["unlayered over layers", "p { width: 1px; } @layer a { p { width: 2px; } }", "1px"],
+            ["later layer", "@layer a { p { width: 1px; } } @layer b { p { width: 2px; } }", "2px"],
+            ["later layer over specificity", "@layer a { p:nth-child(n) { width: 1px; } } @layer b { p { width: 2px; } }", "2px"],
+            ["declared order", "@layer b, a; @layer a { p { width: 1px; } } @layer b { p { width: 2px; } }", "1px"],
+            ["important", "@layer a { p { width: 1px !important; } } @layer b { p { width: 2px !important; } }", "1px"],
+            ["nested", "@layer a { p { width: 1px; } @layer b { p { width: 2px; } } }", "1px"],
+            ["revert-layer", "@layer a { p { width: 1px; } } @layer b { p { width: 2px; } p:nth-child(n) { width: revert-layer; } }", "1px"],
+        ];
+        for (const [label, css, expected] of cases) {
+            const handle = internals.insertCSS(css, "user");
+            println(`${label}: ${width(target)}, in a shadow tree: ${width(inShadowTree)}, expected ${expected}`);
+            internals.removeCSSByHandle(handle);
+        }
+
+        // The layers of each origin have an order of their own.
+        const author = document.getElementById("author");
+        author.textContent = "@layer b, a; @layer a { p { height: 1px; } } @layer b { p { height: 2px; } }";
+        const first = internals.insertCSS("@layer a { p { width: 1px; } }", "user");
+        const second = internals.insertCSS("@layer b { p { width: 2px; } }", "user");
+        const height = () => getComputedStyle(target).height;
+        println(`the same names in author sheets: ${width(target)}, expected 2px, ${height()}, expected 1px`);
+        const before = internals.insertCSS("@layer c { p { width: 3px; } }", "user");
+        println(`another sheet: ${width(target)}, expected 3px`);
+        internals.removeCSSByHandle(before);
+        println(`without it: ${width(target)}, expected 2px`);
+        author.textContent = "";
+        println(`without author sheets: ${width(target)}, expected 2px`);
+        internals.removeCSSByHandle(first);
+        internals.removeCSSByHandle(second);
+
+        const frame = document.getElementById("frame");
+        await new Promise(resolve => frame.contentDocument?.getElementById("framed") ? resolve() : frame.addEventListener("load", resolve, { once: true }));
+        const framed = frame.contentDocument.getElementById("framed");
+        const handle = frame.contentWindow.internals.insertCSS(`@media (min-width: 200px) { @layer b, a; }
+            @layer a { p { width: 1px; } } @layer b { p { width: 2px; } }`, "user");
+        println(`order in a media query that matches: ${width(framed)}, expected 1px`);
+        frame.width = 100;
+        println(`that does not: ${width(framed)}, expected 2px`);
+        frame.width = 300;
+        println(`that does again: ${width(framed)}, expected 1px`);
+        frame.contentWindow.internals.removeCSSByHandle(handle);
+    });
+</script>
