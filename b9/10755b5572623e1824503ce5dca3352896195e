@@ -1,0 +1,15 @@
+Ladybird turns CRLF and CR into LF in text inserted into a text
+control. In an input, it drops the line breaks at the end and turns
+the rest into spaces. Blink does the same in TextFieldInputType::
+FilterBeforeTextInserted(), and WebKit in TextFieldInputType::
+handleBeforeTextInsertedEvent() and sanitizeValue(). Gecko does it
+in TextEditor::HandleNewLinesInStringForSingleLineEditor().
+
+With insertText and paste into an input, Chrome 159.0.8154.113, WebKit
+26.5 and Firefox 162.0.2 gave the same values as Ladybird. With nothing
+left to insert, Chrome fired no input event, as Ladybird does, and
+WebKit fired one with empty data. Chrome and WebKit gave the normalized
+text as the event’s data, and Firefox the text as given. With room for
+two characters under maxlength, Chrome and WebKit inserted “a ”, and
+Firefox only “a”. In a textarea, Chrome and WebKit gave null data, and
+Ladybird gives the normalized text, like the textarea’s own value.
