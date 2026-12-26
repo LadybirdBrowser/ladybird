@@ -2,8 +2,8 @@
 <script src="../include.js"></script>
 <script>
 // A video element plays the pictures of a canvas capture as they are, without the losses of an encoder: each pixel of
-// noise that changes with every picture keeps its value, and flat colors stay as they were drawn. The video keeps
-// showing the last picture while the canvas is idle.
+// noise that changes with every picture keeps its value, and so does each pixel of bands of color, next to another band
+// as well. The video keeps showing the last picture while the canvas is idle.
 asyncTest(async done => {
     internals.setAutoplayPolicy("allow-audio-and-video");
 
@@ -30,7 +30,7 @@ asyncTest(async done => {
         pictures.push(values);
     };
 
-    const bandColors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [128, 128, 128]];
+    const bandColors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [200, 30, 120]];
     const bandWidth = width / bandColors.length;
     const drawBands = () => {
         bandColors.forEach(([red, green, blue], index) => {
@@ -47,24 +47,20 @@ asyncTest(async done => {
         probeContext.drawImage(video, 0, 0, width, height);
         return probeContext.getImageData(0, 0, width, height).data;
     };
-    const isNear = (shown, expected) => Math.abs(shown - expected) <= 4;
     const showsNoise = (pixels, values) => {
         for (let index = 0; index < values.length; ++index) {
             const offset = index * 4;
-            if (!isNear(pixels[offset], values[index]) || !isNear(pixels[offset + 1], values[index]) || !isNear(pixels[offset + 2], values[index]))
+            if (pixels[offset] !== values[index] || pixels[offset + 1] !== values[index] || pixels[offset + 2] !== values[index])
                 return false;
         }
         return true;
     };
-    // The colors of a picture are kept at half its resolution, so the pixels next to the edge of a band are left out.
     const showsBands = pixels => {
-        for (let y = 2; y < height - 2; ++y) {
+        for (let y = 0; y < height; ++y) {
             for (let x = 0; x < width; ++x) {
-                if (x % bandWidth < 2 || x % bandWidth >= bandWidth - 2)
-                    continue;
                 const offset = (y * width + x) * 4;
                 const expected = bandColors[Math.floor(x / bandWidth)];
-                if (expected.some((value, channel) => Math.abs(pixels[offset + channel] - value) > 12))
+                if (expected.some((value, channel) => pixels[offset + channel] !== value))
                     return false;
             }
         }

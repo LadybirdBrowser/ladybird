@@ -21,21 +21,6 @@ use libmedia_rust::video_frame_metadata::VideoFrameMetadata;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
-// The CameraServer converts RGB into limited range by the BT.601 matrix, and YUV from a camera is taken to be the same.
-const CAMERA_PICTURE_CODE_POINTS: CodingIndependentCodePoints = CodingIndependentCodePoints::new(
-    ColorPrimaries::Unspecified,
-    TransferCharacteristics::Unspecified,
-    MatrixCoefficients::BT601,
-    VideoFullRangeFlag::Studio,
-);
-
-const SRGB_AS_BT601_LIMITED_RANGE: CodingIndependentCodePoints = CodingIndependentCodePoints::new(
-    ColorPrimaries::BT709,
-    TransferCharacteristics::SRGB,
-    MatrixCoefficients::BT601,
-    VideoFullRangeFlag::Studio,
-);
-
 const MAXIMUM_BUFFERS: usize = 8;
 
 type FeedDispatcher = DispatcherSlot<picture_feed_client::Endpoint, picture_feed_server::Endpoint>;
@@ -83,23 +68,40 @@ impl picture_feed_client::Handler for FeedHandler {
         if message.buffers.is_empty() || message.buffers.len() > MAXIMUM_BUFFERS {
             return Err(Misbehavior("Invalid picture buffer count"));
         }
-        let packing = match message.layout {
-            PictureLayout::I420 if message.pitch == 0 => PicturePacking::Adjacent,
+        // The CameraServer converts RGB into limited range by the BT.601 matrix, and YUV from a camera is taken to be the
+        // same. BGRA is kept as planes of full-range RGB, so that the picture loses nothing unless it is encoded.
+        let (packing, subsampling, matrix_coefficients, range) = match message.layout {
+            PictureLayout::I420 if message.pitch == 0 => (
+                PicturePacking::Adjacent,
+                Subsampling::yuv420(),
+                MatrixCoefficients::BT601,
+                VideoFullRangeFlag::Studio,
+            ),
             PictureLayout::I420 => return Err(Misbehavior("I420 picture with a pitch")),
-            PictureLayout::Bgra => PicturePacking::Bgra {
-                pitch: message.pitch as usize,
-            },
+            PictureLayout::Bgra => (
+                PicturePacking::Bgra {
+                    pitch: message.pitch as usize,
+                },
+                Subsampling::yuv444(),
+                MatrixCoefficients::Identity,
+                VideoFullRangeFlag::Full,
+            ),
         };
-        let cicp = match message.color {
-            PictureColor::Unspecified => CAMERA_PICTURE_CODE_POINTS,
-            PictureColor::Srgb => SRGB_AS_BT601_LIMITED_RANGE,
+        let (color_primaries, transfer_characteristics) = match message.color {
+            PictureColor::Unspecified => (ColorPrimaries::Unspecified, TransferCharacteristics::Unspecified),
+            PictureColor::Srgb => (ColorPrimaries::BT709, TransferCharacteristics::SRGB),
         };
         let metadata = VideoFrameMetadata {
             size: IntSize::new(message.width as i32, message.height as i32),
             bit_depth: 8,
-            subsampling: Subsampling::yuv420(),
+            subsampling,
             color_metadata: ColorMetadata {
-                cicp,
+                cicp: CodingIndependentCodePoints::new(
+                    color_primaries,
+                    transfer_characteristics,
+                    matrix_coefficients,
+                    range,
+                ),
                 ..Default::default()
             },
             ..Default::default()

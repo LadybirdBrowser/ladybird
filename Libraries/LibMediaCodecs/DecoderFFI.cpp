@@ -9,7 +9,6 @@
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegAudioEncoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoEncoder.h>
-#include <LibMediaCodecs/I420Conversion.h>
 
 static_assert(sizeof(LadybirdMediaBytes) == 16);
 static_assert(sizeof(LadybirdMediaDuration) == 16);
@@ -163,14 +162,6 @@ u32 ladybird_media_video_frame_pool_held_slot_count(VideoFramePool const* pool)
     return pool->held_slot_count();
 }
 
-bool ladybird_media_write_bgra_as_i420(i32 width, i32 height, u8 const* pixels, size_t byte_count, size_t pitch, u8* slot, size_t slot_size)
-{
-    auto planes = yuv_data_in_slot({ slot, slot_size }, { width, height }, 8, Subsampling::yuv420(), SRGB_AS_BT601_LIMITED_RANGE);
-    if (planes.is_error())
-        return false;
-    return !write_bgra_as_i420({ pixels, byte_count }, pitch, planes.value()).is_error();
-}
-
 DecoderError* ladybird_media_audio_encoder_create(CodecID codec_id, Audio::SampleSpecification const* specification, int bitrate, FFmpeg::FFmpegAudioEncoder** encoder, int* frame_size)
 {
     auto result = FFmpeg::FFmpegAudioEncoder::try_create(codec_id, *specification, bitrate);
@@ -211,12 +202,14 @@ DecoderError* ladybird_media_video_encoder_create(CodecID codec_id, u32 width, u
     return nullptr;
 }
 
-DecoderError* ladybird_media_video_encoder_load_picture(FFmpeg::FFmpegVideoEncoder* encoder, i32 width, i32 height, u8 bit_depth, bool subsampled_x, bool subsampled_y, u8 const* planes, size_t size)
+DecoderError* ladybird_media_video_encoder_load_picture(FFmpeg::FFmpegVideoEncoder* encoder, i32 width, i32 height, u8 bit_depth, bool subsampled_x, bool subsampled_y, u8 matrix_coefficients, u8 video_full_range_flag, u8 const* planes, size_t size)
 {
     VideoFrameMetadata metadata;
     metadata.size = { width, height };
     metadata.bit_depth = bit_depth;
     metadata.subsampling = { subsampled_x, subsampled_y };
+    metadata.color_metadata.cicp.set_matrix_coefficients(matrix_coefficients_from_code_point(matrix_coefficients));
+    metadata.color_metadata.cicp.set_video_full_range_flag(video_full_range_flag_from_code_point(video_full_range_flag));
     auto result = encoder->load_picture(metadata, { planes, size });
     if (result.is_error())
         return to_ffi_decoder_error(result.release_error());
