@@ -15,7 +15,7 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, NativeFunction, PropertyKey, Realm, Trace, Value};
+use libjs_rust::api::{Gc, GcWeak, Realm, Trace, Vm};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CloseWatcherException, CloseWatcherId, CloseWatcherScriptOps, InterfaceObjectRef,
     register_close_watcher_script_ops,
@@ -131,32 +131,32 @@ impl CloseWatcher {
             }
 
             // 2. Add the following steps to options["signal"]:
-            let algorithm = NativeFunction::create(
+            // 1. Destroy closeWatcher.
+            // NB: These are destroy_for_aborted_signal(). The window's close watcher manager holds this for as long as
+            //     closeWatcher is active, so a signal that outlives it has nothing left to destroy.
+            AbortSignal::add_abort_algorithm(
+                signal,
                 vm,
-                this,
-                |vm, this: &Ref<Self>| {
-                    // 1. Destroy closeWatcher.
-                    // NB: The signal runs its abort algorithms only after the constructor returns, once this's internal
-                    //     close watcher is set.
-                    dom_bindings::close_watcher_destroy(
-                        on_main_thread(vm),
-                        this.window.event_target_cell(),
-                        this.internal_close_watcher(),
-                    );
-                    Ok(Value::UNDEFINED)
-                },
-                0,
-                const { &PropertyKey::from_constant_string("") },
-                Some(realm),
-                None,
-                None,
+                AbortAlgorithm::DestroyCloseWatcher(GcWeak::new(vm.heap(), this)),
             );
-            signal.add_abort_algorithm(vm, AbortAlgorithm::Rust(algorithm));
         }
 
         // 4. Set this's internal close watcher to closeWatcher.
         this.internal_close_watcher.set(Some(close_watcher));
         Ok(this)
+    }
+
+    /// The steps that the constructor adds to its signal,
+    /// https://html.spec.whatwg.org/multipage/interaction.html#dom-closewatcher
+    pub(crate) fn destroy_for_aborted_signal(&self, vm: &Vm) {
+        // 1. Destroy closeWatcher.
+        // NB: The signal runs its abort algorithms only after the constructor returns, once this's internal close
+        //     watcher is set.
+        dom_bindings::close_watcher_destroy(
+            on_main_thread(vm),
+            self.window.event_target_cell(),
+            self.internal_close_watcher(),
+        );
     }
 
     fn internal_close_watcher(&self) -> CloseWatcherId {

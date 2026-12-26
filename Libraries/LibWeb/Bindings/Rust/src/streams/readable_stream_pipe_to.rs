@@ -385,7 +385,8 @@ impl PipeTo {
         // 4. If signal is not undefined, remove abortAlgorithm from signal.
         let signal = *this.signal.borrow();
         if let Some(signal) = signal {
-            signal.remove_abort_algorithm(
+            AbortSignal::remove_abort_algorithm(
+                signal,
                 vm,
                 this.signal_algorithm_id
                     .get()
@@ -600,8 +601,7 @@ pub(crate) fn readable_stream_pipe_to(
             None,
             None,
         );
-        let signal_id = signal
-            .add_abort_algorithm(vm, AbortAlgorithm::Rust(abort_algorithm))
+        let signal_id = AbortSignal::add_abort_algorithm(signal, vm, AbortAlgorithm::Rust(abort_algorithm))
             .expect("a signal that is not aborted takes algorithms");
         *this.signal.borrow_mut(vm) = Some(signal);
         this.signal_algorithm_id.set(Some(signal_id));
