@@ -1,0 +1,5 @@
+new tab: same icon in change, tab and get: true
+new tab: extension can display icon: true
+website: same icon in change, tab and get: true
+website URL preserved: true
+website: extension can display icon: true
