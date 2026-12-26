@@ -99,11 +99,12 @@ test("ArraySpeciesCreate at a site that sees arrays of a subclass too", () => {
                 const result = f(i & 1 ? subclassArray : [1, 2, 3]);
                 expect(result instanceof SubclassArray).toBe((i & 1) === 1);
             }
-            if (!jit.enabled || jit.forcesExits || jit.exitCount(f) === 0) break;
+            if (!jit.enabled || jit.forcesExits || jit.forcesDiscards) break;
+            // NB: The exit count of discarded code is 0 too.
+            if (jit.isCompiled(f) && jit.exitCount(f) === 0) break;
             expect(compilations).toBeLessThan(4);
             expect(jit.compile(f)).toBeTrue();
             ++compilations;
         }
-        expect(jit.isCompiled(f)).toBe(jit.enabled);
     }
 });
