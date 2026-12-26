@@ -1,0 +1,22 @@
+When Ladybird bundles Qt on Linux and the desktop selects Fcitx,
+Ladybird asks Qt to try Wayland text input, the requested plugin
+and then IBus. Unless the user set QT_IM_MODULES or IBUS_USE_PORTAL,
+Ladybird sets IBUS_USE_PORTAL=1. In Fcitx 5, IBusFrontendModule
+registers org.freedesktop.portal.IBus directly on the session bus,
+even on X11. So, this works without xdg-desktop-portal.
+
+In Qt 6.11.3, shouldConnectIbusPortal() checks if IBUS_USE_PORTAL
+is set. In portal mode, QIBusPlatformInputContextPrivate skips the
+ibus-daemon check, connects to the session bus and watches the portal
+service for restarts. QIBusPlatformInputContext::locale() returns
+the platform default. Qt skips the global engine lookup.
+
+On X11, Chrome’s GtkUiPlatformX11::CreateInputMethodContext() uses
+InputMethodContextImplGtk, which calls gtk_im_multicontext_new().
+GTK can load the system’s Fcitx module. On Wayland, Chrome uses
+WaylandInputMethodContext to speak text-input-v3 directly.
+
+Firefox’s IMContextWrapper uses a GTK 3 multicontext and passes
+keys to gtk_im_context_filter_keypress(). GTK can use its Wayland
+input context or load the Fcitx module provided by the system or
+the Flatpak runtime. These comparisons are from source.
