@@ -1,0 +1,17 @@
+Ladybird places a float beside a line that holds only its text-indent,
+even if the float doesn’t fit beside the indent. Once the line holds
+anything else, the indent counts toward the width in use.
+
+Blink’s InlineLayoutAlgorithm::PositionLeadingFloats() places the floats
+that come before any content without looking at the line at all. Gecko’s
+BlockReflowState::AddFloat() passes on no width limit from the line
+while nsLineLayout::LineIsEmpty() is true, which an indent doesn’t
+change. In WebKit, LineBuilder::shouldTryToPlaceFloatBox() lets a float
+overfill a line that has no runs yet.
+
+Compared by running 39 cases in Chrome 159.0.8154.113, Firefox 151.0,
+and WebKit 26.5, and Ladybird now matches them, but for text positions
+that depend on the font. The test leaves out the cases where the engines
+differ: a float after the start edge of a span with padding, a margin
+or a border (Chrome pushes it down, and so does Ladybird), after a wbr
+element, and after an inside list marker.
