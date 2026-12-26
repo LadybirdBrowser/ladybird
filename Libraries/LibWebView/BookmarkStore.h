@@ -92,6 +92,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     static BookmarkStore create(ByteString bookmarks_path, FaviconStore&);
+    static BookmarkStore create_transient(JsonArray const&, FaviconStore&);
 
     Vector<BookmarkItem> const& root_items() const { return m_items; }
 
@@ -129,6 +130,7 @@ private:
 
     Optional<BookmarkItem&> find_mutable_item_by_id(StringView id);
 
+    void load_items(JsonArray const&);
     void read_missing_favicons();
     bool cache_favicon(String const& favicon_hash);
 

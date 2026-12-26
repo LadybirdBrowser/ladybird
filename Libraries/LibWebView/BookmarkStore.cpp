@@ -216,12 +216,14 @@ BookmarkStore BookmarkStore::create(ByteString bookmarks_path, FaviconStore& fav
     }
 
     if (auto items = bookmarks_json.value().get_array(ITEMS_KEY); items.has_value())
-        store.m_items = parse_bookmark_items(*items);
+        store.load_items(*items);
+    return store;
+}
 
-    HashTable<String> ids;
-    make_ids_unique(store.m_items, ids);
-
-    store.read_missing_favicons();
+BookmarkStore BookmarkStore::create_transient(JsonArray const& items, FaviconStore& favicon_store)
+{
+    BookmarkStore store { {}, favicon_store };
+    store.load_items(items);
     return store;
 }
 
@@ -229,6 +231,14 @@ BookmarkStore::BookmarkStore(ByteString bookmarks_path, FaviconStore& favicon_st
     : m_bookmarks_path(move(bookmarks_path))
     , m_favicon_store(favicon_store)
 {
+}
+
+void BookmarkStore::load_items(JsonArray const& items)
+{
+    m_items = parse_bookmark_items(items);
+    HashTable<String> ids;
+    make_ids_unique(m_items, ids);
+    read_missing_favicons();
 }
 
 bool BookmarkStore::is_bookmarked(URL::URL const& url) const

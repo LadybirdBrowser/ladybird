@@ -37,6 +37,7 @@ set(SOURCES
     Extension.cpp
     ExtensionActions.cpp
     ExtensionBackgroundPage.cpp
+    ExtensionBookmarks.cpp
     ExtensionContentScripts.cpp
     ExtensionCookies.cpp
     ExtensionDownloads.cpp
