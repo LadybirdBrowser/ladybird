@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const property of ["width", "max-height", "min-inline-size", "flex-basis"]) {
+            const style = document.createElement("div").style;
+            for (const size of ["-10px", "-1%", "0px", "10%", "calc(-1px)"]) {
+                const value = `fit-content(${size})`;
+                style.removeProperty(property);
+                style.setProperty(property, value);
+                println(`${property}: ${value} -> ${style.getPropertyValue(property) || "invalid"}`);
+            }
+        }
+    });
+</script>

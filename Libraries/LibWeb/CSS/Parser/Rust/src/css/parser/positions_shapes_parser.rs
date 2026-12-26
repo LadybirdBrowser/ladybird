@@ -2187,13 +2187,15 @@ fn parse_fit_content(context: &ParseContext, property: u16, values: &[ComponentV
     if !equals_ascii_case_insensitive(name, b"fit-content") {
         return None;
     }
+    // https://drafts.csswg.org/css-sizing-4/#funcdef-width-fit-content
+    // fit-content(<length-percentage [0,∞]>)
     let mut tokens = TokenStream::new(arguments);
     let argument = parse_length_percentage_from_stream(
         context,
         property,
         &mut tokens,
-        NumericRange::INFINITE,
-        NumericRange::INFINITE,
+        NumericRange::NON_NEGATIVE,
+        NumericRange::NON_NEGATIVE,
     )?;
     tokens.discard_whitespace();
     if tokens.has_next_token() {
