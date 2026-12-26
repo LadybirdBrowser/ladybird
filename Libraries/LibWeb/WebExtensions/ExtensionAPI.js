@@ -3335,12 +3335,6 @@
         for (let i = 0; i < menuNames.length; ++i) {
             if (hasPermission(menuNames[i]) || (menuNames[i] === "contextMenus" && hasPermission("menus")))
                 api[menuNames[i]] = buildMenus(isChrome);
-            if (menuNames[i] === "menus" && api.menus !== undefined) {
-                api.menus.onShown = onMenuShown.event;
-                api.menus.onHidden = onMenuHidden.event;
-                // NB: No click tells of a target element, so none is found.
-                api.menus.getTargetElement = () => null;
-            }
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
@@ -3531,6 +3525,10 @@
                 }
             ),
             refresh: menusFunction("refresh", () => [], nothing, isChrome),
+            // NB: No click tells of a target element, so none is found.
+            getTargetElement: () => null,
+            onShown: onMenuShown.event,
+            onHidden: onMenuHidden.event,
             onClicked: onMenuClicked.event,
         };
     }
