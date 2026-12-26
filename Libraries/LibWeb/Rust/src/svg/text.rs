@@ -8,10 +8,10 @@
 //! that the href of a `<textPath>` or a `<pattern>` names.
 //! https://svgwg.org/svg2-draft/text.html
 
-use crate::css::parser::value_parser::{parse_attribute_as_css_type, parse_svg_presentation_attribute_as_css_type};
+use crate::css::parser::value_parser::parse_attribute_as_css_type;
 use crate::css::style::host_atoms;
 use crate::css::style_value::StyleValueData;
-use crate::css::value_codes::{VALUE_TYPE_ANGLE, VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
+use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -107,17 +107,6 @@ pub fn parse_svg_length_list(input: ak::Utf16StringUnits<'_>) -> Vec<LengthValue
             _ => LengthValue::Percentage(value),
         })
         .collect()
-}
-
-/// Parses a CSS number or angle and returns its value and optional angle unit index.
-pub fn parse_svg_angle(input: ak::Utf16StringUnits<'_>) -> Option<(f32, Option<u8>)> {
-    let input = code_units(input);
-    // FIXME: Support math functions, which do not parse to a literal number or angle.
-    match parse_svg_presentation_attribute_as_css_type(&[VALUE_TYPE_NUMBER, VALUE_TYPE_ANGLE], &input).as_deref() {
-        Some(StyleValueData::Number { value }) => Some((*value as f32, None)),
-        Some(StyleValueData::Angle { value, unit }) => Some((*value as f32, Some(*unit))),
-        _ => None,
-    }
 }
 
 fn length_list_attribute(element: Element<'_>, name: usize) -> Vec<FfiSvgLengthValue> {
