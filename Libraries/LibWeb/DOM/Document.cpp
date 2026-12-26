@@ -5271,7 +5271,7 @@ void Document::republish_custom_property_environments_for_style_update(Layout::B
     if (!m_custom_property_environments_need_republishing)
         return;
     m_custom_property_environments_need_republishing = false;
-    style_computer().style_engine().republish_element_custom_property_environments(read, *this);
+    CSS::StyleEngineFFI::rust_css_republish_element_custom_property_environments(this, &read);
 }
 
 void Document::sync_custom_property_registrations_to_rust()

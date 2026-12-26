@@ -173,16 +173,8 @@ pub(crate) struct RetainedCustomPropertyData {
 }
 
 impl RetainedCustomPropertyData {
-    /// # Safety
-    /// `data` must be a live `Web::CSS::CustomPropertyData`, which is a store the host holds a
-    /// reference to.
-    pub(super) unsafe fn retain(data: *const std::ffi::c_void) -> Self {
-        let store = data.cast::<crate::css::custom_properties::CustomPropertyStore>();
-        // SAFETY: Guaranteed by the caller: the store lives in an Arc.
-        unsafe { std::sync::Arc::increment_strong_count(store) };
-        Self {
-            store: unsafe { std::sync::Arc::from_raw(store) },
-        }
+    pub(super) fn new(store: std::sync::Arc<crate::css::custom_properties::CustomPropertyStore>) -> Self {
+        Self { store }
     }
 
     pub(crate) fn data(&self) -> *const std::ffi::c_void {

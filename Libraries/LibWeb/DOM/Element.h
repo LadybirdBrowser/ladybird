@@ -214,9 +214,6 @@ public:
     // Clears the style of a descendant of a display:none element, which has no box: a CSSOM read or the subtree's
     // reveal materializes it again. The style of an SVG element visible content can reference is computed again.
     void clear_computed_style_below_display_none(Layout::BegunRead const& read);
-    // The custom-property environment an engine-computed record was published with: the one the
-    // element inherits, or one the engine resolved over it. Nothing when it cannot be installed.
-    [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_environment_of_engine_record(Layout::BegunRead const& read, u64 environment, bool& installable) const;
     // Swaps in the style record the render side installed for the element, or for one of its synthetic
     // pseudo-elements, in its box too. The side effects of the move are left to apply_style_main_effects().
     void swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, CSS::StyleEngineFFI::Record const* record);
@@ -224,7 +221,6 @@ public:
     void swap_in_custom_highlight_style_record(CSS::StyleAtomID, CSS::StyleEngineFFI::Record const* record);
     // Moves the animation subtree style generation of the element and its ancestors.
     void note_subtree_style_moved();
-    [[nodiscard]] RefPtr<CSS::CustomPropertyData const> style_custom_property_environment(Layout::BegunRead const& read, CSS::InstalledStyle const&) const;
     // Performs the main-side effects of the element's move from `old_style_record`, if it held one, to the style
     // record it holds, which damages `invalidation`.
     void apply_style_main_effects(Layout::BegunRead const& read, CSS::MainEffects, CSS::LayoutTreeRebuildRoot, CSS::RequiredInvalidationAfterStyleChange const& invalidation, CSS::InstalledStyle const& old_style);
@@ -296,8 +292,6 @@ public:
     // Installs `style`, which the engine just published for the element or a pseudo-element of it, without asking the
     // engine for it.
     void refresh_computed_style(Layout::BegunRead const&, Optional<CSS::PseudoElement>, CSS::InstalledStyle);
-    // Install the custom properties beside a pseudo-element record the style engine derived.
-    void install_engine_pseudo_element_custom_property_data(Layout::BegunRead const& read, CSS::PseudoElement, u64 environment);
     void update_animated_properties(Badge<Web::Animations::EffectRef> const&, Optional<CSS::PseudoElement>, Web::Animations::EffectRef const&, Web::Animations::AnimationUpdateContext&);
 
     // The element that an element-reference pseudo-element of this element stands for.
@@ -357,7 +351,6 @@ public:
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
 
-    void set_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>);
     void replace_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
     [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data(Optional<CSS::PseudoElement>) const;
     // Whether the environment `custom_property_data()` answers is the overlay of what the element's or the
@@ -548,7 +541,6 @@ protected:
 private:
     void clear_custom_highlight_styles();
 
-    void install_custom_property_data(Layout::BegunRead const& read, Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
     void synchronize_style_attribute() const;
     bool style_attribute_is_watched_as_it_changes() const;
     Optional<size_t> find_attribute_index(Utf16FlyString const& qualified_name) const;

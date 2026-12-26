@@ -142,34 +142,6 @@ ComputedStyleRecordView StyleComputer::computed_style_record_view(InstalledStyle
     return ComputedStyleRecordView { style };
 }
 
-void StyleComputer::begin_style_installation()
-{
-    if (m_style_installation_depth++ == 0)
-        m_installation_subtree_style_generation = ++m_subtree_style_generation;
-}
-
-void StyleComputer::end_style_installation()
-{
-    VERIFY(m_style_installation_depth > 0);
-    if (--m_style_installation_depth == 0)
-        m_custom_property_environments_noted_during_installation.clear();
-}
-
-u64 StyleComputer::subtree_style_generation_for_move()
-{
-    if (m_style_installation_depth > 0)
-        return m_installation_subtree_style_generation;
-    return ++m_subtree_style_generation;
-}
-
-bool StyleComputer::custom_property_environment_needs_note(CustomPropertyData const& environment) const
-{
-    if (m_style_installation_depth == 0)
-        return true;
-    // NB: The table holds what it names, so no other environment can take an identity it remembers.
-    return m_custom_property_environments_noted_during_installation.set(environment.identity(), environment) == HashSetResult::InsertedNewEntry;
-}
-
 void StyleComputer::begin_style_record_view_epoch() const
 {
     if (m_style_record_view_epoch_depth++ == 0)
@@ -581,7 +553,7 @@ void StyleComputer::publish_animated_custom_properties(ComputedValuesFFI::Animat
     auto const* overlay = ComputedValuesFFI::rust_animation_working_set_custom_property_overlay(&working_set, holds_animation_overlay ? data->rust_store() : nullptr, base ? base->rust_store() : nullptr);
     if (!overlay)
         return;
-    auto overlay_data = CustomPropertyData::create({}, nullptr, overlay);
+    auto overlay_data = CustomPropertyData::adopt(overlay);
 
     if (!animated_custom_properties_may_move(abstract_element, result.animated_custom_property_count))
         return;
@@ -1036,95 +1008,6 @@ Vector<PresentationalHint> StyleComputer::collect_presentational_hint_properties
     // NB: The style engine ignores hints that are the ones it has.
     record_element_presentational_hint_properties(element, properties);
     return properties;
-}
-
-static OrderedHashMap<Utf16FlyString, StyleProperty> own_values_of_custom_property_store(void const* store)
-{
-    OrderedHashMap<Utf16FlyString, StyleProperty> own_values;
-    ComputedValuesFFI::rust_custom_property_store_for_each_own_entry(store, &own_values, [](void* context, size_t name_raw, bool important, void const* data) {
-        auto& own_values = *static_cast<OrderedHashMap<Utf16FlyString, StyleProperty>*>(context);
-        own_values.set(
-            Utf16FlyString::from_raw(name_raw),
-            StyleProperty {
-                .important = important ? Important::Yes : Important::No,
-                .property_id = PropertyID::Custom,
-                .value = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(data))),
-            });
-    });
-    return own_values;
-}
-
-RefPtr<CustomPropertyData const> StyleComputer::engine_custom_property_declarations_over(Layout::BegunRead const& read, u64 identity, RefPtr<CustomPropertyData const> const& inherited) const
-{
-    if (!m_style_engine.is_engine_custom_property_environment(read, identity))
-        return {};
-    u64 parent_identity = 0;
-    auto const* store = StyleEngineFFI::style_engine_borrow_engine_custom_property_environment(m_style_engine.host(), &read, identity, &parent_identity);
-    if (!store)
-        return {};
-    auto own_values = own_values_of_custom_property_store(store);
-    ComputedValuesFFI::rust_custom_property_store_destroy(store);
-    return CustomPropertyData::create(move(own_values), inherited);
-}
-
-RefPtr<CustomPropertyData const> StyleComputer::engine_custom_property_environment(Layout::BegunRead const& read, u64 identity, RefPtr<CustomPropertyData const> const& inherited) const
-{
-    if (!m_style_engine.is_engine_custom_property_environment(read, identity))
-        return {};
-    u64 parent_identity = 0;
-    auto const* store = StyleEngineFFI::style_engine_borrow_engine_custom_property_environment(m_style_engine.host(), &read, identity, &parent_identity);
-    if (!store)
-        return {};
-    if (parent_identity != (inherited ? inherited->identity() : 0)) {
-        ComputedValuesFFI::rust_custom_property_store_destroy(store);
-        return {};
-    }
-    // NB: The environment is the store, whose reference the engine handed over.
-    return CustomPropertyData::create({}, inherited, store);
-}
-
-RefPtr<CustomPropertyData const> StyleComputer::inheritable_custom_property_environment(Layout::BegunRead const& read, CustomPropertyData const& environment) const
-{
-    // NB: What an environment the style engine resolved hands down is the engine's to name, under the registrations as
-    //     they are now: the environments its records resolve over the element's are built over that one.
-    if (m_style_engine.is_engine_custom_property_environment(read, environment.identity())) {
-        auto inheritable = StyleEngineFFI::style_engine_inheritable_custom_property_environment(m_style_engine.host(), &read, environment.identity());
-        if (!inheritable)
-            return nullptr;
-        return CustomPropertyData::of_store(reinterpret_cast<void const*>(static_cast<FlatPtr>(inheritable)));
-    }
-
-    // What one built here hands down is kept by its identity, under the registrations it was made under, so that every
-    // child inherits the same environment.
-    auto generation = document().custom_property_registration_generation();
-    if (m_inheritable_custom_property_environments_generation != generation) {
-        m_inheritable_custom_property_environments.clear();
-        m_inheritable_custom_property_environments_generation = generation;
-    }
-    if (auto existing = m_inheritable_custom_property_environments.get(environment.identity()); existing.has_value())
-        return existing->hands_down_itself ? RefPtr<CustomPropertyData const> { environment } : existing->inheritable;
-
-    RefPtr<CustomPropertyData const> inheritable_parent;
-    if (auto parent = environment.parent())
-        inheritable_parent = inheritable_custom_property_environment(read, *parent);
-    auto inheritable = environment.inheritable_impl(
-        inheritable_parent,
-        [&](Utf16FlyString const& name) { return document().get_registered_custom_property(name); });
-    bool const hands_down_itself = inheritable.ptr() == &environment;
-    m_inheritable_custom_property_environments.set(environment.identity(),
-        InheritableCustomPropertyEnvironment {
-            .environment = environment,
-            .inheritable = hands_down_itself ? nullptr : inheritable,
-            .hands_down_itself = hands_down_itself,
-        });
-    return inheritable;
-}
-
-// An environment nothing but the table holds is one no element is in, and the table is the only
-// thing keeping it - and what it hands down - alive.
-void StyleComputer::sweep_custom_property_environments() const
-{
-    m_inheritable_custom_property_environments.remove_all_matching([](auto&, InheritableCustomPropertyEnvironment const& entry) { return entry.environment->ref_count() == 1; });
 }
 
 CSSPixels StyleComputer::default_user_font_size()

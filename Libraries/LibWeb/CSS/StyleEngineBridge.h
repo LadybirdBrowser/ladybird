@@ -72,7 +72,6 @@ void style_engine_set_held_pseudo_style_record(DocumentHost const*, StyleNodeID 
 u32 style_engine_connected_element_count(DocumentHost const*, BegunRead const*);
 bool style_engine_self_check_is_enabled(DocumentHost const*);
 bool style_engine_flown_update_awaits_self_check(DocumentHost const*);
-bool style_engine_custom_property_environment_is_engine_made(DocumentHost const*, BegunRead const*, u64 identity);
 bool style_engine_pending_transaction_may_affect_layout_geometry(DocumentHost const*, BegunRead const*);
 void style_engine_defer_pending_transaction_for_geometry_read(DocumentHost const*, BegunRead const*);
 bool style_engine_begin_deferred_geometry_transaction_flush(DocumentHost const*, BegunRead const*);
@@ -165,8 +164,6 @@ public:
     // Whether the document had @starting-style rules as the last style update gathered its inputs.
     [[nodiscard]] bool last_style_update_has_starting_style_rules() const { return m_last_style_update_has_starting_style_rules; }
     [[nodiscard]] bool has_size_dependent_starting_style();
-    // Whether the environment `identity` names is one the engine resolved.
-    [[nodiscard]] bool is_engine_custom_property_environment(Layout::BegunRead const& read, u64 identity) const { return identity && StyleEngineFFI::style_engine_custom_property_environment_is_engine_made(host(), &read, identity); }
 
     // A name both a selector and the DOM produce as text, with no interned identity on either side:
     // a language subtag and a `:dir()` keyword. Matched ASCII case-insensitively.
@@ -314,11 +311,6 @@ public:
 
     // Give the engine the document's @font-face table and cascade memo, when they moved since it was last given them.
     void publish_font_faces(DOM::Document const&);
-
-    // The custom-property environment each element holds is kept here; the element keeps none of its own.
-    void set_element_custom_property_data(Layout::BegunRead const& read, DOM::Element const&, CustomPropertyData const*, IsAnimationOverlay);
-    void note_element_custom_property_environments(Layout::BegunRead const& read, DOM::Element const&, CustomPropertyData const&, IsAnimationOverlay);
-    void republish_element_custom_property_environments(Layout::BegunRead const& read, DOM::Document&);
 
     // The render state that owns the engine, which the document's layout node arena shares.
     [[nodiscard]] Layout::RenderDocument& render_document() { return *m_render_document; }

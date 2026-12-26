@@ -780,54 +780,6 @@ bool StyleEngine::begin_deferred_geometry_transaction_flush(Layout::BegunRead co
     return StyleEngineFFI::style_engine_begin_deferred_geometry_transaction_flush(m_render_document->host(), &read);
 }
 
-// Resolves the children's environments over what the element hands down, and substitutes the element's own values under
-// what its animations sampled, laid over what its style resolves to: name the environment the element holds, and the
-// one its animation overlay lies over, with what each hands down under the registrations as they are now.
-void StyleEngine::note_element_custom_property_environments(Layout::BegunRead const& read, DOM::Element const& element, CustomPropertyData const& data, IsAnimationOverlay is_animation_overlay)
-{
-    auto note = [&](CustomPropertyData const& environment) {
-        // NB: Many elements of an installation take one environment, which the render side keeps by identity.
-        if (!element.document().style_computer().custom_property_environment_needs_note(environment))
-            return;
-        auto inheritable = environment.inheritable(read, element.document());
-        StyleEngineFFI::style_engine_note_custom_property_environment(host(), environment.identity(), environment.rust_store(),
-            inheritable ? inheritable->identity() : 0, inheritable ? inheritable->rust_store() : nullptr);
-    };
-    if (is_animation_overlay == IsAnimationOverlay::Yes) {
-        if (auto base = data.parent())
-            note(*base);
-    }
-    note(data);
-}
-
-void StyleEngine::set_element_custom_property_data(Layout::BegunRead const& read, DOM::Element const& element, CustomPropertyData const* data, IsAnimationOverlay is_animation_overlay)
-{
-    auto const* base = is_animation_overlay == IsAnimationOverlay::Yes ? data->parent().ptr() : data;
-    if (data)
-        note_element_custom_property_environments(read, element, *data, is_animation_overlay);
-    StyleEngineFFI::style_engine_set_element_custom_property_data(m_render_document->host(), element.style_node_id().value(), data, data ? data->identity() : 0, is_animation_overlay == IsAnimationOverlay::Yes,
-        base ? base->identity() : 0);
-}
-
-// The registrations decide what an environment hands down, and the engine resolves a child's environment over what
-// its parent's hands down as the host last named it. Once the registrations change, name it again for every
-// environment an element holds, so a child the engine styles from here on gets an environment the host can install.
-void StyleEngine::republish_element_custom_property_environments(Layout::BegunRead const& read, DOM::Document& document)
-{
-    struct Context {
-        StyleEngine& style_engine;
-        Layout::BegunRead const& read;
-        GC::Ref<DOM::Document> document;
-    } context { *this, read, document };
-    StyleEngineFFI::style_engine_for_each_element_custom_property_environment(host(), &read, &context, [](void* context_pointer, u32 style_node, void const* data) {
-        auto& context = *static_cast<Context*>(context_pointer);
-        auto element = context.document->style_computer().element_for_style_node(StyleNodeID { style_node });
-        if (!element)
-            return;
-        context.style_engine.note_element_custom_property_environments(context.read, *element, *static_cast<CustomPropertyData const*>(data), element->custom_property_data_is_animation_overlay({}) ? IsAnimationOverlay::Yes : IsAnimationOverlay::No);
-    });
-}
-
 static_assert(to_underlying(PseudoElement::KnownPseudoElementCount) <= 64);
 
 // The engine resolves fonts against the @font-face table and cascade memo it was given, at the generation of the
