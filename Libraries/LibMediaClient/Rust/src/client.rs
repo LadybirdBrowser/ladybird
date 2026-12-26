@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::connection::{CancellableWait, ServerConnection, ServerDispatcherSlot, ServerEnd, connect_to_server};
+use crate::connection::{ServerConnection, ServerDispatcherSlot, ServerEnd, connect_to_server};
 use crate::event_loop::current_event_loop;
 use crate::ipc_types::{media_client, media_server};
 use crate::promise::Promise;
@@ -20,8 +20,8 @@ use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, ThreadBound, Timer};
-use libipc_rust::RequestError;
 use libipc_rust::wire::{EndpointMessage, Misbehavior, SyncMessage};
+use libipc_rust::{CancellableWait, RequestError};
 use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
