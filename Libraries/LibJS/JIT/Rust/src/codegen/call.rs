@@ -443,7 +443,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 // Reading the length and elements of a packed array cannot run JS.
                 // Until the stub calls the target we can still fall back to the original call.
                 self.load_call_operand(value, CallOperand::Slot(list))?;
-                self.branch_unless_elements_kind(value, array, ElementsKind::Packed, slow);
+                self.unbox_object_or_branch(array, value, slow);
+                self.branch_unless_elements_kind(array, ElementsKind::Packed, slow);
                 self.masm
                     .load16(scratch, &Address::new(array, self.runtime.offsets.object_flags as i32));
                 self.masm.branch_test32(

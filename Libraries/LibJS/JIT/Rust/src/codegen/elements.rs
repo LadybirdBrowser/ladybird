@@ -48,12 +48,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// Continues where `value` is a typed array, of any kind, with its
-    /// address in `object`, and branches to `fail` otherwise.
-    fn branch_unless_typed_array(&mut self, value: Gpr, object: Gpr, fail: Label) {
+    /// Continues where the object at `object` is a typed array, of any
+    /// kind, and branches to `fail` otherwise.
+    fn branch_unless_typed_array(&mut self, object: Gpr, fail: Label) {
         let scratch = self.pinned.scratch;
-        self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, fail);
-        self.emit_unbox_cell(object, value);
         self.masm
             .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
         self.masm.branch_test32(
@@ -64,13 +62,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
     }
 
-    /// Continues where `value` is an object whose elements are of `kind`,
-    /// with its address in `object`, and branches to `fail` otherwise.
-    pub(super) fn branch_unless_elements_kind(&mut self, value: Gpr, object: Gpr, kind: ElementsKind, fail: Label) {
+    /// Continues where the elements of the object at `object` are of `kind`,
+    /// and branches to `fail` otherwise.
+    pub(super) fn branch_unless_elements_kind(&mut self, object: Gpr, kind: ElementsKind, fail: Label) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         if let ElementsKind::TypedArray(element) = kind {
-            self.branch_unless_typed_array(value, object, fail);
+            self.branch_unless_typed_array(object, fail);
             self.masm
                 .load8(scratch, &Address::new(object, layout.typed_array_kind as i32));
             let kind_value = self.typed_array_kind_value(element);
@@ -78,8 +76,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 .branch32_imm(Condition::NotEqual, scratch, i32::from(kind_value), fail);
             return;
         }
-        self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, fail);
-        self.emit_unbox_cell(object, value);
         self.masm
             .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
         self.masm.branch_test32(
@@ -129,25 +125,25 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     pub(super) fn emit_check_elements(&mut self, node: NodeId, kind: ElementsKind) {
         let exit = self.exit_site(node);
-        let (value, object) = (self.input(node, 0), self.temp(node, 0));
-        self.branch_unless_elements_kind(value, object, kind, exit);
+        let object = self.temp(node, 0);
+        self.unbox_object_input_or_branch(object, node, 0, exit);
+        self.branch_unless_elements_kind(object, kind, exit);
     }
 
     /// A `CheckTypedArray` node.
     pub(super) fn emit_check_typed_array(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
-        let (value, object) = (self.input(node, 0), self.temp(node, 0));
-        self.branch_unless_typed_array(value, object, exit);
+        let object = self.temp(node, 0);
+        self.unbox_object_input_or_branch(object, node, 0, exit);
+        self.branch_unless_typed_array(object, exit);
     }
 
     /// A `CheckArray` node. The magical length flag is set when an array is
     /// created and never changes, regardless of its elements storage kind.
     pub(super) fn emit_check_array(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
-        let (value, object) = (self.input(node, 0), self.temp(node, 0));
-        let scratch = self.pinned.scratch;
-        self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, exit);
-        self.emit_unbox_cell(object, value);
+        let (object, scratch) = (self.temp(node, 0), self.pinned.scratch);
+        self.unbox_object_input_or_branch(object, node, 0, exit);
         self.masm
             .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
         self.masm.branch_test32(
@@ -167,13 +163,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         target: Label,
         invert: bool,
     ) {
-        let (value, object) = (self.input(node, 0), self.temp(node, 0));
+        let object = self.temp(node, 0);
         if invert {
-            self.branch_unless_elements_kind(value, object, kind, target);
+            self.unbox_object_input_or_branch(object, node, 0, target);
+            self.branch_unless_elements_kind(object, kind, target);
             return;
         }
         let other = self.masm.new_label();
-        self.branch_unless_elements_kind(value, object, kind, other);
+        self.unbox_object_input_or_branch(object, node, 0, other);
+        self.branch_unless_elements_kind(object, kind, other);
         self.masm.jump(target);
         self.masm.bind(other);
     }
