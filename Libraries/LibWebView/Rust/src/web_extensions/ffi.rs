@@ -345,7 +345,11 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     update(
         &mut ffi_extension.rules,
         declarative_net_request::permitted(permissions),
-        || Some(Rules::new(registry.storage_directory(&extension.uuid))),
+        || {
+            let mut rules = Rules::new(registry.storage_directory(&extension.uuid));
+            rules.load_static(extension);
+            Some(rules)
+        },
     );
     if let Some(rules) = &mut ffi_extension.rules {
         rules.permissions_did_change();
@@ -431,6 +435,7 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
         ffi_extension.downloads = ExtensionDownloads::default();
     }
     ffi_extension.downloads.private_browsing_allowed = extension.private_browsing_allowed;
+    ffi_extension.downloads.has_cookies_permission = permissions.has("cookies");
     // NB: An extension that loses the sessions permission loses the session IDs that it was given.
     if !permissions.has("sessions") {
         ffi_extension.session_ids = SessionIds::default();
@@ -1932,6 +1937,8 @@ pub enum FfiDownloadsAnswerKind {
     /// The Hub starts the download of the JSON `{ "url", "filename" }`, the file name being null to name the file
     /// after the URL, and the call resolves with its ID.
     Start,
+    Pause,
+    Resume,
     /// The Hub cancels the download of the JSON ID, and the call resolves.
     Cancel,
     /// The Hub forgets the downloads of the JSON list of IDs, and the call resolves with it.
@@ -1970,10 +1977,17 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_request(
             Ok(downloads::Outcome::Result(value)) => (FfiDownloadsAnswerKind::Result, value.to_string(), false),
             Ok(downloads::Outcome::Start(request)) => (
                 FfiDownloadsAnswerKind::Start,
-                serde_json::json!({ "url": request.url, "filename": request.filename, "incognito": request.incognito })
-                    .to_string(),
+                serde_json::json!({
+                    "url": request.url,
+                    "filename": request.filename,
+                    "incognito": request.incognito,
+                    "allowHttpErrors": request.allow_http_errors,
+                })
+                .to_string(),
                 request.save_as,
             ),
+            Ok(downloads::Outcome::Pause(id)) => (FfiDownloadsAnswerKind::Pause, id.to_string(), false),
+            Ok(downloads::Outcome::Resume(id)) => (FfiDownloadsAnswerKind::Resume, id.to_string(), false),
             Ok(downloads::Outcome::Cancel(id)) => (FfiDownloadsAnswerKind::Cancel, id.to_string(), false),
             Ok(downloads::Outcome::Erase(ids)) => (FfiDownloadsAnswerKind::Erase, Value::from(ids).to_string(), false),
             Err(error) => (FfiDownloadsAnswerKind::Error, error, false),
@@ -1996,6 +2010,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
     id: u64,
     url: FfiBytes,
     filename: FfiBytes,
+    mime_type: FfiBytes,
     total_bytes: i64,
     private_session: u64,
     ctx: *mut c_void,
@@ -2004,13 +2019,24 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (url, filename) = unsafe { (url.to_string_lossy(), filename.to_string_lossy()) };
+        let (url, filename, mime_type) = unsafe {
+            (
+                url.to_string_lossy(),
+                filename.to_string_lossy(),
+                mime_type.to_string_lossy(),
+            )
+        };
         let total_bytes = u64::try_from(total_bytes).ok();
         let private_session = (private_session != 0).then_some(private_session);
-        let (item, evicted) =
-            extension
-                .downloads
-                .created(id, &url, &filename, total_bytes, private_session, alarms::now());
+        let (item, evicted) = extension.downloads.created(
+            id,
+            &url,
+            &filename,
+            &mime_type,
+            total_bytes,
+            private_session,
+            alarms::now(),
+        );
         report(ctx, on_json, &item.to_string());
         for id in evicted {
             // SAFETY: The caller passes a callback for `ctx`.
@@ -2023,6 +2049,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
 #[repr(u8)]
 pub enum FfiDownloadState {
     InProgress,
+    Paused,
     Interrupted,
     Complete,
 }
@@ -2041,6 +2068,8 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
     state: FfiDownloadState,
     error: FfiBytes,
     filename: FfiBytes,
+    mime_type: FfiBytes,
+    redirected_url: FfiBytes,
     bytes_received: u64,
     total_bytes: i64,
     ctx: *mut c_void,
@@ -2048,22 +2077,33 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
 ) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (error, filename) = unsafe { (error.to_string_lossy(), filename.to_string_lossy()) };
+        let (error, filename, mime_type, redirected_url) = unsafe {
+            (
+                error.to_string_lossy(),
+                filename.to_string_lossy(),
+                mime_type.to_string_lossy(),
+                redirected_url.to_string_lossy(),
+            )
+        };
         if extension.downloads.item(id).is_none() {
             return false;
         }
-        let state = match state {
-            FfiDownloadState::InProgress => downloads::State::InProgress,
-            FfiDownloadState::Interrupted => downloads::State::Interrupted,
-            FfiDownloadState::Complete => downloads::State::Complete,
+        let (state, paused) = match state {
+            FfiDownloadState::InProgress => (downloads::State::InProgress, false),
+            FfiDownloadState::Paused => (downloads::State::InProgress, true),
+            FfiDownloadState::Interrupted => (downloads::State::Interrupted, false),
+            FfiDownloadState::Complete => (downloads::State::Complete, false),
         };
         let error = (!error.is_empty()).then_some(error.as_str());
         let total_bytes = u64::try_from(total_bytes).ok();
         let progress = downloads::Progress {
             state,
+            paused,
             error,
             filename: &filename,
             bytes_received,
+            mime_type: &mime_type,
+            redirected_url: (!redirected_url.is_empty()).then_some(redirected_url.as_str()),
             total_bytes,
         };
         if let Some(delta) = extension.downloads.changed(id, &progress, alarms::now()) {
@@ -2291,7 +2331,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             document: (document_namespace_id, document_local_id),
             is_content_script,
             storage: extension.storage.as_mut(),
-            rules: extension.rules.as_mut(),
+            rules: extension.rules.as_mut().map(|rules| (rules, &extension.extension)),
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),
             menus: extension.menus.as_mut(),

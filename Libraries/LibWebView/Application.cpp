@@ -4336,9 +4336,14 @@ void Application::process_did_exit(Process&& process, Optional<int> exit_status)
     CrashReportOutbox::the().reports_changed();
 }
 
+ErrorOr<ByteString> Application::default_download_directory() const
+{
+    return ensure_downloads_directory();
+}
+
 ErrorOr<LexicalPath> Application::default_path_for_downloaded_file(ByteString const& file) const
 {
-    auto downloads_directory = TRY(ensure_downloads_directory());
+    auto downloads_directory = TRY(default_download_directory());
     return m_file_downloader.free_destination(downloads_directory, Web::sanitize_suggested_download_filename(file));
 }
 

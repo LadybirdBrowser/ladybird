@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+mod static_rules;
+mod transform;
+
 use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -12,16 +15,24 @@ use std::path::{Path, PathBuf};
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::is_extension_scheme;
+use regex::bytes::{Captures, Regex, RegexBuilder};
 use serde_json::{Value, json};
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
 
+use super::api::expect_properties;
 use super::manifest::Permissions;
 use super::parse_url;
 use super::profile_files::{self, MissingDirectory};
 use super::web_request::{self, Header};
+use static_rules::{
+    DISABLED_RULE_LIMIT, DisabledRules, ENABLED_RULESET_LIMIT, RULESET_LIMIT, STATIC_RULE_LIMIT, StaticRuleset,
+};
+use transform::UrlTransform;
 
 const LIMIT: usize = 5000;
+const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
+const REGEX_LIMIT: usize = 1000;
 const REQUEST_METHODS: &[&str] = &[
     "connect", "delete", "get", "head", "options", "other", "patch", "post", "put",
 ];
@@ -32,14 +43,16 @@ pub fn permitted(permissions: &Permissions) -> bool {
 
 pub fn constants() -> Value {
     json!({
+        "DYNAMIC_RULESET_ID": "_dynamic",
+        "SESSION_RULESET_ID": "_session",
         "MAX_NUMBER_OF_DYNAMIC_RULES": LIMIT,
         "MAX_NUMBER_OF_SESSION_RULES": LIMIT,
         "MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES": LIMIT,
-        "MAX_NUMBER_OF_REGEX_RULES": 1000,
-        "GUARANTEED_MINIMUM_STATIC_RULES": 30000,
-        "MAX_NUMBER_OF_STATIC_RULESETS": 100,
-        "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": 20,
-        "MAX_NUMBER_OF_DISABLED_STATIC_RULES": 5000,
+        "MAX_NUMBER_OF_REGEX_RULES": REGEX_LIMIT,
+        "GUARANTEED_MINIMUM_STATIC_RULES": STATIC_RULE_LIMIT,
+        "MAX_NUMBER_OF_STATIC_RULESETS": RULESET_LIMIT,
+        "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": ENABLED_RULESET_LIMIT,
+        "MAX_NUMBER_OF_DISABLED_STATIC_RULES": DISABLED_RULE_LIMIT,
     })
 }
 
@@ -330,6 +343,10 @@ fn validate_headers(headers: &[Value]) -> Result<(), String> {
         return Err("Too many headers".into());
     }
     for op in headers {
+        expect_properties(
+            op.as_object().ok_or("Invalid header operation")?,
+            &["header", "operation", "value"],
+        )?;
         let name = op["header"].as_str().unwrap_or_default();
         if name.is_empty() {
             return Err("header must be non-empty".into());
@@ -364,9 +381,66 @@ enum Kind {
     Headers,
 }
 
-fn validate_action(action: &Value) -> Result<Kind, String> {
+// Firefox uses the substitution as the whole destination URL, even for an unanchored
+// match. A backslash quotes another backslash or introduces a single capture number.
+// With no captures, check the template when installing the rule.
+fn expand_substitution(template: &str, captures: Option<&Captures<'_>>) -> Option<String> {
+    if template.len() > MAX_URL_LENGTH {
+        return None;
+    }
+    let mut result = String::new();
+    let mut chars = template.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            result.push(ch);
+        } else {
+            match chars.next()? {
+                '\\' => result.push('\\'),
+                digit @ '0'..='9' => {
+                    let index = digit as usize - '0' as usize;
+                    if let Some(group) = captures.and_then(|captures| captures.get(index)) {
+                        if result.len() + group.len() > MAX_URL_LENGTH {
+                            return None;
+                        }
+                        result.push_str(std::str::from_utf8(group.as_bytes()).ok()?);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        if result.len() > MAX_URL_LENGTH {
+            return None;
+        }
+    }
+    Some(result)
+}
+
+const REDIRECT_FIELDS: &[&str] = &["url", "extensionPath", "regexSubstitution", "transform"];
+
+fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
+    expect_properties(
+        action.as_object().ok_or("Missing rule action")?,
+        &["type", "redirect", "requestHeaders", "responseHeaders"],
+    )?;
+    if !action["redirect"].is_null() {
+        let redirect = action["redirect"].as_object().ok_or("Invalid redirect")?;
+        expect_properties(redirect, REDIRECT_FIELDS)?;
+        for key in ["url", "extensionPath", "regexSubstitution"] {
+            if redirect
+                .get(key)
+                .is_some_and(|value| !value.is_null() && !value.is_string())
+            {
+                return Err(format!("Expected a string for redirect.{key}"));
+            }
+        }
+    }
     let request = array(action, "requestHeaders")?;
     let response = array(action, "responseHeaders")?;
+    if (request.is_empty() && !action["requestHeaders"].is_null())
+        || (response.is_empty() && !action["responseHeaders"].is_null())
+    {
+        return Err("Header operations must not be empty".into());
+    }
     validate_headers(request)?;
     validate_headers(response)?;
     match action["type"].as_str() {
@@ -375,24 +449,29 @@ fn validate_action(action: &Value) -> Result<Kind, String> {
         Some("upgradeScheme") => Ok(Kind::Upgrade),
         Some("redirect") => {
             let redirect = &action["redirect"];
-            // FIXME: Support redirect.transform and regex substitutions.
-            if !redirect["transform"].is_null() || !redirect["regexSubstitution"].is_null() {
-                return Err("Unsupported redirect".into());
-            }
-            match (&redirect["extensionPath"], &redirect["url"]) {
-                (Value::String(path), Value::Null) => {
+            match (&redirect["extensionPath"], &redirect["url"], &redirect["regexSubstitution"], &redirect["transform"]) {
+                (Value::String(path), Value::Null, Value::Null, Value::Null) => {
                     if !path.starts_with('/') {
                         return Err("redirect.extensionPath should start with a '/'".into());
                     }
                 }
-                (Value::Null, Value::String(text)) => {
+                (Value::Null, Value::String(text), Value::Null, Value::Null) => {
                     if !parse_url(text).is_some_and(|url| {
                         matches!(url.scheme(), "http" | "https" | "ws" | "wss") || is_extension_scheme(url.scheme())
                     }) {
                         return Err("Invalid redirect URL".into());
                     }
                 }
-                (Value::Null, Value::Null) => return Err("A redirect rule must have a non-empty action.redirect object".into()),
+                (Value::Null, Value::Null, Value::String(template), Value::Null) => {
+                    if condition["regexFilter"].is_null() {
+                        return Err("regexSubstitution requires a regexFilter".into());
+                    }
+                    if expand_substitution(template, None).is_none() {
+                        return Err("Invalid regexSubstitution".into());
+                    }
+                }
+                (Value::Null, Value::Null, Value::Null, Value::Null) => return Err("A redirect rule must have a non-empty action.redirect object".into()),
+                (Value::Null, Value::Null, Value::Null, _) => (),
                 _ => return Err("redirect.url, redirect.extensionPath, redirect.transform and redirect.regexSubstitution are mutually exclusive".into()),
             }
             Ok(Kind::Redirect)
@@ -425,6 +504,44 @@ const CONDITION_FIELDS: &[&str] = &[
     "excludedTabIds",
 ];
 
+// Request filters run synchronously in the Hub. Compile them once with a non-backtracking
+// engine and bound both the source and the compiled program. Match the ASCII serialization
+// of the URL, including its percent escapes, without Unicode case folding.
+fn compile_regex(pattern: &str, sensitive: bool) -> Result<Regex, &'static str> {
+    if pattern.is_empty() || !pattern.is_ascii() {
+        return Err("syntaxError");
+    }
+    if pattern.len() > 4096 {
+        return Err("memoryLimitExceeded");
+    }
+    RegexBuilder::new(pattern)
+        .unicode(false)
+        .case_insensitive(!sensitive)
+        .size_limit(16 * 1024)
+        .build()
+        .map_err(|error| match error {
+            regex::Error::CompiledTooBig(_) => "memoryLimitExceeded",
+            _ => "syntaxError",
+        })
+}
+
+fn is_regex_supported(arguments: &[Value]) -> Result<Value, String> {
+    let [options] = arguments else {
+        return Err("Expected regex options".into());
+    };
+    let pattern = options["regex"].as_str().ok_or("Expected a regular expression")?;
+    // The engine always supports capturing groups, even when requireCapturing is omitted.
+    for key in ["isCaseSensitive", "requireCapturing"] {
+        if !matches!(options[key], Value::Null | Value::Bool(_)) {
+            return Err(format!("{key} must be a boolean"));
+        }
+    }
+    Ok(match compile_regex(pattern, options["isCaseSensitive"] == true) {
+        Ok(_) => json!({ "isSupported": true }),
+        Err(reason) => json!({ "isSupported": false, "reason": reason }),
+    })
+}
+
 fn validate_condition(condition: &Value, session: bool) -> Result<(), String> {
     let Some(fields) = condition.as_object() else {
         return Err("Missing rule condition".into());
@@ -432,9 +549,8 @@ fn validate_condition(condition: &Value, session: bool) -> Result<(), String> {
     if fields.keys().any(|key| !CONDITION_FIELDS.contains(&key.as_str())) {
         return Err("Unsupported rule condition".into());
     }
-    // FIXME: Support regexFilter and isRegexSupported().
-    if !condition["regexFilter"].is_null() {
-        return Err("Unsupported regexFilter".into());
+    if !condition["regexFilter"].is_null() && !condition["urlFilter"].is_null() {
+        return Err("urlFilter and regexFilter are mutually exclusive".into());
     }
     if !condition["urlFilter"].is_null() {
         let filter = condition["urlFilter"].as_str().ok_or("Invalid urlFilter")?;
@@ -514,12 +630,13 @@ fn validate_condition(condition: &Value, session: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(PartialEq)]
 struct Rule {
     id: i64,
     priority: i64,
     kind: Kind,
     raw: Value,
+    regex: Option<Regex>,
+    transform: Option<Box<UrlTransform>>,
 }
 
 fn positive(value: &Value) -> Result<i64, String> {
@@ -531,36 +648,96 @@ fn positive(value: &Value) -> Result<i64, String> {
 
 impl Rule {
     fn parse(mut raw: Value, session: bool) -> Result<Self, String> {
+        expect_properties(
+            raw.as_object().ok_or("Expected a rule")?,
+            &["id", "priority", "action", "condition"],
+        )?;
         let id = positive(&raw["id"])?;
         if raw["priority"].is_null() {
             raw["priority"] = json!(1);
         }
         let priority = positive(&raw["priority"])?;
         validate_condition(&raw["condition"], session)?;
-        let kind = validate_action(&raw["action"])?;
+        let condition = &raw["condition"];
+        let kind = validate_action(&raw["action"], condition)?;
+        let transform = match &raw["action"]["redirect"]["transform"] {
+            Value::Null => None,
+            value => Some(Box::new(UrlTransform::parse(value)?)),
+        };
+        let regex = match &condition["regexFilter"] {
+            Value::Null => None,
+            Value::String(pattern) => Some(
+                compile_regex(pattern, condition["isUrlFilterCaseSensitive"] == true)
+                    .map_err(|reason| format!("Invalid regexFilter: {reason}"))?,
+            ),
+            _ => return Err("Invalid regexFilter".into()),
+        };
         Ok(Self {
             id,
             priority,
             kind,
             raw,
+            regex,
+            transform,
         })
     }
 
-    fn as_api_rule(&self) -> Value {
-        let mut rule = self.raw.clone();
-        for &key in CONDITION_FIELDS {
-            rule["condition"]
-                .as_object_mut()
-                .unwrap()
-                .entry(key)
-                .or_insert(Value::Null);
+    fn redirect_target(&self, request: &Request) -> Option<String> {
+        if let Some(transform) = &self.transform {
+            return transform.apply(&request.url);
         }
-        for key in ["redirect", "requestHeaders", "responseHeaders"] {
-            rule["action"]
-                .as_object_mut()
-                .unwrap()
-                .entry(key)
-                .or_insert(Value::Null);
+        let redirect = &self.raw["action"]["redirect"];
+        if let Some(template) = redirect["regexSubstitution"].as_str() {
+            let captures = self.regex.as_ref()?.captures(request.url.as_str().as_bytes())?;
+            let target = expand_substitution(template, Some(&captures))?;
+            // Only extensionPath is relative to the extension root. An invalid result
+            // leaves the original request alone.
+            let url = parse_url(&target)?;
+            if matches!(url.scheme(), "http" | "https") || is_extension_scheme(url.scheme()) {
+                return Some(target);
+            }
+            return None;
+        }
+        redirect["url"]
+            .as_str()
+            .or_else(|| redirect["extensionPath"].as_str())
+            .map(str::to_owned)
+    }
+
+    fn as_api_rule(&self) -> Value {
+        // Firefox supplies null for omitted optional fields, including those in nested dictionaries.
+        fn fill_fields(value: &mut Value, fields: &[&str]) {
+            if let Some(object) = value.as_object_mut() {
+                for &field in fields {
+                    object.entry(field).or_insert(Value::Null);
+                }
+            }
+        }
+
+        let mut rule = self.raw.clone();
+        fill_fields(&mut rule["condition"], CONDITION_FIELDS);
+        let action = &mut rule["action"];
+        fill_fields(action, &["redirect", "requestHeaders", "responseHeaders"]);
+        fill_fields(&mut action["redirect"], REDIRECT_FIELDS);
+        if let Some(transform) = action["redirect"].get_mut("transform") {
+            fill_fields(transform, transform::FIELDS);
+            if let Some(query) = transform.get_mut("queryTransform") {
+                fill_fields(query, transform::QUERY_FIELDS);
+                if let Some(entries) = query.get_mut("addOrReplaceParams").and_then(Value::as_array_mut) {
+                    for entry in entries {
+                        if entry["replaceOnly"].is_null() {
+                            entry["replaceOnly"] = Value::Bool(false);
+                        }
+                    }
+                }
+            }
+        }
+        for key in ["requestHeaders", "responseHeaders"] {
+            if let Some(headers) = action[key].as_array_mut() {
+                for header in headers {
+                    fill_fields(header, &["value"]);
+                }
+            }
         }
         rule
     }
@@ -609,15 +786,30 @@ impl Rule {
                 *last_filter = Some((filter, sensitive, matched));
                 matched
             })
+            && self
+                .regex
+                .as_ref()
+                .is_none_or(|regex| regex.is_match(request.url.as_str().as_bytes()))
     }
+}
+
+// Ties between rules with the same priority and action are resolved by ruleset, then rule ID.
+// The order here matches Firefox, including manifest order among static rulesets.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Source {
+    Session,
+    Dynamic,
+    Static(usize),
 }
 
 #[derive(Default)]
 pub struct Rules {
     dynamic: Vec<Rule>,
     session: Vec<Rule>,
+    static_rulesets: Vec<StaticRuleset>,
+    disabled_static: DisabledRules,
     file: Option<PathBuf>,
-    order: Vec<usize>,
+    order: Vec<(Source, usize)>,
     observations: OnceCell<Observations>,
 }
 
@@ -639,23 +831,48 @@ impl Observations {
     }
 }
 
-fn read_dynamic(file: &Path) -> Result<Vec<Rule>, String> {
-    let bytes = match std::fs::read(file) {
+// Older builds skip regex filters and URL transforms, then drop them on the next write.
+// Keep sharing the original file until we need one of those features. From then on always
+// use the new file, even for an empty ruleset, so an old snapshot can't reappear.
+fn dynamic_file(file: &Path, needs_new_format: bool) -> Result<PathBuf, String> {
+    let versioned = file.with_file_name("dynamic-rules-v2.json");
+    if needs_new_format || versioned.try_exists().map_err(|error| error.to_string())? {
+        return Ok(versioned);
+    }
+    Ok(file.to_owned())
+}
+
+// Another browser process can update the file. Return None if the rules on disk are
+// unchanged so reads and incremental updates can reuse the compiled expressions.
+fn read_dynamic(file: &Path, current: &[Rule]) -> Result<Option<Vec<Rule>>, String> {
+    let file = dynamic_file(file, false)?;
+    let bytes = match std::fs::read(&file) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
         Err(error) => return Err(error.to_string()),
     };
     // A malformed ruleset can be replaced by the next update. An I/O error must leave the file alone.
     let Ok(raw) = serde_json::from_slice::<Vec<Value>>(&bytes) else {
         eprintln!("Ignoring invalid dynamic request rules in {}", file.display());
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     };
+    if raw.iter().eq(current.iter().map(|rule| &rule.raw)) {
+        return Ok(None);
+    }
     let count = raw.len();
+    let mut regex_count = 0;
     let mut ids = HashSet::new();
     let rules: Vec<_> = raw
         .into_iter()
         .filter_map(|value| Rule::parse(value, false).ok())
         .filter(|rule| ids.insert(rule.id))
+        .filter(|rule| {
+            if rule.regex.is_none() {
+                return true;
+            }
+            regex_count += 1;
+            regex_count <= REGEX_LIMIT
+        })
         .take(LIMIT)
         .collect();
     if rules.len() != count {
@@ -665,7 +882,7 @@ fn read_dynamic(file: &Path) -> Result<Vec<Rule>, String> {
             file.display()
         );
     }
-    Ok(rules)
+    Ok(Some(rules))
 }
 
 impl Rules {
@@ -673,10 +890,10 @@ impl Rules {
         let file = directory.map(|path| path.join("dynamic-rules.json"));
         let dynamic = file
             .as_deref()
-            .map(|file| {
-                read_dynamic(file).unwrap_or_else(|error| {
+            .and_then(|file| {
+                read_dynamic(file, &[]).unwrap_or_else(|error| {
                     eprintln!("Could not load dynamic request rules from {}: {error}", file.display());
-                    Vec::new()
+                    None
                 })
             })
             .unwrap_or_default();
@@ -690,6 +907,18 @@ impl Rules {
     }
 
     pub fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Value, String> {
+        if function == "getEnabledRulesets" {
+            return Ok(Value::Array(
+                self.static_rulesets.iter().map(|set| json!(set.id)).collect(),
+            ));
+        }
+        if function == "getAvailableStaticRuleCount" {
+            let count: usize = self.static_rulesets.iter().map(|set| set.rules.len()).sum();
+            return Ok(json!(STATIC_RULE_LIMIT - count));
+        }
+        if function == "isRegexSupported" {
+            return is_regex_supported(arguments);
+        }
         let session = matches!(function, "getSessionRules" | "updateSessionRules");
         let file = self.file.as_deref().filter(|_| !session);
         if matches!(function, "getSessionRules" | "getDynamicRules") {
@@ -699,12 +928,11 @@ impl Rules {
                 [object @ Value::Object(_)] => Some(ids(object, "ruleIds")?),
                 _ => return Err("Invalid rule filter".into()),
             };
-            if let Some(file) = file {
-                let saved = read_dynamic(file)?;
-                if self.dynamic != saved {
-                    self.dynamic = saved;
-                    self.sort_for_evaluation();
-                }
+            if let Some(file) = file
+                && let Some(saved) = read_dynamic(file, &self.dynamic)?
+            {
+                self.dynamic = saved;
+                self.sort_for_evaluation();
             }
             let current = if session { &self.session } else { &self.dynamic };
             return Ok(Value::Array(
@@ -726,15 +954,22 @@ impl Rules {
         let _lock = file
             .map(|file| profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Create))
             .transpose()?;
-        let saved = file.map(read_dynamic).transpose()?;
+        let saved = file.map(|file| read_dynamic(file, current)).transpose()?.flatten();
         let old = saved.as_ref().unwrap_or(current);
         let kept = old.iter().filter(|rule| !remove.contains(&rule.id));
         let mut unique: HashSet<_> = kept.clone().map(|rule| rule.id).collect();
+        let mut regex_count = kept.clone().filter(|rule| rule.regex.is_some()).count();
         let mut added = Vec::new();
         for raw in array(options, "addRules")? {
             let rule = Rule::parse(raw.clone(), session)?;
             if !unique.insert(rule.id) {
                 return Err(format!("Duplicate rule ID: {}", rule.id));
+            }
+            if rule.regex.is_some() {
+                regex_count += 1;
+                if regex_count > REGEX_LIMIT {
+                    return Err("Number of rules exceeds MAX_NUMBER_OF_REGEX_RULES".into());
+                }
             }
             added.push(rule);
         }
@@ -746,9 +981,14 @@ impl Rules {
             ));
         }
         if let Some(file) = file {
+            let needs_new_format = kept
+                .clone()
+                .chain(&added)
+                .any(|rule| rule.regex.is_some() || rule.transform.is_some());
+            let file = dynamic_file(file, needs_new_format)?;
             let data = kept.chain(&added).map(|rule| &rule.raw).collect::<Vec<_>>();
             let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
-            profile_files::replace(file, &bytes, MissingDirectory::Fail).map_err(|e| e.to_string())?;
+            profile_files::replace(&file, &bytes, MissingDirectory::Fail).map_err(|e| e.to_string())?;
         }
         if let Some(saved) = saved {
             *current = saved;
@@ -760,23 +1000,39 @@ impl Rules {
     }
 
     fn all(&self) -> impl Iterator<Item = &Rule> {
-        self.session.iter().chain(&self.dynamic)
+        self.order.iter().map(|&index| self.rule(index))
     }
 
-    fn rule(&self, index: usize) -> &Rule {
-        if index < self.session.len() {
-            &self.session[index]
-        } else {
-            &self.dynamic[index - self.session.len()]
+    fn rule(&self, (source, index): (Source, usize)) -> &Rule {
+        match source {
+            Source::Session => &self.session[index],
+            Source::Dynamic => &self.dynamic[index],
+            Source::Static(set) => &self.static_rulesets[set].rules[index],
         }
     }
 
     // The getters return rules in insertion order. Only evaluation uses priority order.
     fn sort_for_evaluation(&mut self) {
-        let mut order: Vec<_> = (0..self.session.len() + self.dynamic.len()).collect();
-        order.sort_unstable_by_key(|&index| {
-            let rule = self.rule(index);
-            (Reverse(rule.priority), rule.kind, index >= self.session.len(), rule.id)
+        let mut order = Vec::new();
+        order.extend((0..self.session.len()).map(|i| (Source::Session, i)));
+        order.extend((0..self.dynamic.len()).map(|i| (Source::Dynamic, i)));
+        for (set, ruleset) in self.static_rulesets.iter().enumerate() {
+            let disabled: HashSet<_> = self
+                .disabled_static
+                .get(&ruleset.id)
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect();
+            for (i, rule) in ruleset.rules.iter().enumerate() {
+                if !disabled.contains(&rule.id) {
+                    order.push((Source::Static(set), i));
+                }
+            }
+        }
+        order.sort_unstable_by_key(|&(source, index)| {
+            let rule = self.rule((source, index));
+            (Reverse(rule.priority), rule.kind, source, rule.id)
         });
         self.order = order;
         self.observations.take();
@@ -853,10 +1109,11 @@ impl Rules {
             return;
         }
         result.extension += 1;
-        let ordered = || self.order.iter().map(|&index| self.rule(index));
         let mut threshold = 0;
         let mut last_filter = None;
-        if let Some(rule) = ordered().find(|rule| rule.kind != Kind::Headers && rule.matches(request, &mut last_filter))
+        if let Some(rule) = self
+            .all()
+            .find(|rule| rule.kind != Kind::Headers && rule.matches(request, &mut last_filter))
         {
             match rule.kind {
                 Kind::Allow => threshold = rule.priority,
@@ -867,17 +1124,14 @@ impl Rules {
                     result.action = Some(Action::Redirect(url.as_str().to_owned()));
                 }
                 Kind::Redirect if can_modify && request.kind != "websocket" && result.action.is_none() => {
-                    let redirect = &rule.raw["action"]["redirect"];
-                    let target = redirect["url"]
-                        .as_str()
-                        .or_else(|| redirect["extensionPath"].as_str())
-                        .unwrap();
-                    if parse_url(target).is_some_and(|url| url.as_str() == request.url.as_str()) {
-                        // A redirect wins over every extension's header rules even when the URL stays the same.
-                        result.headers = None;
-                        result.changed = false;
-                    } else {
-                        result.action = Some(Action::Redirect(target.to_owned()));
+                    if let Some(target) = rule.redirect_target(request) {
+                        if parse_url(&target).is_some_and(|url| url.as_str() == request.url.as_str()) {
+                            // A redirect wins over every extension's header rules even when the URL stays the same.
+                            result.headers = None;
+                            result.changed = false;
+                        } else {
+                            result.action = Some(Action::Redirect(target));
+                        }
                     }
                 }
                 _ => (),
@@ -889,7 +1143,7 @@ impl Rules {
             } else {
                 "requestHeaders"
             };
-            for rule in ordered().take_while(|rule| rule.priority > threshold) {
+            for rule in self.all().take_while(|rule| rule.priority > threshold) {
                 if rule.kind == Kind::Headers
                     && let Some(ops) = rule.raw["action"][key].as_array()
                     && rule.matches(request, &mut last_filter)
@@ -1331,6 +1585,46 @@ mod tests {
         assert_eq!(partial.patterns(false, &hosts), hosts);
         assert!(partial.patterns(false, &[]).is_empty());
         assert!(Rules::default().patterns(true, &hosts).is_empty());
+    }
+
+    #[test]
+    fn older_browsers_cannot_overwrite_rules_they_do_not_understand() {
+        let original = json!({"id":1,"action":{"type":"block"},"condition":{}});
+        for rule in [
+            json!({"id":2,"action":{"type":"block"},"condition":{"regexFilter":"example"}}),
+            json!({"id":2,"action":{"type":"redirect","redirect":{"transform":{"scheme":"https"}}},"condition":{}}),
+        ] {
+            let directory = super::super::resource_path::tests::TemporaryDirectory::new("dynamic-versions");
+            let file = directory.path.join("dynamic-rules.json");
+            let load = || Rules::new(Some(directory.path.clone()));
+            let mut first = load();
+            first
+                .handle("updateDynamicRules", &[json!({"addRules":[original]})])
+                .unwrap();
+            let snapshot = std::fs::read(&file).unwrap();
+            let versioned = directory.path.join("dynamic-rules-v2.json");
+            assert!(!versioned.exists());
+            load()
+                .handle("updateDynamicRules", &[json!({"addRules":[rule]})])
+                .unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), snapshot);
+
+            // An older build rewrites the file it knows about. Both a new process and an
+            // already running one should still see the complete, updated ruleset.
+            std::fs::write(&file, "[]").unwrap();
+            assert_eq!(load().dynamic.len(), 2);
+            assert_eq!(first.handle("getDynamicRules", &[]).unwrap()[1]["id"], 2);
+            first
+                .handle("updateDynamicRules", &[json!({"removeRuleIds":[1,2]})])
+                .unwrap();
+            std::fs::write(&file, snapshot).unwrap();
+            assert!(load().dynamic.is_empty());
+
+            std::fs::remove_file(&versioned).unwrap();
+            std::fs::create_dir(&versioned).unwrap();
+            assert!(first.handle("getDynamicRules", &[]).is_err());
+            assert!(first.handle("updateDynamicRules", &[json!({})]).is_err());
+        }
     }
 
     #[test]

@@ -656,7 +656,8 @@ void NavigationParamsCreation::continue_after_response()
     // NB: A fragment that the redirect names itself replaces the entry's fragment directive, which a fragment
     //     inherited from currentURL keeps.
     auto own_location_url = redirect_response->location_url({});
-    bool replaces_fragment = !own_location_url.is_error() && own_location_url.value().has_value() && own_location_url.value()->fragment().has_value();
+    bool replaces_fragment = redirect_response->redirected_by_extension()
+        || (!own_location_url.is_error() && own_location_url.value().has_value() && own_location_url.value()->fragment().has_value());
 
     // 17. Set entry's classic history API state to StructuredSerializeForStorage(null).
     entry.classic_history_api_state = Web::HTML::storage_serialization_record_for_null();

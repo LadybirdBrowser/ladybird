@@ -1,0 +1,10 @@
+supported: true, reason: undefined
+invalid: false, reason: syntaxError
+large: false, reason: memoryLimitExceeded
+default: blocked, blocked, loaded
+case-sensitive: loaded, blocked, loaded
+after rejected updates: loaded, blocked, loaded
+images only: loaded, loaded, loaded
+at session limit: loaded, loaded, loaded
+after restart: blocked, blocked, loaded
+after unload: loaded, loaded, loaded

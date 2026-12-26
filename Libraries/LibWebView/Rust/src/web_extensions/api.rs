@@ -67,6 +67,21 @@ const MAX_COOKIES_ARGUMENTS_LENGTH: usize = 64 * 1024;
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
 
+/// The earliest and the latest times that a date of JavaScript can be, in milliseconds since the epoch.
+pub(super) const MAX_TIME: i64 = 8_640_000_000_000_000;
+
+pub(super) fn time_of(value: Option<&Value>, name: &str) -> Result<Option<i64>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        // NB: The renderer gives a Date or a string as the number of milliseconds that it stands for.
+        Some(Value::Number(number)) => match number.as_f64() {
+            Some(time) if time.is_finite() && time.abs() <= MAX_TIME as f64 => Ok(Some(time.floor() as i64)),
+            _ => Err(format!("{name} is not a valid date")),
+        },
+        Some(_) => Err(format!("{name} is not a valid date")),
+    }
+}
+
 /// The browser, as extensions see it.
 pub struct BrowserInfo<'a> {
     pub name: &'a str,
@@ -197,7 +212,7 @@ pub struct Context<'a> {
     /// extension in its own process, as the Hub knows from the process that sent it.
     pub is_content_script: bool,
     pub storage: Option<&'a mut ExtensionStorage>,
-    pub rules: Option<&'a mut Rules>,
+    pub rules: Option<(&'a mut Rules, &'a Extension)>,
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
     pub menus: Option<&'a mut ExtensionMenus>,
@@ -338,10 +353,16 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         };
     }
     if namespace == "declarativeNetRequest" {
-        let Some(rules) = context.rules.filter(|_| !context.is_content_script) else {
+        let Some((rules, extension)) = context.rules.filter(|_| !context.is_content_script) else {
             return Answer::Error("The extension does not have the declarativeNetRequest permission".into());
         };
-        return match rules.handle(function, &arguments) {
+        let result = match function {
+            "updateEnabledRulesets" | "getDisabledRuleIds" | "updateStaticRules" => {
+                rules.handle_static(extension, function, &arguments)
+            }
+            _ => rules.handle(function, &arguments),
+        };
+        return match result {
             Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
         };
@@ -530,10 +551,18 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("storage.local" | "storage.sync" | "storage.session", "getKeys" | "setAccessLevel") => {
             Some(SMALL_ARGUMENTS_LENGTH)
         }
+        ("declarativeNetRequest", "getEnabledRulesets" | "getAvailableStaticRuleCount") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The filter of a listener may have many URL patterns.
         (
             "declarativeNetRequest",
-            "getSessionRules" | "getDynamicRules" | "updateSessionRules" | "updateDynamicRules",
+            "getSessionRules"
+            | "getDynamicRules"
+            | "updateSessionRules"
+            | "updateDynamicRules"
+            | "isRegexSupported"
+            | "updateEnabledRulesets"
+            | "getDisabledRuleIds"
+            | "updateStaticRules",
         ) => Some(MAX_ARGUMENTS_LENGTH),
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
@@ -568,7 +597,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         //     of a URL in at most two, as only quotes and backslashes need escaping in one.
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
-        ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("downloads", "cancel" | "pause" | "resume") => Some(SMALL_ARGUMENTS_LENGTH),
         ("notifications", "create" | "update" | "clear") => Some(MAX_NOTIFICATION_ARGUMENTS_LENGTH),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),

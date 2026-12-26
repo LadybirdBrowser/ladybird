@@ -1,0 +1,48 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { call, ended, token } = await loadDownloadsExtension();
+        const download = async name => {
+            const id = await call("download", { filename: `${token}-${name}`, url: "data:,small" });
+            await ended(id);
+            return id;
+        };
+        const icon = async (id, method, ...options) => {
+            const result = await call(method, id, ...options);
+            if (!result.startsWith("data:image/png;base64,")) {
+                println(result);
+                return;
+            }
+            const image = new Image();
+            image.src = result;
+            await image.decode();
+            const canvas = new OffscreenCanvas(image.width, image.height);
+            const context = canvas.getContext("2d");
+            context.drawImage(image, 0, 0);
+            const { data } = context.getImageData(0, 0, image.width, image.height);
+            const visible = data.some((value, i) => i % 4 === 3 && value > 0);
+            println(`${method}: ${image.width}x${image.height}, visible: ${visible}`);
+            return data;
+        };
+
+        const id = await download("first.txt");
+        const other = await download("second.png");
+        const first = await icon(id, "getFileIcon");
+        // Download Manager (S3) asks for both sizes in succession.
+        await icon(id, "chromeGetFileIcon", { size: 16 });
+        const second = await icon(other, "chromeGetFileIcon", { size: 32 });
+        println(`different extensions: ${first?.some((value, i) => value !== second[i])}`);
+        await icon(id, "getFileIcon", { size: 24 }, null);
+        for (const options of [{ size: 0 }, { size: 128 }, { size: 2.5 }, { size: "32" }, { width: 16 }, []])
+            println(await call("getFileIcon", id, options));
+        println(await call("getFileIcon", id, {}, {}));
+        println(await call("getFileIcon", String(id)));
+        await call("erase", { id });
+        const error = await call("getFileIcon", id);
+        println(`after erase: ${error.replace(id, "<id>")}`);
+        println(`callback error: ${await call("chromeGetFileIcon", -1)}`);
+    });
+</script>

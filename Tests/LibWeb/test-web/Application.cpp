@@ -18,7 +18,6 @@
 #include <LibDatabase/Database.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGamepad/SDLGamepadSource.h>
-#include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -144,11 +143,11 @@ void Application::create_platform_options(WebView::BrowserOptions& browser_optio
     }
 }
 
-ErrorOr<LexicalPath> Application::default_path_for_downloaded_file(ByteString const& file) const
+ErrorOr<ByteString> Application::default_download_directory() const
 {
     if (!downloads_directory.has_value())
         return Error::from_errno(ECANCELED);
-    return LexicalPath::join(*downloads_directory, Web::sanitize_suggested_download_filename(file));
+    return *downloads_directory;
 }
 
 NonnullOwnPtr<WebView::NotificationBackend> Application::create_notification_backend()

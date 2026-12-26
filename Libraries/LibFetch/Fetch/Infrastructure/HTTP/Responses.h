@@ -147,6 +147,7 @@ public:
     [[nodiscard]] Optional<String> const& network_error_message() const { return m_network_error_message; }
     MonotonicTime monotonic_response_time() const { return m_monotonic_response_time; }
     [[nodiscard]] virtual Optional<NetworkTransport> const& network_transport() const { return m_network_transport; }
+    [[nodiscard]] bool redirected_by_extension() const;
     virtual void set_network_transport(NetworkTransport network_transport) { m_network_transport = move(network_transport); }
     virtual void release_request_transfer_lease() const;
     // Releases the request's transfer lease, and posts the release of the body's navigation hold to the transport's executor.

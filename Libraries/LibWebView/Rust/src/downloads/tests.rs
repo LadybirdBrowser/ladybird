@@ -92,12 +92,14 @@ impl Browser {
         NewDownload {
             url: url("http://a.test/file"),
             destination: self.directory.join("file.bin"),
+            temporary_directory: None,
             is_private: false,
             private_session: None,
             total_size: None,
             may_replace_destination: false,
             can_issue_own_requests: true,
             can_restart_from_zero: true,
+            response_policy: DownloadResponsePolicy::Default,
             same_site_context: DownloadSameSiteContext {
                 is_same_site: true,
                 is_top_level_navigation: true,
@@ -246,6 +248,43 @@ fn one_response_becomes_the_file() {
             ..
         }
     )));
+}
+
+// A web test cannot create a symbolic link or inspect the partial file.
+#[cfg(unix)]
+#[test]
+fn a_download_to_a_subdirectory_does_not_follow_links() {
+    let mut browser = Browser::new();
+    let mut new = browser.new_download();
+    new.temporary_directory = Some(browser.directory.clone());
+    new.destination = browser.directory.join("images/sub/file.bin");
+    let (id, request) = browser.start(new);
+    browser.respond(&request, 200, &[("Content-Length", "10")]);
+    browser.receive(&request, 0, 10);
+    assert_eq!(browser.files().len(), 1);
+    assert!(!browser.directory.join("images").exists());
+
+    std::fs::create_dir(browser.directory.join("images")).unwrap();
+    std::os::unix::fs::symlink(&browser.directory, browser.directory.join("images/sub")).unwrap();
+    browser.finish(&request, 10, None);
+    assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+    assert_eq!(browser.files(), ["images"]);
+}
+
+#[test]
+#[cfg(windows)]
+fn a_move_to_another_volume_explains_the_folder_requirement() {
+    use windows::Win32::Foundation::ERROR_NOT_SAME_DEVICE;
+
+    let browser = Browser::new();
+    let error = files::move_to_destination(
+        &browser.directory.join("partial"),
+        &browser.directory.join("images/file.bin"),
+        |_, _| Err(std::io::Error::from_raw_os_error(ERROR_NOT_SAME_DEVICE.0 as i32)),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::CrossesDevices);
+    assert!(error.to_string().contains("same filesystem"));
 }
 
 #[test]
@@ -519,6 +558,21 @@ fn a_paused_download_goes_on_where_it_was() {
 }
 
 #[test]
+fn resuming_reports_a_file_error_before_starting_any_requests() {
+    let mut browser = Browser::new();
+    let (id, _) = browser.start_split();
+    browser.downloads.pause(id);
+    let path = browser.directory.join(&browser.files()[0]);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    browser.actions();
+    browser.downloads.resume(id);
+    assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+    assert!(browser.get(id).failed_to_save);
+    assert!(browser.requests().is_empty());
+}
+
+#[test]
 fn a_canceled_download_can_be_tried_again() {
     let mut browser = Browser::new();
     let (id, first) = browser.start(browser.new_download());
@@ -708,6 +762,51 @@ fn a_download_goes_on_in_the_next_run() {
     assert_eq!(downloads.all().count(), 0);
     assert!(is_removed(&mut downloads));
     assert_eq!(browser.files(), [""; 0]);
+}
+
+#[test]
+fn restored_extension_downloads_keep_their_response_policy() {
+    for (policy, status) in [
+        (DownloadResponsePolicy::RequireContent, 204),
+        (DownloadResponsePolicy::AllowErrors, 404),
+    ] {
+        let mut browser = Browser::new();
+        browser.downloads.restore(Vec::new(), 0);
+        let mut new = browser.new_download();
+        new.response_policy = policy;
+        new.destination = browser.directory.join("sub/file.bin");
+        new.temporary_directory = Some(browser.directory.clone());
+        let (id, first) = browser.start(new);
+        browser.respond_splittable(&first);
+        browser.receive(&first, 0, MIB);
+        browser.downloads.pause_all();
+        let record = last_record(browser.actions()).unwrap();
+
+        browser.downloads = Downloads::new(Box::new(browser.host.clone()));
+        browser.downloads.restore(vec![record.clone()], id.0);
+        browser.downloads.resume(id);
+        let ranged = browser.requests().remove(0);
+        assert!(ranged.range.is_some());
+        // The server no longer serves ranges. Apply the original policy to the new whole response.
+        browser.respond(&ranged, 416, &[]);
+        let whole = browser.request();
+        assert!(whole.range.is_none());
+        browser.respond(&whole, status, &[("Content-Length", "1")]);
+        if policy == DownloadResponsePolicy::RequireContent {
+            assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+            assert_eq!(browser.get(id).http_error_status, Some(204));
+        } else {
+            browser.receive(&whole, 0, 1);
+            browser.finish(&whole, 1, None);
+            assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+            assert_eq!(std::fs::read(&record.destination).unwrap(), [0]);
+        }
+        // Older versions only restore plain arrays of segments.
+        assert!(serde_json::from_str::<Vec<serde_json::Value>>(&record.segments).is_err());
+        // They also only recognize orphaned partial files with a 36-character UUID.
+        let name = record.temporary_path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(name.rsplit('.').nth(1).unwrap().len(), 32);
+    }
 }
 
 #[test]

@@ -1,0 +1,12 @@
+[
+    {
+        "id": 1,
+        "action": { "type": "block" },
+        "condition": { "urlFilter": "/dnr-static-two|" }
+    },
+    {
+        "id": 4,
+        "action": { "type": "redirect", "redirect": { "transform": { "query": "?second" } } },
+        "condition": { "urlFilter": "/dnr-static-choice?" }
+    }
+]

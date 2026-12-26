@@ -90,12 +90,14 @@
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
     const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
+    const Path2DConstructor = globalObject.Path2D;
     const ImageConstructor = globalObject.Image;
     const HTMLImageElementPrototypeDecode = globalObject.HTMLImageElement?.prototype.decode;
     const NumberPrototypeToString = Number.prototype.toString;
     const MathMax = Math.max;
     const MathRound = Math.round;
     const StringPrototypeIndexOf = String.prototype.indexOf;
+    const StringPrototypeLastIndexOf = String.prototype.lastIndexOf;
     const StringPrototypeSplit = String.prototype.split;
     const NumberParseInt = Number.parseInt;
     const reportError = globalObject.reportError;
@@ -282,6 +284,7 @@
                     : `Unexpected properties: ${call(ArrayPrototypeJoin, call(ArrayPrototypeSort, unexpected), ", ")}`;
             throw new TypeErrorConstructor(`Type error for parameter ${parameter} (${reason}) for ${method}.`);
         }
+        return keys;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated
@@ -1662,7 +1665,7 @@
             return;
         }
         if (text === "downloads.onCreated") {
-            dispatchJSONEvent(onDownloadCreated, json);
+            callListeners(onDownloadCreated.snapshot(), () => withDownloadDetails(JSONParse(json)));
             return;
         }
         if (text === "downloads.onChanged") {
@@ -1884,14 +1887,28 @@
         );
     }
 
-    function checkedStrings(values, item) {
+    function checkedStrings(values, error) {
         const strings = [];
         for (let i = 0, count = values.length; i < count; ++i) {
             const value = values[i];
-            if (typeof value !== "string") throw new TypeErrorConstructor(`A ${item} must be a string`);
+            if (typeof value !== "string") throw new TypeErrorConstructor(error);
             call(ArrayPrototypePush, strings, value);
         }
         return strings;
+    }
+
+    // A single required dictionary. Only its own enumerable properties supply values,
+    // even when we normalize them in JS.
+    function objectArgument(method, keys, parameter = "details", normalize = null, takesCallback = true) {
+        return atMostArguments(
+            method,
+            1,
+            args => {
+                const object = { __proto__: null, ...queryObject(args, method, keys, parameter) };
+                return [normalize === null ? object : normalize(object)];
+            },
+            takesCallback
+        );
     }
 
     function queryObject(args, method, keys, parameter = "queryInfo") {
@@ -1957,38 +1974,45 @@
         throw new ErrorConstructor("Missing activeTab permission");
     }
 
-    // The arguments of a function that takes one, which the Hub reads as null if it is left out.
-    // The time of a date of the history API in milliseconds since the epoch, which may be given as a Date, a number, or
-    // a string, as other browsers read it. The Hub rejects a date that is not valid.
-    function historyTime(value) {
-        if (value === undefined || value === null) return null;
-        if (typeof value === "string" && call(RegExpPrototypeExec, /^\d+$/, value) !== null)
-            value = NumberParseInt(value, 10);
-        const time = call(DatePrototypeGetTime, new DateConstructor(value));
-        return time === time ? time : "invalid";
+    // The time of a date in a history or download query in milliseconds since the epoch. Pass invalid dates
+    // through as "invalid" so the Hub can name the offending argument in its error.
+    function queryTime(value) {
+        if (value == null) return null;
+        if (typeof value === "number") return NumberIsInteger(value) && value >= 0 ? value : "invalid";
+        if (typeof value === "string") {
+            if (call(RegExpPrototypeExec, /^\d+$/, value) !== null) value = NumberParseInt(value, 10);
+            value = new DateConstructor(value);
+        }
+        // Date's constructor would also accept booleans and arrays, which the API does not.
+        try {
+            const time = call(DatePrototypeGetTime, value);
+            return NumberIsFinite(time) ? time : "invalid";
+        } catch {
+            return "invalid";
+        }
     }
 
     // The query of history.search(), with its dates in milliseconds.
     function historyQuery(query) {
         if (typeof query !== "object" || query === null) return query ?? null;
-        return {
-            text: query.text,
-            startTime: historyTime(query.startTime),
-            endTime: historyTime(query.endTime),
-            maxResults: query.maxResults ?? null,
-        };
+        checkPropertyNames(query, ["text", "startTime", "endTime", "maxResults"], "query", "history.search");
+        const { text, startTime, endTime, maxResults } = query;
+        if (maxResults != null && !NumberIsInteger(maxResults))
+            throw new TypeErrorConstructor("maxResults must be an integer of at least 1");
+        return { text, startTime: queryTime(startTime), endTime: queryTime(endTime), maxResults };
     }
 
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
     // can stand in for an omitted one.
-    function atMostArguments(method, count, normalize) {
+    function atMostArguments(method, count, normalize, takesCallback = true) {
         return args => {
-            if (args.length === count + 1 && args[count] == null) args.length = count;
+            if (takesCallback && args.length === count + 1 && args[count] == null) args.length = count;
             if (args.length > count) throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
             return normalize ? normalize(args) : args;
         };
     }
 
+    // The arguments of a function that takes one, which the Hub reads as null if it is left out.
     function firstArgument(args) {
         return [args[0] ?? null];
     }
@@ -2012,10 +2036,27 @@
         });
     }
 
-    function permissionArguments(method, args) {
-        const details = args[0];
-        const categories = details?.data_collection;
-        if (categories == null) return firstArgument(args);
+    function permissionArguments(method) {
+        return objectArgument(
+            `permissions.${method}`,
+            ["permissions", "origins", "data_collection"],
+            "permissions",
+            details => {
+                const strings = (values, name) => {
+                    const error = `${name} must be an array of strings`;
+                    if (!ArrayIsArray(values)) throw new TypeErrorConstructor(error);
+                    return checkedStrings(values, error);
+                };
+                if (details.permissions != null) details.permissions = strings(details.permissions, "permissions");
+                if (details.origins != null) details.origins = strings(details.origins, "origins");
+                if (details.data_collection != null)
+                    details.data_collection = dataCollectionCategories(method, details.data_collection);
+                return details;
+            }
+        );
+    }
+
+    function dataCollectionCategories(method, categories) {
         const invalid = (path, reason) => {
             throw new ErrorConstructor(
                 `Type error for parameter permissions (Error processing data_collection${path}: ${reason}) for permissions.${method}.`
@@ -2037,7 +2078,15 @@
             }
             call(ArrayPrototypePush, validated, name);
         }
-        return [{ permissions: details.permissions, origins: details.origins, data_collection: validated }];
+        return validated;
+    }
+
+    function dnsArguments(args) {
+        const hostname = args[0];
+        const flags = args[1] ?? [];
+        const error = "dns.resolve() takes a hostname and a list of flags";
+        if (typeof hostname !== "string" || !ArrayIsArray(flags)) throw new TypeErrorConstructor(error);
+        return [hostname, checkedStrings(flags, error)];
     }
 
     function identityArguments(args) {
@@ -2098,6 +2147,170 @@
             clearAll: alarmsFunction("clearAll", atMostArguments("alarms.clearAll", 0)),
             onAlarm: onAlarm.event,
         };
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadItem
+    // The Hub only returns downloads started by this extension. Add its details here so the name and ID
+    // cross the process boundary once, instead of once per search result.
+    function withDownloadDetails(items) {
+        for (let i = 0; i < items.length; ++i) {
+            items[i].byExtensionId = bootstrap.id;
+            items[i].byExtensionName = bootstrap.manifest.name;
+            // The Hub only sends a second URL when the download was redirected.
+            items[i].finalUrl ??= items[i].url;
+        }
+        return items;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/search
+    // Run extension-supplied regular expressions in the renderer, as for webNavigation URL filters.
+    function downloadPattern(pattern, name, flags = "i") {
+        if (pattern == null) return null;
+        if (typeof pattern !== "string") throw new TypeErrorConstructor(`${name} is not a string`);
+        try {
+            return new RegExpConstructor(pattern, flags);
+        } catch {
+            throw new ErrorConstructor(`Invalid ${name}`);
+        }
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadQuery
+    // Check filters before serializing them. Dropping a misspelled field or converting a
+    // Date to a matching startTime can erase downloads the extension wanted to keep.
+    const downloadQueryTypes = {
+        id: "number",
+        url: "string",
+        urlRegex: "string",
+        finalUrl: "string",
+        finalUrlRegex: "string",
+        filename: "string",
+        filenameRegex: "string",
+        mime: "string",
+        error: "string",
+        danger: "string",
+        cookieStoreId: "string",
+        state: "string",
+        startTime: "string",
+        endTime: "string",
+        startedBefore: "time",
+        startedAfter: "time",
+        endedBefore: "time",
+        endedAfter: "time",
+        bytesReceived: "number",
+        fileSize: "number",
+        totalBytes: "number",
+        totalBytesGreater: "number",
+        totalBytesLess: "number",
+        paused: "boolean",
+        exists: "boolean",
+        limit: "number",
+        query: "strings",
+        orderBy: "strings",
+    };
+    const downloadQueryKeys = ObjectKeys(downloadQueryTypes);
+
+    function downloadQuery(input, method) {
+        const query = { __proto__: null, ...input };
+        const keys = checkPropertyNames(query, downloadQueryKeys, "query", method);
+        for (let i = 0; i < keys.length; ++i) {
+            const key = keys[i];
+            const value = query[key];
+            if (value == null) continue;
+            const type = downloadQueryTypes[key];
+            if (type === "time") {
+                query[key] = queryTime(value);
+            } else if (type === "strings") {
+                const error = `${key} is not a list of strings`;
+                if (!ArrayIsArray(value)) throw new TypeErrorConstructor(error);
+                query[key] = checkedStrings(value, error);
+            } else if (typeof value !== type || (type === "number" && !NumberIsFinite(value))) {
+                throw new TypeErrorConstructor(`The ${key} is not a ${type}`);
+            } else if (key === "danger" || key === "error") {
+                const values =
+                    key === "danger" ? schemaEnums.downloads.DangerType : schemaEnums.downloads.InterruptReason;
+                if (!call(ArrayPrototypeIncludes, values, value))
+                    throw new TypeErrorConstructor(`Invalid enumeration value ${JSONStringify(value)} for ${key}`);
+            }
+        }
+        return query;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/getFileIcon
+    async function getFileIcon(args) {
+        const id = args[0];
+        const options = args[1] ?? {};
+        if (!NumberIsSafeInteger(id) || !isPlainObject(options))
+            throw new TypeErrorConstructor("Incorrect argument types for downloads.getFileIcon.");
+        checkPropertyNames(options, ["size"], "options", "downloads.getFileIcon");
+        const size = options.size ?? 32;
+        if (!NumberIsInteger(size) || size < 1 || size > 127)
+            throw new TypeErrorConstructor("size must be an integer from 1 to 127");
+
+        // Ask the Hub for the same downloads this extension can see in search(). The file
+        // itself need not exist yet, as an extension can ask from its onCreated listener.
+        const items = await request("downloads", "search", [{ id }]);
+        if (items.length === 0) throw new ErrorConstructor(`Invalid download id ${id}`);
+        const path = items[0].filename;
+        const start =
+            MathMax(call(StringPrototypeLastIndexOf, path, "/"), call(StringPrototypeLastIndexOf, path, "\\")) + 1;
+        const dot = call(StringPrototypeLastIndexOf, path, ".");
+        const extension = dot > start ? call(StringPrototypeSlice, path, dot + 1) : "";
+
+        // Draw the same folded page and file extension as about:downloads.
+        const canvas = new OffscreenCanvasConstructor(size, size);
+        const context = canvas.getContext("2d");
+        context.scale(size / 34, size / 34);
+        context.translate(3, 0);
+        const page = new Path2DConstructor("M4.5 .5h13l10 10v19a4 4 0 0 1-4 4h-19a4 4 0 0 1-4-4v-25a4 4 0 0 1 4-4z");
+        context.fillStyle = "#f5f5f7";
+        context.fill(page);
+        context.strokeStyle = "#8a93a3";
+        context.stroke(page);
+        context.stroke(new Path2DConstructor("M17.5 .5v6a4 4 0 0 0 4 4h6"));
+        if (extension.length > 0 && extension.length <= 4) {
+            context.font = "bold 8px sans-serif";
+            context.textAlign = "center";
+            context.fillStyle = "#404855";
+            context.fillText(call(StringPrototypeToUpperCase, extension), 14, 28, 25);
+        }
+        const blob = await canvas.convertToBlob();
+        return `data:image/png;base64,${(await blob.bytes()).toBase64()}`;
+    }
+
+    async function queryDownloads(input, method) {
+        const erase = method === "downloads.erase";
+        const query = downloadQuery(input, method);
+        const filename = downloadPattern(query.filenameRegex, "filenameRegex");
+        const url = downloadPattern(query.urlRegex, "urlRegex");
+        // Chromium's finalUrlRegex is case-sensitive.
+        const finalUrl = downloadPattern(query.finalUrlRegex, "finalUrlRegex", "");
+        delete query.filenameRegex;
+        delete query.urlRegex;
+        delete query.finalUrlRegex;
+        if (filename === null && url === null && finalUrl === null) {
+            if (erase) return request("downloads", "erase", [query]);
+            return withDownloadDetails(await request("downloads", "search", [query]));
+        }
+
+        // The limit counts only downloads that also match the regular expressions.
+        const limit = query.limit;
+        if (limit != null && (!NumberIsInteger(limit) || limit < 0))
+            throw new TypeErrorConstructor("The limit is not a non-negative integer");
+        delete query.limit;
+        const items = withDownloadDetails(await request("downloads", "search", [query]));
+        const matches = [];
+        for (let i = 0; i < items.length; ++i) {
+            const item = items[i];
+            if (erase && item.state === "in_progress") continue;
+            if (filename !== null && call(RegExpPrototypeExec, filename, item.filename) === null) continue;
+            if (url !== null && call(RegExpPrototypeExec, url, item.url) === null) continue;
+            if (finalUrl !== null && call(RegExpPrototypeExec, finalUrl, item.finalUrl) === null) continue;
+            call(ArrayPrototypePush, matches, erase ? item.id : item);
+            if (matches.length === limit) break;
+        }
+        // The Hub checks the selected IDs against the extension's downloads again before erasing them.
+        if (erase) return request("downloads", "erase", [matches]);
+        return matches;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
@@ -2193,7 +2406,7 @@
                 const { ids } = queryObject(args, method, ["ids"], "filter");
                 if (ids == null) return [null];
                 if (!ArrayIsArray(ids)) throw new TypeErrorConstructor("ids is not an array");
-                return [{ ids: checkedStrings(ids, "script ID") }];
+                return [{ ids: checkedStrings(ids, "A script ID must be a string") }];
             });
         return {
             executeScript: promiseFunction(takesCallbacks, args => {
@@ -2228,7 +2441,7 @@
         const keys = args[0];
         if (keys == null && method !== "remove") return [null];
         if (typeof keys === "string") return [keys];
-        if (ArrayIsArray(keys)) return [checkedStrings(keys, "storage key")];
+        if (ArrayIsArray(keys)) return [checkedStrings(keys, "A storage key must be a string")];
         // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
         if (method === "get" && isPlainObject(keys)) return [ObjectKeys(keys), keys];
         throw new TypeErrorConstructor(`Incorrect argument types for storage.StorageArea.${method}.`);
@@ -3390,12 +3603,13 @@
             onBoundsChanged: makeEvent().event,
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
+        const requestPermissions = permissionArguments("request");
         api.permissions = {
-            contains: permissionsFunction("contains", args => permissionArguments("contains", args)),
-            getAll: permissionsFunction("getAll", () => []),
+            contains: permissionsFunction("contains", permissionArguments("contains")),
+            getAll: permissionsFunction("getAll", atMostArguments("permissions.getAll", 0)),
             // NB: The Hub checks the activation too, as it knows of the input that it delivered.
             request: promiseFunction(takesCallbacks, args => {
-                const permissions = permissionArguments("request", args);
+                const permissions = requestPermissions(args);
                 if (!handlingClick && (userActivation === undefined || !call(userActivationIsActive, userActivation))) {
                     return new PromiseConstructor(() => {
                         throw new ErrorConstructor("permissions.request may only be called from a user input handler");
@@ -3404,7 +3618,7 @@
                 handlingClick = false;
                 return request("permissions", "request", permissions);
             }),
-            remove: permissionsFunction("remove", args => permissionArguments("remove", args)),
+            remove: permissionsFunction("remove", permissionArguments("remove")),
             onAdded: onPermissionsAdded.event,
             onRemoved: onPermissionsRemoved.event,
         };
@@ -3430,31 +3644,67 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
         if (hasPermission("cookies")) {
             const cookiesFunction = hubFunctions("cookies");
+            const byCookie = (name, extraKeys = []) => {
+                const keys = ["url", "name", "storeId", "firstPartyDomain", "partitionKey"];
+                for (let i = 0; i < extraKeys.length; ++i) call(ArrayPrototypePush, keys, extraKeys[i]);
+                return cookiesFunction(name, objectArgument(`cookies.${name}`, keys));
+            };
             api.cookies = {
-                get: cookiesFunction("get"),
-                getAll: cookiesFunction("getAll"),
-                set: cookiesFunction("set"),
-                remove: cookiesFunction("remove"),
-                getAllCookieStores: cookiesFunction("getAllCookieStores", () => []),
+                get: byCookie("get"),
+                getAll: byCookie("getAll", ["domain", "path", "secure", "session"]),
+                set: byCookie("set", ["value", "domain", "path", "secure", "httpOnly", "sameSite", "expirationDate"]),
+                remove: byCookie("remove"),
+                getAllCookieStores: cookiesFunction(
+                    "getAllCookieStores",
+                    atMostArguments("cookies.getAllCookieStores", 0)
+                ),
                 onChanged: onCookieChanged.event,
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads
         if (hasPermission("downloads")) {
             const downloadsFunction = hubFunctions("downloads");
+            // Copying a Map or Date into an object would give an empty query, which matches every download.
+            const queryFunction = method =>
+                promiseFunction(
+                    takesCallbacks,
+                    atMostArguments(method, 1, args => {
+                        if (!isPlainObject(args[0]))
+                            throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+                        return queryDownloads(args[0], method);
+                    })
+                );
+            const byDownloadId = name =>
+                downloadsFunction(name, atMostArguments(`downloads.${name}`, 1, firstArgument), nothing);
+            const downloadOptions = objectArgument(
+                "downloads.download",
+                [
+                    "url",
+                    "filename",
+                    "incognito",
+                    "cookieStoreId",
+                    "conflictAction",
+                    "saveAs",
+                    "method",
+                    "headers",
+                    "body",
+                    "allowHttpErrors",
+                ],
+                "options"
+            );
             const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
             api.downloads = {
-                download: downloadsFunction("download"),
-                search: downloadsFunction("search"),
-                cancel: downloadsFunction("cancel"),
-                erase: downloadsFunction("erase"),
-                pause: downloadsNotSupported("pause"),
-                resume: downloadsNotSupported("resume"),
+                download: downloadsFunction("download", downloadOptions),
+                search: queryFunction("downloads.search"),
+                cancel: byDownloadId("cancel"),
+                erase: queryFunction("downloads.erase"),
+                pause: byDownloadId("pause"),
+                resume: byDownloadId("resume"),
                 open: downloadsNotSupported("open"),
                 show: downloadsNotSupported("show"),
                 showDefaultFolder: downloadsNotSupported("showDefaultFolder"),
                 removeFile: downloadsNotSupported("removeFile"),
-                getFileIcon: downloadsNotSupported("getFileIcon"),
+                getFileIcon: promiseFunction(takesCallbacks, atMostArguments("downloads.getFileIcon", 2, getFileIcon)),
                 onCreated: onDownloadCreated.event,
                 onChanged: onDownloadChanged.event,
                 onErased: onDownloadErased.event,
@@ -3494,16 +3744,35 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
         if (hasPermission("dns")) {
             api.dns = {
-                resolve: hubFunctions("dns")("resolve", args => [args[0], args[1] ?? []]),
+                resolve: hubFunctions("dns")(
+                    "resolve",
+                    atMostArguments("dns.resolve", 2, dnsArguments, false),
+                    null,
+                    isChrome
+                ),
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search
         if (hasPermission("search")) {
             const searchFunction = hubFunctions("search");
             api.search = {
-                get: searchFunction("get", firstArgument, null, isChrome),
-                query: searchFunction("query"),
-                search: searchFunction("search", firstArgument, null, isChrome),
+                get: searchFunction("get", atMostArguments("search.get", 0, firstArgument, isChrome), null, isChrome),
+                query: searchFunction(
+                    "query",
+                    objectArgument("search.query", ["text", "disposition", "tabId"], "queryInfo")
+                ),
+                search: searchFunction(
+                    "search",
+                    objectArgument(
+                        "search.search",
+                        ["query", "engine", "disposition", "tabId"],
+                        "searchProperties",
+                        null,
+                        isChrome
+                    ),
+                    null,
+                    isChrome
+                ),
             };
         }
         addStubs(api, isChrome);
@@ -3522,14 +3791,67 @@
         }
         if (bootstrap.declarativeNetRequest) {
             const method = hubFunctions("declarativeNetRequest");
-            // FIXME: Implement manifest rulesets, updateEnabledRulesets, getEnabledRulesets and updateStaticRules.
+            const getRules = name => {
+                const operation = `declarativeNetRequest.${name}`;
+                return method(
+                    name,
+                    atMostArguments(operation, 1, args => {
+                        if (args[0] == null) return [null];
+                        return [queryObject(args, operation, ["ruleIds"], "filter")];
+                    })
+                );
+            };
+            const updateRules = name =>
+                method(
+                    name,
+                    objectArgument(`declarativeNetRequest.${name}`, ["addRules", "removeRuleIds"], "options"),
+                    nothing
+                );
             // FIXME: Implement getMatchedRules, onRuleMatchedDebug, testMatchOutcome and setExtensionActionOptions.
             api.declarativeNetRequest = {
                 ...bootstrap.declarativeNetRequest,
-                getDynamicRules: method("getDynamicRules"),
-                getSessionRules: method("getSessionRules"),
-                updateDynamicRules: method("updateDynamicRules", firstArgument, nothing),
-                updateSessionRules: method("updateSessionRules", firstArgument, nothing),
+                getDisabledRuleIds: method(
+                    "getDisabledRuleIds",
+                    objectArgument("declarativeNetRequest.getDisabledRuleIds", ["rulesetId"], "options")
+                ),
+                updateStaticRules: method(
+                    "updateStaticRules",
+                    objectArgument(
+                        "declarativeNetRequest.updateStaticRules",
+                        ["rulesetId", "enableRuleIds", "disableRuleIds"],
+                        "options"
+                    ),
+                    nothing
+                ),
+                updateEnabledRulesets: method(
+                    "updateEnabledRulesets",
+                    objectArgument(
+                        "declarativeNetRequest.updateEnabledRulesets",
+                        ["enableRulesetIds", "disableRulesetIds"],
+                        "updateRulesetOptions"
+                    ),
+                    nothing
+                ),
+                getEnabledRulesets: method(
+                    "getEnabledRulesets",
+                    atMostArguments("declarativeNetRequest.getEnabledRulesets", 0)
+                ),
+                getAvailableStaticRuleCount: method(
+                    "getAvailableStaticRuleCount",
+                    atMostArguments("declarativeNetRequest.getAvailableStaticRuleCount", 0)
+                ),
+                isRegexSupported: method(
+                    "isRegexSupported",
+                    objectArgument(
+                        "declarativeNetRequest.isRegexSupported",
+                        ["regex", "isCaseSensitive", "requireCapturing"],
+                        "regexOptions"
+                    )
+                ),
+                getDynamicRules: getRules("getDynamicRules"),
+                getSessionRules: getRules("getSessionRules"),
+                updateDynamicRules: updateRules("updateDynamicRules"),
+                updateSessionRules: updateRules("updateSessionRules"),
             };
         }
         // NB: Only an extension with the webRequest permission has the webRequest API.

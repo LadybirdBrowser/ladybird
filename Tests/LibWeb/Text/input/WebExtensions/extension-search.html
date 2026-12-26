@@ -17,10 +17,10 @@
         // NB: Other copies of this test search at the same time, so the text of each search has a token of its own.
         const token = `t${uniqueID()}`;
         const hideToken = text => text.replaceAll(token, "TOKEN");
-        const search = async (name, properties) => {
+        const search = async (name, ...args) => {
             const settled = nextMessage();
-            iframe.contentWindow.postMessage({ name, properties, token }, "*");
-            println(`${name}(${hideToken(JSON.stringify(properties))}): ${hideToken(await settled)}`);
+            iframe.contentWindow.postMessage({ name, args, token }, "*");
+            println(`${name}(${hideToken(JSON.stringify(args).slice(1, -1))}): ${hideToken(await settled)}`);
         };
         await search("search", { query: `${token} a b&c/é`, engine: "Mojeek" });
         await search("search", { query: "a", engine: "No such engine" });
@@ -28,7 +28,11 @@
         await search("query", { text: "a", tabId: 1, disposition: "NEW_TAB" });
         await search("search", { query: `${token} w`, engine: "Mojeek", disposition: "NEW_WINDOW" });
         await search("query", { text: "a", disposition: "SOMEWHERE" });
-        await search("get", {});
+        await search("search", { query: `${token} typo`, engine: "Mojeek", tabID: 7 });
+        await search("search", { query: `${token} extra`, engine: "Mojeek" }, null);
+        await search("query", { text: "a", tabId: 123456789, engine: "Mojeek" });
+        await search("get", null);
+        await search("get");
         await internals.unloadExtension(id);
     });
 </script>

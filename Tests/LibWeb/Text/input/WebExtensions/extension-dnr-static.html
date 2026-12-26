@@ -1,0 +1,136 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The paths in packaged rules are shared by all runs of this test.
+    promiseTest(() => httpTestServer().withLock("dnr-static", async () => {
+        const server = httpTestServer();
+        const echo = name => server.createEcho("GET", `/dnr-static-${name}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" },
+            body: "loaded",
+        });
+        const one = await echo("one");
+        const two = await echo("two");
+        const three = await echo("three");
+        const post = await echo("post");
+        const choice = await echo("choice");
+        const load = url => fetch(url).then(response => response.text(), () => "blocked");
+        const query = async url => new URL((await fetch(url)).url).search;
+        const report = async label => {
+            const header = (await fetch(three)).headers.get("X-Static");
+            println(`${label}: ${await load(one)}, ${await load(two)}, ${header}, ${await query(choice + "?start")}`);
+        };
+
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dnr-static"));
+        // The extension has no background page. The first request already sees the rules.
+        await report("installed");
+        println(`remaining query: ${await query(post + "?tl=fr&sort=new&tl=de")}`);
+        const outside = new URL(one);
+        outside.hostname = "a.dnr.localhost";
+        println(`no host access: ${await load(outside)}`);
+
+        const frame = document.createElement("iframe");
+        const open = async () => {
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = `moz-extension://${uuid}/rules.html`;
+            document.body.appendChild(frame);
+            await loaded;
+        };
+        await open();
+        const call = async (method, args = [], callback = false) => {
+            const reply = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            frame.contentWindow.postMessage({ method, args, callback }, "*");
+            const { value, error } = await reply;
+            if (error) throw new Error(error);
+            return value;
+        };
+        const counts = async () => {
+            const enabled = await call("getEnabledRulesets");
+            const available = await call("getAvailableStaticRuleCount", [], true);
+            println(`enabled: ${enabled}, available: ${available}`);
+        };
+        // The non-session rule with tabIds and the duplicate ID in third.json do not count.
+        await counts();
+        for (const method of ["getEnabledRulesets", "getAvailableStaticRuleCount"]) {
+            try {
+                await call(method, [{}]);
+                println(`accepted extra argument for ${method}`);
+            } catch {}
+        }
+        const update = (options, callback) => call("updateEnabledRulesets", [options], callback);
+        await update({ enableRulesetIds: ["second", "second"] }, true);
+        await counts();
+        // Among static rules with the same priority and action, the first declared ruleset wins.
+        await report("all");
+        for (const options of [
+            { disableRulesetIds: ["third"], enableRulesetIds: ["missing"] },
+            // This ruleset is declared, but its file isn't a JSON array. Keep the old rules active.
+            { disableRulesetIds: ["first"], enableRulesetIds: ["broken"] },
+            { disableRulesetIds: ["first", 3] },
+            { disableRulesetIds: ["first"], enableRulesets: ["second"] },
+            { enableRulesetIds: "second" },
+        ]) {
+            try {
+                await update(options);
+                println(`accepted invalid update: ${JSON.stringify(options)}`);
+            } catch {}
+        }
+        await report("after rejected updates");
+        const disabled = rulesetId => call("getDisabledRuleIds", [{ rulesetId }], true);
+        const edit = (rulesetId, options) => call("updateStaticRules", [{ rulesetId, ...options }]);
+        await edit("first", { disableRuleIds: [6, 1, 6] });
+        println(`disabled: ${await disabled("first")}, second: ${(await disabled("second")).length}`);
+        // The same ID in a different ruleset is unaffected. Disabled rules still count towards the limit.
+        await report("two rules disabled");
+        await counts();
+        await edit("first", { disableRuleIds: [6, 7], enableRuleIds: [1, 6, 7] });
+        println(`overlap: ${await disabled("first")}`);
+        for (const [rulesetId, options] of [
+            ["unknown", {}],
+            ["first", { disableRuleIds: [1, "7"] }],
+            ["first", { enableRuleIds: [6], disableRuleId: 7 }],
+            ["first", { enableRuleIds: [6], disableRuleIds: Array.from({ length: 5001 }, (_, i) => i + 10) }],
+        ]) {
+            try {
+                await edit(rulesetId, options);
+                println("accepted invalid static rule update");
+            } catch {}
+        }
+        println(`after rejected edits: ${await disabled("first")}`);
+        await report("after rejected edits");
+
+        // An explicitly enabled ruleset wins if it is in both lists.
+        await update({ enableRulesetIds: ["second"], disableRulesetIds: ["first", "second", "third"] });
+        await counts();
+        await report("second only");
+        await edit("second", { disableRuleIds: [1] });
+        // A disabled ruleset can be edited before enabling it again.
+        await edit("first", { enableRuleIds: [6], disableRuleIds: [5] });
+
+        const add = type => call(`update${type}Rules`, [{ addRules: [{
+            id: 20,
+            action: { type: "redirect", redirect: { transform: { query: `?${type}` } } },
+            condition: { urlFilter: "/dnr-static-choice?" },
+        }] }]);
+        await add("Dynamic");
+        println(`dynamic: ${await query(choice + "?start")}`);
+        await add("Session");
+        println(`session: ${await query(choice + "?start")}`);
+        await counts();
+        frame.remove();
+        await internals.restartExtensionAsAtBrowserStart(id);
+        await report("restarted");
+        await open();
+        await counts();
+        println(`after restart: ${await disabled("first")}, ${await disabled("second")}`);
+        await update({ enableRulesetIds: ["first"] });
+        println(`disabled redirect: ${await query(post + "?tl=fr")}`);
+        await edit("first", { enableRuleIds: [5] });
+        println(`enabled redirect: ${await query(post + "?tl=fr") || "none"}`);
+        frame.remove();
+        await internals.forgetExtensionAndLoadAgain(id);
+        await report("reinstalled");
+        await internals.unloadExtension(id);
+        await report("unloaded");
+    }));
+</script>

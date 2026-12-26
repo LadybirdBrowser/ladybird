@@ -13,10 +13,27 @@ addEventListener("message", async event => {
         if (call === "namespace") {
             result = typeof browser.downloads;
         } else if (call === "downloadBlob") {
-            const { text, ...options } = args;
-            result = await browser.downloads.download({ ...options, url: URL.createObjectURL(new Blob([text])) });
+            const { text, type, ...options } = args;
+            result = await browser.downloads.download({
+                ...options,
+                url: URL.createObjectURL(new Blob([text], { type })),
+            });
+        } else if (call === "chromeGetFileIcon") {
+            result = await new Promise(resolve =>
+                chrome.downloads.getFileIcon(args, ...event.data.extra, icon =>
+                    resolve(chrome.runtime.lastError?.message ?? icon)
+                )
+            );
+        } else if (call === "searchWithoutIterator") {
+            const iterator = Array.prototype[Symbol.iterator];
+            delete Array.prototype[Symbol.iterator];
+            try {
+                result = (await browser.downloads.search(args)).length;
+            } finally {
+                Array.prototype[Symbol.iterator] = iterator;
+            }
         } else {
-            result = await browser.downloads[call](args);
+            result = await browser.downloads[call](args, ...event.data.extra);
         }
         parent.postMessage({ id, result }, "*");
     } catch (error) {

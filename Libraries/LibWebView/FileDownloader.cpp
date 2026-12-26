@@ -66,8 +66,13 @@ static FFI::MoveResult move_downloaded_file(FFI::FfiBytes from, FFI::FfiBytes to
         : FileSystem::rename_without_replacing(string_view(to), string_view(from));
     if (!result.is_error())
         return FFI::MoveResult::Moved;
-    *error_code = result.error().is_errno() ? result.error().code() : EIO;
-    return !may_replace && *error_code == EEXIST ? FFI::MoveResult::DestinationExists : FFI::MoveResult::Failed;
+    // Rust expects a native error code. On Windows ERROR_NOT_SAME_DEVICE has the same
+    // value as the C runtime's EEXIST, so only treat the latter as a name collision.
+    auto const& error = result.error();
+    if (!may_replace && error.is_errno() && error.code() == EEXIST)
+        return FFI::MoveResult::DestinationExists;
+    *error_code = error.is_errno() || error.is_windows_error() ? error.code() : EIO;
+    return FFI::MoveResult::Failed;
 }
 
 static void mark_as_downloaded([[maybe_unused]] FFI::FfiBytes path, [[maybe_unused]] bool is_private)
@@ -134,10 +139,14 @@ static FileDownloader::Download to_download(FFI::FfiDownload const& download)
         .private_session_id = to_optional(download.private_session),
         .url = move(url),
         .destination = LexicalPath { string_view(download.destination) },
+        .redirected_url = MUST(String::from_utf8(string_view(download.redirected_url))),
         .status = static_cast<FileDownloader::DownloadStatus>(download.status),
+        .mime_type = MUST(String::from_utf8(string_view(download.mime_type))),
         .downloaded_size = download.downloaded_size,
         .total_size = to_optional(download.total_size),
         .error = download.error.data ? MUST(String::from_utf8(string_view(download.error))) : Optional<String> {},
+        .http_error_status = to_optional(download.http_error_status),
+        .failed_to_save = download.failed_to_save,
         .is_detached = download.is_detached,
         .can_resume = download.can_resume,
         .can_retry = download.can_retry,
@@ -191,11 +200,12 @@ u64 FileDownloader::add_download(DownloadSource const& source, FFI::FfiNewDownlo
     return id;
 }
 
-u64 FileDownloader::start_download(DownloadSource const& source, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::start_download(DownloadSource const& source, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, MayReplaceDestination may_replace_destination, StringView temporary_directory)
 {
     FFI::FfiNewDownload download {};
     download.total_size = to_nullable(total_size);
     download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
+    download.temporary_directory = ffi_bytes(temporary_directory);
     return add_download(source, download, url, destination);
 }
 
@@ -206,12 +216,14 @@ u64 FileDownloader::add_failed_download(DownloadSource const& source, URL::URL c
     return add_download(source, download, url, destination);
 }
 
-u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination, HTTPResponsePolicy response_policy, StringView temporary_directory)
 {
     auto credentials = FFI::DownloadCredentials::Include;
     FFI::FfiNewDownload download {};
     download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
+    download.temporary_directory = ffi_bytes(temporary_directory);
     download.can_issue_own_requests = true;
+    download.response_policy = static_cast<FFI::DownloadResponsePolicy>(response_policy);
     download.can_restart_from_zero = true;
     download.same_site_context = { .is_same_site = true, .is_top_level_navigation = false, .is_safe_method = true };
     download.retry_credentials = &credentials;

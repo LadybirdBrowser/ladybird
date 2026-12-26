@@ -1,0 +1,7 @@
+.<token>-index.txt: complete, <token>-index.txt
+%2E%2E<token>-leading.txt: complete, <token>-leading.txt
+<token>-trailing.txt...: complete, <token>-trailing.txt
+%E3%80%80.<token>-spaces.txt%20: complete, <token>-spaces.txt
+<token>%2Fsection%3A1.txt: complete, <token>_section_1.txt
+<token>%7Cfile%3F.txt: complete, <token>_file_.txt
+<token>%20caf%C3%A9.txt: complete, <token> café.txt

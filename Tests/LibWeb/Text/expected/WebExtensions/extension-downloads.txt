@@ -1,7 +1,19 @@
 <token>-data.txt: created in_progress, in_progress -> complete, <token>-data.txt, exists true, saved the same bytes
+fileSize: created -1, changed -1 -> 10, search 10
+MIME: created "text/plain", search "text/plain"
+extension owner: created true, search true
+store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob.txt, exists true, saved the same bytes
+fileSize: created -1, changed -1 -> 10, search 10
+MIME: created "text/csv", search "text/csv"
+extension owner: created true, search true
+store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob (1).txt, exists true, saved the same bytes
-"a/b.txt": error: Directories are not supported
+fileSize: created -1, changed -1 -> 15, search 15
+MIME: created "", search ""
+extension owner: created true, search true
+store: created firefox-default, search firefox-default
+"a/": error: filename must not contain illegal characters
 "../x": error: filename must not contain back-references (..)
 "/abs": error: filename must not be an absolute path
 "a/../../b": error: filename must not contain back-references (..)
@@ -10,16 +22,69 @@
 ".hidden": error: filename must not contain illegal characters
 "a:b": error: filename must not be an absolute path
 "ab:c": error: filename must not contain illegal characters
-"x\\y": error: Directories are not supported
+"x\\y": error: filename must not contain illegal characters
 overwrite: error: conflictAction overwrite is not supported
 file URL: error: Access denied for URL file:///etc/passwd
 blob of the page: error: Access denied for URL
+download without cookies permission: error: No permission for cookieStoreId: firefox-default
+search in firefox-default: 1
+search in firefox-private: 0
+search bad state: error: Invalid enumeration value "done" for state
+erase bad state: error: Invalid enumeration value "done" for state
+by filename: <token>-blob.txt
+by URL, limit 1: <token>-blob.txt
+by URL, limit 0: <token>-blob.txt, <token>-blob (1).txt
+by URL, no match: ""
+invalid pattern: error: Invalid filenameRegex
+positive terms: <token>-blob (1).txt
+negative term: <token>-blob.txt
+excluded by URL: <token>-data.txt
+bad terms: error: query is not a list of strings
+last match: <token>-blob (1).txt
+by filename: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
+by MIME: <token>-blob.txt
+ordered by MIME: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
+by size: <token>-blob.txt, <token>-data.txt
+bad order: error: Invalid orderBy field size
+received 15: <token>-blob (1).txt
+size 10: <token>-data.txt, <token>-blob.txt
+total 15: <token>-blob (1).txt
+over 10: <token>-blob (1).txt
+under 15: <token>-data.txt, <token>-blob.txt
+between 10 and 15: ""
+bad size: error: The fileSize is not a number
+exact times: <token>-blob.txt
+other start: ""
+started at: <token>-blob.txt
+started before: ""
+started after: ""
+ended between: <token>-blob.txt
+ended before: ""
+ended after: ""
+erase invalid time: error: startedAfter is not a valid date
+safe download: <token>-blob.txt
+danger mismatch: ""
+invalid danger: error: Invalid enumeration value "bad" for danger
+invalid error: error: Invalid enumeration value "bad" for error
+search non-finite limit: error: The limit is not a number
+erase non-finite size: error: The totalBytes is not a number
+search with a Date: error: Incorrect argument types for downloads.search.
+erase with a Map: error: Incorrect argument types for downloads.erase.
+erase with extra argument: error: Incorrect argument types for downloads.erase.
+search typo: error: Type error for parameter query (Unexpected property "fileName") for downloads.search.
+wrong time type: error: The startTime is not a string
+erase typo: error: Type error for parameter query (Unexpected property "fileName") for downloads.erase.
+search without array iterator: 1
+search negative ID: []
+erase negative ID: []
+search fractional ID: error: The id is not an integer
+erase negative limit: error: The limit is not a non-negative integer
+search with limit 0: 1
 erase: true
 onErased: true
 search after erase: 0
-erase in progress: []
-search in progress: in_progress, exists false
-canceled: interrupted, USER_CANCELED
-erase canceled: true
+erase bad pattern: error: Invalid filenameRegex
+erase by pattern: true
+still there: <token>-data.txt
 open: error: downloads.open() is not supported
 without the permission: undefined

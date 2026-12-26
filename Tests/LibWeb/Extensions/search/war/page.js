@@ -13,11 +13,11 @@ browser.webRequest.onBeforeRequest.addListener(
 );
 
 addEventListener("message", async event => {
-    const { name, properties } = event.data;
+    const { name, args } = event.data;
     if (name === "get") {
         let engines;
         try {
-            engines = await browser.search.get();
+            engines = await browser.search.get(...args);
         } catch (error) {
             parent.postMessage(`rejected ${error.message}`, "*");
             return;
@@ -31,7 +31,7 @@ addEventListener("message", async event => {
     const searched = new Promise(resolve => (onSearchRequest = resolve));
     let result;
     try {
-        result = `resolved ${await browser.search[name](properties)}`;
+        result = `resolved ${await browser.search[name](...args)}`;
     } catch (error) {
         parent.postMessage(`rejected ${error.message}`, "*");
         return;

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use ak::time::UnixDateTime;
 use libhttp_rust::header_list::HeaderListView;
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use files::MustBeNew;
 use ranges::{MINIMUM_SEGMENT_SIZE, RangeValidator};
@@ -79,6 +80,17 @@ impl DownloadStatus {
     }
 }
 
+/// How a download handles the HTTP response for the whole file.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DownloadResponsePolicy {
+    Default,
+    /// The downloads API rejects empty responses (204 and 205) as well as errors.
+    RequireContent,
+    /// The extension requested the response body even for an HTTP error.
+    AllowErrors,
+}
+
 /// Which requests of a download carry cookies and other credentials.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -127,6 +139,8 @@ pub struct Session {
 pub struct NewDownload {
     pub url: Url,
     pub destination: PathBuf,
+    /// The downloads directory, if the destination has subdirectories supplied by an extension.
+    pub temporary_directory: Option<PathBuf>,
     pub is_private: bool,
     /// Private downloads that belong to no window have none.
     pub private_session: Option<Session>,
@@ -134,6 +148,7 @@ pub struct NewDownload {
     /// Whether the user chose to replace a file at the destination. A download never replaces any other file.
     pub may_replace_destination: bool,
     pub can_issue_own_requests: bool,
+    pub response_policy: DownloadResponsePolicy,
     pub can_restart_from_zero: bool,
     pub same_site_context: DownloadSameSiteContext,
     /// Those of the request that a retry makes. Without it, the user cannot try again.
@@ -149,11 +164,17 @@ pub struct Download {
     pub is_private: bool,
     pub private_session: Option<u64>,
     pub url: Url,
+    /// The current target after following a redirect. Keep the original URL for display and retries.
+    redirected_url: Option<Url>,
     pub destination: PathBuf,
     pub status: DownloadStatus,
+    pub mime_type: String,
     pub downloaded_size: u64,
     pub total_size: Option<u64>,
     pub error: Option<String>,
+    pub http_error_status: Option<u32>,
+    pub failed_to_save: bool,
+    response_policy: DownloadResponsePolicy,
     /// Whether its private session has ended, so it is not listed anymore.
     pub is_detached: bool,
     pub can_resume: bool,
@@ -161,6 +182,12 @@ pub struct Download {
     pub bytes_per_second: Option<u64>,
     pub is_waiting_to_retry: bool,
     pub created_time: UnixDateTime,
+}
+
+impl Download {
+    fn effective_url(&self) -> &Url {
+        self.redirected_url.as_ref().unwrap_or(&self.url)
+    }
 }
 
 /// A GET request for a file, or for a part of it.
@@ -208,6 +235,7 @@ pub enum Action {
 
 enum Wake {
     CheckForStalls(DownloadId),
+    ReportProgress(DownloadId),
     RequestSegment {
         download: DownloadId,
         segment_index: usize,
@@ -287,9 +315,9 @@ struct Transfer {
     file_offset: Option<u64>,
     temporary_path: PathBuf,
     last_update: Option<Instant>,
+    pending_update: Option<WakeId>,
     last_save: Option<Instant>,
 
-    effective_url: Url,
     redirect_count: u32,
     can_issue_own_requests: bool,
     can_restart_from_zero: bool,
@@ -310,15 +338,15 @@ struct Transfer {
 }
 
 impl Transfer {
-    fn new(temporary_path: PathBuf, effective_url: Url, segments: Vec<Segment>) -> Self {
+    fn new(temporary_path: PathBuf, segments: Vec<Segment>) -> Self {
         Self {
             segments,
             file: None,
             file_offset: None,
             temporary_path,
             last_update: None,
+            pending_update: None,
             last_save: None,
-            effective_url,
             redirect_count: 0,
             can_issue_own_requests: false,
             can_restart_from_zero: false,
@@ -374,6 +402,8 @@ struct Retry {
 
 struct Entry {
     download: Download,
+    /// The directory of the partial file, also on retry.
+    temporary_directory: PathBuf,
     /// Stays for a turn of the event loop once the download has ended.
     transfer: Option<Transfer>,
     retry: Option<Retry>,
@@ -478,11 +508,16 @@ impl Downloads {
             is_private: new.is_private,
             private_session: new.private_session.map(|session| session.id),
             url: new.url,
+            redirected_url: None,
             destination: new.destination,
             status: DownloadStatus::InProgress,
+            mime_type: String::new(),
             downloaded_size: 0,
             total_size: new.total_size,
             error: None,
+            http_error_status: None,
+            failed_to_save: false,
+            response_policy: new.response_policy,
             is_detached,
             can_resume: false,
             can_retry: false,
@@ -494,6 +529,9 @@ impl Downloads {
             self.actions.push_back(Action::Added(download.clone()));
         }
         self.entries.push(Entry {
+            temporary_directory: new
+                .temporary_directory
+                .unwrap_or_else(|| files::directory_of(&download.destination).to_owned()),
             download,
             transfer: None,
             retry,
@@ -516,12 +554,15 @@ impl Downloads {
     /// Makes the temporary file. The download fails if that is not possible.
     fn open_transfer(&mut self, id: DownloadId) -> Option<&mut Transfer> {
         let index = self.index_of(id)?;
-        let download = &self.entries[index].download;
-        let opened = files::temporary_path(&download.destination, id)
+        let entry = &mut self.entries[index];
+        let format = entry.record_format();
+        let download = &mut entry.download;
+        let opened = files::temporary_path(&entry.temporary_directory, &download.destination, id, format)
             .and_then(|path| Ok((files::open(&path, MustBeNew::Yes)?, path)));
         let (file, temporary_path) = match opened {
             Ok(opened) => opened,
             Err(error) => {
+                download.failed_to_save = true;
                 self.fail(id, format!("Unable to save downloaded file: {error}"));
                 return None;
             }
@@ -529,7 +570,7 @@ impl Downloads {
         self.host.mark_as_downloaded(&temporary_path, download.is_private);
 
         let segments = vec![Segment::whole_file(self.now)];
-        let mut transfer = Transfer::new(temporary_path, download.url.clone(), segments);
+        let mut transfer = Transfer::new(temporary_path, segments);
         transfer.file = Some(file);
         let directory = files::directory_of(&transfer.temporary_path).to_owned();
         self.entries[index].transfer = Some(transfer);
@@ -568,14 +609,14 @@ impl Downloads {
 
     fn request_whole_file(&mut self, id: DownloadId) {
         let request = RequestId(self.next_token());
-        let Some((_, transfer)) = self.in_progress(id) else {
+        let Some((download, transfer)) = self.in_progress(id) else {
             return;
         };
         let request = NewRequest {
             download: id,
             request,
             segment_index: 0,
-            url: transfer.effective_url.clone(),
+            url: download.effective_url().clone(),
             same_site_context: transfer.same_site_context,
             includes_credentials: transfer.credentials != DownloadCredentials::Omit,
             range: None,
@@ -586,7 +627,7 @@ impl Downloads {
 
     fn request_segment(&mut self, id: DownloadId, segment_index: usize) {
         let request = RequestId(self.next_token());
-        let Some((_, transfer)) = self.in_progress(id) else {
+        let Some((download, transfer)) = self.in_progress(id) else {
             return;
         };
         let segment = &mut transfer.segments[segment_index];
@@ -604,7 +645,7 @@ impl Downloads {
             download: id,
             request,
             segment_index: segment_index as u32,
-            url: transfer.effective_url.clone(),
+            url: download.effective_url().clone(),
             same_site_context: transfer.same_site_context,
             includes_credentials: true,
             range: Some(range),
@@ -619,7 +660,7 @@ impl Downloads {
     }
 
     fn follow_redirect(&mut self, id: DownloadId, headers: &impl HeaderListView) {
-        let Some((_, transfer)) = self.in_progress(id) else {
+        let Some((download, transfer)) = self.in_progress(id) else {
             return;
         };
         let Some(location) = headers.get(b"Location") else {
@@ -636,18 +677,19 @@ impl Downloads {
         }
 
         let location = String::from_utf8_lossy(&location);
-        let url = basic_parse(&*location, BasicParseOptions::new().base_url(&transfer.effective_url));
+        let url = basic_parse(&*location, BasicParseOptions::new().base_url(download.effective_url()));
         let Some(url) = url.filter(has_http_scheme) else {
             self.fail(id, "Received an invalid redirect location while downloading file");
             return;
         };
         if transfer.credentials == DownloadCredentials::SameOrigin
-            && !url.origin().is_same_origin(&transfer.effective_url.origin())
+            && !url.origin().is_same_origin(&download.effective_url().origin())
         {
             transfer.credentials = DownloadCredentials::Omit;
         }
-        transfer.effective_url = url;
+        download.redirected_url = Some(url);
         self.stop_request(id, 0);
+        self.did_update(id);
         self.request_whole_file(id);
     }
 
@@ -679,16 +721,30 @@ impl Downloads {
             return;
         }
 
-        if let Some(status) = status.filter(|&status| status >= 400) {
+        // An error body can be the file an extension requested, but never a range of that file.
+        let policy = if is_ranged {
+            DownloadResponsePolicy::Default
+        } else {
+            download.response_policy
+        };
+        if let Some(status) = status.filter(|&status| match policy {
+            DownloadResponsePolicy::Default => status >= 400,
+            DownloadResponsePolicy::RequireContent => matches!(status, 204 | 205) || status >= 400,
+            DownloadResponsePolicy::AllowErrors => false,
+        }) {
             if is_ranged && status == 416 {
                 self.restart_from_zero(id, "The file on the server changed while it was being downloaded");
-            } else if transfer.can_issue_own_requests && matches!(status, 429 | 503) {
+            } else if policy == DownloadResponsePolicy::Default
+                && transfer.can_issue_own_requests
+                && matches!(status, 429 | 503)
+            {
                 self.handle_rate_limit(id, segment_index, headers);
             } else if is_ranged {
                 if status < 500 || !self.retry_segment(id, segment_index, Duration::ZERO) {
                     self.abandon_segmentation(id);
                 }
             } else {
+                download.http_error_status = Some(status);
                 let reason = reason_phrase.map_or_else(String::new, |reason| format!(": {reason}"));
                 self.fail(
                     id,
@@ -718,6 +774,11 @@ impl Downloads {
             }
             return;
         }
+
+        // This is the response for the whole file. A later request for a range may omit Content-Type.
+        download.mime_type = extract_mime_type(headers)
+            .map(|mime| format!("{}/{}", mime.type_(), mime.subtype()))
+            .unwrap_or_default();
 
         if let Some(size) = ranges::total_size(headers) {
             download.total_size = Some(size);
@@ -770,6 +831,7 @@ impl Downloads {
             return;
         }
         if let Err(error) = transfer.write(segment_index, bytes) {
+            download.failed_to_save = true;
             self.fail_or_pause(id, format!("Unable to save downloaded file: {error}"));
             return;
         }
@@ -783,12 +845,29 @@ impl Downloads {
             return;
         }
 
-        if transfer
-            .last_update
-            .is_some_and(|last_update| now - last_update < PROGRESS_UPDATE_INTERVAL)
+        // A server can stop sending data between two updates. In that case the UI and
+        // downloads.search() still need to see the last bytes we wrote.
+        if let Some(last_update) = transfer.last_update
+            && now - last_update < PROGRESS_UPDATE_INTERVAL
         {
+            if transfer.pending_update.is_none() {
+                let delay = PROGRESS_UPDATE_INTERVAL - (now - last_update);
+                let wake = self.wake_after(Wake::ReportProgress(id), delay);
+                if let Some((_, transfer)) = self.in_progress(id) {
+                    transfer.pending_update = Some(wake);
+                }
+            }
             return;
         }
+        self.report_progress(id);
+    }
+
+    fn report_progress(&mut self, id: DownloadId) {
+        let now = self.now;
+        let Some((download, transfer)) = self.in_progress(id) else {
+            return;
+        };
+        transfer.pending_update = None;
         transfer.last_update = Some(now);
         sample_rate(download, transfer, now);
         self.save(id, SaveUrgency::Throttled);
@@ -1068,6 +1147,7 @@ impl Downloads {
         // NB: Truncating leaves the file positioned wherever it was, so the next write has to seek.
         transfer.file_offset = None;
         if let Some(Err(error)) = transfer.file.as_ref().map(|file| file.set_len(0)) {
+            download.failed_to_save = true;
             self.fail(id, format!("Unable to save downloaded file: {error}"));
             return;
         }
@@ -1085,6 +1165,7 @@ impl Downloads {
             transfer.file = None;
             transfer.file_offset = None;
             transfer.rate_sample = None;
+            transfer.pending_update = None;
             download.status = DownloadStatus::Paused;
             download.is_waiting_to_retry = false;
         }
@@ -1111,6 +1192,7 @@ impl Downloads {
         let file = match files::open(&transfer.temporary_path, MustBeNew::No) {
             Ok(file) => file,
             Err(error) => {
+                download.failed_to_save = true;
                 self.fail(id, format!("Unable to resume downloading file: {error}"));
                 return;
             }
@@ -1143,6 +1225,8 @@ impl Downloads {
         }
         transfer.rate_sample = None;
         download.error = None;
+        download.http_error_status = None;
+        download.failed_to_save = false;
         download.downloaded_size = transfer.downloaded_size();
 
         let segment_count = transfer.segments.len();
@@ -1169,8 +1253,11 @@ impl Downloads {
         let download = &mut entry.download;
         download.status = DownloadStatus::InProgress;
         download.downloaded_size = 0;
+        download.redirected_url = None;
         download.total_size = None;
         download.error = None;
+        download.http_error_status = None;
+        download.failed_to_save = false;
         download.can_resume = false;
         download.can_retry = false;
         download.bytes_per_second = None;
@@ -1287,6 +1374,7 @@ impl Downloads {
         match moved {
             Ok(destination) => download.destination = destination,
             Err(error) => {
+                download.failed_to_save = true;
                 self.fail(id, format!("Unable to save downloaded file: {error}"));
                 return;
             }
@@ -1421,6 +1509,14 @@ impl Downloads {
         match self.wakes.remove(&id) {
             None => {}
             Some(Wake::CheckForStalls(download)) => self.check_for_stalls(download, id),
+            Some(Wake::ReportProgress(download)) => {
+                if self
+                    .in_progress(download)
+                    .is_some_and(|(_, transfer)| transfer.pending_update == Some(id))
+                {
+                    self.report_progress(download);
+                }
+            }
             Some(Wake::RequestSegment {
                 download,
                 segment_index,

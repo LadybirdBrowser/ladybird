@@ -90,6 +90,12 @@
 
             show("cookies API", page.hasCookies);
             show("request without a click", await call({ call: "request", permissions: wanted }));
+            show("unknown permission key", await call({ call: "contains", permissions: { permission: ["cookies"] } }));
+            show("extra getAll argument", await call({ call: "getAll", permissions: {} }));
+            show(
+                "unknown request key",
+                await click({ call: "request", permissions: { permissions: ["storage"], origin: [] } })
+            );
             show(
                 "request of what is not optional",
                 await click({ call: "request", permissions: { permissions: ["history"] } })
@@ -202,6 +208,10 @@
             show("onAdded in a frozen page", (await nextMessage(message => message.event === "onAdded" && message.from === frozen.from)).permissions);
             show("hide", await call({ call: "hide" }));
             show("hide in a frozen page", await callOn(frozen, { call: "hide" }));
+            show("unknown removal key", await call({ call: "remove", permissions: { ...hiding, other: true } }));
+            show("extra removal argument", await call({ call: "remove", permissions: hiding, extra: [{}] }));
+            show("boxed permission", await call({ call: "remove", permissions: { permissions: [new String("tabHide")] } }));
+            show("still granted", await call({ call: "contains", permissions: hiding }));
             show("remove hiding", await call({ call: "remove", permissions: hiding }));
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
             show("hide after remove", await call({ call: "hide" }));

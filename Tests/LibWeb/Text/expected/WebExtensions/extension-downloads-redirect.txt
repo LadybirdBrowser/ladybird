@@ -1,0 +1,14 @@
+before response headers: true
+original: true, final: true
+first redirect: true to true
+second redirect: true to true
+direct: true
+original filter: <token>-first.txt
+final filter: <token>-first.txt
+intermediate: none
+term: <token>-first.txt
+ordered: <token>-second.txt, <token>-first.txt
+regular expression: <token>-first.txt
+case-sensitive: none
+erased: true
+remaining: <token>-second.txt

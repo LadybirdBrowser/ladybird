@@ -1,0 +1,50 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const { call, ended, token } = await loadDownloadsExtension();
+        const download = async (label, status, options) => {
+            const url = await server.createEcho("GET", `/${token}-${label}`, {
+                status,
+                headers: { "Content-Type": "text/plain" },
+                body: status === 204 ? "" : `HTTP ${status}`,
+            });
+            const filename = `${token}-${label}.txt`;
+            const id = await call("download", { url, filename, ...options });
+            if (typeof id !== "number") {
+                println(`${label}: ${id}`);
+                return;
+            }
+            const { state, error } = (await ended(id)).argument;
+            const [item] = await call("search", { id });
+            if (state.current === "complete") {
+                const response = await fetch(`${server.baseURL}/downloads/${filename}`);
+                println(`${label}: ${state.current}, saved "${await response.text()}"`);
+            } else {
+                println(`${label}: ${state.current}, ${error?.current}, search: ${item.error}, exists: ${item.exists}`);
+            }
+        };
+
+        const options = { url: "data:,ignored", filename: `${token}-ignored.txt` };
+        println(`misspelled saveAs: ${await call("download", { ...options, saveas: true })}`);
+        println(`extra argument: ${await call("download", options, {})}`);
+        println(`started by invalid calls: ${(await call("search", { query: [token] })).length}`);
+
+        // DownThemAll supplies an array of extra headers even when there are none.
+        await download("empty-headers", 200, { headers: [] });
+        await download("empty-body", 200, { method: "GET", headers: [], body: "" });
+        await download("extra-header", 200, { headers: [{ name: "X-Test", value: "extra" }] });
+        await download("nonempty-body", 200, { body: "payload" });
+        await download("no-content", 204, {});
+        await download("payment-required", 402, {});
+        await download("forbidden", 403, {});
+        await download("missing", 404, { allowHttpErrors: false });
+        await download("server-error", 500, {});
+        await download("save-empty", 204, { allowHttpErrors: true });
+        await download("save-error", 404, { allowHttpErrors: true });
+        await download("save-unavailable", 503, { allowHttpErrors: true });
+    });
+</script>
