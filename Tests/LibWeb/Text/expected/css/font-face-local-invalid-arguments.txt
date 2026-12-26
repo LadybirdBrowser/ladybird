@@ -1,0 +1,10 @@
+local(Test Sans): valid
+local('Test Sans'): valid
+local(Test 5): invalid
+local(Test, Other): invalid
+local(Test 'Sans'): invalid
+local('Test' Sans): invalid
+local('Test' 'Sans'): invalid
+local('Test',): invalid
+local(Test format(woff2)): invalid
+local("Fallback")
