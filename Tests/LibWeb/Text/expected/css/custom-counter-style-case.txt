@@ -1,0 +1,12 @@
+Adlam: Adlam, extends Adlam, Adlam
+Adlam, counter(level, Adlam)
+ADLAM: ADLAM, extends ADLAM, ADLAM
+ADLAM, counter(level, ADLAM)
+adlam: adlam, extends adlam, adlam
+adlam, counter(level, adlam)
+Agaw: Agaw, extends Agaw, Agaw
+Agaw, counter(level, Agaw)
+BINARY: BINARY, extends BINARY, BINARY
+BINARY, counter(level, BINARY)
+MyStyle: MyStyle, extends MyStyle, MyStyle
+MyStyle, counter(level, MyStyle)
