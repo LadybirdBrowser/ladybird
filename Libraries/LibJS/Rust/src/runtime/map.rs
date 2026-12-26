@@ -72,17 +72,50 @@ impl<V: StoredValue> StoredEntry<V> {
 /// memory than the entries themselves.
 const MAX_ENTRY_COUNT_WITHOUT_INDICES: usize = 8;
 
+/// Where a live entry of a collection is, and a part of the hash of its key.
+///
+/// OPTIMIZATION: A table that grows takes the hashes from here. It would otherwise read each key again to hash it, and the
+///               contents of each string key.
+#[derive(Clone, Copy)]
+struct IndexedPosition {
+    hash: u32,
+    position: u32,
+}
+
+impl IndexedPosition {
+    fn new(hash: u64, position: usize) -> Self {
+        Self {
+            hash: hash as u32,
+            position: u32::try_from(position).expect("a collection has fewer than 2^32 entries"),
+        }
+    }
+
+    fn position(self) -> usize {
+        self.position as usize
+    }
+
+    fn hash(self) -> u64 {
+        Self::spread(self.hash)
+    }
+
+    /// The hash the table knows a key by. The table picks a bucket by the low bits, and tells the keys in it apart by
+    /// the top bits first, so both come from the part that is kept.
+    fn spread(hash: u32) -> u64 {
+        u64::from(hash) << 32 | u64::from(hash)
+    }
+}
+
 /// The positions of the live entries of a collection, found by the hashes of their keys. The keys themselves are only in
 /// the entries, where a collection that moves cells rewrites them.
 #[derive(Default)]
 struct Indices {
-    positions: HashTable<usize>,
+    positions: HashTable<IndexedPosition>,
     hasher: foldhash::fast::RandomState,
 }
 
 impl Indices {
     fn hash(&self, key: Value) -> u64 {
-        self.hasher.hash_one(ValueTraitsKey(key))
+        IndexedPosition::spread(self.hasher.hash_one(ValueTraitsKey(key)) as u32)
     }
 
     /// On a miss, return the hash so the caller can insert the key without hashing it again.
@@ -90,25 +123,25 @@ impl Indices {
         let hash = self.hash(key);
         let key = ValueTraitsKey(key);
         self.positions
-            .find(hash, |&index| ValueTraitsKey(entries[index].key) == key)
-            .copied()
+            .find(hash, |indexed| ValueTraitsKey(entries[indexed.position()].key) == key)
+            .map(|indexed| indexed.position())
             .ok_or(hash)
     }
 
-    fn insert<V: StoredValue>(&mut self, entries: &[StoredEntry<V>], hash: u64, index: usize) {
-        let hasher = &self.hasher;
-        self.positions.insert_unique(hash, index, |&index| {
-            hasher.hash_one(ValueTraitsKey(entries[index].key))
-        });
+    fn insert(&mut self, hash: u64, position: usize) {
+        self.positions
+            .insert_unique(hash, IndexedPosition::new(hash, position), |indexed| indexed.hash());
     }
 
     fn remove<V: StoredValue>(&mut self, entries: &[StoredEntry<V>], key: Value) -> Option<usize> {
         let key = ValueTraitsKey(key);
         let entry = self
             .positions
-            .find_entry(self.hash(key.0), |&index| ValueTraitsKey(entries[index].key) == key)
+            .find_entry(self.hash(key.0), |indexed| {
+                ValueTraitsKey(entries[indexed.position()].key) == key
+            })
             .ok()?;
-        Some(entry.remove().0)
+        Some(entry.remove().0.position())
     }
 }
 
@@ -259,7 +292,7 @@ impl<V: StoredValue> Storage<V> {
                     self.entries[index].value = value;
                     return;
                 }
-                Err(hash) => indices.insert(&self.entries, hash, self.entries.len()),
+                Err(hash) => indices.insert(hash, self.entries.len()),
             }
         } else {
             if let Some(index) = self.index_of(key) {
@@ -272,7 +305,7 @@ impl<V: StoredValue> Storage<V> {
                 } else {
                     self.build_indices();
                     let indices = self.indices.as_mut().expect("the indices were just built");
-                    indices.insert(&self.entries, indices.hash(key), self.entries.len());
+                    indices.insert(indices.hash(key), self.entries.len());
                 }
             }
         }
@@ -325,7 +358,7 @@ impl<V: StoredValue> Storage<V> {
             .reserve(self.entries.len() + 1, |_| unreachable!("the table is empty"));
         for (index, entry) in self.entries.iter().enumerate() {
             if !entry.is_removed() {
-                indices.insert(&self.entries, indices.hash(entry.key), index);
+                indices.insert(indices.hash(entry.key), index);
             }
         }
         self.indices = Some(indices);
@@ -346,19 +379,19 @@ impl<V: StoredValue> Storage<V> {
         }
 
         if let Some(indices) = &mut self.indices {
-            let mut new_indices = vec![0usize; self.entries.len()];
-            let mut new_entry_count = 0;
+            let mut new_indices = vec![0u32; self.entries.len()];
+            let mut new_entry_count = 0usize;
             for (i, new_index) in new_indices.iter_mut().enumerate() {
                 if self.entries[i].is_removed() {
                     continue;
                 }
-                *new_index = new_entry_count;
+                *new_index = new_entry_count as u32;
                 self.entries.swap(new_entry_count, i);
                 new_entry_count += 1;
             }
             self.entries.truncate(new_entry_count);
-            for index in &mut indices.positions {
-                *index = new_indices[*index];
+            for indexed in &mut indices.positions {
+                indexed.position = new_indices[indexed.position()];
             }
         } else {
             self.entries.retain(|entry| !entry.is_removed());
