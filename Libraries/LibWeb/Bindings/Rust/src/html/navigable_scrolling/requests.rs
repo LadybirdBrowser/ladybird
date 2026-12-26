@@ -8,7 +8,7 @@
 
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libcompositing_rust::ipc_types::{Compositing_RequestedRelativeScroll, Compositing_RequestedSmoothScroll};
-use libcompositing_rust::scrolling::{ScrollAnimationKind, ScrollRequest};
+use libcompositing_rust::scrolling::{AppliedScrollRequest, ScrollAnimationKind, ScrollRequest};
 use libjs_rust::api::MarkedVec;
 
 use super::{
@@ -120,14 +120,11 @@ impl NavigableScrolling {
     // 7. If scrollPromise is still in the pending state:
     //     1. If the scroll position changed as a result of this call, emit the scrollend event.
     //     2. Resolve scrollPromise.
-    pub(super) fn finish_instant_scrolls_answered_by(
-        &self,
-        applied_scroll_request: &super::adopt::FfiAppliedScrollRequest,
-    ) {
+    pub(super) fn finish_instant_scrolls_answered_by(&self, applied_scroll_request: &AppliedScrollRequest) {
         // NB: The box's scroll sequence fires the scrollend event, if the compositor says the scroll moved the box,
         //     once nothing else keeps it going. The main thread's own write of the box, if it changed anything, said
         //     when.
-        let id = applied_scroll_request.stable_node_id;
+        let id = StableId::from(applied_scroll_request.stable_node_id);
         if applied_scroll_request.moved_the_box
             && let Some(index) = self.scroll_sequence_index(id)
         {

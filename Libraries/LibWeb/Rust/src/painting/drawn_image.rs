@@ -113,6 +113,10 @@ impl EncodedImageHandle {
         self.0.id
     }
 
+    pub(crate) fn resource_id(&self) -> ImageFrameResourceId {
+        ImageFrameResourceId(self.id())
+    }
+
     pub(crate) fn encoded_data(&self) -> AnonymousBuffer {
         self.0.encoded_data.share()
     }
@@ -123,7 +127,7 @@ impl EncodedImageHandle {
 
     pub(crate) fn to_message(&self) -> Compositing_EncodedImageResource {
         Compositing_EncodedImageResource {
-            id: ImageFrameResourceId(self.id()),
+            id: self.resource_id(),
             natural_size: IntSize {
                 width: self.0.natural_size.0,
                 height: self.0.natural_size.1,
@@ -143,7 +147,7 @@ impl EncodedImageHandle {
             animation.as_mut().expect("the image is animated").start_time = start_time;
         };
         change_encoded_image(self.id(), change, || SetImageAnimationStartTime {
-            image_id: ImageFrameResourceId(self.id()),
+            image_id: self.resource_id(),
             start_time,
         });
     }

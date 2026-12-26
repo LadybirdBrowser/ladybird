@@ -755,20 +755,18 @@ pub unsafe extern "C" fn render_state_record_display_list(
 }
 
 /// Records the box `subtree` of `host`'s document alone, with `inputs` and the viewport `viewport`, and has the
-/// compositor keep a snapshot of it under `token`, without the transforms, effects and clips around the box. The
-/// snapshot covers the box and what it draws, scaled down to fit in `maximum_size`, if given, and in 8192 device pixels
-/// on a side. Answers the snapshot's size in `out_size` and where `point_in_viewport`, if given, lands in it in
-/// `out_point`, in CSS pixels. The recording is not published.
+/// compositor keep a snapshot of it, without the transforms, effects and clips around the box. Answers the token that
+/// names it, or 0 if there is none. The snapshot covers the box and what it draws, scaled down to fit in
+/// `maximum_size`, if given, and in 8192 device pixels on a side. Answers the snapshot's size in `out_size` and where
+/// `point_in_viewport`, if given, lands in it in `out_point`, in CSS pixels. The recording is not published.
 ///
 /// # Safety
 ///
-/// As for [`render_state_record_display_list`]. `poster` must hold one reference to a live poster on the transport of
-/// the connection to the compositor of this thread, which the caller gives up.
+/// As for [`render_state_record_display_list`].
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn render_state_snapshot_element(
-    poster: libipc_rust::cpp_connection::FfiThreadSafeMessagePoster,
-    token: u64,
+    connection: &crate::compositor::connection::CompositorConnection,
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &crate::render_state::BegunRead,
@@ -780,16 +778,14 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     point_in_viewport: Option<&crate::layout::used_values::FfiCssPixelPoint>,
     out_size: &mut crate::layout::used_values::FfiCssPixelSize,
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
-) -> crate::painting::rasterize::RasterizationOutcome {
+) -> u64 {
     let (mut main_thread, host) = host.enter();
-    use crate::painting::rasterize::{RasterizationOutcome, context_around_subtree, point_in_space_of_viewport_point};
+    use crate::painting::rasterize::{context_around_subtree, point_in_space_of_viewport_point};
     use libcompositing_rust::display_list::raster_inside_context::{
         MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, bounds_of_runs_inside_context, geometry_inside_context,
     };
     use libcompositing_rust::display_list::reach::Reach;
 
-    // SAFETY: Guaranteed by the caller.
-    let poster = unsafe { crate::paint_stage::CompositorPoster::adopt(poster) };
     let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
     let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
     let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
@@ -801,7 +797,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         frame_inputs,
         crate::painting::recording_slot::freeze_recording_frame,
     ) else {
-        return RasterizationOutcome::NotRasterized;
+        return 0;
     };
     let scroll_offsets = host.scroll_state().device_offsets().to_vec();
     let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
@@ -810,10 +806,10 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         let absolute_rects = core::cell::RefCell::default();
         let source = crate::painting::paint_read::PaintSource::new(&frozen.frame, &absolute_rects);
         if !source.paintable_row_is_populated(subtree) {
-            return RasterizationOutcome::NotRasterized;
+            return 0;
         }
         let Some(tree) = source.frame().paint_state().visual_context_tree.clone() else {
-            return RasterizationOutcome::NotRasterized;
+            return 0;
         };
         let context = context_around_subtree(&source, &tree, subtree);
         let space = source.paintable_data(subtree).accumulated_visual_context.spatial;
@@ -831,7 +827,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
                     y: to_device_pixels(point.y),
                 };
                 let Some(point) = point_in_space_of_viewport_point(&tree, &scroll_offsets, space, point) else {
-                    return RasterizationOutcome::NotRasterized;
+                    return 0;
                 };
                 Some(point)
             }
@@ -858,7 +854,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let Reach::Within(bounds) = bounds_of_runs_inside_context(&tree, &display_list.command_runs, context, &geometry)
         .united(border_box_in_raster)
     else {
-        return RasterizationOutcome::NotRasterized;
+        return 0;
     };
     let in_css_pixels = |value: f32| CssPixels::nearest_value_for(f64::from(value) / device_pixels_per_css_pixel);
     let rect = CssPixelRect {
@@ -868,7 +864,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         height: in_css_pixels(bounds.height),
     };
     if rect.is_empty() {
-        return RasterizationOutcome::NotRasterized;
+        return 0;
     }
     let point_in_rect = match point_in_space {
         Some(point) => {
@@ -877,7 +873,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
                 .bounds_in_root_of_rect_drawn_in(space, libgfx_rust::FloatRect::new(point.x, point.y, 0.0, 0.0))
                 .map(libgfx_rust::FloatRect::top_left)
             else {
-                return RasterizationOutcome::NotRasterized;
+                return 0;
             };
             Some((in_css_pixels(point.x - bounds.x), in_css_pixels(point.y - bounds.y)))
         }
@@ -906,8 +902,9 @@ pub unsafe extern "C" fn render_state_snapshot_element(
             y: to_device_pixels(rect.y) * raster_scale,
         },
     };
-    let outcome = crate::painting::rasterize::rasterize(
-        &poster,
+    let token = connection.next_snapshot_token();
+    let is_rasterized = crate::painting::rasterize::rasterize(
+        connection,
         &display_list,
         tree,
         scroll_offsets,
@@ -925,7 +922,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
             y: y.scaled(scale),
         };
     }
-    outcome
+    if is_rasterized { token } else { 0 }
 }
 
 /// Commits the frame of `host`'s document as the rendering update leaves it to the render owner, with `recorder`, which

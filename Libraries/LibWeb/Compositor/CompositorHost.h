@@ -46,6 +46,15 @@ namespace Web::Compositor {
 
 class CompositorHost;
 
+namespace RustFFI {
+
+struct FfiAnswerReceiver;
+
+}
+
+// What Rust hands an answer to, once at most.
+RustFFI::FfiAnswerReceiver answer_receiver(ESCAPING Function<void(bool)> on_answer);
+
 // Whether this process named the frame of a screenshot the Browser asked for to the compositor.
 enum class ScreenshotResult : u8 {
     FrameNamed,
@@ -81,7 +90,6 @@ public:
     // The rect of the drag image shown over the outermost context that this context is nested in, in device pixels, and
     // the color of a pixel of its snapshot.
     Optional<Gfx::FloatRect> drag_image_for_testing(Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
-    Compositing::PendingAsyncScrollUpdates take_pending_async_scroll_updates(Compositing::AsyncScrollUpdateFreshness);
     void viewport_size_updated(Gfx::IntSize, double device_pixel_ratio, Compositing::WindowResizingInProgress);
     bool request_rendering_opportunity(double maximum_frames_per_second);
     void hurry_rendering_opportunity();
@@ -89,7 +97,7 @@ public:
     [[nodiscard]] bool name_screenshot_frame(Compositing::ScreenshotRequestId, Gfx::IntSize, Gfx::IntPoint origin);
     // Sends the canvas commands a frame may sample ahead of it, and answers whether the compositor can be reached.
     bool ready_for_frame();
-    bool has_compositor_connection() const;
+    CompositorConnection* connection() const;
 
 private:
     friend class CompositorHost;

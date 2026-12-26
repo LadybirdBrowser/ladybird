@@ -267,12 +267,6 @@ public:
         return m_scrolling_work->middle_button_scroll_origin;
     }
     u64 compositor_user_input_scroll_count() const { return m_scrolling_work ? m_scrolling_work->compositor_user_input_scroll_count : 0; }
-    Optional<Web::AsyncScrollNodeStableID> wheel_latched_scroller() const
-    {
-        if (!m_scrolling_work || !m_scrolling_work->has_wheel_latched_scroller)
-            return {};
-        return m_scrolling_work->wheel_latched_scroller;
-    }
     void adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness = Compositing::AsyncScrollUpdateFreshness::Pushed);
     void run_scrolls_for_rendering_update();
 

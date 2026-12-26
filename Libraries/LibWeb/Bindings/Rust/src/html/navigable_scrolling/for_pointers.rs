@@ -25,7 +25,7 @@ use super::{Deadline, ScrollingRef, exports, scrolling_of_document};
 
 fn with_scrolling<R>(document: &NodeCell, body: impl FnOnce(&ScrollingRef) -> R) -> Option<R> {
     let scrolling = scrolling_of_document(document)?;
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     Some(body(&scrolling))
 }
 
@@ -109,7 +109,7 @@ impl AsyncScrollOperation {
         let Some(scrolls) = cell(scrolling) else {
             return;
         };
-        let _call_in = scrolls.call_in(None);
+        let _call_in = scrolls.call_in();
         // The operation may end, and the navigable adopt its end, before the event is handled.
         if let Some(followed_before) = cell(self.scrolling) {
             let mut state = followed_before.state.borrow_mut();
@@ -139,7 +139,7 @@ impl WheelScrolls {
         intent: SnapSelectionStrategyType,
     ) {
         let scrolling = &self.0;
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         adopt_offsets_of_compositor(document);
         if notes_phase {
             scrolling.note_user_scroll_gesture_phase(phase);
@@ -153,7 +153,7 @@ impl WheelScrolls {
     }
 
     pub(crate) fn note_gesture_ended(&self) {
-        let _call_in = self.0.call_in(None);
+        let _call_in = self.0.call_in();
         self.0.note_user_scroll_gesture_phase(ScrollGesturePhase::Ended);
     }
 
@@ -170,7 +170,7 @@ impl WheelScrolls {
         if !has_hold {
             return;
         }
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         // The compositor latched the gesture to the box it scrolls before it handed the event on.
         if let Some(latched_scroller) = latched_scroller {
             scrolling.hold_with(|state| &state.wheel_user_scroll_gesture_hold, latched_scroller);
@@ -181,7 +181,7 @@ impl WheelScrolls {
 
     /// The last scroll request made for each scroller of the chain, which the step the page lets through comes after.
     pub(crate) fn note_step_let_through(&self, scroll_chain: &[AsyncScrollNodeStableID]) -> Vec<u64> {
-        let _call_in = self.0.call_in(None);
+        let _call_in = self.0.call_in();
         let mut state = self.0.state.borrow_mut();
         state.last_scroll_request_id_before_wheel_step = state.last_scroll_request_id;
         let last_request_id = |&id: &AsyncScrollNodeStableID| {
@@ -193,7 +193,7 @@ impl WheelScrolls {
 
     /// Scrolls by a wheel step from the box that the compositor knows no scroller for, and answers whether that scrolled.
     pub(crate) fn scroll_by_step(&self, start: ScrollBox<'_>, delta: (f64, f64)) -> bool {
-        let _call_in = self.0.call_in(None);
+        let _call_in = self.0.call_in();
         let viewport = ScrollBox::of_node(start.cx, start.document, start.document);
         self.0.scroll_by_wheel_step(start, viewport, delta.0, delta.1)
     }
@@ -208,7 +208,7 @@ pub(crate) fn adopt_offsets_of_compositor(document: &NodeCell) {
 /// keeps the gesture of each box it scrolls in progress until it is released.
 pub(crate) fn scroll_for_key(document: &NodeCell, scroll_target: Option<&NodeCell>, key: u32, scroll: KeyScroll) {
     if let Some(scrolling) = scrolling_of_document(document) {
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         scrolling.scroll_for_key(document, scroll_target, key, scroll);
     }
 }
@@ -218,7 +218,7 @@ pub(crate) fn release_scroll_key(document: &NodeCell, key: u32) {
     if let Some(scrolling) = scrolling_of_document(document)
         && scrolling.state.borrow().held_scroll_key == Some(key)
     {
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         scrolling.release_held_scroll_key();
     }
 }

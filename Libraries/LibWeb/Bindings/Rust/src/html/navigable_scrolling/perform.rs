@@ -270,7 +270,7 @@ impl NavigableScrolling {
         behavior: ScrollBehavior,
         relative_displacement: Option<CssPixelPoint>,
     ) -> StoredPromise {
-        let _call_in = self.call_in(None);
+        let _call_in = self.call_in();
         let Some((element, element_id)) = element else {
             return self.perform_a_scroll_of_the_viewport(
                 position,

@@ -4,656 +4,89 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/QuickSort.h>
-#include <LibWeb/Compositor/CompositorConnection.h>
-#include <LibWeb/Compositor/CompositorRustFFI.h>
-
-#include <AK/Debug.h>
+#include <AK/MemoryStream.h>
+#include <AK/Queue.h>
 #include <LibCompositing/CanvasColorSpace.h>
 #include <LibCore/AnonymousBuffer.h>
-#include <LibCore/EventLoop.h>
-#include <LibGfx/Bitmap.h>
-#include <LibIPC/ChannelEnd.h>
-#include <LibIPC/Transport.h>
-#include <LibWeb/Compositor/RenderClock.h>
+#include <LibGfx/DecodedImageFrame.h>
+#include <LibIPC/Decoder.h>
+#include <LibWeb/Compositor/CompositorConnection.h>
+#include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Canvas/PredefinedColorSpace.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/Layout/LayoutRustFFI.h>
-#include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/ImageDecoder.h>
-
-// The Paint stage presents frames, and only the connection hands it the poster it presents them through, and the
-// screenshots it asks for after them.
-extern "C" {
-void paint_stage_adopt_compositor_poster(IPC::FfiThreadSafeMessagePoster poster);
-void paint_stage_request_screenshot(void* request);
-}
 
 namespace Web::Compositor {
 
-void CompositorConnection::die()
+static CompositorConnectionClient& client_of(void* client)
 {
-    did_lose_compositor();
+    return *static_cast<CompositorConnectionClient*>(client);
 }
 
-void CompositorConnection::ensure_video_presentation_channel()
+template<typename T>
+static T decode(ReadonlyBytes bytes)
 {
-    if (!can_send_message_to_compositor() || !on_request_video_presentation_channel)
-        return;
+    FixedMemoryStream stream { bytes };
+    Queue<IPC::Attachment> attachments;
+    IPC::Decoder decoder { stream, attachments };
+    return MUST(decoder.decode<T>());
+}
 
-    // Acquiring the client has the Browser connect this process to a media server, which the Browser then connects to
-    // the Compositor on request. A replacement server needs a channel of its own.
-    auto media_client_or_error = MediaClient::Client::acquire();
-    if (media_client_or_error.is_error()) {
-        dbgln("Failed to reach the media server for a video presentation channel: {}", media_client_or_error.error());
-        return;
+static HTML::LocalNavigable* navigable_of_context(u64 context_id)
+{
+    for (auto& navigable : HTML::all_local_navigables()) {
+        if (navigable.has_compositor_context() && navigable.compositor_context().id() == context_id)
+            return &navigable;
     }
-    auto media_client = media_client_or_error.release_value();
-    if (m_video_presentation_channel_media_client_generation == media_client->generation())
-        return;
-
-    on_request_video_presentation_channel();
-    m_video_presentation_channel_media_client_generation = media_client->generation();
-    dbgln_if(VIDEO_PRESENTATION_CHANNEL_DEBUG, "WebContent: asked the Browser for a video presentation channel to the Compositor");
-}
-
-void CompositorConnection::attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    if (auto result = RenderClock::the().attach(end); result.is_error())
-        dbgln("Failed to attach the render clock to the compositor: {}", result.error());
-}
-
-void CompositorConnection::set_parent_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_set_parent_context(context_id, parent_context_id);
-}
-
-void CompositorConnection::stop_presenting_to_client(Web::CompositorContextId context_id)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_stop_presenting_to_client(context_id);
-}
-
-void CompositorConnection::destroy_context(Web::CompositorContextId context_id)
-{
-    m_pending_async_scroll_updates.remove(context_id);
-    if (!can_send_message_to_compositor())
-        return;
-    async_destroy_context(context_id);
-}
-
-// Shared memory Rust writes a message into, which stays mapped until Rust releases it.
-struct SharedBufferForRust {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Core::AnonymousBuffer buffer;
-};
-
-static Atomic<u64> s_next_connection_serial { 1 };
-
-CompositorConnection::CompositorConnection(NonnullOwnPtr<IPC::Transport> transport)
-    : IPC::ConnectionToServer<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>(*this, move(transport))
-    , m_poster(IPC::ThreadSafeMessagePoster::create(this->transport()))
-    , m_serial(s_next_connection_serial++)
-{
-    RustFFI::compositor_resources_start_registering(m_poster->to_ffi_with_one_reference());
-}
-
-CompositorConnection::~CompositorConnection()
-{
-    RustFFI::compositor_resources_stop_registering(m_poster->to_ffi_with_one_reference());
-    m_poster->detach_from_transport();
-}
-
-// The frame of a screenshot the Browser asked for, on its way to the Paint thread, which names it to the compositor after
-// the frames handed to it before.
-struct ScreenshotRequestForPaintThread {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Web::CompositorContextId context_id;
-    Compositing::ScreenshotRequestId request_id;
-    Gfx::IntSize size;
-    Gfx::IntPoint origin;
-};
-
-void CompositorConnection::hand_poster_to_paint_thread()
-{
-    paint_stage_adopt_compositor_poster(m_poster->to_ffi_with_one_reference());
-}
-
-// Gives the compositor a connection of its own to this process's image decoder, so that it can have images decoded while
-// the main thread is busy.
-void CompositorConnection::ensure_image_decoder_channel()
-{
-    if (m_image_decoder_channel_generation == Platform::image_decoder_generation())
-        return;
-
-    auto channel_or_error = IPC::create_channel<ImageDecoderServerEndpoint, ImageDecoderClientEndpoint>();
-    if (channel_or_error.is_error()) {
-        dbgln("Failed to create an image decoder channel for the Compositor: {}", channel_or_error.error());
-        return;
-    }
-    auto channel = channel_or_error.release_value();
-    Platform::connect_frame_client_to_image_decoder(channel.first);
-    async_connect_to_image_decoder(channel.second);
-    m_image_decoder_channel_generation = Platform::image_decoder_generation();
-}
-
-AnimatedImageState CompositorConnection::animated_image_state_for_testing(void const* encoded_image)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-    // NB: Only an image that a display list drew is registered already.
-    auto image_id = RustFFI::compositor_resources_register_encoded_image(m_poster->to_ffi_with_one_reference(), encoded_image);
-    if (!image_id)
-        return {};
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::AnimatedImageStateForTesting>(Compositing::ImageFrameResourceId { image_id });
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    return { .image_id = image_id, .is_animating = response->is_animating(), .frame_index = response->frame_index(), .shown_frame_index = response->shown_frame_index(), .loops_completed = response->loops_completed(), .is_open_in_decoder = response->is_open_in_decoder(), .shown_frame_size = response->shown_frame_size() };
-}
-
-void CompositorConnection::add_video_sink(Compositing::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    ensure_video_presentation_channel();
-    async_add_video_sink(video_sink_handle, move(presentation_page));
-}
-
-void CompositorConnection::remove_video_sink(Compositing::VideoSinkHandle video_sink_handle)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_remove_video_sink(video_sink_handle);
-}
-
-void CompositorConnection::release_video_frame_hold(Compositing::VideoSinkHandle video_sink_handle, u64 generation)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_release_video_frame_hold(video_sink_handle, generation);
-}
-
-RefPtr<IPC::ThreadSafeMessagePoster> CompositorConnection::poster_while_compositor_is_reachable()
-{
-    if (!can_send_message_to_compositor())
-        return nullptr;
-    return m_poster;
-}
-
-void CompositorConnection::did_fail_to_post_canvas_2d_message()
-{
-    did_lose_compositor();
-}
-
-bool CompositorConnection::register_image_frame(Gfx::DecodedImageFrame const& image_frame)
-{
-    return can_send_message_to_compositor() && RustFFI::compositor_resources_register_image_frame(m_poster->to_ffi_with_one_reference(), &image_frame);
-}
-
-void CompositorConnection::commit_placeholder_canvas(Web::Compositor::PlaceholderCanvasLink link, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize size, bool origin_clean)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_commit_placeholder_canvas(link.canvas_id, link.secret, source_canvas_id, size, origin_clean);
-}
-
-static Layout::RustFFI::FfiTargetBitmap ffi_target_bitmap(Gfx::Bitmap const& bitmap)
-{
-    // The compositor draws straight into the target, so it has to be memory both processes can map.
-    VERIFY(bitmap.anonymous_buffer().is_valid());
-    return {
-        .pixels = bitmap.anonymous_buffer().handle().native(),
-        .size = bitmap.size(),
-        .format = static_cast<u32>(bitmap.format()),
-        .alpha_type = static_cast<u32>(bitmap.alpha_type()),
-    };
-}
-
-bool CompositorConnection::rasterize_image(Layout::RustFFI::FfiImageRasterization const& image, NonnullRefPtr<Gfx::Bitmap> target)
-{
-    if (!can_send_message_to_compositor())
-        return false;
-
-    return did_rasterize(Layout::RustFFI::render_state_rasterize_image(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), &image, ffi_target_bitmap(target)));
-}
-
-bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, NonnullRefPtr<Gfx::Bitmap> target)
-{
-    if (!can_send_message_to_compositor())
-        return false;
-
-    return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(m_poster->to_ffi_with_one_reference(), &document_host, &read, ffi_target_bitmap(target)));
-}
-
-Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-
-    auto token = m_next_snapshot_token++;
-    if (!did_rasterize(Layout::RustFFI::render_state_snapshot_image(m_poster->to_ffi_with_one_reference(), token, &image, size)))
-        return {};
-    return Snapshot { *this, token };
-}
-
-Optional<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const& publish, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-
-    auto token = m_next_snapshot_token++;
-    if (!did_rasterize(Layout::RustFFI::render_state_snapshot_element(m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster)))
-        return {};
-    return Snapshot { *this, token };
-}
-
-Optional<Gfx::FloatRect> CompositorConnection::drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::DragImageForTesting>(context_id, pixel);
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    pixel_color = response->pixel_color();
-    return response->rect();
-}
-
-bool CompositorConnection::did_rasterize(Layout::RustFFI::RasterizationOutcome outcome)
-{
-    switch (outcome) {
-    case Layout::RustFFI::RasterizationOutcome::Rasterized:
-        return true;
-    case Layout::RustFFI::RasterizationOutcome::NotRasterized:
-        return false;
-    case Layout::RustFFI::RasterizationOutcome::CompositorLost:
-        did_lose_compositor();
-        return false;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void CompositorConnection::bring_video_sink_up_to_date(Compositing::VideoSinkHandle video_sink_handle, Optional<MonotonicTime> deadline)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    using Request = Messages::CompositorWebContentServer::BringVideoSinkUpToDate;
-    auto answer = deadline.has_value() ? send_sync_until<Request>(deadline.value(), video_sink_handle) : send_sync_but_allow_failure<Request>(video_sink_handle);
-    if (!answer && !is_open())
-        did_lose_compositor();
-}
-
-void CompositorConnection::invalidate_keyboard_scroll_state(Web::CompositorContextId context_id, u64 generation)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    // Input acknowledgments travel over a different connection. Finish invalidating before acknowledging an input
-    // that changed focus, so the UI cannot admit the next key against the previous target.
-    if (!send_sync_but_allow_failure<Messages::CompositorWebContentServer::InvalidateKeyboardScrollState>(context_id, generation))
-        did_lose_compositor();
-}
-
-void CompositorConnection::invalidate_wheel_event_listener_state(Web::CompositorContextId context_id, u64 generation)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_invalidate_wheel_event_listener_state(context_id, generation);
-}
-
-String CompositorConnection::scroll_state_for_testing(Web::CompositorContextId context_id, Web::AsyncScrollNodeStableID stretched_scroller)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::ScrollStateForTesting>(context_id, stretched_scroller);
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    return response->take_scroll_state();
-}
-
-void CompositorConnection::synchronize_for_testing()
-{
-    if (!can_send_message_to_compositor())
-        return;
-    if (!send_sync_but_allow_failure<Messages::CompositorWebContentServer::SynchronizeForTesting>())
-        did_lose_compositor();
-}
-
-Optional<Compositing::FirstWheelStepRouteForTesting> CompositorConnection::route_first_wheel_step_for_testing(Web::CompositorContextId context_id, Gfx::FloatPoint position, Gfx::FloatPoint delta_in_css_pixels)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::RouteFirstWheelStepForTesting>(context_id, position, delta_in_css_pixels);
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    if (!response->decision().has_value())
-        return {};
-    return Compositing::FirstWheelStepRouteForTesting { .route = { *response->decision(), response->scroller() }, .document_id = response->document_id() };
-}
-
-void CompositorConnection::begin_input_trace_for_testing(Web::CompositorContextId context_id)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    if (!send_sync_but_allow_failure<Messages::CompositorWebContentServer::BeginInputTraceForTesting>(context_id))
-        did_lose_compositor();
-}
-
-void CompositorConnection::clear_per_test_input_state_for_testing(Web::CompositorContextId context_id)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    if (!send_sync_but_allow_failure<Messages::CompositorWebContentServer::ClearPerTestInputStateForTesting>(context_id))
-        did_lose_compositor();
-}
-
-Vector<Web::InputTraceRecord> CompositorConnection::take_input_trace_for_testing(Web::CompositorContextId context_id)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::TakeInputTraceForTesting>(context_id);
-    if (!response) {
-        did_lose_compositor();
-        return {};
-    }
-    return response->take_records();
-}
-
-Compositing::PendingAsyncScrollUpdates CompositorConnection::take_pending_async_scroll_updates(Web::CompositorContextId context_id, Compositing::AsyncScrollUpdateFreshness freshness)
-{
-    // The compositor process pushes its scroll updates as it makes them, in order with the input
-    // events it forwards, so a rendering update finds the latest ones here. A reader that needs the
-    // compositor's state as of this instant asks for what it has not pushed yet, and first merges
-    // the pushes that arrived ahead of that answer but were not dispatched during the wait.
-    if (freshness == Compositing::AsyncScrollUpdateFreshness::FromCompositor && can_send_message_to_compositor()) {
-        auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::TakePendingAsyncScrollUpdates>(context_id);
-        // The pushes that arrived ahead of the answer and the answer itself are publications of the
-        // same queue; they merge in the order the compositor published them, whatever order the
-        // transport handed them over in, so a gesture state settles as the newest publication says.
-        struct Arrival {
-            Web::CompositorContextId context_id;
-            Compositing::PendingAsyncScrollUpdates updates;
-        };
-        Vector<Arrival> arrivals;
-        for (auto& message : take_unprocessed_messages(Messages::CompositorWebContentClient::AsyncScrollUpdates::ENDPOINT_MAGIC, Messages::CompositorWebContentClient::AsyncScrollUpdates::static_message_id())) {
-            auto& pushed = static_cast<Messages::CompositorWebContentClient::AsyncScrollUpdates&>(*message);
-            arrivals.append({ pushed.context_id(), pushed.updates() });
-        }
-        if (!response)
-            did_lose_compositor();
-        else
-            arrivals.append({ context_id, response->take_updates() });
-        quick_sort(arrivals, [](auto const& a, auto const& b) { return a.updates.sequence < b.updates.sequence; });
-        for (auto& arrival : arrivals)
-            merge_async_scroll_updates(arrival.context_id, move(arrival.updates));
-    }
-
-    auto pending = m_pending_async_scroll_updates.get(context_id);
-    if (!pending.has_value())
-        return {};
-    Compositing::PendingAsyncScrollUpdates updates;
-    updates.sequence = pending->sequence;
-    updates.scroll_offsets = move(pending->scroll_offsets);
-    updates.completed_operation_ids = move(pending->completed_operation_ids);
-    updates.operation_ids_taken_over_by_user_input = move(pending->operation_ids_taken_over_by_user_input);
-    updates.started_user_scrolls = move(pending->started_user_scrolls);
-    updates.applied_scroll_requests = move(pending->applied_scroll_requests);
-    updates.document_id = pending->document_id;
-    updates.boxes_in_user_scroll_gesture = pending->boxes_in_user_scroll_gesture;
-    updates.boxes_whose_user_scroll_gesture_ended = move(pending->boxes_whose_user_scroll_gesture_ended);
-    updates.wheel_latched_scroller = pending->wheel_latched_scroller;
-    updates.context_user_input_scroll_count = pending->context_user_input_scroll_count;
-    // Whether a gesture is in progress is a state the compositor process keeps current; the rest
-    // was consumed here.
-    pending->scroll_offsets.clear();
-    pending->completed_operation_ids.clear();
-    pending->operation_ids_taken_over_by_user_input.clear();
-    pending->started_user_scrolls.clear();
-    pending->applied_scroll_requests.clear();
-    pending->boxes_whose_user_scroll_gesture_ended.clear();
-    return updates;
-}
-
-void CompositorConnection::async_scroll_updates(Web::CompositorContextId context_id, Compositing::PendingAsyncScrollUpdates updates)
-{
-    merge_async_scroll_updates(context_id, move(updates));
-}
-
-void CompositorConnection::merge_async_scroll_updates(Web::CompositorContextId context_id, Compositing::PendingAsyncScrollUpdates updates)
-{
-    auto& pending = m_pending_async_scroll_updates.ensure(context_id);
-    // Whether a gesture is in progress is a state, not an event: the newest publication decides it.
-    bool const is_newest = updates.sequence >= pending.sequence;
-    pending.sequence = max(pending.sequence, updates.sequence);
-    pending.context_user_input_scroll_count = max(pending.context_user_input_scroll_count, updates.context_user_input_scroll_count);
-    for (auto const& scroll_offset : updates.scroll_offsets) {
-        auto existing = pending.scroll_offsets.find_if([&](auto const& existing) { return existing.stable_node_id == scroll_offset.stable_node_id; });
-        if (existing != pending.scroll_offsets.end()) {
-            existing->merge_later_scroll(scroll_offset);
-        } else {
-            pending.scroll_offsets.append(scroll_offset);
-        }
-    }
-    pending.completed_operation_ids.extend(move(updates.completed_operation_ids));
-    pending.operation_ids_taken_over_by_user_input.extend(move(updates.operation_ids_taken_over_by_user_input));
-    pending.started_user_scrolls.extend(move(updates.started_user_scrolls));
-    pending.applied_scroll_requests.extend(move(updates.applied_scroll_requests));
-    if (is_newest) {
-        pending.document_id = updates.document_id;
-        pending.boxes_in_user_scroll_gesture = move(updates.boxes_in_user_scroll_gesture);
-        pending.wheel_latched_scroller = updates.wheel_latched_scroller;
-    }
-    for (auto box : updates.boxes_whose_user_scroll_gesture_ended) {
-        if (!pending.boxes_whose_user_scroll_gesture_ended.contains_slow(box))
-            pending.boxes_whose_user_scroll_gesture_ended.append(box);
-    }
-}
-
-void CompositorConnection::viewport_size_updated(Web::CompositorContextId context_id, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress window_resize_in_progress)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_viewport_size_updated(context_id, viewport_size, device_pixel_ratio, window_resize_in_progress);
-}
-
-bool CompositorConnection::request_rendering_opportunity(Web::CompositorContextId context_id, double maximum_frames_per_second)
-{
-    if (!can_send_message_to_compositor())
-        return false;
-    async_request_rendering_opportunity(context_id, maximum_frames_per_second);
-    return true;
-}
-
-void CompositorConnection::hurry_rendering_opportunity(Web::CompositorContextId context_id)
-{
-    if (!can_send_message_to_compositor())
-        return;
-    async_hurry_rendering_opportunity(context_id);
-}
-
-bool CompositorConnection::name_screenshot_frame(Web::CompositorContextId context_id, Compositing::ScreenshotRequestId request_id, Gfx::IntSize size, Gfx::IntPoint origin)
-{
-    if (!can_send_message_to_compositor()) {
-        // A transport that has closed may not have told the page yet.
-        did_lose_compositor();
-        return false;
-    }
-
-    // The screenshot is of what the compositor composes, so it goes after the frames handed to the Paint thread before.
-    paint_stage_request_screenshot(new ScreenshotRequestForPaintThread { context_id, request_id, size, origin });
-    return true;
-}
-
-void CompositorConnection::prepare_remote_descendants_for_screenshot(Web::CompositorContextId context_id, Compositing::ScreenshotRequestId request_id, Function<void()>&& callback)
-{
-    if (!can_send_message_to_compositor()) {
-        callback();
-        return;
-    }
-    async_prepare_remote_descendants_for_screenshot(request_id, context_id, m_remote_descendant_preparations.track([callback = move(callback)](IPC::ReplyOr<void>) {
-        callback();
-    }));
-}
-
-void CompositorConnection::did_finish_keyboard_scroll(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll)
-{
-    if (on_keyboard_scroll_finished)
-        on_keyboard_scroll_finished(dispatch_id, performed_default_action, user_input_scroll_count_with_nothing_to_scroll);
-}
-
-void CompositorConnection::pinch_event(u64 page_id, Web::PinchEvent event)
-{
-    if (on_pinch_event)
-        on_pinch_event(Web::PageId { page_id }, event);
-}
-
-void CompositorConnection::mouse_event(u64 page_id, Web::MouseEvent event)
-{
-    if (on_mouse_event)
-        on_mouse_event(Web::PageId { page_id }, move(event));
+    return nullptr;
 }
 
 // NB: A page hosting an isolated iframe paints through the context of that local root, not of a traversable.
-void CompositorConnection::request_rendering_update()
+static void request_rendering_update()
 {
-    for (auto& navigable : Web::HTML::all_local_navigables()) {
+    for (auto& navigable : HTML::all_local_navigables()) {
         if (navigable.is_local_root() && navigable.has_compositor_context())
             navigable.page().client().request_frame();
     }
 }
 
-void CompositorConnection::rendering_opportunity(Web::CompositorContextId context_id, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind)
+static void rendering_opportunity(u64 context_id, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, u8 frame_time_kind)
 {
-    for (auto& navigable : Web::HTML::all_local_navigables()) {
-        if (!navigable.is_local_root() || !navigable.has_compositor_context())
-            continue;
-        if (navigable.compositor_context().id() != context_id)
-            continue;
-        navigable.page().client().rendering_opportunity(frame_time_nanoseconds, frame_interval_milliseconds, display_interval_milliseconds, frame_time_kind);
-        return;
-    }
+    if (auto* navigable = navigable_of_context(context_id); navigable && navigable->is_local_root())
+        navigable->page().client().rendering_opportunity(frame_time_nanoseconds, frame_interval_milliseconds, display_interval_milliseconds, static_cast<Compositing::RenderingOpportunityFrameTime>(frame_time_kind));
 }
 
-void CompositorConnection::animated_content_moved_under_pointer(Web::CompositorContextId context_id, i64 frame_time_nanoseconds)
+static void animated_content_moved_under_pointer(u64 context_id, i64 frame_time_nanoseconds)
 {
-    for (auto& navigable : Web::HTML::all_local_navigables()) {
-        if (!navigable.has_compositor_context() || navigable.compositor_context().id() != context_id)
-            continue;
-        navigable.event_handler().note_animated_content_moved_under_pointer(frame_time_nanoseconds);
-        return;
-    }
+    if (auto* navigable = navigable_of_context(context_id))
+        navigable->event_handler().note_animated_content_moved_under_pointer(frame_time_nanoseconds);
 }
 
-void CompositorConnection::request_image_decoder_channel()
+// The scroller belongs to the active document of one of our navigables, which takes the visibility of its scrollbar.
+static void overlay_scrollbar_visibility_changed(i64 node_id, u8 kind, u8 pseudo_element_type, bool vertical, bool hidden)
 {
-    // NB: The channel the compositor had, if any, is gone.
-    m_image_decoder_channel_generation = {};
-    ensure_image_decoder_channel();
-}
-
-void CompositorConnection::ask_whether_image_decoder_is_in_use(Function<void(bool is_in_use)> on_answer)
-{
-    if (!can_send_message_to_compositor()) {
-        on_answer(false);
-        return;
-    }
-    async_image_decoder_is_in_use([on_answer = move(on_answer)](IPC::ReplyOr<bool> is_in_use) {
-        on_answer(!is_in_use.is_error() && is_in_use.value());
-    });
-}
-
-void CompositorConnection::decode_still_image(void const* encoded_image, u8 reduction_denominator, Function<void(bool is_decoded)> on_done)
-{
-    auto image_id = can_send_message_to_compositor() ? RustFFI::compositor_resources_register_encoded_image(m_poster->to_ffi_with_one_reference(), encoded_image) : 0;
-    if (!image_id) {
-        on_done(true);
-        return;
-    }
-    async_decode_still_image(Compositing::ImageFrameResourceId { image_id }, reduction_denominator, m_still_image_decodes.track([on_done = move(on_done)](IPC::ReplyOr<bool> is_decoded) {
-        // NB: A compositor that is lost says nothing of the image, which the next one decodes once it is drawn.
-        on_done(is_decoded.is_error() || is_decoded.value());
-    }));
-}
-
-Gfx::IntSize CompositorConnection::still_image_pixels_for_testing(u64 image_id)
-{
-    if (!can_send_message_to_compositor())
-        return {};
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::StillImagePixelsForTesting>(Compositing::ImageFrameResourceId { image_id });
-    return response ? response->size() : Gfx::IntSize {};
-}
-
-bool CompositorConnection::still_images_await_pixels_for_testing()
-{
-    if (!can_send_message_to_compositor())
-        return false;
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::StillImagesAwaitPixelsForTesting>();
-    return response && response->await_pixels();
-}
-
-u64 CompositorConnection::discard_pixels_of_still_images_for_testing(bool includes_needed_pixels)
-{
-    if (!can_send_message_to_compositor())
-        return 0;
-    auto response = send_sync_but_allow_failure<Messages::CompositorWebContentServer::DiscardPixelsOfStillImagesForTesting>(includes_needed_pixels);
-    return response ? response->image_count() : 0;
-}
-
-void CompositorConnection::set_delay_before_decoding_still_images_smaller_for_testing(Optional<u32> delay_in_milliseconds)
-{
-    if (can_send_message_to_compositor())
-        async_set_delay_before_decoding_still_images_smaller_for_testing(delay_in_milliseconds);
-}
-
-void CompositorConnection::overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility> visibilities)
-{
-    // Each scroller belongs to the active document of one of our navigables, which takes its scrollbar's visibility.
-    for (auto const& visibility : visibilities) {
-        for (auto& navigable : Web::HTML::all_local_navigables()) {
-            if (navigable.set_overlay_scrollbar_hidden(visibility.scroller_stable_node_id, visibility.vertical, visibility.hidden))
-                break;
-        }
-    }
-}
-
-void CompositorConnection::placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean)
-{
-    Web::HTML::placeholder_canvas_frame_committed(canvas_id, size, origin_clean);
-}
-
-void CompositorConnection::paint_contexts_for_screenshot(Vector<Web::CompositorContextId> context_ids, IPC::Reply<> reply)
-{
-    // The compositor names a context before those below it, and each is painted after them, as a rendering update would.
-    GC::RootVector<GC::Ref<Web::HTML::LocalNavigable>> navigables;
-    for (auto context_id : context_ids.in_reverse()) {
-        for (auto& navigable : Web::HTML::all_local_navigables()) {
-            if (navigable.has_been_destroyed() || !navigable.has_compositor_context() || navigable.compositor_context().id() != context_id)
-                continue;
-            navigables.append(navigable);
+    AsyncScrollNodeStableID scroller { .node_id = node_id, .kind = static_cast<AsyncScrollNodeKind>(kind), .pseudo_element_type = pseudo_element_type };
+    for (auto& navigable : HTML::all_local_navigables()) {
+        if (navigable.set_overlay_scrollbar_hidden(scroller, vertical, hidden))
             break;
-        }
     }
-    GC::RootVector<GC::Ref<Web::Page>> prepared_pages;
+}
+
+static void paint_contexts_for_screenshot(ReadonlySpan<u64> context_ids)
+{
+    // The compositor names a context before those below it, and each is painted after them, as a rendering update
+    // would.
+    GC::RootVector<GC::Ref<HTML::LocalNavigable>> navigables;
+    for (size_t i = context_ids.size(); i-- > 0;) {
+        if (auto* navigable = navigable_of_context(context_ids[i]); navigable && !navigable->has_been_destroyed())
+            navigables.append(*navigable);
+    }
+    GC::RootVector<GC::Ref<Page>> prepared_pages;
     for (auto& navigable : navigables) {
         if (any_of(prepared_pages, [&](auto const& page) { return page.ptr() == &navigable->page(); }))
             continue;
@@ -663,32 +96,76 @@ void CompositorConnection::paint_contexts_for_screenshot(Vector<Web::CompositorC
     // A document that has just loaded may not have painted since, and the screenshot would show the frame it painted
     // before, so paint each one.
     for (auto& navigable : navigables)
-        navigable->paint_next_frame_if_needed(Web::DOM::UpdateLayoutReason::ProcessScreenshot);
+        navigable->paint_next_frame_if_needed(DOM::UpdateLayoutReason::ProcessScreenshot);
     // The frames reach the compositor on this connection once the Paint thread has handed them over, ahead of the
     // answer.
-    Web::HTML::main_thread_event_loop().take_committed_frames_in();
-    reply();
+    HTML::main_thread_event_loop().take_committed_frames_in();
 }
 
-void CompositorConnection::did_lose_compositor()
+ErrorOr<NonnullRefPtr<CompositorConnection>> CompositorConnection::create(IPC::ChannelEnd<CompositorWebContentClientEndpoint> const& end, CompositorConnectionClient& client)
 {
-    if (m_has_lost_compositor)
-        return;
-    m_has_lost_compositor = true;
-    RustFFI::compositor_resources_stop_registering(m_poster->to_ffi_with_one_reference());
-    m_poster->detach_from_transport();
-
-    // The page hears of the loss first, since the callbacks below check for it.
-    if (on_compositor_lost)
-        on_compositor_lost();
-
-    m_remote_descendant_preparations.cancel_all();
+    RustFFI::FfiCompositorConnectionHost host {
+        .client = &client,
+        .mouse_event = [](void* client, u64 page_id, ReadonlyBytes event) { client_of(client).compositor_forwarded_mouse_event(page_id, decode<MouseEvent>(event)); },
+        .pinch_event = [](void* client, u64 page_id, ReadonlyBytes event) { client_of(client).compositor_forwarded_pinch_event(page_id, decode<PinchEvent>(event)); },
+        .did_finish_keyboard_scroll = [](void* client, u64 dispatch_id, bool performed_default_action, u64 const* user_input_scroll_count_with_nothing_to_scroll) { client_of(client).compositor_finished_keyboard_scroll(dispatch_id, performed_default_action, user_input_scroll_count_with_nothing_to_scroll ? *user_input_scroll_count_with_nothing_to_scroll : Optional<u64> {}); },
+        .compositor_was_lost = [](void* client) { client_of(client).compositor_was_lost(); },
+        .request_video_presentation_channel = [](void* client) { client_of(client).request_video_presentation_channel(); },
+        .request_rendering_update = request_rendering_update,
+        .rendering_opportunity = rendering_opportunity,
+        .animated_content_moved_under_pointer = animated_content_moved_under_pointer,
+        .overlay_scrollbar_visibility_changed = overlay_scrollbar_visibility_changed,
+        .paint_contexts_for_screenshot = paint_contexts_for_screenshot,
+        .placeholder_canvas_committed = [](u64 canvas_id, Gfx::IntSize size, bool origin_clean) { HTML::placeholder_canvas_frame_committed(canvas_id, size, origin_clean); },
+    };
+    CompositorConnection const* connection = nullptr;
+    TRY(end.handle().hand_over_to_rust([&](auto handle) { connection = RustFFI::compositor_connection_create(handle, host); }));
+    if (!connection)
+        return Error::from_string_literal("Could not take up a connection to the compositor");
+    return adopt_ref(const_cast<CompositorConnection&>(*connection));
 }
 
-bool CompositorConnection::can_send_message_to_compositor() const
+void CompositorConnection::ref() const
 {
-    return !m_has_lost_compositor && is_open();
+    RustFFI::compositor_connection_ref(this);
 }
+
+void CompositorConnection::unref() const
+{
+    RustFFI::compositor_connection_unref(this);
+}
+
+bool CompositorConnection::is_open() const
+{
+    return RustFFI::compositor_connection_is_open(this);
+}
+
+bool CompositorConnection::can_reach_compositor() const
+{
+    return RustFFI::compositor_connection_can_reach_compositor(this);
+}
+
+void CompositorConnection::stop_telling_client() const
+{
+    RustFFI::compositor_connection_stop_telling_host(this);
+}
+
+void CompositorConnection::present_frames() const
+{
+    RustFFI::compositor_connection_present_frames(this);
+}
+
+void CompositorConnection::set_delay_before_decoding_still_images_smaller_for_testing(Optional<u32> delay_in_milliseconds) const
+{
+    RustFFI::compositor_connection_set_delay_before_decoding_still_images_smaller_for_testing(this, delay_in_milliseconds.has_value() ? &*delay_in_milliseconds : nullptr);
+}
+
+// Shared memory Rust writes a message into, which stays mapped until Rust releases it.
+struct SharedBufferForRust {
+    AK_ALLOC_WITH_KMALLOC;
+
+    Core::AnonymousBuffer buffer;
+};
 
 }
 
@@ -696,10 +173,6 @@ extern "C" WEB_API bool web_compositor_create_shared_buffer(size_t size, Web::Co
 extern "C" WEB_API void web_compositor_shared_buffer_release(void* owner);
 extern "C" WEB_API Core::Handle::NativeType web_compositor_shared_buffer_clone_descriptor(void* owner);
 extern "C" WEB_API Gfx::DecodedImageFrame* web_compositor_shared_buffer_image_frame(void* owner, i32 width, i32 height, u8 alpha_type, u8 color_space);
-extern "C" WEB_API u64 web_compositor_connection_serial(Web::Compositor::CompositorConnection const*);
-extern "C" WEB_API bool web_compositor_connection_for_sync_requests(Web::Compositor::CompositorConnection*, IPC::FfiConnection* out_connection);
-extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request);
-extern "C" WEB_API void web_screenshot_request_destroy(void* request);
 
 extern "C" WEB_API bool web_compositor_create_shared_buffer(size_t size, Web::Compositor::FfiSharedBuffer* out)
 {
@@ -744,29 +217,4 @@ extern "C" WEB_API Gfx::DecodedImageFrame* web_compositor_shared_buffer_image_fr
     if (frame.is_error())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
-}
-
-extern "C" WEB_API u64 web_compositor_connection_serial(Web::Compositor::CompositorConnection const* connection)
-{
-    return connection->serial();
-}
-
-extern "C" WEB_API bool web_compositor_connection_for_sync_requests(Web::Compositor::CompositorConnection* connection, IPC::FfiConnection* out_connection)
-{
-    if (!connection->can_send_message_to_compositor())
-        return false;
-    *out_connection = connection->to_ffi_with_one_reference();
-    return true;
-}
-
-extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request_pointer)
-{
-    auto request = adopt_own(*static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request_pointer));
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::ScreenshotFrameReady::static_encode(request->request_id, request->context_id, request->size, request->origin));
-    return static_cast<IPC::ThreadSafeMessagePoster*>(poster)->try_post(encoded_message);
-}
-
-extern "C" WEB_API void web_screenshot_request_destroy(void* request)
-{
-    delete static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request);
 }

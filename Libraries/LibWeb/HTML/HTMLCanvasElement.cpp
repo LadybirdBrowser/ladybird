@@ -6,7 +6,8 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Compositor/CompositorConnection.h>
+#include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/MediaCapture/CanvasCaptureMediaStreamTrack.h>
@@ -94,7 +95,7 @@ void canvas_content_changed(HTMLCanvasElement& canvas)
 void did_create_canvas_backing_storage(HTMLCanvasElement& canvas)
 {
     if (auto* connection = web_html_canvas_element_compositor_connection(&canvas)) {
-        DOM::RustFFI::rust_html_canvas_set_connection_serial(&canvas, connection->serial());
+        DOM::RustFFI::rust_html_canvas_set_connection_serial(&canvas, Compositor::RustFFI::compositor_connection_serial(connection));
         if (auto* capture_sources = canvas_capture_sources(canvas)) {
             for (auto& source : capture_sources->sources)
                 source->did_create_backing_storage(*connection);
@@ -117,7 +118,7 @@ Compositor::CompositorConnection* canvas_compositor(HTMLCanvasElement const& can
 {
     // A replacement Compositor can give the same id to a different canvas before this context is restored.
     auto* connection = web_html_canvas_element_compositor_connection(const_cast<HTMLCanvasElement*>(&canvas));
-    if (!connection || !DOM::RustFFI::rust_html_canvas_has_connection_serial(&canvas, connection->serial()))
+    if (!connection || !DOM::RustFFI::rust_html_canvas_has_connection_serial(&canvas, Compositor::RustFFI::compositor_connection_serial(connection)))
         return nullptr;
     return connection;
 }

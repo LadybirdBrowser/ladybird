@@ -7,8 +7,7 @@
 #include <AK/Span.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Video/VideoFrameHold.h>
-#include <LibIPC/ThreadSafeMessagePoster.h>
-#include <LibWeb/Compositor/CompositorConnection.h>
+#include <LibGfx/Color.h>
 
 namespace Web::Compositor {
 
@@ -21,31 +20,9 @@ static_assert(to_underlying(Gfx::AlphaType::Unpremultiplied) == 1);
 
 extern "C" {
 
-void web_canvas_2d_connection_unref(CompositorConnection*);
-bool web_canvas_2d_connection_poster(CompositorConnection*, IPC::FfiThreadSafeMessagePoster* out_poster);
-void web_canvas_2d_connection_did_fail_to_post(CompositorConnection*);
 void web_canvas_2d_video_frame_hold_ref(Compositing::VideoFrameHold*);
 void web_canvas_2d_video_frame_hold_unref(Compositing::VideoFrameHold*);
 void web_canvas_2d_video_frame_hold_note_sent_to_compositor(Compositing::VideoFrameHold*);
-}
-
-void web_canvas_2d_connection_unref(CompositorConnection* connection)
-{
-    connection->unref();
-}
-
-bool web_canvas_2d_connection_poster(CompositorConnection* connection, IPC::FfiThreadSafeMessagePoster* out_poster)
-{
-    auto poster = connection->poster_while_compositor_is_reachable();
-    if (!poster)
-        return false;
-    *out_poster = poster->to_ffi_with_one_reference();
-    return true;
-}
-
-void web_canvas_2d_connection_did_fail_to_post(CompositorConnection* connection)
-{
-    connection->did_fail_to_post_canvas_2d_message();
 }
 
 void web_canvas_2d_video_frame_hold_ref(Compositing::VideoFrameHold* hold)

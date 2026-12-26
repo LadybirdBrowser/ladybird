@@ -10,8 +10,8 @@
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/Bitmap.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -256,7 +256,7 @@ static Compositor::CompositorConnection* ensure_compositor_connection(Page& page
 void web_html_connect_compositor_to_image_decoder(DOM::Document& document)
 {
     if (auto* compositor = ensure_compositor_connection(document.page()))
-        compositor->ensure_image_decoder_channel();
+        Compositor::RustFFI::compositor_connection_ensure_image_decoder_channel(compositor);
 }
 
 }
@@ -321,7 +321,7 @@ void web_html_still_image_decode(void* element, void const* still_image, u8 redu
         steps(is_decoded ? decoded.ptr() : failed.ptr());
     };
     if (auto* compositor = HTML::ensure_compositor_connection(static_cast<DOM::Element*>(element)->document().page()))
-        compositor->decode_still_image(still_image, reduction_denominator, move(run_steps));
+        Compositor::RustFFI::compositor_connection_decode_still_image(compositor, still_image, reduction_denominator, Compositor::answer_receiver(move(run_steps)));
     else
         run_steps(true);
 }

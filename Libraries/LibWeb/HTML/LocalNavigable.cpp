@@ -2954,26 +2954,6 @@ struct FfiNavigableFacts {
     CSSPixelRect viewport_rect;
 };
 
-// Laid out as FfiAsyncScrollUpdates in Bindings/Rust/src/html/navigable_scrolling/adopt.rs.
-struct FfiAsyncScrollUpdates {
-    bool has_document_id;
-    i64 document_id;
-    u64 context_user_input_scroll_count;
-    bool has_wheel_latched_scroller;
-    Web::AsyncScrollNodeStableID wheel_latched_scroller;
-    ReadonlySpan<Compositing::AsyncScrollOffset> scroll_offsets;
-    ReadonlySpan<u64> completed_operation_ids;
-    ReadonlySpan<u64> operation_ids_taken_over_by_user_input;
-    ReadonlySpan<Compositing::AppliedScrollRequest> applied_scroll_requests;
-    ReadonlySpan<Web::AsyncScrollNodeStableID> boxes_in_user_scroll_gesture;
-    ReadonlySpan<Web::AsyncScrollNodeStableID> boxes_whose_user_scroll_gesture_ended;
-    ReadonlyBytes encoded_started_user_scrolls;
-};
-
-static_assert(sizeof(Compositing::AsyncScrollOffset) == 64 && offsetof(Compositing::AsyncScrollOffset, visual_viewport_scale) == 40 && offsetof(Compositing::AsyncScrollOffset, user_input_scroll_count) == 56);
-static_assert(sizeof(Compositing::AppliedScrollRequest) == 32 && offsetof(Compositing::AppliedScrollRequest, moved_the_box) == 24);
-static_assert(sizeof(Compositing::SnapAreaIdentity) == 16);
-
 static FfiNavigableFacts scroll_facts(LocalNavigable& navigable)
 {
     return {
@@ -2983,55 +2963,11 @@ static FfiNavigableFacts scroll_facts(LocalNavigable& navigable)
     };
 }
 
-// Takes the scroll updates of the compositor, and hands `adopt` those that change something the scrolls of the
-// navigable know of, or none.
-template<typename Callback>
-static void take_async_scroll_updates(LocalNavigable& navigable, Compositing::AsyncScrollUpdateFreshness freshness, Callback adopt)
-{
-    if (!navigable.has_compositor_context())
-        return adopt(nullptr);
-    auto updates = navigable.compositor_context().take_pending_async_scroll_updates(freshness);
-    bool changes_nothing = !navigable.has_scrolling_work(ScrollingWork::AdoptsEveryUpdate)
-        && updates.context_user_input_scroll_count <= navigable.compositor_user_input_scroll_count()
-        && updates.wheel_latched_scroller == navigable.wheel_latched_scroller()
-        && updates.scroll_offsets.is_empty()
-        && updates.completed_operation_ids.is_empty()
-        && updates.operation_ids_taken_over_by_user_input.is_empty()
-        && updates.started_user_scrolls.is_empty()
-        && updates.applied_scroll_requests.is_empty()
-        && updates.boxes_in_user_scroll_gesture.is_empty()
-        && updates.boxes_whose_user_scroll_gesture_ended.is_empty();
-    if (changes_nothing)
-        return adopt(nullptr);
-    // NB: The scrolls the compositor started are rare, and only they cross encoded.
-    Optional<IPC::MessageBuffer> started_user_scrolls;
-    if (!updates.started_user_scrolls.is_empty()) {
-        started_user_scrolls = IPC::MessageBuffer {};
-        IPC::Encoder encoder { *started_user_scrolls };
-        MUST(encoder.encode(updates.started_user_scrolls));
-    }
-    FfiAsyncScrollUpdates ffi_updates {
-        .has_document_id = updates.document_id.has_value(),
-        .document_id = updates.document_id.value_or({}).value(),
-        .context_user_input_scroll_count = updates.context_user_input_scroll_count,
-        .has_wheel_latched_scroller = updates.wheel_latched_scroller.has_value(),
-        .wheel_latched_scroller = updates.wheel_latched_scroller.value_or({}),
-        .scroll_offsets = updates.scroll_offsets,
-        .completed_operation_ids = updates.completed_operation_ids,
-        .operation_ids_taken_over_by_user_input = updates.operation_ids_taken_over_by_user_input,
-        .applied_scroll_requests = updates.applied_scroll_requests,
-        .boxes_in_user_scroll_gesture = updates.boxes_in_user_scroll_gesture,
-        .boxes_whose_user_scroll_gesture_ended = updates.boxes_whose_user_scroll_gesture_ended,
-        .encoded_started_user_scrolls = started_user_scrolls.has_value() ? started_user_scrolls->data().span() : ReadonlyBytes {},
-    };
-    adopt(&ffi_updates);
-}
-
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/navigable_scrolling/exports.rs.
-void web_navigable_scrolling_adopt_async_scroll_updates(GC::ForeignCell&, FfiNavigableFacts const&, FfiAsyncScrollUpdates const&);
-void web_navigable_scrolling_run_scrolls_for_rendering_update(GC::ForeignCell&, FfiNavigableFacts const&, FfiAsyncScrollUpdates const*);
+void web_navigable_scrolling_adopt_async_scroll_updates(GC::ForeignCell&, Compositor::CompositorConnection const*, u64 context_id, Compositing::AsyncScrollUpdateFreshness);
+void web_navigable_scrolling_run_scrolls_for_rendering_update(GC::ForeignCell&, Compositor::CompositorConnection const*, u64 context_id);
 
 // Called by Bindings/Rust/src/html/navigable_scrolling.
 void web_navigable_scrolling_facts(LocalNavigable&, FfiNavigableFacts*);
@@ -3046,20 +2982,16 @@ void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScroll
 {
     if (auto document = active_document())
         main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
-    take_async_scroll_updates(*this, freshness, [&](FfiAsyncScrollUpdates const* updates) {
-        if (updates)
-            web_navigable_scrolling_adopt_async_scroll_updates(scrolling(), scroll_facts(*this), *updates);
-    });
+    if (has_compositor_context())
+        web_navigable_scrolling_adopt_async_scroll_updates(scrolling(), compositor_context().connection(), compositor_context().id().value(), freshness);
 }
 
-// NB: The scroll updates are taken ahead of this navigable's own smooth scrolls, which take nothing from the
-//     compositor.
 void LocalNavigable::run_scrolls_for_rendering_update()
 {
-    take_async_scroll_updates(*this, Compositing::AsyncScrollUpdateFreshness::Pushed, [&](FfiAsyncScrollUpdates const* updates) {
-        if (updates || has_scrolling_work(ScrollingWork::RunsScrollsForRenderingUpdate))
-            web_navigable_scrolling_run_scrolls_for_rendering_update(scrolling(), scroll_facts(*this), updates);
-    });
+    if (has_compositor_context())
+        web_navigable_scrolling_run_scrolls_for_rendering_update(scrolling(), compositor_context().connection(), compositor_context().id().value());
+    else if (has_scrolling_work(ScrollingWork::RunsScrollsForRenderingUpdate))
+        web_navigable_scrolling_run_scrolls_for_rendering_update(scrolling(), nullptr, 0);
 }
 
 void web_navigable_scrolling_facts(LocalNavigable& navigable, FfiNavigableFacts* facts)
@@ -4104,7 +4036,7 @@ void LocalNavigable::commit_screenshot_frame(ScreenshotFrame const& frame, Funct
         render_screenshot_frame_once_compositor_reconnects(frame, move(callback));
     };
     if (!commit_frame(frame.paint_config)) {
-        if (!compositor_context().has_compositor_connection()) {
+        if (!compositor_context().connection()) {
             wait_for_lost_compositor();
             return;
         }

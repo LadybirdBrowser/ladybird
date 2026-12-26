@@ -6,67 +6,20 @@
 
 //! Where the compositor scrolled a navigable's boxes, which the navigable adopts before each rendering update.
 
-use ak::Span;
 use ak::time::{Duration, MonotonicTime};
-use core::mem::MaybeUninit;
 use core::ptr::NonNull;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
-use libcompositing_rust::scrolling::{ScrollAnimationKind, StartedUserScroll};
+use libcompositing_rust::scrolling::{
+    AsyncScrollNodeStableID, CompositorContextId, PendingAsyncScrollUpdates, ScrollAnimationKind, StartedUserScroll,
+};
 use libgfx_rust::FloatPoint;
-use libipc_rust::wire::Decoder;
+use libweb_rust::compositor::connection::{AsyncScrollUpdateFreshness, CompositorConnection};
 use smallvec::SmallVec;
 
 use super::{
-    CompositorScrollRequest, Deadline, Document, NavigableScrolling, NodeKind, ScrollTrigger, SnapPositionSelection,
-    SnapSelectionStrategyType, StableId, UserScrollGestureHold,
+    CompositorScrollRequest, Deadline, Document, NavigableScrolling, NodeKind, ScrollTrigger, ScrollingWork,
+    SnapPositionSelection, SnapSelectionStrategyType, StableId, UserScrollGestureHold,
 };
-
-/// Laid out as AK::Optional<float>.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct FfiOptionalFloat {
-    value: MaybeUninit<f32>,
-    has_value: bool,
-}
-
-/// Laid out as Compositing::AsyncScrollOffset.
-#[repr(C)]
-pub(crate) struct FfiAsyncScrollOffset {
-    stable_node_id: StableId,
-    compositor_scroll_offset: FloatPoint,
-    last_relative_scroll_delta: FloatPoint,
-    device_pixels_per_css_pixel: f64,
-    visual_viewport_scale: FfiOptionalFloat,
-    applied_scroll_request_id: u64,
-    user_input_scroll_count: u64,
-}
-
-/// Laid out as Compositing::AppliedScrollRequest.
-#[repr(C)]
-pub(crate) struct FfiAppliedScrollRequest {
-    pub(super) stable_node_id: StableId,
-    pub(super) request_id: u64,
-    pub(super) moved_the_box: bool,
-}
-
-/// A Compositing::PendingAsyncScrollUpdates that C++ lends for the call it passes it to. The scrolls the compositor
-/// started are IPC-encoded as a `Vector<Compositing::StartedUserScroll>`, and their bytes are empty when it started
-/// none.
-#[repr(C)]
-pub(crate) struct FfiAsyncScrollUpdates<'a> {
-    has_document_id: bool,
-    document_id: i64,
-    context_user_input_scroll_count: u64,
-    has_wheel_latched_scroller: bool,
-    wheel_latched_scroller: StableId,
-    scroll_offsets: Span<'a, FfiAsyncScrollOffset>,
-    completed_operation_ids: Span<'a, u64>,
-    operation_ids_taken_over_by_user_input: Span<'a, u64>,
-    applied_scroll_requests: Span<'a, FfiAppliedScrollRequest>,
-    boxes_in_user_scroll_gesture: Span<'a, StableId>,
-    boxes_whose_user_scroll_gesture_ended: Span<'a, StableId>,
-    encoded_started_user_scrolls: Span<'a, u8>,
-}
 
 const HOVER_UPDATE_AFTER_ASYNC_SCROLL_DELAY: Duration = Duration::from_milliseconds(100);
 
@@ -78,7 +31,31 @@ fn async_scroll_offset_to_css_pixels(offset: FloatPoint, device_pixels_per_css_p
 }
 
 impl NavigableScrolling {
-    pub(super) fn adopt_async_scroll_updates(&self, updates: &FfiAsyncScrollUpdates<'_>) {
+    /// Takes what the compositor scrolled since the last call, unless it changes nothing the scrolls of the navigable
+    /// know of.
+    pub(super) fn take_async_scroll_updates(
+        &self,
+        connection: Option<&CompositorConnection>,
+        context_id: CompositorContextId,
+        freshness: AsyncScrollUpdateFreshness,
+    ) -> Option<PendingAsyncScrollUpdates> {
+        let updates = connection?.take_scroll_updates(context_id, freshness)?;
+        let work = self.work.get();
+        let changes_something = work.flags & ScrollingWork::ADOPTS_EVERY_UPDATE != 0
+            || updates.context_user_input_scroll_count > work.compositor_user_input_scroll_count
+            || updates.wheel_latched_scroller.map(StableId::from)
+                != work.has_wheel_latched_scroller.then_some(work.wheel_latched_scroller)
+            || !updates.scroll_offsets.is_empty()
+            || !updates.completed_operation_ids.is_empty()
+            || !updates.operation_ids_taken_over_by_user_input.is_empty()
+            || !updates.started_user_scrolls.is_empty()
+            || !updates.applied_scroll_requests.is_empty()
+            || !updates.boxes_in_user_scroll_gesture.is_empty()
+            || !updates.boxes_whose_user_scroll_gesture_ended.is_empty();
+        changes_something.then_some(updates)
+    }
+
+    pub(super) fn adopt_async_scroll_updates(&self, updates: &PendingAsyncScrollUpdates) {
         {
             let mut state = self.state.borrow_mut();
             state.compositor_context_user_input_scroll_count = state
@@ -91,24 +68,23 @@ impl NavigableScrolling {
         let document = self.active_document();
         let gesture_belongs_to_active_document = document
             .as_ref()
-            .is_some_and(|document| updates.has_document_id && updates.document_id == document.id());
+            .is_some_and(|document| updates.document_id.is_some_and(|id| id.0 == document.id()));
         if gesture_belongs_to_active_document {
-            self.state.borrow_mut().compositor_wheel_latched_scroller = updates
-                .has_wheel_latched_scroller
-                .then_some(updates.wheel_latched_scroller);
+            self.state.borrow_mut().compositor_wheel_latched_scroller =
+                updates.wheel_latched_scroller.map(StableId::from);
         }
 
         // The hold mirrors the boxes whose gesture the compositor's own input keeps going. A box is let go of, and a
         // box whose gesture ended is told so, once the scrolls of this update are adopted, so that its gesture ends
         // here rather than once its input deadline passes.
-        let boxes_in_user_scroll_gesture = updates.boxes_in_user_scroll_gesture.as_slice();
+        let boxes_in_user_scroll_gesture = &updates.boxes_in_user_scroll_gesture;
         if gesture_belongs_to_active_document {
             if self.state.borrow().compositor_user_scroll_gesture_hold.is_none() {
                 let hold = UserScrollGestureHold::new(self.this(), false);
                 self.state.borrow_mut().compositor_user_scroll_gesture_hold = Some(hold);
             }
             for held_box in boxes_in_user_scroll_gesture {
-                self.hold_with(|state| &state.compositor_user_scroll_gesture_hold, *held_box);
+                self.hold_with(|state| &state.compositor_user_scroll_gesture_hold, (*held_box).into());
             }
         }
 
@@ -128,23 +104,26 @@ impl NavigableScrolling {
         let hold = unsafe { hold.as_ref() };
         let held_boxes: SmallVec<[StableId; 1]> = hold.held_boxes.borrow().clone();
         for held_box in held_boxes {
-            if !boxes_in_user_scroll_gesture.contains(&held_box) {
+            if !boxes_in_user_scroll_gesture.contains(&AsyncScrollNodeStableID::from(held_box)) {
                 hold.release(held_box);
             }
         }
-        for ended_box in updates.boxes_whose_user_scroll_gesture_ended.as_slice() {
-            self.note_user_scroll_gesture_input_ended(*ended_box);
+        for ended_box in &updates.boxes_whose_user_scroll_gesture_ended {
+            self.note_user_scroll_gesture_input_ended((*ended_box).into());
         }
     }
 
-    fn adopt_scrolls_of_async_scroll_updates(&self, document: Option<&Document>, updates: &FfiAsyncScrollUpdates<'_>) {
-        let scroll_offsets = updates.scroll_offsets.as_slice();
-        let completed_operation_ids = updates.completed_operation_ids.as_slice();
-        let applied_scroll_requests = updates.applied_scroll_requests.as_slice();
-        let encoded_started_user_scrolls = updates.encoded_started_user_scrolls.as_slice();
+    fn adopt_scrolls_of_async_scroll_updates(&self, document: Option<&Document>, updates: &PendingAsyncScrollUpdates) {
+        let PendingAsyncScrollUpdates {
+            scroll_offsets,
+            completed_operation_ids,
+            started_user_scrolls,
+            applied_scroll_requests,
+            ..
+        } = updates;
         if scroll_offsets.is_empty()
             && completed_operation_ids.is_empty()
-            && encoded_started_user_scrolls.is_empty()
+            && started_user_scrolls.is_empty()
             && applied_scroll_requests.is_empty()
         {
             return;
@@ -172,7 +151,7 @@ impl NavigableScrolling {
         // The compositor process merges the progress of a scroll that user input took over and the delta of that input
         // into one offset per scrolling box, so a box that such input scrolled is recognized from the scroll it ended.
         let user_input_took_over_the_scroll_of = |id: StableId| {
-            let taken_over = updates.operation_ids_taken_over_by_user_input.as_slice();
+            let taken_over = &updates.operation_ids_taken_over_by_user_input;
             self.pending_async_scroll_operations
                 .borrow()
                 .iter()
@@ -181,20 +160,14 @@ impl NavigableScrolling {
 
         // A snap scroll the compositor started is registered before its offsets are adopted, so that they are adopted
         // the way a smooth scroll's are, and before it completes, so that its completion finds it.
-        if !encoded_started_user_scrolls.is_empty() {
-            let started_user_scrolls: Vec<StartedUserScroll> =
-                Decoder::new(encoded_started_user_scrolls, std::iter::empty())
-                    .decode()
-                    .expect("C++ encodes the scrolls the compositor started");
-            for started_user_scroll in &started_user_scrolls {
-                self.adopt_started_user_scroll(document, started_user_scroll);
-            }
+        for started_user_scroll in started_user_scrolls {
+            self.adopt_started_user_scroll(document, started_user_scroll);
         }
 
         let page_device_pixels_per_css_pixel = self.facts().device_pixels_per_css_pixel;
         let mut adopted_any_scroll_offset = false;
         for async_scroll_offset in scroll_offsets {
-            let id = async_scroll_offset.stable_node_id;
+            let id = StableId::from(async_scroll_offset.stable_node_id);
             let user_input_scrolled_the_box = {
                 let mut state = self.state.borrow_mut();
                 let user_input_scroll_count = state.compositor_user_input_scroll_counts.entry(id).or_insert(0);
@@ -243,11 +216,10 @@ impl NavigableScrolling {
             }
 
             let scroll_offset_before_scroll = self.scroll_offset_for(id);
-            let scale = async_scroll_offset.visual_viewport_scale;
-            // SAFETY: An AK::Optional that has a value initialized it.
-            let scale = scale.has_value.then(|| unsafe { scale.value.assume_init() });
             let adopted_visual_viewport_scale = id.kind == NodeKind::VisualViewport
-                && scale.is_some_and(|scale| self.adopt_compositor_visual_viewport_scale(document, scale));
+                && async_scroll_offset
+                    .visual_viewport_scale
+                    .is_some_and(|scale| self.adopt_compositor_visual_viewport_scale(document, scale));
             let moved_the_box = self.store_scroll_offset(id, css_scroll_offset, CompositorScrollRequest::None);
             adopted_any_scroll_offset |= moved_the_box || adopted_visual_viewport_scale;
 

@@ -206,7 +206,7 @@ impl Drop for HandledWheelEvent<'_> {
     }
 }
 
-impl CompositorContext {
+impl CompositorContext<'_> {
     /// Has the compositor scroll by an event that it has not seen, unless `routing` leaves that for later, and name the
     /// gesture of the event.
     fn take_wheel_event(
@@ -246,7 +246,7 @@ impl CompositorContext {
         };
         self.connection
             .and_then(|connection| {
-                connection.send_sync(TakeWheelEventFromMainThread {
+                connection.request(TakeWheelEventFromMainThread {
                     context_id: self.id,
                     event,
                     operation_tracking,
@@ -265,7 +265,7 @@ impl CompositorContext {
     ) -> WheelEventAnswer {
         self.connection
             .and_then(|connection| {
-                connection.send_sync(WheelEventLetThrough {
+                connection.request(WheelEventLetThrough {
                     context_id: self.id,
                     step,
                     operation_tracking,
