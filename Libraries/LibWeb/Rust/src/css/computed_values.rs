@@ -728,19 +728,33 @@ unsafe fn payload_layout_inputs_equal(group: usize, a: *const c_void, b: *const 
     })
 }
 
+/// Whether `style` gives a float a shape-outside that is a gradient.
+pub(crate) fn has_gradient_float_shape(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> bool {
+    style.float_() != crate::css::css_enums::float::NONE
+        && crate::painting::style_queries::handle_value(&style.misc_layout().shape_outside).is_some_and(|value| {
+            matches!(
+                value,
+                crate::css::style_value::StyleValueData::LinearGradient(_)
+                    | crate::css::style_value::StyleValueData::ConicGradient(_)
+                    | crate::css::style_value::StyleValueData::RadialGradient(_)
+            )
+        })
+}
+
 /// Whether two records' group payloads hold the same values that layout reads (see [`StyleGroupLayoutInputs`]), so a
 /// box whose style moves from one record to the other keeps the layout it cached. The geometry of an SVG box can also
-/// depend on `color`, through `currentColor`.
+/// depend on `color`, through `currentColor`, and so can the float area of a float whose shape-outside is a gradient.
 pub(crate) fn style_payloads_layout_inputs_equal(
     a: crate::css::computed_value_views::ComputedValuesView<'_>,
     b: crate::css::computed_value_views::ComputedValuesView<'_>,
     is_svg_box: bool,
 ) -> bool {
+    let color_affects_layout = is_svg_box || has_gradient_float_shape(a) || has_gradient_float_shape(b);
     let (a, b) = (&a.record_groups().0, &b.record_groups().0);
     if a.style_bits() != b.style_bits() {
         return false;
     }
-    if is_svg_box {
+    if color_affects_layout {
         // SAFETY: Each style holds a live payload of each group.
         let (first, second) = unsafe {
             (

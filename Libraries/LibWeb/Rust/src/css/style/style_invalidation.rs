@@ -738,6 +738,15 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
         //     the line boxes beside the float are laid out again.
         result.ensure_level(INVALIDATION_RELAYOUT);
     }
+    // https://drafts.csswg.org/css-shapes-1/#shapes-from-image
+    // NB: The float area of a float whose shape-outside is a gradient follows the colors of the gradient, which may be
+    //     currentcolor or depend on the color scheme, so the line boxes beside the float are laid out again.
+    if matches!(property, property_id::COLOR | property_id::COLOR_SCHEME)
+        && (crate::css::computed_values::has_gradient_float_shape(old)
+            || crate::css::computed_values::has_gradient_float_shape(new))
+    {
+        result.ensure_level(INVALIDATION_RELAYOUT);
+    }
     if property_metadata::property_affects_scrollable_overflow(property)
         || property_metadata::property_may_resnap_scroll_container(property)
     {
