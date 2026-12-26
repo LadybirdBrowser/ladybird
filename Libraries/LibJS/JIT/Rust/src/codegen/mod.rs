@@ -1247,7 +1247,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let offsets = self.runtime.offsets;
         if offsets.executable_idle_collection_count != 0 {
             let executable = self.pinned.scratch;
-            let count = M::RETURN_GPRS[1];
             self.masm.load64(
                 executable,
                 &Address::new(self.pinned.frame, offsets.execution_context_executable as i32),
@@ -1256,9 +1255,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 executable,
                 offsets.executable_idle_collection_count as i32,
             ));
-            self.masm.load8(count, &idle_collection_count);
             let entered = self.masm.new_label();
-            self.masm.branch32_imm(Condition::Equal, count, 0, entered);
+            self.masm
+                .branch_test8_memory(Condition::Zero, &idle_collection_count, entered);
             self.masm.store_imm8(&idle_collection_count, 0);
             self.masm.bind(entered);
         }
@@ -1277,11 +1276,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             );
             self.masm
                 .add64_imm(top, top, self.graph.materialized_frame_bytes as i64);
-            self.masm.load64(
-                self.pinned.scratch,
-                &Address::new(self.pinned.vm, offsets.vm_interpreter_stack_limit as i32),
-            );
-            self.masm.branch64(Condition::Above, top, self.pinned.scratch, resume);
+            let limit = Address::new(self.pinned.vm, offsets.vm_interpreter_stack_limit as i32);
+            self.masm.branch64_memory(Condition::Below, &limit, top, resume);
         }
     }
 
