@@ -1895,13 +1895,18 @@
         return strings;
     }
 
-    // A single required dictionary, followed by an optional callback. As with other extension
-    // arguments, only its own enumerable properties supply values, even when we normalize them in JS.
-    function objectArgument(method, keys, parameter = "details", normalize = null) {
-        return atMostArguments(method, 1, args => {
-            const object = { __proto__: null, ...queryObject(args, method, keys, parameter) };
-            return [normalize === null ? object : normalize(object)];
-        });
+    // A single required dictionary. Only its own enumerable properties supply values,
+    // even when we normalize them in JS.
+    function objectArgument(method, keys, parameter = "details", normalize = null, takesCallback = true) {
+        return atMostArguments(
+            method,
+            1,
+            args => {
+                const object = { __proto__: null, ...queryObject(args, method, keys, parameter) };
+                return [normalize === null ? object : normalize(object)];
+            },
+            takesCallback
+        );
     }
 
     function queryObject(args, method, keys, parameter = "queryInfo") {
@@ -1997,9 +2002,9 @@
 
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
     // can stand in for an omitted one.
-    function atMostArguments(method, count, normalize) {
+    function atMostArguments(method, count, normalize, takesCallback = true) {
         return args => {
-            if (args.length === count + 1 && args[count] == null) args.length = count;
+            if (takesCallback && args.length === count + 1 && args[count] == null) args.length = count;
             if (args.length > count) throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
             return normalize ? normalize(args) : args;
         };
@@ -3676,9 +3681,23 @@
         if (hasPermission("search")) {
             const searchFunction = hubFunctions("search");
             api.search = {
-                get: searchFunction("get", firstArgument, null, isChrome),
-                query: searchFunction("query"),
-                search: searchFunction("search", firstArgument, null, isChrome),
+                get: searchFunction("get", atMostArguments("search.get", 0, firstArgument, isChrome), null, isChrome),
+                query: searchFunction(
+                    "query",
+                    objectArgument("search.query", ["text", "disposition", "tabId"], "queryInfo")
+                ),
+                search: searchFunction(
+                    "search",
+                    objectArgument(
+                        "search.search",
+                        ["query", "engine", "disposition", "tabId"],
+                        "searchProperties",
+                        null,
+                        isChrome
+                    ),
+                    null,
+                    isChrome
+                ),
             };
         }
         addStubs(api, isChrome);

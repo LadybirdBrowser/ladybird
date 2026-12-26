@@ -4,4 +4,8 @@ search({"engine":"Mojeek"}): rejected query is not a string
 query({"text":"a","tabId":1,"disposition":"NEW_TAB"}): rejected Cannot set both 'disposition' and 'tabId'
 search({"query":"TOKEN w","engine":"Mojeek","disposition":"NEW_WINDOW"}): resolved undefined, loads https://www.mojeek.com/search?q=TOKEN%20w
 query({"text":"a","disposition":"SOMEWHERE"}): rejected disposition is not CURRENT_TAB, NEW_TAB or NEW_WINDOW
-get({}): resolved 11 engines, {"name":"Mojeek","isDefault":false}, 0 default
+search({"query":"TOKEN typo","engine":"Mojeek","tabID":7}): rejected Type error for parameter searchProperties (Unexpected property "tabID") for search.search.
+search({"query":"TOKEN extra","engine":"Mojeek"},null): rejected Incorrect argument types for search.search.
+query({"text":"a","tabId":123456789,"engine":"Mojeek"}): rejected Type error for parameter queryInfo (Unexpected property "engine") for search.query.
+get(null): rejected Incorrect argument types for search.get.
+get(): resolved 11 engines, {"name":"Mojeek","isDefault":false}, 0 default
