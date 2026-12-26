@@ -462,7 +462,10 @@ impl Op<'_> {
                     ..P::PURE
                 })
                 .never_empty(),
-            Op::InitializeNamed { .. } => OpInfo::pure(I::TAGGED_2).with_properties(P::writing(Locations::NAMED_SLOTS)),
+            Op::InitializeNamed { .. } => {
+                OpInfo::pure(I::WithOptional(&[Repr::Tagged, Repr::Tagged], &[Repr::Pointer]))
+                    .with_properties(P::writing(Locations::NAMED_SLOTS))
+            }
             // NB: Virtual objects are in no block, so the verifier sees no inputs of theirs.
             Op::VirtualObject { .. } => OpInfo::pure(I::Unchecked),
             Op::AllocateArray { .. } => OpInfo::pure(I::NONE)

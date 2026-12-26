@@ -285,16 +285,15 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         if self.absorbed_initializations.contains(&node) {
             return Ok(());
         }
-        let object = self.input(node, 0);
+        let object = self.cell_address_of(node, storage, 2);
         // NB: Objects allocated in a size class keep their properties inline, until their first indexed property. A
         //     computed key of the literal can give them one, but only further down than right after the allocation.
         let inline_storage = self.inline_initializations.contains(&node);
-        self.emit_unbox_cell(storage, object);
         let slot = if inline_storage {
             let offset = u64::from(self.runtime.object_allocation.plain_inline_storage_offset) + 8 * u64::from(offset);
-            Address::new(storage, super::checked_i32(offset)?)
+            Address::new(object, super::checked_i32(offset)?)
         } else {
-            let storage_field = Address::new(storage, self.runtime.offsets.object_named_properties as i32);
+            let storage_field = Address::new(object, self.runtime.offsets.object_named_properties as i32);
             self.masm.load64(storage, &storage_field);
             self.named_property_address(storage, offset)?
         };

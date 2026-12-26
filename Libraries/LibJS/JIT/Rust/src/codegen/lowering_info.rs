@@ -467,7 +467,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The heap and a value.
         Op::AllocateObject { .. } => plain.with_temps(2).saving_registers(),
         // The object's property storage.
-        Op::InitializeNamed { .. } => plain.with_immediate(1).with_temps(1),
+        Op::InitializeNamed { .. } => plain.with_immediate(1).with_object_address(2).with_temps(1),
         // The element storage and a value.
         Op::AllocateArray { .. } => plain.with_temps(2).saving_registers(),
         // The array's elements.

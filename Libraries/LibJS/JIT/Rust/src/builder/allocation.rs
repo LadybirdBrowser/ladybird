@@ -75,7 +75,14 @@ impl GraphBuilder<'_, '_> {
         }
         debug_assert!(offset < cached.property_count);
         let value = self.read(src)?;
-        self.emit(Op::InitializeNamed { offset }, &[object, value], None);
+        let initialize = Op::InitializeNamed { offset };
+        // NB: The allocation stores constants itself, so nothing would use the address.
+        if self.graph.constant_value(value).is_some() {
+            self.emit(initialize, &[object, value], None);
+        } else {
+            let address = self.cell_address(object);
+            self.emit(initialize, &[object, value, address], None);
+        }
         Ok(true)
     }
 }
