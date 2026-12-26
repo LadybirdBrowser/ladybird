@@ -92,6 +92,7 @@ pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -
         ak::fly_string_raw!("fill") => (property_id::FILL, !class.is_a(NodeClassId::SVGAnimationElement)),
         ak::fly_string_raw!("alignment-baseline") => (property_id::ALIGNMENT_BASELINE, true),
         ak::fly_string_raw!("baseline-shift") => (property_id::BASELINE_SHIFT, true),
+        ak::fly_string_raw!("clip") => (property_id::CLIP, true),
         ak::fly_string_raw!("clip-path") => (property_id::CLIP_PATH, true),
         ak::fly_string_raw!("clip-rule") => (property_id::CLIP_RULE, true),
         ak::fly_string_raw!("color") => (property_id::COLOR, true),
