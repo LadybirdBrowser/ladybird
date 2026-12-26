@@ -153,6 +153,7 @@ pub enum MuteReason<'a> {
 pub struct Tab<'a> {
     pub id: u64,
     pub opener_tab_id: Option<u64>,
+    pub successor_tab_id: Option<u64>,
     /// The position of the tab in its window.
     pub index: u32,
     pub window_id: u64,
@@ -319,7 +320,7 @@ pub enum SourceTab {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum OpenerChange {
+pub enum RelatedTabChange {
     Set(u64),
     Clear,
 }
@@ -349,7 +350,8 @@ pub enum Action {
         load_replace: bool,
         muted: Option<bool>,
         auto_discardable: Option<bool>,
-        opener: Option<OpenerChange>,
+        opener: Option<RelatedTabChange>,
+        successor: Option<RelatedTabChange>,
         pinned: Option<(bool, u64)>,
     },
     Ui(UiRequest),
@@ -843,10 +845,13 @@ impl TabAccess {
         for key in UNASSIGNED_TAB_IDS {
             object.insert(key.to_owned(), json!(-1));
         }
-        // NB: The browser has no reader mode and keeps no successor of a tab.
+        // NB: The browser has no reader mode.
         object.insert("isArticle".to_owned(), json!(false));
         object.insert("isInReaderMode".to_owned(), json!(false));
-        object.insert("successorTabId".to_owned(), json!(-1));
+        object.insert(
+            "successorTabId".to_owned(),
+            tab.successor_tab_id.map_or(json!(-1), Value::from),
+        );
         object.insert("incognito".to_owned(), json!(tab.incognito));
         object.insert("cookieStoreId".to_owned(), json!(cookies::store_id(tab.incognito)));
         object.insert(
@@ -1155,23 +1160,36 @@ impl TabAccess {
             // NB: The browser highlights no tab but the active one of each window, so a tab that is highlighted is shown,
             //     unless the call asks for it not to be active, which as in other browsers is no error.
             ("update", [id, update_properties]) => {
-                let tab = find(tab_or_current(id)?)?;
                 let update_properties = properties(update_properties, "update properties")?
                     .ok_or("The update properties are not an object")?;
                 let url = optional_string(update_properties, "url")?
                     .map(|url| self.resolve_url(url))
                     .transpose()?;
-                let opener = match update_properties.get("openerTabId") {
-                    None | Some(Value::Null) => None,
-                    Some(id) if id.as_i64() == Some(-1) => Some(OpenerChange::Clear),
-                    Some(id) => {
-                        let opener = find(tab_id_of(id)?)?;
-                        if opener.window_id != tab.window_id {
-                            return Err("Opener tab must be in the same window as the tab being updated".to_owned());
-                        }
-                        Some(OpenerChange::Set(opener.id))
-                    }
+                let related_tab = |key: &str| match update_properties.get(key) {
+                    None | Some(Value::Null) => Ok(None),
+                    Some(id) if id.as_i64() == Some(-1) => Ok(Some(RelatedTabChange::Clear)),
+                    Some(id) => tab_id_of(id).map(|id| Some(RelatedTabChange::Set(id))),
                 };
+                let opener = related_tab("openerTabId")?;
+                let successor = related_tab("successorTabId")?;
+
+                // Look up all three tabs before propagating an error. The Hub waits for every
+                // unknown tab to be placed or closed, then retries the request once.
+                let find_related = |change: &Option<RelatedTabChange>| match change {
+                    Some(RelatedTabChange::Set(id)) => find(*id).map(Some),
+                    _ => Ok(None),
+                };
+                let tab = tab_or_current(id).and_then(find);
+                let opener_tab = find_related(&opener);
+                let successor_tab = find_related(&successor);
+                let tab = tab?;
+                if opener_tab?.is_some_and(|opener| opener.window_id != tab.window_id) {
+                    return Err("Opener tab must be in the same window as the tab being updated".to_owned());
+                }
+                let successor_tab = successor_tab.map_err(|_| "Invalid successorTabId")?;
+                if successor_tab.is_some_and(|successor| successor.window_id != tab.window_id) {
+                    return Err("Successor tab must be in the same window as the tab being updated".to_owned());
+                }
                 // NB: Only the UI pins tabs, so a tab in a window that no UI reported cannot be pinned. The UI gets the
                 //     request even for a tab that is pinned as asked already, as a pin that it did not report yet may
                 //     change that, and it does its requests in order.
@@ -1195,6 +1213,7 @@ impl TabAccess {
                     muted: optional_bool(update_properties, "muted")?,
                     auto_discardable: optional_bool(update_properties, "autoDiscardable")?,
                     opener,
+                    successor,
                     pinned,
                 })
             }
@@ -2016,6 +2035,7 @@ mod tests {
                 load_replace: false,
                 auto_discardable: None,
                 opener: None,
+                successor: None,
                 pinned: None,
             })
         );
@@ -2029,6 +2049,7 @@ mod tests {
                 load_replace: false,
                 auto_discardable: None,
                 opener: None,
+                successor: None,
                 pinned: None,
             })
         );

@@ -199,6 +199,7 @@ private:
     virtual void view_activate_tab(u64 view_id) override;
     virtual void view_activate_tab_and_window(u64 view_id) override;
     virtual void view_close(u64 view_id) override;
+    virtual void view_set_tab_successor(u64 view_id, Optional<u64> successor_id) override;
     virtual void view_discard(u64 view_id) override;
     virtual void view_link_hover(u64 view_id, URL::URL url) override;
     virtual void view_link_unhover(u64 view_id) override;

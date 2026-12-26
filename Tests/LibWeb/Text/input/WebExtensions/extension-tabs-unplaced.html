@@ -86,6 +86,53 @@
             }
         }
 
+        // webNavigation can name a successor before the UI tells us whether it shares the caller's window.
+        for (const sameWindow of [false, true]) {
+            await internals.holdTabPlacementForTesting();
+            const { tabId } = await ask(opener, { step: "open" });
+            const { settled } = await ask(opener, { step: "update", properties: { successorTabId: tabId } });
+            println(`held successor: ${settled}`);
+            if (sameWindow)
+                await internals.reportWindowForTesting(JSON.stringify({ tabs: ["this", tabId], current: 0 }));
+            await internals.releaseTabPlacementForTesting();
+            const { result } = await ask(opener, { step: "result" });
+            println(`successor in ${sameWindow ? "same" : "another"} window: ${result}`);
+            await ask(opener, { step: "close" });
+        }
+
+        // A single update can name three tabs before the UI reports any of them.
+        for (const heldTarget of [false, true]) {
+            await internals.holdTabPlacementForTesting();
+            const open = async () => (await ask(opener, { step: "open" })).tabId;
+            const tabId = heldTarget ? await open() : undefined;
+            const openerTabId = await open();
+            const successorTabId = await open();
+            const update = properties => ask(opener, { step: "update", tabId, properties });
+            const invalid = await update({ openerTabId, successorTabId: 999999999 });
+            println(`update with a tab that never was: ${invalid.settled}`);
+            const { settled } = await update({ openerTabId, successorTabId });
+            println(`update with ${heldTarget ? "three" : "two"} held tabs: ${settled}`);
+
+            const tabs = ["this"];
+            let windowId;
+            const place = async id => {
+                tabs.push(id);
+                const report = JSON.stringify({ window: windowId, tabs, current: 0 });
+                windowId = JSON.parse(await internals.reportWindowForTesting(report)).window;
+                await internals.releaseTabPlacementForTesting(String(id));
+            };
+            if (heldTarget) {
+                await place(tabId);
+                println(`update once target is placed: ${(await ask(opener, { step: "pending" })).settled}`);
+            }
+            await place(openerTabId);
+            println(`update once opener is placed: ${(await ask(opener, { step: "pending" })).settled}`);
+            await place(successorTabId);
+            println(`update once successor is placed: ${(await ask(opener, { step: "result" })).result}`);
+            await internals.releaseTabPlacementForTesting();
+            for (const tabId of tabs.slice(1)) await ask(opener, { step: "close", tabId });
+        }
+
         // The frame that calls goes away while its call waits.
         await internals.holdTabPlacementForTesting();
         const { tabId } = await ask(opener, { step: "open" });

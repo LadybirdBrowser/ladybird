@@ -16,5 +16,18 @@ move with a tab that never was: rejected: Invalid tab ID: 999999999
 move of two held tabs: pending
 move once A is placed: pending
 move once B is placed: resolved 0
+held successor: pending
+successor in another window: rejected: Successor tab must be in the same window as the tab being updated
+held successor: pending
+successor in same window: resolved true
+update with a tab that never was: rejected: Invalid tab ID: 999999999
+update with two held tabs: pending
+update once opener is placed: pending
+update once successor is placed: resolved true
+update with a tab that never was: rejected: Invalid tab ID: 999999999
+update with three held tabs: pending
+update once target is placed: pending
+update once opener is placed: pending
+update once successor is placed: resolved true
 removed caller: answered before the tab was placed: false
 removed caller: done
