@@ -38,18 +38,26 @@ static bool system_ffmpeg_gives_a_separate_dpb_the_output_modifiers(SystemFacts 
 
 static constexpr u32 nvidia_proprietary_driver_id = 4; // VK_DRIVER_ID_NVIDIA_PROPRIETARY
 
-// NVIDIA's driver decodes AV1 frames with 8 or more tiles and no reference frame motion vectors as copies of an earlier
-// frame while the sequence header allows them (#14510, https://bugzilla.mozilla.org/show_bug.cgi?id=2084563). Clearing
-// the flag for those frames avoids it, and does not change what they decode to.
-static bool uses_nvidia_proprietary_driver(SystemFacts const& facts)
+static constexpr u32 nvidia_driver_version(u32 major, u32 minor, u32 patch)
 {
-    return facts.gpu.has_value() && facts.gpu->driver_id == nvidia_proprietary_driver_id;
+    return major << 22 | minor << 14 | patch << 6;
+}
+
+// Until 621.73.04, NVIDIA's driver decodes AV1 frames with 8 or more tiles and no reference frame motion vectors as
+// copies of an earlier frame while the sequence header allows them (#14510,
+// https://bugzilla.mozilla.org/show_bug.cgi?id=2084563). Clearing the flag for those frames avoids it, and does not
+// change what they decode to.
+static bool nvidia_driver_repeats_av1_frames_with_many_tiles(SystemFacts const& facts)
+{
+    return facts.gpu.has_value()
+        && facts.gpu->driver_id == nvidia_proprietary_driver_id
+        && facts.gpu->driver_version < nvidia_driver_version(621, 73, 4);
 }
 
 // The flag can only be cleared frame by frame where the sequence header is passed with each frame.
 static bool cannot_work_around_nvidia_av1_tiles(SystemFacts const& facts)
 {
-    return uses_nvidia_proprietary_driver(facts) && !facts.gpu->supports_video_maintenance2;
+    return nvidia_driver_repeats_av1_frames_with_many_tiles(facts) && !facts.gpu->supports_video_maintenance2;
 }
 
 static constexpr u32 amd_vendor_id = 0x1002;
@@ -102,13 +110,13 @@ static constexpr Array s_blocklist_rules {
     BlocklistRule {
         "nvidia-av1-tiles"sv,
         Feature::VulkanVideoBundledFFmpegAV1KeepSequenceHeaderEnableRefMVsFlag,
-        "NVIDIA driver bug repeats AV1 frames with many tiles and no reference frame motion vectors (#14510)"sv,
-        uses_nvidia_proprietary_driver,
+        "NVIDIA drivers before 621.73.04 repeat AV1 frames with many tiles and no reference frame motion vectors (#14510)"sv,
+        nvidia_driver_repeats_av1_frames_with_many_tiles,
     },
     BlocklistRule {
         "nvidia-av1-tiles-without-video-maintenance2"sv,
         Feature::VulkanVideoBundledFFmpegAV1,
-        "NVIDIA driver bug in AV1 decoding cannot be worked around without VK_KHR_video_maintenance2 (#14510)"sv,
+        "The AV1 decoding bug in NVIDIA drivers before 621.73.04 cannot be worked around without VK_KHR_video_maintenance2 (#14510)"sv,
         cannot_work_around_nvidia_av1_tiles,
     },
     BlocklistRule {

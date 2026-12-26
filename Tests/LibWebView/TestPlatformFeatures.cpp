@@ -49,7 +49,7 @@ static SystemFacts facts_with_a_coinciding_dpb()
     gpu.driver_id = 4;
     gpu.driver_name = "NVIDIA"_string;
     gpu.driver_info = "615.78.08"_string;
-    gpu.driver_version = 0x99e3a200;
+    gpu.driver_version = 0x99d38200;
     gpu.api_version = 0x4040df;
     gpu.device_identity = "7709ab0ea273f34e0bb993d4328b5309"_string;
     gpu.supports_ycbcr_sampling = true;
@@ -429,6 +429,21 @@ TEST_CASE(nvidia_av1_decoding_without_the_workaround_is_blocklisted)
     facts = facts_with_a_separate_dpb();
     facts.gpu->supports_video_maintenance2 = false;
     EXPECT(evaluate(facts).is_enabled(Feature::VulkanVideoBundledFFmpegAV1));
+}
+
+TEST_CASE(nvidia_av1_decoding_needs_no_workaround_from_621_73_04)
+{
+    auto facts = facts_with_a_coinciding_dpb();
+    facts.gpu->driver_info = "621.73.03"_string;
+    facts.gpu->driver_version = 0x9b5240c0;
+    EXPECT_EQ(evaluate(facts).status_of(Feature::VulkanVideoBundledFFmpegAV1KeepSequenceHeaderEnableRefMVsFlag).rule_id, "nvidia-av1-tiles"sv);
+
+    facts.gpu->driver_info = "621.73.04"_string;
+    facts.gpu->driver_version = 0x9b524100;
+    EXPECT(evaluate(facts).is_enabled(Feature::VulkanVideoBundledFFmpegAV1KeepSequenceHeaderEnableRefMVsFlag));
+
+    facts.gpu->supports_video_maintenance2 = false;
+    EXPECT(evaluate(facts).is_enabled(Feature::VulkanVideoBundledFFmpegAV1KeepSequenceHeaderEnableRefMVsFlag));
 }
 
 TEST_CASE(a_codec_the_gpu_does_not_decode_is_unsupported)
