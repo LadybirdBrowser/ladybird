@@ -91,6 +91,13 @@ pub struct AiaCollector {
     /// Whether the last TLS connection made is one to the proxy, whose certificate exceptions never apply to.
     pub is_connecting_to_proxy: Cell<bool>,
 
+    /// Whether OpenSSL fails the handshake when verification refuses a certificate. Otherwise, curl looks at the result
+    /// of the verification once the handshake is done.
+    pub refusal_fails_handshake: Cell<bool>,
+
+    /// Whether the last verification refused a certificate, and so failed the handshake.
+    pub has_failed_handshake: Cell<bool>,
+
     /// The server's certificate, if the last verification refused it, and why.
     pub rejected_certificate: RefCell<Option<RejectedCertificate>>,
 
@@ -109,6 +116,8 @@ impl AiaCollector {
             port,
             checks_host_name: Cell::new(false),
             is_connecting_to_proxy: Cell::new(false),
+            refusal_fails_handshake: Cell::new(false),
+            has_failed_handshake: Cell::new(false),
             rejected_certificate: RefCell::default(),
             #[cfg(target_os = "macos")]
             chain_for_system_verifier: RefCell::default(),
@@ -117,6 +126,7 @@ impl AiaCollector {
 
     /// Forgets what the last verification refused, ahead of another attempt.
     pub fn clear_rejection(&self) {
+        self.has_failed_handshake.set(false);
         self.rejected_certificate.take();
         #[cfg(target_os = "macos")]
         self.chain_for_system_verifier.take();
@@ -454,7 +464,13 @@ unsafe fn verify_callback(context: *mut X509_STORE_CTX, collector_data: *mut c_v
     let Some(mut context) = context else {
         return 0;
     };
-    verify(&mut context, collector, peer)
+    let result = verify(&mut context, collector, peer);
+    if let Some(collector) = collector {
+        collector
+            .has_failed_handshake
+            .set(result == 0 && collector.refusal_fails_handshake.get());
+    }
+    result
 }
 
 /// Returns what a certificate verification callback does: 1 if the handshake may go on, and 0 if not.
@@ -608,6 +624,9 @@ pub unsafe fn apply_aia_verification(ssl_context: *mut SSL_CTX, collector: *cons
         if peer == Peer::Site && (*collector).checks_host_name.get() {
             SSL_CTX_set_verify(ssl_context, SSL_VERIFY_PEER, SSL_CTX_get_verify_callback(ssl_context));
         }
+        (*collector)
+            .refusal_fails_handshake
+            .set(SSL_CTX_get_verify_mode(ssl_context) != SSL_VERIFY_NONE);
     }
 }
 
