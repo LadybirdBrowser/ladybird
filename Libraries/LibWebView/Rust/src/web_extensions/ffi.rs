@@ -4200,6 +4200,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             Ok(tabs::Action::Create {
                 url,
                 active,
+                muted,
                 source_tab,
                 opens_window,
                 placement,
@@ -4216,6 +4217,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 }
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
+                action.muted = i8::from(*muted);
                 action.opens_window = *opens_window;
                 if let Some(placement) = placement {
                     action.window_key = placement.window_key;

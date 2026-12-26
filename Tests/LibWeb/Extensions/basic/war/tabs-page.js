@@ -263,8 +263,12 @@ addEventListener("message", async event => {
     // A tab used to choose the window is only an opener when create() names it as such.
     const opener = await browser.tabs.create({ windowId: current.windowId, active: false, url: "about:blank" });
     report(`implicit opener: ${opener.openerTabId}`);
-    const child = await browser.tabs.create({ openerTabId: opener.id, active: false, url: "about:blank" });
+    const child = await browser.tabs.create({ openerTabId: opener.id, active: false, muted: true, url: "about:blank" });
     const creation = await waitFor((name, tabId) => name === "onCreated" && tabId === child.id);
+    const createdMuted = [child, creation.tab, await browser.tabs.get(child.id)].every(
+        tab => tab.mutedInfo.muted && mutedByUs(tab.mutedInfo)
+    );
+    report(`muted on creation: ${createdMuted}`);
     report(`opener at creation: ${child.openerTabId === opener.id}, event: ${creation.tab.openerTabId === opener.id}`);
     report(`opener in get: ${(await browser.tabs.get(child.id)).openerTabId === opener.id}`);
     await browser.tabs.remove(opener.id);
@@ -286,6 +290,7 @@ addEventListener("message", async event => {
     report(`create in the window: ${await placed({ windowId: current.windowId, openerTabId: current.id })}`);
     report(`create from no tab: ${await placed({ openerTabId: -5 })}`);
     report(`create in no window: ${await placed({ windowId: 999999 })}`);
+    report(`create with invalid mute state: ${await placed({ muted: 1 })}`);
     report(`create pinned: ${await placed({ pinned: true })}`);
     report(`create at an index: ${await placed({ index: 0 })}`);
     const highlighted = await describe(browser.tabs.update(current.id, { highlighted: true, active: false }));

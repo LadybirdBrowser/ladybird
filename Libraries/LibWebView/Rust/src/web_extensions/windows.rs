@@ -312,6 +312,7 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: urls.into_iter().next(),
                     active: true,
+                    muted: false,
                     source_tab: None,
                     opens_window: true,
                     placement: None,

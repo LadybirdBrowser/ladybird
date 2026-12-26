@@ -330,6 +330,7 @@ pub enum Action {
     Create {
         url: Option<String>,
         active: bool,
+        muted: bool,
         source_tab: Option<SourceTab>,
         opens_window: bool,
         placement: Option<CreatedTabPlacement>,
@@ -1107,6 +1108,7 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: url.map(|url| self.resolve_url(url)).transpose()?,
                     active: active.unwrap_or(true),
+                    muted: optional_bool(object, "muted")?.unwrap_or(false),
                     source_tab,
                     opens_window: false,
                     placement,
@@ -1308,6 +1310,7 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: Some(url),
                     active: active.unwrap_or(true),
+                    muted: false,
                     source_tab: Some(SourceTab::Related(tab.id)),
                     opens_window: false,
                     placement,
@@ -1968,6 +1971,7 @@ mod tests {
             Ok(Action::Create {
                 url: Some("https://b.example/".to_owned()),
                 active: false,
+                muted: false,
                 source_tab: Some(SourceTab::Related(2)),
                 opens_window: false,
                 placement: None,
@@ -2047,6 +2051,7 @@ mod tests {
             Ok(Action::Create {
                 url: Some("https://example.org/".to_owned()),
                 active: true,
+                muted: false,
                 source_tab: None,
                 opens_window: false,
                 placement: None,
@@ -2057,6 +2062,7 @@ mod tests {
             Ok(Action::Create {
                 url: Some(format!("{SCHEME}://{UUID}/page.html")),
                 active: true,
+                muted: false,
                 source_tab: None,
                 opens_window: false,
                 placement: None,
@@ -2073,6 +2079,7 @@ mod tests {
             Ok(Action::Create {
                 url: None,
                 active: false,
+                muted: false,
                 source_tab: None,
                 opens_window: false,
                 placement: None,
@@ -2305,6 +2312,7 @@ mod tests {
             Ok(Action::Create {
                 url: None,
                 active: true,
+                muted: false,
                 source_tab: Some(source_tab),
                 opens_window: false,
                 placement,
