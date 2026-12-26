@@ -510,7 +510,12 @@ impl<'a> SelectorParser<'a> {
                 && pseudo_elements[0] == PseudoElementType::Slotted
                 && matches!(
                     pseudo_elements[1],
-                    PseudoElementType::Before | PseudoElementType::After | PseudoElementType::Marker
+                    PseudoElementType::Before
+                        | PseudoElementType::After
+                        | PseudoElementType::Marker
+                        | PseudoElementType::DetailsContent
+                        | PseudoElementType::FileSelectorButton
+                        | PseudoElementType::Placeholder
                 ))
         {
             return Err(());
