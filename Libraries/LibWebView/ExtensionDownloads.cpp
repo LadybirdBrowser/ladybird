@@ -97,7 +97,7 @@ public:
             error = interruption_reason(download);
             break;
         }
-        auto delta = extension->download_changed(download.id, state, error, download.destination.string(), download.mime_type, download.downloaded_size, download.total_size);
+        auto delta = extension->download_changed(download.id, state, error, download.destination.string(), download.mime_type, download.redirected_url, download.downloaded_size, download.total_size);
         if (delta.has_value())
             fire(*extension, "downloads.onChanged"_string, MUST(String::formatted("[{}]", *delta)));
     }

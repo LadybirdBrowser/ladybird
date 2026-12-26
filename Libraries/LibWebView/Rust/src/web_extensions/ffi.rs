@@ -2065,6 +2065,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
     error: FfiBytes,
     filename: FfiBytes,
     mime_type: FfiBytes,
+    redirected_url: FfiBytes,
     bytes_received: u64,
     total_bytes: i64,
     ctx: *mut c_void,
@@ -2072,11 +2073,12 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
 ) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (error, filename, mime_type) = unsafe {
+        let (error, filename, mime_type, redirected_url) = unsafe {
             (
                 error.to_string_lossy(),
                 filename.to_string_lossy(),
                 mime_type.to_string_lossy(),
+                redirected_url.to_string_lossy(),
             )
         };
         if extension.downloads.item(id).is_none() {
@@ -2097,6 +2099,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
             filename: &filename,
             bytes_received,
             mime_type: &mime_type,
+            redirected_url: (!redirected_url.is_empty()).then_some(redirected_url.as_str()),
             total_bytes,
         };
         if let Some(delta) = extension.downloads.changed(id, &progress, alarms::now()) {

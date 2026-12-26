@@ -745,7 +745,7 @@ Optional<String> Extension::download_created(u64 id, StringView url, StringView 
     return move(context.json);
 }
 
-Optional<String> Extension::download_changed(u64 id, DownloadState state, StringView error, StringView path, StringView mime_type, u64 received_size, Optional<u64> total_size) const
+Optional<String> Extension::download_changed(u64 id, DownloadState state, StringView error, StringView path, StringView mime_type, StringView redirected_url, u64 received_size, Optional<u64> total_size) const
 {
     if (!m_extension)
         return {};
@@ -763,7 +763,7 @@ Optional<String> Extension::download_changed(u64 id, DownloadState state, String
         return FFI::FfiDownloadState::Complete;
     }();
     Optional<String> json;
-    FFI::web_extensions_extension_downloads_changed(m_extension, id, ffi_state, bytes_of(error), bytes_of(path), bytes_of(mime_type), received_size, ffi_total_size(total_size), &json, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_downloads_changed(m_extension, id, ffi_state, bytes_of(error), bytes_of(path), bytes_of(mime_type), bytes_of(redirected_url), received_size, ffi_total_size(total_size), &json, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return json;

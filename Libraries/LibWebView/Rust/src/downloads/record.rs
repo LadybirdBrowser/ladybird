@@ -126,12 +126,13 @@ impl Downloads {
                 etag: some(record.etag),
                 last_modified: some(record.last_modified),
             }),
-            ..Transfer::new(record.temporary_path, effective_url, segments.collect())
+            ..Transfer::new(record.temporary_path, segments.collect())
         };
         let download = Download {
             id,
             is_private: false,
             private_session: None,
+            redirected_url: (url.as_str() != effective_url.as_str()).then_some(effective_url),
             url,
             destination: record.destination,
             status: DownloadStatus::Paused,
@@ -205,7 +206,7 @@ impl Downloads {
         let validator = transfer.range_validator.clone().unwrap_or_default();
         self.actions.push_back(Action::SaveRecord(Record {
             id: record_id,
-            url: transfer.effective_url.as_str().to_owned(),
+            url: download.effective_url().as_str().to_owned(),
             display_url: download.url.as_str().to_owned(),
             destination: download.destination.clone(),
             temporary_path: transfer.temporary_path.clone(),

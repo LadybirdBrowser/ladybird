@@ -134,6 +134,7 @@ static FileDownloader::Download to_download(FFI::FfiDownload const& download)
         .private_session_id = to_optional(download.private_session),
         .url = move(url),
         .destination = LexicalPath { string_view(download.destination) },
+        .redirected_url = MUST(String::from_utf8(string_view(download.redirected_url))),
         .status = static_cast<FileDownloader::DownloadStatus>(download.status),
         .mime_type = MUST(String::from_utf8(string_view(download.mime_type))),
         .downloaded_size = download.downloaded_size,
