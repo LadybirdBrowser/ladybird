@@ -303,6 +303,62 @@ describe("objects iterated by the array iterator", () => {
         expect(Array.from(source, value => value * 2)).toEqual([2, 4]);
     });
 
+    test("typed arrays with their own iterator method", () => {
+        const typedArray = new Float32Array([1.5, -0, NaN]);
+        expect(Array.from(typedArray)).toEqual([1.5, -0, NaN]);
+        expect(Array.from(typedArray, (value, index) => [value, index])).toEqual([
+            [1.5, 0],
+            [-0, 1],
+            [NaN, 2],
+        ]);
+
+        const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+        const tracking = new Uint8Array(buffer);
+        const grown = Array.from(tracking, (value, index) => {
+            if (index === 0) buffer.resize(6);
+            return index;
+        });
+        expect(grown).toEqual([0, 1, 2, 3, 4, 5]);
+
+        const fixed = new Uint8Array(buffer, 0, 6);
+        expect(() => Array.from(fixed, () => buffer.resize(2))).toThrow(TypeError);
+        expect(() => Array.from(fixed, value => value)).toThrow(TypeError);
+    });
+
+    test("mapping functions that change the source", () => {
+        const array = [1, 2, 3];
+        const mapped = Array.from(array, (value, index) => {
+            if (index === 0) array.push(4);
+            if (index === 1) delete array[2];
+            return value;
+        });
+        expect(mapped).toEqual([1, 2, undefined, 4]);
+    });
+
+    test("mapping functions that throw close the iterator", () => {
+        const prototype = Object.getPrototypeOf([].values());
+        const source = [1, 2, 3, 4];
+        const throwAtSecond = value => {
+            if (value === 2) throw new RangeError();
+            return value;
+        };
+        expect(() => Array.from(source, throwAtSecond)).toThrow(RangeError);
+
+        let closed = [];
+        prototype.return = function () {
+            closed.push(this.next().value);
+            return {};
+        };
+        try {
+            expect(() => Array.from(source, throwAtSecond)).toThrow(RangeError);
+            expect(() => Array.from(new Uint8Array(source), throwAtSecond)).toThrow(RangeError);
+            expect(Array.from(source, value => value)).toEqual(source);
+        } finally {
+            delete prototype.return;
+        }
+        expect(closed).toEqual([3, 3]);
+    });
+
     test("a next method that is replaced", () => {
         const prototype = Object.getPrototypeOf([].values());
         const next = prototype.next;
