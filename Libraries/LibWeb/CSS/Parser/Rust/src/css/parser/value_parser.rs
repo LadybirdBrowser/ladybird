@@ -19,7 +19,7 @@ use crate::css::css_tokenizer::{
     CssNumberType, ParserTokenKind, TokenizerInput, tokenize_for_parser, trim_component_value_boundary_whitespace,
 };
 use crate::css::display::FfiDisplay;
-use crate::css::ffi_support::FfiUtf16View;
+use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
 use crate::css::math_functions::math_function_from_name;
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence,
@@ -45,7 +45,7 @@ use crate::css::property_metadata::{
     FIRST_SHORTHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, longhands_for_shorthand, property_accepted_keywords,
     property_accepted_value_types, property_accepts_only_keywords, property_custom_ident_blacklist,
     property_has_coordinating_list_multiplicity, property_has_hashless_hex_color_quirk,
-    property_has_unitless_length_quirk, property_id, property_initial_value,
+    property_has_unitless_length_quirk, property_id, property_id_from_name, property_initial_value,
     property_is_positional_value_list_shorthand, property_is_shorthand, property_maximum_value_count,
     property_numeric_ranges, property_percentages_resolve_to, property_resolve_legacy_value_alias,
 };
@@ -3065,6 +3065,33 @@ fn parse_custom_ident_list(
     }
 }
 
+// https://drafts.csswg.org/css-transitions-1/#transition-property-property
+fn parse_transition_property_name(value: &ComponentValue) -> Option<StyleValueData> {
+    let name = value.ident()?;
+    if !is_valid_custom_ident(name, &["none"]) {
+        return None;
+    }
+
+    // INTEROP: Chromium and Firefox lowercase recognized property names, including aliases and "all".
+    //          Preserve the case of custom property names and unknown identifiers.
+    let lowercase;
+    let name = if name.iter().any(|&unit| ascii_lowercase(unit) != unit)
+        && property_id_from_name(name).is_some_and(|id| id != property_id::CUSTOM)
+    {
+        lowercase = name
+            .iter()
+            .copied()
+            .map(ascii_lowercase)
+            .collect::<smallvec::SmallVec<[u16; 32]>>();
+        lowercase.as_slice()
+    } else {
+        name
+    };
+    Some(StyleValueData::CustomIdent {
+        custom_ident: CssString::from_utf16(name),
+    })
+}
+
 fn parse_special_text_property(context: &ParseContext, property: u16, values: &[ComponentValue]) -> ParseOutcome {
     if !matches!(
         property,
@@ -3126,7 +3153,7 @@ fn parse_special_text_property(context: &ParseContext, property: u16, values: &[
                 (|| {
                     let properties = values
                         .split(ComponentValue::is_comma)
-                        .map(|item| parse_custom_ident_value(context, single_non_whitespace_value(item)?, &["none"]))
+                        .map(|item| parse_transition_property_name(single_non_whitespace_value(item)?))
                         .collect::<Option<Vec<_>>>()?;
                     Some(value_list(properties, 1, true))
                 })()
