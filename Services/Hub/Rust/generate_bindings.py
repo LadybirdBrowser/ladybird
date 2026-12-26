@@ -111,6 +111,7 @@ DOWNLOAD_METHODS = {
 }
 
 EXTENSION_PLACES_METHODS = {
+    "bookmark_changed",
     "history_page_visited",
     "history_pages_removed",
     "closed_tabs_changed",

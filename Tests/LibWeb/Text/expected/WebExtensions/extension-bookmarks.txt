@@ -12,3 +12,10 @@ search empty URL: error: The URL is empty
 search unknown field: error: Unexpected property "text"
 getRecent: [{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]
 getRecent 0: error: numberOfItems must be an integer of at least 1
+onCreated folder: {"id":"folder","title":"Folder","index":0,"dateAdded":1,"parentId":"toolbar_____","type":"folder","dateGroupModified":1}
+onCreated page: {"id":"page","title":"Page","index":0,"dateAdded":2,"parentId":"folder","type":"bookmark","url":"https://one.example/"}
+onChanged page: {"title":"Second"}
+onChanged page: {"url":"https://two.example/"}
+onMoved page: {"parentId":"toolbar_____","index":1,"oldParentId":"folder","oldIndex":0}
+onRemoved folder: {"parentId":"toolbar_____","index":0,"node":{"id":"folder","title":"Folder","index":0,"parentId":"toolbar_____","type":"folder"}}
+onRemoved page: {"parentId":"toolbar_____","index":0,"node":{"id":"page","title":"Second","index":0,"parentId":"toolbar_____","type":"bookmark","url":"https://two.example/"}}

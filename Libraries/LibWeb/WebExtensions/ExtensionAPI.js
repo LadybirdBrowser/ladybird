@@ -233,6 +233,10 @@
     const onDownloadCreated = makeEvent();
     const onDownloadChanged = makeEvent();
     const onDownloadErased = makeEvent();
+    const onBookmarkCreated = makeEvent();
+    const onBookmarkChanged = makeEvent();
+    const onBookmarkMoved = makeEvent();
+    const onBookmarkRemoved = makeEvent();
     const onManagementInstalled = makeEvent();
     const onManagementUninstalled = makeEvent();
     const onChromeManagementUninstalled = makeEvent();
@@ -1647,6 +1651,22 @@
             const onclick =
                 parsed[2] === true ? call(MapPrototypeGet, menuItemOnclicks, parsed[0].menuItemId) : undefined;
             dispatchClick(id, onMenuClicked, args, onclick);
+            return;
+        }
+        if (text === "bookmarks.onCreated") {
+            dispatchJSONEvent(onBookmarkCreated, json);
+            return;
+        }
+        if (text === "bookmarks.onChanged") {
+            dispatchJSONEvent(onBookmarkChanged, json);
+            return;
+        }
+        if (text === "bookmarks.onMoved") {
+            dispatchJSONEvent(onBookmarkMoved, json);
+            return;
+        }
+        if (text === "bookmarks.onRemoved") {
+            dispatchJSONEvent(onBookmarkRemoved, json);
             return;
         }
         if (text === "management.onInstalled") {
@@ -4168,6 +4188,10 @@
                 getSubTree: bookmarksFunction("getSubTree"),
                 getTree: bookmarksFunction("getTree", () => []),
                 search: bookmarksFunction("search"),
+                onCreated: onBookmarkCreated.event,
+                onChanged: onBookmarkChanged.event,
+                onMoved: onBookmarkMoved.event,
+                onRemoved: onBookmarkRemoved.event,
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions

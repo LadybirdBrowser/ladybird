@@ -859,6 +859,13 @@ String Extension::history_visit_removed_event(bool all_history, StringView urls_
     return arguments;
 }
 
+void Extension::for_each_bookmark_event(StringView change_json, Function<void(StringView name, String const& arguments)> const& callback)
+{
+    FFI::web_extensions_bookmark_events(bytes_of(change_json), const_cast<Function<void(StringView, String const&)>*>(&callback), [](void* context, FFI::FfiBytes name, FFI::FfiBytes arguments) {
+        (*static_cast<Function<void(StringView, String const&)>*>(context))(StringView { name.data, name.length }, string_of(arguments));
+    });
+}
+
 Optional<String> Extension::bookmarks_check(StringView function_name, StringView arguments_json) const
 {
     if (!m_extension)

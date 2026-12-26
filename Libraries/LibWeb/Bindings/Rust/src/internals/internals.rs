@@ -2097,9 +2097,15 @@ impl Internals {
         action: Utf16String,
         json: Utf16String,
     ) -> WebIdlResult<world::Promise<'w>> {
-        if !["history-visit", "history-remove", "bookmarks-set", "sessions-close"]
-            .iter()
-            .any(|known| action == *known)
+        if ![
+            "history-visit",
+            "history-remove",
+            "bookmarks-set",
+            "bookmarks-change",
+            "sessions-close",
+        ]
+        .iter()
+        .any(|known| action == *known)
         {
             let pending = PendingAnswer::new(cx);
             pending.resolve(cx.vm(), Utf16String::from_utf8("Unknown action"));

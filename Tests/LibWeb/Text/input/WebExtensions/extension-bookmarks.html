@@ -27,7 +27,7 @@
         const iframe = document.createElement("iframe");
         iframe.src = `moz-extension://${own.uuid}/bookmarks-page.html`;
         document.body.appendChild(iframe);
-        await nextMessage(message => message.ready);
+        const { events } = await nextMessage(message => message.ready);
         let nextId = 0;
         const call = async (name, ...args) => {
             const id = ++nextId;
@@ -50,5 +50,37 @@
         println(`search unknown field: ${await call("search", { text: "Folder" })}`);
         println(`getRecent: ${await call("getRecent", 1)}`);
         println(`getRecent 0: ${await call("getRecent", 0)}`);
+
+        if (!events) {
+            println("No bookmark events");
+            return;
+        }
+        // Each copy of this test has its own IDs, and listens for those items alone.
+        const token = uniqueID();
+        const change = async (id, properties) => {
+            const answer = await internals.changeHistoryForTesting(
+                "bookmarks-change",
+                JSON.stringify({ id: token + id, ...properties })
+            );
+            if (answer !== "") throw new Error(answer);
+        };
+        const event = async id => {
+            const message = await nextMessage(message => message.event && message.id === token + id);
+            println(`${message.event} ${id}: ${JSON.stringify(message.info).replaceAll(token, "")}`);
+        };
+        await change("folder", { kind: "created", index: 0, title: "Folder", dateAdded: 1, lastModified: 1 });
+        await event("folder");
+        await change("page", { kind: "created", parentId: token + "folder", index: 0, title: "Page",
+            url: "https://one.example/", dateAdded: 2, lastModified: 2 });
+        await event("page");
+        await change("page", { kind: "changed", title: "Second", url: "https://two.example/" });
+        await event("page");
+        await event("page");
+        await change("page", { kind: "moved", index: 1, oldParentId: token + "folder", oldIndex: 0 });
+        await event("page");
+        await change("folder", { kind: "removed", index: 0, title: "Folder" });
+        await event("folder");
+        await change("page", { kind: "removed", index: 0, title: "Second", url: "https://two.example/" });
+        await event("page");
     });
 </script>

@@ -1,4 +1,11 @@
 // Runs the calls of the bookmarks API that the test which framed this page asks for.
+const events = ["onCreated", "onChanged", "onMoved", "onRemoved"];
+for (const name of events) {
+    const event = browser.bookmarks[name];
+    if (!event) continue;
+    event.addListener((id, info) => (info.title = "edited by another listener"));
+    event.addListener((id, info) => parent.postMessage({ event: name, id, info }, "*"));
+}
 addEventListener("message", async event => {
     const { id, call, args } = event.data;
     try {
@@ -7,4 +14,4 @@ addEventListener("message", async event => {
         parent.postMessage({ id, error: error.message }, "*");
     }
 });
-parent.postMessage({ ready: true }, "*");
+parent.postMessage({ ready: true, events: events.every(name => browser.bookmarks[name]) }, "*");

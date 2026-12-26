@@ -258,20 +258,27 @@ void closed_tabs_changed()
     }
 }
 
-static void fire_history_event(StringView event_name, String const& arguments)
+static void fire_event(StringView permission, StringView event_name, String const& arguments)
 {
     auto name = MUST(String::from_utf8(event_name));
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (!extension->is_loaded() || !extension->has_api_permission("history"sv))
+        if (!extension->is_loaded() || !extension->has_api_permission(permission))
             continue;
         WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     }
 }
 
+void bookmark_changed(String const& change_json)
+{
+    Extension::for_each_bookmark_event(change_json, [](StringView name, String const& arguments) {
+        fire_event("bookmarks"sv, name, arguments);
+    });
+}
+
 void history_page_visited(ExtensionHistoryPage const& page)
 {
     if (auto arguments = Extension::history_visited_event(page_json(page).serialized()); arguments.has_value())
-        fire_history_event("history.onVisited"sv, *arguments);
+        fire_event("history"sv, "history.onVisited"sv, *arguments);
 }
 
 void history_pages_removed(bool all_history, Vector<String> const& urls)
@@ -279,11 +286,15 @@ void history_pages_removed(bool all_history, Vector<String> const& urls)
     JsonArray array;
     for (auto const& url : urls)
         array.must_append(url);
-    fire_history_event("history.onVisitRemoved"sv, Extension::history_visit_removed_event(all_history, array.serialized()));
+    fire_event("history"sv, "history.onVisitRemoved"sv, Extension::history_visit_removed_event(all_history, array.serialized()));
 }
 
 String play_ui_for_testing(StringView action, StringView json)
 {
+    if (action == "bookmarks-change"sv) {
+        bookmark_changed(MUST(String::from_utf8(json)));
+        return {};
+    }
     if (action == "bookmarks-set"sv) {
         bookmarks_for_testing() = MUST(String::from_utf8(json));
         return {};
