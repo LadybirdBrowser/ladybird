@@ -639,7 +639,7 @@ fn parse_drop_shadow(context: &ParseContext, property: u16, values: &[ComponentV
 
     let mut blur_radius = None;
     if tokens.has_next_token() {
-        blur_radius = parse_length_from_stream(context, property, &mut tokens, NumericRange::INFINITE);
+        blur_radius = parse_length_from_stream(context, property, &mut tokens, NumericRange::NON_NEGATIVE);
         tokens.discard_whitespace();
         if color.is_none() && (blur_radius.is_none() || tokens.has_next_token()) {
             color = parse_color_value(context, property, &mut tokens, false);
