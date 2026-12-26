@@ -2609,7 +2609,16 @@ fn parse_boolean_group<'a>(
             parse_boolean_expression(values, validate_test).unwrap_or(ParsedBooleanExpression::GeneralEnclosed),
         );
     }
-    validate_test(tokens).then_some(ParsedBooleanExpression::Test(tokens))
+    // NB: A standalone style feature can be bare, but in a boolean expression
+    //     each operand has to be a function or parenthesized.
+    if matches!(tokens, [test] if test.function().is_some()) {
+        return Some(if validate_test(tokens) {
+            ParsedBooleanExpression::Test(tokens)
+        } else {
+            ParsedBooleanExpression::GeneralEnclosed
+        });
+    }
+    None
 }
 
 // https://drafts.csswg.org/css-values-5/#boolean-logic
@@ -2918,7 +2927,7 @@ fn validate_style_feature(tokens: &[ComponentValue]) -> bool {
     }
     let colon = tokens.iter().position(ComponentValue::is_colon);
     let name_tokens = trim_whitespace(&tokens[..colon.unwrap_or(tokens.len())]);
-    matches!(name_tokens, [value] if value.ident().is_some())
+    matches!(name_tokens, [value] if value.ident_string().is_some_and(|name| name.starts_with_ascii("--")))
 }
 
 fn evaluate_style_feature(

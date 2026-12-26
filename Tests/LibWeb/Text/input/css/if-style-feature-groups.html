@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<div id="target" style="--x: 1; --y: 2"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const condition of [
+            "style(--x)",
+            "style((--x) and (--y))",
+            "style(--x and --y)",
+            "style(--x or (--y))",
+            "style((--x) or --y)",
+            "style((--x) or unknown)",
+            "style((--x) or (unknown))",
+            "style(not --z)",
+            "style(not (--z))",
+            "style(not --x: 2)",
+            "style(not (--x: 2))",
+            "style(not (unknown))",
+            "not style(width: 10px)",
+            "not style((--x) and unknown)",
+        ]) {
+            element.style.removeProperty("--result");
+            element.style.setProperty("--result", `if(${condition}: yes; else: no)`);
+            println(`${condition} -> ${style.getPropertyValue("--result")}`);
+        }
+    });
+</script>
