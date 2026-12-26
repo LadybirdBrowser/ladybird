@@ -1332,10 +1332,9 @@ RefPtr<WebContentClient> CanonicalNavigable::process_to_host_for_site_isolation(
     // A traversable's first document takes the process its initial about:blank came with, unless that document
     // inherited its creator's origin and shares the creator's process, or a browsing context group switch leaves the
     // initial about:blank's group. A noopener popup's initial about:blank came with the process of the document that
-    // opened it, which a document unlike the tabs of that process stays out of if the process hosts tabs of one
-    // origin.
+    // opened it, which hosts the popup only if all that it has hosted is tabs like it.
     if (!parent() && active_document().is_initial_about_blank() && active_document().origin().is_opaque() && !active_browsing_context().is_auxiliary() && &document.browsing_context() == &active_browsing_context()) {
-        if (process_holding_navigable && process_holding_navigable->has_hosted_only_tabs_unlike(document))
+        if (process_holding_navigable && process_holding_navigable->has_hosted_documents_unlike(document))
             return nullptr;
         return process_holding_navigable;
     }
