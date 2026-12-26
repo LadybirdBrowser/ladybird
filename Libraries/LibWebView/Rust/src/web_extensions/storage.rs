@@ -8,9 +8,9 @@
 //! storage.session in memory, for as long as the extension is loaded.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage
 //!
-//! Each value is kept as the JSON that the page sent. A large value of an area with a file stays in the file, and the
-//! Hub only keeps where it is there, so that an extension that stores much does not take as much memory. An item takes up the length of its key as a JSON string and of
-//! its value as JSON, which is what the quotas count.
+//! A value is either JSON or a base64-encoded structured clone. Large values of an area with a file stay in the
+//! file, and the Hub only keeps where they are there, so that an extension that stores much does not take as much
+//! memory. The quotas count a key and the JSON of its value, including any base64 encoding.
 //!
 //! Another process of the profile can change an area's file, so each call to an area with a file takes the file's
 //! lock, and works on what the file holds right then, which it reads again if the file was replaced since it last
@@ -269,9 +269,72 @@ impl ValueReader {
     }
 }
 
+/// The representation of an item is separate from its value. No string, object or key of the extension itself
+/// can be mistaken for a structured clone, including in an existing profile.
+#[derive(Debug)]
+struct Item<T> {
+    data: T,
+    structured: bool,
+}
+
+impl<T> Item<T> {
+    fn new(data: T, structured: bool) -> Self {
+        Self { data, structured }
+    }
+}
+
+type StoredItems = BTreeMap<String, Item<StoredValue>>;
+type ReplacedItems = Vec<(String, Option<Item<StoredValue>>)>;
+type PendingChanges = Vec<(String, Option<Item<String>>)>;
+
+/// Both the file and the API carry an object of JSON items, or a pair of objects with the structured clones in
+/// the second. Keep the existing format as long as all of the items are JSON.
+struct ItemGroups<'a> {
+    json: &'a Map<String, Value>,
+    clones: Option<&'a Map<String, Value>>,
+}
+
+impl<'a> ItemGroups<'a> {
+    fn parse(value: &'a Value) -> Option<Self> {
+        match value {
+            Value::Object(json) => Some(Self { json, clones: None }),
+            Value::Array(groups) => {
+                let [Value::Object(json), Value::Object(clones)] = groups.as_slice() else {
+                    return None;
+                };
+                if clones
+                    .iter()
+                    .any(|(key, value)| json.contains_key(key) || !value.is_string())
+                {
+                    return None;
+                }
+                Some(Self {
+                    json,
+                    clones: Some(clones),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn get(&self, key: &str) -> Option<(&Value, bool)> {
+        if let Some(value) = self.json.get(key) {
+            Some((value, false))
+        } else {
+            Some((self.clones?.get(key)?, true))
+        }
+    }
+
+    fn entries(&self) -> impl Iterator<Item = (&String, &Value, bool)> {
+        let json = self.json.iter().map(|(key, value)| (key, value, false));
+        let clones = self.clones.into_iter().flatten().map(|(key, value)| (key, value, true));
+        json.chain(clones)
+    }
+}
+
 #[derive(Debug, Default)]
 struct Items {
-    values: BTreeMap<String, StoredValue>,
+    values: StoredItems,
     bytes_in_use: usize,
 }
 
@@ -285,71 +348,92 @@ fn item_size(key: &str, value_length: usize) -> usize {
 impl Items {
     /// The items of a file that holds the text.
     fn parse(text: &[u8]) -> Option<Self> {
-        let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(text) else {
-            return None;
-        };
+        let value: Value = serde_json::from_slice(text).ok()?;
+        let groups = ItemGroups::parse(&value)?;
         let mut items = Self::default();
         // NB: The browser writes the items in the order of their keys, without spaces. In a file that something else
         //     wrote in another form, the values from there on are not found where they would be, and stay in memory.
-        let mut rest = text.strip_prefix(b"{");
-        for (key, value) in object.into_iter().collect::<BTreeMap<_, _>>() {
+        let mut rest = match (groups.clones.is_some(), groups.json.is_empty()) {
+            (false, _) => text.strip_prefix(b"{"),
+            (true, false) => text.strip_prefix(b"[{"),
+            (true, true) => text.strip_prefix(b"[{},{"),
+        };
+        for (key, value, structured) in groups.entries() {
             let value_json = value.to_string();
-            items.bytes_in_use += item_size(&key, value_json.len());
+            items.bytes_in_use += item_size(key, value_json.len());
             let at_value = rest
-                .and_then(|rest| rest.strip_prefix(json_string(&key).as_bytes()))
+                .and_then(|rest| rest.strip_prefix(json_string(key).as_bytes()))
                 .and_then(|rest| rest.strip_prefix(b":"));
             rest = at_value
                 .and_then(|at_value| at_value.strip_prefix(value_json.as_bytes()))
-                .and_then(|rest| rest.strip_prefix(b",").or_else(|| rest.strip_prefix(b"}")));
+                .and_then(|rest| {
+                    rest.strip_prefix(b"},{")
+                        .or_else(|| rest.strip_prefix(b","))
+                        .or_else(|| rest.strip_prefix(b"}"))
+                });
             let value = match at_value {
                 Some(at_value) if rest.is_some() => {
                     StoredValue::at(text.len() - at_value.len(), Cow::Owned(value_json))
                 }
                 _ => StoredValue::InMemory(value_json),
             };
-            items.values.insert(key, value);
+            items.values.insert(key.clone(), Item::new(value, structured));
         }
         Some(items)
     }
 
     /// The text of a file that holds the items, and the values as they are kept once it was written.
-    fn serialize(&self, reader: &mut ValueReader) -> Result<(String, BTreeMap<String, StoredValue>), ReadError> {
+    fn serialize(&self, reader: &mut ValueReader) -> Result<(String, StoredItems), ReadError> {
         let mut text = String::with_capacity(self.bytes_in_use + 8 * self.values.len() + 2);
         let mut values = BTreeMap::new();
-        text.push('{');
-        for (index, (key, value)) in self.values.iter().enumerate() {
-            if index > 0 {
-                text.push(',');
+        let has_clones = self.values.values().any(|item| item.structured);
+        let mut write_group = |text: &mut String, structured| -> Result<(), ReadError> {
+            text.push('{');
+            let group = self.values.iter().filter(|(_, item)| item.structured == structured);
+            for (index, (key, item)) in group.enumerate() {
+                if index > 0 {
+                    text.push(',');
+                }
+                text.push_str(&json_string(key));
+                text.push(':');
+                let offset = text.len();
+                let value_json = reader.read(key, &item.data)?;
+                text.push_str(&value_json);
+                values.insert(key.clone(), Item::new(StoredValue::at(offset, value_json), structured));
             }
-            text.push_str(&json_string(key));
-            text.push(':');
-            let offset = text.len();
-            let value_json = reader.read(key, value)?;
-            text.push_str(&value_json);
-            values.insert(key.clone(), StoredValue::at(offset, value_json));
+            text.push('}');
+            Ok(())
+        };
+        if has_clones {
+            text.push('[');
         }
-        text.push('}');
+        write_group(&mut text, false)?;
+        if has_clones {
+            text.push(',');
+            write_group(&mut text, true)?;
+            text.push(']');
+        }
         Ok((text, values))
     }
 
     /// Sets the value of the key, or removes the key, and returns what it had.
-    fn replace(&mut self, key: &str, value: Option<StoredValue>) -> Option<StoredValue> {
+    fn replace(&mut self, key: &str, value: Option<Item<StoredValue>>) -> Option<Item<StoredValue>> {
         if let Some(value) = &value {
-            self.bytes_in_use += item_size(key, value.len());
+            self.bytes_in_use += item_size(key, value.data.len());
         }
         let old_value = match value {
             Some(value) => self.values.insert(key.to_owned(), value),
             None => self.values.remove(key),
         };
         if let Some(old_value) = &old_value {
-            self.bytes_in_use -= item_size(key, old_value.len());
+            self.bytes_in_use -= item_size(key, old_value.data.len());
         }
         old_value
     }
 }
 
 /// A change of an item: its key, the JSON of what it had, and the JSON of what it has.
-type Change = (String, Option<String>, Option<String>);
+type Change = (String, Option<Item<String>>, Option<Item<String>>);
 
 fn changes_json(changes: &[Change], area: AreaName) -> Option<String> {
     if changes.is_empty() {
@@ -363,15 +447,23 @@ fn changes_json(changes: &[Change], area: AreaName) -> Option<String> {
         text.push_str(&json_string(key));
         text.push_str(":{");
         if let Some(old_value) = old_value {
-            text.push_str("\"oldValue\":");
-            text.push_str(old_value);
+            text.push_str(if old_value.structured {
+                "\"oldClone\":"
+            } else {
+                "\"oldValue\":"
+            });
+            text.push_str(&old_value.data);
         }
         if let Some(new_value) = new_value {
             if old_value.is_some() {
                 text.push(',');
             }
-            text.push_str("\"newValue\":");
-            text.push_str(new_value);
+            text.push_str(if new_value.structured {
+                "\"newClone\":"
+            } else {
+                "\"newValue\":"
+            });
+            text.push_str(&new_value.data);
         }
         text.push('}');
     }
@@ -529,26 +621,30 @@ impl Area {
     // Makes the changes, if the area can keep them, and writes them to the file. Nothing changes if that fails. A quota
     // fails only a change that adds bytes or items, so that an area over its quota, as one that lost the
     // unlimitedStorage permission, can still be made smaller.
-    fn change(&mut self, changes: Vec<(String, Option<String>)>) -> Result<Outcome, ReadError> {
+    fn change(&mut self, changes: PendingChanges) -> Result<Outcome, ReadError> {
         let quotas = self.quotas;
         let mut reader = ValueReader::new(self.file.clone());
         let items = self.items()?;
         let (bytes_before, items_before) = (items.bytes_in_use, items.values.len());
         let mut made: Vec<Change> = Vec::new();
-        let mut replaced: Vec<(String, Option<StoredValue>)> = Vec::new();
+        let mut replaced: ReplacedItems = Vec::new();
         for (key, value_json) in changes {
             if let (Some(value_json), Some(bytes_per_item)) = (&value_json, quotas.bytes_per_item)
-                && item_size(&key, value_json.len()) > bytes_per_item
+                && item_size(&key, value_json.data.len()) > bytes_per_item
             {
                 undo(items, replaced);
                 return Err("QUOTA_BYTES_PER_ITEM quota exceeded".to_owned().into());
             }
-            let old_value_json = match items.values.get(&key).map(|value| reader.read(&key, value)).transpose() {
+            let saved = items.values.get(&key);
+            let old_value_json = match saved.map(|item| reader.read(&key, &item.data)).transpose() {
                 Ok(old_value_json) => {
-                    if old_value_json.as_deref() == value_json.as_deref() {
+                    let structured = saved.is_some_and(|item| item.structured);
+                    if old_value_json.as_deref() == value_json.as_ref().map(|item| item.data.as_str())
+                        && structured == value_json.as_ref().is_some_and(|item| item.structured)
+                    {
                         continue;
                     }
-                    old_value_json
+                    old_value_json.map(|data| Item::new(data.into_owned(), structured))
                 }
                 Err(ReadError::FileChanged) => {
                     undo(items, replaced);
@@ -557,8 +653,10 @@ impl Area {
                 // NB: A value that cannot be read can still be replaced or removed. The change then goes without it.
                 Err(ReadError::Failed(_)) => None,
             };
-            let old_value_json = old_value_json.map(Cow::into_owned);
-            let old_value = items.replace(&key, value_json.clone().map(StoredValue::InMemory));
+            let new_value = value_json
+                .as_ref()
+                .map(|item| Item::new(StoredValue::InMemory(item.data.clone()), item.structured));
+            let old_value = items.replace(&key, new_value);
             replaced.push((key.clone(), old_value));
             made.push((key, old_value_json, value_json));
         }
@@ -616,29 +714,38 @@ impl Area {
             "get" => {
                 let (keys, defaults) = match arguments {
                     [keys] => (keys, None),
-                    [keys, Value::Object(defaults)] => (keys, Some(defaults)),
-                    [_, _] => return Err("The defaults are not an object".to_owned().into()),
+                    [keys, defaults] => (
+                        keys,
+                        Some(ItemGroups::parse(defaults).ok_or_else(|| "The defaults are not an object".to_owned())?),
+                    ),
                     _ => return Err("Wrong number of arguments".to_owned().into()),
                 };
                 let mut reader = ValueReader::new(self.file.clone());
                 let items = self.items()?;
                 let mut result = String::from("{");
+                let mut clones = String::from("{");
                 for key in keys_of(keys, items)? {
-                    let value_json = if let Some(value) = items.values.get(key) {
-                        reader.read(key, value)?
-                    } else if let Some(default) = defaults.and_then(|defaults| defaults.get(key)) {
-                        Cow::Owned(default.to_string())
+                    let (value_json, structured) = if let Some(item) = items.values.get(key) {
+                        (reader.read(key, &item.data)?, item.structured)
+                    } else if let Some((default, structured)) = defaults.as_ref().and_then(|defaults| defaults.get(key))
+                    {
+                        (Cow::Owned(default.to_string()), structured)
                     } else {
                         continue;
                     };
-                    if result.len() > 1 {
-                        result.push(',');
+                    let output = if structured { &mut clones } else { &mut result };
+                    if output.len() > 1 {
+                        output.push(',');
                     }
-                    result.push_str(&json_string(key));
-                    result.push(':');
-                    result.push_str(&value_json);
+                    output.push_str(&json_string(key));
+                    output.push(':');
+                    output.push_str(&value_json);
                 }
                 result.push('}');
+                if clones.len() > 1 {
+                    clones.push('}');
+                    result = format!("[{result},{clones}]");
+                }
                 Ok(Outcome::Result(result))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/getKeys
@@ -655,19 +762,20 @@ impl Area {
                     Value::Null => items.bytes_in_use,
                     _ => keys_of(keys, items)?
                         .into_iter()
-                        .filter_map(|key| items.values.get(key).map(|value| item_size(key, value.len())))
+                        .filter_map(|key| items.values.get(key).map(|value| item_size(key, value.data.len())))
                         .sum(),
                 };
                 Ok(Outcome::Result(bytes.to_string()))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set
             "set" => {
-                let Value::Object(values) = argument(1)? else {
-                    return Err("The items are not an object".to_owned().into());
-                };
+                let values = ItemGroups::parse(argument(1)?).ok_or_else(|| "The items are not an object".to_owned())?;
+                if self.name == AreaName::Sync && values.clones.is_some() {
+                    return Err("Synchronized values must be JSON".to_owned().into());
+                }
                 let changes = values
-                    .iter()
-                    .map(|(key, value)| (key.clone(), Some(value.to_string())))
+                    .entries()
+                    .map(|(key, value, structured)| (key.clone(), Some(Item::new(value.to_string(), structured))))
                     .collect();
                 self.change(changes)
             }
@@ -745,7 +853,7 @@ fn keep_aside(file: &Path) -> Result<(), String> {
 }
 
 /// Puts back what the items had before the changes that replaced it, in the order that they were made.
-fn undo(items: &mut Items, replaced: Vec<(String, Option<StoredValue>)>) {
+fn undo(items: &mut Items, replaced: ReplacedItems) {
     for (key, old_value) in replaced.into_iter().rev() {
         items.replace(&key, old_value);
     }
@@ -1302,7 +1410,7 @@ mod tests {
     fn keys_in_file(storage: &ExtensionStorage) -> Vec<String> {
         let (items, _) = storage.local.items.as_ref().unwrap();
         let in_file = |value: &StoredValue| matches!(value, StoredValue::InFile { .. });
-        let keys = items.values.iter().filter(|(_, value)| in_file(value));
+        let keys = items.values.iter().filter(|(_, value)| in_file(&value.data));
         keys.map(|(key, _)| key.clone()).collect()
     }
 
