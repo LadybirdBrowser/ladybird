@@ -87,6 +87,9 @@ addEventListener("message", async event => {
     }
     post({ answer: await run(event.data.command) });
 });
+// An earlier listener changing the lists should not affect the event we post.
+browser.permissions.onAdded.addListener(change => change.permissions.push("edited"));
+browser.permissions.onRemoved.addListener(change => change.origins.push("edited"));
 browser.permissions.onAdded.addListener(permissions => post({ event: "onAdded", permissions }));
 browser.permissions.onRemoved.addListener(permissions => post({ event: "onRemoved", permissions }));
 // NB: The events of the permissions still fire in a page that froze its browser namespace.
