@@ -339,6 +339,15 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         if let Some((block, key)) = paths.named {
             self.block = block;
+            // NB: The probe looks up the properties of numbers and booleans in
+            //     their prototypes, whose addresses it embeds.
+            let snapshot = &self.function.executable;
+            for prototype in [snapshot.number_prototype, snapshot.boolean_prototype]
+                .into_iter()
+                .flatten()
+            {
+                self.embed(prototype);
+            }
             let executable = self.function.index;
             let calls = Some((dst, base));
             let getters = self.native_getters_of_cache(cache, calls);

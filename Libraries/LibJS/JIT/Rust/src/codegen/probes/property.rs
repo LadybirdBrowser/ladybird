@@ -387,27 +387,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             (value::STRING_TAG, snapshot.string_prototype),
             (value::INT32_TAG, snapshot.number_prototype),
             (value::BOOLEAN_TAG, snapshot.boolean_prototype),
-        ]
-        .map(|(tag, prototype)| Some((tag, prototype?, self.masm.new_label())));
+        ];
         let (is_object, have_object) = (self.masm.new_label(), self.masm.new_label());
         self.masm
             .branch32_imm(Condition::Equal, scratch, i32::from(value::OBJECT_TAG), is_object);
-        for (tag, _, label) in prototypes.iter().flatten() {
-            self.masm
-                .branch32_imm(Condition::Equal, scratch, i32::from(*tag), *label);
-        }
-        // Doubles are numbers too.
-        if let Some((_, _, number)) = prototypes.iter().flatten().find(|(tag, ..)| *tag == value::INT32_TAG) {
-            self.masm.and32_imm(scratch, scratch, u32::from(value::BASE_TAG));
-            self.masm
-                .branch32_imm(Condition::NotEqual, scratch, i32::from(value::BASE_TAG), *number);
-        }
-        self.masm.jump(fail);
-        for (_, prototype, label) in prototypes.into_iter().flatten() {
-            self.masm.bind(label);
-            self.move_cell(object, prototype);
-            self.masm.jump(have_object);
-        }
+        self.emit_primitive_prototype(object, prototypes, have_object, fail);
         self.masm.bind(is_object);
         self.emit_unbox_cell(object, base);
         self.masm.bind(have_object);
@@ -489,6 +473,37 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         self.bind_probe_failure(output, value::EMPTY, failure, done);
         Ok(())
+    }
+
+    /// Puts the prototype for a primitive whose tag is in the scratch register
+    /// in `object` and jumps to `found`, or jumps to `fail` if `prototypes`,
+    /// by tag (int32 for all numbers), has none. Clobbers the scratch
+    /// register.
+    pub(super) fn emit_primitive_prototype<const COUNT: usize>(
+        &mut self,
+        object: Gpr,
+        prototypes: [(u16, Option<CellId>); COUNT],
+        found: Label,
+        fail: Label,
+    ) {
+        let scratch = self.pinned.scratch;
+        let prototypes = prototypes.map(|(tag, prototype)| Some((tag, prototype?, self.masm.new_label())));
+        for (tag, _, label) in prototypes.iter().flatten() {
+            self.masm
+                .branch32_imm(Condition::Equal, scratch, i32::from(*tag), *label);
+        }
+        // Doubles are numbers too.
+        if let Some((_, _, number)) = prototypes.iter().flatten().find(|(tag, ..)| *tag == value::INT32_TAG) {
+            self.masm.and32_imm(scratch, scratch, u32::from(value::BASE_TAG));
+            self.masm
+                .branch32_imm(Condition::NotEqual, scratch, i32::from(value::BASE_TAG), *number);
+        }
+        self.masm.jump(fail);
+        for (_, prototype, label) in prototypes.into_iter().flatten() {
+            self.masm.bind(label);
+            self.move_cell(object, prototype);
+            self.masm.jump(found);
+        }
     }
 
     /// The identity of the name at index `property` of the property key

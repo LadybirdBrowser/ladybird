@@ -144,10 +144,10 @@ pub struct ExecutableSnapshot {
     /// besides `length` and their indices (that `GetById` never names).
     pub string_prototype: Option<CellId>,
     /// `%Number.prototype%` of the executable's realm, where `GetById`
-    /// looks up the properties of numbers, which have no own properties.
+    /// and `GetByValue` look up the properties of numbers, which have no own properties.
     pub number_prototype: Option<CellId>,
     /// `%Boolean.prototype%` of the executable's realm, where `GetById`
-    /// looks up the properties of booleans, which have no own properties,
+    /// and `GetByValue` look up the properties of booleans, which have no own properties,
     /// if the realm created it. Booleans take the slow path otherwise.
     pub boolean_prototype: Option<CellId>,
     /// The shapes object literals reached before (`NewObject` with a cache
