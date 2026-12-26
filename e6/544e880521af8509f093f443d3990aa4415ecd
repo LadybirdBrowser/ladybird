@@ -1,0 +1,16 @@
+Ladybird hides a showing popover even when its document isn’t fully
+active: when hidePopover() or togglePopover() is called, when its
+popover attribute changes, and when it’s removed from the document.
+So, a popover from a removed or navigated iframe is closed after a
+page moves it into its own document. Chrome 159.0.8154.113 and Firefox
+162.0.2 do the same. WebKit 26.5 follows the earlier spec, where
+hidePopover() throws an InvalidStateError.
+
+Event listeners don’t run for a node in such a document in Ladybird,
+as step 8 of the “inner invoke” algorithm in the DOM spec requires,
+so nothing sees its beforetoggle event. The same goes for Chrome. But
+Firefox runs the listeners, and the four hidePopover() subtests of
+popover-hide-inactive-document.html expect that, which contradicts
+the DOM spec and event-listener-not-fully-active-navigated.html. For
+a popover that’s already showing, togglePopover(true) does nothing in
+Ladybird and Firefox, per the spec, and throws in Chrome.
