@@ -2412,48 +2412,10 @@ GC::Ptr<Element const> Element::element_to_inherit_style_from(Optional<CSS::Pseu
     return parent_or_shadow_host_element();
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#block-rendering
-void Element::block_rendering()
-{
-    // 1. Let document be el's node document.
-    auto& document = this->document();
-
-    // 2. If document allows adding render-blocking elements, then append el to document's render-blocking element set.
-    if (document.allows_adding_render_blocking_elements()) {
-        document.add_render_blocking_element(*this);
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
-void Element::unblock_rendering()
-{
-    // 1. Let document be el's node document.
-    auto& document = this->document();
-
-    // 2. Remove el from document's render-blocking element set.
-    document.remove_render_blocking_element(*this);
-}
-
 // NB: A plain HTML element can run the rest of its removing steps in Rust, see Rust/src/dom/steps.rs.
 void RustFFI::web_dom_element_run_pointer_lock_removing_steps(Node* element)
 {
     PointerLock::removing_steps(as<Element>(*element));
-}
-
-// NB: What the script elements ask of elements, see Rust/src/html/script.rs.
-bool RustFFI::web_dom_element_is_render_blocking(Node* element)
-{
-    return element->document().is_render_blocking_element(as<Element>(*element));
-}
-
-void RustFFI::web_dom_element_block_rendering(Node* element)
-{
-    as<Element>(*element).block_rendering();
-}
-
-void RustFFI::web_dom_element_unblock_rendering(Node* element)
-{
-    as<Element>(*element).unblock_rendering();
 }
 
 void scroll_element_into_view(Element& element, Bindings::ScrollBehavior behavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_)

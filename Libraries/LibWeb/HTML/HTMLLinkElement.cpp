@@ -39,11 +39,6 @@ bool web_html_link_element_document_has_been_rendered(Node* document)
     return as<Document>(*document).has_been_rendered();
 }
 
-void web_html_link_element_hold_first_rendering(Node* link)
-{
-    link->document().add_render_blocking_element(as<Element>(*link));
-}
-
 void web_html_link_element_decode_icon(Node* node, ReadonlyBytes bytes, URL::FFI::RustUrl const* rust_icon_url, URL::FFI::RustUrl const* rust_response_url, ReadonlyBytes mime_type, u64 fetch_generation)
 {
     auto& link = as<HTML::HTMLLinkElement>(*node);

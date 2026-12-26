@@ -25,6 +25,9 @@ use super::bindings::main_thread_and_node;
 use super::cssom_view::element_scroll_offset;
 use super::cssom_view::publish_element_scroll_offset;
 use super::document;
+use super::document::add_render_blocking_element;
+use super::document::allows_adding_render_blocking_elements;
+use super::document::remove_render_blocking_element;
 use super::element_core::Attribute;
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_EXTRA_HAS_CLASS_LIST;
@@ -96,8 +99,6 @@ use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
 use crate::html::option::update_selection_label;
 use crate::html::presentational_hints::attribute_in_no_namespace;
-use crate::html::style_element::is_render_blocking;
-use crate::html::style_element::unblock_rendering;
 use crate::html::table;
 use crate::layout::layout_changes;
 use crate::painting::paint_changes;
@@ -581,6 +582,31 @@ pub(super) fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, e
     unsafe { core.data().set_inline_declarations(core::ptr::null_mut(), false) };
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#block-rendering
+pub(crate) fn block_rendering(element: NodeRef) {
+    // 1. Let document be element's node document.
+    let document = element.document();
+
+    // 2. If document allows adding render-blocking elements, then append element to document's render-blocking element
+    //    set.
+    if allows_adding_render_blocking_elements(document) {
+        add_render_blocking_element(document, element);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
+pub(crate) fn unblock_rendering(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // 1. Let document be element's node document.
+    let document = element.document();
+
+    // 2. Remove element from document's render-blocking element set.
+    remove_render_blocking_element(main_thread, document, element);
+}
+
+pub(crate) fn is_render_blocking(element: NodeRef) -> bool {
+    element.document_core().render_blocking_elements().contains(element)
+}
+
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 pub(super) fn removing_steps(
     main_thread: &mut MainThread<'_>,
@@ -598,7 +624,7 @@ pub(super) fn removing_steps(
         // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-mechanism
         // Whenever a render-blocking element element becomes browsing-context disconnected, unblock rendering on element.
         if is_render_blocking(removed_node) {
-            unblock_rendering(removed_node);
+            unblock_rendering(main_thread, removed_node);
         }
 
         let core = removed_node.element_core().expect("the node is an element");

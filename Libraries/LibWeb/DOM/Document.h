@@ -683,9 +683,8 @@ public:
 
     void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
     void remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
-    bool has_pending_style_sheet_requests() const { return m_number_of_pending_style_sheet_requests > 0 || !m_pending_css_import_rules.is_empty(); }
-    void increment_number_of_pending_style_sheet_requests();
-    void decrement_number_of_pending_style_sheet_requests();
+    bool has_pending_style_sheet_requests() const { return m_document_core.number_of_pending_style_sheet_requests > 0 || !m_pending_css_import_rules.is_empty(); }
+    size_t number_of_pending_style_sheets() const { return m_document_core.number_of_pending_style_sheet_requests + m_pending_css_import_rules.size(); }
 
     bool page_showing() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::PageShowing); }
     void set_page_showing(bool);
@@ -877,9 +876,6 @@ public:
     void take_unload_timing_of_replaced_document(UnloadOfReplacedDocument const&);
     void set_window_is_taken_over_after_unload() { m_document_core.window_is_taken_over_after_unload = true; }
     bool window_is_taken_over_after_unload() const { return m_document_core.window_is_taken_over_after_unload; }
-
-    // https://html.spec.whatwg.org/multipage/dom.html#active-parser
-    GC::Ptr<HTML::HTMLParser> active_parser() const;
 
     // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     RustFFI::DocumentLoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
@@ -1194,15 +1190,6 @@ public:
 
     // https:// html.spec.whatwg.org/multipage/dom.html#render-blocked
     [[nodiscard]] bool is_render_blocked() const;
-    // https://html.spec.whatwg.org/multipage/dom.html#allows-adding-render-blocking-elements
-    [[nodiscard]] bool allows_adding_render_blocking_elements() const;
-
-    [[nodiscard]] bool is_render_blocking_element(GC::Ref<Element>) const;
-
-    void add_render_blocking_element(GC::Ref<Element>);
-    void remove_render_blocking_element(GC::Ref<Element>);
-    void body_element_may_have_changed(bool has_body);
-    void repaint_container();
 
     // AD-HOC: Whether a rendering update has rendered this document.
     [[nodiscard]] bool has_been_rendered() const { return m_has_been_rendered; }
@@ -1458,7 +1445,6 @@ private:
     bool m_browsing_context_group_has_remote_contexts { false };
 
     HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
-    size_t m_number_of_pending_style_sheet_requests { 0 };
 
     // Used by evaluate_media_queries_and_report_changes().
     bool m_needs_media_rule_evaluation { false };
@@ -1625,11 +1611,6 @@ private:
     Optional<Core::SharedVersionIndex> m_cookie_version_index;
     Utf16String m_cookie;
 
-    // Whether the document had a body element as the children of its html element last changed.
-    bool m_had_body_element { false };
-
-    // https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
-    HashTable<GC::Ref<Element>> m_render_blocking_elements;
     bool m_has_been_rendered { false };
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions

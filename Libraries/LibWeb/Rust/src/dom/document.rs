@@ -47,6 +47,7 @@ use super::element_factory::create_an_element;
 use super::element_factory::with_qualified_name;
 use super::element_steps::attribute_is_presentational_hint;
 use super::hooks::HookException;
+use super::layout_invalidation::set_needs_repaint_and_hit_test;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
@@ -82,6 +83,7 @@ use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
+use crate::html::body::body_element;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::document_accessibility;
 use crate::html::document_lifecycle::web_html_run_function;
@@ -102,6 +104,7 @@ use crate::html::navigable_container::for_each_navigable_container;
 use crate::html::navigable_container::node_navigable;
 use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
+use crate::html::parser::active_parser;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::script::web_dom_document_schedule_html_parser_end_check;
@@ -148,6 +151,8 @@ unsafe extern "C" {
     );
     /// Returns a Platform::Timer that releases the held parser start of `document`, or null in test mode.
     fn web_dom_document_start_parser_start_hold_cap(document: RawNodeRef) -> Option<NonNull<c_void>>;
+    fn web_dom_document_current_high_resolution_time(document: RawNodeRef) -> f64;
+    fn web_dom_document_request_rendering_update(document: RawNodeRef);
 }
 
 /// The initial attribute lists a document keeps for its elements to share.
@@ -1042,6 +1047,92 @@ pub(crate) fn abort_pending_navigation_parser_for_open(main_thread: &mut MainThr
     // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
     release_held_parser_start(main_thread, document);
     release_service_worker_jobs(document.cell());
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#render-blocked
+fn is_render_blocked(document: NodeRef) -> bool {
+    // A Document document is render-blocked if both of the following are true:
+    // - document's render-blocking element set is non-empty, or document allows adding render-blocking elements.
+    // - The current high resolution time given document's relevant global object has not exceeded an implementation-defined timeout value.
+
+    // NOTE: This timeout is implementation-defined.
+    //       Other browsers are willing to wait longer, but let's start with 30 seconds.
+    const MAX_TIME_TO_BLOCK_RENDERING_IN_MS: f64 = 30000.0;
+
+    // SAFETY: The document is live.
+    let now = unsafe { web_dom_document_current_high_resolution_time(document) };
+    if now > MAX_TIME_TO_BLOCK_RENDERING_IN_MS {
+        return false;
+    }
+
+    let core = document.document_core();
+    if !core.render_blocking_elements().is_empty() {
+        return true;
+    }
+
+    // AD-HOC: HTML blocks a bodyless document even after parsing. Removing the body while deferred scripts are
+    //         pending shouldn't stop rendering once the parser has stopped.
+    if !allows_adding_render_blocking_elements(document) {
+        return false;
+    }
+    if core.has_loading_flag(DocumentLoadingFlag::NavigationParserIsPending) {
+        return true;
+    }
+    // SAFETY: The document keeps its parser alive.
+    active_parser(document).is_some_and(|parser| !unsafe { parser.as_ref() }.is_stopped())
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_is_render_blocked(document: EntryNode<'_>) -> bool {
+    let (_, document) = document.enter();
+    is_render_blocked(document)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#allows-adding-render-blocking-elements
+pub(super) fn allows_adding_render_blocking_elements(document: NodeRef) -> bool {
+    // A document allows adding render-blocking elements if document's content type is "text/html" and the body element of document is null.
+    Utf16View::from(document.document_core().content_type().units()) == "text/html" && body_element(document).is_none()
+}
+
+// The container of a render-blocked document paints nothing for it, and leaves the wheel events over it to the main
+// thread, so it paints again once the document is no longer render-blocked.
+fn repaint_container(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if let Some(container) = node_navigable(document).and_then(|navigable| navigable.container()) {
+        set_needs_repaint_and_hit_test(main_thread, container);
+    }
+}
+
+pub(crate) fn body_element_may_have_changed(main_thread: &mut MainThread<'_>, document: NodeRef, has_body: bool) {
+    let core = document.document_core();
+    if core.had_body_element().replace(has_body) || !has_body {
+        return;
+    }
+    // NB: A document without a body allows adding render-blocking elements, which has it render-blocked while it is parsed.
+    if core.render_blocking_elements().is_empty() {
+        repaint_container(main_thread, document);
+    }
+}
+
+pub(crate) fn add_render_blocking_element(document: NodeRef, element: NodeRef) {
+    let render_blocking_elements = document.document_core().render_blocking_elements();
+    if !render_blocking_elements.contains(element) {
+        render_blocking_elements.push(element);
+    }
+}
+
+pub(super) fn remove_render_blocking_element(main_thread: &mut MainThread<'_>, document: NodeRef, element: NodeRef) {
+    let render_blocking_elements = document.document_core().render_blocking_elements();
+    if let Some(index) = render_blocking_elements.position(element) {
+        render_blocking_elements.swap_remove(index);
+    }
+    if !render_blocking_elements.is_empty() {
+        return;
+    }
+
+    repaint_container(main_thread, document);
+
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_request_rendering_update(document) };
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
