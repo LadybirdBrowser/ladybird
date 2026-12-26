@@ -32,6 +32,7 @@ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_VERSION = 11u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_ROOTS_VERSION = 12u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_AGAIN_VERSION = 13u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_FROM_ORIGIN_VERSION = 14u;
+static constexpr u32 SESSIONS_SCHEMA_BROWSER_HTML_VERSION = 15u;
 
 // After this many unclean exits in a row, launch restore stops, so a session that crashes the browser doesn't restore
 // into the same crash every time.
@@ -333,6 +334,12 @@ ErrorOr<Database::MigrationOutcome> SessionStore::PersistedStorage::migrate_sche
             .sql = R"#(
                 UPDATE SessionEntries SET held_local_file_content = 1
                 WHERE url LIKE 'file:%' AND (origin_kind IN (2, 4) OR (origin_kind = 3 AND origin_scheme IN ('file', 'resource')));
+            )#"sv,
+        },
+        {
+            .version = SESSIONS_SCHEMA_BROWSER_HTML_VERSION,
+            .sql = R"#(
+                ALTER TABLE SessionEntries ADD COLUMN is_browser_html INTEGER NOT NULL DEFAULT 0;
             )#"sv,
         },
     });
@@ -1648,9 +1655,12 @@ static bool snapshots_match(Optional<WebView::SessionHistorySnapshot> const& a, 
         return true;
     if (a->current_used_step_index != b->current_used_step_index || a->used_steps != b->used_steps)
         return false;
-    auto const& a_held = a->document_states_holding_local_file_content;
-    auto const& b_held = b->document_states_holding_local_file_content;
-    if (a_held.size() != b_held.size() || !all_of(a_held, [&](auto id) { return b_held.contains_slow(id); }))
+    auto hold_the_same_ids = [](auto const& a_ids, auto const& b_ids) {
+        return a_ids.size() == b_ids.size() && all_of(a_ids, [&](auto id) { return b_ids.contains_slow(id); });
+    };
+    if (!hold_the_same_ids(a->document_states_holding_local_file_content, b->document_states_holding_local_file_content))
+        return false;
+    if (!hold_the_same_ids(a->document_states_with_browser_html, b->document_states_with_browser_html))
         return false;
     return session_history_entry_descriptors_match(a->entries, b->entries);
 }
