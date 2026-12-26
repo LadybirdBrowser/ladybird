@@ -192,6 +192,7 @@ if (NOT WIN32)
         TestAutocomplete.cpp
         TestBeforeUnload.cpp
         TestBrowserHistoryTraversal.cpp
+        TestBrowserPageNavigation.cpp
         TestChildFrameReports.cpp
         TestCompositorRelaunchFailure.cpp
         TestCompositorStartup.cpp
