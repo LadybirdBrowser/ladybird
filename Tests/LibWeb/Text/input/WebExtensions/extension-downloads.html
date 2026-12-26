@@ -76,7 +76,7 @@
 
         await save("download", { url: "data:text/plain,data%20bytes", filename: `${token}-data.txt` }, "data bytes");
         const first = await save("downloadBlob", { text: "blob bytes", filename: `${token}-blob.txt` }, "blob bytes");
-        await save("downloadBlob", { text: "more bytes", filename: `${token}-blob.txt` }, "more bytes");
+        await save("downloadBlob", { text: "more blob bytes", filename: `${token}-blob.txt` }, "more blob bytes");
 
         for (const filename of ["a/b.txt", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
             println(`${JSON.stringify(filename)}: ${await call(page, "download", { url: "data:,x", filename })}`);
@@ -110,6 +110,13 @@
         println(`by filename: ${await search({ orderBy: ["filename"], query: [token] })}`);
         println(`by size: ${await search({ orderBy: ["fileSize", "-id"], query: [token], limit: 2 })}`);
         println(`bad order: ${await search({ orderBy: ["-size"] })}`);
+        println(`received 15: ${await search({ query: [token], bytesReceived: 15 })}`);
+        println(`size 10: ${await search({ query: [token], fileSize: 10 })}`);
+        println(`total 15: ${await search({ query: [token], totalBytes: 15 })}`);
+        println(`over 10: ${await search({ query: [token], totalBytesGreater: 10 })}`);
+        println(`under 15: ${await search({ query: [token], totalBytesLess: 15 })}`);
+        println(`between 10 and 15: "${await search({ query: [token], totalBytesGreater: 10, totalBytesLess: 15 })}"`);
+        println(`bad size: ${await search({ fileSize: "10" })}`);
         println(`search non-finite limit: ${await search({ limit: Infinity })}`);
         println(`erase non-finite size: ${await call(page, "erase", { id: first, totalBytes: NaN })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
@@ -130,6 +137,8 @@
         await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === held);
         println(`erase in progress: ${JSON.stringify(await call(page, "erase", { id: held }))}`);
         println(`search in progress: ${(await call(page, "search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
+        println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
+        println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
         await call(page, "cancel", held);
         const canceled = (await ended(held)).data.argument;
         println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);

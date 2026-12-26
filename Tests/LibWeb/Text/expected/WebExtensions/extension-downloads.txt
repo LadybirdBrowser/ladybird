@@ -7,7 +7,7 @@ fileSize: created -1, changed -1 -> 10, search 10
 extension owner: created true, search true
 store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob (1).txt, exists true, saved the same bytes
-fileSize: created -1, changed -1 -> 10, search 10
+fileSize: created -1, changed -1 -> 15, search 15
 extension owner: created true, search true
 store: created firefox-default, search firefox-default
 "a/b.txt": error: Directories are not supported
@@ -38,8 +38,15 @@ excluded by URL: <token>-data.txt
 bad terms: error: query is not a list of strings
 last match: <token>-blob (1).txt
 by filename: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
-by size: <token>-blob (1).txt, <token>-blob.txt
+by size: <token>-blob.txt, <token>-data.txt
 bad order: error: Invalid orderBy field size
+received 15: <token>-blob (1).txt
+size 10: <token>-data.txt, <token>-blob.txt
+total 15: <token>-blob (1).txt
+over 10: <token>-blob (1).txt
+under 15: <token>-data.txt, <token>-blob.txt
+between 10 and 15: ""
+bad size: error: The fileSize is not a number
 search non-finite limit: error: The limit is not a number
 erase non-finite size: error: The totalBytes is not a number
 search with limit 0: 1
@@ -48,6 +55,8 @@ onErased: true
 search after erase: 0
 erase in progress: []
 search in progress: in_progress, exists false
+unknown size: <token>-held.txt
+unknown total below 100: ""
 canceled: interrupted, USER_CANCELED
 erase canceled: true
 open: error: downloads.open() is not supported
