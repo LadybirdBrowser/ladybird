@@ -29,7 +29,7 @@ use crate::css::style_compute::LENGTH_UNIT_NAMES;
 use crate::css::style_value::RandomValueSharingPayload;
 use crate::css::style_value::StyleValueBox;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
-use crate::css::value_codes::VALUE_TYPE_NUMBER;
+use crate::css::value_codes::{VALUE_TYPE_ANGLE, VALUE_TYPE_NUMBER};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -433,12 +433,26 @@ pub(crate) fn parse_a_calc_function_node(
                 _ => CalcNode::Exp(nodes[0].clone()),
             })
         }
-        MathFunction::Atan2 | MathFunction::Pow | MathFunction::Mod | MathFunction::Rem => {
-            let nodes = parse_fixed_arguments(&arguments, 2, context)?;
+        MathFunction::Atan2 | MathFunction::Pow | MathFunction::Mod | MathFunction::Rem | MathFunction::Progress => {
+            let count = if function == MathFunction::Progress { 3 } else { 2 };
+            let nodes = parse_fixed_arguments(&arguments, count, context)?;
+            // INTEROP: In conic gradient stops, Chromium and Firefox reject atan2() and progress() with
+            //          mismatched angles and percentages. Compare their types before resolving percentages.
+            let check_angles = percentages_resolve_as == Some(VALUE_TYPE_ANGLE)
+                && matches!(function, MathFunction::Atan2 | MathFunction::Progress);
+            let argument_basis = if check_angles { None } else { percentages_resolve_as };
             let types = nodes
                 .iter()
-                .map(|node| argument_type(node, percentages_resolve_as))
+                .map(|node| argument_type(node, argument_basis))
                 .collect::<Result<Vec<_>>>()?;
+            if check_angles && !types.iter().all(|ty| accepts_number(ty, percentages_resolve_as)) {
+                let first = &types[0];
+                if types[1..].iter().any(|ty| {
+                    ty.percent_hint != first.percent_hint || ty.matches_percentage() != first.matches_percentage()
+                }) {
+                    return Err(CalcParseError::Invalid);
+                }
+            }
             match function {
                 MathFunction::Atan2 => {
                     if !types.iter().all(accepts_dimension_or_percentage) {
@@ -464,7 +478,7 @@ pub(crate) fn parse_a_calc_function_node(
                     }
                     require_consistent(&types)?;
                 }
-                MathFunction::Mod | MathFunction::Rem => {
+                MathFunction::Mod | MathFunction::Rem | MathFunction::Progress => {
                     if !types.iter().all(accepts_dimension_or_percentage) {
                         return Err(CalcParseError::Invalid);
                     }
@@ -476,6 +490,12 @@ pub(crate) fn parse_a_calc_function_node(
                 MathFunction::Atan2 => CalcNode::Atan2 {
                     y: nodes[0].clone(),
                     x: nodes[1].clone(),
+                },
+                MathFunction::Progress => CalcNode::Progress {
+                    no_clamp: progress_no_clamp,
+                    progress: nodes[0].clone(),
+                    from: nodes[1].clone(),
+                    to: nodes[2].clone(),
                 },
                 MathFunction::Pow => CalcNode::Pow {
                     base: nodes[0].clone(),
@@ -525,23 +545,6 @@ pub(crate) fn parse_a_calc_function_node(
             }
             require_consistent(&types)?;
             Arc::new(CalcNode::Clamp { min, center, max })
-        }
-        MathFunction::Progress => {
-            let nodes = parse_fixed_arguments(&arguments, 3, context)?;
-            let types = nodes
-                .iter()
-                .map(|node| argument_type(node, percentages_resolve_as))
-                .collect::<Result<Vec<_>>>()?;
-            if !types.iter().all(accepts_dimension_or_percentage) {
-                return Err(CalcParseError::Invalid);
-            }
-            require_consistent(&types)?;
-            Arc::new(CalcNode::Progress {
-                no_clamp: progress_no_clamp,
-                progress: nodes[0].clone(),
-                from: nodes[1].clone(),
-                to: nodes[2].clone(),
-            })
         }
         MathFunction::Log => {
             if !(1..=2).contains(&arguments.len()) {

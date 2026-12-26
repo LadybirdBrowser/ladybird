@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const stop of [
+            "atan2(20deg, 5%)",
+            "atan2(20%, 5deg)",
+            "atan2(20deg + 5%, 10deg)",
+            "atan2(20deg, 5deg)",
+            "atan2(20%, 5%)",
+            "atan2(20deg + 5%, 5deg + 10%)",
+            "calc(1deg * sin(atan2(20deg, 5%)))",
+            "calc(1deg * progress(20deg, 5%, 90deg))",
+            "calc(1deg * progress(20%, 5deg, 90deg))",
+            "calc(1deg * progress(20deg, 5deg, 90deg))",
+            "calc(1deg * progress(20%, 5%, 90%))",
+            "calc(1deg * progress(20deg + 5%, 5deg + 10%, 90deg + 30%))",
+            "atan2(1deg * 2em / 1px, 1deg)",
+            "atan2(1% * 2em / 1px, 1%)",
+            "atan2(sign(10deg + 5%) * 1deg, 10deg + 5%)",
+            "atan2(sign(10deg + 5%) * 1deg, 10deg)",
+            "atan2(sign(10deg + 5%), 1)",
+            "calc(1deg * progress(1deg * 2em / 1px, 1deg, 5deg))",
+            "calc(20deg + 5%)",
+            "min(20deg, 5%)",
+        ]) {
+            println(`${stop}: ${CSS.supports("background-image", `conic-gradient(red ${stop}, blue)`)}`);
+        }
+    });
+</script>
