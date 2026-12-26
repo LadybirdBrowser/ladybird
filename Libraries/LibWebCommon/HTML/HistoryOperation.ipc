@@ -1,0 +1,70 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/HistoryOperation.h>
+
+[ExistingCpp]
+struct Web::JavaScriptURLHistoryEntry {
+    URL::Origin initiator_origin;
+    Web::HTML::SessionHistoryEntryIdentity entry_to_replace;
+    Web::HTML::CrossProcessId document_state_id;
+    Utf16String navigation_api_key;
+    Utf16String navigation_api_id;
+    Web::HTML::CrossProcessId directive_state_id;
+}
+
+[ExistingCpp]
+struct Web::FinalizeCrossDocumentNavigationHistoryOperationParameters {
+    Web::HTML::CrossProcessId navigable_id;
+    Optional<Web::JavaScriptURLHistoryEntry> javascript_url_history_entry;
+    Utf16String navigation_id;
+    Optional<Web::HTML::UserNavigationInvolvement> user_involvement;
+    Optional<Web::HTML::EnvironmentId> environment_id;
+    Optional<Web::HTML::CrossProcessId> document_id;
+}
+
+[ExistingCpp]
+struct Web::ReloadHistoryOperationParameters {
+    Web::HTML::CrossProcessId navigable_id;
+    Web::HTML::SessionHistoryEntryIdentity entry;
+    Optional<Web::HTML::StorageSerializationRecord> navigation_api_state;
+    Web::HTML::UserNavigationInvolvement user_involvement;
+}
+
+[ExistingCpp]
+struct Web::TraverseByDeltaHistoryOperationParameters {
+    i32 delta;
+    Web::HTML::CrossProcessId initiator_to_check;
+    Web::HTML::NavigationSourceSnapshot source_snapshot_params;
+}
+
+[ExistingCpp]
+struct Web::NavigationAPITraverseHistoryOperationParameters {
+    Web::HTML::CrossProcessId navigable_id;
+    Utf16String key;
+    Web::HTML::NavigationSourceSnapshot source_snapshot_params;
+}
+
+[ExistingCpp]
+struct Web::ResumeTraverseHistoryOperationParameters {
+    Web::HTML::CrossProcessId check_id;
+}
+
+[ExistingCpp]
+struct Web::FinalizeSameDocumentNavigationHistoryOperationParameters {
+    Web::HTML::CrossProcessId navigable_id;
+    Web::HTML::CrossProcessId document_id;
+    Web::HTML::SameDocumentNavigationEntry target_entry;
+    Optional<Web::HTML::SessionHistoryEntryIdentity> entry_to_replace;
+    Optional<Web::HTML::SessionHistoryEntryPersistedState> previous_entry_persisted_state;
+    Web::HTML::HistoryHandlingBehavior history_handling;
+    Web::HTML::UserNavigationInvolvement user_involvement;
+    Web::SameDocumentNavigationKind kind;
+}
+
+[ExistingCpp]
+struct Web::NavigationAPITraversalRejected {
+}
+
+[ExistingCpp]
+struct Web::FlushSessionHistoryTraversalQueueOperationParameters {
+}

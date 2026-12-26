@@ -7,9 +7,7 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/URL.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
 
 namespace Web::HTML {
@@ -29,12 +27,4 @@ struct SameDocumentNavigationEntry {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SameDocumentNavigationEntry const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SameDocumentNavigationEntry> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/SameDocumentNavigationEntryCodecs.h>

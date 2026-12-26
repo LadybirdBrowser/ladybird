@@ -1,0 +1,59 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
+
+[ExistingCpp]
+struct Web::HTML::SessionHistoryEntryDescriptor {
+    i32 step;
+    URL::URL url;
+    Web::HTML::SessionHistoryDocumentStateDescriptor document_state;
+    Web::HTML::StorageSerializationRecord classic_history_api_state;
+    Web::HTML::StorageSerializationRecord navigation_api_state;
+    Utf16String navigation_api_key;
+    Utf16String navigation_api_id;
+    Web::HTML::ScrollRestorationMode scroll_restoration_mode;
+    Web::HTML::SessionHistoryEntryScrollPositionData scroll_position_data;
+    Web::HTML::CrossProcessId directive_state_id;
+    Optional<String> directive_state_value;
+}
+
+[ExistingCpp]
+struct Web::HTML::PendingSessionHistoryEntryDescriptor {
+    URL::URL url;
+    Web::HTML::SessionHistoryDocumentStateDescriptor document_state;
+    Web::HTML::StorageSerializationRecord classic_history_api_state;
+    Web::HTML::StorageSerializationRecord navigation_api_state;
+    Utf16String navigation_api_key;
+    Utf16String navigation_api_id;
+    Web::HTML::ScrollRestorationMode scroll_restoration_mode;
+    Web::HTML::SessionHistoryEntryScrollPositionData scroll_position_data;
+    Web::HTML::CrossProcessId directive_state_id;
+    Optional<String> directive_state_value;
+}
+
+[ExistingCpp]
+struct Web::HTML::SessionHistoryEntryScrollPositionData {
+    Optional<Web::CSSPixelPoint> viewport_scroll_position;
+}
+
+[ExistingCpp]
+struct Web::HTML::SessionHistoryEntryPersistedState {
+    Web::HTML::SessionHistoryEntryIdentity entry_identity;
+    Web::HTML::SessionHistoryEntryScrollPositionData scroll_position_data;
+}
+
+[ExistingCpp]
+struct Web::HTML::HistoryEntryUpdates {
+    Optional<URL::URL> url;
+    bool replace_fragment_directive;
+    Optional<String> fragment_directive;
+    bool clear_classic_history_api_state;
+    Optional<Web::HTML::SessionHistoryDocumentStateDescriptor> replacement_document_state;
+    Optional<HTTP::Cookie::SameSiteStatus> navigation_same_site_status;
+    bool clear_resource;
+    bool ever_populated;
+    Optional<URL::Origin> origin;
+    Optional<Web::HTML::SerializedPolicyContainer> history_policy_container;
+    Optional<Web::Fetch::Infrastructure::RequestReferrerType> request_referrer;
+    bool clear_navigable_target_name;
+}
