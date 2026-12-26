@@ -10,7 +10,7 @@ use super::effects::{
     AliasResult, EffectDefinition, LocationKey, MemoryAccessLocations, MemoryLocation, alias,
     instruction_memory_locations, location_key,
 };
-use super::optimize::{InstructionOrder, rebuild_instruction_arena, rewrite_function_uses};
+use super::optimize::{InstructionOrder, rebuild_instruction_arena, rewrite_function_uses, rewrite_values};
 use super::pass::AnalysisManager;
 use super::{Function, InstructionId, Intrinsic, OperandOperation, Operation, ValueId};
 use crate::hash::{HashMap, HashSet};
@@ -53,16 +53,19 @@ pub(super) fn run(function: &mut Function, analyses: &mut AnalysisManager) -> bo
             AvailabilityStep::Enter(block) => block,
         };
         worklist.push(AvailabilityStep::Leave(availability_undo.len()));
-        for instruction_id in &function.blocks[block.0].instructions {
-            let access = instruction_memory_locations(function, *instruction_id);
-            let Some(location) = simple_load(function, *instruction_id, &access) else {
+        for position in 0..function.blocks[block.0].instructions.len() {
+            let instruction_id = function.blocks[block.0].instructions[position];
+            // NB: The address of a load can come from a load that was forwarded.
+            rewrite_values(&mut function.instructions[instruction_id.0].inputs, &replacements);
+            let access = instruction_memory_locations(function, instruction_id);
+            let Some(location) = simple_load(function, instruction_id, &access) else {
                 continue;
             };
             load_candidates += 1;
             let result = function.instructions[instruction_id.0].results[0];
             let result_type = &function.values[result.0].ty;
             let dependencies = memory
-                .instruction_access(*instruction_id)
+                .instruction_access(instruction_id)
                 .map(|access| &access.dependencies);
 
             let forwarded_store = (!function.instructions[instruction_id.0].effects.may_trap)
@@ -100,22 +103,22 @@ pub(super) fn run(function: &mut Function, analyses: &mut AnalysisManager) -> bo
                             && (!in_cold_block
                                 || function.blocks[analysis.instruction_layout.block(*load).0].layout
                                     == super::BlockLayout::Cold)
-                            && dominates_instruction(&analysis, *load, *instruction_id)
+                            && dominates_instruction(&analysis, *load, instruction_id)
                             && alias(function, loaded_location, location) == AliasResult::Must
                             && function.values[value.0].ty == *result_type
                             && (memory.instruction_access(*load).map(|access| &access.dependencies) == dependencies
-                                || memory_unchanged_between(function, &analysis, *load, *instruction_id, location)))
+                                || memory_unchanged_between(function, &analysis, *load, instruction_id, location)))
                         .then_some(*value)
                     });
 
             if let Some(value) = forwarded_store.or(forwarded_load) {
                 replacements.insert(result, value);
-                eliminated.insert(*instruction_id);
+                eliminated.insert(instruction_id);
             } else {
                 available_loads
                     .entry(key.clone())
                     .or_default()
-                    .push((*instruction_id, location.clone(), result));
+                    .push((instruction_id, location.clone(), result));
                 availability_undo.push(key);
             }
         }
@@ -355,6 +358,28 @@ mod tests {
             panic!("expected a return")
         };
         assert_eq!(values, &[function.parameter(1)]);
+    }
+
+    #[test]
+    fn reuses_loads_through_reused_pointers() {
+        let mut function = Function::new("pointer-chain", vec![Type::U64], vec![Type::U64, Type::U64]);
+        let base = function.parameter(0);
+        let mut load_through_pointer = || {
+            let pointer_location = address(&mut function, base, 0);
+            let pointer = load(&mut function, pointer_location);
+            let location = address(&mut function, pointer, 8);
+            load(&mut function, location)
+        };
+        let first = load_through_pointer();
+        let second = load_through_pointer();
+        function.set_terminator(function.entry, Terminator::Return(vec![first, second]));
+
+        optimize(&mut function);
+
+        let Terminator::Return(values) = function.blocks[function.entry.0].terminator.as_ref().unwrap() else {
+            panic!("expected a return")
+        };
+        assert_eq!(values, &[first, first]);
     }
 
     #[test]
