@@ -890,9 +890,13 @@ pub fn tokens_without_source<U: Unit>(units: &[U]) -> impl Iterator<Item = Parse
 
 pub fn tokenize_for_parser<'a>(input: impl Into<TokenizerInput<'a>>) -> Vec<ParserToken> {
     let source = Arc::new(SourceStorage::from_input(filter_code_points(input.into()).as_input()));
+    tokenize_preprocessed_for_parser(&source)
+}
+
+pub fn tokenize_preprocessed_for_parser(source: &Arc<SourceStorage>) -> Vec<ParserToken> {
     match source.as_ref() {
-        SourceStorage::Latin1(units) => tokens_with_source(units, &source),
-        SourceStorage::Utf16(units) => tokens_with_source(units, &source),
+        SourceStorage::Latin1(units) => tokens_with_source(units, source),
+        SourceStorage::Utf16(units) => tokens_with_source(units, source),
     }
 }
 
