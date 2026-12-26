@@ -29,8 +29,9 @@
 //!
 //! Loops (see `loops`) keep their registers for what they use: a loop header
 //! leaves the values that the loop only carries through in their stack slots
-//! where they have them already, and inside a loop, the values it reads again
-//! in its next iteration are evicted after those used only after it.
+//! where they have them already or do not fit in the registers, and inside
+//! a loop, the values it reads again in its next iteration are evicted after
+//! those used only after it.
 //!
 //! Cold blocks (see `Block::is_cold`) come last in linear order and cost the
 //! other blocks nothing: they start with the register state of the block
@@ -88,7 +89,7 @@ pub const FPR_BASE: u8 = 32;
 /// How many registers of both classes there are at most.
 const REGISTER_COUNT: usize = 64;
 
-/// What a value's register must be.
+/// What a value's register must be. Tables have the classes in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegisterClass {
     General,
@@ -533,7 +534,7 @@ pub fn allocate<'w>(graph: &Graph, registers: &RegisterSet, work: &'w Zone) -> R
     let size = Size::of(graph)?;
     let liveness = ValueLiveness::compute(graph, &size, work)?;
     let coalescing = Coalescing::compute(graph, &liveness, work);
-    let loops = Loops::compute(graph, &liveness, work)?;
+    let loops = Loops::compute(graph, registers, &liveness, work)?;
     let allocator = Allocator {
         graph,
         registers,
@@ -695,13 +696,12 @@ impl<'w> Allocator<'_, 'w> {
         }
     }
 
-    /// Whether the loop with the header `block`, if it is one, leaves `value` in its stack slot: a value that has one
-    /// from its definition on and that the loop only carries through, so that its register is free for the loop.
+    /// Whether the loop with the header `block`, if it is one, leaves `value` in its stack slot (see
+    /// `Loops::leaves_in_stack()`).
     fn loop_leaves_in_stack(&self, block: BlockId, value: NodeId) -> bool {
         self.loops
             .headed_by(block)
-            .is_some_and(|loop_| self.loops.carries_through(loop_, value))
-            && self.liveness.needs_spill(value)
+            .is_some_and(|loop_| self.loops.leaves_in_stack(loop_, value))
     }
 
     /// A merge inherits values live on entry, except those left on the stack throughout a loop.
@@ -740,6 +740,8 @@ impl<'w> Allocator<'_, 'w> {
                 for &(register, value) in self.end_contents[predecessor.index()] {
                     if self.inherits_at_merge(block, value) {
                         self.assign_register(register, value);
+                    } else if self.liveness.is_live_in(block, value) {
+                        self.ensure_home(value);
                     }
                 }
             }
