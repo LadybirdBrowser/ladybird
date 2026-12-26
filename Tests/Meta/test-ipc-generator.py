@@ -42,6 +42,14 @@ class TestIPCGenerator(unittest.TestCase):
         self.assertIn("static_assert(__is_empty(IPC::SenderClaimReceiver<u32>),", header)
         self.assertNotIn("IPC::SenderClaimReceiver<u64>)", header)
 
+    def test_messages_received_in_rust_have_no_decoder_in_cpp(self) -> None:
+        header, _ = generate_files(
+            "endpoint Test { [RustReceiver] query(u32 value) => (u32 answer) other(u64 value) =| }"
+        )
+        self.assertNotIn("static ErrorOr<NonnullOwnPtr<Query>> decode(", header)
+        self.assertIn("static ErrorOr<NonnullOwnPtr<QueryResponse>> decode(", header)
+        self.assertIn("static ErrorOr<NonnullOwnPtr<Other>> decode(", header)
+
     def test_responses_to_synchronous_messages_sent_from_rust_arrive_raw(self) -> None:
         generated = generate("endpoint Test { [RustSender] query(u32 value) => (u32 answer) other() => (u32 answer) }")
         decoder = generated.split("decode_message(")[2].split("name_of_request_that_arrives_raw")[0]
