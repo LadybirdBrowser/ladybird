@@ -2039,11 +2039,11 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             switch (action.kind) {
             case ExtensionTabsAction::Kind::MoveTabs: {
                 JsonArray moved;
-                HashTable<u64> seen;
                 for (auto const& step : action.moves) {
                     auto view = ViewImplementation::find_view_by_id(step.tab_id);
-                    auto json = view.has_value() && seen.set(step.tab_id) == HashSetResult::InsertedNewEntry ? tab_json(call->extension, *view) : Optional<String> {};
-                    if (json.has_value())
+                    if (!view.has_value())
+                        continue;
+                    if (auto json = tab_json(call->extension, *view); json.has_value())
                         moved.must_append(MUST(JsonValue::from_string(*json)));
                 }
                 call->respond({}, moved.serialized());

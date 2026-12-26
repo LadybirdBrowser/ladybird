@@ -1,4 +1,6 @@
 second question: The page waits for a request already
+request: move, A to W1:1, B to W1:2, A to W1:2
+move again: A in W1:2, B in W1:1, A in W1:2
 request: move, B to W1:0
 move within: B in W1:0
 request: move, A to W2:1
