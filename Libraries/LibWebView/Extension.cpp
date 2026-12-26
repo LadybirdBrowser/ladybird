@@ -416,16 +416,16 @@ void Extension::duplicate_tab_values(u64 source, u64 destination)
         FFI::web_extensions_extension_duplicate_tab_values(m_extension, source, destination);
 }
 
-void Extension::keep_tab_values(u64 source)
+void Extension::keep_session_values(u64 source, bool is_window)
 {
     if (m_extension)
-        FFI::web_extensions_extension_keep_tab_values(m_extension, source);
+        FFI::web_extensions_extension_keep_session_values(m_extension, &ExtensionTabs::window_model(), source, is_window);
 }
 
-void Extension::release_tab_values(u64 source, Optional<u64> destination)
+void Extension::release_session_values(u64 source, bool is_window, Optional<u64> destination)
 {
     if (m_extension)
-        FFI::web_extensions_extension_release_tab_values(m_extension, source, destination.value_or(0));
+        FFI::web_extensions_extension_release_session_values(m_extension, &ExtensionTabs::window_model(), source, is_window, destination.value_or(0));
 }
 
 void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)

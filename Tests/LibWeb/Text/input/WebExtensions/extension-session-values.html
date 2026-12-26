@@ -74,25 +74,44 @@
         println(`original: ${await call("getTabValue", tab.id, "")}`);
 
         // Stand in for the UI, which keeps the values while a tab is on the recently closed list.
-        const change = async (action, source, destination) => {
-            const error = await internals.changeHistoryForTesting(action, JSON.stringify({ source, destination }));
+        const change = async (action, source, destination, window = false) => {
+            const error = await internals.changeHistoryForTesting(action, JSON.stringify({ source, destination, window }));
             if (error) throw new Error(error);
         };
-        await change("sessions-keep-tab", tab.id);
+        await change("sessions-keep-values", tab.id);
         await call("tabs.remove", tab.id);
         println(`closed tab: ${await rejected("getTabValue", tab.id, "")}`);
         println(`after closing original: ${await call("getTabValue", copy.id, "")}`);
 
         const reopened = await call("tabs.create", { active: false, url: "about:blank" });
-        await change("sessions-release-tab", tab.id, reopened.id);
+        await change("sessions-release-values", tab.id, reopened.id);
         println(`reopened: ${await otherPage("getTabValue", reopened.id, "")}`);
         println(`other extension after reopening: ${JSON.stringify(await otherExtension("getTabValue", reopened.id, ""))}`);
 
-        await change("sessions-keep-tab", reopened.id);
+        await change("sessions-keep-values", reopened.id);
         await call("tabs.remove", reopened.id);
-        await change("sessions-release-tab", reopened.id);
-        await change("sessions-release-tab", reopened.id, copy.id);
+        await change("sessions-release-values", reopened.id);
+        await change("sessions-release-values", reopened.id, copy.id);
         println(`after forgetting: ${await call("getTabValue", copy.id, "")}`);
         await call("tabs.remove", copy.id);
+
+        // A reopened window is reported before it has any tabs, so its values are ready for windows.onCreated.
+        const report = async details => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(details)));
+        const source = await report({ tabs: ["new"], current: 0 });
+        const oldWindow = (await call("tabs.get", source.tabs[0])).windowId;
+        await call("setWindowValue", oldWindow, "key", "first");
+        await otherExtension("setWindowValue", oldWindow, "key", "second");
+        await report({ window: source.window, tabs: source.tabs, closing: true });
+        await change("sessions-keep-values", source.window, undefined, true);
+        await call("tabs.remove", source.tabs[0]);
+        println(`closed window: ${await rejected("getWindowValue", oldWindow, "key")}`);
+
+        const destination = await report({ tabs: [] });
+        await change("sessions-release-values", source.window, destination.window, true);
+        const populated = await report({ window: destination.window, tabs: ["new"], current: 0 });
+        const newWindow = (await call("tabs.get", populated.tabs[0])).windowId;
+        println(`reopened window: ${await otherPage("getWindowValue", newWindow, "key")}`);
+        println(`other extension in reopened window: ${await otherExtension("getWindowValue", newWindow, "key")}`);
+        await call("tabs.remove", populated.tabs[0]);
     });
 </script>
