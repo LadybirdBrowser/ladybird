@@ -402,14 +402,27 @@ static QList<QAction*> add_extension_menu(QMenu& menu, u64 view_id, bool for_but
     return menu.actions().sliced(start);
 }
 
-void add_extension_menus(QMenu& menu, RemoteView& view, u64 request_id, Vector<WebView::ExtensionMenu> const& menus)
+static void remove_extension_actions(QMenu& menu, QList<QAction*> const& actions)
+{
+    for (auto* action : actions) {
+        menu.removeAction(action);
+        if (auto* submenu = action->menu())
+            submenu->deleteLater();
+        else
+            action->deleteLater();
+    }
+}
+
+void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation location, Vector<WebView::ExtensionMenu> const& menus, u64 request_id)
 {
     auto view_id = view.view_id();
+    auto start = menu.actions().size();
+    auto for_button = location == ExtensionMenuLocation::Button;
     HashMap<String, QList<QAction*>> actions;
     for (auto const& extension_menu : menus)
-        actions.set(extension_menu.extension_id, add_extension_menu(menu, view_id, request_id == 0, extension_menu));
+        actions.set(extension_menu.extension_id, add_extension_menu(menu, view_id, for_button, extension_menu));
 
-    view.on_refresh_extension_menu = [menu = QPointer<QMenu>(&menu), view_id, request_id, actions = move(actions)](u64 id, WebView::ExtensionMenu const& extension_menu) mutable {
+    view.on_refresh_extension_menu = [menu = QPointer<QMenu>(&menu), view_id, request_id, for_button, actions = move(actions)](u64 id, WebView::ExtensionMenu const& extension_menu) mutable {
         if (!menu || request_id != id)
             return;
 
@@ -418,16 +431,10 @@ void add_extension_menus(QMenu& menu, RemoteView& view, u64 request_id, Vector<W
         if (auto old = actions.take(extension_menu.extension_id); old.has_value()) {
             auto current = menu->actions();
             next = current.value(current.indexOf(old->last()) + 1);
-            for (auto* action : *old) {
-                menu->removeAction(action);
-                if (auto* submenu = action->menu())
-                    submenu->deleteLater();
-                else
-                    action->deleteLater();
-            }
+            remove_extension_actions(*menu, *old);
         }
         if (!extension_menu.items.is_empty()) {
-            auto added = add_extension_menu(*menu, view_id, request_id == 0, extension_menu);
+            auto added = add_extension_menu(*menu, view_id, for_button, extension_menu);
             if (next)
                 menu->insertActions(next, added);
             actions.set(extension_menu.extension_id, move(added));
@@ -435,10 +442,17 @@ void add_extension_menus(QMenu& menu, RemoteView& view, u64 request_id, Vector<W
         if (menu->isVisible())
             menu->adjustSize();
     };
-    QObject::connect(&menu, &QMenu::aboutToHide, &menu, [view_id, request_id] {
+    auto on_hide = [&menu, start, view_id, request_id, location] {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_view_hide_extension_menu(view_id, request_id);
-    });
+        // The tab strip reuses its QMenu. Drop the extension entries before the next opening.
+        if (location == ExtensionMenuLocation::Tab) {
+            if (auto* view = RemoteView::find(view_id))
+                view->on_refresh_extension_menu = nullptr;
+            remove_extension_actions(menu, menu.actions().sliced(start));
+        }
+    };
+    QObject::connect(&menu, &QMenu::aboutToHide, &menu, move(on_hide), Qt::SingleShotConnection);
 }
 
 static QMenu& create_menu_for_request(WebContentView& view, ContextMenuRequest const& request)
@@ -469,7 +483,7 @@ static QMenu& create_menu_for_request(WebContentView& view, ContextMenuRequest c
 QMenu& create_context_menu(WebContentView& view, ContextMenuRequest const& request)
 {
     auto& menu = create_menu_for_request(view, request);
-    add_extension_menus(menu, view, request.id, request.extension_menus);
+    add_extension_menus(menu, view, ExtensionMenuLocation::Page, request.extension_menus, request.id);
     return menu;
 }
 

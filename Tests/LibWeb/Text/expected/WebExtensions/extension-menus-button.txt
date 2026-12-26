@@ -18,6 +18,10 @@ button after clicks: Box (checked), First, Second (checked), ---, Parent, Child 
     shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}
 click Child: ""
 onClicked: {"menuItemId":"child","parentMenuItemId":"parent","editable":false,"modifiers":[],"button":0}, tab: true
+tab: This tab
+    shown: {"menuIds":["tab"],"contexts":["tab"],"editable":false}
+click This tab: ""
+onClicked: {"menuItemId":"tab","editable":false,"modifiers":[],"button":0}, tab: true
 button before update: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
     of other extensions: false
     shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}

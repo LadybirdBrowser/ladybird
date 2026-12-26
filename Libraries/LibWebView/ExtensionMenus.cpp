@@ -253,18 +253,18 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
     return build(view, context.serialized(), request.id);
 }
 
-Vector<ExtensionMenu> button_menu_for(ViewImplementation& view, StringView extension_id)
+Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView> button_of)
 {
     forget_menu(view);
     if (!shows_extension_items(view))
         return {};
-    // NB: The menu of the toolbar button is for the tab, and for no document of its page.
+    // These menus are for the tab and for no particular document of its page.
     JsonObject context;
-    context.set("button"sv, true);
+    context.set("location"sv, button_of.has_value() ? "button"sv : "tab"sv);
     context.set("pageUrl"sv, view.url().serialize());
     context.set("documentUrls"sv, JsonArray {});
     context.set("tabId"sv, view.view_id());
-    return build(view, context.serialized(), 0, extension_id);
+    return build(view, context.serialized(), 0, button_of);
 }
 
 static RefPtr<Extension> loaded_extension(u64 load_serial)
@@ -352,7 +352,9 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
         if (parsed.is_error() || !parsed.value().is_object())
             return "The context is not an object"_string;
         if (auto extension_id = parsed.value().as_object().get_string("buttonOf"sv); extension_id.has_value()) {
-            menus = button_menu_for(view, *extension_id);
+            menus = tab_menu_for(view, *extension_id);
+        } else if (parsed.value().as_object().get_bool("tabMenu"sv).value_or(false)) {
+            menus = tab_menu_for(view);
         } else if (!shows_extension_items(view)) {
             forget_menu(view);
             return "[]"_string;
