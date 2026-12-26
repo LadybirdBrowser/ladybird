@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<div id="target" data-value="10"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const unit of [
+            "PX", "pX", "px", "eM", "REm", "Q", "CH", "cQw", "Vw", "SVH",
+            "mS", "DEG", "tuRN", "raD", "FR", "kHz", "DPPX", "unknown",
+        ]) {
+            element.style.setProperty("--result", `attr(data-value ${unit}, fallback)`);
+            println(`${unit} -> ${style.getPropertyValue("--result")}`);
+        }
+    });
+</script>
