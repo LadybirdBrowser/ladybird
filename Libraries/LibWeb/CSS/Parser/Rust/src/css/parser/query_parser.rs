@@ -1889,8 +1889,6 @@ fn push_utf16(sink: &mut TextSink, value: &[u16]) {
 }
 
 fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue, id: u8, kind: QueryKind) {
-    let value_components = value.components();
-    let components = trim_whitespace(&value_components);
     let media_feature_value_types = if kind == QueryKind::Media {
         MEDIA_FEATURES
             .get(usize::from(id))
@@ -1898,39 +1896,21 @@ fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue,
     } else {
         0
     };
-    if media_feature_value_types & MEDIA_FEATURE_VALUE_NUMBER != 0
-        && let Some(parsed) = value.parsed_as(FeatureValueParse::Number)
-    {
+    let parsed = if media_feature_value_types & MEDIA_FEATURE_VALUE_NUMBER != 0 {
+        value.parsed_as(FeatureValueParse::Number)
+    } else if media_feature_value_types & MEDIA_FEATURE_VALUE_RATIO != 0 {
+        value.parsed_as(FeatureValueParse::Ratio)
+    } else if kind == QueryKind::Size && id == 0 {
+        value.parsed_in(FeatureValueParse::Ratio, FeatureValueQuery::ContainerSize)
+    } else {
+        None
+    };
+    if let Some(parsed) = parsed {
         push_utf16(sink, &crate::css::serialize::serialize_style_value_to_utf16(parsed));
         return;
     }
-    let is_ratio = media_feature_value_types & MEDIA_FEATURE_VALUE_RATIO != 0 || (kind == QueryKind::Size && id == 0);
-    if is_ratio {
-        let components = components
-            .iter()
-            .filter(|component| !component.is_whitespace())
-            .collect::<Vec<_>>();
-        if let [numerator, slash, denominator] = components.as_slice()
-            && slash.is_delim(b'/')
-        {
-            push_utf16(
-                sink,
-                &serialize_component_values_to_utf16(
-                    std::slice::from_ref(*numerator),
-                    crate::css::parser::component_value::ComponentSerializationMode::Normalized,
-                ),
-            );
-            sink.push_ascii(" / ");
-            push_utf16(
-                sink,
-                &serialize_component_values_to_utf16(
-                    std::slice::from_ref(*denominator),
-                    crate::css::parser::component_value::ComponentSerializationMode::Normalized,
-                ),
-            );
-            return;
-        }
-    }
+    let value_components = value.components();
+    let components = trim_whitespace(&value_components);
     if kind == QueryKind::Media
         && media_feature_value_types & MEDIA_FEATURE_VALUE_RESOLUTION != 0
         && let [component] = components
