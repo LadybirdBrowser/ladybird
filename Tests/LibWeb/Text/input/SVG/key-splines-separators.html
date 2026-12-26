@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;50" keySplines="0 0 1 1" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;50" keySplines="0, 0, 1, 1;" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;50" keySplines="0 0 1 1," />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;50" keySplines="0 0 1 1, ;" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;50" keySplines="0 0 1" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;50" keySplines="0 0 1 2" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;30;50" keySplines="0 0 1 1; 0 0 1 1" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;30;50" keySplines="0 0 1 1 0 0 1 1" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;30;50" keySplines="0 0 1 1, 0 0 1 1" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;30;50" keySplines="0 0 1 1,; 0 0 1 1" />
+    </rect>
+    <rect width="3" height="10">
+        <animate attributeName="width" dur="4s" calcMode="spline" values="10;30;50" keySplines="0 0 1 1" />
+    </rect>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        const svg = document.querySelector("svg");
+        svg.pauseAnimations();
+        svg.setCurrentTime(1);
+        for (const rect of svg.children) {
+            const animation = rect.firstElementChild;
+            const description = `${animation.getAttribute("values")} with "${animation.getAttribute("keySplines")}"`;
+            println(`${description}: ${getComputedStyle(rect).width}`);
+        }
+        done();
+    });
+</script>
