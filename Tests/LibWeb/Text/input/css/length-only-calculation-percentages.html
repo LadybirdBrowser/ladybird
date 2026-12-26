@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const [property, value] of [
+            ["border-width", "calc(1px * sign(10%))"],
+            ["column-width", "calc(1px * 2% / 1%)"],
+            ["box-shadow", "2px 3px calc(1px * sign(10%))"],
+            ["filter", "blur(calc(1px * sign(10%)))"],
+            ["perspective", "calc(1px * sign(10%))"],
+            ["transform", "translateZ(calc(1px * sign(10%)))"],
+            ["transform", "translateX(calc(1px * sign(10%)))"],
+            ["transform-origin", "left top calc(1px * sign(10%))"],
+            ["transform-origin", "left calc(1px * sign(10%))"],
+            ["width", "calc(1px * 2% / 1%)"],
+            ["border-width", "calc(1px * sign(10em))"],
+            ["column-width", "calc(1px * 2px / 1px)"],
+        ]) {
+            style.cssText = "";
+            style.setProperty(property, value);
+            println(`${property}: ${value} -> ${CSS.supports(property, value)}, ${!!style.getPropertyValue(property)}`);
+        }
+    });
+</script>

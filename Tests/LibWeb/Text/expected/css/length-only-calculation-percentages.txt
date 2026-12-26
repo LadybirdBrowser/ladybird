@@ -1,0 +1,12 @@
+border-width: calc(1px * sign(10%)) -> false, false
+column-width: calc(1px * 2% / 1%) -> false, false
+box-shadow: 2px 3px calc(1px * sign(10%)) -> false, false
+filter: blur(calc(1px * sign(10%))) -> false, false
+perspective: calc(1px * sign(10%)) -> false, false
+transform: translateZ(calc(1px * sign(10%))) -> false, false
+transform: translateX(calc(1px * sign(10%))) -> true, true
+transform-origin: left top calc(1px * sign(10%)) -> false, false
+transform-origin: left calc(1px * sign(10%)) -> true, true
+width: calc(1px * 2% / 1%) -> true, true
+border-width: calc(1px * sign(10em)) -> true, true
+column-width: calc(1px * 2px / 1px) -> true, true
