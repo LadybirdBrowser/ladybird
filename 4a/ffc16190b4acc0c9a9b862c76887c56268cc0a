@@ -1,0 +1,21 @@
+Ladybird discards a rounded ring when the clip path follows its
+inner edge in the same drawing space. This keeps a clipped outline
+out of a rounded border box and a clipped border out of a rounded
+padding box, on blocks and inlines alike.
+
+On a green block with a 20px corner radius and a red outline, no
+pixel in Chrome 159.0.8154.113 had more than 40 levels of red over
+both green and blue. The largest difference was 37 levels. Blink’s
+ClipPathClipper::PathBasedClipInternal() uses RoundedReferenceBox()
+for a geometry box. Chrome also kept the red border below that
+threshold with a padding-box clip.
+
+WebKit 26.5 left 16 pixels above that threshold with the outline,
+and none with the border. ClipPathPaintScope::computeClipPath()
+uses the block’s pixel-snapped rounded rectangle. For an inline it
+returns an empty path, and both decorations remained visible.
+
+Firefox 151.0 showed no red with the outline but left 92 pixels
+above the threshold with the border. Gecko’s CSSClipPathInstance::
+CreateClipPath() appends a rectangle for a bare geometry box, so
+the padding-box clip lets the curved border show at the corners.
