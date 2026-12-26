@@ -213,6 +213,8 @@
     const onDownloadCreated = makeEvent();
     const onDownloadChanged = makeEvent();
     const onDownloadErased = makeEvent();
+    const onManagementInstalled = makeEvent();
+    const onManagementUninstalled = makeEvent();
     const onHistoryVisited = makeEvent();
     const onSessionsChanged = makeEvent();
     const onHistoryVisitRemoved = makeEvent();
@@ -1608,6 +1610,14 @@
             dispatchClick(id, onMenuClicked, args, onclick);
             return;
         }
+        if (text === "management.onInstalled") {
+            dispatchJSONEvent(onManagementInstalled, json);
+            return;
+        }
+        if (text === "management.onUninstalled") {
+            dispatchJSONEvent(onManagementUninstalled, json);
+            return;
+        }
         if (text === "history.onVisited") {
             dispatchJSONEvent(onHistoryVisited, json);
             return;
@@ -2697,8 +2707,8 @@
             api.management.get = managementFunction("get");
             // NB: An extension cannot turn other extensions on or off.
             api.management.setEnabled = notSupported(takesCallbacks, "management.setEnabled");
-            api.management.onInstalled = makeEvent().event;
-            api.management.onUninstalled = makeEvent().event;
+            api.management.onInstalled = onManagementInstalled.event;
+            api.management.onUninstalled = onManagementUninstalled.event;
             api.management.onEnabled = makeEvent().event;
             api.management.onDisabled = makeEvent().event;
         }
