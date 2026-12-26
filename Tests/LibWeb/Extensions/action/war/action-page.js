@@ -20,6 +20,11 @@ const rejected = async operation => {
 const commands = {
     async values(tabId) {
         const lines = [];
+        const enabled = async () => `${await browser.action.isEnabled()}, ${await browser.action.isEnabled(tabId)}`;
+        lines.push(`default enabled: ${await enabled()}`);
+        await browser.action.enable(tabId);
+        lines.push(`enabled for this tab: ${await enabled()}`);
+        await browser.action.enable();
         lines.push(`title: ${await describe(browser.action.getTitle({}))}`);
         if (browser.pageAction) {
             await browser.pageAction.show(tabId);

@@ -88,6 +88,7 @@ pub enum Background {
 pub struct BrowserAction {
     pub is_page_action: bool,
     pub theme_icons: Vec<ThemeIcon>,
+    pub default_disabled: bool,
     pub default_icon: Option<Icon>,
     pub default_title: Option<String>,
     pub default_popup: Option<String>,
@@ -1164,6 +1165,20 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
     let Some(action) = action else {
         return Ok(None);
     };
+    let default_disabled = if manifest_version >= 3 && !is_page_action {
+        match action.string("default_state")?.as_deref() {
+            None | Some("enabled") => false,
+            Some("disabled") => true,
+            Some(_) => {
+                return Err(ManifestError::new(
+                    action.key_path("default_state"),
+                    "Expected \"enabled\" or \"disabled\"",
+                ));
+            }
+        }
+    } else {
+        false
+    };
     Ok(Some(BrowserAction {
         is_page_action,
         theme_icons: if is_page_action {
@@ -1171,6 +1186,7 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
         } else {
             read_theme_icons(&action)?
         },
+        default_disabled,
         default_icon: read_icon(&action, "default_icon")?,
         default_title: action.string("default_title")?,
         default_popup: action.string("default_popup")?,
@@ -2166,6 +2182,20 @@ mod tests {
             let error = manifest_v3(&format!(r#""sidebar_action": {action}"#)).unwrap_err();
             assert_eq!(error.key, format!("sidebar_action.{key}"));
         }
+    }
+
+    #[test]
+    fn manifest_v3_action_default_state() {
+        for (action, disabled) in [
+            (r#"{}"#, false),
+            (r#"{ "default_state": "enabled" }"#, false),
+            (r#"{ "default_state": "disabled" }"#, true),
+        ] {
+            let manifest = manifest_v3(&format!(r#""action": {action}"#)).unwrap();
+            assert_eq!(manifest.browser_action.unwrap().default_disabled, disabled);
+        }
+        let error = manifest_v3(r#""action": { "default_state": "hidden" }"#).unwrap_err();
+        assert_eq!(error.key, "action.default_state");
     }
 
     #[test]
