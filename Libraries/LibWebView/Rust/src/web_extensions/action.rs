@@ -5,7 +5,7 @@
  */
 
 //! The Hub's side of the action API: what the toolbar button of an extension shows, and what a click on it does, as
-//! the extension changes it. A page action has no badge and shows only for the tabs the extension shows it for.
+//! the extension changes it. A page action has no badge and can be shown by a URL pattern or a call to show().
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
@@ -17,7 +17,7 @@
 //! decodes the images of an extension. The page also scales each image down to a size that the toolbar can use, and
 //! sends its pixels as hexadecimal, so that the Hub reads little JSON for an icon.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -140,6 +140,8 @@ pub struct ActionState {
     manifest_title: String,
     manifest_popup: Option<String>,
     manifest_enabled: bool,
+    // The default for a page action depends on the URL. Keep it separate from an explicit show() or hide().
+    matching_tabs: HashSet<u64>,
     overrides: Overrides<Values>,
 }
 
@@ -396,9 +398,10 @@ impl ActionState {
             base_url: extension.base_url(),
             manifest_title: toolbar::action_title(&extension.manifest, extension.display_name()),
             manifest_popup: popup::popup_url_path(extension).ok(),
-            // Page actions start hidden. An MV3 action can also start disabled until the extension enables it.
+            // A page action starts hidden unless the tab matches its manifest patterns.
             manifest_enabled: namespace != "pageAction"
                 && !extension.manifest.browser_action.as_ref()?.default_disabled,
+            matching_tabs: HashSet::new(),
             overrides: Overrides::default(),
         })
     }
@@ -447,7 +450,9 @@ impl ActionState {
                 .overrides
                 .value(target, |values| values.enabled.as_ref())
                 .copied()
-                .unwrap_or(self.manifest_enabled),
+                .unwrap_or_else(|| {
+                    self.manifest_enabled || target.tab.is_some_and(|id| self.matching_tabs.contains(&id))
+                }),
             popup_url_path: self
                 .overrides
                 .value(target, |values| values.popup.as_ref())
@@ -473,9 +478,32 @@ impl ActionState {
         }
     }
 
-    /// The UI needs per-tab state for tabs that have overrides or inherit them from their window.
+    /// Update the page action default when the URL changes, including same-document navigations.
+    pub fn tab_url_changed(&mut self, manifest: &Manifest, tab_id: u64, url: Option<&str>) -> bool {
+        let Some(action) = &manifest.browser_action else {
+            return false;
+        };
+        if action.show_matches.is_empty() {
+            return false;
+        }
+        let matches = url
+            .and_then(parse_url)
+            .is_some_and(|url| action.show_matches.matches(&url) && !action.hide_matches.matches(&url));
+        if matches {
+            self.matching_tabs.insert(tab_id)
+        } else {
+            self.matching_tabs.remove(&tab_id)
+        }
+    }
+
+    /// The UI needs per-tab state for matching pages and for tabs with tab or window overrides.
     pub fn tabs_with_values(&self, model: &WindowModel) -> Vec<u64> {
         let mut tab_ids: Vec<u64> = self.overrides.tabs.keys().copied().collect();
+        tab_ids.extend(
+            self.matching_tabs
+                .iter()
+                .filter(|id| !self.overrides.tabs.contains_key(id)),
+        );
         if !self.overrides.windows.is_empty() {
             for &(id, place) in model.placements() {
                 if self.overrides.windows.contains_key(&place.window_id) && !self.overrides.tabs.contains_key(&id) {

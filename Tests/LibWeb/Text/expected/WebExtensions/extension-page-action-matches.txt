@@ -1,0 +1,10 @@
+already open: true
+before first load: shown true, discarded true
+same document excluded: false
+same document matches: true
+manually hidden: false
+next matching document: true
+matches both patterns: false
+manually shown: true
+neither pattern: false
+back on matching document: true

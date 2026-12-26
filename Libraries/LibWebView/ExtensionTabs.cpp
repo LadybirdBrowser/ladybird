@@ -216,10 +216,17 @@ static ExtensionTabSharingState sharing_state_of(ViewImplementation const& view)
     return sharing_state;
 }
 
+// A discarded tab can have a URL before its first navigation. Match page actions against the same URL
+// that extensions see in tabs.Tab.
+static URL::URL url_of(ViewImplementation const& view)
+{
+    return view.deferred_first_load().value_or_lazy_evaluated([&] { return view.url(); });
+}
+
 static TabState state_of(ViewImplementation const& view)
 {
     return {
-        .url = view.deferred_first_load().value_or(view.url()).serialize().to_byte_string(),
+        .url = url_of(view).serialize().to_byte_string(),
         .title = view.title().to_utf8().to_byte_string(),
         .favicon_url = view.favicon_url_for_extensions(),
         .loading = view.is_loading(),
@@ -263,11 +270,14 @@ static Vector<PlacedView> placed_tab_views()
 //     then on too, so that their changes reach extensions as those of tabs opened later do.
 void extension_did_load(Extension& extension)
 {
-    if (s_an_extension_is_loaded && !extension.has_side_panel_permission())
+    auto has_page_action = extension.action_namespace() == "pageAction"sv;
+    if (s_an_extension_is_loaded && !extension.has_side_panel_permission() && !has_page_action)
         return;
     for (auto const& placed : placed_tab_views()) {
         if (!s_an_extension_is_loaded)
             tab_states().set(placed.view->view_id(), state_of(*placed.view));
+        if (has_page_action && extension.may_run_in(placed.view->is_private()))
+            extension.tab_did_change(placed.view->view_id(), url_of(*placed.view));
         if (extension.has_side_panel_permission())
             extension.register_side_panel(placed.placement.window_id, placed.view->view_id());
     }
@@ -490,6 +500,16 @@ static void send_window_to_background_pages()
     });
 }
 
+static bool tab_url_changed(ViewImplementation const& view, URL::URL const& url)
+{
+    bool refresh_actions = false;
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (extension->may_run_in(view.is_private()))
+            refresh_actions |= extension->tab_did_change(view.view_id(), url);
+    }
+    return refresh_actions;
+}
+
 static NeverDestroyed<TabSuccessorHandler> s_ui_tab_successor_handler;
 
 void set_ui_tab_successor_handler(TabSuccessorHandler handler)
@@ -545,8 +565,11 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
         auto view = ViewImplementation::find_view_by_id(event.tab_id);
         if (!view.has_value())
             continue;
-        if (event.kind == FFI::FfiPlacementEventKind::TabCreated && s_an_extension_is_loaded)
+        if (event.kind == FFI::FfiPlacementEventKind::TabCreated && s_an_extension_is_loaded) {
             tab_states().set(event.tab_id, state_of(*view));
+            if (auto url = url_of(*view); url != URL::about_blank())
+                refresh_actions |= tab_url_changed(*view, url);
+        }
         send_window_to_pages(*view);
     }
     if (refresh_actions)
@@ -1192,10 +1215,8 @@ void view_did_change(ViewImplementation const& view)
     if (changes.is_empty() && !zoom_changed)
         return;
     tab_states().set(view.view_id(), move(state));
-    if (changes.url) {
-        for (auto const& extension : Application::extension_registry().extensions())
-            extension->tab_did_change(view.view_id(), view.url());
-    }
+    if (changes.url && tab_url_changed(view, url_of(view)))
+        Application::the().extensions_did_change();
     if (listening_documents().is_empty())
         return;
     if (!changes.is_empty())

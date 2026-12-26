@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const server = httpTestServer();
+        const page = async path => {
+            const url = new URL(await server.createEcho("GET", `/${path}/${uniqueID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><title>Page action</title>
+                    <script>addEventListener("load", () => opener?.postMessage({ loaded: location.href }, "*"));<\/script>`,
+            }));
+            url.hostname = "matches.localhost";
+            return url.href;
+        };
+        // Open a matching tab before loading the extension so the first lookup must use the existing URL.
+        const match = await page("page-action");
+        const tab = window.open(match);
+        await nextMessage(message => message.loaded === match);
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("page-action-matches"));
+        try {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            iframe.contentWindow.postMessage({
+                match,
+                otherMatch: await page("page-action"),
+                excluded: await page("page-action/hidden"),
+                outside: await page("outside"),
+            }, "*");
+            for (const line of (await nextMessage(message => message.lines)).lines) println(line);
+        } finally {
+            tab.close();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

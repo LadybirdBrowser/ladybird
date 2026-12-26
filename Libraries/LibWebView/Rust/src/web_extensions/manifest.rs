@@ -13,7 +13,7 @@
 use std::fmt;
 
 use libwebcommon_rust::web_extensions::content_script::{ContentScriptMatcher, ContentScriptMatcherInit};
-use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
+use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value};
 
 use super::permission_text::is_data_collection_permission;
@@ -27,7 +27,7 @@ pub const MAX_LOCALIZED_MANIFEST_LENGTH: usize = 16 * 1024 * 1024;
 pub const MAX_VERSION_LENGTH: usize = 128;
 /// The most bytes that the name of a locale may take, as in "en" or "pt_BR".
 pub const MAX_LOCALE_LENGTH: usize = 32;
-/// The most match patterns and globs that a manifest may have, in its content scripts and permissions together. Each
+/// The most match patterns and globs that a manifest may have, in its content scripts, page action and permissions. Each
 /// one is checked against the URL of every document the extension might touch.
 pub const MAX_MATCH_PATTERNS: usize = 4096;
 
@@ -89,6 +89,8 @@ pub struct BrowserAction {
     pub is_page_action: bool,
     pub theme_icons: Vec<ThemeIcon>,
     pub default_disabled: bool,
+    pub show_matches: MatchPatternSet,
+    pub hide_matches: MatchPatternSet,
     pub default_icon: Option<Icon>,
     pub default_title: Option<String>,
     pub default_popup: Option<String>,
@@ -957,7 +959,12 @@ impl Manifest {
             .filter_map(|entry| entry.allowed.as_ref())
             .map(|allowed| allowed.matches.len())
             .sum();
+        let page_action_patterns = self
+            .browser_action
+            .as_ref()
+            .map_or(0, |action| action.show_matches.len() + action.hide_matches.len());
         let count = content_script_patterns
+            + page_action_patterns
             + web_accessible_resources_patterns
             + self.permissions.hosts.len()
             + self.optional_permissions.hosts.len();
@@ -1165,6 +1172,14 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
     let Some(action) = action else {
         return Ok(None);
     };
+    let page_action_patterns = |key| -> Result<MatchPatternSet> {
+        if !is_page_action {
+            return Ok(MatchPatternSet::default());
+        }
+        let patterns = action.string_list(key)?.unwrap_or_default();
+        MatchPatternSet::parse_naming_invalid(patterns.iter().map(String::as_str))
+            .map_err(|error| ManifestError::new(action.key_path(key), error))
+    };
     let default_disabled = if manifest_version >= 3 && !is_page_action {
         match action.string("default_state")?.as_deref() {
             None | Some("enabled") => false,
@@ -1187,6 +1202,8 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
             read_theme_icons(&action)?
         },
         default_disabled,
+        show_matches: page_action_patterns("show_matches")?,
+        hide_matches: page_action_patterns("hide_matches")?,
         default_icon: read_icon(&action, "default_icon")?,
         default_title: action.string("default_title")?,
         default_popup: action.string("default_popup")?,
@@ -2244,6 +2261,20 @@ mod tests {
         .unwrap();
         assert_eq!(manifest.browser_action, None);
         assert_eq!(manifest.warnings, ["action: Is not used in Manifest V2"]);
+    }
+
+    #[test]
+    fn page_action_patterns_are_validated() {
+        for key in ["show_matches", "hide_matches"] {
+            let error = manifest_v3(&format!(r#""page_action": {{ "{key}": ["invalid"] }}"#)).unwrap_err();
+            assert_eq!(error.key, format!("page_action.{key}"));
+        }
+        let patterns = vec![r#""https://example.org/*""#; MAX_MATCH_PATTERNS].join(",");
+        let error = manifest_v3(&format!(
+            r#""page_action": {{ "show_matches": [{patterns}], "hide_matches": ["https://example.org/hidden/*"] }}"#,
+        ))
+        .unwrap_err();
+        assert!(error.message.contains("match patterns"));
     }
 
     #[test]

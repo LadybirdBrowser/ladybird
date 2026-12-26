@@ -5132,6 +5132,12 @@ pub unsafe extern "C" fn web_extensions_extension_grant_active_tab(
     })
 }
 
+#[repr(C)]
+pub struct FfiTabChanges {
+    pub revoked: bool,
+    pub page_action_changed: bool,
+}
+
 /// The tab shows a page with the URL now, or is gone if `is_gone`, see TabAccess::tab_did_change().
 ///
 /// # Safety
@@ -5142,20 +5148,26 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
     tab_id: u64,
     url: FfiBytes,
     is_gone: bool,
-) -> bool {
+) -> FfiTabChanges {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let url = unsafe { url.to_string_lossy() };
+        let url = (!is_gone).then_some(url.as_str());
         if is_gone && let Some(sidebar) = &mut extension.sidebar {
             sidebar.clear_tab(tab_id);
         }
-        let revoked = extension
-            .tabs
-            .tab_did_change(tab_id, (!is_gone).then_some(url.as_str()));
+        let page_action_changed = extension
+            .action
+            .as_mut()
+            .is_some_and(|state| state.tab_url_changed(&extension.extension.manifest, tab_id, url));
+        let revoked = extension.tabs.tab_did_change(tab_id, url);
         if revoked && let Some(rules) = &mut extension.rules {
             rules.permissions_did_change();
         }
-        revoked
+        FfiTabChanges {
+            revoked,
+            page_action_changed,
+        }
     })
 }
 

@@ -1757,13 +1757,15 @@ void Extension::grant_active_tab(ViewImplementation const& tab) const
         ExtensionWebRequests::listeners_may_have_changed();
 }
 
-void Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
+bool Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
 {
     if (!m_extension)
-        return;
+        return false;
     auto serialized_url = url.has_value() ? url->serialize() : String {};
-    if (FFI::web_extensions_extension_tab_did_change(m_extension, tab_id, bytes_of(serialized_url), !url.has_value()) && m_uses_request_rules)
+    auto changes = FFI::web_extensions_extension_tab_did_change(m_extension, tab_id, bytes_of(serialized_url), !url.has_value());
+    if (changes.revoked && m_uses_request_rules)
         ExtensionWebRequests::listeners_may_have_changed();
+    return changes.page_action_changed;
 }
 
 String const& Extension::api_bootstrap_json(IsPrivate is_private) const
