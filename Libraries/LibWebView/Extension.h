@@ -171,6 +171,9 @@ struct ExtensionNavigation {
     u64 frame_id { 0 };
     // The ID of the frame's parent, if it has one.
     Optional<u64> parent_frame_id;
+    // The document ID is empty until a navigation commits. The parent can be known earlier.
+    String document_id;
+    String parent_document_id;
     URL::URL url;
     // What made the navigation, for the events that tell of one that committed, and whether it went back or forward.
     StringView transition_type;
@@ -189,6 +192,8 @@ struct ExtensionFrame {
     u64 tab_id { 0 };
     u64 frame_id { 0 };
     Optional<u64> parent_frame_id;
+    String document_id;
+    String parent_document_id;
     ByteString url;
     bool error_occurred { false };
 };

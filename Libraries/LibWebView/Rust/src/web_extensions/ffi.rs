@@ -2442,6 +2442,8 @@ pub struct FfiNavigation {
     pub tab_id: u64,
     pub frame_id: u64,
     pub parent_frame_id: i64,
+    pub document_id: FfiBytes,
+    pub parent_document_id: FfiBytes,
     pub url: FfiBytes,
     /// Empty if the event has no transition.
     pub transition_type: FfiBytes,
@@ -2479,10 +2481,12 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
             return;
         };
         // SAFETY: The caller lends the bytes and the pairs.
-        let (event, url, transition_type, error, documents) = unsafe {
+        let (event, url, document_id, parent_document_id, transition_type, error, documents) = unsafe {
             (
                 event.to_string_lossy(),
                 navigation.url.to_string_lossy(),
+                navigation.document_id.to_string_lossy(),
+                navigation.parent_document_id.to_string_lossy(),
                 navigation.transition_type.to_string_lossy(),
                 navigation.error.to_string_lossy(),
                 ak::slice_from_raw_parts(documents, document_count.saturating_mul(2)),
@@ -2504,6 +2508,8 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
             tab_id: navigation.tab_id,
             frame_id: navigation.frame_id,
             parent_frame_id: navigation.parent_frame_id,
+            document_id: (!document_id.is_empty()).then_some(document_id.as_str()),
+            parent_document_id: (!parent_document_id.is_empty()).then_some(parent_document_id.as_str()),
             url: &url,
             transition: (!transition_type.is_empty()).then_some((transition_type.as_str(), qualifiers)),
             error: (!error.is_empty()).then_some(error.as_str()),
@@ -2570,6 +2576,8 @@ pub struct FfiFrame {
     pub tab_id: u64,
     pub frame_id: u64,
     pub parent_frame_id: i64,
+    pub document_id: FfiBytes,
+    pub parent_document_id: FfiBytes,
     pub url: FfiBytes,
     pub error_occurred: bool,
 }
@@ -2596,20 +2604,20 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_frames_request(
                 ak::slice_from_raw_parts(frames, frame_count),
             )
         };
-        let urls: Vec<String> = frames
-            .iter()
-            // SAFETY: The caller lends the bytes of each URL.
-            .map(|frame| unsafe { frame.url.to_string_lossy() })
-            .collect();
         let frames: Vec<Frame> = frames
             .iter()
-            .zip(&urls)
-            .map(|(frame, url)| Frame {
-                tab_id: frame.tab_id,
-                frame_id: frame.frame_id,
-                parent_frame_id: frame.parent_frame_id,
-                url,
-                error_occurred: frame.error_occurred,
+            // SAFETY: The caller lends the bytes of each URL and document ID.
+            .map(|frame| unsafe {
+                Frame {
+                    tab_id: frame.tab_id,
+                    frame_id: frame.frame_id,
+                    parent_frame_id: frame.parent_frame_id,
+                    document_id: frame.document_id.to_string_lossy(),
+                    parent_document_id: (frame.parent_document_id.length != 0)
+                        .then(|| frame.parent_document_id.to_string_lossy()),
+                    url: frame.url.to_string_lossy(),
+                    error_occurred: frame.error_occurred,
+                }
             })
             .collect();
         let answer = if extension.web_navigation.is_none() {

@@ -104,6 +104,9 @@
         frameId: events[0].details.frameId,
     });
     const all = await browser.webNavigation.getAllFrames({ tabId: events[0].details.tabId });
+    const parentDocument = all.find(frame => frame.frameId === found.parentFrameId);
+    const { sender } = await browser.runtime.sendMessage({ kind: "echo" });
+    const firstLoad = events.slice();
 
     frame.contentWindow.postMessage(second, "*");
     await until(() => count("onCompleted") === 2);
@@ -130,6 +133,19 @@
     report(`getFrame(): ${path(found.url)}, parent ${found.parentFrameId === first.parentFrameId}`);
     report(`getAllFrames(): ${all.some(each => each.frameId === first.frameId && path(each.url) === "pushed#hash")}`);
     report(`tab IDs: ${found.tabId === first.tabId && all.every(frame => frame.tabId === first.tabId)}`);
+    report(
+        `parent document: ${found.parentDocumentId === sender.documentId && parentDocument.documentId === sender.documentId}`
+    );
+    report(`top has no parent document: ${all.find(frame => frame.frameId === 0).parentDocumentId === undefined}`);
+    report(`document before commit: ${typeof first.documentId}`);
+    report(
+        `same document through history updates: ${typeof found.documentId === "string" && firstLoad.slice(1).every(({ details }) => details.documentId === found.documentId)}`
+    );
+    report(
+        `same parent through navigations: ${events.every(({ details }) => details.parentDocumentId === sender.documentId)}`
+    );
+    const commits = events.filter(event => event.name === "onCommitted");
+    report(`new document on navigation: ${commits[1].details.documentId !== found.documentId}`);
     report(`missing frame: ${await browser.webNavigation.getFrame({ tabId: first.tabId, frameId: 1e9 })}`);
     try {
         await browser.webNavigation.getAllFrames({ tabId: 1e9 });

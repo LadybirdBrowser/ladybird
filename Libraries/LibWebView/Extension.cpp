@@ -1127,6 +1127,8 @@ void Extension::for_each_web_navigation_recipient(StringView event_name, Extensi
         .tab_id = navigation.tab_id,
         .frame_id = navigation.frame_id,
         .parent_frame_id = navigation.parent_frame_id.has_value() ? static_cast<i64>(*navigation.parent_frame_id) : -1,
+        .document_id = bytes_of(navigation.document_id),
+        .parent_document_id = bytes_of(navigation.parent_document_id),
         .url = bytes_of(url),
         .transition_type = bytes_of(navigation.transition_type),
         .is_forward_back = navigation.is_forward_back,
@@ -1151,6 +1153,8 @@ ExtensionAPIAnswer Extension::handle_web_navigation_frames_request(StringView fu
             .tab_id = frame.tab_id,
             .frame_id = frame.frame_id,
             .parent_frame_id = frame.parent_frame_id.has_value() ? static_cast<i64>(*frame.parent_frame_id) : -1,
+            .document_id = bytes_of(frame.document_id),
+            .parent_document_id = bytes_of(frame.parent_document_id),
             .url = bytes_of(frame.url),
             .error_occurred = frame.error_occurred,
         });

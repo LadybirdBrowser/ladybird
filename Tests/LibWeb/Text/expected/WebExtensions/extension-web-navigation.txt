@@ -21,6 +21,12 @@ javascript: URLs: 0
 getFrame(): pushed#hash, parent true
 getAllFrames(): true
 tab IDs: true
+parent document: true
+top has no parent document: true
+document before commit: undefined
+same document through history updates: true
+same parent through navigations: true
+new document on navigation: true
 missing frame: null
 missing tab: Invalid tab ID: 1000000000
 onBeforeNavigate: refused

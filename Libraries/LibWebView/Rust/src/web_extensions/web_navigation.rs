@@ -283,6 +283,8 @@ pub struct NavigationInfo<'a> {
     pub frame_id: u64,
     /// The ID of the frame's parent, or -1 for the frame of the tab's top-level document.
     pub parent_frame_id: i64,
+    pub document_id: Option<&'a str>,
+    pub parent_document_id: Option<&'a str>,
     pub url: &'a str,
     /// What made the navigation, and how, for onCommitted, onReferenceFragmentUpdated and onHistoryStateUpdated.
     pub transition: Option<(&'a str, &'a [&'a str])>,
@@ -379,6 +381,12 @@ impl WebNavigationListeners {
         } else {
             details.insert("frameId".to_owned(), json!(navigation.frame_id));
             details.insert("parentFrameId".to_owned(), json!(navigation.parent_frame_id));
+            if let Some(id) = navigation.document_id {
+                details.insert("documentId".to_owned(), json!(id));
+            }
+            if let Some(id) = navigation.parent_document_id {
+                details.insert("parentDocumentId".to_owned(), json!(id));
+            }
         }
         let time_stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -461,23 +469,30 @@ pub fn holds_parser_start(
 }
 
 /// A frame of a tab, for getFrame() and getAllFrames().
-pub struct Frame<'a> {
+pub struct Frame {
     pub tab_id: u64,
     pub frame_id: u64,
     pub parent_frame_id: i64,
-    pub url: &'a str,
+    pub document_id: String,
+    pub parent_document_id: Option<String>,
+    pub url: String,
     /// Whether the frame shows the page that tells of a navigation that failed.
     pub error_occurred: bool,
 }
 
 fn frame_json(frame: &Frame) -> Value {
-    json!({
+    let mut details = json!({
         "errorOccurred": frame.error_occurred,
         "tabId": frame.tab_id,
         "frameId": frame.frame_id,
         "parentFrameId": frame.parent_frame_id,
+        "documentId": frame.document_id,
         "url": frame.url,
-    })
+    });
+    if let Some(id) = &frame.parent_document_id {
+        details["parentDocumentId"] = json!(id);
+    }
+    details
 }
 
 /// Runs webNavigation.getFrame() or webNavigation.getAllFrames(), with the arguments, on the frames of all tabs. A tab
@@ -522,6 +537,8 @@ mod tests {
             frame_id: 0,
             parent_frame_id: -1,
             url,
+            document_id: None,
+            parent_document_id: None,
             transition: None,
             error: None,
             source: None,
@@ -736,6 +753,8 @@ mod tests {
             frame_id: 5,
             parent_frame_id: 0,
             url: "https://example.com/",
+            document_id: None,
+            parent_document_id: None,
             transition: Some(("link", &["forward_back"])),
             error: Some("net::ERR_ABORTED"),
             source: None,
@@ -768,14 +787,18 @@ mod tests {
                 tab_id: 1,
                 frame_id: 0,
                 parent_frame_id: -1,
-                url: "https://example.com/",
+                document_id: "top".to_owned(),
+                parent_document_id: None,
+                url: "https://example.com/".to_owned(),
                 error_occurred: false,
             },
             Frame {
                 tab_id: 1,
                 frame_id: 4,
                 parent_frame_id: 0,
-                url: "https://example.org/",
+                document_id: "child".to_owned(),
+                parent_document_id: Some("top".to_owned()),
+                url: "https://example.org/".to_owned(),
                 error_occurred: true,
             },
         ];
@@ -783,15 +806,16 @@ mod tests {
             handle_frames_request(function, &[serde_json::from_str(details).unwrap()], &frames)
         };
         assert_eq!(
-            request("getFrame", r#"{"tabId":1,"frameId":4}"#),
-            Ok(json!({
+            serde_json::from_str::<Value>(&request("getFrame", r#"{"tabId":1,"frameId":4}"#).unwrap()).unwrap(),
+            json!({
                 "errorOccurred": true,
                 "tabId": 1,
                 "frameId": 4,
                 "parentFrameId": 0,
                 "url": "https://example.org/",
+                "documentId": "child",
+                "parentDocumentId": "top",
             })
-            .to_string())
         );
         assert_eq!(request("getFrame", r#"{"tabId":1,"frameId":9}"#), Ok("null".to_owned()));
         assert_eq!(
