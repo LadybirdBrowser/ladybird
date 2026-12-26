@@ -39,6 +39,11 @@ struct Resource<'a> {
     enabled: bool,
 }
 
+enum InvalidRuleset {
+    Skip,
+    Reject,
+}
+
 fn resources(extension: &Extension) -> Vec<Resource<'_>> {
     let Some(entries) = extension
         .manifest_json
@@ -156,7 +161,7 @@ impl Rules {
                     .map(|item| item.id.to_owned())
                     .collect()
             });
-        match self.prepare_rulesets(extension, &resources, &enabled) {
+        match self.prepare_rulesets(extension, &resources, &enabled, InvalidRuleset::Skip) {
             Ok(sets) => self.static_rulesets = sets,
             Err(error) => eprintln!("Ignoring static request rules for {}: {error}", extension.id),
         }
@@ -168,6 +173,7 @@ impl Rules {
         extension: &Extension,
         resources: &[Resource<'_>],
         enabled: &HashSet<String>,
+        invalid: InvalidRuleset,
     ) -> Result<Vec<StaticRuleset>, String> {
         let mut sets = Vec::new();
         let mut count = 0;
@@ -178,6 +184,11 @@ impl Rules {
                 set.clone()
             } else {
                 let Some(rules) = read_rules(extension, resource.path) else {
+                    // At startup, load as much of the package as we can. An explicit switch must
+                    // leave the previous rules enabled if we can't load their replacement.
+                    if matches!(invalid, InvalidRuleset::Reject) {
+                        return Err(format!("Could not load ruleset {:?}", resource.id));
+                    }
                     eprintln!(
                         "Ignoring invalid request ruleset {:?} for {}",
                         resource.id, extension.id
@@ -243,7 +254,7 @@ impl Rules {
         } else {
             settings.update_sets(&resources, options)?;
         }
-        let sets = self.prepare_rulesets(extension, &resources, &settings.enabled)?;
+        let sets = self.prepare_rulesets(extension, &resources, &settings.enabled, InvalidRuleset::Reject)?;
         // Do not publish a partial update if validation, compilation or saving fails.
         if let Some(file) = &file {
             let enabled: Vec<_> = sets.iter().map(|set| &set.id).collect();

@@ -64,6 +64,8 @@
         await report("all");
         for (const options of [
             { disableRulesetIds: ["third"], enableRulesetIds: ["missing"] },
+            // This ruleset is declared, but its file isn't a JSON array. Keep the old rules active.
+            { disableRulesetIds: ["first"], enableRulesetIds: ["broken"] },
             { disableRulesetIds: ["first", 3] },
             { disableRulesetIds: ["first"], enableRulesets: ["second"] },
             { enableRulesetIds: "second" },
