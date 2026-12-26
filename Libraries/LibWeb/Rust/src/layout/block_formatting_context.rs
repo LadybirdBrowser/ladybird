@@ -1291,9 +1291,13 @@ fn lay_out_in_flow_child_ahead(
                 "a child is laid out ahead of the walk over its siblings only where that walk builds fragments",
             );
             // NB: The walk reuses this layout as a box whose margins do not collapse through it.
-            if outcome.cells.border_box_block_size(false) == CssPixels::default()
-                || !fragments.hands_everything_to_the_placement_of_its_root(&run.pass)
-            {
+            if outcome.cells.border_box_block_size(false) == CssPixels::default() {
+                return None;
+            }
+            // OPTIMIZATION: The child has its final sizes and box sides here, so the absolutely positioned boxes it contains
+            //               are laid out with it, rather than one after the other in the walk that places it.
+            formatting_context::lay_out_abspos_contained_by_run_root(&run, outcome.cells, run.pass.frame);
+            if !fragments.hands_everything_to_the_placement_of_its_root(&run.pass) {
                 return None;
             }
             let float_reads = flow.float_reads.get();
