@@ -402,17 +402,19 @@ pub enum Action {
         per_tab: bool,
     },
     /// tabs.sendMessage(): sends the message, as JSON, to the content scripts of the extension in the tab, or in the
-    /// frame of the tab with the ID, and resolves with the first answer.
+    /// named frame or document of it, and resolves with the first answer.
     SendMessage {
         tab_id: u64,
         frame_id: Option<u64>,
+        document_id: Option<[u64; 2]>,
         message_json: String,
     },
     /// tabs.connect(): opens a port with the name, as JSON, to the content scripts of the extension in the tab, or in
-    /// the frame of the tab with the ID, and resolves with the ID of the port.
+    /// the named frame or document of it, and resolves with the ID of the port.
     Connect {
         tab_id: u64,
         frame_id: Option<u64>,
+        document_id: Option<[u64; 2]>,
         name_json: String,
     },
     /// tabs.executeScript(), tabs.insertCSS(), tabs.removeCSS() and their scripting counterparts: put the scripts or
@@ -590,12 +592,27 @@ pub(super) fn properties<'a>(value: &'a Value, name: &str) -> Result<Option<&'a 
     }
 }
 
-/// FIXME: Send messages and connect ports to the document that a documentId names. Until then, what is for one document
-///        goes to none rather than to the others.
-fn refuse_document_id(object: Option<&Map<String, Value>>) -> Result<(), String> {
+/// The namespace and local ID of a document, as serialized by Web::WebExtensions::document_id_for_api().
+pub(super) fn parse_document_id(id: &str) -> Option<[u64; 2]> {
+    if id.len() != 32 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let (namespace, local) = id.split_at(16);
+    Some([
+        u64::from_str_radix(namespace, 16).ok()?,
+        u64::from_str_radix(local, 16).ok()?,
+    ])
+}
+
+/// An invalid document ID can never name a receiver. It must not turn a message into one for the entire tab.
+fn optional_document_id(object: Option<&Map<String, Value>>) -> Result<Option<[u64; 2]>, String> {
     match object.and_then(|object| object.get("documentId")) {
-        None | Some(Value::Null) => Ok(()),
-        Some(_) => Err("documentId is not supported".to_owned()),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(id)) if id.is_empty() => Ok(None),
+        Some(Value::String(id)) => parse_document_id(id)
+            .map(Some)
+            .ok_or_else(|| api::NO_RECEIVER_ERROR.to_owned()),
+        Some(_) => Err("documentId is not a string".to_owned()),
     }
 }
 
@@ -1633,11 +1650,12 @@ impl TabAccess {
             ("sendMessage", [id, message, options]) => {
                 let tab_id = find(tab_id_of(id)?)?.id;
                 let options = properties(options, "options")?;
-                refuse_document_id(options)?;
+                let document_id = optional_document_id(options)?;
                 let frame_id = optional_frame_id(options)?;
                 Ok(Action::SendMessage {
                     tab_id,
                     frame_id,
+                    document_id,
                     message_json: api::message_json(message)?,
                 })
             }
@@ -1645,11 +1663,12 @@ impl TabAccess {
             ("connect", [id, connect_info]) => {
                 let tab_id = find(tab_id_of(id)?)?.id;
                 let connect_info_object = properties(connect_info, "connectInfo")?;
-                refuse_document_id(connect_info_object)?;
+                let document_id = optional_document_id(connect_info_object)?;
                 let frame_id = optional_frame_id(connect_info_object)?;
                 Ok(Action::Connect {
                     tab_id,
                     frame_id,
+                    document_id,
                     name_json: api::port_name_of(connect_info)?,
                 })
             }
@@ -2370,6 +2389,7 @@ mod tests {
             Ok(Action::Connect {
                 tab_id: 2,
                 frame_id: Some(0),
+                document_id: None,
                 name_json: r#""port""#.to_owned()
             })
         );
@@ -2378,6 +2398,7 @@ mod tests {
             Ok(Action::Connect {
                 tab_id: 2,
                 frame_id: None,
+                document_id: None,
                 name_json: "\"\"".to_owned()
             })
         );
@@ -2398,6 +2419,7 @@ mod tests {
             Ok(Action::SendMessage {
                 tab_id: 2,
                 frame_id: None,
+                document_id: None,
                 message_json: r#""YWJj""#.to_owned()
             })
         );
@@ -2406,6 +2428,7 @@ mod tests {
             Ok(Action::SendMessage {
                 tab_id: 2,
                 frame_id: Some(0),
+                document_id: None,
                 message_json: r#""hi""#.to_owned()
             })
         );

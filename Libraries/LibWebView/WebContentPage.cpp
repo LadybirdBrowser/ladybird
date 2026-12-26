@@ -2404,7 +2404,7 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     pending_extension_messages().set(token, move(message));
 }
 
-void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, ExtensionAPIReply reply, CanonicalTraversable const& traversable, Optional<u64> frame_id, String const& message_json)
+void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, ExtensionAPIReply reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
 {
     if (!may_send_one_more_extension_message(*this, reply))
         return;
@@ -2414,13 +2414,10 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     sender.set("id"sv, extension.id());
     sender.set("url"sv, sender_url.serialize());
     sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(sender_document_id));
-    auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
+    auto arguments_json = MUST(String::formatted("[{},{}]", action.string, sender.serialized()));
 
     PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };
-    ExtensionContentScripts::for_each_messaging_context(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable, String const& context_id) {
-        if (&page.traversable() != &traversable || (frame_id.has_value() && navigable.extension_frame_id() != *frame_id))
-            return;
-        auto document_id = navigable.active_document().id();
+    ExtensionContentScripts::for_each_message_target(extension, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, String const& context_id) {
         message.awaited_receivers.set({ document_id, context_id }, page);
         page.async_deliver_extension_event(document_id, context_id, token, "runtime.onMessage"_string, arguments_json);
     });
