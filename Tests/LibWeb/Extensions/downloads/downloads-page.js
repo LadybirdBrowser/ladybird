@@ -18,6 +18,12 @@ addEventListener("message", async event => {
                 ...options,
                 url: URL.createObjectURL(new Blob([text], { type })),
             });
+        } else if (call === "chromeGetFileIcon") {
+            result = await new Promise(resolve =>
+                chrome.downloads.getFileIcon(args, ...event.data.extra, icon =>
+                    resolve(chrome.runtime.lastError?.message ?? icon)
+                )
+            );
         } else if (call === "searchWithoutIterator") {
             const iterator = Array.prototype[Symbol.iterator];
             delete Array.prototype[Symbol.iterator];
