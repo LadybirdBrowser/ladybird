@@ -3,8 +3,11 @@ isSecureContext: true
 ownScript: loaded, ran: true
 ownFile: 200 text/plain not web-accessible
 ownFileThroughXHR: 200 not web-accessible
+joinedPath: 200 text/plain not web-accessible
+extraSlashes: 200 web-accessible
+trailingSlash: TypeError
 missingFile: TypeError
 directory: TypeError
 dynamicImport: imported twice
-worker: moz-extension://c0ffee00-0000-4000-8000-000000000001 not web-accessible true
+worker: moz-extension://c0ffee00-0000-4000-8000-000000000001 not web-accessible true web-accessible
 moduleWorker: moz-extension://c0ffee00-0000-4000-8000-000000000001 twice

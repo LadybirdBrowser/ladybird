@@ -999,10 +999,17 @@ impl Extension {
     /// Finds the file that the path of an extension URL names, if the access allows it for the requester.
     pub fn locate_resource_for(
         &self,
-        url_path: &str,
+        mut url_path: &str,
         access: ResourceAccess,
         requester: &Requester,
     ) -> Result<LocatedResource, ResourcePathError> {
+        // Some extensions append "/file" to runtime.getURL(""), which already ends in "/".
+        // For the extension's own requests, Firefox looks up the file from the package root
+        // regardless of the number of leading slashes. Keep the rest of the path as given.
+        while access == ResourceAccess::All && url_path.starts_with("//") {
+            url_path = &url_path[1..];
+        }
+
         // NB: The path is reserved for the generated page, which renderers treat in a way of its own, so a file of the
         //     package never takes its place.
         if url_path == GENERATED_BACKGROUND_PAGE_PATH {
