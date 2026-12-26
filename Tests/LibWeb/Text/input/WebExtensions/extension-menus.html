@@ -266,6 +266,7 @@
             const last = await items("page after removeAll", {});
             // Changing private window access reloads the extension. The new page registers the same item ID.
             println(`reload: "${await internals.setExtensionPrivateBrowsingAllowed(other.id, true)}"`);
+            await internals.extensionBackgroundPageLoaded(other.id);
             frame(`moz-extension://${other.uuid}/page.html`);
             await nextMessage(message => message.ready);
             println(`click an item from before reload: "${await internals.extensionMenuItemClickForTesting(last.without[0].id)}"`);
