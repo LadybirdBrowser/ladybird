@@ -1,0 +1,38 @@
+g: matrix(2, 0, 0, 2, 0, 0)
+removed: none
+rect: matrix(2, 0, 0, 2, 0, 0)
+removed: none
+defs: matrix(2, 0, 0, 2, 0, 0)
+removed: none
+symbol: matrix(2, 0, 0, 2, 0, 0)
+removed: none
+clipPath: matrix(2, 0, 0, 2, 0, 0)
+removed: none
+pattern: none
+removed: none
+linearGradient: none
+removed: none
+marker: none
+removed: none
+mask: none
+removed: none
+filter: none
+removed: none
+feGaussianBlur: none
+removed: none
+stop: none
+removed: none
+desc: none
+removed: none
+metadata: none
+removed: none
+view: none
+removed: none
+animate: none
+removed: none
+set: none
+removed: none
+unknown: none
+removed: none
+patternTransform: 3
+gradientTransform: 3

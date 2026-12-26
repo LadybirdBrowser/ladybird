@@ -1,0 +1,4 @@
+1e999: 0 transforms, 0 points, height 0, deviation 0
+-1e999: 0 transforms, 0 points, height 0, deviation 0
+1e2: 1 transforms, 2 points, height 4, deviation 2
+1e-999: 1 transforms, 2 points, height 4, deviation 2

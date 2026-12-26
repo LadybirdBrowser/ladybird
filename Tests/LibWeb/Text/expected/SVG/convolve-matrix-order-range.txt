@@ -1,0 +1,16 @@
+0: base 3 3, anim 3 3
+-5: base 3 3, anim 3 3
+0 1: base 3 3, anim 3 3
+5 -7: base 3 3, anim 3 3
+5-7: base 3 3, anim 3 3
+1 0: base 3 3, anim 3 3
+0,0: base 3 3, anim 3 3
+0.5 2: base 3 3, anim 3 3
+1.5 1.5: base 1 1, anim 1 1
+0 2: base 3 3, anim 3 3
+Set Y: base 3 9, anim 3 9
+Set X: base -1 9, anim -1 9
+Set Y to zero: base -1 0, anim -1 0
+Rewrite order: base 3 3, anim 3 3
+Set both: base 5 7, anim 5 7
+Remove order: base 3 3, anim 3 3

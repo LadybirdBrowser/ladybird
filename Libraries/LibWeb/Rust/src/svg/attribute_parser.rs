@@ -5,6 +5,8 @@
  */
 
 use super::parser::{Input, Parser};
+use crate::css::calc::ANGLE_UNIT_NAMES;
+use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use libgfx_rust::{AffineTransform, multiply_affine};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,7 +52,7 @@ fn parse_number_percentage(input: Input<'_>) -> Option<NumberPercentage> {
 fn parse_number(input: Input<'_>) -> Option<f32> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
-    let value = parser.parse_css_number().ok()?;
+    let value = parser.parse_number().ok()?;
     parser.parse_whitespace();
     parser.done().then_some(value)
 }
@@ -58,15 +60,28 @@ fn parse_number(input: Input<'_>) -> Option<f32> {
 // https://drafts.fxtf.org/filter-effects/#typedef-number-optional-number
 // <number-optional-number> = <number> <number>?
 fn parse_number_optional_number(input: Input<'_>) -> Option<(f32, Option<f32>)> {
+    parse_number_pair(input, NumberSeparator::Optional)
+}
+
+#[derive(PartialEq)]
+enum NumberSeparator {
+    Optional,
+    Required,
+}
+
+fn parse_number_pair(input: Input<'_>, separator: NumberSeparator) -> Option<(f32, Option<f32>)> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
-    let first = parser.parse_css_number().ok()?;
+    let first = parser.parse_number().ok()?;
+    if separator == NumberSeparator::Required && !parser.done() && !parser.matches_comma_whitespace() {
+        return None;
+    }
     parser.parse_whitespace();
     if parser.done() {
         return Some((first, None));
     }
     parser.parse_optional_comma_whitespace();
-    let second = parser.parse_css_number().ok()?;
+    let second = parser.parse_number().ok()?;
     parser.parse_whitespace();
     parser.done().then_some((first, Some(second)))
 }
@@ -91,7 +106,10 @@ fn parse_points(input: Input<'_>) -> Vec<[f32; 2]> {
             return Vec::new();
         };
         points.push([x, y]);
-        parser.parse_optional_comma_whitespace();
+        // INTEROP: Firefox and WebKit require another coordinate after a comma following a complete pair.
+        if parser.parse_optional_comma_whitespace() && parser.done() {
+            return Vec::new();
+        }
     }
     points
 }
@@ -122,6 +140,10 @@ fn parse_preserve_aspect_ratio(input: Input<'_>) -> Option<(u8, u8)> {
     }
     parser.parse_whitespace();
     let meet_or_slice = token(&mut parser);
+    parser.parse_whitespace();
+    if !parser.done() {
+        return None;
+    }
 
     let align = [
         b"none".as_slice(),
@@ -145,34 +167,6 @@ fn parse_preserve_aspect_ratio(input: Input<'_>) -> Option<(u8, u8)> {
         return None;
     };
     Some((align, meet_or_slice))
-}
-
-fn parse_units(input: Input<'_>) -> Option<u8> {
-    let mut parser = Parser::new(input);
-    parser.parse_whitespace();
-    let units = token(&mut parser);
-    if ascii_token_equals(&units, b"objectBoundingBox") {
-        Some(0)
-    } else if ascii_token_equals(&units, b"userSpaceOnUse") {
-        Some(1)
-    } else {
-        None
-    }
-}
-
-fn parse_spread_method(input: Input<'_>) -> Option<u8> {
-    let mut parser = Parser::new(input);
-    parser.parse_whitespace();
-    let method = token(&mut parser);
-    if ascii_token_equals(&method, b"pad") {
-        Some(0)
-    } else if ascii_token_equals(&method, b"repeat") {
-        Some(1)
-    } else if ascii_token_equals(&method, b"reflect") {
-        Some(2)
-    } else {
-        None
-    }
 }
 
 // https://drafts.fxtf.org/filter-effects-1/#element-attrdef-fecomponenttransfer-tablevalues
@@ -284,15 +278,14 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
         }
         parser.consume();
         transforms.push(Transform { kind, values });
-        parser.parse_whitespace();
-        if parser.current_ascii() == Some(b',') {
-            parser.consume();
+        if parser.parse_optional_comma_whitespace() && parser.done() {
+            return None;
         }
-        parser.parse_whitespace();
     }
     Some(transforms)
 }
 
+// https://svgwg.org/svg2-draft/coords.html#ViewBoxAttribute
 fn parse_view_box(input: Input<'_>) -> Option<[f64; 4]> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
@@ -306,7 +299,7 @@ fn parse_view_box(input: Input<'_>) -> Option<[f64; 4]> {
         *value = f64::from(parser.parse_number().ok()?);
     }
     parser.parse_whitespace();
-    parser.done().then_some(values)
+    (parser.done() && values[2] >= 0.0 && values[3] >= 0.0).then_some(values)
 }
 
 fn is_digits(value: &str) -> bool {
@@ -319,7 +312,9 @@ fn is_digits(value: &str) -> bool {
 // NB: This parses a Timecount ("." Fraction)?, which also matches a Seconds ("." Fraction)?.
 fn parse_digits_with_optional_fraction(value: &str) -> Option<f64> {
     let (integer, fraction) = value.split_once('.').unwrap_or((value, "0"));
-    if !is_digits(integer) || !is_digits(fraction) {
+    // INTEROP: Chromium, Firefox and WebKit accept a timecount such as .5s without a leading zero.
+    //          A clock's seconds field is still checked separately for two digits.
+    if value.is_empty() || !integer.bytes().all(|byte| byte.is_ascii_digit()) || !is_digits(fraction) {
         return None;
     }
     value.parse().ok()
@@ -433,11 +428,40 @@ pub fn parse_svg_integer(input: &[u16]) -> Option<i32> {
     parse_integer(Input::Utf16(input))
 }
 
-fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {
+pub(super) fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {
     match input {
         ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Input::Latin1(units),
         ak::Utf16StringUnits::Utf16(units) => Input::Utf16(units),
     }
+}
+
+/// The number and optional angle unit of a marker's orientation.
+/// https://svgwg.org/svg2-draft/painting.html#OrientAttribute
+pub fn parse_svg_angle(input: ak::Utf16StringUnits<'_>) -> Option<(f64, Option<u8>)> {
+    // INTEROP: Chromium and Firefox parse the literal number and unit without CSS comments or escapes.
+    let mut parser = Parser::new(units_input(input));
+    parser.parse_whitespace();
+    // NB: Painting reduces whole turns before rounding the angle to float precision.
+    let value = parser.parse_number_as_f64().ok()?;
+    if !(value as f32).is_finite() {
+        return None;
+    }
+    let suffix = token(&mut parser);
+    parser.parse_whitespace();
+    if !parser.done() {
+        return None;
+    }
+    let unit = if suffix.is_empty() {
+        None
+    } else {
+        Some(ANGLE_UNIT_NAMES.iter().position(|name| {
+            equals_ignoring_ascii_case(
+                ak::Utf16StringUnits::Utf16(&suffix),
+                ak::Utf16StringUnits::Ascii(name.as_bytes()),
+            )
+        })? as u8)
+    };
+    Some((value, unit))
 }
 
 /// The indices of the alignment and of the meet-or-slice keywords of a ‘preserveAspectRatio’ value, as SVG parses it.
@@ -447,12 +471,26 @@ pub fn parse_svg_preserve_aspect_ratio(input: ak::Utf16StringUnits<'_>) -> Optio
 
 /// Whether a units value like ‘gradientUnits’ is objectBoundingBox (0) or userSpaceOnUse (1), as SVG parses it.
 pub fn parse_svg_units(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
-    parse_units(units_input(input))
+    if units_equal_ascii(input, "objectBoundingBox") {
+        Some(0)
+    } else if units_equal_ascii(input, "userSpaceOnUse") {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 /// Whether a ‘spreadMethod’ value is pad (0), repeat (1) or reflect (2), as SVG parses it.
 pub fn parse_svg_spread_method(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
-    parse_spread_method(units_input(input))
+    if units_equal_ascii(input, "pad") {
+        Some(0)
+    } else if units_equal_ascii(input, "repeat") {
+        Some(1)
+    } else if units_equal_ascii(input, "reflect") {
+        Some(2)
+    } else {
+        None
+    }
 }
 
 /// The minimum x, minimum y, width and height of a ‘viewBox’ value, as SVG parses it.
@@ -463,6 +501,11 @@ pub fn parse_svg_view_box(input: ak::Utf16StringUnits<'_>) -> Option<[f64; 4]> {
 /// The value of a <number>, as SVG parses it.
 pub fn parse_svg_number(input: ak::Utf16StringUnits<'_>) -> Option<f32> {
     parse_number(units_input(input))
+}
+
+/// https://drafts.fxtf.org/filter-effects/#element-attrdef-order
+pub fn parse_svg_order(input: ak::Utf16StringUnits<'_>) -> Option<(f32, Option<f32>)> {
+    parse_number_pair(units_input(input), NumberSeparator::Required)
 }
 
 /// The first number of a <number-optional-number> and its second number, if it has one, as SVG parses them.
@@ -496,20 +539,6 @@ pub fn parse_svg_transform(input: ak::Utf16StringUnits<'_>) -> Option<Vec<(u8, [
     })
 }
 
-fn trim_ascii_whitespace(mut units: &[u16]) -> &[u16] {
-    while let [first, rest @ ..] = units
-        && is_whitespace(*first)
-    {
-        units = rest;
-    }
-    while let [rest @ .., last] = units
-        && is_whitespace(*last)
-    {
-        units = rest;
-    }
-    units
-}
-
 /// The view box that an SVG view specification gives, if `fragment` is one: the fragment is no view specification at
 /// all when it doesn't follow the grammar, names an attribute more than once, or holds an attribute value that doesn't
 /// parse.
@@ -523,8 +552,8 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
     {
         return None;
     }
-    // "Spaces are allowed in fragment specifications."
-    let attributes = trim_ascii_whitespace(&fragment[prefix.len()..fragment.len() - 1]);
+    // INTEROP: Browsers require the view functions and their separators to be adjacent.
+    let attributes = &fragment[prefix.len()..fragment.len() - 1];
     if attributes.is_empty() {
         return None;
     }
@@ -532,16 +561,30 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
     // "SVGViewAttributes ::= SVGViewAttribute | SVGViewAttribute ';' SVGViewAttributes"
     // "SVGViewAttribute ::= viewBoxSpec | preserveAspectRatioSpec | transformSpec | zoomAndPanSpec"
     let mut view_box = None;
-    let mut seen = [false; 4];
-    for attribute in attributes.split(|unit| *unit == u16::from(b';')) {
-        let attribute = trim_ascii_whitespace(attribute);
-        let open_paren = attribute.iter().position(|unit| *unit == u16::from(b'('))?;
-        if open_paren == 0 || attribute.last() != Some(&u16::from(b')')) {
-            return None;
-        }
-        let name = trim_ascii_whitespace(&attribute[..open_paren]);
-        let value = &attribute[open_paren + 1..attribute.len() - 1];
+    let mut seen = [false; 5];
+    let mut remaining = attributes;
+    loop {
+        let open_paren = remaining.iter().position(|unit| *unit == u16::from(b'('))?;
+        let name = &remaining[..open_paren];
+        let arguments = &remaining[open_paren + 1..];
+        // INTEROP: Chromium and WebKit ignore viewTarget() through the next closing parenthesis,
+        //          including any semicolons in the target list.
+        let is_view_target = ascii_token_equals(name, b"viewTarget");
+        let mut depth = 1usize;
+        let close_paren = arguments.iter().position(|&unit| {
+            if !is_view_target && unit == u16::from(b'(') {
+                depth += 1;
+            } else if unit == u16::from(b')') {
+                depth -= 1;
+            }
+            depth == 0
+        })?;
+        let value = &arguments[..close_paren];
         let (index, value_parses) = if ascii_token_equals(name, b"viewBox") {
+            // INTEROP: Chromium and WebKit require the closing parenthesis immediately after the height.
+            if value.last().copied().is_some_and(is_whitespace) {
+                return None;
+            }
             view_box = parse_view_box(Input::Utf16(value));
             (0, view_box.is_some())
         } else if ascii_token_equals(name, b"preserveAspectRatio") {
@@ -549,11 +592,12 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
         } else if ascii_token_equals(name, b"transform") {
             (2, parse_transform(Input::Utf16(value)).is_some())
         } else if ascii_token_equals(name, b"zoomAndPan") {
-            let keyword = trim_ascii_whitespace(value);
             (
                 3,
-                ascii_token_equals(keyword, b"disable") || ascii_token_equals(keyword, b"magnify"),
+                ascii_token_equals(value, b"disable") || ascii_token_equals(value, b"magnify"),
             )
+        } else if is_view_target {
+            (4, true)
         } else {
             return None;
         };
@@ -561,6 +605,12 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
             return None;
         }
         seen[index] = true;
+
+        remaining = &arguments[close_paren + 1..];
+        if remaining.is_empty() {
+            break;
+        }
+        remaining = remaining.strip_prefix(&[u16::from(b';')])?;
     }
     Some(view_box)
 }
@@ -622,8 +672,14 @@ mod tests {
     fn parses_keyword_attributes() {
         assert_eq!(parse_preserve_aspect_ratio(input(" xMidYMid slice")), Some((5, 1)));
         assert_eq!(parse_preserve_aspect_ratio(input("none")), Some((0, 0)));
-        assert_eq!(parse_units(input(" userSpaceOnUse ignored")), Some(1));
-        assert_eq!(parse_spread_method(input("reflect")), Some(2));
+        assert_eq!(
+            parse_svg_units(ak::Utf16StringUnits::Ascii(b" userSpaceOnUse ignored")),
+            None
+        );
+        assert_eq!(
+            parse_svg_spread_method(ak::Utf16StringUnits::Ascii(b"reflect")),
+            Some(2)
+        );
     }
 
     #[test]
@@ -670,7 +726,7 @@ mod tests {
 
         assert_eq!(milliseconds(""), None);
         assert_eq!(milliseconds("2 s"), None);
-        assert_eq!(milliseconds(".5s"), None);
+        assert_eq!(milliseconds(".5s"), Some(500.0));
         assert_eq!(milliseconds("1."), None);
         assert_eq!(milliseconds("-1s"), None);
         assert_eq!(milliseconds("1sec"), None);

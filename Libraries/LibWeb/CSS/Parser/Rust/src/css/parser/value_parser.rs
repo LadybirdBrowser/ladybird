@@ -1961,7 +1961,7 @@ fn parse_stroke_dasharray_property(context: &ParseContext, property: u16, values
     }
     let mut stream = TokenStream::new(values);
     let mut dashes = Vec::new();
-    while stream.has_next_token() {
+    loop {
         stream.discard_whitespace();
         let parsed =
             parse_number_from_stream(context, property, &mut stream, NumericRange::NON_NEGATIVE).or_else(|| {
@@ -1978,12 +1978,12 @@ fn parse_stroke_dasharray_property(context: &ParseContext, property: u16, values
         };
         dashes.push(parsed);
         stream.discard_whitespace();
-        if stream.has_next_token() && stream.next_token().is_comma() {
+        if !stream.has_next_token() {
+            break;
+        }
+        if stream.next_token().is_comma() {
             stream.discard_a_token();
         }
-    }
-    if dashes.is_empty() {
-        return ParseOutcome::Invalid;
     }
     ParseOutcome::Parsed(shared_style_value(value_list(dashes, 1, true)))
 }

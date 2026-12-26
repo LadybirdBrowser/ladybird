@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="200" height="100">
+    <symbol id="source" viewBox="0 0 20 10">
+        <rect width="20" height="10"></rect>
+    </symbol>
+    <use id="instance" href="#source" x="5" y="10" width="80" height="40"></use>
+</svg>
+<script>
+    test(() => {
+        const instance = document.getElementById("instance");
+        function show(label) {
+            const style = getComputedStyle(instance);
+            const box = instance.getBBox();
+            println(`${label}: x=${style.x}, y=${style.y}, width=${style.width}, height=${style.height}`);
+            println(`lengths: ${instance.width.baseVal.value} x ${instance.height.baseVal.value}`);
+            println(`instance: ${box.width} x ${box.height}`);
+        }
+
+        show("initial");
+        instance.setAttribute("width", "20%");
+        instance.setAttribute("height", "20%");
+        show("percentages");
+        instance.style.width = "100px";
+        instance.style.height = "50px";
+        show("style");
+    });
+</script>

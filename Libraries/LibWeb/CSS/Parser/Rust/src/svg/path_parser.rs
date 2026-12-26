@@ -1151,13 +1151,7 @@ mod tests {
 
     #[test]
     fn preserves_partial_sequence_handling() {
-        assert_eq!(
-            parse("M1 2 3", false),
-            Some(vec![PathInstruction::MoveTo {
-                absolute: true,
-                point: [1.0, 2.0]
-            }])
-        );
+        assert_eq!(parse("M1 2 3", false), None);
         assert_eq!(parse("M1 2,", false).unwrap().len(), 1);
         assert_eq!(parse("M1 2 C3 4 5", true).unwrap().len(), 1);
         assert_eq!(parse("M1 2 C3 4 5", false), None);

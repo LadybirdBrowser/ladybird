@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="root" clip="rect(1 10 15 0)" style="font-size: 10px">
+    <g id="group" clip="rect(1px, 2px, 3px, 4px)"></g>
+</svg>
+<script>
+    test(() => {
+        const root = document.getElementById("root");
+        const group = document.getElementById("group");
+        println("svg: " + getComputedStyle(root).clip);
+        println("g: " + getComputedStyle(group).clip);
+
+        for (const clip of [
+            "rect(0, 10, 15, 1)",
+            "rect(1em 2em 3em 4em)",
+            "rect(auto, 2px, 3px, auto)",
+            "rect(0px 10px 15px)",
+            "rect(1%, 2%, 3%, 4%)",
+            "rect(0 10 15 1) !important",
+            "inherit",
+        ]) {
+            group.setAttribute("clip", clip);
+            println(clip + " => " + getComputedStyle(group).clip);
+        }
+
+        group.style.clip = "rect(2px, 2px, 2px, 2px)";
+        println("style: " + getComputedStyle(group).clip);
+        group.style.clip = "";
+        group.removeAttribute("clip");
+        println("removed: " + getComputedStyle(group).clip);
+    });
+</script>

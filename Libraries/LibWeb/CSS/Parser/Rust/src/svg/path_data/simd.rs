@@ -18,7 +18,7 @@ struct Layout {
 
 // A layout key has one bit per non-digit, ending with a set bit for the delimiter.
 // For "12.34," the key is 0b100100. Gather the digits right-aligned, using out-of-range
-// indices for zero padding. A zero scale rejects empty numbers and multiple dots.
+// indices for zero padding. A zero scale rejects empty numbers, trailing dots and multiple dots.
 static LAYOUTS: [Layout; 256] = {
     let mut layouts = [Layout {
         indices: [128; 8],
@@ -35,6 +35,8 @@ static LAYOUTS: [Layout; 256] = {
             if mask & (1 << i) == 0 {
                 digits += 1;
                 layouts[mask].indices[8 - digits] = i as u8;
+            } else if digits == 0 {
+                break;
             } else {
                 scale = [1., 10., 100., 1000., 1e4, 1e5, 1e6, 1e7][digits];
             }

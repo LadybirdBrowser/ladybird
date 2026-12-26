@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<svg id="svg"><marker id="marker"></marker></svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const marker = document.getElementById("marker");
+        const svg = document.getElementById("svg");
+        for (const value of [
+            "90", "90deg", " 45deg ", "1e2deg", "+.25rad", "-45.5grad", "1e39deg",
+            "/**/90deg", "90/**/", "90deg/**/", "90deg/*", "90/* foo */deg",
+            String.raw`90\64 eg`, String.raw`1r\61 d`,
+        ]) {
+            marker.setAttribute("orient", value);
+            const angle = svg.createSVGAngle();
+            angle.value = 42;
+            let status = "accepted";
+            try {
+                angle.valueAsString = value;
+            } catch (error) {
+                status = error.name;
+            }
+            println(JSON.stringify([value, marker.orientAngle.baseVal.valueAsString, marker.orientAngle.animVal.valueAsString, status, angle.valueAsString]));
+        }
+    });
+</script>

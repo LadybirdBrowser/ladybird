@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><rect width="10" height="10"></rect></svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        const svg = document.querySelector("svg");
+        const rect = svg.firstElementChild;
+        svg.pauseAnimations();
+
+        function readTime(attribute, value) {
+            const animation = document.createElementNS(svg.namespaceURI, "set");
+            animation.setAttribute("attributeName", "fill");
+            animation.setAttribute("to", "green");
+            animation.setAttribute("dur", "10s");
+            animation.setAttribute(attribute, value);
+            rect.append(animation);
+            svg.setCurrentTime(0);
+            try {
+                const time = attribute === "dur" ? animation.getSimpleDuration() : animation.getStartTime();
+                println(`${attribute}="${value}": ${time}`);
+            } catch (error) {
+                println(`${attribute}="${value}": ${error.name}`);
+            }
+            animation.remove();
+        }
+
+        for (const value of [".25", ".5s", ".5min", ".5h", "1.s", "+1s", "2.5e-1s", "1e+s", "1 s", "-1s", "00:.5", "01:03.5"])
+            readTime("dur", value);
+        for (const value of ["-.25s", "+.25s", " +1s ", "++1s", "-+1s", "- 1s"])
+            readTime("begin", value);
+        done();
+    });
+</script>

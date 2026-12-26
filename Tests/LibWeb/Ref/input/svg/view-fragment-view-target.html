@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/green-square-100-ref.html" />
+<style>
+    img { display: block; }
+</style>
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='25'><rect x='100' width='100' height='25' fill='green'/></svg>#svgView(viewBox(100,0,100,25);viewTarget(a))" />
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='25'><rect x='100' width='100' height='25' fill='green'/></svg>#svgView(viewTarget(a;b);viewBox(100,0,100,25))" />
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='25'><rect x='100' width='100' height='25' fill='green'/></svg>#svgView(viewBox(100,0,100,25);viewTarget())" />
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='25'><rect x='0' width='100' height='25' fill='green'/></svg>#svgView(viewBox(100,0,100,25);unknown(a))" />

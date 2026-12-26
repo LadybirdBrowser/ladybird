@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="200" height="100">
+    <symbol id="source" viewBox="0 0 20 10">
+        <rect width="20" height="10"></rect>
+    </symbol>
+    <use href="#source" width="60" height="30">
+        <animate attributeName="width" to="100" begin="1s" dur="2s"/>
+        <animate attributeName="height" to="50" begin="1s" dur="2s"/>
+    </use>
+    <use href="#source" width="60" height="30">
+        <animate attributeName="width" by="40" begin="1s" dur="2s"/>
+        <animate attributeName="height" by="20" begin="1s" dur="2s"/>
+    </use>
+    <use href="#source" width="60" height="30" style="width: 80px; height: 55px !important">
+        <animate attributeName="width" to="100" begin="1s" dur="2s"/>
+        <animate attributeName="height" to="50" begin="1s" dur="2s"/>
+    </use>
+    <use href="#source">
+        <animate attributeName="width" to="100" begin="1s" dur="2s"/>
+        <animate attributeName="height" to="50" begin="1s" dur="2s"/>
+    </use>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        const svg = document.querySelector("svg");
+        const [to, by, styled, missing] = svg.querySelectorAll("use");
+        svg.pauseAnimations();
+        function size(use) {
+            return `${use.width.animVal.value} x ${use.height.animVal.value}`;
+        }
+        for (const time of [0, 2, 4]) {
+            svg.setCurrentTime(time);
+            println(`At ${time}s: to ${size(to)}, by ${size(by)}, styled ${size(styled)}, missing ${size(missing)}`);
+        }
+
+        svg.setCurrentTime(2);
+        for (const use of [to, by]) {
+            use.setAttribute("width", "20");
+            use.setAttribute("height", "10");
+        }
+        svg.setCurrentTime(2);
+        println(`After changing the base lengths: to ${size(to)}, by ${size(by)}`);
+        done();
+    });
+</script>

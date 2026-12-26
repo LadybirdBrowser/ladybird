@@ -1,0 +1,8 @@
+Lighter constant: 7
+In markup: 7, 7
+"Lighter": 1, 1
+"lighter ": 1, 1
+"plus-lighter": 1, 1
+"arithmetic": 6, 6
+"lighter": 7, 7
+After assignment: lighter

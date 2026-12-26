@@ -1,0 +1,6 @@
+set at 0s: base 60 x 30, animated 60 x 30
+animate at 0s: base 60 x 30, animated 60 x 30
+set at 2s: base 60 x 30, animated 100 x 50
+animate at 2s: base 60 x 30, animated 80 x 40
+set at 4s: base 60 x 30, animated 60 x 30
+animate at 4s: base 60 x 30, animated 60 x 30
