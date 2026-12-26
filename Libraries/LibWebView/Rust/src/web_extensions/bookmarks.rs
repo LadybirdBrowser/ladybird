@@ -488,6 +488,10 @@ pub fn request(function: &str, arguments: &[Value]) -> Result<Option<Value>, Str
         "create" => return create(arguments).map(Some),
         "update" => return update(arguments).map(Some),
         "move" => return move_bookmark(arguments).map(Some),
+        "remove" | "removeTree" => {
+            let id = id_argument(arguments)?;
+            return Ok(Some(json!({ "operation": function, "id": id })));
+        }
         "getTree" => Ok(()),
         "getSubTree" | "getChildren" => id_argument(arguments).map(|_| ()),
         "get" => ids_of(arguments).map(|_| ()),
@@ -498,10 +502,13 @@ pub fn request(function: &str, arguments: &[Value]) -> Result<Option<Value>, Str
     Ok(None)
 }
 
-fn edit_result(json: &str) -> Result<Value, String> {
+fn edit_result(function: &str, json: &str) -> Result<Value, String> {
     let item: Value = serde_json::from_str(json).map_err(|_| "Could not read the edited bookmark")?;
     if let Some(error) = item.get("error").and_then(Value::as_str) {
         return Err(error.to_owned());
+    }
+    if matches!(function, "remove" | "removeTree") && item.as_object().is_some_and(Map::is_empty) {
+        return Ok(Value::Null);
     }
     edited_node(&item, true).ok_or_else(|| "Could not read the edited bookmark".to_owned())
 }
@@ -509,7 +516,7 @@ fn edit_result(json: &str) -> Result<Value, String> {
 /// Runs the function of the bookmarks API with its arguments on the bookmarks that the UI gave, see Tree::read().
 pub fn handle(function: &str, arguments: &[Value], items_json: &str) -> Result<Value, String> {
     if request(function, arguments)?.is_some() {
-        return edit_result(items_json);
+        return edit_result(function, items_json);
     }
     let tree = Tree::read(items_json)?;
     match function {

@@ -54,6 +54,19 @@ move from 1 to 4: old true, new true, stored true
 move from 0 to 4: old true, new true, stored true
 after moves: Other, Optional callback, Optional callback, Nested, Articles, remaining in Articles: First
 redundant move: false
+non-empty folder: rejected
+remove toolbar: rejected
+missing folder: rejected
+after failed removals: First
+remove bookmark returned undefined, matching event: true
+remove twice: rejected
+remove folder returned undefined, matching event: true
+removeTree folder returned undefined, matching event: true
+removed descendant: rejected
+removed child separately: false, remaining: Nested
+created bookmark "" at 0, matching event: true, stored: true
+removeTree bookmark returned undefined, matching event: true
+empty: true
 move folder dates: true
 updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true

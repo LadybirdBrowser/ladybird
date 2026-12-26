@@ -121,6 +121,30 @@
         println(`after moves: ${await children(toolbar)}, remaining in Articles: ${await children(parentId)}`);
         println(`redundant move: ${messages.some(message => message.event === "onMoved" && message.id === first.id)}`);
 
+        await reject("non-empty folder", "remove", folder.id);
+        await reject("remove toolbar", "removeTree", toolbar);
+        await reject("missing folder", "removeTree", "missing");
+        println(`after failed removals: ${await children(parentId)}`);
+
+        const remove = async (method, node) => {
+            const [before] = await call("get", node.id);
+            const result = await call(method, node.id);
+            const info = await event("onRemoved", node.id);
+            // The removed node has neither timestamps nor children.
+            const { dateAdded, dateGroupModified, ...removed } = before;
+            const matches = info.index === before.index && info.parentId === before.parentId && same(info.node, removed);
+            println(`${method} ${node.type} returned ${result}, matching event: ${matches}`);
+        };
+        await remove("remove", page);
+        await reject("remove twice", "remove", page.id);
+        await remove("remove", other);
+        await remove("removeTree", folder);
+        await reject("removed descendant", "get", first.id);
+        const childEvent = messages.some(message => message.event === "onRemoved" && message.id === first.id);
+        println(`removed child separately: ${childEvent}, remaining: ${await children(toolbar)}`);
+        const leaf = await create({ parentId: nested.id, url: "https://leaf.test/" });
+        await remove("removeTree", leaf);
+        println(`empty: ${(await call("getChildren", nested.id)).length === 0}`);
         const datedSource = { id: "date-source", type: "folder", title: "Source", dateAdded: 1, lastModified: 0, children: [{ id: "date-item", type: "bookmark", url: "https://date.test/", dateAdded: 1, lastModified: 0 }] };
         const datedTarget = { id: "date-target", type: "folder", title: "Target", dateAdded: 1, lastModified: 0, children: [] };
         const dateError = await internals.changeHistoryForTesting(
