@@ -2353,7 +2353,10 @@
         if (functionName !== "set" && !(functionName === "get" && args.length === 2))
             return request(namespaceName, functionName, args);
         return requestWithJSON(namespaceName, functionName, () => {
-            args[args.length - 1] = encodeStorageItems(args[args.length - 1], namespaceName, functionName, isChrome);
+            const items = encodeStorageItems(args[args.length - 1], namespaceName, functionName, isChrome);
+            // Chromium selects only the keys left after the defaults have been serialized to JSON.
+            if (isChrome && functionName === "get") args[0] = ObjectKeys(items);
+            args[args.length - 1] = items;
             return serialize(args);
         });
     }

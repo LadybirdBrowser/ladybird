@@ -48,6 +48,9 @@
             browser.storage.local.get(keys({ a: undefined, x: undefined, y: { u: undefined } }))
         )}`
     );
+    report(
+        `chrome get({ a: undefined, x: 5 }): ${await describeOwn(chrome.storage.local.get(keys({ a: undefined, x: 5 })))}`
+    );
     for (const [method, argument] of [
         ["get", NaN],
         ["get", [key("b"), 2]],
