@@ -365,14 +365,17 @@ pub(super) fn icon_of_details(details: &Map<String, Value>) -> Result<Option<Act
     Ok(Some(icons.swap_remove(index)))
 }
 
-// The value of the property of the details, which is null or missing to unset it, or else what `read` gives for it.
+// A null value unsets the property. Omitting a required value shouldn't discard a previous override.
 fn optional_value<T>(
     details: &Map<String, Value>,
     name: &str,
     read: impl FnOnce(&Value) -> Result<T, String>,
 ) -> Result<Option<T>, String> {
     match details.get(name) {
-        None | Some(Value::Null) => Ok(None),
+        // Chromium also allows setBadgeText() to omit the text.
+        None if name == "text" => Ok(None),
+        None => Err(format!("The {name} property is required")),
+        Some(Value::Null) => Ok(None),
         Some(value) => read(value).map(Some),
     }
 }
