@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input id="email" type="email" multiple value="a@example.com, ,b@example.com">
+<script>
+    test(() => {
+        function dump() {
+            println(`"${email.value}" typeMismatch=${email.validity.typeMismatch} valid=${email.validity.valid}`);
+        }
+        dump();
+        for (const value of ["", " ", ",", ",a@b", "a@b,", "a@b, ,", "a@b", "a@b, c@d", "a@b, missing"]) {
+            email.value = value;
+            dump();
+        }
+    });
+</script>
