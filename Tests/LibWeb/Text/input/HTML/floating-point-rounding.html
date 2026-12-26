@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const input = document.createElement("input");
+        input.type = "number";
+        const meter = document.createElement("meter");
+        meter.min = -10;
+        meter.max = 10;
+        const progress = document.createElement("progress");
+        for (const text of ["0.29", ".333", "3e-1", "3.14e-2", "5e-324"]) {
+            input.value = text;
+            meter.setAttribute("value", text);
+            progress.setAttribute("value", text);
+            println(`${text}: ${input.valueAsNumber}, ${meter.value}, ${progress.value}`);
+        }
+
+        for (const text of [" -0.29 units", "+.333", "0.29e+", "1.25em", "1.2.3", "1.e1"]) {
+            meter.setAttribute("value", text);
+            println(`meter "${text}": ${meter.value}`);
+        }
+    });
+</script>
