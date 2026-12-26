@@ -1,0 +1,6 @@
+connected owner: narrow
+after resize: wide wide
+second owner of a disconnected owner's sheet: narrow
+both connected: narrow narrow
+moved to a template and back: wide wide
+sheet with media, also in a template: wide wide

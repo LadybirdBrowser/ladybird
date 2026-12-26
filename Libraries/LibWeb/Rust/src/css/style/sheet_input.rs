@@ -563,6 +563,14 @@ fn for_each_engine_copy(sheet: &NativeStyleSheet, mut change: impl FnMut(&Docume
     });
 }
 
+/// Whether the first owner of `sheet` is of the document of `document_or_shadow_root`, which does not own the sheet yet.
+/// A shadow root that brings its sheets along from another document owns them already.
+fn another_scope_of_document_owns(sheet: &NativeStyleSheet, document_or_shadow_root: NodeRef) -> bool {
+    sheet.position_of_owner(document_or_shadow_root).is_none()
+        && !sheet.engine.owners.is_empty()
+        && sheet.engine.owners.get(0).document() == document_or_shadow_root.document()
+}
+
 pub(super) fn record_stylesheet_attached(
     sheet: &NativeStyleSheet,
     document_or_shadow_root: NodeRef,
@@ -613,8 +621,13 @@ pub(super) fn record_stylesheet_attached(
     // A constructed sheet can be configured before anything adopts it, so attachment is its first opportunity to
     // publish the condition state.
     if sheet.constructed() {
-        // SAFETY: The state of an attaching sheet is live, as is the document.
-        evaluate_media_queries(sheet, document);
+        // OPTIMIZATION: What the media queries in a sheet hold is the same for every scope of the document. Once a scope
+        //               of it has the sheet, each change of the media environment or of the sheet evaluates them again.
+        // NB: Whether the media list of the sheet itself matches is kept once for all documents. So, another document can
+        //     have evaluated it last, unless the list is empty, which matches in every document.
+        if sheet.media().length() != 0 || !another_scope_of_document_owns(sheet, document_or_shadow_root) {
+            evaluate_media_queries(sheet, document);
+        }
         let conditions_hold = sheet.conditions_hold();
         if conditions_hold != conditions_at_attachment || sheet_id == 0 {
             queue_style_change(
