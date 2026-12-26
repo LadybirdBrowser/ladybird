@@ -5,7 +5,7 @@ addEventListener("message", async ({ data: { page, icon } }) => {
     const waiting = new Map();
     tabs.onUpdated.addListener(
         (id, info, tab) => {
-            if (!info.favIconUrl) return;
+            if (!("favIconUrl" in info)) return;
             icons.set(id, [info.favIconUrl, tab.favIconUrl]);
             waiting.get(id)?.();
         },
@@ -32,6 +32,22 @@ addEventListener("message", async ({ data: { page, icon } }) => {
             });
             image.src = current.favIconUrl;
             lines.push(`${label}: extension can display icon: ${await decoded}`);
+
+            const complete = new Promise(resolve => {
+                const listener = (tabId, change, tab) => {
+                    if (tabId !== id || change.status !== "complete" || tab.url !== "about:blank") return;
+                    tabs.onUpdated.removeListener(listener);
+                    resolve();
+                };
+                tabs.onUpdated.addListener(listener);
+            });
+            await tabs.update(id, { url: "about:blank" });
+            await complete;
+            const [cleared, iconAfterNavigation] = icons.get(id);
+            lines.push(
+                `${label}: change reports removed icon: ${cleared === null && iconAfterNavigation === undefined}`
+            );
+            lines.push(`${label}: no icon after navigation: ${!("favIconUrl" in (await tabs.get(id)))}`);
         } finally {
             await tabs.remove(id);
         }
