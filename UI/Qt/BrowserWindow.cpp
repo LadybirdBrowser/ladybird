@@ -1211,22 +1211,29 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
         }
     });
 
-    tab->view().on_open_new_view = [this](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
-        if (hints.popup)
-            open_popup_window(hints, m_is_private, hub_view_id, *screen());
-        else
+    tab->view().on_open_new_view = [this, tab](auto activate_tab, Web::HTML::WebViewHints hints, u64 hub_view_id) {
+        if (hints.popup) {
+            [[maybe_unused]] auto was_fullscreen = isFullScreen();
+            fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI, tab);
+            [[maybe_unused]] auto& popup_window = open_popup_window(hints, m_is_private, hub_view_id, *screen());
+#if defined(AK_OS_MACOS)
+            if (was_fullscreen && !isFullScreen())
+                raise_window_after_fullscreen_exit(popup_window, *this);
+#endif
+        } else {
             create_new_tab(activate_tab, hub_view_id);
+        }
     };
 }
 
-void BrowserWindow::open_popup_window(Web::HTML::WebViewHints const& hints, WebView::IsPrivate is_private, u64 hub_view_id, QScreen const& opener_screen)
+BrowserWindow& BrowserWindow::open_popup_window(Web::HTML::WebViewHints const& hints, WebView::IsPrivate is_private, u64 hub_view_id, QScreen const& opener_screen)
 {
     auto cascaded_configuration = Application::the().configuration_for_new_window();
     WindowConfiguration configuration {
         .x = hints.screen_x.has_value() ? hints.screen_x : cascaded_configuration.x,
         .y = hints.screen_y.has_value() ? hints.screen_y : cascaded_configuration.y,
     };
-    Application::the().new_window({}, configuration, IsPopupWindow::Yes, is_private, hub_view_id, ShowWindow::Yes, {}, [&](BrowserWindow& window) {
+    return Application::the().new_window({}, configuration, IsPopupWindow::Yes, is_private, hub_view_id, ShowWindow::Yes, {}, [&](BrowserWindow& window) {
         window.place_popup_window(hints, opener_screen);
     });
 }

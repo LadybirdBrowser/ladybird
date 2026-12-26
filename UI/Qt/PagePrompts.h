@@ -33,6 +33,10 @@ public:
     // The host shows the page. It owns the popovers, so it has to outlive this.
     PagePrompts(QWidget& host, WebContentView&, Function<void(Popover&)> place_popover);
 
+    // Called before a prompt opens.
+    Function<void()> on_open;
+    bool is_asking_user() const;
+
     // A permission prompt waits, unanswered, while the host is hidden or another window is active. A popup that comes
     // up over an inactive window is closed by the next click or activation anywhere else.
     void host_visibility_changed();

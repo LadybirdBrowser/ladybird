@@ -1555,9 +1555,9 @@ TEST_CASE(close_check_of_an_extension_window_approves_only_the_page_that_it_aske
     EXPECT(QTest::qWaitFor([&] { return !window; }));
 }
 
-static JavaScriptDialog& dialog_of_page(ExtensionWindow const& window)
+static JavaScriptDialog& dialog_of_page(auto const& window)
 {
-    for (auto* widget : window.view().findChildren<QWidget*>()) {
+    for (auto* widget : window.view().template findChildren<QWidget*>()) {
         if (auto* dialog = as_if<JavaScriptDialog>(widget))
             return *dialog;
     }
@@ -1580,7 +1580,7 @@ TEST_CASE(extension_window_shows_the_dialogs_of_its_page)
     EXPECT(QTest::qWaitFor([&] { return !window; }));
 }
 
-static void press_key_in_page(ExtensionWindow& window)
+static void press_key_in_page(auto& window)
 {
     QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, "a");
     QApplication::sendEvent(&window.view(), &press);
@@ -2226,4 +2226,87 @@ TEST_CASE(open_file_loads_the_chosen_file)
     static_cast<QDialog&>(*picker).accept();
     EXPECT(QTest::qWaitFor([&] { return tab->view().title() == "Chosen"_utf16; }));
     EXPECT(QTest::qWaitFor([&] { return !picker; }));
+}
+
+static auto delete_after_test(BrowserWindow& window)
+{
+    return ScopeGuard([window = QPointer { &window }] { delete window.data(); });
+}
+
+static constexpr auto page_that_asks_in_fullscreen = R"~~~(
+    <!doctype html>
+    <link rel="icon" href="data:,">
+    <title>window</title>
+    <input type="file">
+    <script>
+        const questions = {
+            "/alert": () => alert(),
+            "/confirm": () => confirm(),
+            "/prompt": () => prompt(),
+            "/file": () => document.querySelector("input").click(),
+            "/popup": () => open("about:blank", "", "width=200,height=200"),
+        };
+        addEventListener("fullscreenchange", () => document.title = document.fullscreenElement ? "fullscreen" : "window");
+        addEventListener("keydown", () => {
+            if (document.fullscreenElement)
+                questions[location.pathname]();
+            else
+                document.documentElement.requestFullscreen();
+        });
+    </script>
+)~~~"sv;
+
+static BrowserWindow& new_window_with_fullscreen_page(Test::PageServer const& server, StringView path)
+{
+    auto& window = Application::the().new_window({ server.url("127.0.0.1"sv, path) });
+    VERIFY(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+    press_key_in_page(window);
+    VERIFY(QTest::qWaitFor([&] { return window.view().title() == "fullscreen"_utf16; }));
+    EXPECT(window.isFullScreen());
+    return window;
+}
+
+TEST_CASE(a_page_leaves_fullscreen_when_it_asks_the_user_something)
+{
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = page_that_asks_in_fullscreen }; } };
+
+    for (auto path : { "/alert"sv, "/confirm"sv, "/prompt"sv }) {
+        auto& window = new_window_with_fullscreen_page(server, path);
+        auto cleanup = delete_after_test(window);
+        press_key_in_page(window);
+        auto& dialog = dialog_of_page(window);
+        VERIFY(QTest::qWaitFor([&] { return dialog.is_open(); }));
+        EXPECT(!window.isFullScreen());
+        dialog.dismiss();
+        EXPECT(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+    }
+
+    {
+        auto& window = new_window_with_fullscreen_page(server, "/file"sv);
+        auto cleanup = delete_after_test(window);
+        press_key_in_page(window);
+        VERIFY(QTest::qWaitFor([&] { return window.findChild<QFileDialog*>(); }));
+        EXPECT(!window.isFullScreen());
+        window.findChild<QFileDialog*>()->reject();
+        EXPECT(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+    }
+}
+
+TEST_CASE(a_page_leaves_fullscreen_when_it_opens_a_popup_window)
+{
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = page_that_asks_in_fullscreen }; } };
+    auto& window = new_window_with_fullscreen_page(server, "/popup"sv);
+    auto cleanup = delete_after_test(window);
+    auto windows_before = QApplication::topLevelWidgets();
+    press_key_in_page(window);
+    EXPECT(QTest::qWaitFor([&] { return window.view().title() == "window"_utf16; }));
+    EXPECT(!window.isFullScreen());
+
+    BrowserWindow* popup = nullptr;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (!windows_before.contains(widget) && is<BrowserWindow>(widget))
+            popup = as<BrowserWindow>(widget);
+    }
+    EXPECT(popup);
+    delete popup;
 }
