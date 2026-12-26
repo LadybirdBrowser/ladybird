@@ -301,6 +301,8 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
     ReadonlySpan<StyleSwap> all_swaps { swaps, swap_count };
     ReadonlySpan<u32> all_cleared_descendants { cleared_descendants, cleared_descendant_count };
     bool const may_have_later_passes = document.is_in_style_stabilization_epoch() || document.is_in_style_stabilization_feedback_epoch();
+    if (may_have_later_passes)
+        style_computer.make_room_for_transition_baselines(swap_count);
     size_t next_swap = 0;
     // Swaps in the styles up to the swap `end`, each element's at once.
     auto swap_in_styles_until = [&](size_t end, DOM::Element* first_element = nullptr) {

@@ -1283,31 +1283,44 @@ mod tests {
     }
 
     #[test]
-    fn empty_transition_baselines_keep_the_first_style_of_each_target() {
-        use crate::css::style::TransitionBaselines;
+    fn first_pass_transition_baselines_keep_the_first_style_of_each_target() {
+        use crate::css::style::{FfiTransitionBaseline, TransitionBaselines};
 
         let (mut engine, nodes) = document_with_children(2);
         let (root, child) = (nodes[0], nodes[1]);
         start_live(&mut engine, root);
         let record = live_record(&engine, root);
-        let key = |node: crate::css::style::tree::StyleNodeID, kind: u8| u64::from(node.raw()) << 8 | u64::from(kind);
-        let first = TransitionBaselines::for_targets_without_style(&[
-            key(root, u8::MAX),
-            key(child, 0),
-            key(child, u8::MAX),
-            key(child, 0),
-        ]);
+        let baseline = |node: crate::css::style::tree::StyleNodeID,
+                        kind: u8,
+                        record: Option<&std::sync::Arc<super::super::records::Record>>| {
+            FfiTransitionBaseline {
+                target: u64::from(node.raw()) << 8 | u64::from(kind),
+                before_change_style: record.map_or(std::ptr::null(), std::sync::Arc::as_ptr).cast(),
+            }
+        };
+        // SAFETY: `record` outlives the call.
+        let first = unsafe {
+            TransitionBaselines::of_first_pass(&[
+                baseline(root, u8::MAX, None),
+                baseline(child, 0, None),
+                baseline(child, u8::MAX, None),
+                baseline(child, 0, Some(&record)),
+                baseline(child, 2, Some(&record)),
+                baseline(child, 2, None),
+            ])
+        };
 
         engine.record_transition_baseline(root, u8::MAX, Some(record.clone()));
-        engine.record_empty_transition_baselines(&first);
+        engine.record_first_pass_transition_baselines(&first);
         engine.record_transition_baseline(child, u8::MAX, Some(record));
         assert!(engine.transition_baseline(root, u8::MAX).unwrap().is_some());
         assert!(engine.transition_baseline(child, u8::MAX).unwrap().is_none());
         assert!(engine.transition_baseline(child, 0).unwrap().is_none());
         assert!(engine.transition_baseline(child, 1).is_none());
+        assert!(engine.transition_baseline(child, 2).unwrap().is_some());
 
         engine.release_transition_baselines();
-        engine.record_empty_transition_baselines(&first);
+        engine.record_first_pass_transition_baselines(&first);
         assert!(engine.transition_baseline(root, u8::MAX).unwrap().is_none());
         engine.release_transition_baselines();
         assert!(engine.transition_baseline(child, 0).is_none());
