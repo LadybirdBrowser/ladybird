@@ -15,6 +15,7 @@ use crate::display_list::chunks::ChunkId;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, UniqueNodeId};
 use crate::display_list::storage::PackedChunkSize;
 use crate::visual_context::VisualContextTree;
+use ak::time::MonotonicTime;
 use libipc_rust::Attachment;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File};
 use std::sync::Arc;
@@ -42,6 +43,40 @@ pub type Media_VideoSinkHandle = crate::display_list::commands::VideoSinkHandle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
 pub struct Compositing_ScreenshotRequestId(pub u64);
+
+/// The pixels, which `ImageFrameHandle::receive()` maps.
+pub type Gfx_DecodedImageFrame = libimagedecoderclient_rust::frame::DecodedImageFrame;
+
+#[derive(Debug, Encode, Decode)]
+pub struct Compositing_DisplayListImageFrameResource {
+    pub id: ImageFrameResourceId,
+    pub frame: Gfx_DecodedImageFrame,
+}
+
+/// How an animated image moves through its frames.
+#[derive(Debug, Encode, Decode)]
+pub struct Compositing_ImageAnimation {
+    pub frame_durations_in_milliseconds: Vec<u32>,
+    /// How often it moves through all of them, or 0 for one that goes on forever.
+    pub loop_count: u32,
+    /// Without it, the image stays on the frame it shows.
+    pub start_time: Option<MonotonicTime>,
+}
+
+/// An image that the compositor has decoded while its display lists draw it.
+#[derive(Debug, Encode, Decode)]
+pub struct Compositing_EncodedImageResource {
+    pub id: ImageFrameResourceId,
+    /// The size of the image in its own pixels, of which the pixels it has at the time may be a reduction.
+    pub natural_size: Gfx_IntSize,
+    pub can_decode_at_reduced_sizes: bool,
+    /// The bytes of the image file, which only the image decoder reads.
+    pub encoded_data: Core_AnonymousBuffer,
+    /// The image decoded already, if it is, or the first frame of an animated image, which always has it.
+    pub pixels: Option<Gfx_DecodedImageFrame>,
+    /// Only for an animated image.
+    pub animation: Option<Compositing_ImageAnimation>,
+}
 
 /// Goes as whether it is valid, and as a bitmap if it is.
 pub type Gfx_ShareableBitmap = Option<SharedBitmap>;

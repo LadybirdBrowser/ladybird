@@ -1032,14 +1032,10 @@ extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 tok
     ReadonlySpan<Web::Compositor::FfiDrawnImage> staged_images { images, image_count };
     if (!Web::Compositor::register_images_with_compositor(message_poster, staged_images))
         return false;
-    Vector<Compositing::ImageFrameResourceId> staged_image_frame_ids;
-    staged_image_frame_ids.ensure_capacity(staged_images.size());
-    for (auto const& image : staged_images)
-        staged_image_frame_ids.unchecked_append(Compositing::ImageFrameResourceId { image.encoded_image ? image.encoded_image->id() : image.frame->id() });
     Optional<Gfx::ShareableBitmap> target;
     if (target_bitmap)
         target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), staged_image_frame_ids, move(target)));
+    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), move(target)));
     return message_poster.try_post(encoded_message);
 }
 

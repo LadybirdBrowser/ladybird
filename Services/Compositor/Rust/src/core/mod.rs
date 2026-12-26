@@ -36,7 +36,7 @@ use crate::host::{
 use crate::overlays::UIOverlays;
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::presenting::{ContextPresenting, PurgeableTiles};
-use crate::raster_host::{FfiDrawnResources, RasterHost};
+use crate::raster_host::{DrawnResourceIds, RasterHost};
 use crate::remote_layers::RemoteLayers;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
@@ -163,7 +163,7 @@ pub(crate) fn with_drawn_resources(
     clip_path_identities: &[u64],
     layer_filter_cache_keys: &[u64],
     keep_described_fonts: bool,
-    retain: impl FnOnce(FfiDrawnResources<'_>),
+    retain: impl FnOnce(DrawnResourceIds<'_>),
 ) {
     let ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| summary.map_or(&[][..], ids_of);
     let previous_ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| previous_summary.map_or(&[][..], ids_of);
@@ -171,13 +171,13 @@ pub(crate) fn with_drawn_resources(
     let video_sink_handles =
         union_of_drawn_ids(ids(|s| &s.video_sink_handles), previous_ids(|s| &s.video_sink_handles));
     image_frame_ids.extend_from_slice(previous_ids(|s| &s.image_frame_ids));
-    retain(FfiDrawnResources {
+    retain(DrawnResourceIds {
         keep_described_fonts,
-        font_ids: ak::Span::new(&font_ids),
-        image_frame_ids: ak::Span::new(&image_frame_ids),
-        video_sink_handles: ak::Span::new(&video_sink_handles),
-        clip_path_identities: ak::Span::new(clip_path_identities),
-        layer_filter_cache_keys: ak::Span::new(layer_filter_cache_keys),
+        font_ids: &font_ids,
+        image_frame_ids: &image_frame_ids,
+        video_sink_handles: &video_sink_handles,
+        clip_path_identities,
+        layer_filter_cache_keys,
     });
 }
 
@@ -339,7 +339,7 @@ impl CompositorCore {
         self.update_scroll_capabilities(now);
         self.schedule_update_of_unpainted_video_sinks_if_needed();
         self.finish_entry(now);
-        self.host.destroy_raster_targets_of_context(context_id);
+        self.raster.destroy_targets_of_context(context_id);
     }
 
     pub fn forget_web_content_client(&mut self, client: WebContentClientId, now: MonotonicTime) {
@@ -349,6 +349,7 @@ impl CompositorCore {
         self.canvas_captures.borrow_mut().forget_client(client);
         self.webgl_contexts().forget_client(client);
         self.forget_images_of_client(client);
+        self.raster.resources().forget_client(client);
         self.forget_placeholder_canvases_of_client(client);
         self.raster.canvas_surfaces().forget_client(client);
         self.forget_canvases_of_client(client);
@@ -810,7 +811,7 @@ impl CompositorCore {
             &context.clip_path_identities_drawn(),
             &context.layer_filter_cache_keys_drawn(),
             keep_described_fonts,
-            |resources| self.raster.set_drawn_resources(context_id, &resources),
+            |ids| self.raster.keep_only_drawn_resources(context_id, &ids),
         );
         if let Some(presenting) = presenting {
             presenting.borrow().forget_vector_images_other_than(&union_of_drawn_ids(

@@ -67,7 +67,7 @@ pub(super) struct AnimatedImages {
 }
 
 impl CompositorCore {
-    pub fn register_animated_image(
+    pub(super) fn register_animated_image(
         &self,
         client: WebContentClientId,
         id: u64,

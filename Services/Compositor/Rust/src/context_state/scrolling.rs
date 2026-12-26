@@ -1053,8 +1053,6 @@ mod tests {
         false
     }
     unsafe extern "C" fn set_font_service(_: *mut c_void, _: FfiTransportHandle, _: NativeHandle, _: u64, _: u64) {}
-    unsafe extern "C" fn create_raster_targets_of_context(_: *mut c_void, _: u64, _: u64) {}
-    unsafe extern "C" fn destroy_raster_targets_of_context(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn set_timer(_: *mut c_void, _: u64, _: i64) {}
     unsafe extern "C" fn cancel_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn destroy_timer(_: *mut c_void, _: u64) {}
@@ -1070,17 +1068,6 @@ mod tests {
         _: unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
     ) {
     }
-    unsafe extern "C" fn replace_pixels_of_image(
-        _: *mut c_void,
-        _: u64,
-        _: u64,
-        _: *const c_void,
-        _: bool,
-        _: *mut c_void,
-        _: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u64>),
-    ) {
-    }
-
     #[derive(Default)]
     struct RecordedAsyncScrollUpdates {
         completed_operation_ids: Vec<AsyncScrollOperationID>,
@@ -1103,13 +1090,10 @@ mod tests {
                     destroy_web_content_client,
                     handle_message_from_web_content,
                     set_font_service,
-                    create_raster_targets_of_context,
-                    destroy_raster_targets_of_context,
                     set_timer,
                     cancel_timer,
                     destroy_timer,
                     shape_overlay_label,
-                    replace_pixels_of_image,
                 })
             };
             let mut context = ContextState::new(

@@ -108,40 +108,12 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::DisplayListImageFrameResourc
 }
 
 template<>
-ErrorOr<Compositing::DisplayListImageFrameResource> decode(Decoder& decoder)
-{
-    auto id = TRY(decoder.decode<Compositing::ImageFrameResourceId>());
-    auto frame = TRY(decoder.decode<Gfx::DecodedImageFrame>());
-
-    return Compositing::DisplayListImageFrameResource {
-        .id = id,
-        .frame = move(frame),
-    };
-}
-
-template<>
 ErrorOr<void> encode(Encoder& encoder, Compositing::ImageAnimation const& animation)
 {
     TRY(encoder.encode(animation.frame_durations_in_milliseconds));
     TRY(encoder.encode(animation.loop_count));
     TRY(encoder.encode(animation.start_time));
     return {};
-}
-
-template<>
-ErrorOr<Compositing::ImageAnimation> decode(Decoder& decoder)
-{
-    auto frame_durations_in_milliseconds = TRY(decoder.decode<Vector<u32>>());
-    if (frame_durations_in_milliseconds.is_empty())
-        return Error::from_string_literal("IPC: Image animation without frames");
-    auto loop_count = TRY(decoder.decode<u32>());
-    auto start_time = TRY(decoder.decode<Optional<MonotonicTime>>());
-
-    return Compositing::ImageAnimation {
-        .frame_durations_in_milliseconds = move(frame_durations_in_milliseconds),
-        .loop_count = loop_count,
-        .start_time = start_time,
-    };
 }
 
 template<>
@@ -154,32 +126,6 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::EncodedImageResource const& 
     TRY(encoder.encode(resource.pixels));
     TRY(encoder.encode(resource.animation));
     return {};
-}
-
-template<>
-ErrorOr<Compositing::EncodedImageResource> decode(Decoder& decoder)
-{
-    auto id = TRY(decoder.decode<Compositing::ImageFrameResourceId>());
-    auto natural_size = TRY(decoder.decode<Gfx::IntSize>());
-    if (natural_size.is_empty())
-        return Error::from_string_literal("IPC: Invalid natural size of an encoded image");
-    auto can_decode_at_reduced_sizes = TRY(decoder.decode<bool>());
-    auto encoded_data = TRY(decoder.decode<Core::AnonymousBuffer>());
-    if (!encoded_data.is_valid())
-        return Error::from_string_literal("IPC: Encoded image without its data");
-    auto pixels = TRY(decoder.decode<Optional<Gfx::DecodedImageFrame>>());
-    auto animation = TRY(decoder.decode<Optional<Compositing::ImageAnimation>>());
-    if (animation.has_value() && (!pixels.has_value() || pixels->size() != natural_size))
-        return Error::from_string_literal("IPC: Animated image without its first frame");
-
-    return Compositing::EncodedImageResource {
-        .id = id,
-        .natural_size = natural_size,
-        .can_decode_at_reduced_sizes = can_decode_at_reduced_sizes,
-        .encoded_data = move(encoded_data),
-        .pixels = move(pixels),
-        .animation = move(animation),
-    };
 }
 
 }

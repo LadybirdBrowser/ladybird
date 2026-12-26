@@ -101,16 +101,8 @@ COMPOSITING_API ErrorOr<Compositing::TypefaceRegistration> decode(Decoder&);
 template<>
 COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::DisplayListImageFrameResource const&);
 template<>
-COMPOSITING_API ErrorOr<Compositing::DisplayListImageFrameResource> decode(Decoder&);
-
-template<>
 COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::ImageAnimation const&);
 template<>
-COMPOSITING_API ErrorOr<Compositing::ImageAnimation> decode(Decoder&);
-
-template<>
 COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::EncodedImageResource const&);
-template<>
-COMPOSITING_API ErrorOr<Compositing::EncodedImageResource> decode(Decoder&);
 
 }

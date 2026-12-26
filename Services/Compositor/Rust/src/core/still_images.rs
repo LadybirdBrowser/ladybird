@@ -8,16 +8,22 @@
 //! each is decoded, at which of its reduced sizes, and when its pixels are let go of again. The host keeps the pixels.
 
 use super::CompositorCore;
+use super::animated_image::AnimatedImage;
 use super::image_decoders::{ImageDecoders, reduced_size, reduction_denominator_giving};
+use super::messages::receive_image_frame;
 use crate::host::{Host, Timer, WebContentClientId};
 use crate::presenting::PurgeableTiles;
+use crate::raster_host::RasterHost;
 use ak::time::{Duration, MonotonicTime};
+use libcompositing_rust::display_list::commands::ImageFrameResourceId;
 use libcompositing_rust::display_list::image_draw_scales::largest_draw_scales_of_images;
+use libcompositing_rust::ipc_types::Compositing_EncodedImageResource;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::DecodeStillImageResponse;
 use libcompositing_rust::scrolling::CompositorContextId;
 use libcompositing_rust::visual_context::VisualContextTree;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::IntSize;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::{Misbehavior, Reply};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -291,7 +297,7 @@ impl StillImagesOfClient {
     fn discard_idle_pixels(
         &mut self,
         client: WebContentClientId,
-        host: &Host,
+        raster: &RasterHost,
         budget: usize,
         idle_time: Duration,
         now: MonotonicTime,
@@ -316,7 +322,7 @@ impl StillImagesOfClient {
             }
             size -= image.size_of_pixels();
             image.pixels_at = None;
-            host.replace_pixels_of_image(client, id, None, true);
+            raster.replace_pixels_of_image(client, id, None, true);
             discarded += 1;
         }
         discarded
@@ -406,7 +412,7 @@ impl CompositorCore {
                     image.hold = None;
                 }
             }
-            images.discard_idle_pixels(client, &self.host, BUDGET_FOR_PIXELS, IDLE_TIME_BEFORE_DISCARD, now);
+            images.discard_idle_pixels(client, &self.raster, BUDGET_FOR_PIXELS, IDLE_TIME_BEFORE_DISCARD, now);
             images.start_decodes(client, &self.host, &self.image_decoders);
         }
         self.schedule_update_of_still_images();
@@ -530,8 +536,64 @@ impl CompositorCore {
         });
     }
 
+    pub(super) fn register_encoded_image(
+        &self,
+        client: WebContentClientId,
+        image: Compositing_EncodedImageResource,
+    ) -> Result<(), Misbehavior> {
+        let Compositing_EncodedImageResource {
+            id: ImageFrameResourceId(id),
+            natural_size,
+            can_decode_at_reduced_sizes,
+            encoded_data,
+            pixels,
+            animation,
+        } = image;
+        if natural_size.width <= 0 || natural_size.height <= 0 || encoded_data.shared_memory.is_none() {
+            return Err(Misbehavior(
+                "WebContent registered an encoded image without its size or data",
+            ));
+        }
+        let frame = pixels.map(receive_image_frame).transpose()?;
+        let is_registered = match (animation, &frame) {
+            (None, frame) => {
+                let size_of_pixels = frame.as_ref().map(ImageFrameHandle::size);
+                self.register_still_image(
+                    client,
+                    id,
+                    encoded_data,
+                    natural_size,
+                    can_decode_at_reduced_sizes,
+                    size_of_pixels,
+                )
+            }
+            (Some(animation), Some(first_frame))
+                if first_frame.size() == natural_size && !animation.frame_durations_in_milliseconds.is_empty() =>
+            {
+                let image = AnimatedImage::new(
+                    first_frame.clone(),
+                    animation.frame_durations_in_milliseconds,
+                    animation.loop_count,
+                    animation.start_time,
+                );
+                self.register_animated_image(client, id, encoded_data, natural_size, image);
+                true
+            }
+            (Some(_), _) => false,
+        };
+        if !is_registered {
+            return Err(Misbehavior(
+                "WebContent registered an encoded image with pixels of another one, or without its first frame",
+            ));
+        }
+        self.raster
+            .resources()
+            .register_image_frame(client, id, natural_size, frame);
+        Ok(())
+    }
+
     /// Answers false for pixels that no reduction of the image has.
-    pub fn register_still_image(
+    fn register_still_image(
         &self,
         client: WebContentClientId,
         id: u64,
@@ -564,11 +626,12 @@ impl CompositorCore {
         true
     }
 
-    pub fn unregister_encoded_image(&self, client: WebContentClientId, id: u64) {
+    pub(super) fn unregister_image(&self, client: WebContentClientId, id: u64) {
         let _entered = self.enter();
 
         self.unregister_still_image(client, id);
         self.unregister_animated_image(client, id);
+        self.raster.resources().unregister_image_frame(client, id);
     }
 
     fn unregister_still_image(&self, client: WebContentClientId, id: u64) {
@@ -707,12 +770,12 @@ impl CompositorCore {
         }
         self.change_still_images_of(client, |images| {
             if !includes_needed_pixels {
-                return images.discard_idle_pixels(client, &self.host, 0, Duration::zero(), MonotonicTime::now());
+                return images.discard_idle_pixels(client, &self.raster, 0, Duration::zero(), MonotonicTime::now());
             }
             let mut discarded = 0;
             for (&id, image) in &mut images.images {
                 if image.pixels_at.take().is_some() {
-                    self.host.replace_pixels_of_image(client, id, None, true);
+                    self.raster.replace_pixels_of_image(client, id, None, true);
                     discarded += 1;
                 }
             }

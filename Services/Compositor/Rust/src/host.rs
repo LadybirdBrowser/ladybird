@@ -21,7 +21,6 @@ use libcompositing_rust::ipc_types::{
 };
 use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
-use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::CallId;
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::ReceivedMessage;
@@ -167,10 +166,6 @@ pub struct FfiCompositorCoreHost {
         unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>) -> bool,
     /// Arguments: the end of the channel to the font service, and its catalog, whose size and generation follow.
     pub set_font_service: unsafe extern "C" fn(*mut c_void, FfiTransportHandle, NativeHandle, u64, u64),
-    /// Makes what a context of a client is painted with, before the core has the context.
-    pub create_raster_targets_of_context: unsafe extern "C" fn(*mut c_void, u64, u64),
-    /// Lets go of that again, once the core no longer has the context.
-    pub destroy_raster_targets_of_context: unsafe extern "C" fn(*mut c_void, u64),
     /// Arguments: the number of the timer, and the delay in nanoseconds. Setting a timer again replaces its delay, and
     /// a timer that fires calls `compositor_core_timer_fired` with its number.
     pub set_timer: unsafe extern "C" fn(*mut c_void, u64, i64),
@@ -189,18 +184,6 @@ pub struct FfiCompositorCoreHost {
         ak::Span<'_, u8>,
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
-    ),
-    /// Arguments: the client, the id of an image it registered, the `Gfx::DecodedImageFrame` that the image now shows, or null
-    /// for none, whether to forget what was made from the pixels that it had, and what receives the ids of the contexts that
-    /// draw the image.
-    pub replace_pixels_of_image: unsafe extern "C" fn(
-        *mut c_void,
-        u64,
-        u64,
-        *const c_void,
-        bool,
-        *mut c_void,
-        unsafe extern "C" fn(*mut c_void, ak::Span<'_, u64>),
     ),
 }
 
@@ -356,16 +339,6 @@ impl Host {
         });
     }
 
-    pub fn create_raster_targets_of_context(&self, context_id: CompositorContextId, client_id: WebContentClientId) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.create_raster_targets_of_context)(self.ffi.host, context_id.0, client_id.0) };
-    }
-
-    pub fn destroy_raster_targets_of_context(&self, context_id: CompositorContextId) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.destroy_raster_targets_of_context)(self.ffi.host, context_id.0) };
-    }
-
     /// A client without a render clock channel hears nothing.
     pub fn post_to_render_clock_of_web_content<M: EndpointMessage<Endpoint = render_clock_client::Endpoint>>(
         &self,
@@ -471,35 +444,6 @@ impl Host {
 
     pub fn timer_of_number(&self, number: u64) -> Option<Timer> {
         self.timer_numbers.borrow().timer_of_number.get(&number).copied()
-    }
-
-    /// Answers which contexts draw the image.
-    pub fn replace_pixels_of_image(
-        &self,
-        client_id: WebContentClientId,
-        id: u64,
-        frame: Option<&ImageFrameHandle>,
-        forgets_images_of_old_pixels: bool,
-    ) -> Vec<CompositorContextId> {
-        unsafe extern "C" fn receive(receiver: *mut c_void, context_ids: ak::Span<'_, u64>) {
-            // SAFETY: The receiver is the list below.
-            let receiver = unsafe { &mut *receiver.cast::<Vec<CompositorContextId>>() };
-            receiver.extend(context_ids.as_slice().iter().copied().map(CompositorContextId));
-        }
-        let mut context_ids: Vec<CompositorContextId> = Vec::new();
-        // SAFETY: The host outlives this, copies the frame, and calls back during the call.
-        unsafe {
-            (self.ffi.replace_pixels_of_image)(
-                self.ffi.host,
-                client_id.0,
-                id,
-                frame.map_or(std::ptr::null(), ImageFrameHandle::as_raw),
-                forgets_images_of_old_pixels,
-                (&raw mut context_ids).cast(),
-                receive,
-            );
-        }
-        context_ids
     }
 
     pub fn overlay_label_shaper(&self, context_id: CompositorContextId) -> ContextOverlayLabelShaper<'_> {

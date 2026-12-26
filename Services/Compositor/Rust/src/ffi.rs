@@ -7,19 +7,14 @@
 //! The entry points of the compositor's logic for the C++ of the Compositor around it, which calls them from its event
 //! loop only.
 
-use crate::core::animated_image::AnimatedImage;
 use crate::core::video_sinks::VideoSinks;
 use crate::core::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{FfiCompositorCoreHost, Host, WebContentClientId};
-use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
+use crate::raster_host::{FfiRasterHost, RasterHost};
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
 use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity};
-use libcore_rust::anonymous_buffer::AnonymousBuffer;
-use libgfx_rust::IntSize;
-use libgfx_rust::image_frame::ImageFrameHandle;
-use std::ffi::c_void;
 use std::rc::Rc;
 
 fn time(nanoseconds: i64) -> MonotonicTime {
@@ -141,93 +136,4 @@ pub extern "C" fn compositor_core_check_context_owner(
         CompositorContextId(context_id),
         WebContentClientId(web_content_client_id),
     )
-}
-
-/// Shared memory that the caller lends.
-#[repr(C)]
-pub struct FfiSharedMemory {
-    descriptor: NativeHandle,
-    size: u64,
-}
-
-impl FfiSharedMemory {
-    /// # Safety
-    ///
-    /// The descriptor must be open.
-    unsafe fn share(&self) -> AnonymousBuffer {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { AnonymousBuffer::share_lent(self.descriptor, self.size) }
-    }
-}
-
-/// Has the core decide when the still image that the client registered is decoded. The size of the pixels that it has is empty
-/// for one without any. Answers false for pixels that no reduction of the image has.
-///
-/// # Safety
-///
-/// The caller must lend the encoded data for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_register_still_image(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    image_id: u64,
-    encoded_data: FfiSharedMemory,
-    natural_size: IntSize,
-    can_decode_at_reduced_sizes: bool,
-    size_of_pixels: IntSize,
-) -> bool {
-    core.register_still_image(
-        WebContentClientId(web_content_client_id),
-        image_id,
-        // SAFETY: Guaranteed by the caller.
-        unsafe { encoded_data.share() },
-        natural_size,
-        can_decode_at_reduced_sizes,
-        (size_of_pixels != IntSize::default()).then_some(size_of_pixels),
-    )
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_unregister_encoded_image(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    image_id: u64,
-) {
-    core.unregister_encoded_image(WebContentClientId(web_content_client_id), image_id);
-}
-
-/// Has the core move an animated image through its frames.
-///
-/// # Safety
-///
-/// The caller must lend the encoded data for the call. `first_frame` must point to a live `Gfx::DecodedImageFrame` of the size
-/// of the image, and `start_time_nanoseconds` must be null or valid.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_register_animated_image(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    image_id: u64,
-    encoded_data: FfiSharedMemory,
-    first_frame: *const c_void,
-    frame_durations_in_milliseconds: ak::Span<'_, u32>,
-    loop_count: u32,
-    start_time_nanoseconds: *const i64,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (encoded_data, first_frame, start_time) = unsafe {
-        (
-            encoded_data.share(),
-            ImageFrameHandle::retain(first_frame),
-            start_time_nanoseconds.as_ref().copied(),
-        )
-    };
-    let durations = frame_durations_in_milliseconds.as_slice().to_vec();
-    let start_time = start_time.map(MonotonicTime::from_nanoseconds);
-    core.register_animated_image(
-        WebContentClientId(web_content_client_id),
-        image_id,
-        encoded_data,
-        first_frame.size(),
-        AnimatedImage::new(first_frame, durations, loop_count, start_time),
-    );
 }

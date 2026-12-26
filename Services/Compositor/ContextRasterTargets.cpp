@@ -39,11 +39,6 @@ void ContextRasterTargets::retain_only_fonts(ReadonlySpan<u64> font_ids, bool ke
     m_raster_cache.forget_fonts(m_fonts.retain_only(retained_ids.span()));
 }
 
-void ContextRasterTargets::retain_only_image_frames(ReadonlySpan<u64> image_frame_ids)
-{
-    m_raster_cache.forget_image_frames(m_image_frames.retain_only(image_frame_ids));
-}
-
 void ContextRasterTargets::forget_images()
 {
     m_raster_cache.forget_images();
