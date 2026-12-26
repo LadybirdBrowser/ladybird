@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const name of ["Adlam", "ADLAM", "adlam", "Agaw", "BINARY", "MyStyle"]) {
+            sheet.replaceSync(`
+                @counter-style custom { system: cyclic; symbols: "A"; }
+                @counter-style example { system: extends ${name}; fallback: ${name}; }
+                li { list-style-type: ${name}; content: counter(level, ${name}); }
+            `);
+            const [rule, example, list] = sheet.cssRules;
+            rule.name = name;
+            println(`${name}: ${rule.name}, ${example.system}, ${example.fallback}`);
+            println(`${list.style.listStyleType}, ${list.style.content}`);
+        }
+    });
+</script>
