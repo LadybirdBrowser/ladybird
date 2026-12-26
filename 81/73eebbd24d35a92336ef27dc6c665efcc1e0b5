@@ -1,0 +1,21 @@
+When the user presses Back twice in quick succession, Ladybird goes back
+two pages, also if the page that got the second press answers it only
+after the first press has led to another page. Chrome 159.0.8154.110 and
+Firefox 162.0.1 went back two pages in all five runs each, both with
+Cmd+Left and with a mouse’s Back button. In those runs, the page before
+was already showing by the time of the second press — so they don’t
+show what either browser does with a second press answered late.
+
+When the page navigates to another page while a press is pending,
+Ladybird drops the press. Chrome stayed on the new page as well. In its
+source, RenderWidgetHostImpl::OnKeyboardEventAck() passes on a key press
+that the page didn’t cancel only if the page’s widget isn’t hidden.
+Firefox went back from the new page in all five runs. For a key press,
+BrowserParent::RecvReplyKeyEvent() dispatches the event again in the
+browser’s own window, and BrowserCommands.back() then acts on whichever
+page the tab shows by that time. Ladybird deliberately differs, since
+the user pressed Back to leave the earlier page, and not the new one.
+
+WebKit wasn’t run. In its source, WebViewImpl::doneWithKeyEvent() sends
+a key press that the page didn’t handle to the application again, and
+the application decides what the press does.
