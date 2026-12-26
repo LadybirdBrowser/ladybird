@@ -34,11 +34,11 @@ addEventListener("message", async event => {
         })}`
     );
     lines.push(`title after args: ${await run({ func: () => document.title })}`);
-    lines.push(`files: ${await run({ files: ["war/scripting/first.js", "/war/scripting/second.js"] })}`);
+    lines.push(`files: ${await run({ files: ["./scripting/first.js", "/war/scripting/second.js"] })}`);
     lines.push(
-        `toJSON of an earlier file: ${await run({ files: ["war/scripting/to-json.js", "war/scripting/to-json-ran.js"] })}`
+        `toJSON of an earlier file: ${await run({ files: ["scripting/to-json.js", "scripting/to-json-ran.js"] })}`
     );
-    lines.push(`earlier file throws: ${await run({ files: ["war/scripting/throws.js", "war/scripting/second.js"] })}`);
+    lines.push(`earlier file throws: ${await run({ files: ["scripting/throws.js", "scripting/second.js"] })}`);
     lines.push(`all frames: ${await run({ func: () => location.hostname }, { allFrames: true })}`);
     const documents = await browser.scripting.executeScript({
         target: { tabId: tab.id, allFrames: true },
@@ -95,6 +95,10 @@ addEventListener("message", async event => {
     const css = { target: { tabId: tab.id }, css: "body { color: rgb(1, 2, 3) }" };
     lines.push(`insertCSS: ${await describe(browser.scripting.insertCSS(css))}, color ${await color()}`);
     lines.push(`removeCSS: ${await describe(browser.scripting.removeCSS(css))}, color ${await color()}`);
+    const sheet = { target: css.target, files: Object.freeze(["scripting/registered.css"]) };
+    lines.push(`insertCSS file: ${await describe(browser.scripting.insertCSS(sheet))}, color ${await color()}`);
+    const sameSheet = { target: css.target, files: ["./scripting/registered.css"] };
+    lines.push(`removeCSS file: ${await describe(browser.scripting.removeCSS(sameSheet))}, color ${await color()}`);
     const frameCss = { ...css, target: { tabId: tab.id, documentIds: [frameDocumentId] } };
     const colors = () => run({ func: () => getComputedStyle(document.body).color }, { allFrames: true });
     lines.push(`insertCSS by document: ${await describe(browser.scripting.insertCSS(frameCss))}, ${await colors()}`);
@@ -110,11 +114,11 @@ addEventListener("message", async event => {
         `removeCSS of the user origin: ${await describe(browser.scripting.removeCSS(userCss))}, color ${await color()}`
     );
 
-    lines.push(`func and files: ${await run({ func: () => 1, files: ["war/scripting/first.js"] })}`);
+    lines.push(`func and files: ${await run({ func: () => 1, files: ["scripting/first.js"] })}`);
     lines.push(`neither: ${await run({})}`);
-    lines.push(`args with files: ${await run({ files: ["war/scripting/first.js"], args: [1] })}`);
+    lines.push(`args with files: ${await run({ files: ["scripting/first.js"], args: [1] })}`);
     lines.push(`file of another: ${await run({ files: ["https://example.com/a.js"] })}`);
-    lines.push(`missing file: ${await run({ files: ["war/scripting/missing.js"] })}`);
+    lines.push(`missing file: ${await run({ files: ["scripting/missing.js"] })}`);
     lines.push(`allFrames and frameIds: ${await run({ func: () => 1 }, { allFrames: true, frameIds: [0] })}`);
     const ownTab = await browser.tabs.getCurrent();
     lines.push(
