@@ -18,6 +18,7 @@
 #include <LibURL/Site.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/BuildInformation.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -114,7 +115,7 @@ void Extension::read_permission_state()
     m_uses_request_rules = info.uses_request_rules;
     m_uses_web_navigation = info.uses_web_navigation;
     for (auto* bootstrap_json : { &m_api_bootstrap_json, &m_private_api_bootstrap_json }) {
-        FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), bootstrap_json == &m_private_api_bootstrap_json, bootstrap_json, [](void* context, FFI::FfiBytes json) {
+        FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), bytes_of(LADYBIRD_COMMIT), bootstrap_json == &m_private_api_bootstrap_json, bootstrap_json, [](void* context, FFI::FfiBytes json) {
             *static_cast<String*>(context) = string_of(json);
         });
     }

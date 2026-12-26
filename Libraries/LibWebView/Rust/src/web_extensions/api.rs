@@ -71,6 +71,8 @@ const MAX_NAME_LENGTH: usize = 64;
 pub struct BrowserInfo<'a> {
     pub name: &'a str,
     pub version: &'a str,
+    /// The revision shown in about:version.
+    pub build_id: &'a str,
 }
 
 /// The most languages of the operating system that extensions see.
@@ -108,7 +110,12 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo, i
         "baseURL": base_url,
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
         // NB: The browser has no build ID to give.
-        "browserInfo": { "name": browser.name, "vendor": browser.name, "version": browser.version },
+        "browserInfo": {
+            "name": browser.name,
+            "vendor": browser.name,
+            "version": browser.version,
+            "buildID": browser.build_id,
+        },
         "manifest": extension.manifest_json,
         "messages": extension.messages.bootstrap_catalog(),
         "dataCollection": {

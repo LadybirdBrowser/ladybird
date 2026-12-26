@@ -47,6 +47,7 @@ unexpected callback: TypeError
 runtime.nothing: undefined
 runtime.getBrowserInfo(): Ladybird, Ladybird, version: true
 chrome.runtime.getBrowserInfo: function
+browser build ID: true, same in chrome: true
 chrome callback: string, lastError: undefined
 chrome callback of a failed call: lastError: Too many arguments
 about:blank frame: string
