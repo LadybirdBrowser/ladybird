@@ -63,6 +63,11 @@
             await check(`extra ${method} argument`, method, id, {});
         await check("extra discard argument", "discard", [], {});
         await check("null callback to promise-only discard", "discard", [], null);
+        await check("missing get ID", "get");
+        await check("boxed discard ID", "discard", new Number(id));
+        await check("invalid warmup ID", "warmup", 1.5);
+        await check("sparse remove list", "remove", Array(1));
+        await check("out of range ungroup ID", "ungroup", [2 ** 53]);
 
         const other = await tabs.create({ url: "about:blank", active: false });
         await check("extra remove argument", "remove", other.id, {});
@@ -72,9 +77,24 @@
                 () => false
             )}`
         );
-        await tabs.remove(other.id).catch(() => {});
+        // An array is read as a sequence of IDs. Its JSON representation can even name a different tab.
+        const ids = [other.id];
+        let calls = 0;
+        ids.toJSON = () => {
+            ++calls;
+            return [id];
+        };
+        await tabs.remove(ids);
+        const exists = tabId =>
+            tabs.get(tabId).then(
+                () => true,
+                () => false
+            );
+        const removed = !(await exists(other.id));
+        lines.push(`removed intended tab: ${removed}, kept other: ${await exists(id)}, toJSON: ${calls}`);
+        if (!removed) await tabs.remove(other.id);
     } finally {
-        await tabs.remove(id);
+        await tabs.remove(id).catch(() => {});
         parent.postMessage(lines, "*");
     }
 })();

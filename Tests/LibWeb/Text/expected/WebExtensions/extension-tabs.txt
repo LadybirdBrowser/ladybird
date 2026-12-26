@@ -39,7 +39,7 @@ duplicate history length: 2
 back in duplicate: ID first, original unchanged: true
 ungroup: undefined
 ungroup several: undefined
-ungroup empty: error: At least one tab ID is required
+ungroup empty: sync TypeError
 ungroup missing: error: Invalid tab ID: 999999
 discard none: undefined
 discard missing: error: Invalid tab ID: 999999
@@ -69,7 +69,7 @@ opener after close: undefined
 query after close: 0
 duplicate kept mute: true
 remove none: undefined
-get not a tab: error: -5 is not a tab ID
+get not a tab: sync TypeError
 create javascript: error: The extension may not open javascript:void 0
 create from the opener: in the window: false, pinned: false
 create in the window: in the window: false, pinned: false
