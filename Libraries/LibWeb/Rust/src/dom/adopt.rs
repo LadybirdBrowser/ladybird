@@ -17,6 +17,8 @@
 use core::ptr::NonNull;
 
 use super::attr::for_each_attribute_node;
+use super::document_shadow_roots;
+use super::document_shadow_roots::ShadowRootList;
 use super::element::is_custom;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_factory::ElementRegistry;
@@ -105,20 +107,24 @@ fn adopt_from_other_document(
         // A sheet adopted into a shadow root travels with it, and its identity in the style engine
         // belongs to the document it is leaving. Give it up here, while that document is still the
         // one the sheet answers to, and take a new one below.
-        for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
-            let Some(shadow_root) = inclusive_descendant.shadow_root_core() else {
-                return;
-            };
-            // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
-            if !keeps_adopted_style_sheets {
-                if let Some(adopted_style_sheets) = shadow_root.adopted_style_sheets().get() {
-                    hooks::clear_adopted_style_sheets(main_thread, adopted_style_sheets);
+        // OPTIMIZATION: Few documents have a shadow root, and the old one lists all of its own, also those in subtrees that
+        //               are not connected.
+        if document_shadow_roots::first(old_document, ShadowRootList::All).is_some() {
+            for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
+                let Some(shadow_root) = inclusive_descendant.shadow_root_core() else {
+                    return;
+                };
+                // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
+                if !keeps_adopted_style_sheets {
+                    if let Some(adopted_style_sheets) = shadow_root.adopted_style_sheets().get() {
+                        hooks::clear_adopted_style_sheets(main_thread, adopted_style_sheets);
+                    }
+                    return;
                 }
-                return;
-            }
-            shadow_roots_with_adopted_sheets.push(inclusive_descendant);
-            crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(inclusive_descendant, false);
-        });
+                shadow_roots_with_adopted_sheets.push(inclusive_descendant);
+                crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(inclusive_descendant, false);
+            });
+        }
 
         // NB: The nodes of the subtree all have the same node document, so this is the same for each of them.
         // SAFETY: The documents are live.
