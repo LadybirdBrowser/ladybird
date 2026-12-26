@@ -12,6 +12,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use serde_json::{Map, Value, json};
 
+use super::api::{MAX_TIME, time_of};
+
 /// The number of pages that history.search() finds when the query names none, as in the other browser.
 const DEFAULT_MAX_RESULTS: u64 = 100;
 
@@ -25,9 +27,6 @@ pub const MAX_TEXT_LENGTH: usize = 1024;
 /// The most words of the text of a query, as the history matches each of them.
 pub const MAX_WORDS: usize = 16;
 
-/// The earliest and the latest times that a date of JavaScript can be, in milliseconds since the epoch.
-const MAX_TIME: i64 = 8_640_000_000_000_000;
-
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 /// What history.search() asks the UI for: the pages whose URL or title contain the text, last visited between the
@@ -38,18 +37,6 @@ pub struct Search {
     pub start_time: i64,
     pub end_time: i64,
     pub max_results: u32,
-}
-
-fn time_of(value: Option<&Value>, name: &str) -> Result<Option<i64>, String> {
-    match value {
-        None | Some(Value::Null) => Ok(None),
-        // NB: The renderer gives a Date or a string as the number of milliseconds that it stands for.
-        Some(Value::Number(number)) => match number.as_f64() {
-            Some(time) if time.is_finite() && time.abs() <= MAX_TIME as f64 => Ok(Some(time.floor() as i64)),
-            _ => Err(format!("{name} is not a valid date")),
-        },
-        Some(_) => Err(format!("{name} is not a valid date")),
-    }
 }
 
 /// Reads the arguments of history.search() at the time `now`, in milliseconds since the epoch.

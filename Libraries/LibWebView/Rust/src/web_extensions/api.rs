@@ -67,6 +67,21 @@ const MAX_COOKIES_ARGUMENTS_LENGTH: usize = 64 * 1024;
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
 
+/// The earliest and the latest times that a date of JavaScript can be, in milliseconds since the epoch.
+pub(super) const MAX_TIME: i64 = 8_640_000_000_000_000;
+
+pub(super) fn time_of(value: Option<&Value>, name: &str) -> Result<Option<i64>, String> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        // NB: The renderer gives a Date or a string as the number of milliseconds that it stands for.
+        Some(Value::Number(number)) => match number.as_f64() {
+            Some(time) if time.is_finite() && time.abs() <= MAX_TIME as f64 => Ok(Some(time.floor() as i64)),
+            _ => Err(format!("{name} is not a valid date")),
+        },
+        Some(_) => Err(format!("{name} is not a valid date")),
+    }
+}
+
 /// The browser, as extensions see it.
 pub struct BrowserInfo<'a> {
     pub name: &'a str,
