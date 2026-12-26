@@ -10,6 +10,7 @@
 #include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibURL/InternalURLs.h>
 #include <LibUnicode/DisplayNames.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
@@ -642,7 +643,7 @@ void RemoteView::did_visit_page(URL::URL const& url, Optional<String> const& tit
     history.record_visit(url, title, UnixDateTime::now(), transition);
     // NB: Extensions hear only of the visits that the history kept.
     if (auto entry = history.entry_for_url(url); entry.has_value())
-        HubConnection::the().async_history_page_visited({ .url = entry->url, .title = entry->title, .visit_count = entry->visit_count, .last_visit_time = entry->last_visited_time });
+        HubConnection::the().async_history_page_visited(WebView::ExtensionPlaces::history_page(*entry));
 }
 
 void RemoteView::did_change_visited_page_title(URL::URL const& url, String const& title)

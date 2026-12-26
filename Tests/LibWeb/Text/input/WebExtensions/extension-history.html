@@ -37,7 +37,7 @@
             const message = await nextMessage(message => message.id === id);
             if (message.error !== undefined) return `error: ${message.error}`;
             return message.result
-                .map(item => `${item.url} "${item.title}" visits=${item.visitCount} at=${item.lastVisitTime}`.replaceAll(prefix, "<prefix>"))
+                .map(item => `${item.url} "${item.title}" visits=${item.visitCount} typed=${item.typedCount} at=${item.lastVisitTime}`.replaceAll(prefix, "<prefix>"))
                 .sort()
                 .join(" | ");
         };
@@ -46,12 +46,12 @@
 
         println(`without permission: ${await search(nonePage, { text: "" })}`);
 
-        const visit = async (url, title, time) => {
-            println(`visit: ${await internals.changeHistoryForTesting("history-visit", JSON.stringify({ url, title, time }))}`);
+        const visit = async (url, title, time, typed = false) => {
+            println(`visit: ${await internals.changeHistoryForTesting("history-visit", JSON.stringify({ url, title, time, typed }))}`);
             const { visited } = await nextMessage(message => message.visited?.url === url);
-            println(`onVisited: ${visited.url} "${visited.title}" visits=${visited.visitCount} at=${visited.lastVisitTime} id=${typeof visited.id}`.replaceAll(prefix, "<prefix>"));
+            println(`onVisited: ${visited.url} "${visited.title}" visits=${visited.visitCount} typed=${visited.typedCount} at=${visited.lastVisitTime} id=${typeof visited.id}`.replaceAll(prefix, "<prefix>"));
         };
-        await visit(pageA, "Page A", 1000);
+        await visit(pageA, "Page A", 1000, true);
         await visit(pageB, "Page B", 2000);
         await visit(pageA, `Page A again ${prefix}`, 3000);
 

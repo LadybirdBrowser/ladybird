@@ -13,6 +13,7 @@
 #include <LibWebView/AutocompleteService.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/NotificationBackend.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
@@ -397,8 +398,8 @@ void HubConnection::extension_history_search(WebView::ExtensionHistorySearch sea
     auto answer = [reply = move(reply)](Vector<WebView::HistoryEntry> entries) {
         Vector<WebView::ExtensionHistoryPage> pages;
         pages.ensure_capacity(entries.size());
-        for (auto& entry : entries)
-            pages.unchecked_append({ .url = move(entry.url), .title = move(entry.title), .visit_count = entry.visit_count, .last_visit_time = entry.last_visited_time });
+        for (auto const& entry : entries)
+            pages.unchecked_append(WebView::ExtensionPlaces::history_page(entry));
         reply(pages);
     };
     // NB: Without a database connection of its own, the omnibox thread does not see the history of the UI's store.

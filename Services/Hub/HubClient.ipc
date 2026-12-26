@@ -99,6 +99,7 @@ struct WebView::ExtensionHistoryPage {
     String url;
     Optional<String> title;
     i64 visit_count;
+    i64 typed_count;
     UnixDateTime last_visit_time;
 }
 
