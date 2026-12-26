@@ -2247,9 +2247,14 @@
                     "setAccessLevel",
                     1,
                     args => {
-                        const options = args[0];
-                        const level = options !== null && typeof options === "object" ? options.accessLevel : undefined;
-                        if (level !== "TRUSTED_CONTEXTS" && level !== "TRUSTED_AND_UNTRUSTED_CONTEXTS")
+                        const options = queryObject(
+                            args,
+                            "storage.StorageArea.setAccessLevel",
+                            ["accessLevel"],
+                            "accessOptions"
+                        );
+                        const level = { __proto__: null, ...options }.accessLevel;
+                        if (!call(ArrayPrototypeIncludes, schemaEnums.storage.AccessLevel, level))
                             throw new TypeErrorConstructor(`${level} is not an access level`);
                         return [{ accessLevel: level }];
                     },
@@ -2477,6 +2482,9 @@
         search: {
             Disposition: ["CURRENT_TAB", "NEW_TAB", "NEW_WINDOW"],
         },
+        storage: {
+            AccessLevel: ["TRUSTED_AND_UNTRUSTED_CONTEXTS", "TRUSTED_CONTEXTS"],
+        },
         tabGroups: {
             Color: ["blue", "cyan", "grey", "green", "orange", "pink", "purple", "red", "yellow"],
         },
@@ -2601,6 +2609,7 @@
             "OnInstalledReason",
             "OnRestartRequiredReason",
         ],
+        storage: ["AccessLevel"],
     };
 
     function addSchemaEnums(api, isContentScript) {

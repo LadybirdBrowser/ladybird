@@ -13,7 +13,7 @@
         const waiters = new Map();
         addEventListener("message", event => {
             if (event.data?.answer !== undefined) {
-                answers.push(event.data.answer);
+                answers.push(event.data.levels ?? event.data.answer);
                 answerWaiter?.();
                 return;
             }
@@ -34,7 +34,7 @@
         const iframe = document.createElement("iframe");
         iframe.src = `moz-extension://${uuid}/war/storage-page.html`;
         document.body.appendChild(iframe);
-        await nextAnswer();
+        println(`extension page, access levels: ${await nextAnswer()}`);
         const extensionPage = async (area, functionName, argument) => {
             iframe.contentWindow.postMessage([area, functionName, argument], "*");
             const answer = await nextAnswer();
@@ -57,6 +57,9 @@
             println(`content script, ${step}: ${await report(step)}`);
         };
 
+        await contentScript("access levels");
+        // An invalid change must leave the previous level in effect.
+        await extensionPage("local", "setAccessLevel", { accessLevel: "TRUSTED_CONTEXTS", other: true });
         await contentScript("local.get open");
         await contentScript("session.get closed");
         await extensionPage("local", "setAccessLevel", { accessLevel: "TRUSTED_CONTEXTS" });
