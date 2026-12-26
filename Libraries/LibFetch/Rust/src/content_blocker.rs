@@ -433,6 +433,12 @@ fn is_cosmetic_rule_allowed(selector: &str, style: &str) -> bool {
     if style.contains('\\') || !is_self_contained(selector) || !is_self_contained(style) {
         return false;
     }
+    // The page's own style can use a custom property in a function that loads what a string names.
+    // A value can have semicolons of its own, so a string anywhere in the style counts.
+    let sets_custom_property = style.split(';').any(|part| part.trim_start().starts_with("--"));
+    if sets_custom_property && style.contains(['"', '\'']) {
+        return false;
+    }
     let style = style.to_ascii_lowercase();
     !LOADING_FUNCTIONS.iter().any(|function| style.contains(function))
 }
@@ -849,6 +855,21 @@ mod tests {
             (r"a\", false),
         ] {
             assert_eq!(is_cosmetic_rule_allowed(selector, "color: red"), allowed, "{selector}");
+        }
+    }
+
+    #[test]
+    fn cosmetic_rules_do_not_set_custom_properties_to_strings() {
+        for (style, allowed) in [
+            ("--width: 0 !important", true),
+            ("content: 'text'", true),
+            ("width: var(--width, 0)", true),
+            ("--image: 'image.png'", false),
+            ("color: red;\t--image: \"image.png\" 1x", false),
+            ("color: red; --image: 1x, 'image.png'; width: 0", false),
+            ("--image: if(media(print): 1; else: 'image.png')", false),
+        ] {
+            assert_eq!(is_cosmetic_rule_allowed("a", style), allowed, "{style}");
         }
     }
 
