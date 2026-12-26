@@ -246,11 +246,13 @@ void NotificationBackendFreedesktop::send_notify(PlatformNotification const& not
 
     dbus_message_iter_append_basic(&iterator, DBUS_TYPE_INT32, &arguments.expire_timeout);
 
-    auto was_sent = m_event_loop_connection->send_with_reply(message, [this, id = notification.id, daemon_generation = m_daemon_generation](DBusMessage& reply) {
-        did_receive_notify_reply(id, daemon_generation, &reply);
+    auto was_sent = m_event_loop_connection->send_with_reply(message, [this, id = notification.id, daemon_generation = m_daemon_generation, replaces_daemon_id](DBusMessage& reply) {
+        did_receive_notify_reply(id, daemon_generation, replaces_daemon_id, &reply);
     });
     dbus_message_unref(message);
     if (!was_sent) {
+        if (replaces_daemon_id)
+            send_close_notification(replaces_daemon_id);
         if (on_failed)
             on_failed(notification.id);
         return;
@@ -267,7 +269,7 @@ void NotificationBackendFreedesktop::send_close_notification(u32 daemon_id)
     dbus_message_unref(message);
 }
 
-void NotificationBackendFreedesktop::did_receive_notify_reply(u64 id, u64 daemon_generation, DBusMessage* reply)
+void NotificationBackendFreedesktop::did_receive_notify_reply(u64 id, u64 daemon_generation, u32 replaces_daemon_id, DBusMessage* reply)
 {
     m_awaiting_reply.remove(id);
     bool closed_meanwhile = m_close_when_acknowledged.remove(id);
@@ -283,6 +285,10 @@ void NotificationBackendFreedesktop::did_receive_notify_reply(u64 id, u64 daemon
     if (!reply || dbus_message_get_type(reply) != DBUS_MESSAGE_TYPE_METHOD_RETURN || !dbus_message_get_args(reply, nullptr, DBUS_TYPE_UINT32, &daemon_id, DBUS_TYPE_INVALID)) {
         if (reply && dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_ERROR)
             dbgln("Notifications: The notification daemon refused the request: {}", dbus_message_get_error_name(reply));
+        // A refusal leaves the old notification on screen, even if the caller has
+        // since cleared the new one. Only the original daemon can close it.
+        if (replaces_daemon_id)
+            send_close_notification(replaces_daemon_id);
         if (!closed_meanwhile && on_failed)
             on_failed(id);
         return;

@@ -46,6 +46,13 @@ static NSString* ns_string(String const& string)
     return [NSString stringWithUTF8String:string.to_byte_string().characters()];
 }
 
+static void withdraw(Detail::NotificationCenterBridge& bridge, String const& identifier)
+{
+    NSArray* identifiers = @[ ns_string(identifier) ];
+    [center_of(bridge) removeDeliveredNotificationsWithIdentifiers:identifiers];
+    [center_of(bridge) removePendingNotificationRequestsWithIdentifiers:identifiers];
+}
+
 NotificationBackendMacOS::NotificationBackendMacOS()
     : m_bridge(make<Detail::NotificationCenterBridge>())
 {
@@ -176,10 +183,13 @@ void NotificationBackendMacOS::show(PlatformNotification const& notification)
                                    bool failed = error != nil;
                                    if (failed)
                                        dbgln("Notifications: The notification center refused the request: {}", [[error localizedDescription] UTF8String]);
-                                   on_main_thread([this, id = notification.id, failed] {
+                                   on_main_thread([this, id = notification.id, failed, replaces] {
                                        if (failed) {
-                                           if (auto identifier = m_identifier_for_id.take(id); identifier.has_value())
+                                           if (auto identifier = m_identifier_for_id.take(id); identifier.has_value()) {
                                                m_id_for_identifier.remove(*identifier);
+                                               if (replaces)
+                                                   withdraw(*m_bridge, *identifier);
+                                           }
                                            if (on_failed)
                                                on_failed(id);
                                            return;
@@ -205,9 +215,7 @@ void NotificationBackendMacOS::close(u64 id)
         return;
     }
     m_id_for_identifier.remove(*identifier);
-    NSArray* identifiers = @[ ns_string(*identifier) ];
-    [center_of(*m_bridge) removeDeliveredNotificationsWithIdentifiers:identifiers];
-    [center_of(*m_bridge) removePendingNotificationRequestsWithIdentifiers:identifiers];
+    withdraw(*m_bridge, *identifier);
     if (on_closed)
         on_closed(id, ByUser::No);
 }

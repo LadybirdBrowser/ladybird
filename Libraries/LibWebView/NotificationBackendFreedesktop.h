@@ -42,7 +42,7 @@ private:
     void remember_daemon_from(DBusMessage* reply);
     bool signal_is_from_the_daemon(DBusMessage*) const;
     void daemon_owner_changed(char const* new_owner);
-    void did_receive_notify_reply(u64 id, u64 daemon_generation, DBusMessage* reply);
+    void did_receive_notify_reply(u64 id, u64 daemon_generation, u32 replaces_daemon_id, DBusMessage* reply);
     void did_receive_signal(DBusMessage*);
 
     // The connection to the session bus, and what keeps it on the event loop and owns it.
