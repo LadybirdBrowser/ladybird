@@ -28,7 +28,7 @@ use crate::css::media_list::{MediaList, MediaListData};
 use crate::css::namespace_rule::NamespaceRuleData;
 use crate::css::parser::arbitrary_substitution::{
     ArbitrarySubstitutionFunction, arbitrary_substitution_function, arguments_are_valid, declaration_value_is_valid,
-    single_css_wide_keyword,
+    first_argument, single_css_wide_keyword,
 };
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
@@ -978,16 +978,28 @@ fn parse_function_prelude(rule: &AtRule, context: &ParseContext) -> ParsedRulePr
     }
 }
 
-fn initial_value_contains_variable_reference(values: &[ComponentValue]) -> Option<bool> {
-    let mut contains_reference = false;
+fn initial_value_contains_substitution(values: &[ComponentValue]) -> Option<bool> {
+    let mut contains_substitution = false;
     for value in values {
         let nested_values = match &value.kind {
             ComponentKind::Function { name, values } => {
                 match arbitrary_substitution_function(name.as_ref()) {
+                    // INTEROP: Firefox and WebKit reject the registration for var() and attr() with a non-empty
+                    //          first argument, even if it is not a valid name. Empty arguments discard the descriptor.
+                    Some(ArbitrarySubstitutionFunction::Var | ArbitrarySubstitutionFunction::Attr) => {
+                        if first_argument(values).is_empty() || !declaration_value_is_valid(values) {
+                            return None;
+                        }
+                        contains_substitution = true;
+                    }
+                    // INTEROP: Firefox and WebKit still check nested substitutions in an unrecognized if().
+                    Some(function @ ArbitrarySubstitutionFunction::If) => {
+                        contains_substitution |= arguments_are_valid(function, values);
+                    }
                     Some(function) if !arguments_are_valid(function, values) => return None,
-                    // NB: The name a var() reads can be one that ident() builds.
-                    Some(ArbitrarySubstitutionFunction::Var) => contains_reference = true,
-                    // NB: Other substitutions retain their descriptor handling, but cannot hide a var() reference.
+                    Some(ArbitrarySubstitutionFunction::Env | ArbitrarySubstitutionFunction::DashedFunction) => {
+                        contains_substitution = true;
+                    }
                     Some(_) | None => {}
                 }
                 values.as_ref()
@@ -995,9 +1007,9 @@ fn initial_value_contains_variable_reference(values: &[ComponentValue]) -> Optio
             ComponentKind::SimpleBlock { values, .. } => values.as_ref(),
             ComponentKind::Token(_) => continue,
         };
-        contains_reference |= initial_value_contains_variable_reference(nested_values)?;
+        contains_substitution |= initial_value_contains_substitution(nested_values)?;
     }
-    Some(contains_reference)
+    Some(contains_substitution)
 }
 
 fn parse_property_prelude(rule: &AtRule, declarations: &[Declaration], context: &ParseContext) -> ParsedRulePrelude {
@@ -1020,13 +1032,13 @@ fn parse_property_prelude(rule: &AtRule, declarations: &[Declaration], context: 
         let source = declaration.value.text();
         let declaration_values = declaration.value.component_values();
         if parse_descriptor(context, 2, name, &declaration_values, source.as_ref()).is_none() {
-            // NB: A CSS-wide keyword or a var() reference replaces any earlier initial value but makes the
+            // NB: A CSS-wide keyword or a substitution replaces any earlier initial value but makes the
             //     registration invalid unless another initial-value descriptor overrides it.
             if equals_ascii_case_insensitive(name, b"initial-value")
                 && !declaration.important
                 && declaration_value_is_valid(&declaration_values)
                 && (single_css_wide_keyword(&declaration_values).is_some()
-                    || initial_value_contains_variable_reference(&declaration_values) == Some(true))
+                    || initial_value_contains_substitution(&declaration_values) == Some(true))
             {
                 initial_value_is_invalid = true;
             }

@@ -1,2 +1,2 @@
-@property --foo { syntax: "*"; inherits: true; }
+rules: 1
 @property --bar { syntax: "*"; inherits: true; }

@@ -10,14 +10,11 @@ env then var: 0
 later mixed: 0
 mixed then valid: 1
 mixed then valid initial value: value
-malformed var: 1
-malformed var initial value: value
+malformed var: 0
 malformed env: 1
 malformed env initial value: value
-env only: 1
-env only initial value: value
-nested malformed var: 1
-nested malformed var initial value: value
+env only: 0
+nested malformed var: 0
 mixed important: 1
 mixed important initial value: value
 typed later mixed: 0

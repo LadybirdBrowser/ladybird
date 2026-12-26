@@ -16,7 +16,9 @@
 <script src="../include.js"></script>
 <script>
     test(() => {
-        println(document.styleSheets[0].cssRules[0].cssText);
-        println(document.styleSheets[0].cssRules[1].cssText);
+        const rules = document.styleSheets[0].cssRules;
+        println(`rules: ${rules.length}`);
+        for (const rule of rules)
+            println(rule.cssText);
     });
 </script>
