@@ -771,6 +771,10 @@ fn put_by_value_with_keyed_store_cache(
             }
             _ => {}
         }
+    } else if ShapeKey::of(shape) != shape_key {
+        // OPTIMIZATION: The put changed a dictionary shape in place, which gave it another generation. No object has
+        //               the shape with the old one again, so there is nothing to remember about it.
+        return Ok(());
     }
     store_cache.set_entry(index, lookup, name);
     Ok(())
