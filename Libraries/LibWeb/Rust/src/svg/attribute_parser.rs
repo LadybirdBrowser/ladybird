@@ -531,14 +531,25 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
     // "SVGViewAttributes ::= SVGViewAttribute | SVGViewAttribute ';' SVGViewAttributes"
     // "SVGViewAttribute ::= viewBoxSpec | preserveAspectRatioSpec | transformSpec | zoomAndPanSpec"
     let mut view_box = None;
-    let mut seen = [false; 4];
-    for attribute in attributes.split(|unit| *unit == u16::from(b';')) {
-        let open_paren = attribute.iter().position(|unit| *unit == u16::from(b'('))?;
-        if open_paren == 0 || attribute.last() != Some(&u16::from(b')')) {
-            return None;
-        }
-        let name = &attribute[..open_paren];
-        let value = &attribute[open_paren + 1..attribute.len() - 1];
+    let mut seen = [false; 5];
+    let mut remaining = attributes;
+    loop {
+        let open_paren = remaining.iter().position(|unit| *unit == u16::from(b'('))?;
+        let name = &remaining[..open_paren];
+        let arguments = &remaining[open_paren + 1..];
+        // INTEROP: Chromium and WebKit ignore viewTarget() through the next closing parenthesis,
+        //          including any semicolons in the target list.
+        let is_view_target = ascii_token_equals(name, b"viewTarget");
+        let mut depth = 1usize;
+        let close_paren = arguments.iter().position(|&unit| {
+            if !is_view_target && unit == u16::from(b'(') {
+                depth += 1;
+            } else if unit == u16::from(b')') {
+                depth -= 1;
+            }
+            depth == 0
+        })?;
+        let value = &arguments[..close_paren];
         let (index, value_parses) = if ascii_token_equals(name, b"viewBox") {
             // INTEROP: Chromium and WebKit require the closing parenthesis immediately after the height.
             if value.last().copied().is_some_and(is_whitespace) {
@@ -555,6 +566,8 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
                 3,
                 ascii_token_equals(value, b"disable") || ascii_token_equals(value, b"magnify"),
             )
+        } else if is_view_target {
+            (4, true)
         } else {
             return None;
         };
@@ -562,6 +575,12 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
             return None;
         }
         seen[index] = true;
+
+        remaining = &arguments[close_paren + 1..];
+        if remaining.is_empty() {
+            break;
+        }
+        remaining = remaining.strip_prefix(&[u16::from(b';')])?;
     }
     Some(view_box)
 }
