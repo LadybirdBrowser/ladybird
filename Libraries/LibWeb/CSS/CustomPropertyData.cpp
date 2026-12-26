@@ -67,11 +67,6 @@ Optional<StyleProperty> CustomPropertyData::get(Utf16FlyString const& name) cons
     return property_of_store_value(important, data);
 }
 
-size_t CustomPropertyData::declared_count() const
-{
-    return ComputedValuesFFI::rust_custom_property_store_declared_count(rust_store());
-}
-
 void CustomPropertyData::for_each_property(Function<void(Utf16FlyString const&, StyleProperty const&)> callback) const
 {
     ComputedValuesFFI::rust_custom_property_store_for_each_entry(rust_store(), &callback, call_with_store_value);

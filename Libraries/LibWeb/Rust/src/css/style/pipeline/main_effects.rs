@@ -121,7 +121,7 @@ pub(super) struct InstallationFacts {
     /// The element owes the transition step, which runs against the record it moves from once
     /// the plan applied.
     pub(super) owes_a_transition_step: bool,
-    /// The animations of the element's parent sample custom properties, which the host composes
+    /// The animations of the element's parent sample custom properties, which the main thread composes
     /// into what the element inherits.
     pub(super) inherits_sampled_custom_properties: bool,
     /// The custom-property environment the element moves from, and the one it moves to.

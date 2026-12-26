@@ -661,12 +661,11 @@ pub(super) fn finalize_animated_box_type(
 /// Applies the box type transformation and element adjustments to the animated composition of `working_set` where it
 /// animates what they read. The composition of a target sampled over the record the engine holds for it is transformed
 /// against the input the engine drives that record against, read from the element's published facts and its parent's
-/// record; a target the engine does not know is transformed with no facts and no parent display.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_finalize_animated_box_type(
+/// record.
+pub(crate) fn finalize_animated_box_type_of(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    node: u32,
+    node: crate::css::style::tree::StyleNodeID,
     pseudo_kind: u8,
     working_set: &mut AnimationWorkingSet,
 ) {
@@ -681,25 +680,16 @@ pub extern "C" fn rust_finalize_animated_box_type(
         current_line_height: 0.0,
         minimum_line_height: 0.0,
     };
-    let box_type = match crate::css::style::tree::StyleNodeID::from_raw(node) {
-        Some(node) => crate::css::style::engine_calls::with_engine(read, host, |engine| {
-            let box_type = engine.composition_box_type_transformation_input(node, pseudo_kind);
-            if box_type.check_input_line_height
-                && let Some((current, minimum)) = engine.line_height_metrics(longhands, Some(animated_overlay), node)
-            {
-                metrics.current_line_height = current;
-                metrics.minimum_line_height = minimum;
-            }
-            box_type
-        }),
-        None => rust_box_type_transformation_input(
-            0,
-            StyleAdjustmentTarget::Element,
-            false,
-            FfiDisplay::block(),
-            crate::css::css_enums::writing_mode::HORIZONTAL_TB,
-        ),
-    };
+    let box_type = crate::css::style::engine_calls::with_engine(read, host, |engine| {
+        let box_type = engine.composition_box_type_transformation_input(node, pseudo_kind);
+        if box_type.check_input_line_height
+            && let Some((current, minimum)) = engine.line_height_metrics(longhands, Some(animated_overlay), node)
+        {
+            metrics.current_line_height = current;
+            metrics.minimum_line_height = minimum;
+        }
+        box_type
+    });
     finalize_animated_box_type(
         box_type,
         longhands,

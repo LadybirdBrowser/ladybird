@@ -16,8 +16,6 @@
 
 namespace Web::Animations {
 
-struct AnimationUpdateContext;
-
 namespace Detail {
 
 struct AdoptRecord { };
@@ -135,8 +133,6 @@ public:
     void invalidate() const;
 
     bool can_skip_per_frame_style_update() const { return RustFFI::animations_effect_can_skip_per_frame_style_update(&record()); }
-    // Samples the effect into the style of its target for the update.
-    void update_computed_properties(AnimationUpdateContext&) const;
 };
 
 inline Optional<EffectRef> AnimationRef::effect() const
@@ -158,9 +154,11 @@ void visit_host_cell(void* visitor, void* cell, RustFFI::HostCellKind);
 
 // Keeps an animation a procedure hands the host alive, as an AnimationRef appended to the GC::RootVector<AnimationRef>
 // `root_vector`, for as long as that lives.
-void keep_animation_alive_in(void* root_vector, RustFFI::AnimationCell const*);
+extern "C" void web_animation_keep_alive_in(void* root_vector, RustFFI::AnimationCell const*);
 // Runs `run` with `run_context` in an execution context of the relevant realm of `animation`.
-void in_execution_context_of_animation(void*, RustFFI::AnimationCell const* animation, void (*run)(void*), void* run_context);
+extern "C" void web_animation_in_execution_context(void*, RustFFI::AnimationCell const* animation, void (*run)(void*), void* run_context);
+
+extern "C" void web_animation_with_root_vector(void* context, void (*run)(void* context, void* root_vector));
 
 // The relevant settings object of an animation: that of its object, or, for an animation that has none, that of the
 // node document of the element that owns it or whose animation element it is.

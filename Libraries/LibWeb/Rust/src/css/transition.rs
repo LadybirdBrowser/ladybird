@@ -1073,7 +1073,7 @@ impl RowTransitions {
         if reference_box.is_none() && entries.iter().any(|entry| entry.property_id == prop::TRANSFORM) {
             return Err("a transition of transform");
         }
-        // An inherited value moves with the animations of the ancestors it comes from, which the host composes. Only a
+        // An inherited value moves with the animations of the ancestors it comes from, which the main thread composes. Only a
         // caller that knows the time of the style change takes the values of ancestors that run none.
         if entries
             .iter()
@@ -1245,7 +1245,7 @@ pub(crate) struct FreshTransitionSample {
     /// The key each transition the step starts samples at, in the order the step starts them.
     keys: Box<[f64]>,
     overlay: crate::css::animated_overlay::AnimatedOverlay,
-    result: crate::css::style_compute::FfiHostAnimationSampleResult,
+    result: crate::css::style_compute::HostAnimationSampleResult,
 }
 
 impl FreshTransitionSample {
@@ -1300,7 +1300,7 @@ impl FreshTransitionSample {
         input: &crate::css::style_compute::AnimationSampleInput,
         host: &mut dyn crate::css::style_compute::AnimationSampleHost,
     ) -> Option<(
-        crate::css::style_compute::FfiHostAnimationSampleResult,
+        crate::css::style_compute::HostAnimationSampleResult,
         crate::css::style::animations::SampledEffectTimings,
     )> {
         if !input
@@ -1328,7 +1328,7 @@ impl FreshTransitionSample {
             .iter()
             .map(|effect| (effect.description.identity, effect.timing))
             .collect();
-        if self.result.outcome == crate::css::style_compute::FfiHostAnimationSampleOutcome::Evaluated {
+        if self.result.outcome == crate::css::style_compute::HostAnimationSampleOutcome::Evaluated {
             *host.overlay_for_mutation() = self.overlay;
         }
         Some((self.result, timings))

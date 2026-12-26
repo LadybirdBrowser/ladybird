@@ -13,8 +13,8 @@
 use super::StyleEngine;
 use super::atoms::AtomLease;
 use super::bridge::{
-    FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
-    FfiRecordDemand, FfiRecordDemandAnswer, borrow,
+    FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiRecordDemand, FfiRecordDemandAnswer,
+    PseudoElementRecordDemand, borrow,
 };
 use super::custom_property_environments::{environment_identity, retained_store};
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
@@ -583,25 +583,19 @@ pub extern "C" fn style_engine_answer_record_demand(
 /// Answer a read of one of an element's pseudo-elements the host makes before the next style update. `name_argument`
 /// is the atom of the custom highlight name of a `::highlight()` or of the view transition name of a named view
 /// transition pseudo-element, and zero for any other pseudo-element.
-///
-/// NB: The demand and the pseudo-element arrive as `u32`s, as the one of an element does.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_answer_pseudo_element_record_demand(
+pub(crate) fn answer_pseudo_element_record_demand(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    node: u32,
-    demand: u32,
-    pseudo_element: u32,
-    name_argument: u32,
+    node: StyleNodeID,
+    demand: PseudoElementRecordDemand,
+    pseudo_element: FfiDemandedPseudoElement,
+    name_argument: StyleAtomID,
 ) -> FfiRecordDemandAnswer {
-    let demand = FfiPseudoElementRecordDemand::from_raw(demand).expect("the host demands a record it names");
-    let pseudo_element =
-        FfiDemandedPseudoElement::from_raw(pseudo_element).expect("the host demands a pseudo-element it names");
     ask_record_demand(
         host,
         read,
-        node,
-        RecordDemand::PseudoElement(demand, pseudo_element, StyleAtomID(name_argument)),
+        node.raw(),
+        RecordDemand::PseudoElement(demand, pseudo_element, name_argument),
     )
 }
 
@@ -891,9 +885,11 @@ impl DeferredInputs {
                 reaction,
                 inherited_style_groups,
             } => (node, reaction, inherited_style_groups),
-            StyleChange::RecordContainerQueryInput { node } => {
-                (node, STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE, 0)
-            }
+            StyleChange::RecordContainerQueryInput { node } => (
+                Some(node),
+                STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE,
+                0,
+            ),
             StyleChange::ConsumeElementStyleInput { node } => {
                 if let Ok(index) = self.search(node) {
                     self.inputs.remove(index);
@@ -953,24 +949,6 @@ impl DeferredInputs {
             (None, false) => self.unnamed = (0, 0),
         }
     }
-}
-
-/// The before-change style the current style stabilization epoch decides the transitions of `node`'s element, or of
-/// one of its pseudo-elements, against: a record the host takes a reference to before it lets go of the baselines, or
-/// null where the target held no style. Sets `recorded` to whether a pass has recorded the baseline. The host knows it
-/// without asking: it follows every baseline it records in the engine.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_transition_baseline(
-    host: &DocumentHost,
-    node: u32,
-    pseudo_kind: u32,
-    recorded: &mut bool,
-) -> *const crate::css::style::pipeline::Record {
-    let pseudo_kind = pseudo_kind as u8;
-    let baselines = host.engine_memo().baselines.borrow();
-    let baseline = StyleNodeID::from_raw(node).and_then(|node| baselines.get(node, pseudo_kind));
-    *recorded = baseline.is_some();
-    baseline.flatten().map_or(std::ptr::null(), std::sync::Arc::as_ptr)
 }
 
 pub(super) fn element_custom_property_environments(
@@ -1160,29 +1138,19 @@ pub(crate) fn counters(host: &DocumentHost, read: &BegunRead) -> Vec<(&'static s
 /// row of an element whose step nothing but the engine's records decides; any other the render owner decides, reading
 /// the transform reference box of the target's element's box as it does.
 ///
-/// # Safety
-///
-/// `before` and `after` must be records the host holds. The values the actions point at live until `on_actions`
-/// returns.
-pub(crate) unsafe fn decide_transitions(
+/// The values the actions point at live until `on_actions` returns.
+pub(crate) fn decide_transitions(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    before: *const c_void,
-    after: *const c_void,
+    before: &std::sync::Arc<super::pipeline::Record>,
+    after: &std::sync::Arc<super::pipeline::Record>,
     input: &FfiTransitionInput,
     existing: &[crate::css::transition::FfiExistingTransition],
     mut on_actions: impl FnMut(&[FfiTransitionAction]),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (Some(before), Some(after)) = (unsafe { super::bridge::retain_host_record(before) }, unsafe {
-        super::bridge::retain_host_record(after)
-    }) else {
-        debug_assert!(false, "a transition step decides over two records");
-        return;
-    };
     let decision = TransitionDecision {
-        before,
-        after,
+        before: before.clone(),
+        after: after.clone(),
         element: (input.target_pseudo_kind == u8::MAX)
             .then(|| StyleNodeID::from_raw(input.target_node))
             .flatten(),

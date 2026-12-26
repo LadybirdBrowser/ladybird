@@ -155,6 +155,12 @@ unsafe extern "C" {
     fn web_dom_document_request_rendering_update(document: RawNodeRef);
 }
 
+/// https://www.w3.org/TR/hr-time-3/#dfn-current-high-resolution-time
+pub(crate) fn current_high_resolution_time(document: NodeRef) -> f64 {
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_current_high_resolution_time(document) }
+}
+
 /// The initial attribute lists a document keeps for its elements to share.
 pub(crate) fn shared_element_data_cache(document: NodeRef) -> *mut core::ffi::c_void {
     // SAFETY: The document is live. The caller must not keep the pointer across script or an event loop turn.

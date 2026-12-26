@@ -35,12 +35,6 @@
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
-namespace Web::Animations {
-
-struct AnimationUpdateContext;
-
-}
-
 namespace Web::DOM {
 
 class Element;
@@ -228,7 +222,6 @@ public:
             return nullptr;
         return &CSS::style_record_inherited_values(groups);
     }
-    void update_animated_properties(Badge<Web::Animations::EffectRef> const&, Optional<CSS::PseudoElement>, Web::Animations::EffectRef const&, Web::Animations::AnimationUpdateContext&);
 
     // The element that an element-reference pseudo-element of this element stands for.
     GC::Ptr<Element> referenced_element(CSS::PseudoElement) const;
@@ -287,7 +280,6 @@ public:
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
 
-    void replace_custom_property_data(Optional<CSS::PseudoElement>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
     [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data(Optional<CSS::PseudoElement>) const;
     // Whether the environment `custom_property_data()` answers is the overlay of what the element's or the
     // pseudo-element's own animations sample.
@@ -297,33 +289,19 @@ public:
     // engine reads the environment the element holds.
 
     bool style_uses_attr_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
-    void set_style_uses_attr_css_function() { set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
-    // A tree-counting function is answered from the element's position among its siblings, so what
-    // has to be remembered is on the parent: a child list mutation there moves the answer.
-    void set_style_uses_tree_counting_function()
-    {
-        set_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION);
-        if (auto parent = parent_element())
-            parent->set_child_style_uses_tree_counting_function();
-    }
     // Whether this element's own style read its place among its siblings, which is what makes its
     // computed values its own rather than a function of what decides for it.
     bool style_uses_tree_counting_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION); }
     // Whether this element's style resolution called a custom function. Which one is not reported by
     // the substitution machinery, so an `@function` change reaches the elements that called any.
-    void set_style_uses_custom_function();
     bool style_uses_custom_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION); }
 
     bool style_uses_if_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_IF_CSS_FUNCTION); }
-    void set_style_uses_if_css_function();
     bool style_depends_on_viewport_metrics() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_VIEWPORT_METRICS); }
     bool style_depends_on_size_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY); }
-    bool style_depends_on_style_container_query() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_DEPENDS_ON_STYLE_CONTAINER_QUERY); }
     bool is_size_query_container() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER); }
-    void invalidate_descendant_styles_depending_on_style_container_query();
 
     bool child_style_uses_tree_counting_function() const { return has_element_core_flag(RustFFI::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION); }
-    void set_child_style_uses_tree_counting_function() { set_element_core_flag(RustFFI::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION, true); }
 
     HTML::TaskID queue_an_element_task(HTML::Task::Source, GC::Ref<GC::Function<void()>>, GC::Ptr<GC::Function<void()>> discard_steps = {});
 
@@ -419,7 +397,6 @@ public:
 
     bool has_element_core_flag(u8 flag) const { return m_element_core.flags & flag; }
     bool has_element_style_flag(u16 flag) const { return m_element_core.style_flags & flag; }
-    void set_element_style_flag(u16 flag) { m_element_core.style_flags |= flag; }
 
 protected:
     // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a

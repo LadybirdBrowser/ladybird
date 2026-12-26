@@ -73,18 +73,9 @@ public:
     // What the record's values depend on, or nothing where nothing is installed.
     StyleRecordDependencyFlag dependency_flags() const { return static_cast<StyleRecordDependencyFlag>(view().dependency_flags); }
 
-    // The identity of the custom-property environment the record was resolved in, or 0.
-    u64 custom_property_environment() const { return m_record ? StyleEngineFFI::style_engine_record_custom_property_environment(m_record) : 0; }
-
-    // The record itself, as the engine's entries that read a record the host holds take it, or null.
-    StyleEngineFFI::Record const* record_pointer() const { return m_record; }
-
     // The record's groups, which `CSS::style_record_group` reads, or null where nothing is installed. NB: A record's
     // groups are at its head.
     ComputedValuesFFI::StyleRecordGroups const* groups() const { return reinterpret_cast<ComputedValuesFFI::StyleRecordGroups const*>(m_record); }
-
-    // Whether the record's own display, beneath any animation, is none, read straight out of its box group payload.
-    bool display_is_none_ignoring_animations() const;
 
 private:
     StyleEngineFFI::Record const* m_record { nullptr };

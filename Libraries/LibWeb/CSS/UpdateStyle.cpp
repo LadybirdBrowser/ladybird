@@ -9,7 +9,6 @@
 #include <AK/Format.h>
 #include <AK/HashTable.h>
 #include <AK/ScopeGuard.h>
-#include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
@@ -75,14 +74,10 @@ private:
     GC::Ref<StyleComputer const> m_style_computer;
 };
 
-// The application of style reactions the style engine decides to a document's elements, and the transition steps it
-// sampled and has yet to install.
+// The application of style reactions the style engine decides to a document's elements.
 struct StyleReactionApplication {
     Layout::BegunRead const& read;
     GC::Ref<DOM::Document> document;
-    // OPTIMIZATION: Making a root vector registers it with the heap, and most reads of a style sample no transition.
-    Optional<GC::RootVector<StyleComputer::SampledAnimationOverlay, 1>> transitions {};
-    Vector<StyleEngineFFI::FfiPublishedTransitionStep, 1> published_transition_steps {};
 };
 
 enum class DocumentWithoutBrowsingContext {
@@ -212,51 +207,17 @@ static DOM::AbstractElement abstract_element_from_rust(DOM::Node const* element,
     return { originating_element, static_cast<PseudoElement>(pseudo_element) };
 }
 
-void StyleEngineFFI::web_css_sample_transition_step(StyleReactionApplication* application, DOM::Node* element, u8 pseudo_element, Record const* before_change)
+static Layout::NodeWithStyle* unsafe_layout_node_of(DOM::AbstractElement target, Layout::BegunRead const& read)
 {
-    auto const& style_computer = application->document->style_computer();
-    if (auto sample = style_computer.sample_transition_step_for_installed_record(application->read, abstract_element_from_rust(element, pseudo_element), InstalledStyle { before_change }); sample.has_value()) {
-        if (!application->transitions.has_value())
-            application->transitions.emplace();
-        application->transitions->append(sample.release_value());
-    }
-}
-
-StyleEngineFFI::FfiPublishedTransitionStep const* StyleEngineFFI::web_css_publish_transition_steps(StyleReactionApplication* application, size_t* count)
-{
-    auto& steps = application->published_transition_steps;
-    if (application->transitions.has_value() && !application->transitions->is_empty()) {
-        auto const& samples = *application->transitions;
-        Vector<FfiAnimationOverlayPublication, 1> publications;
-        publications.resize(samples.size());
-        application->document->style_computer().publish_sampled_animation_overlays(application->read, samples, publications);
-        steps.ensure_capacity(samples.size());
-        for (size_t i = 0; i < samples.size(); ++i) {
-            auto const& target = samples[i].element;
-            steps.unchecked_append({
-                .element = const_cast<DOM::Element*>(&target.element()),
-                .pseudo_element = pseudo_element_to_ffi(target.pseudo_element()),
-                .publication = publications[i],
-            });
-        }
-    }
-    *count = steps.size();
-    return steps.data();
-}
-
-void StyleEngineFFI::web_css_clear_transition_steps(StyleReactionApplication* application)
-{
-    application->transitions->clear_with_capacity();
-    application->published_transition_steps.clear_with_capacity();
+    if (auto pseudo_element = target.pseudo_element(); pseudo_element.has_value())
+        return target.element().pseudo_element_unsafe_layout_node(read, *pseudo_element);
+    return target.element().unsafe_layout_node(read);
 }
 
 void StyleEngineFFI::web_css_apply_animated_style_to_layout_node(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, FfiAnimationInvalidation const* invalidation)
 {
     auto target = abstract_element_from_rust(element, pseudo_element);
-    auto* layout_node = target.pseudo_element().has_value()
-        ? target.element().pseudo_element_unsafe_layout_node(*read, *target.pseudo_element())
-        : target.element().unsafe_layout_node(*read);
-    if (layout_node)
+    if (auto* layout_node = unsafe_layout_node_of(target, *read))
         layout_node->apply_animated_style(target.element().installed_style(target.pseudo_element()), *invalidation);
 }
 
@@ -270,10 +231,26 @@ void StyleEngineFFI::web_css_throttled_animation_visibility_changed(DOM::Node* d
     as<DOM::Document>(*document).throttled_animation_visibility_changed();
 }
 
-void StyleEngineFFI::web_css_schedule_accumulated_visual_context_update(DOM::Node* element, Layout::BegunRead const* read, bool structure)
+void StyleEngineFFI::web_css_repaint_layout_node_after_animated_style_change(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, u32 invalidation)
+{
+    auto* layout_node = unsafe_layout_node_of(abstract_element_from_rust(element, pseudo_element), *read);
+    if (layout_node && Painting::has_committed_box(*layout_node))
+        Painting::repaint_after_style_change(*layout_node, decode_style_invalidation(invalidation));
+}
+
+void StyleEngineFFI::web_css_schedule_accumulated_visual_context_update(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, bool structure)
 {
     auto scope = structure ? DOM::Document::AccumulatedVisualContextUpdateScope::Structure : DOM::Document::AccumulatedVisualContextUpdateScope::Values;
-    element->document().schedule_accumulated_visual_context_update(*read, as<DOM::Element>(*element), scope);
+    auto target = abstract_element_from_rust(element, pseudo_element);
+    if (!target.pseudo_element().has_value()) {
+        element->document().schedule_accumulated_visual_context_update(*read, target.element(), scope);
+        return;
+    }
+
+    // NB: Element-reference pseudo elements (e.g. ::placeholder) are not synthetic, so schedule their
+    //     layout node directly instead of going through the owning element.
+    if (auto* layout_node = unsafe_layout_node_of(target, *read))
+        element->document().schedule_accumulated_visual_context_update(*layout_node, scope);
 }
 
 void StyleEngineFFI::web_css_request_document_repaint(DOM::Node* document, DisplayListInvalidation invalidate)
@@ -282,32 +259,6 @@ void StyleEngineFFI::web_css_request_document_repaint(DOM::Node* document, Displ
     static_assert(to_underlying(DisplayListInvalidation::PaintCommands) == to_underlying(InvalidateDisplayList::PaintCommands));
     static_assert(to_underlying(DisplayListInvalidation::PaintCommandsAndHitTestList) == to_underlying(InvalidateDisplayList::PaintCommandsAndHitTestList));
     Painting::request_document_repaint(as<DOM::Document>(*document), static_cast<InvalidateDisplayList>(invalidate));
-}
-
-void StyleEngineFFI::web_css_apply_settled_animation_plan(DOM::Node const* element, Layout::BegunRead const* read)
-{
-    auto target = abstract_element_from_rust(element, NumericLimits<u8>::max());
-    target.document().style_computer().apply_settled_animation_plan(*read, target);
-}
-
-bool StyleEngineFFI::web_css_has_animations_to_compose(DOM::Node const* element, u8 pseudo_element)
-{
-    return element->document().style_computer().has_animations_to_compose(abstract_element_from_rust(element, pseudo_element));
-}
-
-void StyleEngineFFI::web_css_sample_installed_style(DOM::Node const* element, u8 pseudo_element)
-{
-    Animations::AnimationUpdateContext::sample_installed_style(abstract_element_from_rust(element, pseudo_element));
-}
-
-void StyleEngineFFI::web_css_stop_publishing_animated_custom_properties(DOM::Node const* element)
-{
-    element->document().style_computer().stop_publishing_animated_custom_properties(abstract_element_from_rust(element, NumericLimits<u8>::max()));
-}
-
-void StyleEngineFFI::web_css_compose_installed_engine_record(DOM::Node const* element, u8 pseudo_element, Layout::BegunRead const* read, Record const* before_change)
-{
-    element->document().style_computer().compose_installed_engine_record(*read, abstract_element_from_rust(element, pseudo_element), InstalledStyle { before_change });
 }
 
 ContainerLayoutUpToDate lay_out_container_for_style_update(DOM::Document& document)
@@ -852,39 +803,14 @@ bool StyleEngineFFI::web_css_update_style_for_element(DOM::Node const* element, 
     return abstract_element.document().update_style_for_element(abstract_element, static_cast<StyleUpdateMode>(mode));
 }
 
-// Install the style engine's record for a synthetic pseudo-element a CSSOM read asks for, settled against its
-// element's installed record as a style update settles it. A pseudo-element the engine gives no answer for keeps the
-// record it holds.
-static void install_engine_pseudo_element_style(Layout::BegunRead const& read, DOM::AbstractElement target)
+void StyleEngineFFI::web_css_begin_style_stabilization_epoch(DOM::Node const* document)
 {
-    auto pseudo_element = *target.pseudo_element();
-    auto& element = target.element();
-    auto& style_engine = element.document().style_computer().style_engine();
-    auto answer = StyleEngineFFI::style_engine_answer_pseudo_element_record_demand(style_engine.host(), &read, element.style_node_id().value(), to_underlying(StyleEngine::PseudoElementRecordDemand::CssomRead), to_underlying(*StyleEngine::demanded_pseudo_element(pseudo_element)), 0);
-    if (!answer.is_absent && answer.record.style_record == 0)
-        return;
-    StyleRecordID record { answer.record.style_record };
-    DOM::RustFFI::rust_dom_element_set_synthetic_pseudo_element_style(&element, to_underlying(pseudo_element), &read, answer.record.host_record);
-    // A pseudo-element that generates no box holds the environment its rules declare, if any rule styles it.
-    auto environment = !!record ? InstalledStyle { answer.record.host_record }.custom_property_environment() : answer.custom_property_environment;
-    if (!!record || environment != 0)
-        DOM::RustFFI::rust_dom_element_install_engine_pseudo_element_custom_property_data(&element, to_underlying(pseudo_element), &read, environment);
-    else
-        DOM::RustFFI::rust_dom_element_clear_pseudo_element_custom_property_data(&element, to_underlying(pseudo_element), &read);
-    if (!!record)
-        element.document().style_computer().compose_installed_engine_record(read, target, {});
+    const_cast<DOM::Document&>(as<DOM::Document>(*document)).begin_style_stabilization_epoch();
 }
 
-void StyleEngineFFI::web_css_install_pseudo_element_styles_for_cssom(DOM::Node const* const* elements, size_t count, u8 pseudo_element)
+void StyleEngineFFI::web_css_end_style_stabilization_epoch(DOM::Node const* document)
 {
-    auto& document = const_cast<DOM::Document&>(elements[0]->document());
-    Layout::ForcedReadScope read { document };
-    document.begin_style_stabilization_epoch();
-    ScopeGuard end_stabilization_epoch = [&] {
-        document.end_style_stabilization_epoch();
-    };
-    for (auto const* element : ReadonlySpan<DOM::Node const*> { elements, count })
-        install_engine_pseudo_element_style(read, abstract_element_from_rust(element, pseudo_element));
+    const_cast<DOM::Document&>(as<DOM::Document>(*document)).end_style_stabilization_epoch();
 }
 
 void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)

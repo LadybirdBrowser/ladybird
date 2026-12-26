@@ -6,7 +6,6 @@
 
 #include <AK/HashTable.h>
 #include <AK/Math.h>
-#include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>

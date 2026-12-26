@@ -1310,7 +1310,7 @@ impl KeyframeEffect {
             if self.effect.record().keyframes_from_css() {
                 self.effect
                     .record()
-                    .computed_css_keyframes()
+                    .computed_css_keyframes(&*cx)
                     .into_iter()
                     .map(|keyframe| {
                         let computed_offset = keyframe.computed_offset;

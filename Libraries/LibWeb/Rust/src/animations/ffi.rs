@@ -44,7 +44,9 @@ use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::engine_calls::EngineWrite;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
-use crate::css::transition::{FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind};
+use crate::css::transition::{
+    FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind, HostTransitionsSeen,
+};
 use crate::dom::element_tree_positions::compare_elements_in_tree_order_for_composite_order;
 use crate::render_state::{ArenaChange, DocumentHost};
 use smallvec::SmallVec;
@@ -184,6 +186,56 @@ unsafe extern "C" {
     /// Has the host perform `effect`, which it does in Animations/RecordHandles.cpp.
     #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
     pub(crate) safe fn web_animation_perform_host_effect(effect: &FfiHostEffect);
+    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
+    fn web_animation_in_execution_context(
+        context: *mut c_void,
+        animation: &AnimationCell,
+        run: unsafe extern "C" fn(run_context: *mut c_void),
+        run_context: *mut c_void,
+    );
+    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
+    fn web_animation_keep_alive_in(root_vector: *mut c_void, animation: &AnimationCell);
+    /// Runs `run` with a root vector for [`web_animation_keep_alive_in`] to keep animations alive in until it returns.
+    fn web_animation_with_root_vector(
+        context: *mut c_void,
+        run: unsafe extern "C" fn(context: *mut c_void, root_vector: *mut c_void),
+    );
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AnimationRoots(*mut c_void);
+
+impl AnimationRoots {
+    pub(crate) fn scope<R, F: FnOnce(Self) -> R>(run: F) -> R {
+        unsafe extern "C" fn run_once<R, F: FnOnce(AnimationRoots) -> R>(context: *mut c_void, roots: *mut c_void) {
+            // SAFETY: The context is the closure and the result below, which outlive the call.
+            let (run, result) = unsafe { &mut *context.cast::<(Option<F>, Option<R>)>() };
+            *result = Some((run.take().expect("the scope runs once"))(AnimationRoots(roots)));
+        }
+        let mut context = (Some(run), None);
+        // SAFETY: C++ runs `run_once` with the context before it returns.
+        unsafe { web_animation_with_root_vector((&raw mut context).cast(), run_once::<R, F>) };
+        context.1.expect("the scope ran")
+    }
+
+    pub(super) fn keep_alive(self, animation: &AnimationCell) {
+        // SAFETY: The root vector lives as long as the scope that made it.
+        unsafe { web_animation_keep_alive_in(self.0, animation) };
+    }
+}
+
+fn pseudo_element_serialization(pseudo_element: Option<u8>) -> RetainedUtf16FlyString {
+    match pseudo_element.map(crate::css::selector::pseudo_element_from_ffi) {
+        Some(crate::css::selector::PseudoElementType::UnknownWebKit) => RetainedUtf16FlyString::from_utf16(&[]),
+        Some(pseudo_element) => {
+            let serialization: Vec<u16> = "::"
+                .encode_utf16()
+                .chain(pseudo_element.name().encode_utf16())
+                .collect();
+            RetainedUtf16FlyString::from_utf16(&serialization)
+        }
+        None => RetainedUtf16FlyString::none(),
+    }
 }
 
 /// Runs `procedure`, which does not throw, on `animation` and then has the host perform what it asked for through
@@ -748,32 +800,16 @@ unsafe fn apply_css_animation_properties(
     animation.borrow_mut().css_animation_mut().last_css_play_state = Some(definition.play_state);
 }
 
-/// What applying the definitions of the CSS animations of an element or pseudo-element asks of the host, which hands
-/// each function `context`.
-#[repr(C)]
-pub struct FfiCssAnimationHost {
-    pub context: *mut c_void,
-    /// The generation of the timeline declarations of the document of the owner of the animations.
-    pub timeline_declarations_generation: u64,
-    /// Invalidates the composite order of the animations associated with the host's `DOM::Element` `element`.
-    pub invalidate_composite_order: unsafe extern "C" fn(context: *mut c_void, element: NonNull<c_void>),
-    pub keep_alive: FfiKeepAlive,
-    pub in_execution_context: FfiInExecutionContext,
-    pub perform: HostEffectPerformer,
+pub(crate) struct CssAnimationApplication {
+    pub(crate) roots: AnimationRoots,
+    pub(crate) timeline_declarations_generation: u64,
 }
 
-impl FfiCssAnimationHost {
-    /// Has the host invalidate the style the associated effect of `animation` produces.
-    fn invalidate_effect(&self, animation: &AnimationHandle) {
-        let mut effects = HostEffects::default();
-        effects.push(animation, HostEffectKind::InvalidateEffect { changes_plan: false });
-        perform_host_effects(effects, self.perform);
-    }
-
-    /// Runs `run` in the execution context the host opens for `animation`.
-    fn in_execution_context(&self, animation: &AnimationCell, run: impl FnOnce()) {
-        in_host_execution_context(self.in_execution_context, self.context, animation, run);
-    }
+/// Has the host invalidate the style the associated effect of `animation` produces.
+fn invalidate_associated_effect(animation: &AnimationHandle) {
+    let mut effects = HostEffects::default();
+    effects.push(animation, HostEffectKind::InvalidateEffect { changes_plan: false });
+    perform_host_effects(effects, web_animation_perform_host_effect);
 }
 
 /// Sets the keyframes of `effect` to `keyframes` of CSS, answering whether that changed them. An effect whose keyframes
@@ -804,19 +840,24 @@ unsafe fn set_effect_keyframes(effect: &EffectHandle, keyframes: *const c_void) 
 unsafe fn named_timeline_of(
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
-    host: &FfiCssAnimationHost,
+    application: &CssAnimationApplication,
 ) -> Option<TimelineHandle> {
     // SAFETY: Guaranteed by the caller.
     let name = unsafe { definition.timeline_name.as_ref() }
         .map_or_else(RetainedUtf16FlyString::none, |name| name.to_fly_string());
-    let keep_alive = super::timeline_host::keep_alive_with(host.keep_alive, host.context);
+    let keep_alive = |animation: &AnimationCell| application.roots.keep_alive(animation);
     let update_host = super::timeline_host::TimelineUpdateHost {
         keep_alive: &keep_alive,
-        perform: host.perform,
+        perform: web_animation_perform_host_effect,
     };
     // SAFETY: Guaranteed by the caller.
     unsafe {
-        super::named_timelines::target_timeline(owner, &name, host.timeline_declarations_generation, &update_host)
+        super::named_timelines::target_timeline(
+            owner,
+            &name,
+            application.timeline_declarations_generation,
+            &update_host,
+        )
     }
 }
 
@@ -873,7 +914,7 @@ unsafe fn should_update_timeline(
     animation: &AnimationHandle,
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
-    host: &FfiCssAnimationHost,
+    application: &CssAnimationApplication,
 ) -> bool {
     use crate::css::style_compute::FfiAnimationTimelineKind;
     let old_timeline = animation.borrow().timeline().cloned();
@@ -888,7 +929,7 @@ unsafe fn should_update_timeline(
             return !same(Some(default_document_timeline(element_node_document(owner.element))));
         }
         // SAFETY: Guaranteed by the caller.
-        FfiAnimationTimelineKind::Named => return !same(unsafe { named_timeline_of(definition, owner, host) }),
+        FfiAnimationTimelineKind::Named => return !same(unsafe { named_timeline_of(definition, owner, application) }),
         FfiAnimationTimelineKind::View | FfiAnimationTimelineKind::Scroll => {}
     }
     let Some(old_timeline) = old_timeline else {
@@ -946,7 +987,7 @@ unsafe fn should_update_timeline(
 unsafe fn materialize_timeline(
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
-    host: &FfiCssAnimationHost,
+    application: &CssAnimationApplication,
 ) -> Option<TimelineHandle> {
     use crate::css::style_compute::FfiAnimationTimelineKind;
     let document = element_node_document(owner.element);
@@ -983,7 +1024,7 @@ unsafe fn materialize_timeline(
             ),
         )),
         // SAFETY: Guaranteed by the caller.
-        FfiAnimationTimelineKind::Named => unsafe { named_timeline_of(definition, owner, host) },
+        FfiAnimationTimelineKind::Named => unsafe { named_timeline_of(definition, owner, application) },
     }
 }
 
@@ -998,7 +1039,7 @@ unsafe fn apply_css_animation_definition(
     animation: &AnimationHandle,
     definition: &crate::css::style_compute::FfiComputedAnimation,
     owner: OwningElement,
-    host: &FfiCssAnimationHost,
+    application: &CssAnimationApplication,
 ) {
     use crate::css::style_compute::FfiAnimationTimelineKind;
 
@@ -1031,7 +1072,8 @@ unsafe fn apply_css_animation_definition(
             .insert(animation);
     }
     // SAFETY: The definition lives for the call.
-    let update_timeline = !script_set_timeline && unsafe { should_update_timeline(animation, definition, owner, host) };
+    let update_timeline =
+        !script_set_timeline && unsafe { should_update_timeline(animation, definition, owner, application) };
 
     // NB: Style feedback can recompute an animation's owning element. Reapplying unchanged properties would invalidate
     //     the effect and turn that feedback into an endless cycle.
@@ -1039,54 +1081,50 @@ unsafe fn apply_css_animation_definition(
         return;
     }
 
-    host.in_execution_context(animation, || {
-        if update_timeline {
-            // SAFETY: The definition lives for the call.
-            let timeline = unsafe { materialize_timeline(definition, owner, host) };
-            run_procedure(animation, host.perform, |procedures| procedures.set_timeline(timeline));
-        }
-        // SAFETY: Guaranteed by the caller.
-        unsafe { apply_css_animation_properties(animation, definition, host.perform) };
-    });
+    in_host_execution_context(
+        web_animation_in_execution_context,
+        std::ptr::null_mut(),
+        animation,
+        || {
+            if update_timeline {
+                // SAFETY: The definition lives for the call.
+                let timeline = unsafe { materialize_timeline(definition, owner, application) };
+                run_procedure(animation, web_animation_perform_host_effect, |procedures| {
+                    procedures.set_timeline(timeline);
+                });
+            }
+            // SAFETY: Guaranteed by the caller.
+            unsafe { apply_css_animation_properties(animation, definition, web_animation_perform_host_effect) };
+        },
+    );
 }
 
 /// https://drafts.csswg.org/css-animations-1/#animations
-/// Applies the `count` animation definitions `definitions` the style computation computed for the owner at `slot` of
-/// the element whose lists `animations` are, `owner`, which is in a display: none subtree where
-/// `in_display_none_subtree`: claims the CSS animation of each definition that claims one, creates one for each other
-/// definition, cancels each animation no definition claims, and sets the CSS animations of the owner to those of the
-/// definitions, publishing them to the style engine of `style_engine`, which knows the element as `node`, where the
-/// host names one. `pseudo_element_serialization` is the raw fly string of the serialization of the pseudo-element of
-/// `owner`, or zero where it has none.
+/// Applies `definitions`, the animation definitions the style computation computed for `owner`, whose CSS animations are
+/// at `slot` of `animations`, and which is in a `display: none` subtree where `in_display_none_subtree`: claims the CSS
+/// animation of each definition that claims one, creates one for each other definition, cancels each animation no
+/// definition claims, and sets the CSS animations of the owner to those of the definitions, publishing them to
+/// `style_engine`.
 ///
 /// # Safety
-/// `animations` must be the lists of `owner`, which live for the call, and which the host may change as it performs;
-/// `definitions` must point to `count` definitions whose values are live and whose keyframe sets are null or ones the
-/// host holds references to; a non-null `style_engine` must be live for the call; and `pseudo_element_serialization`
-/// must be zero or a live raw fly string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_element_animations_apply_css_animation_definitions(
+/// `animations` must be the lists of the element of `owner`, which live for the call and to which nothing holds a
+/// reference, and the values and keyframe sets of `definitions` must be live.
+pub(crate) unsafe fn apply_css_animation_definitions(
+    owner: OwningElement,
     animations: *mut ElementAnimations,
     slot: AnimationOwnerSlot,
-    owner: FfiOwningElement,
-    pseudo_element_serialization: usize,
-    definitions: *const crate::css::style_compute::FfiComputedAnimation,
-    count: usize,
+    definitions: &[crate::css::style_compute::FfiComputedAnimation],
     in_display_none_subtree: bool,
-    style_engine: *const DocumentHost,
-    node: u32,
-    host: &FfiCssAnimationHost,
+    style_engine: Option<StyleEngineTarget<'_>>,
+    application: &CssAnimationApplication,
 ) {
-    let owner_element = NonNull::new(owner.element).expect("CSS animations have an owning element");
-    // SAFETY: Guaranteed by the caller.
-    let definitions = unsafe { ak::slice_from_raw_parts(definitions, count) };
+    let roots = application.roots;
     // NB: What the host performs can change the lists, so no borrow of them outlives a read.
     // SAFETY: Guaranteed by the caller.
     let existing_animations: SmallVec<[AnimationHandle; 1]> =
         unsafe { &*animations }.css_animations(slot).iter().cloned().collect();
     for animation in &existing_animations {
-        // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-        unsafe { (host.keep_alive)(host.context, animation) };
+        roots.keep_alive(animation);
     }
     let mut existing_animation_was_claimed: SmallVec<[bool; 1]> = smallvec::smallvec![false; existing_animations.len()];
     let mut new_animations: SmallVec<[AnimationHandle; 1]> = SmallVec::with_capacity(definitions.len());
@@ -1094,10 +1132,6 @@ pub unsafe extern "C" fn animations_element_animations_apply_css_animation_defin
     // NB: Which existing animation each definition claims is decided by the style computation, from the names of the
     //     animations this element holds, which it publishes. So are the keyframes each definition runs, from the
     //     `@keyframes` every style scope publishes.
-    let owning_element = OwningElement {
-        element: owner_element,
-        pseudo_element: owner.has_pseudo_element.then_some(owner.pseudo_element),
-    };
     for (name_index, definition) in definitions.iter().enumerate().rev() {
         let name_index = u32::try_from(name_index).expect("animation-name has fewer than 2^32 entries");
         let animation = if let Ok(matched_index) = usize::try_from(definition.matched_existing_index) {
@@ -1111,10 +1145,10 @@ pub unsafe extern "C" fn animations_element_animations_apply_css_animation_defin
             if let Some(effect) = effect {
                 // SAFETY: Guaranteed by the caller.
                 if unsafe { set_effect_keyframes(&effect, definition.keyframe_set) } {
-                    host.invalidate_effect(&animation);
+                    invalidate_associated_effect(&animation);
                 }
                 // SAFETY: Guaranteed by the caller.
-                unsafe { apply_css_animation_definition(&animation, definition, owning_element, host) };
+                unsafe { apply_css_animation_definition(&animation, definition, owner, application) };
             }
             if set_css_animation_name_index(&animation, name_index) {
                 let target = animation
@@ -1123,7 +1157,11 @@ pub unsafe extern "C" fn animations_element_animations_apply_css_animation_defin
                     .and_then(|effect| effect.borrow().target_element());
                 if let Some(target) = target {
                     // SAFETY: The effect keeps its target alive.
-                    unsafe { (host.invalidate_composite_order)(host.context, target) };
+                    let target = unsafe { crate::dom::node_ref::NodeRef::from_cell_unchecked(target.cast()) };
+                    if let Some(animations) = target.element_animations_pointer() {
+                        // SAFETY: Nothing holds a reference to the lists here.
+                        unsafe { &mut *animations.as_ptr() }.invalidate_composite_order();
+                    }
                 }
             }
             animation
@@ -1144,31 +1182,29 @@ pub unsafe extern "C" fn animations_element_animations_apply_css_animation_defin
             let name = unsafe { definition.name.as_ref() }
                 .map_or_else(RetainedUtf16FlyString::none, |name| name.to_fly_string());
             let animation = new_css_animation(name);
-            // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-            unsafe { (host.keep_alive)(host.context, &animation) };
-            animation.borrow_mut().set_owning_element(Some(owning_element));
+            roots.keep_alive(&animation);
+            animation.borrow_mut().set_owning_element(Some(owner));
             let effect = EffectHandle::new();
             // SAFETY: Guaranteed by the caller.
             unsafe { set_effect_keyframes(&effect, definition.keyframe_set) };
-            run_procedure(&animation, host.perform, |procedures| {
+            run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
                 procedures.set_the_associated_effect(Some(&effect), Invalidate::Yes);
             });
             // SAFETY: Guaranteed by the caller.
-            unsafe { apply_css_animation_definition(&animation, definition, owning_element, host) };
+            unsafe { apply_css_animation_definition(&animation, definition, owner, application) };
             set_css_animation_name_index(&animation, name_index);
             // NB: The effect targets the owning pseudo-element, if any, before it is associated with its target.
-            // SAFETY: Guaranteed by the caller.
-            let serialization = unsafe { RetainedUtf16FlyString::from_borrowed_raw(pseudo_element_serialization) };
-            effect
-                .borrow_mut()
-                .set_pseudo_element(owner.pseudo_element, serialization);
+            effect.borrow_mut().set_pseudo_element(
+                owner.pseudo_element.unwrap_or(0),
+                pseudo_element_serialization(owner.pseudo_element),
+            );
             // NB: The keyframes of a CSS animation read the attributes their rule read, which the style engine noted
             //     as the rule was published.
             perform_host_effects(
-                procedures::set_effect_target(&effect, Some(owner_element)),
-                host.perform,
+                procedures::set_effect_target(&effect, Some(owner.element)),
+                web_animation_perform_host_effect,
             );
-            host.invalidate_effect(&animation);
+            invalidate_associated_effect(&animation);
             animation
         };
         new_animations.push(animation);
@@ -1185,18 +1221,16 @@ pub unsafe extern "C" fn animations_element_animations_apply_css_animation_defin
         cancel_animation(
             animation,
             Invalidate::No,
-            host.in_execution_context,
-            host.context,
-            host.perform,
+            web_animation_in_execution_context,
+            std::ptr::null_mut(),
+            web_animation_perform_host_effect,
         );
     }
 
     // NB: The animations were created in reverse definition order, so flip it back.
     new_animations.reverse();
     // SAFETY: Guaranteed by the caller.
-    unsafe { &mut *animations }.set_css_animations(slot, new_animations.into_iter(), unsafe {
-        style_engine_target(style_engine, node)
-    });
+    unsafe { &mut *animations }.set_css_animations(slot, new_animations.into_iter(), style_engine);
 }
 
 /// What preparing to observe the CSS animation events of a document asks of the host, which hands each function
@@ -1391,13 +1425,13 @@ unsafe fn note_css_animation_definition(
     applies_the_same_properties
 }
 
-/// What a CSS transition starts with: its owning element, which its effect targets, the raw fly string of the
-/// serialization of the owner's pseudo-element, or zero where it has none, the transition, whose start and end times
-/// include its delay, the timing its effect runs with: its delay and duration, in milliseconds, and the computed value
-/// of its timing function, and the effective zoom of the owner its values were computed at.
-pub struct TransitionStart {
-    pub owner: FfiOwningElement,
-    pub pseudo_element_serialization: usize,
+/// What a CSS transition starts with: its owning element, which its effect targets, the serialization of the owner's
+/// pseudo-element, the transition, whose start and end times include its delay, the timing its effect runs with: its
+/// delay and duration, in milliseconds, and the computed value of its timing function, and the effective zoom of the
+/// owner its values were computed at.
+pub(crate) struct TransitionStart {
+    pub owner: OwningElement,
+    pub pseudo_element_serialization: RetainedUtf16FlyString,
     pub transition: TransitionDescription,
     /// The time the play that starts the transition becomes ready at, or none where its pending play task decides it.
     pub initial_ready_time: Option<f64>,
@@ -1427,16 +1461,12 @@ fn timing_function_and_serialization(value: &StyleValueData) -> (CompactEasing, 
 }
 
 /// https://drafts.csswg.org/css-transitions/#starting
-/// Starts the CSS transition `start` describes on `timeline` provisionally, having the host perform what that asks for
-/// through `perform`. It is associated with its target only once committed.
+/// Starts the CSS transition `start` describes on `timeline` provisionally. It is associated with its target only once
+/// committed.
 ///
 /// # Safety
 /// `start` must name live host objects, style values and raw fly strings.
-unsafe fn start_a_provisional_transition(
-    start: &TransitionStart,
-    timeline: Option<TimelineHandle>,
-    perform: HostEffectPerformer,
-) -> AnimationHandle {
+unsafe fn start_a_provisional_transition(start: TransitionStart, timeline: Option<TimelineHandle>) -> AnimationHandle {
     let description = &start.transition;
     // SAFETY: Guaranteed by the caller.
     let state = unsafe {
@@ -1469,15 +1499,17 @@ unsafe fn start_a_provisional_transition(
     //     before publishing its result, so scheduling a second animated style update here would evaluate the same
     //     transition twice. The record keeps the effect the transition is started with. The values of a transition are
     //     computed values, which read no attributes.
-    let owner = NonNull::new(start.owner.element).expect("a transition has an owning element");
     let effect = EffectHandle::new();
-    perform_host_effects(procedures::set_effect_target(&effect, Some(owner)), perform);
+    perform_host_effects(
+        procedures::set_effect_target(&effect, Some(start.owner.element)),
+        web_animation_perform_host_effect,
+    );
     // SAFETY: Guaranteed by the caller.
     unsafe {
         let mut effect = effect.borrow_mut();
         effect.set_pseudo_element(
-            start.owner.pseudo_element,
-            RetainedUtf16FlyString::from_borrowed_raw(start.pseudo_element_serialization),
+            start.owner.pseudo_element.unwrap_or(0),
+            start.pseudo_element_serialization,
         );
         effect.set_keyframes(Some(Arc::new(KeyframeSet::for_transition(
             keyframe_property(description.property_id, description.custom_name),
@@ -1486,10 +1518,7 @@ unsafe fn start_a_provisional_transition(
             start.computed_value_zoom,
         ))));
     }
-    transition.borrow_mut().set_owning_element(Some(OwningElement {
-        element: owner,
-        pseudo_element: start.owner.has_pseudo_element.then_some(start.owner.pseudo_element),
-    }));
+    transition.borrow_mut().set_owning_element(Some(start.owner));
 
     // NB: The record sets the timing of the effect, sets it as the transition's associated effect and plays the
     //     transition, which creates its ready promise.
@@ -1503,17 +1532,18 @@ unsafe fn start_a_provisional_transition(
         timing_function,
         timing_function_serialization,
     };
-    run_procedure(&transition, perform, |procedures| {
+    run_procedure(&transition, web_animation_perform_host_effect, |procedures| {
         procedures.set_timeline(timeline);
         procedures.start_a_provisional_transition(&effect, timing);
     });
     transition
 }
 
-/// Discards the CSS transition `animation`, which was started provisionally, setting its timeline to none, having the
-/// host perform what that asks for through `perform`.
-fn discard_provisional_transition(animation: &AnimationHandle, perform: HostEffectPerformer) {
-    run_procedure(animation, perform, |procedures| procedures.set_timeline(None));
+/// Discards the CSS transition `animation`, which was started provisionally, setting its timeline to none.
+fn discard_provisional_transition(animation: &AnimationHandle) {
+    run_procedure(animation, web_animation_perform_host_effect, |procedures| {
+        procedures.set_timeline(None);
+    });
     procedures::run(animation, |procedures| {
         procedures.discard_provisional_transition();
         Ok(())
@@ -1542,49 +1572,28 @@ fn cancel_animation(
     }
 }
 
-/// The element or pseudo-element `owner` names, as the target of a transition step.
-fn transition_target(owner: FfiOwningElement) -> TransitionTarget {
-    TransitionTarget {
-        element: NonNull::new(owner.element).expect("a transition step has a target"),
-        pseudo_element: owner.has_pseudo_element.then_some(owner.pseudo_element),
-    }
+pub(crate) struct TransitionStep<'a> {
+    pub(crate) target: OwningElement,
+    pub(crate) animations: NonNull<ElementAnimations>,
+    /// The slot of the target in the lists, where it can own transitions.
+    pub(crate) slot: Option<AnimationOwnerSlot>,
+    pub(crate) has_last_animation_frame_timestamp: bool,
+    pub(crate) style_change_event_time: f64,
+    pub(crate) generation: u64,
+    pub(crate) custom_property_overlay: Option<&'a crate::css::custom_properties::CustomPropertyStore>,
+    pub(crate) host: &'a DocumentHost,
+    pub(crate) read: &'a crate::render_state::BegunRead,
+    /// The before-change style, or none where the target has none to start transitions from.
+    pub(crate) before: Option<&'a Arc<crate::css::style::pipeline::Record>>,
+    pub(crate) after: &'a Arc<crate::css::style::pipeline::Record>,
+    pub(crate) input: crate::css::transition::FfiTransitionInput,
 }
 
-/// What a transition step decides over: the lists of its target's element, which it can change, the target, with the
-/// raw fly string of the serialization of its pseudo-element, or zero, and its slot in the lists, where it can own
-/// transitions, whether the document has a last animation frame timestamp, the time of the style change event on the
-/// document timeline, in milliseconds, the generation of the transitions it starts, the store of the animation overlay
-/// of the target's custom properties, or null where it has none, the style engine of `host`, which `read` reads, the
-/// records `before` and `after` the target's style changes between, or a null `before` where the target has no
-/// before-change style to start transitions from, the target's style node, its pseudo-element kind, or `u8::MAX`, the
-/// slot of the row of the box of its element, and the tree order of the host's elements.
-#[repr(C)]
-pub struct FfiTransitionStep {
-    pub animations: *mut ElementAnimations,
-    pub owner: FfiOwningElement,
-    pub pseudo_element_serialization: usize,
-    pub has_slot: bool,
-    pub slot: AnimationOwnerSlot,
-    pub has_last_animation_frame_timestamp: bool,
-    pub style_change_event_time: f64,
-    pub generation: u64,
-    pub overlay_store: *const c_void,
-    pub host: *const DocumentHost,
-    pub read: *const crate::render_state::BegunRead,
-    pub before: *const c_void,
-    pub after: *const c_void,
-    pub target_node: u32,
-    pub target_pseudo_kind: u8,
-    pub element_box_slot: u32,
-}
-
-/// What a transition step did: whether it changed the effects that compose over the target's style, and whether it
-/// started any transition.
-#[repr(C)]
-#[derive(Default)]
-pub struct FfiTransitionStepOutcome {
-    pub changes_effects: bool,
-    pub started_transitions: bool,
+/// What a transition step that changed the effects that compose over the target's style leaves composing over it.
+pub(crate) struct TransitionStepOutcome {
+    /// The effects that compose over the target's style, in composite order.
+    pub(crate) effects: Vec<EffectHandle>,
+    pub(crate) started_transitions: bool,
 }
 
 /// Records the decision `action` for the provisional state at `index` of `document`, which supersedes any an earlier
@@ -1596,7 +1605,6 @@ unsafe fn decide_provisional_transition(
     document: *mut DocumentAnimations,
     index: usize,
     action: FfiTransitionActionKind,
-    perform: HostEffectPerformer,
 ) -> bool {
     let discarded = {
         // SAFETY: Guaranteed by the caller.
@@ -1612,7 +1620,7 @@ unsafe fn decide_provisional_transition(
     let Some(discarded) = discarded else {
         return false;
     };
-    discard_provisional_transition(&discarded, perform);
+    discard_provisional_transition(&discarded);
     true
 }
 
@@ -1621,36 +1629,29 @@ unsafe fn decide_provisional_transition(
 /// decides what it does to each property's transitions, and the transitions it starts start provisionally, on the
 /// document timeline of the target. A transition action is provisional until the epoch commits; a later pass of the
 /// epoch decides again, superseding the decision of this one. Where the step changes the effects that compose over the
-/// target's style, the host keeps alive through `keep_alive` with `context` the animations of those effects, in
-/// composite order: the relevant animations of the element that target the same element or pseudo-element as the
-/// step, beside those of the SVG animation elements, which script does not see, and those whose transitions the step
-/// replaces, and the transitions it started. The host performs what that asks of it through `perform`.
+/// target's style, it answers them: those of the relevant animations of the element that target the same element or
+/// pseudo-element as the step, beside those of the SVG animation elements, which script does not see, and those whose
+/// transitions the step replaces, and those of the transitions it started.
 ///
 /// # Safety
-/// `document` must be live for the call, and `step` must name live host objects, records and lists, which the host may
-/// change as it performs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_run_transition_step(
+/// `document` must be live for the call, `step` must name live lists and hosts, and nothing may hold a reference to
+/// either.
+pub(crate) unsafe fn run_transition_step(
     document: *mut DocumentAnimations,
-    step: &FfiTransitionStep,
-    keep_alive: FfiKeepAlive,
-    context: *mut c_void,
-    perform: HostEffectPerformer,
-) -> FfiTransitionStepOutcome {
-    let target = transition_target(step.owner);
-    let animations = NonNull::new(step.animations).expect("the target's element has lists");
-    let slot = step.has_slot.then_some(step.slot);
+    step: &TransitionStep<'_>,
+    roots: AnimationRoots,
+) -> Option<TransitionStepOutcome> {
+    let target = TransitionTarget {
+        element: step.target.element,
+        pseudo_element: step.target.pseudo_element,
+    };
+    let (animations, slot) = (step.animations, step.slot);
     let t = step.style_change_event_time;
 
     // NB: The element holds each transition, which lends what is read of it for as long as the element holds it. A
     //     running transition of a custom property holds it at what the overlay of the target's environment answers.
     //     One not sampled yet holds it at its start value.
-    // SAFETY: Guaranteed by the caller.
-    let overlay = unsafe {
-        step.overlay_store
-            .cast::<crate::css::custom_properties::CustomPropertyStore>()
-            .as_ref()
-    };
+    let overlay = step.custom_property_overlay;
     // SAFETY: Guaranteed by the caller.
     let held = slot.map_or(&[][..], |slot| unsafe { animations.as_ref() }.transitions(slot));
     let existing: SmallVec<[FfiExistingTransition; 4]> = held
@@ -1670,18 +1671,14 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
         .collect();
 
     // NB: The values of the transitions the step starts are computed values of the after-change style.
-    // SAFETY: Guaranteed by the caller.
-    let computed_value_zoom = unsafe { crate::css::style::ViewLonghands::of_raw_record(step.after) }.effective_zoom();
-    let mut outcome = FfiTransitionStepOutcome::default();
+    let computed_value_zoom = crate::css::style::StyleRecordView::of_host_record(step.after)
+        .longhands()
+        .effective_zoom();
+    let serialization = pseudo_element_serialization(step.target.pseudo_element);
     let mut timeline = None;
     let mut started: SmallVec<[AnimationHandle; 2]> = SmallVec::new();
     let mut replaced: SmallVec<[AnimationEffectId; 2]> = SmallVec::new();
     let mut discarded_proposals = false;
-    let input = crate::css::transition::FfiTransitionInput {
-        target_node: step.target_node,
-        target_pseudo_kind: step.target_pseudo_kind,
-        element_box_slot: step.element_box_slot,
-    };
     let mut on_actions = |actions: &[FfiTransitionAction]| {
         let mut decided: SmallVec<[usize; 4]> = SmallVec::new();
         for action in actions {
@@ -1697,7 +1694,7 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
             };
             decided.push(index);
             // SAFETY: Guaranteed by the caller.
-            discarded_proposals |= unsafe { decide_provisional_transition(document, index, action.kind, perform) };
+            discarded_proposals |= unsafe { decide_provisional_transition(document, index, action.kind) };
             if action.kind != FfiTransitionActionKind::None && action.kind != FfiTransitionActionKind::Start {
                 // SAFETY: Guaranteed by the caller.
                 let state = unsafe { &*document }.provisional_transitions.state(index);
@@ -1713,8 +1710,8 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
                 continue;
             }
             let start = TransitionStart {
-                owner: step.owner,
-                pseudo_element_serialization: step.pseudo_element_serialization,
+                owner: step.target,
+                pseudo_element_serialization: serialization.clone(),
                 initial_ready_time: step.has_last_animation_frame_timestamp.then_some(t),
                 transition: TransitionDescription {
                     generation: step.generation,
@@ -1735,7 +1732,7 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
                 .get_or_insert_with(|| default_document_timeline(element_node_document(target.element)))
                 .clone();
             // SAFETY: The action names live style values and raw fly strings, and the step live host objects.
-            let transition = unsafe { start_a_provisional_transition(&start, Some(timeline), perform) };
+            let transition = unsafe { start_a_provisional_transition(start, Some(timeline)) };
             started.push(transition.clone());
             // SAFETY: Guaranteed by the caller.
             unsafe { &mut *document }
@@ -1751,37 +1748,32 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
             if !decided.contains(&index) {
                 // SAFETY: Guaranteed by the caller.
                 discarded_proposals |=
-                    unsafe { decide_provisional_transition(document, index, FfiTransitionActionKind::None, perform) };
+                    unsafe { decide_provisional_transition(document, index, FfiTransitionActionKind::None) };
             }
         }
     };
     // NB: A step without a before-change style starts nothing, and withdraws any transitions proposed by earlier
     //     passes of the epoch.
-    if step.before.is_null() {
-        on_actions(&[]);
-    } else {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            crate::css::style::engine_calls::decide_transitions(
-                &*step.host,
-                &*step.read,
-                step.before,
-                step.after,
-                &input,
-                &existing,
-                &mut on_actions,
-            );
-        }
+    match step.before {
+        None => on_actions(&[]),
+        Some(before) => crate::css::style::engine_calls::decide_transitions(
+            step.host,
+            step.read,
+            before,
+            step.after,
+            &step.input,
+            &existing,
+            &mut on_actions,
+        ),
     }
 
     // NB: A transition action is provisional until the stabilization epoch commits, but the style published by this
     //     pass must already reflect that decision. The effect stack is rebuilt without the transitions being removed,
     //     and with any proposed replacements on top, but without the discarded proposals of earlier passes.
     if replaced.is_empty() && started.is_empty() && !discarded_proposals {
-        return outcome;
+        return None;
     }
-    outcome.changes_effects = true;
-    outcome.started_transitions = !started.is_empty();
+    let started_transitions = !started.is_empty();
     // SAFETY: Guaranteed by the caller.
     let mut remaining: Vec<AnimationHandle> = unsafe { animations.as_ref() }
         .associated()
@@ -1812,27 +1804,30 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
     remaining.extend(started);
     let mut tree_order = element_tree_order();
     remaining.sort_by(|a, b| composite_order(&a.borrow(), &b.borrow(), &mut tree_order));
-    for animation in &remaining {
-        // SAFETY: The host keeps alive an animation it is handed.
-        unsafe { keep_alive(context, animation) };
-    }
-    outcome
+    let effects = remaining
+        .iter()
+        .map(|animation| {
+            roots.keep_alive(animation);
+            animation
+                .borrow()
+                .effect()
+                .expect("the animation has an effect")
+                .clone()
+        })
+        .collect();
+    Some(TransitionStepOutcome {
+        effects,
+        started_transitions,
+    })
 }
 
 /// Commits the transition actions the outermost style stabilization epoch of `document` decided, as the epoch commits:
-/// each removes the transition its property had, after cancelling it in an execution context the host opens through
-/// `in_execution_context` with `context` where the action cancels it and it is not idle, or commits the transition the
-/// epoch started, which associates it with its target. The host performs what that asks of it through `perform`.
+/// each removes the transition its property had, after cancelling it where the action does, or commits the transition
+/// the epoch started, which associates it with its target.
 ///
 /// # Safety
-/// `document` must be live for the call, which the host may change as it performs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_commit_provisional_transitions(
-    document: *mut DocumentAnimations,
-    in_execution_context: FfiInExecutionContext,
-    context: *mut c_void,
-    perform: HostEffectPerformer,
-) {
+/// `document` must be live for the call, and nothing may hold a reference to it.
+pub(crate) unsafe fn commit_provisional_transitions(document: *mut DocumentAnimations) {
     // NB: The states stay with the document until every action is taken, which keeps what they name alive.
     let mut index = 0;
     // SAFETY: Guaranteed by the caller, for each read below; no borrow outlives the read.
@@ -1867,7 +1862,13 @@ pub unsafe extern "C" fn animations_document_animations_commit_provisional_trans
             let committed = committed
                 .as_ref()
                 .expect("a cancelled transition is one the target held");
-            cancel_animation(committed, Invalidate::Yes, in_execution_context, context, perform);
+            cancel_animation(
+                committed,
+                Invalidate::Yes,
+                web_animation_in_execution_context,
+                std::ptr::null_mut(),
+                web_animation_perform_host_effect,
+            );
         };
         let commit_proposed_transition = || {
             let proposed = proposed.clone().expect("a started transition was proposed");
@@ -1878,7 +1879,7 @@ pub unsafe extern "C" fn animations_document_animations_commit_provisional_trans
                 proposed,
                 TransitionOrigin::StyleChange,
             );
-            perform_host_effects(effects, perform);
+            perform_host_effects(effects, web_animation_perform_host_effect);
             note_rendering_trace_event("transition started");
         };
         match action {
@@ -1905,56 +1906,26 @@ pub unsafe extern "C" fn animations_document_animations_commit_provisional_trans
     drop(unsafe { &mut *document }.provisional_transitions.take());
 }
 
-/// Whether the outermost style stabilization epoch of `document` decided over the transitions of `owner`.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_has_provisional_transitions(
-    document: &DocumentAnimations,
-    owner: FfiOwningElement,
-) -> bool {
-    document.provisional_transitions.has_states(transition_target(owner))
-}
-
-/// The effect of the transition at `index` among those the outermost style stabilization epoch of `document` started
-/// provisionally for `owner`, which the transition borrows for as long as the epoch holds it, or null past the last.
-/// NB: A provisionally started transition already contributed to the style published by the pass that started it,
-///     but it is not associated with its target until the stabilization epoch commits.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_proposed_transition_effect(
-    document: &DocumentAnimations,
-    owner: FfiOwningElement,
-    index: usize,
-) -> *const AnimationEffectCell {
-    document
-        .provisional_transitions
-        .proposed_effect(transition_target(owner), index)
-}
-
 /// AD-HOC: Runs the transitions the hover of a clock lane left the element whose lists `animations` are, `element`,
 ///         running beside a task, which the screen showed, in place of those its steps ended, as the rendering update
 ///         that takes them in begins: `lane_transitions` are those the lane leaves the element running, and the lane's
-///         steps ended the host's transitions whose effects `cancelled` names and saw those `seen` names. A transition
-///         this starts is of the generation `generation`, on the document timeline, with values computed at the
-///         element's effective zoom `effective_zoom`. The host keeps each transition alive through `keep_alive` with
-///         `context`, and performs what that asks of it through `perform`.
+///         steps ended and saw those of the document's transitions `host_seen` names. A transition this starts is of
+///         the generation `generation`, on the document timeline, with values computed at the element's effective zoom
+///         `effective_zoom`.
 ///
 /// # Safety
-/// `animations` must be the lists of `element`, which live for the call, and which the host may change as it performs,
-/// and `lane_transitions` must name live style values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_element_animations_adopt_lane_transitions(
+/// `animations` must be the lists of `element`, which live for the call and to which nothing holds a reference, and
+/// `lane_transitions` must name live style values.
+pub(crate) unsafe fn adopt_lane_transitions(
     animations: *mut ElementAnimations,
     element: NonNull<c_void>,
-    cancelled: ak::Span<'_, AnimationEffectId>,
-    seen: ak::Span<'_, AnimationEffectId>,
-    lane_transitions: ak::Span<'_, FfiLaneTransition>,
+    host_seen: &HostTransitionsSeen,
+    lane_transitions: &[FfiLaneTransition],
     generation: u64,
     effective_zoom: f32,
-    keep_alive: FfiKeepAlive,
-    context: *mut c_void,
-    perform: HostEffectPerformer,
+    roots: AnimationRoots,
 ) {
     let slot = AnimationOwnerSlot(0);
-    let (cancelled, seen, lane_transitions) = (cancelled.as_slice(), seen.as_slice(), lane_transitions.as_slice());
     let timeline = Some(default_document_timeline(element_node_document(element)));
     // NB: What the host performs can change the lists, so no borrow of them outlives a read.
     // SAFETY: Guaranteed by the caller, for each read below.
@@ -1973,7 +1944,7 @@ pub unsafe extern "C" fn animations_element_animations_adopt_lane_transitions(
     let run = |transition: &AnimationHandle,
                procedure: &mut dyn FnMut(&mut Procedures<'_>) -> Result<(), AnimationError>| {
         if let Ok(((), effects)) = procedures::run(transition, |procedures| procedure(procedures)) {
-            perform_host_effects(effects, perform);
+            perform_host_effects(effects, web_animation_perform_host_effect);
         }
     };
     let is_running = |transition: &AnimationHandle| {
@@ -1995,12 +1966,13 @@ pub unsafe extern "C" fn animations_element_animations_adopt_lane_transitions(
     let mut ended: SmallVec<[AnimationHandle; 4]> = SmallVec::new();
     let mut host_decides: SmallVec<[TransitionProperty; 4]> = SmallVec::new();
     for transition in &existing {
-        // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-        unsafe { keep_alive(context, transition) };
+        roots.keep_alive(transition);
         if !is_running(transition) {
             continue;
         }
-        let adoption = transition.borrow().lane_adoption(lane_transitions, cancelled, seen);
+        let adoption = transition
+            .borrow()
+            .lane_adoption(lane_transitions, &host_seen.cancelled, &host_seen.seen);
         match adoption {
             LaneAdoption::Stands => {}
             LaneAdoption::Ends => ended.push(transition.clone()),
@@ -2057,12 +2029,11 @@ pub unsafe extern "C" fn animations_element_animations_adopt_lane_transitions(
             lists().remove_transition(slot, property);
         }
         let start = TransitionStart {
-            owner: FfiOwningElement {
-                element: element.as_ptr(),
-                pseudo_element: 0,
-                has_pseudo_element: false,
+            owner: OwningElement {
+                element,
+                pseudo_element: None,
             },
-            pseudo_element_serialization: 0,
+            pseudo_element_serialization: RetainedUtf16FlyString::none(),
             initial_ready_time: Some(lane_transition.start_time),
             transition: TransitionDescription {
                 generation,
@@ -2080,16 +2051,15 @@ pub unsafe extern "C" fn animations_element_animations_adopt_lane_transitions(
             computed_value_zoom: effective_zoom,
         };
         // SAFETY: Guaranteed by the caller.
-        let transition = unsafe { start_a_provisional_transition(&start, timeline.clone(), perform) };
-        // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-        unsafe { keep_alive(context, &transition) };
+        let transition = unsafe { start_a_provisional_transition(start, timeline.clone()) };
+        roots.keep_alive(&transition);
         let effects = transitions::commit_provisional_transition(
             Some((lists(), slot)),
             transition.clone(),
             TransitionOrigin::Lane,
         );
         // NB: Associating the transition with its target reaches the lists again.
-        perform_host_effects(effects, perform);
+        perform_host_effects(effects, web_animation_perform_host_effect);
         set_start_time(&transition, lane_transition.start_time);
     }
 }
@@ -2489,11 +2459,6 @@ pub extern "C" fn animations_element_animations_move_to_document(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_invalidate_composite_order(animations: &mut ElementAnimations) {
-    animations.invalidate_composite_order();
-}
-
 /// Sorts the animations associated with the element in composite order.
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_element_animations_sort_in_composite_order(animations: &mut ElementAnimations) {
@@ -2711,14 +2676,6 @@ pub extern "C" fn animations_element_animations_forget_published_effect_descript
     animations.forget_published_effect_descriptions();
 }
 
-/// One effect the host samples on an element, by its record, with the record of its associated animation, or null
-/// where it has none, which the host describes but does not sample.
-#[repr(C)]
-pub struct FfiSampledEffect {
-    pub effect: *const AnimationEffectCell,
-    pub animation: *const AnimationCell,
-}
-
 /// What the host samples of one element's effects: the description of each effect, in composite order, and the
 /// effects it samples, each with the timing it samples it with.
 pub(crate) struct SampledEffectDescriptions {
@@ -2757,21 +2714,16 @@ pub extern "C" fn animations_animation_publish_effect_timing(
 }
 
 /// The descriptions of `effects` and the timing the host samples each with an animation with.
-///
-/// # Safety
-/// Each effect and non-null animation `effects` names must be one the host holds a reference to.
-pub(crate) unsafe fn describe_sampled_effects(effects: &[FfiSampledEffect]) -> SampledEffectDescriptions {
+pub(crate) fn describe_sampled_effects(effects: &[EffectHandle]) -> SampledEffectDescriptions {
     let mut described = SampledEffectDescriptions {
         descriptions: smallvec::SmallVec::with_capacity(effects.len()),
         sampled: smallvec::SmallVec::with_capacity(effects.len()),
     };
-    for sampled in effects {
-        // SAFETY: Guaranteed by the caller.
-        let (effect, animation) = unsafe { (&*sampled.effect, sampled.animation.as_ref()) };
+    for effect in effects {
         let effect = effect.borrow();
         let description = effect.description().clone();
         described.descriptions.push(description.clone());
-        let Some(animation) = animation else {
+        let Some(animation) = effect.associated_animation() else {
             continue;
         };
         // NB: The style engine samples the animation's timeline as the timing model reads it now, with what moves it

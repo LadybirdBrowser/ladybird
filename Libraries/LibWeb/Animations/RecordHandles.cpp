@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/BinarySearch.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
@@ -53,15 +51,21 @@ void visit_host_cell(void* visitor, void* cell, RustFFI::HostCellKind kind)
     VERIFY_NOT_REACHED();
 }
 
-void keep_animation_alive_in(void* root_vector, RustFFI::AnimationCell const* animation)
+void web_animation_keep_alive_in(void* root_vector, RustFFI::AnimationCell const* animation)
 {
     static_cast<GC::RootVector<AnimationRef>*>(root_vector)->append(AnimationRef { *animation });
 }
 
-void in_execution_context_of_animation(void*, RustFFI::AnimationCell const* animation, void (*run)(void*), void* run_context)
+void web_animation_in_execution_context(void*, RustFFI::AnimationCell const* animation, void (*run)(void*), void* run_context)
 {
     HTML::TemporaryExecutionContext execution_context { relevant_settings_object_of(AnimationRef { *animation }) };
     run(run_context);
+}
+
+void web_animation_with_root_vector(void* context, void (*run)(void*, void*))
+{
+    GC::RootVector<AnimationRef> root_vector;
+    run(context, &root_vector);
 }
 
 Optional<CSS::PseudoElement> EffectRef::pseudo_element_type() const
@@ -250,35 +254,6 @@ RustFFI::FfiTargetFacts web_animation_target_facts(DOM::Element* target, u32 wan
         }
     }
     return answer;
-}
-
-static bool is_in_display_none_subtree_ignoring_animations(DOM::AbstractElement abstract_element)
-{
-    if (abstract_element.pseudo_element().has_value() && abstract_element.element().installed_style(abstract_element.pseudo_element()).display_is_none_ignoring_animations())
-        return true;
-    return CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(&abstract_element.element());
-}
-
-void EffectRef::update_computed_properties(AnimationUpdateContext& context) const
-{
-    auto* target = this->target();
-    if (!target || !target->is_connected())
-        return;
-
-    // An effect that animates `display` can be the very thing holding its `display: none` target visible, and
-    // the update being skipped is the one that applies or removes that override, so it must always run.
-    // NB: A descendant's retained style can still describe a display-none subtree while ancestor visibility
-    //     reactions are propagating, so inspect the current target and ancestor styles before skipping its update.
-    // NB: Only a pseudo-element can skip it. What an element animates reaches the SVG paint servers below it, which
-    //     keep their style under display: none.
-    DOM::AbstractElement abstract_element { *target, pseudo_element_type() };
-    auto facts = keyframe_set() ? RustFFI::animations_keyframe_set_facts(keyframe_set()) : RustFFI::FfiKeyframeSetFacts {};
-    if (abstract_element.pseudo_element().has_value()
-        && !binary_search(ReadonlySpan<u16> { facts.target_properties, facts.target_property_count }, to_underlying(CSS::PropertyID::Display))
-        && is_in_display_none_subtree_ignoring_animations(abstract_element))
-        return;
-
-    target->update_animated_properties({}, pseudo_element_type(), *this, context);
 }
 
 extern "C" {
@@ -472,10 +447,11 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
         return;
     case Kind::RecomputeEffectStyle: {
         // NB: Sampling the effect looks up its target's box.
-        if (auto* target = EffectRef { *effect.effect }.target())
-            HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(target->document());
-        AnimationUpdateContext context;
-        EffectRef { *effect.effect }.update_computed_properties(context);
+        auto* target = EffectRef { *effect.effect }.target();
+        if (!target)
+            return;
+        HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(target->document());
+        RustFFI::animations_effect_recompute_style(target, effect.effect);
         return;
     }
     case Kind::RequestRepaint:
@@ -591,14 +567,14 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
         //       effect target is target and that include property as a target property to partialEffectStack.
         //    3. Remove from partialEffectStack any animation effects whose associated animation has a higher composite
         //       order than animation.
-        Vector<EffectRef> effects;
+        Vector<void const*> effects;
         for (auto other_animation : target->associated_animations_in_composite_order()) {
             auto other_effect = other_animation.effect();
             if (other_effect.has_value() && !other_effect->pseudo_element_type().has_value()
                 && RustFFI::animations_animation_composite_order(&other_animation.record(), animation_cell) < 0)
-                effects.append(other_effect.release_value());
+                effects.append(&other_effect->record());
         }
-        effects.append(*effect);
+        effects.append(&effect->record());
 
         // 4. Let effect value be the result of calculating the result of partialEffectStack for property using
         //    target's computed style (see §5.4.3 Calculating the result of an effect stack) and setting the
@@ -608,7 +584,7 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
         // NB: A timeline script observed ahead of its current time in this task is sampled at that time, as the style
         //     update above was, so the committed values are those of the time script read.
         CSS::AnimationWorkingSet committed_style;
-        auto commit = [&] { committed_style = document.style_computer().compute_style_for_animation_commit(read, element, effects.span()); };
+        auto commit = [&] { committed_style = CSS::AnimationWorkingSet { CSS::StyleEngineFFI::rust_css_compute_style_for_animation_commit(target.ptr(), read, effects.data(), effects.size()) }; };
         using Commit = decltype(commit);
         RustFFI::animations_document_animations_at_times_observed_ahead(&document.document_animations(), &commit, [](void* context) { (*static_cast<Commit*>(context))(); });
         VERIFY(committed_style);
@@ -645,27 +621,6 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
     // 6. Update style attribute for inline style.
     inline_style->set_properties({ move(declared_properties), move(declared_custom_properties) });
     return CommitStylesResult::Committed;
-}
-
-// NB: What the reflection of the keyframes of a CSS animation or transition asks of the style of its target.
-extern "C" WEB_API bool web_animation_compute_css_keyframe_values(DOM::Element* target, bool has_pseudo_element, u8 pseudo_element, CSS::ComputedValuesFFI::FfiReflectedKeyframeProperty const* properties, size_t property_count, size_t keyframe_count, CSS::ComputedValuesFFI::FfiStyleSheetResourceContext const* resource_context, void* context, CSS::StyleComputer::CSSKeyframeValueCallback emit);
-extern "C" WEB_API double web_animation_effective_zoom_of_target(DOM::Element* target, bool has_pseudo_element, u8 pseudo_element);
-
-extern "C" WEB_API bool web_animation_compute_css_keyframe_values(DOM::Element* target, bool has_pseudo_element, u8 pseudo_element, CSS::ComputedValuesFFI::FfiReflectedKeyframeProperty const* properties, size_t property_count, size_t keyframe_count, CSS::ComputedValuesFFI::FfiStyleSheetResourceContext const* resource_context, void* context, CSS::StyleComputer::CSSKeyframeValueCallback emit)
-{
-    DOM::AbstractElement abstract_target { *target, has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
-    if (!abstract_target.installed_style())
-        return false;
-    target->document().style_computer().compute_css_keyframe_values(abstract_target, { properties, property_count }, keyframe_count, *resource_context, context, emit);
-    return true;
-}
-
-extern "C" WEB_API double web_animation_effective_zoom_of_target(DOM::Element* target, bool has_pseudo_element, u8 pseudo_element)
-{
-    DOM::AbstractElement abstract_target { *target, has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
-    if (auto style = abstract_target.computed_style())
-        return style->effective_zoom();
-    return 1;
 }
 
 // NB: What the timeline records ask of the document a timeline is associated with.

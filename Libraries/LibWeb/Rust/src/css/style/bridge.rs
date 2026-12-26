@@ -31,7 +31,6 @@ pub use libweb_css_parser::css::style::input_types::{FfiStateFact, decode_state_
 use std::ffi::c_void;
 
 use crate::abort_on_panic;
-use crate::css::animated_overlay::AnimatedOverlay;
 use crate::css::custom_properties::CustomPropertyRegistry;
 use crate::css::declaration_block::{DeclarationBlockBuilder, DeclaredProperty};
 use crate::css::host_shared::HostShared;
@@ -494,14 +493,6 @@ impl ResolvedFont {
     }
 }
 
-/// One final base-style assignment. Zero names the absent side of an insertion or removal.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct FfiStyleRecordDelta {
-    pub old_style_record: u64,
-    pub new_style_record: u64,
-}
-
 /// A synchronous borrowed view of one final style record.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -543,33 +534,12 @@ impl FfiStyleRecordView {
         }
     }
 
-    /// The longhands of the record, the base record's where it carries an overlay, which reading
-    /// does not make a style record's table for.
-    ///
-    /// # Safety
-    ///
-    /// The view must name a record that stays live for as long as the borrow.
-    pub(crate) unsafe fn longhands(&self) -> Option<super::ViewLonghands<'_>> {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { self.longhand_table_record.as_ref() }.map(super::ViewLonghands::of_record)
-    }
-
-    /// The record's animation overlay, if it carries one.
-    ///
-    /// # Safety
-    ///
-    /// As for [`Self::longhands`].
-    pub(crate) unsafe fn animated_overlay(&self) -> Option<&AnimatedOverlay> {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { self.animated_overlay.cast::<AnimatedOverlay>().as_ref() }
-    }
-
     /// The group payloads beneath the record's animation overlay, which are its own payloads where
     /// it carries none, or null where the view is missing.
     ///
     /// # Safety
     ///
-    /// As for [`Self::longhands`].
+    /// The view must name a record that stays live for as long as the borrow.
     pub(crate) unsafe fn base_groups(&self) -> Option<&crate::css::computed_values::StyleGroups> {
         // SAFETY: Guaranteed by the caller.
         match unsafe { self.longhand_table_record.as_ref() } {

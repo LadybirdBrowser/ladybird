@@ -1137,6 +1137,8 @@ void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason rea
             return SetNeedsLayoutReason::HTMLVideoElementNaturalDimensionsChanged;
         case LayoutUpdateReason::ImplicitAnchorChange:
             return SetNeedsLayoutReason::ImplicitAnchorChange;
+        case LayoutUpdateReason::KeyframeEffect:
+            return SetNeedsLayoutReason::KeyframeEffect;
         case LayoutUpdateReason::MathMLAttributeChange:
             return SetNeedsLayoutReason::MathMLAttributeChange;
         case LayoutUpdateReason::SVGResourceElementAttributeChange:

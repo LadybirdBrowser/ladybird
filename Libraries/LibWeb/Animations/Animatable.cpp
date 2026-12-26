@@ -39,6 +39,17 @@ void Animatable::finalize_animations()
         RustFFI::animations_element_animations_destroy(animations, &static_cast<DOM::Element&>(*this));
 }
 
+extern "C" {
+
+// Declared in Rust/src/animations/element_animations.rs.
+RustFFI::ElementAnimations* web_dom_element_ensure_animations(DOM::Node*);
+}
+
+RustFFI::ElementAnimations* web_dom_element_ensure_animations(DOM::Node* element)
+{
+    return &as<DOM::Element>(*element).ensure_animations();
+}
+
 RustFFI::ElementAnimations& Animatable::ensure_animations()
 {
     if (!m_animations) {
@@ -65,12 +76,6 @@ ElementAnimationList Animatable::associated_animations_in_composite_order()
 ElementAnimationList Animatable::associated_animations_unordered() const
 {
     return { m_animations, RustFFI::ElementAnimationListKind::Associated, RustFFI::AnimationOwnerSlot { 0 } };
-}
-
-void Animatable::invalidate_associated_animation_composite_order()
-{
-    if (m_animations)
-        RustFFI::animations_element_animations_invalidate_composite_order(m_animations);
 }
 
 bool Animatable::has_associated_animations() const
@@ -126,7 +131,7 @@ void Animatable::cancel_css_animations_and_transitions()
 
     GC::RootVector<AnimationRef> animations;
     RustFFI::animations_element_animations_cancel_css_animations_and_transitions(
-        m_animations, style_engine_host_of(*this), style_node_of(*this), keep_animation_alive_in, in_execution_context_of_animation, &animations, web_animation_perform_host_effect);
+        m_animations, style_engine_host_of(*this), style_node_of(*this), web_animation_keep_alive_in, web_animation_in_execution_context, &animations, web_animation_perform_host_effect);
 }
 
 void Animatable::cancel_css_animations_and_transitions_of(CSS::PseudoElement pseudo_element)
@@ -137,7 +142,7 @@ void Animatable::cancel_css_animations_and_transitions_of(CSS::PseudoElement pse
 
     GC::RootVector<AnimationRef> animations;
     RustFFI::animations_element_animations_cancel_css_animations_and_transitions_of_owner(
-        m_animations, *slot, style_engine_host_of(*this), style_node_of(*this), keep_animation_alive_in, in_execution_context_of_animation, &animations, web_animation_perform_host_effect);
+        m_animations, *slot, style_engine_host_of(*this), style_node_of(*this), web_animation_keep_alive_in, web_animation_in_execution_context, &animations, web_animation_perform_host_effect);
 }
 
 void Animatable::play_or_pause_css_animations_as_their_play_state_asks()
@@ -152,7 +157,7 @@ void Animatable::play_or_pause_css_animations_as_their_play_state_asks()
     RustFFI::animations_element_animations_play_or_pause_css_animations(
         m_animations,
         [](void* context, RustFFI::AnimationCell const* animation) {
-            keep_animation_alive_in(&static_cast<Context*>(context)->animations, animation);
+            web_animation_keep_alive_in(&static_cast<Context*>(context)->animations, animation);
         },
         [](void* context, RustFFI::AnimationCell const*, void (*run)(void*), void* run_context) {
             HTML::TemporaryExecutionContext execution_context { static_cast<Context*>(context)->element->document().relevant_settings_object() };
@@ -161,32 +166,11 @@ void Animatable::play_or_pause_css_animations_as_their_play_state_asks()
         &context, web_animation_perform_host_effect);
 }
 
-bool Animatable::has_matching_transition_property_entry(Optional<CSS::PseudoElement> pseudo_element) const
-{
-    auto const& style = static_cast<DOM::Element const&>(*this).installed_style(pseudo_element);
-    if (!style)
-        return false;
-    auto view = style.view();
-    return CSS::StyleEngineFFI::style_engine_view_has_matching_transition_entries(&view, has_existing_transitions(pseudo_element));
-}
-
-bool Animatable::has_existing_transitions(Optional<CSS::PseudoElement> pseudo_element) const
-{
-    auto slot = owner_slot(pseudo_element);
-    return m_animations && slot.has_value() && RustFFI::animations_element_animations_count(m_animations, RustFFI::ElementAnimationListKind::Transitions, *slot) != 0;
-}
-
 void Animatable::visit_edges(GC::Cell::Visitor& visitor)
 {
     if (!m_animations)
         return;
     RustFFI::animations_element_animations_for_each_host_cell(m_animations, &visitor, visit_host_cell);
-}
-
-bool Animatable::has_css_defined_animations(Optional<CSS::PseudoElement> pseudo_element) const
-{
-    auto slot = owner_slot(pseudo_element);
-    return m_animations && slot.has_value() && RustFFI::animations_element_animations_count(m_animations, RustFFI::ElementAnimationListKind::CssAnimations, *slot) != 0;
 }
 
 }

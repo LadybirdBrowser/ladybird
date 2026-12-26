@@ -8,15 +8,15 @@
 //! https://drafts.csswg.org/cssom/#resolved-values
 
 use super::bridge::{
-    FfiDemandedPseudoElement, FfiPseudoElementRecordDemand, FfiStyleRecordView, host_record_identity,
-    retain_host_record, style_engine_view_display_is_none_ignoring_animations,
+    FfiDemandedPseudoElement, FfiStyleRecordView, PseudoElementRecordDemand, host_record_identity, retain_host_record,
 };
 use super::computed::{IN_DISPLAY_NONE_SUBTREE, ViewLonghands};
-use super::engine_calls::style_engine_answer_pseudo_element_record_demand;
+use super::engine_calls::answer_pseudo_element_record_demand;
+use super::index::StyleAtomID;
 use super::pipeline::{Record, are_displayed};
 use super::publication::pseudo_kind;
 use super::reaction_application::FfiStyleUpdateMode;
-use super::style_computer::custom_property_registry;
+use super::style_computer::{compose_installed_engine_record, custom_property_registry};
 use crate::animations::timeline_source::row_of;
 use crate::css::computed_color;
 use crate::css::computed_value_types::ComputedStyleValueHandle;
@@ -41,6 +41,7 @@ use crate::dom::bindings::{self, OnMainThread};
 use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::document::{UpdateLayoutReason, layout_is_up_to_date, update_layout_if_needed_for_node};
 use crate::dom::element::as_element;
+use crate::dom::element_style::set_synthetic_pseudo_element_style;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -48,6 +49,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::BorrowedString;
 use crate::fast_hash::FastSet;
 use crate::layout::node_data::NodeSlotId;
+use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use ak::{Utf16FlyString, Utf16String};
 use std::cell::RefCell;
@@ -57,13 +59,8 @@ unsafe extern "C" {
     /// Brings the style of `element`, or of its pseudo-element `pseudo_element`, up to date for a read of it.
     /// Answers whether it has a style then.
     fn web_css_update_style_for_element(element: &NodeCell, pseudo_element: u8, mode: FfiStyleUpdateMode) -> bool;
-    /// Has each of the `count` elements hold the style the engine answers for its synthetic pseudo-element
-    /// `pseudo_element`, in order.
-    fn web_css_install_pseudo_element_styles_for_cssom(
-        elements: *const *const NodeCell,
-        count: usize,
-        pseudo_element: u8,
-    );
+    fn web_css_begin_style_stabilization_epoch(document: &NodeCell);
+    fn web_css_end_style_stabilization_epoch(document: &NodeCell);
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
     fn web_css_prepare_to_disconnect(node: &NodeCell);
     fn web_css_update_view_transition_pseudo_element_styles(document: &NodeCell);
@@ -152,8 +149,8 @@ fn unscaled_by_zoom(property: u16, value: StyleValueArc, zoom: f32) -> RetainedS
 /// Whether the record is one of an element that display: none, but for what its animations make of it, keeps out of the
 /// box tree.
 pub(crate) fn display_is_none_ignoring_animations(record: &Record) -> bool {
-    // SAFETY: The record outlives the view.
-    unsafe { style_engine_view_display_is_none_ignoring_animations(&FfiStyleRecordView::of_record(record)) }
+    let base = record.sample_of_animations().map_or(record, |sample| &sample.base);
+    base.computed_values().display().is_none() && !base.rare().reads.display_none_is_animated
 }
 
 pub(crate) fn display_is_none(record: &Record) -> bool {
@@ -209,6 +206,42 @@ pub(crate) fn update_style_stopping_at_display_none(_: &mut MainThread<'_>, elem
 pub(crate) fn container_query_style_awaits_layout(_: &MainThread<'_>, element: NodeRef) -> bool {
     // SAFETY: The element is live.
     unsafe { web_css_container_query_style_awaits_layout(element.cell(), NO_PSEUDO_ELEMENT) }
+}
+
+/// A pseudo-element the engine gives no answer for keeps the record it holds.
+fn install_engine_pseudo_element_style(
+    main_thread: &mut MainThread<'_>,
+    host: &DocumentHost,
+    read: &BegunRead,
+    element: NodeRef,
+    pseudo_element: u8,
+) {
+    let target = AbstractElement::of_pseudo_element(element, pseudo_element);
+    let demand = PseudoElementRecordDemand::CssomRead;
+    let demanded = FfiDemandedPseudoElement::from_raw(u32::from(pseudo_element))
+        .expect("a synthetic pseudo-element is one that a demand reads");
+    let Some(node) = element.style_node_id() else {
+        return;
+    };
+    let answer = answer_pseudo_element_record_demand(host, read, node, demand, demanded, StyleAtomID(0));
+    if !answer.is_absent && answer.record.style_record == 0 {
+        return;
+    }
+    // SAFETY: The engine holds the record it answers.
+    let record = unsafe { retain_host_record(answer.record.host_record.cast()) };
+    set_synthetic_pseudo_element_style(main_thread, read, element, pseudo_element, record.clone());
+    // A pseudo-element that generates no box holds the environment its rules declare, if any rule styles it.
+    let environment = record.as_ref().map_or(answer.custom_property_environment, |record| {
+        record.custom_property_environment()
+    });
+    if record.is_some() || environment != 0 {
+        target.install_engine_pseudo_element_custom_property_data(main_thread, read, environment);
+    } else {
+        target.set_custom_property_data(main_thread, read, None);
+    }
+    if record.is_some() {
+        compose_installed_engine_record(main_thread, read, target, None);
+    }
 }
 
 /// See [`has_inclusive_ancestor_hidden_by_display_none`].
@@ -316,14 +349,19 @@ impl AbstractElement {
             }
             elements.reverse();
         }
-        let elements: Vec<*const NodeCell> = elements
-            .iter()
-            .map(|element| std::ptr::from_ref(element.cell()))
-            .collect();
-        // SAFETY: The elements are live, as those the style of a live element inherits from are.
-        unsafe {
-            web_css_install_pseudo_element_styles_for_cssom(elements.as_ptr(), elements.len(), pseudo_element);
+
+        let document = self.element.document();
+        let Some(host) = document.document_core().style_engine_host() else {
+            return;
+        };
+        let read = host.begun_read_of_script_call(forced_read());
+        // SAFETY: The document is live.
+        unsafe { web_css_begin_style_stabilization_epoch(document.cell()) };
+        for element in elements {
+            install_engine_pseudo_element_style(main_thread, host, read, element, pseudo_element);
         }
+        // SAFETY: The document is live.
+        unsafe { web_css_end_style_stabilization_epoch(document.cell()) };
     }
 
     // NB: An element without a layout node may still generate a box whose layout is not up to date yet, so this only
@@ -774,16 +812,16 @@ impl ComputedStyleDeclarations {
         // read alone; a read it answers with none has no value.
         let pseudo_element = u32::from(owner.pseudo_element?);
         let host = host_of(main_thread, owner.element)?;
-        let name_argument = self.name_argument.as_ref().map_or(0, |name| {
+        let name_argument = self.name_argument.as_ref().map_or(StyleAtomID(0), |name| {
             // SAFETY: The string is live.
-            unsafe { super::host_atoms::intern(host, name.raw_identity()) }.0
+            unsafe { super::host_atoms::intern(host, name.raw_identity()) }
         });
-        let record = FfiDemandedPseudoElement::from_raw(pseudo_element).and_then(|_| {
-            let answer = style_engine_answer_pseudo_element_record_demand(
+        let record = FfiDemandedPseudoElement::from_raw(pseudo_element).and_then(|pseudo_element| {
+            let answer = answer_pseudo_element_record_demand(
                 host,
                 host.begun_read_of_script_call(forced_read()),
-                owner.element.style_node_id()?.raw(),
-                FfiPseudoElementRecordDemand::ReadOnly as u32,
+                owner.element.style_node_id()?,
+                PseudoElementRecordDemand::ReadOnly,
                 pseudo_element,
                 name_argument,
             );
@@ -1216,7 +1254,9 @@ mod ffi_test_stubs {
         true
     }
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_install_pseudo_element_styles_for_cssom(_: *const *const NodeCell, _: usize, _: u8) {}
+    extern "C" fn web_css_begin_style_stabilization_epoch(_: &NodeCell) {}
+    #[unsafe(no_mangle)]
+    extern "C" fn web_css_end_style_stabilization_epoch(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]

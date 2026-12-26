@@ -46,12 +46,10 @@ void style_engine_record_environment_change(DocumentHost const*, u8 changes);
 void style_engine_record_custom_property_registration_change(DocumentHost const*);
 void style_engine_flush(DocumentHost const*);
 void style_engine_end_deferred_geometry_transaction_flush(DocumentHost const*);
-void style_engine_record_container_query_input(DocumentHost const*, StyleNodeID node);
 void style_engine_record_derived_element_style_input(DocumentHost const*, StyleNodeID node, u8 reaction, u8 inherited_style_groups);
 void style_engine_record_font_input_changes(DocumentHost const*, ReadonlySpan<u32> family_name_lengths, ReadonlySpan<u16> family_name_units, ReadonlySpan<u64> font_lists);
 void style_engine_fill_loaded_font_faces(DocumentHost const*, ReadonlySpan<u64> fills);
 void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleNodeID node, u8 kind, u8 present, u32 const* values);
-void style_engine_release_starting_style(DocumentHost const*, StyleNodeID node);
 void style_engine_begin_style_record_view_epoch(DocumentHost const*);
 void style_engine_end_style_record_view_epoch(DocumentHost const*);
 void style_engine_note_size_container_needs_evaluation_after_layout(DocumentHost const*, StyleNodeID node);
@@ -70,7 +68,6 @@ bool style_engine_has_deferred_geometry_transaction(DocumentHost const*, BegunRe
 
 namespace Web::CSS {
 
-enum class PseudoElement : u8;
 enum class StyleRecordDependencyFlag : u8;
 
 class CustomPropertyData;
@@ -138,13 +135,8 @@ public:
     // it interned before with one hash lookup on that word. No string is copied, and neither side pays an ASCII or
     // UTF-16 conversion for a fact a u32 comparison answers.
     StyleAtomID intern_atom(Utf16FlyString const&);
-    // What a read of an element's style, or one of its pseudo-elements', made before the next style update asks of
-    // the style engine, and the pseudo-element a demand may read.
+    // What a read of an element's style made before the next style update asks of the style engine.
     using RecordDemand = StyleEngineFFI::FfiRecordDemand;
-    using PseudoElementRecordDemand = StyleEngineFFI::FfiPseudoElementRecordDemand;
-    using DemandedPseudoElement = StyleEngineFFI::FfiDemandedPseudoElement;
-    // The pseudo-element a record demand reads for a pseudo-element, if it is a synthetic one.
-    [[nodiscard]] static Optional<DemandedPseudoElement> demanded_pseudo_element(PseudoElement);
     // Answers a record demand of an element: the record the engine derived from the document as it is now, or zero
     // where the read is C++'s.
     [[nodiscard]] StyleEngineFFI::FfiRecordDemandAnswer answer_record_demand(Layout::BegunRead const& read, StyleNodeID, RecordDemand);
@@ -229,8 +221,6 @@ public:
     // The classes of the elements a view transition captured, each with the view transition name of its element at the
     // same index in `names`. The named view transition pseudo-elements of the document element are restyled.
     void set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes);
-    // What a container query or container-relative length read of the element's containers moved.
-    void record_container_query_input_change(StyleNodeID style_node);
     // Records every element whose style a size query or container-relative unit decided against the container.
     void record_size_container_query_dependents(StyleNodeID container);
     // Records the dependents of every container a style computation asked about before it had a box.

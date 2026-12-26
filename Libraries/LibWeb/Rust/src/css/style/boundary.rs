@@ -300,14 +300,12 @@ style_boundary! {
         record_custom_property_registration_change => RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         flush => Flush => engine.flush_without_document_root();
         end_deferred_geometry_transaction_flush => EndDeferredGeometryTransactionFlush;
-        record_container_query_input => RecordContainerQueryInput { node: StyleNodeID };
         record_derived_element_style_input => RecordDerivedElementStyleInput {
             node: StyleNodeID, reaction: u8, inherited_style_groups: u8
         };
         set_element_replaced_content_input => SetElementReplacedContentInput {
             node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
         } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
-        release_starting_style => ReleaseStartingStyle { node: StyleNodeID };
         begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
         end_style_record_view_epoch => EndStyleRecordViewEpoch;
         note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
@@ -320,11 +318,13 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        RecordContainerQueryInput { node: StyleNodeID } => engine.record_container_query_input(node);
         RecordTransitionBaseline { node: StyleNodeID, pseudo_kind: u8, style_record: HeldHostRecord } =>
             engine.record_transition_baseline(node, pseudo_kind, style_record.0);
         RecordFirstPassTransitionBaselines { baselines: TransitionBaselines } =>
             engine.record_first_pass_transition_baselines(&baselines);
         ReleaseTransitionBaselines => engine.release_transition_baselines();
+        ReleaseStartingStyle { node: StyleNodeID } => engine.release_starting_style(node);
         SetElementSizeContainerQueryFacts {
             node: StyleNodeID, is_queried_container: bool, depends_on_size_container_query: bool
         } => engine.set_element_size_container_query_facts(node, is_queried_container, depends_on_size_container_query);

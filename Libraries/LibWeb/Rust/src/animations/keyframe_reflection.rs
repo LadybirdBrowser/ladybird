@@ -16,8 +16,11 @@ use super::keyframes::{
     offset_of_key,
 };
 use super::timeline_state::TimelineState;
-use crate::css::style_compute::{FfiReflectedKeyframeProperty, FfiStyleSheetResourceContext};
-use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::css::style::style_computer;
+use crate::css::style_value::RetainedStyleValueData;
+use crate::dom::abstract_element::AbstractElement;
+use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -226,7 +229,7 @@ fn sort_in_computed_order(frames: &mut [CssKeyframe]) {
 /// The keyframes of CSS the effect runs as `getKeyframes()` returns them: the values a `@keyframes` rule declares
 /// computed against the target, with its implicit endpoints taking the target's own values, and those of a CSS
 /// transition, each by its offset, and unscaled by the effective zoom they were computed at.
-pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyframe> {
+pub(crate) fn computed_css_keyframes(main_thread: &mut MainThread<'_>, effect: &ReflectedEffect) -> Vec<CssKeyframe> {
     let mut frames = declared_css_keyframes(effect);
     let Some(set) = effect.keyframes.as_deref() else {
         return frames;
@@ -251,10 +254,14 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
         return Vec::new();
     }
 
-    let (target, pseudo_element) = (effect.target, effect.pseudo_element);
+    let target = effect.target.map(|target| AbstractElement {
+        // SAFETY: The effect keeps its target alive.
+        element: unsafe { NodeRef::from_cell_unchecked(target.cast()) },
+        pseudo_element: effect.pseudo_element,
+    });
     if let Some(target) = target
         && let Some(underlying_values) =
-            compute_css_keyframe_values(target, pseudo_element, &mut frames, set.resource_context())
+            compute_css_keyframe_values(main_thread, target, &mut frames, set.resource_context())
     {
         for offset in [0.0, 1.0] {
             let mut present: Vec<u16> = Vec::new();
@@ -339,10 +346,9 @@ pub(crate) fn computed_css_keyframes(effect: &ReflectedEffect) -> Vec<CssKeyfram
     //    (after the generated initial keyframe, if any), and performing a stable sort on these keyframes by their
     //    keyframe offsets.
     sort_in_computed_order(&mut frames);
-    let zoom = target.map_or(1.0, |target| {
-        // SAFETY: The effect keeps its target alive.
-        unsafe { web_animation_effective_zoom_of_target(target, pseudo_element.is_some(), pseudo_element.unwrap_or(0)) }
-    });
+    let zoom = target
+        .and_then(|target| target.installed_style(main_thread))
+        .map_or(1.0, |style| f64::from(style.computed_values().effective_zoom()));
     unscale_by_zoom(&mut frames, zoom);
     frames
 }
@@ -368,87 +374,28 @@ fn unscale_by_zoom(frames: &mut [CssKeyframe], zoom: f64) {
     }
 }
 
-/// Computes over the style of the host's `DOM::Element` `target`, or its pseudo-element of the host's
-/// `PseudoElement` `pseudo_element`, what the longhands `frames` declare compute to, replacing each frame's
-/// declarations with those, by their physical longhands, and answers the target's values of each of them, or none
-/// where the target has no style to compute them over.
+/// Answers the values of `target` itself for each longhand, or none where it has no style.
 fn compute_css_keyframe_values(
-    target: NonNull<c_void>,
-    pseudo_element: Option<u8>,
+    main_thread: &mut MainThread<'_>,
+    target: AbstractElement,
     frames: &mut [CssKeyframe],
     resource_context: Option<&ResourceContext>,
 ) -> Option<Vec<(u16, RetainedStyleValueData)>> {
-    let properties: Vec<FfiReflectedKeyframeProperty> = frames
+    let declarations = frames
         .iter()
-        .enumerate()
-        .flat_map(|(keyframe_index, frame)| {
+        .map(|frame| {
             frame
                 .properties
                 .iter()
-                .filter_map(move |(property, value)| match property {
-                    KeyframeProperty::Id(property_id) => Some(FfiReflectedKeyframeProperty {
-                        keyframe_index,
-                        property_id: *property_id,
-                        value: value.pointer(),
-                    }),
+                .filter_map(|(property, value)| match property {
+                    KeyframeProperty::Id(property_id) => Some((*property_id, value.clone())),
                     KeyframeProperty::Custom(_) => None,
                 })
+                .collect()
         })
         .collect();
-    let resource_context = resource_context.map_or(
-        FfiStyleSheetResourceContext {
-            base_url: std::ptr::null(),
-            base_url_length: 0,
-            has_value: false,
-            origin_clean: false,
-        },
-        |context| FfiStyleSheetResourceContext {
-            base_url: context.base_url.as_ptr(),
-            base_url_length: context.base_url.len(),
-            has_value: true,
-            origin_clean: context.origin_clean,
-        },
-    );
-
-    struct Computed {
-        frames: Vec<Vec<(u16, RetainedStyleValueData)>>,
-        underlying: Vec<(u16, RetainedStyleValueData)>,
-    }
-    unsafe extern "C" fn emit(context: *mut c_void, index: usize, property_id: u16, value: *const StyleValueData) {
-        // SAFETY: The context is the computation below, and the value is live for the call.
-        let (computed, value) = unsafe {
-            (
-                &mut *context.cast::<Computed>(),
-                RetainedStyleValueData::from_retained_pointer(retain_style_value(value)),
-            )
-        };
-        let values = computed.frames.get_mut(index).unwrap_or(&mut computed.underlying);
-        match values.iter_mut().find(|(held, _)| *held == property_id) {
-            Some((_, held)) => *held = value,
-            None => values.push((property_id, value)),
-        }
-    }
-    let mut computed = Computed {
-        frames: frames.iter().map(|_| Vec::new()).collect(),
-        underlying: Vec::new(),
-    };
-    // SAFETY: The effect keeps its target alive, and the declarations and resource context are live for the call.
-    let computed_over_style = unsafe {
-        web_animation_compute_css_keyframe_values(
-            target,
-            pseudo_element.is_some(),
-            pseudo_element.unwrap_or(0),
-            properties.as_ptr().cast(),
-            properties.len(),
-            frames.len(),
-            &resource_context,
-            (&raw mut computed).cast(),
-            emit,
-        )
-    };
-    if !computed_over_style {
-        return None;
-    }
+    let computed =
+        style_computer::compute_css_keyframe_values(main_thread, target, declarations, resource_context.cloned())?;
     for (frame, values) in frames.iter_mut().zip(computed.frames) {
         frame.properties = values
             .into_iter()
@@ -456,58 +403,4 @@ fn compute_css_keyframe_values(
             .collect();
     }
     Some(computed.underlying)
-}
-
-unsafe extern "C" {
-    /// Computes over the style of the target what the declarations `properties` of `keyframe_count` keyframes, from a
-    /// style sheet with `resource_context`, compute to, emitting each computed value with the index of its keyframe and
-    /// each value of the target with `keyframe_count`, or answers false where the target has no style. `properties`
-    /// points at `property_count` `FfiReflectedKeyframeProperty`s.
-    fn web_animation_compute_css_keyframe_values(
-        target: NonNull<c_void>,
-        has_pseudo_element: bool,
-        pseudo_element: u8,
-        properties: *const c_void,
-        property_count: usize,
-        keyframe_count: usize,
-        resource_context: &FfiStyleSheetResourceContext,
-        context: *mut c_void,
-        emit: unsafe extern "C" fn(*mut c_void, usize, u16, *const StyleValueData),
-    ) -> bool;
-
-    /// The effective zoom of the computed style of the target, one where it has none.
-    fn web_animation_effective_zoom_of_target(
-        target: NonNull<c_void>,
-        has_pseudo_element: bool,
-        pseudo_element: u8,
-    ) -> f64;
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_compute_css_keyframe_values(
-        _target: NonNull<c_void>,
-        _has_pseudo_element: bool,
-        _pseudo_element: u8,
-        _properties: *const c_void,
-        _property_count: usize,
-        _keyframe_count: usize,
-        _resource_context: &FfiStyleSheetResourceContext,
-        _context: *mut c_void,
-        _emit: unsafe extern "C" fn(*mut c_void, usize, u16, *const StyleValueData),
-    ) -> bool {
-        false
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_effective_zoom_of_target(
-        _target: NonNull<c_void>,
-        _has_pseudo_element: bool,
-        _pseudo_element: u8,
-    ) -> f64 {
-        1.0
-    }
 }

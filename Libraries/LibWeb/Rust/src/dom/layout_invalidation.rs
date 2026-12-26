@@ -18,12 +18,12 @@ pub(crate) const UPDATE_LAYOUT_DEBUG: bool = false;
 /// The reasons of C++'s SetNeedsLayoutReason that Rust uses.
 #[repr(u8)]
 #[derive(Clone, Copy)]
-#[expect(clippy::enum_variant_names, reason = "the names follow those in C++")]
 pub enum LayoutUpdateReason {
     CanvasWidthOrHeightChange,
     DefaultPreferredSizeAttributeChange,
     HTMLVideoElementNaturalDimensionsChange,
     ImplicitAnchorChange,
+    KeyframeEffect,
     MathMLAttributeChange,
     SVGResourceElementAttributeChange,
     SVGNaturalSizeChange,

@@ -19,7 +19,6 @@ namespace Web::CSS {
 }
 
 Utf16String serialize_pseudo_element(PseudoElement);
-u8 pseudo_element_to_ffi(Optional<PseudoElement>);
 Optional<PseudoElement> pseudo_element_from_ffi(u8);
 
 }

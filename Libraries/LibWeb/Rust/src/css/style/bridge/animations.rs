@@ -38,84 +38,47 @@ pub(crate) fn publish_style_rule_selectors(
     }
     engine.replace_style_rule_selectors(RuleID(rule - 1), compiled, Some(bound_scope));
 }
-/// Whether the working set's overlay changes any effective value of the record `installed` views, in place of the
-/// record's own overlay.
-///
-/// # Safety
-/// `installed` must view a record the host holds live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_animation_working_set_changes_installed_style(
+
+pub(crate) fn animation_working_set_changes_installed_style(
     working_set: &AnimationWorkingSet,
-    installed: &FfiStyleRecordView,
+    installed: &std::sync::Arc<crate::css::style::pipeline::Record>,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (longhands, old_overlay) = unsafe {
-        (
-            installed
-                .longhands()
-                .expect("the record of an element carries its longhands"),
-            installed.animated_overlay(),
-        )
-    };
-    crate::css::style::style_invalidation::animation_overlay_changed(longhands, old_overlay, working_set.overlay())
+    let installed = crate::css::style::StyleRecordView::of_host_record(installed);
+    crate::css::style::style_invalidation::animation_overlay_changed(
+        installed.longhands(),
+        installed.animated_overlay,
+        working_set.overlay(),
+    )
 }
 
-/// What the host hands over to have an element's sampled animation overlay composed over the record it installed and
-/// published.
-#[repr(C)]
-pub struct FfiAnimationOverlayPublicationInput {
-    pub style_node: u32,
-    pub pseudo_kind: u8,
+pub(crate) struct AnimationOverlayPublicationInput<'a> {
+    pub(crate) style_node: Option<StyleNodeID>,
+    pub(crate) pseudo_kind: u8,
     /// The record the element installed, which the overlay was sampled on and composes over.
-    pub style_record: u64,
+    pub(crate) style_record: u64,
     /// The working set the overlay was sampled in, whose overlay publishes as none where it animates nothing, which
     /// releases the target's overlay record.
-    pub working_set: *const AnimationWorkingSet,
-    pub is_document_element: bool,
-    /// What a target the engine holds no overlay slot for is published again whole with, beside the installed record's
-    /// base: the custom-property environment the target holds, with its store.
-    pub custom_property_environment: u64,
-    pub custom_property_store: *const c_void,
+    pub(crate) working_set: &'a AnimationWorkingSet,
+    pub(crate) is_document_element: bool,
 }
 
 /// What publishing an element's sampled animation overlay answers: what replacing the installed record with it damages,
-/// the record the target held and the one it holds now, with the view of the latter, which is missing where the engine
-/// holds no record the overlay was sampled on.
-#[repr(C)]
-pub struct FfiAnimationOverlayPublication {
-    pub invalidation: FfiAnimationInvalidation,
-    pub publication: FfiStyleRecordDelta,
-    /// The record the host holds for the record the target holds now, with a reference the host takes over: a later
-    /// publication of the same call can retire the record.
-    pub record: *const crate::css::style::pipeline::Record,
-    /// Whether the overlay named a value the groups could not be told from, or nothing at all.
-    pub rebuilt_every_group: bool,
-}
-
-impl FfiAnimationOverlayPublication {
-    fn missing() -> Self {
-        Self {
-            invalidation: FfiAnimationInvalidation::default(),
-            publication: FfiStyleRecordDelta::default(),
-            record: std::ptr::null(),
-            rebuilt_every_group: false,
-        }
-    }
+/// and the record the target holds now, which is missing where the engine holds no record the overlay was sampled on.
+#[derive(Default)]
+pub(crate) struct AnimationOverlayPublication {
+    pub(crate) invalidation: FfiAnimationInvalidation,
+    pub(crate) record: Option<std::sync::Arc<crate::css::style::pipeline::Record>>,
 }
 
 /// Whether the engine assigns a record to the pseudo-element `pseudo_kind` of `node`'s element, for its animations to
 /// compose over. It assigns none to a pseudo-element that is not rendered, whose record a read of its style alone
 /// holds.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_assigns_pseudo_element_record(
+pub(crate) fn assigns_pseudo_element_record(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    node: u32,
+    node: StyleNodeID,
     pseudo_kind: u8,
 ) -> bool {
-    let Some(node) = StyleNodeID::from_raw(node) else {
-        return false;
-    };
     with_engine(read, host, |engine| {
         engine
             .computed_group_sets
@@ -125,81 +88,57 @@ pub extern "C" fn style_engine_assigns_pseudo_element_record(
 
 /// Composes each element's sampled animation overlay over the record it installed, rebuilding only the groups the
 /// overlay writes (see `RetainedState::build_animation_overlay_payloads`), compares it with that record, and publishes
-/// it as the target's record, writing what it answers to the same index of `out`: every element in one call of the
-/// engine. An element whose overlay rebuilds the font group is published again in a call of its own: resolving the
-/// animated font may read the engine, so the host resolves it between the two. The host keeps the view of each record
-/// it answers, which it installs next.
-///
-/// # Safety
-/// `host` must be a live document host, on its document's thread, `inputs` and `out` must point to `count` entries, and
-/// everything an input points to must be live for the call, its table non-null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
+/// it as the target's record, answering for each of `inputs` in order: every element in one call of the engine. An
+/// element whose overlay rebuilds the font group is published again in a call of its own: resolving the animated font
+/// may read the engine, so it is resolved between the two.
+pub(crate) fn publish_sampled_animation_overlays_in_engine(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     color_scheme_input: &FfiEffectiveColorSchemeInput,
-    inputs: *const FfiAnimationOverlayPublicationInput,
-    count: usize,
-    out: *mut FfiAnimationOverlayPublication,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (inputs, out) = unsafe {
-        (
-            ak::slice_from_raw_parts(inputs, count),
-            ak::slice_from_raw_parts_mut(out, count),
-        )
-    };
-    with_engine(read, host, |engine| {
-        for (input, out) in inputs.iter().zip(out.iter_mut()) {
-            // SAFETY: Guaranteed by the caller.
-            *out = unsafe { publish_sampled_animation_overlay(engine, input, color_scheme_input, None) }
-                .unwrap_or_else(|crate::css::style::engine_sample::NeedsHostFont| {
-                    FfiAnimationOverlayPublication::missing()
-                });
-        }
+    inputs: &[AnimationOverlayPublicationInput<'_>],
+) -> Vec<AnimationOverlayPublication> {
+    let mut publications: Vec<_> = with_engine(read, host, |engine| {
+        inputs
+            .iter()
+            .map(|input| publish_sampled_animation_overlay(engine, input, color_scheme_input, None).unwrap_or_default())
+            .collect()
     });
-    for (input, out) in inputs.iter().zip(out.iter_mut()) {
-        if out.record.is_null() {
+    for (input, publication) in inputs.iter().zip(&mut publications) {
+        if publication.record.is_none() {
             // A publication the first call could not make, for want of the font or of a record, is tried again with
             // the font the document's font resolver resolves for the animated style.
-            // SAFETY: Guaranteed by the caller.
-            *out = with_engine(read, host, |engine| unsafe {
-                let working_set = &*input.working_set;
-                let font = StyleNodeID::from_raw(input.style_node).and_then(|node| {
+            *publication = with_engine(read, host, |engine| {
+                let font = input.style_node.and_then(|node| {
                     engine.animated_font_group_inputs(
                         node,
-                        crate::css::style::ViewLonghands::of_record(working_set.record()),
-                        working_set.overlay()?,
+                        crate::css::style::ViewLonghands::of_record(input.working_set.record()),
+                        input.working_set.overlay()?,
                     )
                 });
                 publish_sampled_animation_overlay(engine, input, color_scheme_input, font.as_ref())
             })
-            .unwrap_or_else(|crate::css::style::engine_sample::NeedsHostFont| {
-                FfiAnimationOverlayPublication::missing()
-            });
+            .unwrap_or_default();
         }
     }
+    publications
 }
 
-/// [`style_engine_publish_sampled_animation_overlays`]'s call of `engine` for one element, which answers `Err` where it
+/// [`publish_sampled_animation_overlays_in_engine`]'s call of `engine` for one element, which answers `Err` where it
 /// needs the animated font, `font`, it was not given.
-///
-/// # Safety
-/// As for [`style_engine_publish_sampled_animation_overlays`], for one input.
-pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
+fn publish_sampled_animation_overlay(
     engine: &mut StyleEngine,
-    input: &FfiAnimationOverlayPublicationInput,
+    input: &AnimationOverlayPublicationInput<'_>,
     color_scheme_input: &FfiEffectiveColorSchemeInput,
     font: Option<&crate::css::table_group_builder::FfiFontGroupBuildInputs>,
-) -> Result<FfiAnimationOverlayPublication, crate::css::style::engine_sample::NeedsHostFont> {
+) -> Result<AnimationOverlayPublication, crate::css::style::engine_sample::NeedsHostFont> {
     use crate::css::table_group_builder::group_index;
 
-    let Some(node) = StyleNodeID::from_raw(input.style_node) else {
-        return Ok(FfiAnimationOverlayPublication::missing());
+    let Some(node) = input.style_node else {
+        return Ok(AnimationOverlayPublication::default());
     };
     let Some(installed_style_record) = crate::css::style::computed::FinalStyleRecordID::from_raw(input.style_record)
     else {
-        return Ok(FfiAnimationOverlayPublication::missing());
+        return Ok(AnimationOverlayPublication::default());
     };
     // NB: style styles an element-backed pseudo-element as the element of the shadow tree that
     //     backs it, so the animations of the pseudo-element compose over that element's record.
@@ -220,14 +159,13 @@ pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
         }
         kind => (node, kind),
     };
-    // SAFETY: Guaranteed by the caller.
-    let working_set = unsafe { &*input.working_set };
+    let working_set = input.working_set;
     let longhands = crate::css::style::ViewLonghands::of_record(working_set.record());
     let overlay = working_set.overlay();
     let overlay_pointer = overlay.map_or(std::ptr::null(), std::ptr::from_ref);
     let mut payloads = [std::ptr::null(); group_index::COUNT];
     let Some(old_record) = engine.computed_group_sets.host_record(input.style_record).cloned() else {
-        return Ok(FfiAnimationOverlayPublication::missing());
+        return Ok(AnimationOverlayPublication::default());
     };
     let old_view = crate::css::style::StyleRecordView::of_host_record(&old_record);
     let rebuilt = engine.build_animation_overlay_payloads(
@@ -254,35 +192,27 @@ pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
         0 => (std::ptr::null(), None),
         _ => (overlay_pointer, Some(groups)),
     };
-    let publication = match engine.publish_animation_overlay_impl(
+    // NB: The engine assigns every pseudo-element it styles the record it installed, so a target it holds no
+    //     assignment for has no style to compose over.
+    let Some(publication) = engine.publish_animation_overlay_impl(
         crate::css::style::computed::ComputedStyleTarget::new(node, pseudo_kind),
         animation_overlay_identity,
         HostShared::new(animated_overlay),
         overlay_payloads,
-    ) {
-        Some(publication) => FfiStyleRecordDelta {
-            old_style_record: publication.previous_style_record.raw(),
-            new_style_record: publication.style_record.raw(),
-        },
-        // NB: The engine assigns every pseudo-element it styles the record it installed, so a target it holds no
-        //     assignment for has no style to compose over.
-        None => {
-            crate::css::style::engine_sample::release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
-            return Ok(FfiAnimationOverlayPublication::missing());
-        }
+    ) else {
+        crate::css::style::engine_sample::release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
+        return Ok(AnimationOverlayPublication::default());
     };
     crate::css::style::engine_sample::release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
     engine
         .retained
         .live_counters
         .note_animated_sample(node, rebuilt.every_group);
-    Ok(FfiAnimationOverlayPublication {
+    Ok(AnimationOverlayPublication {
         invalidation,
-        publication,
         record: engine
             .computed_group_sets
-            .host_record(publication.new_style_record)
-            .map_or(std::ptr::null(), |record| std::sync::Arc::into_raw(record.clone())),
-        rebuilt_every_group: rebuilt.every_group,
+            .host_record(publication.style_record.raw())
+            .cloned(),
     })
 }

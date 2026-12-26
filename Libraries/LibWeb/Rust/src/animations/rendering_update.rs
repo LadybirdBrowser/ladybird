@@ -8,32 +8,22 @@
 //! it.
 
 use super::animation::{AnimationCell, AnimationHandle, WaitsForUpdate};
+use super::animation_effect::{AnimationUpdateContext, update_computed_properties};
 use super::composite_order::composite_order;
 use super::compositor_update::{
     next_throttled_animation_iteration_event_time, request_observation_sample, set_needs_animated_style_update,
 };
 use super::document_animations::{CssAnimationsBegin, DocumentAnimationSetKind, DocumentAnimations};
-use super::effect::{AnimationEffectCell, EffectFlag, EffectHandle, ObservationSampleRequest};
+use super::effect::{EffectFlag, EffectHandle, ObservationSampleRequest};
 use super::element_animations::ElementAnimations;
-use super::ffi::{FfiKeepAlive, HostEffectPerformer, element_tree_order, run_procedure};
+use super::ffi::{AnimationRoots, FfiKeepAlive, HostEffectPerformer, element_tree_order, run_procedure};
 use super::host_timing::FfiAnimationKind;
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
+use super::timeline_host::document_animations;
 use super::timing::{AnimationPlayState, OptionalNumber, TimeValueType};
+use crate::dom::entry_node::EntryNode;
+use crate::stage::MainThread;
 use std::ffi::c_void;
-
-/// What sampling the effects that need an animated style update of a document asks of the host, which hands each
-/// function `context`.
-#[repr(C)]
-pub struct FfiAnimatedStyleSampleHost {
-    pub context: *mut c_void,
-    pub keep_alive: FfiKeepAlive,
-    /// Readies the host to sample the effects.
-    pub begin: unsafe extern "C" fn(context: *mut c_void),
-    /// Samples `effect` into the style of its target.
-    pub update: unsafe extern "C" fn(context: *mut c_void, effect: &AnimationEffectCell),
-    /// Has the host publish what it sampled.
-    pub end: unsafe extern "C" fn(context: *mut c_void),
-}
 
 /// What sampling the effects that need an animated style update of a document found.
 #[repr(C)]
@@ -44,24 +34,23 @@ pub struct FfiAnimatedStyleSampleOutcome {
     pub has_throttled_animation_style_update: bool,
 }
 
-/// Samples the effects whose animated style a document's next animated style update samples, in the composite order
+/// Samples the effects whose animated style the next animated style update of `document` samples, in the composite order
 /// of their animations, or, where `force_throttled`, those of every animation associated with it that is not idle,
 /// and the idle ones that need it, skipping those that can skip their per-frame style update and that no observation
 /// asked for unless `force_throttled`. `has_throttled` is whether an earlier update left a throttled effect unsampled.
-///
-/// # Safety
-/// `animations` must be what a live document knows of animations, which the host may reach as it samples.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_sample_effects_needing_style_update(
-    animations: *mut DocumentAnimations,
+pub extern "C" fn animations_document_sample_effects_needing_style_update(
+    document: EntryNode<'_>,
     force_throttled: bool,
     has_throttled: bool,
-    host: &FfiAnimatedStyleSampleHost,
 ) -> FfiAnimatedStyleSampleOutcome {
+    let (mut main_thread, document) = document.enter();
+    // SAFETY: The document is live, and the reference ends here.
+    let document_animations = std::ptr::from_mut(unsafe { document_animations(document.as_host_pointer()) });
     let mut effects: Vec<(AnimationHandle, EffectHandle)> = Vec::new();
     {
-        // SAFETY: Guaranteed by the caller, and the borrow ends before the host is called.
-        let animations = unsafe { &mut *animations };
+        // SAFETY: As above, and the borrow ends before the effects are sampled.
+        let animations = unsafe { &mut *document_animations };
         if force_throttled {
             for animation in animations.associated_animations() {
                 let Some(effect) = animation.borrow().effect().cloned() else {
@@ -95,12 +84,6 @@ pub unsafe extern "C" fn animations_document_animations_sample_effects_needing_s
         };
     }
 
-    // NB: The effects stay alive for as long as the update holds them.
-    for (animation, _) in &effects {
-        // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-        unsafe { (host.keep_alive)(host.context, animation) };
-    }
-
     let has_requested_observation_sample = effects
         .iter()
         .any(|(_, effect)| effect.borrow().has_flag(EffectFlag::NeedsObservationSample));
@@ -108,31 +91,31 @@ pub unsafe extern "C" fn animations_document_animations_sample_effects_needing_s
     // A timeline script observed ahead of its current time in this task is sampled at that time too, so that a style
     // read agrees with the time script read, however many reads the task makes. Where an observation asked for the
     // sample, all of them are.
-    DocumentAnimations::at_observed_times(animations, force_throttled || has_requested_observation_sample, || {
-        // SAFETY: The host answers synchronously.
-        unsafe { (host.begin)(host.context) };
-        // SAFETY: As above.
-        let has_throttled_animation_style_update =
-            unsafe { sample_effects_in_composite_order(effects, force_throttled, has_throttled, host) };
-        // SAFETY: As above.
-        unsafe { (host.end)(host.context) };
-        FfiAnimatedStyleSampleOutcome {
-            sampled: true,
-            has_throttled_animation_style_update,
+    let at_all_observed_times = force_throttled || has_requested_observation_sample;
+    // NB: The animations of the effects stay alive for as long as the update holds them.
+    let has_throttled_animation_style_update = AnimationRoots::scope(|roots| {
+        for (animation, _) in &effects {
+            roots.keep_alive(animation);
         }
-    })
+        DocumentAnimations::at_observed_times(document_animations, at_all_observed_times, || {
+            AnimationUpdateContext::update(&mut main_thread, |main_thread, context| {
+                sample_effects_in_composite_order(main_thread, effects, force_throttled, has_throttled, context)
+            })
+        })
+    });
+    FfiAnimatedStyleSampleOutcome {
+        sampled: true,
+        has_throttled_animation_style_update,
+    }
 }
 
-/// Samples `effects` through `host` in the composite order of their animations, answering whether an effect that can
-/// skip its per-frame style update was left unsampled.
-///
-/// # Safety
-/// The host must sample synchronously.
-unsafe fn sample_effects_in_composite_order(
+/// Answers whether an effect that can skip its per-frame style update was left unsampled.
+fn sample_effects_in_composite_order(
+    main_thread: &MainThread<'_>,
     mut effects: Vec<(AnimationHandle, EffectHandle)>,
     force_throttled: bool,
     has_throttled: bool,
-    host: &FfiAnimatedStyleSampleHost,
+    context: &mut AnimationUpdateContext<'_, '_>,
 ) -> bool {
     let mut tree_order = element_tree_order();
     effects.sort_by(|(a, _), (b, _)| {
@@ -151,8 +134,7 @@ unsafe fn sample_effects_in_composite_order(
                 continue;
             }
         }
-        // SAFETY: The host answers synchronously, and the effect stays alive through the call.
-        unsafe { (host.update)(host.context, effect) };
+        update_computed_properties(main_thread, effect, context);
     }
     has_throttled_animation_style_update
 }

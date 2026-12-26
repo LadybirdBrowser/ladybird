@@ -280,8 +280,7 @@ pub extern "C" fn rust_animated_overlay_effective_value(
 
 /// Whether the values of `overlay`'s animations may have substituted against the element's custom properties: they did,
 /// or `overlay` keeps no preparation that says otherwise.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_may_read_custom_properties(overlay: &AnimatedOverlay) -> bool {
+pub(crate) fn animated_overlay_may_read_custom_properties(overlay: &AnimatedOverlay) -> bool {
     overlay
         .animation_preparation
         .as_ref()
@@ -289,8 +288,7 @@ pub extern "C" fn rust_animated_overlay_may_read_custom_properties(overlay: &Ani
 }
 
 /// Whether an animation in `overlay`, rather than a transition, sets `property` over the style `record`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_animates_over_record(
+pub(crate) fn animated_overlay_animates_over_record(
     overlay: &AnimatedOverlay,
     record: &crate::css::style::pipeline::Record,
     property: u16,

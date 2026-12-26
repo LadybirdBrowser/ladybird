@@ -190,7 +190,6 @@ namespace Web::CSS {
 enum class ElementBoxKind : u8;
 
 class CustomPropertyData;
-enum class IsAnimationOverlay : bool;
 class ColorStyleValue;
 class ComputedValues;
 class ComputedStyleRecordView;

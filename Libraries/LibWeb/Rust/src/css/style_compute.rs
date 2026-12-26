@@ -4846,48 +4846,30 @@ fn settled_animation_plan(
     Some((plan, in_display_none_subtree))
 }
 
-/// Hands `apply` the animation plan of an element, or of its pseudo-element `pseudo_kind`, whose
-/// record the style engine settled, decided from the record it holds now that the host has
-/// installed it, where applying the plan would change anything, with whether it is in a
-/// `display: none` subtree.
-///
-/// # Safety
-/// `host` must be a live document host, on its document's thread, `record` must be the record the
-/// element or pseudo-element holds, `has_animations` whether it holds CSS-defined animations, and
-/// `apply` must not retain the definitions it is handed.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_settled_animation_plan(
+/// `apply` also gets whether the target is in a `display: none` subtree.
+pub(crate) fn apply_settled_animation_plan(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    node: u32,
-    pseudo_kind: u32,
-    record: *const c_void,
+    node: crate::css::style::tree::StyleNodeID,
+    pseudo_kind: u8,
+    record: &std::sync::Arc<crate::css::style::pipeline::Record>,
     has_animations: bool,
-    context: *mut c_void,
-    apply: unsafe extern "C" fn(*mut c_void, *const FfiComputedAnimation, usize, bool),
+    apply: impl FnOnce(&[FfiComputedAnimation], bool),
 ) {
-    let pseudo_kind = pseudo_kind as u8;
-    let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(node) else {
-        return;
-    };
-    // SAFETY: Guaranteed by the caller.
-    let Some(record) = (unsafe { crate::css::style::bridge::retain_host_record(record) }) else {
-        return;
-    };
-    // A record that names no animation plans none for an element that holds none, which the host reads off the
-    // record without asking.
+    // A record that names no animation plans none for an element that holds none, which is read off the record
+    // without asking the engine.
     if !has_animations
-        && !crate::css::style::StyleRecordView::of_host_record(&record)
+        && !crate::css::style::StyleRecordView::of_host_record(record)
             .longhands()
             .declares_css_animations()
     {
         return;
     }
     // Applying the plan publishes the element's animations to the engine, so nothing of the
-    // engine is borrowed while the host applies it: the definitions only point into the record and
+    // engine is borrowed while it is applied: the definitions only point into the record and
     // the keyframe sets the plan holds.
     let Some((plan, in_display_none_subtree)) = crate::css::style::engine_calls::with_engine(read, host, |engine| {
-        settled_animation_plan(engine, node, pseudo_kind, &record)
+        settled_animation_plan(engine, node, pseudo_kind, record)
     }) else {
         return;
     };
@@ -4904,14 +4886,7 @@ pub unsafe extern "C" fn rust_settled_animation_plan(
     if !has_animations && (plan.definitions.is_empty() || in_display_none_subtree) {
         return;
     }
-    unsafe {
-        apply(
-            context,
-            plan.definitions.as_ptr(),
-            plan.definitions.len(),
-            in_display_none_subtree,
-        );
-    }
+    apply(&plan.definitions, in_display_none_subtree);
 }
 
 /// Whether a computed `animation-name` value names any animation.
@@ -4926,7 +4901,7 @@ pub(crate) fn animation_names_declare_css_animations(names: &RetainedStyleValueD
 }
 
 /// The animation definitions a record decides for an element or pseudo-element, with the keyframe
-/// sets they name, which the plan holds while the host applies it.
+/// sets they name, which the plan holds while it is applied.
 #[derive(Default)]
 pub(crate) struct AnimationPlan {
     pub(crate) definitions: smallvec::SmallVec<[FfiComputedAnimation; 1]>,
@@ -5449,51 +5424,9 @@ pub struct FfiAnimationLengthContexts {
     pub remaining: FfiLengthResolutionContext,
 }
 
-/// One element's animation effects the host samples over its working set, in composite order, and
-/// what the sampling reads of the element.
-#[repr(C)]
-pub struct FfiHostAnimationSample {
-    /// The host of the element's document, whose style engine the sample reads.
-    pub host: *const crate::render_state::DocumentHost,
-    pub style_node: u32,
-    /// The pseudo-element sampled, or `NO_PSEUDO_ELEMENT` for the element itself.
-    pub pseudo_kind: u8,
-    /// The element's effects that target what is sampled, in composite order, which the host describes to the engine
-    /// and samples where they have an animation.
-    pub effects: *const crate::animations::ffi::FfiSampledEffect,
-    pub effect_count: usize,
-    /// The element's animations, which follow what the host published of their effects to the engine.
-    pub animations: *mut crate::animations::element_animations::ElementAnimations,
-    /// The working set the sample writes, whose record the animations compose over.
-    pub working_set: *mut AnimationWorkingSet,
-    /// The record the host holds for the element, which the working set was reconstructed from and
-    /// the engine builds the length contexts over.
-    pub style_record: *const c_void,
-    /// The custom-property store the element holds now, which keyframes substitute against.
-    pub custom_property_store: *const c_void,
-    /// The same beneath the overlay of the sample before, which animations compose over.
-    pub base_custom_property_store: *const c_void,
-    /// The store of the element the sampled one inherits from.
-    pub inheritance_custom_property_store: *const c_void,
-    /// The identities of the element's custom-property environment and the one it inherits, under
-    /// which values substituted against the element hold.
-    pub custom_property_environments: [u64; 2],
-    /// The host's current registrations, which the engine may not have consumed yet.
-    pub custom_property_registration_generation: u64,
-    /// The record the host holds for the element the sampled one inherits from, or null.
-    pub inheritance_parent_record: *const c_void,
-    /// The document's side of the environment keyframes compute in. The engine fills in the
-    /// element's own: its place among its siblings and its random bases.
-    pub environment: *const FfiStyleComputationEnvironment,
-    /// The slot of the row of the box of the sampled element, a `NodeSlotId`'s index, invalid where it has none: the
-    /// render owner reads the transform reference box transforms interpolate against from it.
-    pub element_box_slot: u32,
-}
-
 /// What sampling did to the working set's overlay.
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FfiHostAnimationSampleOutcome {
+pub enum HostAnimationSampleOutcome {
     /// Nothing was written.
     Unchanged,
     /// No effect is active: the element's animated properties are to be cleared.
@@ -5503,9 +5436,8 @@ pub enum FfiHostAnimationSampleOutcome {
 }
 
 /// What sampling found out that the host records on the element and its working set.
-#[repr(C)]
-pub struct FfiHostAnimationSampleResult {
-    pub outcome: FfiHostAnimationSampleOutcome,
+pub struct HostAnimationSampleResult {
+    pub outcome: HostAnimationSampleOutcome,
     pub custom_properties_trigger_restyle: bool,
     /// The non-inherited style groups a keyframe saying `inherit` read from the parent.
     pub keyframes_inherited_non_inherited_style_groups: u32,
@@ -5524,8 +5456,8 @@ pub struct FfiHostAnimationSampleResult {
     pub requires_post_compute_adjustments: bool,
 }
 
-impl FfiHostAnimationSampleResult {
-    fn with_outcome(outcome: FfiHostAnimationSampleOutcome) -> Self {
+impl HostAnimationSampleResult {
+    fn with_outcome(outcome: HostAnimationSampleOutcome) -> Self {
         Self {
             outcome,
             custom_properties_trigger_restyle: true,
@@ -5628,147 +5560,36 @@ pub(crate) trait AnimationSampleHost {
     fn set_animated_custom_properties(&mut self, values: Vec<(RetainedUtf16FlyString, RetainedStyleValueData)>);
 }
 
-impl FfiHostAnimationSample {
-    /// Publishes the descriptions of the effects the sample reads to `host`'s engine, where they differ from those the
-    /// host last published for the element or pseudo-element it samples, and answers the effects it samples.
-    ///
-    /// # Safety
-    /// The effects, animations and element animations the input names must be live for the call.
-    unsafe fn publish_effect_descriptions(&self, host: &crate::render_state::DocumentHost) -> HostSampledEffects {
-        // SAFETY: Guaranteed by the caller.
-        let described = unsafe {
-            crate::animations::ffi::describe_sampled_effects(ak::slice_from_raw_parts(self.effects, self.effect_count))
-        };
-        let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(self.style_node) else {
-            return described.sampled;
-        };
-        let slot = animation_slot(self.pseudo_kind);
-        // SAFETY: Guaranteed by the caller.
-        let animations = unsafe { &mut *self.animations };
-        if animations.publish_effect_descriptions(
-            crate::animations::element_animations::AnimationOwnerSlot(slot),
-            &described.descriptions,
-        ) {
-            host.queue_change(crate::render_state::ArenaChange::Engine(
-                crate::css::style::engine_calls::EngineWrite::AnimationEffectDescriptions {
-                    node,
-                    slot,
-                    effects: described
-                        .descriptions
-                        .into_iter()
-                        .map(crate::css::style::effect_descriptions::PublishedEffect::new)
-                        .collect(),
-                },
-            ));
-        }
-        described.sampled
-    }
-
-    /// What the sample reads, with `effects`, the effects it samples.
-    ///
-    /// # Safety
-    /// Every pointer the input names must be live for the sample, and nothing but the sample may
-    /// write the working set while it runs.
-    unsafe fn adopt(&self, effects: HostSampledEffects) -> AnimationSampleInput<'_> {
-        // SAFETY: Guaranteed by the caller. The sample never replaces the working set's record, which the input
-        //         reads while the sample writes the working set's overlay.
-        let (working_set, longhands, environment, style_record, inheritance_parent_record) = unsafe {
-            (
-                &*self.working_set,
-                crate::css::style::ViewLonghands::of_raw_record(
-                    std::sync::Arc::as_ptr((*self.working_set).record()).cast(),
-                ),
-                &*self.environment,
-                crate::css::style::bridge::retain_host_record(self.style_record),
-                crate::css::style::bridge::retain_host_record(self.inheritance_parent_record),
-            )
-        };
-        // NB: What keyframes compute decides the font, so they read no value that follows it.
-        // SAFETY: Guaranteed by the caller: a store lives in the Arc its holders count.
-        let custom_property_store = unsafe {
-            crate::css::custom_properties::CustomPropertyStore::beneath_animated_font_of(self.custom_property_store)
-        };
-        AnimationSampleInput {
-            style_node: self.style_node,
-            record_dependencies: true,
-            pseudo_kind: self.pseudo_kind,
-            effects,
-            longhands,
-            has_animated_overlay: working_set.overlay().is_some(),
-            current_color: working_set_current_color(longhands, working_set.overlay()),
-            style_record,
-            stores: crate::css::animation::KeyframeStores {
-                substitution: custom_property_store,
-                base: self.base_custom_property_store,
-                inheritance: self.inheritance_custom_property_store,
-            },
-            custom_property_environments: self.custom_property_environments,
-            custom_property_registration_generation: self.custom_property_registration_generation,
-            inheritance_parent_record,
-            environment,
-            element_box_slot: self.element_box_slot,
-        }
-    }
+pub(crate) struct CssKeyframeValues {
+    pub(crate) frames: Vec<Vec<(u16, RetainedStyleValueData)>>,
+    pub(crate) underlying: Vec<(u16, RetainedStyleValueData)>,
 }
 
-#[repr(C)]
-pub struct FfiReflectedKeyframeProperty {
-    pub keyframe_index: usize,
-    pub property_id: u16,
-    pub value: *const StyleValueData,
-}
-
-/// Compute CSS keyframe declarations without sampling or publishing an effect.
-/// The callback receives underlying values with `keyframe_count` as their index.
-///
-/// # Safety
-/// The input, declarations, resource context, and callback must be live for the call.
-/// No caller may hold a borrow of the style engine.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_compute_css_keyframe_values(
-    input: &FfiHostAnimationSample,
+/// Computes the declarations of the keyframes `declarations` without sampling or publishing an effect.
+pub(crate) fn compute_css_keyframe_values(
+    host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    properties: *const FfiReflectedKeyframeProperty,
-    property_count: usize,
-    keyframe_count: usize,
-    resource_context: &FfiStyleSheetResourceContext,
-    context: *mut c_void,
-    emit: unsafe extern "C" fn(*mut c_void, usize, u16, *const StyleValueData),
-) {
-    use crate::animations::keyframes::{KeyframeSet, ResourceContext};
+    sample: &AnimationSampleInput<'_>,
+    working_set: &AnimationWorkingSet,
+    declarations: Vec<Vec<(u16, RetainedStyleValueData)>>,
+    resource_context: Option<crate::animations::keyframes::ResourceContext>,
+) -> CssKeyframeValues {
+    use crate::animations::keyframes::KeyframeSet;
     use crate::css::animation as anim;
     use crate::css::style::effect_descriptions::{EffectAnimation, EffectDescription, PublishedEffect};
-    use crate::css::style::engine_calls::{document_host, with_engine};
+    use crate::css::style::engine_calls::with_engine;
 
-    // SAFETY: Guaranteed by the caller.
-    let (host, sample, properties) = unsafe {
-        (
-            document_host(input.host),
-            input.adopt(HostSampledEffects::new()),
-            ak::slice_from_raw_parts(properties, property_count),
-        )
+    let mut computed = CssKeyframeValues {
+        frames: declarations.iter().map(|_| Vec::new()).collect(),
+        underlying: Vec::new(),
     };
     let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(sample.style_node) else {
-        return;
+        return computed;
     };
-    let mut frames = vec![Vec::new(); keyframe_count];
-    for property in properties {
-        // SAFETY: Each declaration's value is live for the call.
-        let value = unsafe {
-            RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(property.value))
-        };
-        frames[property.keyframe_index].push((property.property_id, value));
-    }
-    let resource_context = resource_context.has_value.then(|| ResourceContext {
-        // SAFETY: The resource context's URL is live for the call.
-        base_url: unsafe { ak::slice_from_raw_parts(resource_context.base_url, resource_context.base_url_length) }
-            .into(),
-        origin_clean: resource_context.origin_clean,
-    });
     // NB: The keyframes compute as those of an effect of no animation of its own, which the style engine is not told of.
     let mut description = EffectDescription::new(Default::default());
     description.keyframe_set = Some(std::sync::Arc::new(KeyframeSet::for_value_computation(
-        frames,
+        declarations,
         resource_context,
     )));
     description.animation = EffectAnimation::Animation(crate::animations::easing::CompactEasing::Linear);
@@ -5815,10 +5636,8 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
         }
     });
     let values = with_engine(read, host, |engine| {
-        // SAFETY: Nothing writes the working set while its keyframes compute.
-        let working_set = unsafe { &*input.working_set };
         let length_contexts = host_length_contexts(
-            &sample,
+            sample,
             engine,
             working_set,
             node,
@@ -5884,24 +5703,24 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
                 collapsible: *collapsible,
             });
         }
-        // SAFETY: The callback and underlying value are live for this call.
-        unsafe {
-            emit(
-                context,
-                keyframe_count,
-                property.physical_property_id,
-                underlying.pointer(),
-            );
-        }
-        // SAFETY: The callback is live, and each computed value stays live until it returns.
-        unsafe {
-            emit(
-                context,
-                property.keyframe_index,
-                property.physical_property_id,
-                reflected.pointer(),
-            );
-        };
+        set_keyframe_value(
+            &mut computed.underlying,
+            property.physical_property_id,
+            underlying.clone(),
+        );
+        set_keyframe_value(
+            &mut computed.frames[property.keyframe_index],
+            property.physical_property_id,
+            reflected,
+        );
+    }
+    computed
+}
+
+fn set_keyframe_value(values: &mut Vec<(u16, RetainedStyleValueData)>, property: u16, value: RetainedStyleValueData) {
+    match values.iter_mut().find(|(held, _)| *held == property) {
+        Some((_, held)) => *held = value,
+        None => values.push((property, value)),
     }
 }
 
@@ -5911,31 +5730,19 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
 /// resolves their declarations, substitutes what was written as a token stream against the
 /// element, computes the keyframe values, and evaluates them. An effect with fewer than two
 /// keyframes to interpolate between composes nothing.
-///
-/// # Safety
-/// Every pointer in `input` must be live for the call, and nothing may hold a borrow of the style
-/// engine.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sample_animation_effects(
-    input: &FfiHostAnimationSample,
+pub(crate) fn sample_animation_effects(
+    host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-) -> FfiHostAnimationSampleResult {
-    use crate::css::style::engine_calls::{document_host, with_engine_and_arena};
+    sample: &AnimationSampleInput<'_>,
+    working_set: &mut AnimationWorkingSet,
+) -> HostAnimationSampleResult {
+    use crate::css::style::engine_calls::with_engine_and_arena;
 
-    // SAFETY: Guaranteed by the caller.
-    let host = unsafe { document_host(input.host) };
-    // SAFETY: As above.
-    let (sample, working_set) = unsafe {
-        (
-            input.adopt(input.publish_effect_descriptions(host)),
-            &mut *input.working_set,
-        )
-    };
     // The first sample of the transitions a step just started rides the style job that decided the step.
-    let mut result = match host.answer_fresh_transition_sample(&sample, working_set) {
+    let mut result = match host.answer_fresh_transition_sample(sample, working_set) {
         Some(result) => result,
         None => with_engine_and_arena(read, host, |engine, arena| {
-            sample_in_engine(&sample, working_set, engine, arena)
+            sample_in_engine(sample, working_set, engine, arena)
         }),
     };
     working_set.finish_sample(&mut result);
@@ -5943,37 +5750,21 @@ pub unsafe extern "C" fn rust_sample_animation_effects(
 }
 
 /// https://drafts.csswg.org/web-animations-1/#commit-computed-styles
-/// Sample the effects `input` names onto its working set's overlay as committing computed styles does,
+/// Sample the effects `descriptions` describes onto the working set's overlay as committing computed styles does,
 /// publishing nothing to the style engine and recording nothing the element's style depends on.
-///
-/// # Safety
-/// As for [`rust_sample_animation_effects`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
-    input: &FfiHostAnimationSample,
+pub(crate) fn sample_animation_effects_for_commit_styles(
+    host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-) -> FfiHostAnimationSampleResult {
+    sample: &AnimationSampleInput<'_>,
+    descriptions: &[std::sync::Arc<crate::css::style::effect_descriptions::EffectDescription>],
+    working_set: &mut AnimationWorkingSet,
+) -> HostAnimationSampleResult {
     use crate::css::style::effect_descriptions::PublishedEffect;
-    use crate::css::style::engine_calls::{document_host, with_engine_and_arena};
+    use crate::css::style::engine_calls::with_engine_and_arena;
 
-    // SAFETY: Guaranteed by the caller.
-    let (host, described) = unsafe {
-        (
-            document_host(input.host),
-            crate::animations::ffi::describe_sampled_effects(ak::slice_from_raw_parts(
-                input.effects,
-                input.effect_count,
-            )),
-        )
-    };
-    let descriptions: Vec<_> = described
-        .descriptions
-        .iter()
-        .cloned()
-        .map(PublishedEffect::new)
-        .collect();
-    let composed: SampledEffects = described
-        .sampled
+    let descriptions: Vec<_> = descriptions.iter().cloned().map(PublishedEffect::new).collect();
+    let composed: SampledEffects = sample
+        .effects
         .iter()
         .filter(|effect| effect.description.keyframes().len() >= 2)
         .filter_map(|effect| {
@@ -5992,9 +5783,6 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
             })
         })
         .collect();
-    // SAFETY: Guaranteed by the caller.
-    let (mut sample, working_set) = unsafe { (input.adopt(described.sampled), &mut *input.working_set) };
-    sample.record_dependencies = false;
     let mut result = with_engine_and_arena(read, host, |engine, arena| {
         let element_box = crate::layout::node_data::NodeSlotId {
             index: sample.element_box_slot,
@@ -6006,7 +5794,7 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
                      composed: SampledEffects,
                      random_requests: &std::cell::RefCell<Vec<_>>| {
             begin_animation_sample(
-                &sample,
+                sample,
                 working_set,
                 engine,
                 &descriptions,
@@ -6031,57 +5819,29 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
         if discarded_write {
             step.follow_discarded_write();
         }
-        finish_sample_in_engine(&sample, working_set, engine, reference_box, step)
+        finish_sample_in_engine(sample, working_set, engine, reference_box, step)
     });
     working_set.finish_sample(&mut result);
     result
 }
 
-/// Sample each of `count` elements' animation effects onto its working set's overlay, as
-/// [`rust_sample_animation_effects`] samples one, in one call of the style engine, and write what
-/// each sample found to `results`. Every element is one of the same document's.
-///
-/// # Safety
-/// As for [`rust_sample_animation_effects`], for each of the `count` inputs, and `results` must
-/// have room for `count` results.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sample_animation_effects_each(
-    inputs: *const FfiHostAnimationSample,
-    count: usize,
+/// Sample the animation effects of each element of one document onto its working set's overlay, as
+/// [`sample_animation_effects`] samples one's, in one call of the style engine, answering what each sample found.
+pub(crate) fn sample_animation_effects_each(
+    host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    results: *mut FfiHostAnimationSampleResult,
-) {
-    use crate::css::style::engine_calls::{document_host, with_engine_and_arena};
-
-    // SAFETY: Guaranteed by the caller.
-    let inputs = unsafe { ak::slice_from_raw_parts(inputs, count) };
-    let Some(first) = inputs.first() else {
-        return;
-    };
-    debug_assert!(
-        inputs.iter().all(|input| input.host == first.host),
-        "a batch samples one document"
-    );
-    // SAFETY: As above.
-    let host = unsafe { document_host(first.host) };
-    // SAFETY: As above.
-    let mut samples: Vec<_> = inputs
-        .iter()
-        .map(|input| unsafe {
-            (
-                input.adopt(input.publish_effect_descriptions(host)),
-                &mut *input.working_set,
-            )
-        })
-        .collect();
-    with_engine_and_arena(read, host, |engine, arena| {
-        for (index, (sample, working_set)) in samples.iter_mut().enumerate() {
-            let mut result = sample_in_engine(sample, working_set, engine, arena);
-            working_set.finish_sample(&mut result);
-            // SAFETY: As above.
-            unsafe { results.add(index).write(result) };
-        }
-    });
+    samples: &mut [(AnimationSampleInput<'_>, &mut AnimationWorkingSet)],
+) -> Vec<HostAnimationSampleResult> {
+    crate::css::style::engine_calls::with_engine_and_arena(read, host, |engine, arena| {
+        samples
+            .iter_mut()
+            .map(|(sample, working_set)| {
+                let mut result = sample_in_engine(sample, working_set, engine, arena);
+                working_set.finish_sample(&mut result);
+                result
+            })
+            .collect()
+    })
 }
 
 fn sample_in_engine(
@@ -6089,7 +5849,7 @@ fn sample_in_engine(
     host: &mut AnimationWorkingSet,
     engine: &mut crate::css::style::StyleEngine,
     arena: &crate::layout::LayoutNodeArena,
-) -> FfiHostAnimationSampleResult {
+) -> HostAnimationSampleResult {
     // Transforms interpolate against the transform reference box of the element's box, which the render owner reads.
     let element_box = crate::layout::node_data::NodeSlotId {
         index: input.element_box_slot,
@@ -6122,7 +5882,7 @@ fn sample_in_engine(
         step.follow_discarded_write();
     }
     let mut result = finish_sample_in_engine(input, host, engine, reference_box, step);
-    if result.outcome == FfiHostAnimationSampleOutcome::Evaluated
+    if result.outcome == HostAnimationSampleOutcome::Evaluated
         && let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(input.style_node)
     {
         let record = host.record().clone();
@@ -6145,7 +5905,7 @@ fn finish_sample_in_engine(
     engine: &mut crate::css::style::StyleEngine,
     reference_box: Option<CssPixelSize>,
     step: AnimationSampleStep,
-) -> FfiHostAnimationSampleResult {
+) -> HostAnimationSampleResult {
     match step {
         AnimationSampleStep::Resolved(sample) => {
             let unit_mask = sample.resolved.container_relative_length_unit_mask;
@@ -6162,13 +5922,13 @@ fn finish_sample_in_engine(
 /// sample stays inline rather than taking an allocation.
 #[allow(clippy::large_enum_variant)]
 enum AnimationSampleStep {
-    Sampled(FfiHostAnimationSampleResult),
+    Sampled(HostAnimationSampleResult),
     /// The declarations are resolved, and the keyframes compute over the element's length contexts.
     Resolved(ResolvedAnimationSample),
 }
 
 impl AnimationSampleStep {
-    fn result_mut(&mut self) -> &mut FfiHostAnimationSampleResult {
+    fn result_mut(&mut self) -> &mut HostAnimationSampleResult {
         match self {
             Self::Sampled(result) => result,
             Self::Resolved(sample) => &mut sample.result,
@@ -6177,14 +5937,14 @@ impl AnimationSampleStep {
 
     /// Whether this step wrote the working set's overlay.
     fn wrote_overlay(&mut self) -> bool {
-        self.result_mut().outcome == FfiHostAnimationSampleOutcome::Evaluated
+        self.result_mut().outcome == HostAnimationSampleOutcome::Evaluated
     }
 
     /// Notes that a step this one took the place of wrote the overlay, which this one found as that one left it.
     fn follow_discarded_write(&mut self) {
         let outcome = &mut self.result_mut().outcome;
-        if *outcome == FfiHostAnimationSampleOutcome::Unchanged {
-            *outcome = FfiHostAnimationSampleOutcome::Evaluated;
+        if *outcome == HostAnimationSampleOutcome::Unchanged {
+            *outcome = HostAnimationSampleOutcome::Evaluated;
         }
     }
 }
@@ -6229,7 +5989,7 @@ struct ResolvedAnimationSample {
     /// The effects that custom property intervals were selected from, indexed by each interval's effect index, which
     /// keep the interval values the sample retains.
     interval_effects: Vec<crate::css::style::effect_descriptions::PublishedEffect>,
-    result: FfiHostAnimationSampleResult,
+    result: HostAnimationSampleResult,
 }
 
 /// The effects the host samples that the sample composes, each at the key its timing gives at the time
@@ -6326,9 +6086,9 @@ fn begin_animation_sample(
     random_requests: &std::cell::RefCell<Vec<crate::css::style::random_bases::RandomBaseRequest>>,
 ) -> AnimationSampleStep {
     use crate::css::animation as anim;
-    use FfiHostAnimationSampleOutcome::{Cleared, Evaluated, Unchanged};
+    use HostAnimationSampleOutcome::{Cleared, Evaluated, Unchanged};
 
-    let finished = |outcome| AnimationSampleStep::Sampled(FfiHostAnimationSampleResult::with_outcome(outcome));
+    let finished = |outcome| AnimationSampleStep::Sampled(HostAnimationSampleResult::with_outcome(outcome));
     let Some(node) = crate::css::style::tree::StyleNodeID::from_raw(input.style_node) else {
         return finished(Cleared);
     };
@@ -6443,7 +6203,7 @@ fn begin_animation_sample(
         selected.iter().map(|selection| selection.effect.clone()).collect()
     };
     drop(selected);
-    let mut result = FfiHostAnimationSampleResult::with_outcome(if implicit_will_change_entries_changed {
+    let mut result = HostAnimationSampleResult::with_outcome(if implicit_will_change_entries_changed {
         Evaluated
     } else {
         Unchanged
@@ -6487,7 +6247,7 @@ fn finish_animation_sample(
     sample: ResolvedAnimationSample,
     length_contexts: &FfiAnimationLengthContexts,
     reference_box: Option<CssPixelSize>,
-) -> FfiHostAnimationSampleResult {
+) -> HostAnimationSampleResult {
     use crate::css::animation as anim;
 
     let ResolvedAnimationSample {
@@ -6613,7 +6373,7 @@ fn finish_animation_sample(
     };
     let mut preparation = anim::prepare_animations(&mut batch);
     let custom_results = anim::evaluate_prepared_animations(&preparation, &mut batch);
-    result.outcome = FfiHostAnimationSampleOutcome::Evaluated;
+    result.outcome = HostAnimationSampleOutcome::Evaluated;
     if !custom_results.is_empty() {
         let mut retained = custom_results
             .into_iter()
@@ -6718,7 +6478,7 @@ pub(crate) fn sample_without_host(
     composed: SampledEffects,
     reference_box: Option<CssPixelSize>,
     timeline_samples: crate::css::style::animations::AnimationTimelineSamples<'_>,
-) -> Result<FfiHostAnimationSampleResult, crate::css::style::engine_sample::NeedsHost> {
+) -> Result<HostAnimationSampleResult, crate::css::style::engine_sample::NeedsHost> {
     use crate::css::style::engine_sample::NeedsHost;
 
     let mut host = EngineSampleHost(overlay);
@@ -6905,8 +6665,7 @@ pub extern "C" fn rust_style_record_longhand(
 }
 
 /// Whether the style records `first` and `second` compute `property` to the same value, without their animations.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_records_compute_alike(
+pub(crate) fn style_records_compute_alike(
     first: &crate::css::style::pipeline::Record,
     second: &crate::css::style::pipeline::Record,
     property: u16,

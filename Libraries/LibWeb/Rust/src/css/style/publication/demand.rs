@@ -15,7 +15,7 @@ use super::*;
 pub(crate) enum RecordDemand {
     Element(bridge::FfiRecordDemand),
     PseudoElement(
-        bridge::FfiPseudoElementRecordDemand,
+        bridge::PseudoElementRecordDemand,
         bridge::FfiDemandedPseudoElement,
         StyleAtomID,
     ),
@@ -27,13 +27,13 @@ impl RecordDemand {
         matches!(
             self,
             Self::Element(bridge::FfiRecordDemand::ElementStartingStyle)
-                | Self::PseudoElement(bridge::FfiPseudoElementRecordDemand::StartingStyle, _, _)
+                | Self::PseudoElement(bridge::PseudoElementRecordDemand::StartingStyle, _, _)
         )
     }
 
     /// Whether the demand leaves the engine as it was, its record only for the host to read.
     pub(crate) fn is_read_only(self) -> bool {
-        use bridge::{FfiPseudoElementRecordDemand as Pseudo, FfiRecordDemand as Element};
+        use bridge::{FfiRecordDemand as Element, PseudoElementRecordDemand as Pseudo};
         matches!(
             self,
             Self::Element(

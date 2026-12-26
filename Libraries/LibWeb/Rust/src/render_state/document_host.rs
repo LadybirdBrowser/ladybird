@@ -1748,7 +1748,7 @@ impl DocumentHost {
         &self,
         input: &crate::css::style_compute::AnimationSampleInput,
         host: &mut dyn crate::css::style_compute::AnimationSampleHost,
-    ) -> Option<crate::css::style_compute::FfiHostAnimationSampleResult> {
+    ) -> Option<crate::css::style_compute::HostAnimationSampleResult> {
         let (node, sample) = self.fresh_transition_sample.take()?;
         if node != input.style_node || input.pseudo_kind != crate::css::cascaded_properties::NO_PSEUDO_ELEMENT {
             return None;

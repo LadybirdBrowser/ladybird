@@ -1151,6 +1151,13 @@ impl CustomPropertyStore {
             .count()
     }
 
+    pub(crate) fn declared_count_with_sampled_beneath_animated_font(&self) -> usize {
+        self.declared_count()
+            + self
+                .sampled_beneath_animated_font()
+                .map_or(0, |sampled| sampled.declared_count())
+    }
+
     /// Whether the store declares `name_raw` itself.
     pub(crate) fn declares(&self, name_raw: usize) -> bool {
         self.own_values
@@ -5210,14 +5217,4 @@ pub unsafe extern "C" fn rust_custom_property_store_for_each_entry(
         }
         current = store.parent.as_deref();
     }
-}
-
-/// How many custom properties `store` declares itself, for an animation overlay both those the animations sample and
-/// those that follow the font they set.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_declared_count(store: &CustomPropertyStore) -> usize {
-    store.declared_count()
-        + store
-            .sampled_beneath_animated_font()
-            .map_or(0, |sampled| sampled.declared_count())
 }
