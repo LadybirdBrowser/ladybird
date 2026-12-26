@@ -86,7 +86,7 @@ impl<'a> TokenStream<'a> {
     }
 
     #[inline]
-    pub fn tokens_since(&self, start: usize) -> &[ComponentValue] {
+    pub fn tokens_since(&self, start: usize) -> &'a [ComponentValue] {
         let end = self.position.min(self.values.len());
         if start > end {
             return &[];

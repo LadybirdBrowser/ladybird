@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<style id="rules"></style>
+<div style="container-type: size; width: 120px; height: 60px"><span id="target"></span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rules = document.getElementById("rules");
+        const target = document.getElementById("target");
+        for (const feature of [
+            "min-width: 1/**/px",
+            "min-width: 1p/*unit*/x",
+            "min-width: 1/**/0px",
+            "min-width: calc/**/(1px)",
+            "width > 1/**/px",
+            "1/**/px < width",
+            "0/**/px <= width <= 100vw",
+            "0px <= width <= 100/**/vw",
+            "calc(0px/**/ + 0px) <= width <= calc(100vw + 120px)",
+            "min-width: /**/1px",
+            "min-width: 1px/**/",
+            "min-width: calc(1px/**/ + 1px)",
+        ]) {
+            for (const rule of ["media", "container"]) {
+                rules.textContent = `@${rule} (${feature}) { #target { --matches: yes } }`;
+                const matches = getComputedStyle(target).getPropertyValue("--matches") === "yes";
+                println(`@${rule} (${feature}): ${matches}`);
+            }
+        }
+
+        for (const condition of [
+            "(color: 1/**/0)",
+            "(grid: 0/**/1)",
+            "(resolution: 1/**/x)",
+            "(aspect-ratio: 1/**/0)",
+            "(aspect-ratio: 1/**/ / 2)",
+        ]) {
+            const known = matchMedia(condition).matches || matchMedia("not " + condition).matches;
+            println(`${condition} is known: ${known}`);
+        }
+    });
+</script>

@@ -7,12 +7,14 @@
 use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::CssString;
-use crate::css::css_tokenizer::{ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser};
+use crate::css::css_tokenizer::{
+    ParserSource, ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser,
+};
 use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::media_features::{MediaFeatureEnvironment, query_media_feature};
 use crate::css::parser::arbitrary_substitution::environment_variable;
 use crate::css::parser::component_value::{
-    ComponentKind, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
+    ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
 };
 use crate::css::parser::fonts_parser::{font_format_is_supported, font_tech_name_is_supported};
 use crate::css::parser::syntax_parser::{at_rule_is_supported, supports_declaration_matches};
@@ -332,8 +334,8 @@ impl PartialEq for QueryFeatureValue {
 }
 
 impl QueryFeatureValue {
-    pub fn new(components: Vec<ComponentValue>) -> Self {
-        let components = trim_whitespace(&components);
+    pub fn new(components: &[ComponentValue]) -> Self {
+        let components = trim_whitespace(components);
         let keyword = match components {
             [component] => component.ident().and_then(keyword_from_ascii_case_insensitive),
             _ => None,
@@ -352,8 +354,7 @@ impl QueryFeatureValue {
 
     // https://drafts.csswg.org/mediaqueries-4/#typedef-mq-boolean
     // <mq-boolean> = <integer [0,1]>
-    fn parsed_media_boolean(&self) -> Option<&StyleValueData> {
-        let integer = self.parsed_as(FeatureValueParse::Integer)?;
+    fn media_boolean(integer: &StyleValueData) -> Option<&StyleValueData> {
         // INTEROP: Check the rounded value of a calculation when it is known at parse time.
         match integer {
             StyleValueData::Integer { value: 0 | 1 } => Some(integer),
@@ -367,33 +368,55 @@ impl QueryFeatureValue {
         }
     }
 
-    fn parsed_media_numeric_value(&self, types: u8) -> Option<&StyleValueData> {
+    fn media_numeric_value<'a>(
+        types: u8,
+        parse: impl Fn(FeatureValueParse) -> Option<&'a StyleValueData>,
+    ) -> Option<&'a StyleValueData> {
         if types & MEDIA_FEATURE_VALUE_BOOLEAN != 0 {
-            self.parsed_media_boolean()
+            Self::media_boolean(parse(FeatureValueParse::Integer)?)
         } else if types & MEDIA_FEATURE_VALUE_INTEGER != 0 {
-            self.parsed_as(FeatureValueParse::Integer)
+            parse(FeatureValueParse::Integer)
         } else if types & MEDIA_FEATURE_VALUE_NUMBER != 0 {
-            self.parsed_as(FeatureValueParse::Number)
+            parse(FeatureValueParse::Number)
         } else if types & MEDIA_FEATURE_VALUE_RATIO != 0 {
-            self.parsed_as(FeatureValueParse::Ratio)
+            parse(FeatureValueParse::Ratio)
         } else if types & MEDIA_FEATURE_VALUE_LENGTH != 0 {
-            self.parsed_as(FeatureValueParse::Length)
+            parse(FeatureValueParse::Length)
         } else if types & MEDIA_FEATURE_VALUE_RESOLUTION != 0 {
-            self.parsed_as(FeatureValueParse::Resolution)
+            parse(FeatureValueParse::Resolution)
         } else {
             None
         }
     }
 
-    fn is_valid_for_media_feature(&self, id: u8) -> bool {
-        let metadata = &MEDIA_FEATURES[usize::from(id)];
-        if let Some(keyword) = self.keyword {
-            return metadata.accepted_keywords.contains(&keyword);
+    fn parsed_media_numeric_value(&self, types: u8) -> Option<&StyleValueData> {
+        Self::media_numeric_value(types, |kind| self.parsed_as(kind))
+    }
+
+    fn for_feature(components: &[ComponentValue], query: QueryKind, id: u8) -> Option<Self> {
+        let value = Self::new(components);
+        if query != QueryKind::Media {
+            return Some(value);
         }
+
+        // INTEROP: Leave unrecognized values to <general-enclosed>, preserving the original text.
+        let metadata = &MEDIA_FEATURES[usize::from(id)];
+        if let Some(keyword) = value.keyword {
+            return metadata.accepted_keywords.contains(&keyword).then_some(value);
+        }
+
+        // NB: Validate both bounds before evaluation, even when the first comparison alone would be false.
+        // OPTIMIZATION: Cache the parse of the original tokens while they are still available.
+        let parse = |kind| {
+            value.parsed_with(kind, || {
+                parse_feature_value_as(components, kind, FeatureValueQuery::Media)
+            })
+        };
         let types = metadata.accepted_value_types;
-        self.parsed_media_numeric_value(types).is_some()
+        let valid = Self::media_numeric_value(types, parse).is_some()
             || (types & MEDIA_FEATURE_VALUE_LENGTH != 0
-                && feature_value_is_calculated_zero(self.parsed_as(FeatureValueParse::Number), None, None))
+                && feature_value_is_calculated_zero(parse(FeatureValueParse::Number), None, None));
+        valid.then_some(value)
     }
 
     /// What the value parses to as `kind`, which it is parsed to the first time it is asked for.
@@ -403,7 +426,14 @@ impl QueryFeatureValue {
 
     /// What the value of a feature of `query` parses to as `kind`, as `parsed_as` says.
     fn parsed_in(&self, kind: FeatureValueParse, query: FeatureValueQuery) -> Option<&StyleValueData> {
-        let parse = || parse_feature_value_as(&self.components(), kind, query);
+        self.parsed_with(kind, || parse_feature_value_as(&self.components(), kind, query))
+    }
+
+    fn parsed_with(
+        &self,
+        kind: FeatureValueParse,
+        parse: impl Fn() -> Option<StyleValueData>,
+    ) -> Option<&StyleValueData> {
         let parsed = self.parsed.get_or_init(|| {
             Box::new(ParsedFeatureValues {
                 first_kind: kind,
@@ -595,10 +625,21 @@ fn original_source(values: &[ComponentValue]) -> ParserString {
 
 /// The source text `values` were tokenized from.
 fn source_text(values: &[ComponentValue]) -> CssString {
-    let text: smallvec::SmallVec<[u16; 128]> = values
-        .iter()
-        .flat_map(|component| component.original_source_text.iter())
-        .collect();
+    // NB: Query values can be tokenized again. Preserve comments between tokens
+    //     so that, for example, 1/**/px doesn't turn into a dimension.
+    let text: smallvec::SmallVec<[u16; 128]> = match values {
+        [] => smallvec::SmallVec::new(),
+        [value] => value.original_source_text.iter().collect(),
+        [first, .., last] => {
+            let Some(source) = ParserSource::covering(&first.original_source_text, &last.original_source_text) else {
+                return CssString::from_utf16(&serialize_component_values_to_utf16(
+                    values,
+                    ComponentSerializationMode::Retokenize,
+                ));
+            };
+            source.iter().collect()
+        }
+    };
     CssString::from_utf16(&text)
 }
 
@@ -848,19 +889,20 @@ fn is_feature_value_component(value: &ComponentValue) -> bool {
     }
 }
 
-fn parse_feature_value(stream: &mut TokenStream<'_>) -> Option<QueryFeatureValue> {
+fn parse_feature_value(stream: &mut TokenStream<'_>, kind: QueryKind, id: u8) -> Option<QueryFeatureValue> {
     let mut transaction = stream.begin_transaction();
     transaction.discard_whitespace();
     let start = transaction.current_index();
     while transaction.has_next_token() && is_feature_value_component(transaction.next_token()) {
         transaction.discard_a_token();
     }
-    let components = trim_whitespace(transaction.tokens_since(start)).to_vec();
+    let components = trim_whitespace(transaction.tokens_since(start));
     if components.is_empty() {
         return None;
     }
+    let value = QueryFeatureValue::for_feature(components, kind, id)?;
     transaction.commit();
-    Some(QueryFeatureValue::new(components))
+    Some(value)
 }
 
 fn parse_feature_name<R>(
@@ -939,7 +981,7 @@ where
             transaction.discard_whitespace();
             if transaction.next_token().is_colon() {
                 transaction.discard_a_token();
-                let value = parse_feature_value(&mut transaction)?;
+                let value = parse_feature_value(&mut transaction, kind, id)?;
                 transaction.discard_whitespace();
                 if !transaction.has_next_token() {
                     transaction.commit();
@@ -954,7 +996,7 @@ where
         if let Some((_, id, true)) = parse_feature_name(&mut transaction, kind, false, resolve_feature) {
             transaction.discard_whitespace();
             let comparison = parse_feature_comparison(&mut transaction)?;
-            let value = parse_feature_value(&mut transaction)?;
+            let value = parse_feature_value(&mut transaction, kind, id)?;
             transaction.discard_whitespace();
             if !transaction.has_next_token() {
                 transaction.commit();
@@ -977,7 +1019,7 @@ where
         }
         transaction.discard_a_token();
     }
-    let left_components = trim_whitespace(transaction.tokens_since(start)).to_vec();
+    let left_components = trim_whitespace(transaction.tokens_since(start));
     if left_components.is_empty() {
         return None;
     }
@@ -986,7 +1028,7 @@ where
     let (_, id, true) = parse_feature_name(&mut transaction, kind, false, resolve_feature)? else {
         return None;
     };
-    let left = QueryFeatureValue::new(left_components);
+    let left = QueryFeatureValue::for_feature(left_components, kind, id)?;
     transaction.discard_whitespace();
     if !transaction.has_next_token() {
         transaction.commit();
@@ -997,7 +1039,7 @@ where
         });
     }
     let right_comparison = parse_feature_comparison(&mut transaction)?;
-    let right = parse_feature_value(&mut transaction)?;
+    let right = parse_feature_value(&mut transaction, kind, id)?;
     transaction.discard_whitespace();
     if transaction.has_next_token()
         || !comparisons_match(left_comparison, right_comparison)
@@ -1026,22 +1068,6 @@ where
     let feature = parse_query_feature(&mut inner, QueryKind::Media, resolve_feature)?;
     inner.discard_whitespace();
     if inner.has_next_token() {
-        return None;
-    }
-    // INTEROP: Leave unrecognized values to <general-enclosed>, preserving the original text.
-    // NB: Check both bounds before evaluation, even when the first comparison alone would be false.
-    let valid = match &feature {
-        QueryFeature::Boolean { .. } => true,
-        QueryFeature::Plain { id, value, .. } => value.is_valid_for_media_feature(*id),
-        QueryFeature::Range { id, left, right } => {
-            left.as_deref()
-                .is_none_or(|(value, _)| value.is_valid_for_media_feature(*id))
-                && right
-                    .as_deref()
-                    .is_none_or(|(_, value)| value.is_valid_for_media_feature(*id))
-        }
-    };
-    if !valid {
         return None;
     }
     transaction.commit();
@@ -1981,10 +2007,7 @@ fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue,
         return;
     }
     let value_components = value.components();
-    let serialized = serialize_component_values_to_utf16(
-        &value_components,
-        crate::css::parser::component_value::ComponentSerializationMode::Normalized,
-    );
+    let serialized = serialize_component_values_to_utf16(&value_components, ComponentSerializationMode::Normalized);
     push_utf16(sink, &serialized);
 }
 
@@ -2091,10 +2114,7 @@ fn serialize_style_range_value(sink: &mut TextSink, value: &StyleRangeValue) {
         StyleRangeValue::Property(name) => serialize_style_property_name(sink, name),
         StyleRangeValue::Components(components) => push_utf16(
             sink,
-            &serialize_component_values_to_utf16(
-                components,
-                crate::css::parser::component_value::ComponentSerializationMode::Normalized,
-            ),
+            &serialize_component_values_to_utf16(components, ComponentSerializationMode::Normalized),
         ),
     }
 }
@@ -2420,7 +2440,6 @@ fn parse_feature_value_as(
     }
 }
 
-/// Resolves `value`, parsed as `kind`, where it parses as that.
 /// Whether `number`, what a value parses to as a number, is calculated and resolves to zero, which a length feature takes
 /// as `0px`.
 fn feature_value_is_calculated_zero(
@@ -3756,7 +3775,7 @@ mod tests {
                 .position(|metadata| metadata.name == feature_name)
                 .and_then(|id| u8::try_from(id).ok())
                 .unwrap();
-            let value = QueryFeatureValue::new(components_from_source(source).unwrap());
+            let value = QueryFeatureValue::new(&components_from_source(source).unwrap());
             let mut sink = TextSink::new();
             serialize_query_feature_value(&mut sink, &value, id, QueryKind::Media);
             String::from_utf16(&sink.into_utf16()).unwrap()

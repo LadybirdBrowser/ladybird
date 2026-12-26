@@ -1,0 +1,29 @@
+@media (min-width: 1/**/px): false
+@container (min-width: 1/**/px): false
+@media (min-width: 1p/*unit*/x): false
+@container (min-width: 1p/*unit*/x): false
+@media (min-width: 1/**/0px): false
+@container (min-width: 1/**/0px): false
+@media (min-width: calc/**/(1px)): false
+@container (min-width: calc/**/(1px)): false
+@media (width > 1/**/px): false
+@container (width > 1/**/px): false
+@media (1/**/px < width): false
+@container (1/**/px < width): false
+@media (0/**/px <= width <= 100vw): false
+@container (0/**/px <= width <= 100vw): false
+@media (0px <= width <= 100/**/vw): false
+@container (0px <= width <= 100/**/vw): false
+@media (calc(0px/**/ + 0px) <= width <= calc(100vw + 120px)): true
+@container (calc(0px/**/ + 0px) <= width <= calc(100vw + 120px)): true
+@media (min-width: /**/1px): true
+@container (min-width: /**/1px): true
+@media (min-width: 1px/**/): true
+@container (min-width: 1px/**/): true
+@media (min-width: calc(1px/**/ + 1px)): true
+@container (min-width: calc(1px/**/ + 1px)): true
+(color: 1/**/0) is known: false
+(grid: 0/**/1) is known: false
+(resolution: 1/**/x) is known: false
+(aspect-ratio: 1/**/0) is known: false
+(aspect-ratio: 1/**/ / 2) is known: true
