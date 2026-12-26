@@ -3220,7 +3220,7 @@ fn run_direct_getter(
                         direct_getter: Some(crate::test_zone().alloc(fields)),
                         host_member: None,
                     }),
-                    direct_call: None,
+                    direct_call: crate::snapshot::List::empty(),
                 });
                 entries.push(entry);
             }
@@ -3824,7 +3824,7 @@ fn put_by_id_calls_native_setters_of_prototypes() {
         intrinsic: None,
         inline_executable: None,
         native: Some(target),
-        direct_call: None,
+        direct_call: crate::snapshot::List::empty(),
     });
     let program = assemble(|_| {
         vec![

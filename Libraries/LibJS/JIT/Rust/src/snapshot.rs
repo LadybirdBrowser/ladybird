@@ -497,13 +497,13 @@ impl CallFeedbackSnapshot {
     /// makes the dynamic call. The builder embeds the cells and reserves
     /// the frame for every `Call` and `CallConstruct` instruction this gives
     /// one for. A `CallConstruct` constructs it (see `NativeCallTarget`).
-    pub fn native_call_of_generic_call(&self) -> Option<(NativeCallTarget, Option<CellId>)> {
+    pub fn native_call_of_generic_call(&self, snapshot: &Snapshot) -> Option<(NativeCallTarget, Option<CellId>)> {
         if let Some(native) = self.native_call.filter(|native| native.entry.is_some()) {
             return Some((native, None));
         }
         let call_function = self.function_prototype_call_target()?;
-        let native = self
-            .forwarded
+        let native = snapshot
+            .optional(self.forwarded)
             .filter(|forwarded| forwarded.forwarding == Forwarding::Call)?
             .native_call
             .filter(|native| native.entry.is_some())?;
@@ -565,13 +565,13 @@ pub struct CallFeedbackSnapshot {
     /// an inlining candidate.
     pub inline_executable: Option<u32>,
     /// `target`, if JIT code can call it directly.
-    pub direct_call: Option<DirectCallTarget>,
+    pub direct_call: OptionalRow<DirectCallTarget>,
     /// `target`, if it is a raw native function. JIT code can call it directly if it has an `entry`, and can replace
     /// a call of it with an intrinsic either way.
     pub native_call: Option<NativeCallTarget>,
     /// How `target` forwarded the calls of this site, if it always forwarded
     /// them the same way to the same function.
-    pub forwarded: Option<ForwardedCallSnapshot>,
+    pub forwarded: OptionalRow<ForwardedCallSnapshot>,
     /// Which intrinsic `target` is, if it is one the compiler knows.
     pub target_intrinsic: Option<Intrinsic>,
     /// The callee a site that saw several callees called last, as far as
@@ -687,7 +687,7 @@ pub struct ForwardedCallSnapshot {
     /// directly if it has an `entry` (see `Op::CallNative`).
     pub native_call: Option<NativeCallTarget>,
     /// For callbacks: `target`, if JIT code can call it directly.
-    pub direct_call: Option<DirectCallTarget>,
+    pub direct_call: OptionalRow<DirectCallTarget>,
 }
 
 impl ForwardedCallSnapshot {
@@ -858,7 +858,7 @@ pub struct PropertyCacheSnapshot {
     /// The method the cache only ever found for strings or for numbers, if it did (see `PrimitiveMethodSnapshot`).
     pub primitive_method: Option<PrimitiveMethodSnapshot>,
     /// How the only proxies the cache saw get the property, if it saw nothing else.
-    pub proxy_get: Option<ProxyGetSnapshot>,
+    pub proxy_get: OptionalRow<ProxyGetSnapshot>,
 }
 
 /// A property that a `GetById` got from proxies whose handlers have or inherit a `get` trap that JIT code may call.
@@ -962,7 +962,7 @@ pub struct PropertyCacheEntrySnapshot {
     /// whose calls need no function environment: code that calls the
     /// property's value as a constant can call it directly without feedback
     /// for it.
-    pub prototype_property_direct_call: Option<DirectCallTarget>,
+    pub prototype_property_direct_call: OptionalRow<DirectCallTarget>,
     /// The `WatchpointSet` cell that stays valid while `prototype` keeps
     /// `prototype_property` in the property and its shape (see
     /// `Shape::watch_slot_for_replacements()` in the runtime), if there is
@@ -1001,7 +1001,7 @@ pub struct AccessorFunctionSnapshot {
     pub native: Option<NativeCallTarget>,
     /// The function as an ECMAScript function that JIT code may call
     /// directly, if it is one that needs no function environment.
-    pub direct_call: Option<DirectCallTarget>,
+    pub direct_call: OptionalRow<DirectCallTarget>,
 }
 
 // NB: Positions and ends past the end of the string clamp to its length, like the ones absent arguments stand for.
@@ -2725,6 +2725,10 @@ pub struct StressOptions {
 /// the snapshot it was added to.
 pub type List<T> = ak::RowList<T>;
 
+/// A large part that few rows have: a list with one row, or none (see `Snapshot::optional()`). It takes no room in the
+/// rows that do not have it, which are written and copied for every property lookup cache and call site.
+pub type OptionalRow<T> = List<T>;
+
 /// A list of a snapshot that is being written row by row (see `SnapshotWriter::begin()`).
 #[must_use]
 pub struct ListStart<T> {
@@ -2816,6 +2820,9 @@ rows! {
     property_caches: PropertyCacheSnapshot,
     property_cache_entries: PropertyCacheEntrySnapshot,
     call_feedback: CallFeedbackSnapshot,
+    direct_call_targets: DirectCallTarget,
+    forwarded_calls: ForwardedCallSnapshot,
+    proxy_gets: ProxyGetSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
     imports: ImportSnapshot,
@@ -2906,6 +2913,16 @@ impl Snapshot {
             self.overflowed = true;
             List::empty()
         })
+    }
+
+    /// Adds `row`, if there is one.
+    pub fn add_optional<T: Row>(&mut self, row: Option<T>) -> OptionalRow<T> {
+        self.add(row.as_slice())
+    }
+
+    /// The row that `add_optional()` added, if there was one.
+    pub fn optional<T: Row>(&self, row: OptionalRow<T>) -> Option<T> {
+        self[row].first().copied()
     }
 }
 

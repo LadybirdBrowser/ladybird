@@ -3814,11 +3814,12 @@ mod direct_calls {
 
     fn compile_direct_call(program: &Program, target: DirectCallTarget) -> (Snapshot, CompiledCode) {
         compile_program_with(program, caller_layout(), &[], |snapshot| {
-            snapshot.executables[0].feedback.call = snapshot.add(&[CallFeedbackSnapshot {
+            let feedback = CallFeedbackSnapshot {
                 target: Some(target.function.function),
-                direct_call: Some(target),
+                direct_call: snapshot.add(&[target]),
                 ..CallFeedbackSnapshot::default()
-            }]);
+            };
+            snapshot.executables[0].feedback.call = snapshot.add(&[feedback]);
         })
     }
 
@@ -4068,11 +4069,12 @@ mod direct_calls {
                     ..callee.target(true, true)
                 };
                 let (snapshot, compiled) = compile_program_with(&caller(), caller_layout(), &[], |snapshot| {
-                    snapshot.executables[0].feedback.call = snapshot.add(&[CallFeedbackSnapshot {
+                    let feedback = CallFeedbackSnapshot {
                         target: Some(target.function.function),
-                        direct_call: Some(target),
+                        direct_call: snapshot.add(&[target]),
                         ..CallFeedbackSnapshot::default()
-                    }]);
+                    };
+                    snapshot.executables[0].feedback.call = snapshot.add(&[feedback]);
                     let template = template(snapshot);
                     snapshot.executables[0].environment_templates = snapshot.add(&[template]);
                     let allocation = &mut snapshot.runtime.object_allocation;
@@ -4903,11 +4905,12 @@ fn aarch64_direct_calls_disassemble() {
         environment: None,
         closures: false,
     };
-    snapshot.executables[0].feedback.call = snapshot.add(&[CallFeedbackSnapshot {
+    let feedback = CallFeedbackSnapshot {
         target: Some(target.function.function),
-        direct_call: Some(target),
+        direct_call: snapshot.add(&[target]),
         ..CallFeedbackSnapshot::default()
-    }]);
+    };
+    snapshot.executables[0].feedback.call = snapshot.add(&[feedback]);
     let compiled =
         compile_for::<crate::asm::aarch64::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())
             .unwrap();

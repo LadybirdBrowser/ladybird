@@ -28,7 +28,9 @@ use crate::ir::Op;
 use crate::ir::ShapeCheck;
 use crate::snapshot::AccessorFunctionSnapshot;
 use crate::snapshot::CellId;
+use crate::snapshot::DirectCallTarget;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::OptionalRow;
 use crate::snapshot::PropertyCacheEntrySnapshot;
 use crate::snapshot::PropertyCacheEntryType;
 use crate::snapshot::PropertyCacheKind;
@@ -104,7 +106,7 @@ pub(super) struct CacheEntry {
     pub prototype_property_inline_executable: Option<u32>,
     /// The target through which code may call the function
     /// `prototype_property` holds directly.
-    pub prototype_property_direct_call: Option<crate::snapshot::DirectCallTarget>,
+    pub prototype_property_direct_call: OptionalRow<DirectCallTarget>,
     /// The watchpoint set that stays valid while the prototype holds
     /// `prototype_property`, if there is one.
     pub prototype_property_watchpoint: Option<CellId>,
@@ -251,7 +253,7 @@ impl CacheEntry {
         self.accessor_location(part).is_some()
             && self
                 .accessor_function
-                .is_some_and(|function| function.inline_executable.is_some() || function.direct_call.is_some())
+                .is_some_and(|function| function.inline_executable.is_some() || !function.direct_call.is_empty())
     }
 }
 
