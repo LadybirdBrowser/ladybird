@@ -191,6 +191,10 @@ ViewImplementation::~ViewImplementation()
     on_dismiss_passkey_prompt = nullptr;
     on_request_pin = nullptr;
     on_show_passkey_message = nullptr;
+    // Nor does the frontend take back what the view asked it, as those requests went with it.
+    on_withdraw_color_picker = nullptr;
+    on_withdraw_date_picker = nullptr;
+    on_withdraw_file_picker = nullptr;
     answer_pending_console_input_completions();
     TabPerformanceMonitor::forget_view(view_id());
     // Leave the views before the permission manager hears: a one-time grant that ends with this view has it revoke
@@ -3863,7 +3867,8 @@ static bool another_page_awaits(RefPtr<WebContentPage> const& owner, WebContentP
 
 void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)
 {
-    if (another_page_awaits(m_color_picker_page, requesting_page)) {
+    // That goes for the page that opened the picker, too: The UI would refuse it, and we'd forget whose picker is open.
+    if (m_color_picker_page && m_color_picker_page->is_open()) {
         requesting_page.async_color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
         return;
     }
@@ -4940,6 +4945,17 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
 
 void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPage& page, WebContentProcessLost process_lost)
 {
+    auto withdraw_picker_of_page = [&](RefPtr<WebContentPage>& picker_page, Function<void()>& on_withdraw) {
+        if (picker_page.ptr() != &page)
+            return;
+        picker_page.clear();
+        if (on_withdraw)
+            on_withdraw();
+    };
+    withdraw_picker_of_page(m_color_picker_page, on_withdraw_color_picker);
+    withdraw_picker_of_page(m_date_picker_page, on_withdraw_date_picker);
+    withdraw_picker_of_page(m_file_picker_page, on_withdraw_file_picker);
+
     bool lost_active_input_host = process_lost == WebContentProcessLost::Yes && !m_webdriver_input_commands.is_empty()
         && m_webdriver_input_commands.first().command.name != "element_click"sv
         && m_pending_webdriver_commands.contains(m_webdriver_input_commands.first().command_id)

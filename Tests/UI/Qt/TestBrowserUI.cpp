@@ -36,9 +36,11 @@
 
 #include <QAction>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QEventLoop>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -1252,6 +1254,108 @@ TEST_CASE(background_focus_user_initiated_update_offers)
     check_offer(simulate_restart);
     extension->close();
     browser.close();
+}
+
+// The start of a load cancels the close of its window, so a test that closes one has to wait for its page.
+static BrowserWindow& open_window_with_loaded_page()
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& view = window.view();
+    view.load_html("<title>Ready</title>"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16 && !view.is_loading(); }));
+    return window;
+}
+
+TEST_CASE(a_page_shows_one_color_picker_at_a_time)
+{
+    QPointer window = &open_window_with_loaded_page();
+    auto& view = window->current_tab()->view();
+
+    view.on_request_color_picker(Color::Red);
+    QPointer picker = view.findChild<QColorDialog*>();
+    VERIFY(picker && picker->isVisible());
+    view.on_request_color_picker(Color::Blue);
+    EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
+
+    static_cast<QDialog&>(*picker).accept();
+    EXPECT(QTest::qWaitFor([&] { return !picker; }));
+    view.on_request_color_picker(Color::Blue);
+    EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
+    window->close();
+    VERIFY(QTest::qWaitFor([&] { return !window; }));
+}
+
+TEST_CASE(a_picker_closes_when_the_frame_that_opened_it_is_removed)
+{
+    auto check_picker = [&]<typename Picker>(StringView type, Picker*) {
+        bool remove_frame = false;
+        auto frame = MUST(String::formatted(R"(
+            <!doctype html>
+            <input type="{}">
+            <script>
+                onclick = () => document.querySelector("input").showPicker();
+                requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage("Ready", "*")));
+            </script>
+        )"sv,
+            type));
+        Test::PageServer server([&](StringView path) {
+            if (path == "/remove-frame"sv)
+                return Test::PageResponse { .body = remove_frame ? "yes"sv : "no"sv };
+            if (path == "/frame"sv)
+                return Test::PageResponse { .body = frame };
+            return Test::PageResponse { .body = R"(
+                <!doctype html>
+                <style>
+                    body { margin: 0 }
+                    iframe { border: 0; width: 100vw; height: 100vh }
+                </style>
+                <iframe></iframe>
+                <script>
+                    const frame = document.querySelector("iframe");
+                    onmessage = event => document.title = event.data;
+                    frame.src = "http://127.0.0.1:" + location.port + "/frame";
+                    const timer = setInterval(async () => {
+                        const response = await fetch("/remove-frame");
+                        if (await response.text() !== "yes")
+                            return;
+                        clearInterval(timer);
+                        frame.remove();
+                    }, 50);
+                </script>
+            )"sv };
+        });
+        QPointer window = &Application::the().new_window({ server.url("localhost"sv, "/"sv) });
+        auto& view = window->current_tab()->view();
+        VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16; }));
+        send_mouse_event(view, QEvent::MouseButtonPress, Qt::LeftButton);
+        send_mouse_event(view, QEvent::MouseButtonRelease, Qt::NoButton);
+
+        QPointer<Picker> picker;
+        VERIFY(QTest::qWaitFor([&] {
+            picker = view.template findChild<Picker*>();
+            return picker && picker->isVisible();
+        }));
+        remove_frame = true;
+        EXPECT(QTest::qWaitFor([&] { return !picker; }));
+        window->close();
+        VERIFY(QTest::qWaitFor([&] { return !window; }));
+    };
+    check_picker("color"sv, static_cast<QColorDialog*>(nullptr));
+    check_picker("file"sv, static_cast<QFileDialog*>(nullptr));
+}
+
+TEST_CASE(a_date_picker_closes_when_its_page_is_gone)
+{
+    QPointer window = &open_window_with_loaded_page();
+    auto& view = window->current_tab()->view();
+    view.on_request_date_picker("date"_utf16, {}, {}, {});
+    QPointer picker = view.findChild<QDialog*>();
+    VERIFY(picker && picker->isVisible());
+    HubClientStub& ui = HubConnection::the();
+    ui.view_withdraw_date_picker(view.view_id());
+    EXPECT(QTest::qWaitFor([&] { return !picker; }));
+    window->close();
+    VERIFY(QTest::qWaitFor([&] { return !window; }));
 }
 
 TEST_CASE(only_the_popup_of_an_extension_page_opens_without_a_browser_window)
