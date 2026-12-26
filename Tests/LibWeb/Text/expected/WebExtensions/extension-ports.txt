@@ -32,8 +32,8 @@ runtime.connect with a non-enumerable name: port ""
 tabs.connect with an inherited name and frame: port ""
 empty ID: local
 name: true, sender: undefined, error: null
-echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object","senderDocumentId":"string"}
-echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object","senderDocumentId":"string"}
+echo: {"echo":{"a":[1]},"sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object","senderDocumentId":"string","senderLifecycle":"active"}
+echo again: {"echo":"again","sameObject":true,"senderId":true,"senderUrl":true,"senderTab":"object","senderDocumentId":"string","senderLifecycle":"active"}
 blob: text/plain over the port
 closed by the other end: error null
 postMessage after close: Attempt to postMessage on disconnected port

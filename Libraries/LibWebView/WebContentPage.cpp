@@ -1791,6 +1791,9 @@ static JsonObject extension_message_sender(Extension const& extension, WebConten
     message_sender.set("url"sv, sender.url.serialize());
     message_sender.set("origin"sv, sender.document.origin().serialize());
     message_sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(sender.document.id()));
+    // A runtime message or port comes from the current document or the one becoming current.
+    // Ladybird doesn't run extension code in prerendered or cached documents.
+    message_sender.set("documentLifecycle"sv, "active"sv);
     auto tab = ExtensionTabs::tab_json_of_page(extension, page);
     if (tab.has_value()) {
         auto tab_json = MUST(JsonValue::from_string(*tab));
