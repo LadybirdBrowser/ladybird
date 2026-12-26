@@ -1938,6 +1938,31 @@ fn property_allows_anchor(property: u16) -> bool {
     )
 }
 
+fn parse_anchor_fallback(
+    context: &ParseContext,
+    property: u16,
+    tokens: &mut TokenStream<'_>,
+) -> Option<StyleValueData> {
+    tokens.discard_whitespace();
+    let fallback = if let Some(function) = parse_anchor_function(context, property, tokens.next_token())
+        .or_else(|| parse_anchor_size_function(context, property, tokens.next_token()))
+    {
+        tokens.discard_a_token();
+        function
+    } else {
+        parse_length_percentage_from_stream(
+            context,
+            property,
+            tokens,
+            NumericRange::INFINITE,
+            NumericRange::INFINITE,
+        )?
+    };
+    tokens.discard_whitespace();
+    (!tokens.has_next_token()).then_some(fallback)
+}
+
+// https://drafts.csswg.org/css-anchor-position-1/#funcdef-anchor
 pub(crate) fn parse_anchor_function(
     context: &ParseContext,
     property: u16,
@@ -1950,16 +1975,12 @@ pub(crate) fn parse_anchor_function(
     if !equals_ascii_case_insensitive(name, b"anchor") {
         return None;
     }
-    let arguments = arguments.split(ComponentValue::is_comma).collect::<Vec<_>>();
-    if arguments.is_empty() || arguments.len() > 2 {
-        return None;
-    }
-    let mut tokens = TokenStream::new(arguments[0]);
+    let mut tokens = TokenStream::new(arguments);
     let mut anchor_name = None;
     let mut side = None;
     for _ in 0..2 {
         tokens.discard_whitespace();
-        if !tokens.has_next_token() {
+        if !tokens.has_next_token() || tokens.next_token().is_comma() {
             break;
         }
         if let Some(parsed_name) = dashed_ident(context, tokens.next_token()) {
@@ -1978,38 +1999,20 @@ pub(crate) fn parse_anchor_function(
             parse_numeric_component(context, property, token, VALUE_TYPE_PERCENTAGE, NumericRange::INFINITE)
         })?);
     }
+    let side = side?;
     tokens.discard_whitespace();
-    if tokens.has_next_token() {
-        return None;
-    }
-    let fallback = if arguments.len() == 2 {
-        let mut candidate = TokenStream::new(arguments[1]);
-        candidate.discard_whitespace();
-        let parsed = parse_anchor_function(context, property, candidate.next_token())
-            .inspect(|_| {
-                candidate.discard_a_token();
-            })
-            .or_else(|| {
-                parse_length_percentage_from_stream(
-                    context,
-                    property,
-                    &mut candidate,
-                    NumericRange::INFINITE,
-                    NumericRange::INFINITE,
-                )
-            })?;
-        candidate.discard_whitespace();
-        if candidate.has_next_token() {
+    let fallback = if tokens.has_next_token() {
+        if !tokens.consume_a_token().is_comma() {
             return None;
         }
-        Some(parsed)
+        Some(parse_anchor_fallback(context, property, &mut tokens)?)
     } else {
         None
     };
     Some(StyleValueData::Anchor(StyleValueBox::new(AnchorPayload {
         has_anchor_name: anchor_name.is_some(),
         anchor_name: anchor_name.unwrap_or_else(CssString::none),
-        anchor_side: retained(side?),
+        anchor_side: retained(side),
         fallback_value: fallback.map_or_else(RetainedStyleValueData::none, retained),
     })))
 }
@@ -2097,25 +2100,7 @@ pub(crate) fn parse_anchor_size_function(
         if has_name_or_size && !tokens.consume_a_token().is_comma() {
             return None;
         }
-        tokens.discard_whitespace();
-        let parsed = parse_anchor_size_function(context, property, tokens.next_token())
-            .inspect(|_| {
-                tokens.discard_a_token();
-            })
-            .or_else(|| {
-                parse_length_percentage_from_stream(
-                    context,
-                    property,
-                    &mut tokens,
-                    NumericRange::INFINITE,
-                    NumericRange::INFINITE,
-                )
-            })?;
-        tokens.discard_whitespace();
-        if tokens.has_next_token() {
-            return None;
-        }
-        Some(parsed)
+        Some(parse_anchor_fallback(context, property, &mut tokens)?)
     } else {
         None
     };
