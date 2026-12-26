@@ -31,6 +31,7 @@
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebCommon/WebDriver/Error.h>
+#include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebCommon/WebView/PageTitle.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
@@ -1782,19 +1783,23 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
 // NB: A page of the extension in a tab, or in a frame of one, tells its tab and its frame, as a content script does. The
 //     background page and popups are in no tab.
-static JsonObject extension_page_sender(Extension const& extension, WebContentPage const& page, ExtensionRequestSender const& sender)
+// NB: The Hub tells who sent the message from what it knows, never from what the process claims.
+static JsonObject extension_message_sender(Extension const& extension, WebContentPage const& page, ExtensionRequestSender const& sender, Extension::APIRequester requester)
 {
     JsonObject message_sender;
     message_sender.set("id"sv, extension.id());
     message_sender.set("url"sv, sender.url.serialize());
     message_sender.set("origin"sv, sender.document.origin().serialize());
-    if (auto tab = ExtensionTabs::tab_json_of_page(extension, page); tab.has_value()) {
+    message_sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(sender.document.id()));
+    auto tab = ExtensionTabs::tab_json_of_page(extension, page);
+    if (tab.has_value()) {
         auto tab_json = MUST(JsonValue::from_string(*tab));
         if (auto window_id = tab_json.as_object().get("windowId"sv); window_id.has_value())
             message_sender.set("windowId"sv, *window_id);
         message_sender.set("tab"sv, move(tab_json));
-        message_sender.set("frameId"sv, sender.navigable.extension_frame_id());
     }
+    if (requester == Extension::APIRequester::ContentScript || tab.has_value())
+        message_sender.set("frameId"sv, sender.navigable.extension_frame_id());
     return message_sender;
 }
 
@@ -2026,7 +2031,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         NotificationManager::the().handle_extension_request(*extension, id(), function_name, answer.value, move(reply));
         break;
     case ExtensionAPIAnswer::Kind::DeliverMessage: {
-        send_extension_message(*extension, document_id, {}, extension_page_sender(*extension, *this, *sender), move(reply), answer.value);
+        send_extension_message(*extension, document_id, {}, extension_message_sender(*extension, *this, *sender, Extension::APIRequester::ExtensionPage), move(reply), answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::StorageChanged:
@@ -2034,7 +2039,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         reply({}, {});
         break;
     case ExtensionAPIAnswer::Kind::Connect: {
-        ExtensionPorts::connect(*extension, { this, document_id, {} }, extension_page_sender(*extension, *this, *sender).serialized(), reply, answer.value);
+        ExtensionPorts::connect(*extension, { this, document_id, {} }, extension_message_sender(*extension, *this, *sender, Extension::APIRequester::ExtensionPage).serialized(), reply, answer.value);
         break;
     }
     case ExtensionAPIAnswer::Kind::PostPortMessage:
@@ -2139,19 +2144,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         break;
     case ExtensionAPIAnswer::Kind::DeliverMessage:
     case ExtensionAPIAnswer::Kind::Connect: {
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
-        // NB: The Hub tells who sent the message from what it knows, never from what the process claims.
-        JsonObject message_sender;
-        message_sender.set("id"sv, extension->id());
-        message_sender.set("url"sv, sender->url.serialize());
-        message_sender.set("origin"sv, sender->document.origin().serialize());
-        message_sender.set("frameId"sv, sender->navigable.extension_frame_id());
-        if (auto tab = ExtensionTabs::tab_json_of_page(*extension, *this); tab.has_value()) {
-            auto tab_json = MUST(JsonValue::from_string(*tab));
-            if (auto window_id = tab_json.as_object().get("windowId"sv); window_id.has_value())
-                message_sender.set("windowId"sv, *window_id);
-            message_sender.set("tab"sv, move(tab_json));
-        }
+        auto message_sender = extension_message_sender(*extension, *this, *sender, Extension::APIRequester::ContentScript);
         if (answer.kind == ExtensionAPIAnswer::Kind::Connect)
             ExtensionPorts::connect(*extension, { this, document_id, extension_uuid }, message_sender.serialized(), reply, answer.value);
         else
@@ -2420,6 +2413,7 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     JsonObject sender;
     sender.set("id"sv, extension.id());
     sender.set("url"sv, sender_url.serialize());
+    sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(sender_document_id));
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
     PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };

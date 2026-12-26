@@ -32,6 +32,7 @@
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XHR/XMLHttpRequest.h>
+#include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 #include <LibWebCommon/WebView/HostDisplay.h>
 
@@ -300,7 +301,7 @@ void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 void web_extensions_control_response_filter(ExtensionContext&, u8 command, double filter_id, double argument, ReadonlyBytes data);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
 u64 web_extensions_current_window_id(ExtensionContext&);
-void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id));
+void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, ReadonlyBytes document_id));
 }
 
 bool web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json, WebIDL::CallbackType& callback)
@@ -427,7 +428,7 @@ u64 web_extensions_current_window_id(ExtensionContext& context)
 // negative, and in the window, if it is not -1, where -2 is the window of the context's page, which the context's
 // document can reach. A type of None is any. Each comes with its type, its tab and its window, or -1 if it is not in
 // one, and the ID of its document.
-void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id))
+void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, ReadonlyBytes document_id))
 {
     using enum ExtensionViewType;
     auto type = static_cast<ExtensionViewType>(raw_type);
@@ -483,7 +484,8 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, i6
     }
     for (size_t i = 0; i < views.size(); ++i) {
         auto const& view = views[i];
-        on_view(ctx, window_proxies[i].ptr(), to_underlying(view.type), view.tab_id, view.window_id, view.document_id.namespace_id, view.document_id.local_id);
+        auto document_id = document_id_for_api(view.document_id);
+        on_view(ctx, window_proxies[i].ptr(), to_underlying(view.type), view.tab_id, view.window_id, document_id.bytes());
     }
 }
 

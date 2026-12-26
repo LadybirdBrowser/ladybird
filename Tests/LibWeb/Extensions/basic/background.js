@@ -195,6 +195,7 @@ browser.runtime.onConnect.addListener(port => {
             senderId: port.sender.id === browser.runtime.id,
             senderUrl: port.sender.url.endsWith("/war/ports-page.html"),
             senderTab: typeof port.sender.tab,
+            senderDocumentId: port.sender.documentId,
         });
     });
 });
