@@ -2067,13 +2067,24 @@ impl Request {
     }
 
     /// Takes the result of the transfer, once libcurl is done with it.
-    pub fn notify_fetch_complete(&mut self, result_code: c_int) {
+    pub fn notify_fetch_complete(&mut self, mut result_code: c_int) {
         // NB: A request that failed inside one of libcurl's callbacks has already told its client so. libcurl still
         //     reports the transfer that the callback aborted, which there is nothing left to do with.
         if self.is_complete() {
             return;
         }
         self.mark_lifecycle_event(LifecycleEvent::CompleteObserved);
+
+        // NB: Through an HTTPS proxy, the alert that tells the site of the refusal is itself sent over TLS. This clears
+        //     OpenSSL's errors, from which libcurl would tell a refused certificate from other failures.
+        if result_code == CURLE_SSL_CONNECT_ERROR
+            && self
+                .aia_collector
+                .as_ref()
+                .is_some_and(|aia_collector| aia_collector.has_failed_handshake.get())
+        {
+            result_code = CURLE_PEER_FAILED_VERIFICATION;
+        }
         self.handle_fetch_complete(result_code);
     }
 
