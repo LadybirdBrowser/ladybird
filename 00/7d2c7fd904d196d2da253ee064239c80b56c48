@@ -1,0 +1,11 @@
+Ladybird uses the web script’s document-navigation mode, finds
+links by index when Orca supplies one, and searches the tree for
+headings and links when the document lacks Collection support.
+
+Orca 50.3 uses Ladybird’s caret overrides and needs a copy of the
+cached text before voicing it. Orca 51.0, 51.2 and main at f979a2948
+copy the text themselves. Ladybird uses their caret policy to keep
+each heading and list item separate, and lets them group lines by
+block. All four loaded the script and passed the Orca suite. Three
+consecutive Say Alls read both links each time, as did Say All from
+the heading reached by pressing H.
