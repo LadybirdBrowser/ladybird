@@ -1,0 +1,15 @@
+Ladybird builds the rows of a list box before computing style, so a
+script can measure them in the task that inserted or changed them.
+
+In Chrome 159, Firefox 151, and WebKit 26.5, a script that measured a
+list box got its full size, and a box for every option, in the task
+that parsed it, set its innerHTML, or replaced or added its options.
+After a change to an option’s text or label, each of the three gave
+the list box’s new width in the same task too.
+
+By their sources, Blink calls RecalcSlotAssignments() before checking
+if the layout tree needs an update. Its list boxes assign options in
+ListBoxSelectType::ManuallyAssignSlots(). Gecko measures the scrolled
+frame in nsListControlFrame::IntrinsicISize() and uses GetNumberOfRows()
+in Reflow(). WebKit’s RenderListBox measures the select’s listItems() in
+updateFromElement().
