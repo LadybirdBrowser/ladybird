@@ -169,7 +169,13 @@ fn format_double_with_precision(sink: &mut TextSink, mut value: f64, precision: 
     } else if sign_always {
         sink.push_ascii("+");
     }
-    write!(sink, "{integer_part:.0}").unwrap();
+    // OPTIMIZATION: Every integer up to 2^53 converts exactly, and an integer is much cheaper to write than a double.
+    //               Negative zero keeps its sign as a double only.
+    if integer_part.is_sign_positive() && integer_part <= 9_007_199_254_740_992.0 {
+        write!(sink, "{}", integer_part as u64).unwrap();
+    } else {
+        write!(sink, "{integer_part:.0}").unwrap();
+    }
     if fraction_length > 0 {
         sink.push_ascii(".");
         for &digit in &fraction_digits[..fraction_length] {
