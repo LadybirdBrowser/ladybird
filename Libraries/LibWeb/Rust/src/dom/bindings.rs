@@ -4927,6 +4927,11 @@ pub fn document_is_fully_active(cx: impl OnMainThread, document: &NodeCell) -> b
     super::document::is_fully_active(node(cx, document))
 }
 
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
+pub fn document_is_completely_loaded(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    crate::html::fragment_scrolling::is_completely_loaded(node(cx, document))
+}
+
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
 #[inline]
 pub fn document_node_navigable(cx: impl OnMainThread, document: &NodeCell) -> Option<NavigableRef> {

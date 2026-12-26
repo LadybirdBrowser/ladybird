@@ -271,6 +271,12 @@ impl CppDocument {
         dom_bindings::document_is_fully_active(unsafe { OnMainThreadByContract::new() }, self.cell())
     }
 
+    /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
+    pub(crate) fn is_completely_loaded(&self) -> bool {
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_is_completely_loaded(unsafe { OnMainThreadByContract::new() }, self.cell())
+    }
+
     /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#allowed-to-use
     pub(crate) fn is_allowed_to_use_feature(&self, feature: PolicyControlledFeature) -> bool {
         // SAFETY: The Document is live.
