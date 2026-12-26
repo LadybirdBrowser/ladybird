@@ -13,7 +13,7 @@ use ak::Utf16String;
 use libfetch_rust::infrastructure::http::response::ResponseType as RecordResponseType;
 use libhttp_rust::header::Header;
 use libhttp_rust::header_list::HeaderListView;
-use libjs_rust::api::{Trace, Visitor, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, RecordedCell, Trace, Visitor, Vm};
 use liburl_rust::url::ExcludeFragment;
 
 use crate::bindings::conversions::{ByteString, UsvString};
@@ -23,7 +23,9 @@ use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::fetch::body::{self, ConsumeBodyType};
 use crate::fetch::body_init::{BodyInit, BodyWithType, extract_body};
+use crate::fetch::fetch_method::FetchedBodies;
 use crate::fetch::headers::{Guard, Headers, HeadersInit, isomorphic_encode};
+use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, InfrastructureResponse, extract_json_body};
 use crate::streams::readable_stream::ReadableStream;
@@ -85,15 +87,22 @@ pub(crate) struct Response {
     // https://fetch.spec.whatwg.org/#response-headers
     // A Response object also has an associated headers (null or a Headers object), initially null.
     headers: Ref<Headers>,
+
+    /// What the abort steps of the fetch() call that made the object know, once the fetch has ended.
+    fetched_bodies: RecordedCell<Option<Gc<EmbedderCell<FetchedBodies>>>>,
+    /// The controller of that fetch() call, which its abort steps hold weakly.
+    fetch_controller: GcRefCell<Option<CppFetchController>>,
 }
 
 // SAFETY: This visits every cell that the object refers to: the bodies of its response and of its response's unsafe
-//         response, and its headers.
+//         response, its headers, its fetched bodies and their controller.
 unsafe impl Trace for Response {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.response.body.trace(visitor);
         self.response.unsafe_response().body.trace(visitor);
         self.headers.trace(visitor);
+        self.fetched_bodies.trace(visitor);
+        self.fetch_controller.trace(visitor);
     }
 }
 
@@ -132,7 +141,22 @@ impl Response {
         //    list and guard is guard.
         // 4. Return responseObject.
         let headers = Headers::create(vm, response.header_list.clone(), guard);
-        allocate(vm, |_| Self { response, headers })
+        allocate(vm, |_| Self {
+            response,
+            headers,
+            fetched_bodies: RecordedCell::new(None),
+            fetch_controller: GcRefCell::new(None),
+        })
+    }
+
+    pub(crate) fn set_fetched_bodies(
+        &self,
+        vm: &Vm,
+        fetched_bodies: Gc<EmbedderCell<FetchedBodies>>,
+        fetch_controller: CppFetchController,
+    ) {
+        self.fetched_bodies.set(Some(fetched_bodies));
+        *self.fetch_controller.borrow_mut(vm) = Some(fetch_controller);
     }
 
     // https://fetch.spec.whatwg.org/#initialize-a-response
@@ -193,7 +217,12 @@ impl Response {
             }
         }
 
-        Ok(Self { response, headers })
+        Ok(Self {
+            response,
+            headers,
+            fetched_bodies: RecordedCell::new(None),
+            fetch_controller: GcRefCell::new(None),
+        })
     }
 
     /// https://fetch.spec.whatwg.org/#concept-response-response
@@ -370,13 +399,14 @@ impl Response {
         }
 
         // 2. Let clonedResponse be the result of cloning this’s response.
+        let cloned_response = self.response.clone_with_body(|body| body.clone_body(cx.realm()));
+        if let (Some(fetched_bodies), Some(body)) = (self.fetched_bodies.get(), self.associated_body()) {
+            fetched_bodies.set_response_stream(cx.vm(), body.stream());
+        }
+
         // 3. Return the result of creating a Response object, given clonedResponse, this’s headers’s guard, and this’s
         //    relevant realm.
-        Ok(Self::create_with_record(
-            cx.vm(),
-            self.response.clone_with_body(|body| body.clone_body(cx.realm())),
-            self.headers.guard(),
-        ))
+        Ok(Self::create_with_record(cx.vm(), cloned_response, self.headers.guard()))
     }
 
     // https://fetch.spec.whatwg.org/#dom-body-body

@@ -10,7 +10,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Root, Trace, Value, Vm};
 
 use crate::bindings::Exception;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
 use crate::html::structured_serialize::cpp::IPCSerializationRecord;
@@ -30,6 +30,7 @@ unsafe extern "C" {
     );
     fn web_fetch_controller_report_timing(controller: *mut c_void, global_settings_object: *mut c_void);
     fn web_fetch_controller_response_arrived(controller: *mut c_void) -> bool;
+    fn web_fetch_controller_did_read_body_to_end(controller: *mut c_void) -> bool;
     fn web_fetch_controller_progress(controller: *mut c_void) -> FetchProgress;
     fn web_fetch_controller_retarget_for_sync_xhr(controller: *mut c_void);
 }
@@ -57,6 +58,20 @@ pub(crate) struct CppFetchController(CppCell);
 impl PartialEq for CppFetchController {
     fn eq(&self, other: &Self) -> bool {
         self.as_ptr() == other.as_ptr()
+    }
+}
+
+/// A fetch controller, which this does not keep alive.
+#[derive(Clone, Trace)]
+pub(crate) struct WeakCppFetchController(WeakCppCell);
+
+impl WeakCppFetchController {
+    pub(crate) fn new(vm: &Vm, controller: &CppFetchController) -> Self {
+        Self(WeakCppCell::new(vm, &controller.0))
+    }
+
+    pub(crate) fn get(&self) -> Option<CppFetchController> {
+        self.0.get().map(CppFetchController)
     }
 }
 
@@ -159,6 +174,12 @@ impl CppFetchController {
     pub(crate) fn response_arrived(&self) -> bool {
         // SAFETY: The fetch controller is live.
         unsafe { web_fetch_controller_response_arrived(self.as_ptr()) }
+    }
+
+    /// Tells the controller that all of the response's body was read. Returns whether the fetch engine is done as well.
+    pub(crate) fn did_read_body_to_end(&self) -> bool {
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_did_read_body_to_end(self.as_ptr()) }
     }
 
     fn progress(&self) -> FetchProgress {

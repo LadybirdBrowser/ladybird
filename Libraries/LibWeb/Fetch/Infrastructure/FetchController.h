@@ -59,6 +59,18 @@ public:
     void when_body_ends(Engine::DeliveryId, GC::Ptr<GC::Function<void(HighResolutionTime::DOMHighResTimeStamp)>> steps);
     void did_end_body(Engine::Event::EndOfBody const&);
     void did_end_fetch();
+    // Whether the fetch's engine is done with it, by when all of its body has arrived, so that there is nothing left to
+    // stop. The body of a response that a service worker made can still arrive then, and an abort cancels it.
+    [[nodiscard]] bool has_nothing_to_stop() const { return m_fetch_ended && !m_handle_fetch_cancel_steps; }
+    // Forgets how to cancel the body, as script has read all of it. Returns whether the fetch's engine is done as well: it
+    // can still be sending the body of the request.
+    bool did_read_body_to_end()
+    {
+        m_handle_fetch_cancel_steps = nullptr;
+        return m_fetch_ended;
+    }
+    // Sets the steps to run, once, when the fetch's engine is done with it, if there is nothing left to stop.
+    void set_fetch_ended_steps(GC::Ref<GC::Function<void()>> steps) { m_fetch_ended_steps = steps; }
     // https://fetch.spec.whatwg.org/#fetch-controller-abort
     // NB: Aborts the controller without an error. The Rust bindings run the steps, given the realm to create the
     //     fallback error in.
@@ -165,6 +177,7 @@ private:
     };
     Optional<AwaitedEndOfBody> m_awaited_end_of_body;
     bool m_fetch_ended { false };
+    GC::Ptr<GC::Function<void()>> m_fetch_ended_steps;
 
     // https://fetch.spec.whatwg.org/#fetch-controller-report-timing-steps
     // serialized abort reason (default null)

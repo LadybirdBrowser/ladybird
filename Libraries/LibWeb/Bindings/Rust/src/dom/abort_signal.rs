@@ -25,6 +25,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::dom_event_listener::DomEventListener;
 use crate::dom::event::Event;
 use crate::dom::event_target::remove_an_event_listener_of_aborted_signal;
+use crate::fetch::fetch_method::FetchedBodies;
 use crate::html::close_watcher::CloseWatcher;
 
 #[derive(Clone, Trace)]
@@ -41,10 +42,12 @@ pub(crate) enum AbortAlgorithm {
     },
     /// The abort steps that the constructor of CloseWatcher adds.
     DestroyCloseWatcher(GcWeak<EmbedderCell<Wrapped<CloseWatcher>>>),
+    /// What is left of the abort steps of a fetch() call once its fetch has ended.
+    AbortFetchedBodies(Gc<EmbedderCell<FetchedBodies>>),
 }
 
 impl AbortAlgorithm {
-    fn run(&self, vm: &Vm) {
+    fn run(&self, vm: &Vm, reason: Value) {
         match self {
             Self::Rust(algorithm) => {
                 // NB: The algorithm cannot fail, but it can run into the abort of the script that it calls.
@@ -62,10 +65,11 @@ impl AbortAlgorithm {
                     close_watcher.destroy_for_aborted_signal(vm);
                 }
             }
+            Self::AbortFetchedBodies(bodies) => bodies.abort(vm, reason),
         }
     }
 
-    /// Whether what the algorithm acts on died, so that running it does nothing.
+    /// Whether running the algorithm does nothing, as what it acts on died or is done.
     fn is_dead(&self) -> bool {
         match self {
             Self::Rust(_) | Self::Steps(_) => false,
@@ -73,6 +77,7 @@ impl AbortAlgorithm {
                 event_target.get().is_none() || listener.get().is_none()
             }
             Self::DestroyCloseWatcher(close_watcher) => close_watcher.get().is_none(),
+            Self::AbortFetchedBodies(bodies) => bodies.are_over(),
         }
     }
 }
@@ -270,6 +275,14 @@ impl AbortSignal {
         Self::update_whether_source_signals_keep_this_alive(this, vm);
     }
 
+    /// Has another algorithm run in the place of the one with the identifier, if the signal still has that one.
+    pub(crate) fn replace_abort_algorithm(&self, vm: &Vm, id: u64, abort_algorithm: AbortAlgorithm) {
+        let mut algorithms = self.abort_algorithms.borrow_mut(vm);
+        if let Ok(index) = algorithms.binary_search_by_key(&id, |(algorithm_id, _)| *algorithm_id) {
+            algorithms[index].1 = abort_algorithm;
+        }
+    }
+
     // https://dom.spec.whatwg.org/#abortsignal-signal-abort
     pub(crate) fn signal_abort(&self, vm: &Vm, reason: Option<Value>, realm: Gc<Realm>) {
         // 1. If signal is aborted, then return.
@@ -343,7 +356,7 @@ impl AbortSignal {
             let Some((id, algorithm)) = next else {
                 break;
             };
-            algorithm.run(vm);
+            algorithm.run(vm, self.abort_reason.get().raw());
             previous = Some(id);
         }
         assert_eq!(vm.pop_execution_context(), context.as_non_null());
