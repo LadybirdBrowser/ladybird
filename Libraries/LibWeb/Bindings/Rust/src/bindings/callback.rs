@@ -196,11 +196,17 @@ impl CallbackTypeData {
         // AD-HOC: This also applies to a cross-origin WindowProxy or Location itself, whose relevant realm the
         //         specification would enter. See https://github.com/whatwg/webidl/issues/1640.
         let callback_context = self.callback_context();
+        let context_realm = callback_context.realm();
+        // OPTIMIZATION: Mostly the two realms are the same one, which is the answer either way. Origins are copied to be
+        //               compared.
+        if context_realm == realm {
+            return realm;
+        }
         let origin = settings_object_of_realm(Vm::of_this_thread(), realm).origin();
         if origin.is_same_origin_domain(&callback_context.origin()) {
             return realm;
         }
-        callback_context.realm()
+        context_realm
     }
 
     /// https://webidl.spec.whatwg.org/#dfn-callback-context
