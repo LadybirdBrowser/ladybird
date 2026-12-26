@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Promise rejection event should be muted for cross-origin non-CORS script
+Pass	Promise rejection should be muted if the rejected promise is handled in cross-origin non-CORS script
+Pass	Promise rejection should be muted if the rejected promise is handled in unhandledrejection event handler in cross-origin non-CORS script
