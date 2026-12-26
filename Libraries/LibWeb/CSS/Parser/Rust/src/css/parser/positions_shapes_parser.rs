@@ -10,7 +10,7 @@ use super::component_value::{ComponentKind, ComponentValue, trim_whitespace};
 use super::token_stream::TokenStream;
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_length_from_stream,
-    parse_length_percentage_from_stream, parse_number_from_stream,
+    parse_length_percentage_from_stream, parse_number_from_stream, parse_numeric_component,
 };
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_path::CssPath;
@@ -1973,22 +1973,10 @@ pub(crate) fn parse_anchor_function(
         if side.is_some() {
             break;
         }
-        if let Some(parsed_side) = anchor_side(tokens.next_token()) {
-            tokens.discard_a_token();
-            side = Some(parsed_side);
-            continue;
-        }
-        let parsed_side = parse_length_percentage_from_stream(
-            context,
-            property,
-            &mut tokens,
-            NumericRange::INFINITE,
-            NumericRange::INFINITE,
-        )?;
-        if matches!(parsed_side, StyleValueData::Length { .. }) {
-            return None;
-        }
-        side = Some(parsed_side);
+        let token = tokens.consume_a_token();
+        side = Some(anchor_side(token).or_else(|| {
+            parse_numeric_component(context, property, token, VALUE_TYPE_PERCENTAGE, NumericRange::INFINITE)
+        })?);
     }
     tokens.discard_whitespace();
     if tokens.has_next_token() {
