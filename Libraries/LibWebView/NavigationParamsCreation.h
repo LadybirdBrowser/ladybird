@@ -75,8 +75,9 @@ public:
     RefPtr<PartitionedRequestServerClient> response_body_client() const { return m_network_loader->client(); }
     // The RequestServer request the response body arrives through, once the navigation params name one.
     RefPtr<Requests::Request> response_body_request() const;
-    // The same-site context of the navigation's request, which a download of the response resumes with.
+    // Those of the navigation's request, which a download of the response makes its own requests with.
     HTTP::Cookie::SameSiteContext same_site_context() const;
+    Optional<HTTP::NetworkIsolationKey> network_isolation_key() const;
 
     // Stops creating the navigation params unless the completion steps have run. They do not run after it.
     Web::HTML::PendingSessionHistoryEntryDescriptor take_history_entry() { return move(m_population_request.history_entry); }

@@ -264,7 +264,7 @@ public:
         report(result);
         m_loader->did_finish_navigation_params_creation(move(result), {});
 
-        if (!m_loader->acquire_response_body_fetched_through(client, m_fetch, HTTP::Cookie::SameSiteContext::same_site()))
+        if (!m_loader->acquire_response_body_fetched_through(client, m_fetch, HTTP::Cookie::SameSiteContext::same_site(), {}))
             return false;
 
         m_view.traversable().navigation_with_id(m_navigation_id)->state = WebView::CanonicalNavigation::Populating { *m_loader };
