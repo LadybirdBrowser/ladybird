@@ -393,6 +393,11 @@ fn parse_numeric_component(
 }
 
 fn parse_linear_easing(context: &ParseContext, property: u16, values: &[ComponentValue]) -> Option<StyleValueData> {
+    // INTEROP: Browsers require at least two comma-separated arguments, even if a single argument
+    //          defines two control points.
+    if !values.iter().any(ComponentValue::is_comma) {
+        return None;
+    }
     let mut stops = Vec::new();
     for argument in values.split(ComponentValue::is_comma) {
         let argument = non_whitespace(argument);
@@ -442,7 +447,7 @@ fn parse_linear_easing(context: &ParseContext, property: u16, values: &[Componen
             }
         }
     }
-    (!stops.is_empty()).then(|| easing(0, stops, [None, None, None, None], None, 0, false))
+    Some(easing(0, stops, [None, None, None, None], None, 0, false))
 }
 
 fn parse_cubic_bezier_easing(
