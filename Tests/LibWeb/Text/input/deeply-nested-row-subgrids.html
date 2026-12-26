@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #grid { display: grid; width: 120px; }
+    .row { display: grid; grid-template-rows: subgrid; }
+    .leaf { width: 32px; height: 24px; }
+</style>
+<div id="grid"></div>
+<script>
+    test(() => {
+        for (const alternate of [false, true]) {
+            grid.replaceChildren();
+            let parent = grid;
+            for (let i = 0; i < 40; ++i) {
+                parent = parent.appendChild(document.createElement("div"));
+                parent.className = "row";
+                if (alternate)
+                    parent.style.writingMode = i % 2 ? "vertical-rl" : "horizontal-tb";
+            }
+            const leaf = parent.appendChild(document.createElement("div"));
+            leaf.className = "leaf";
+            for (const box of [grid, parent, leaf])
+                println(`${box.offsetWidth}x${box.offsetHeight}`);
+        }
+    });
+</script>

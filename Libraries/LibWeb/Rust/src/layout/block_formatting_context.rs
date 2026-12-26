@@ -2045,13 +2045,19 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.block_offset_of_current_block_container
                 .set(Some(border_box_block_end));
         }
-        self.margin_state_mut().collapse_margins_after_block_level_box(
+        let group_before = self.margin_state().top_margin_group;
+        let margin = self.margin_state_mut().collapse_margins_after_block_level_box(
             margins_left_by_contents,
             collapses_through,
             continues_in_next_fragment,
             margin_bottom,
             margin_bottom_is_quirky,
-        )
+        );
+        // A block-end margin that collapses into an ancestor's block-start margin moves the floats inside it.
+        if self.has_floating_boxes() && self.margin_state().top_margin_group != group_before {
+            self.rebuild_float_bands();
+        }
+        margin
     }
 
     /// Takes out the top margin group of the innermost margin state, whose margins collapse into the block-start margin
