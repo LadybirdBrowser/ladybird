@@ -744,6 +744,12 @@ class TestIPCRustGenerator(unittest.TestCase):
 
         self.assertNotIn("Stub", self.generate("endpoint Test { [RustSender] update(u32 value) =| }"))
 
+    def test_endpoints_naming_rust_for_every_message_get_a_handler_beside_the_stub(self) -> None:
+        generated = self.generate("endpoint Test { [RustReceiver, RustSender] update(u32 value) =| }")
+        self.assertIn("pub trait Stub", generated)
+        self.assertIn("pub trait Handler", generated)
+        self.assertIn("impl ::libipc_rust::Endpoint for Endpoint", generated)
+
     def test_synchronous_messages_sent_from_rust_name_their_response(self) -> None:
         generated = self.generate("endpoint Test { [RustSender] query(u32 value) => (u32 answer) other() =| }")
         self.assertIn(
