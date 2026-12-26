@@ -2152,13 +2152,16 @@
         return query;
     }
 
-    async function searchDownloads(args) {
+    async function queryDownloads(args, erase) {
         const query = downloadQuery(args[0]);
         const filename = downloadPattern(query.filenameRegex, "filenameRegex");
         const url = downloadPattern(query.urlRegex, "urlRegex");
         delete query.filenameRegex;
         delete query.urlRegex;
-        if (filename === null && url === null) return withDownloadOwner(await request("downloads", "search", [query]));
+        if (filename === null && url === null) {
+            if (erase) return request("downloads", "erase", [query]);
+            return withDownloadOwner(await request("downloads", "search", [query]));
+        }
 
         // The limit counts only downloads that also match the regular expressions.
         const limit = query.limit;
@@ -2169,11 +2172,14 @@
         const matches = [];
         for (let i = 0; i < items.length; ++i) {
             const item = items[i];
+            if (erase && item.state === "in_progress") continue;
             if (filename !== null && call(RegExpPrototypeExec, filename, item.filename) === null) continue;
             if (url !== null && call(RegExpPrototypeExec, url, item.url) === null) continue;
-            call(ArrayPrototypePush, matches, item);
+            call(ArrayPrototypePush, matches, erase ? item.id : item);
             if (matches.length === limit) break;
         }
+        // The Hub checks the selected IDs against the extension's downloads again before erasing them.
+        if (erase) return request("downloads", "erase", [matches]);
         return withDownloadOwner(matches);
     }
 
@@ -3522,9 +3528,9 @@
             const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
             api.downloads = {
                 download: downloadsFunction("download"),
-                search: promiseFunction(takesCallbacks, searchDownloads),
+                search: promiseFunction(takesCallbacks, args => queryDownloads(args, false)),
                 cancel: downloadsFunction("cancel"),
-                erase: downloadsFunction("erase", args => [downloadQuery(args[0])]),
+                erase: promiseFunction(takesCallbacks, args => queryDownloads(args, true)),
                 pause: downloadsFunction("pause", firstArgument, nothing),
                 resume: downloadsFunction("resume", firstArgument, nothing),
                 open: downloadsNotSupported("open"),

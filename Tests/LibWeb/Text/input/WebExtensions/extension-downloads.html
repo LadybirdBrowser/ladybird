@@ -77,7 +77,7 @@
 
         await save("download", { url: "data:text/plain,data%20bytes", filename: `${token}-data.txt` }, "data bytes");
         const first = await save("downloadBlob", { text: "blob bytes", type: "Text/CSV; charset=utf-8", filename: `${token}-blob.txt` }, "blob bytes");
-        await save("downloadBlob", { text: "more blob bytes", filename: `${token}-blob.txt` }, "more blob bytes");
+        const second = await save("downloadBlob", { text: "more blob bytes", filename: `${token}-blob.txt` }, "more blob bytes");
 
         for (const filename of ["a/b.txt", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
             println(`${JSON.stringify(filename)}: ${await call(page, "download", { url: "data:,x", filename })}`);
@@ -147,6 +147,14 @@
         const erased = await nextMessage(message => message.data.event === "onErased");
         println(`onErased: ${erased.data.argument === first}`);
         println(`search after erase: ${(await call(page, "search", { id: first })).length}`);
+        println(`erase bad pattern: ${await call(page, "erase", { id: second, filenameRegex: "[" })}`);
+        const erasedByPattern = await call(page, "erase", {
+            filenameRegex,
+            urlRegex: "^BLOB:",
+            limit: 1,
+        });
+        println(`erase by pattern: ${JSON.stringify(erasedByPattern) === JSON.stringify([second])}`);
+        println(`still there: ${await search({ filenameRegex })}`);
         // NB: A download in progress stays until it ends, so that it can still be canceled.
         const holdToken = uniqueID();
         const heldURL = await server.createEcho("GET", `/held-download-${token}`, {
@@ -157,6 +165,7 @@
         const held = await call(page, "download", { url: heldURL, filename: `${token}-held.txt` });
         await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === held);
         println(`erase in progress: ${JSON.stringify(await call(page, "erase", { id: held }))}`);
+        println(`erase in progress by pattern: ${JSON.stringify(await call(page, "erase", { id: held, urlRegex: "." }))}`);
         println(`search in progress: ${(await call(page, "search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
         println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
         println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
