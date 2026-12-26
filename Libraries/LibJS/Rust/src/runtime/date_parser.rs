@@ -37,6 +37,7 @@
 //   syntax.
 
 use ak::time::days_since_epoch;
+use smallvec::SmallVec;
 
 use crate::runtime::date::{time_clip, utc_time};
 use crate::utf16::Utf16View;
@@ -74,7 +75,7 @@ const NON_ASCII: u8 = 0x80;
 
 pub struct DateParser {
     /// The input, with NON_ASCII in place of every non-ASCII code unit.
-    input: Vec<u8>,
+    input: SmallVec<[u8; 64]>,
     index: usize,
 
     numbers: Vec<u64>,
@@ -114,7 +115,7 @@ impl DateParser {
         DateParser::new(input).parse_date().unwrap_or(f64::NAN)
     }
 
-    fn new(input: Vec<u8>) -> Self {
+    fn new(input: SmallVec<[u8; 64]>) -> Self {
         Self {
             input,
             index: 0,
