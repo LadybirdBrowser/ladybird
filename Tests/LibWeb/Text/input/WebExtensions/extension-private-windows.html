@@ -78,11 +78,12 @@
             await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 }))
         );
         const normalTab = normal.tabs[0];
+        // tabs.get() waits for the new tab to take its place in the window. A query sees only tabs already placed.
+        const normalWindow = JSON.parse(await call(allowedPage, "windowOf", normalTab));
         for (const cookieStoreId of ["firefox-default", "firefox-private", ["other", "firefox-private"], ["firefox-default", "firefox-private"]]) {
             const result = await call(allowedPage, "queryStore", { cookieStoreId, normalTab, privateTab });
             println(`query ${JSON.stringify(cookieStoreId)}: ${result}`);
         }
-        const normalWindow = JSON.parse(await call(allowedPage, "windowOf", normalTab));
         const privateWindow = JSON.parse(await call(allowedPage, "windowOf", privateTab));
         println(
             `move to normal window: ${await call(allowedPage, "move", { tabId: privateTab, windowId: normalWindow })}`
