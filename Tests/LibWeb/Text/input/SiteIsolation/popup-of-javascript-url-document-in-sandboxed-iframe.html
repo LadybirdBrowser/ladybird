@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The document of a javascript: URL has the frame's sandbox as it is when the navigation starts, along with the one
+    // from the policy of the document it replaces. A popup that it opens inherits both.
+    promiseTest(async () => {
+        async function isPopupSandboxed(sandboxOfFirstDocument, sandboxOfJavaScriptURL, headers = {}) {
+            const runId = crypto.randomUUID();
+            const serve = (name, body, headers = {}) =>
+                httpTestServer().createEcho("GET", `/javascript-url-popup-${name}-${runId}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", ...headers },
+                    body,
+                });
+            const popupUrl = await serve(
+                "popup",
+                `<!DOCTYPE html><script>
+                    let isSandboxed = false;
+                    try {
+                        // Setting document.domain throws in a sandboxed document.
+                        document.domain = document.domain;
+                    } catch {
+                        isSandboxed = true;
+                    }
+                    new BroadcastChannel("${runId}").postMessage(isSandboxed);
+                    close();
+                <\/script>`
+            );
+
+            const setSandbox = (frame, sandbox) => {
+                if (sandbox === null)
+                    frame.removeAttribute("sandbox");
+                else
+                    frame.sandbox = sandbox;
+            };
+            const frame = document.createElement("iframe");
+            setSandbox(frame, sandboxOfFirstDocument);
+            frame.src = await serve("frame", "<!DOCTYPE html>", headers);
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            document.body.append(frame);
+            await loaded;
+
+            const markup = `<script>
+                internals.grantTransientActivation();
+                window.open(${JSON.stringify(popupUrl)}, "_blank", "noopener");
+            <\/script>`;
+            const channel = new BroadcastChannel(runId);
+            const message = new Promise(resolve => (channel.onmessage = event => resolve(event.data)));
+            setSandbox(frame, sandboxOfJavaScriptURL);
+            frame.src = `javascript:${encodeURIComponent(JSON.stringify(markup))}`;
+            const isSandboxed = await message;
+            channel.close();
+            frame.remove();
+            return isSandboxed;
+        }
+
+        const sandbox = "allow-scripts allow-same-origin allow-popups";
+        println(`sandbox added after the first document: ${await isPopupSandboxed(null, sandbox)}`);
+        println(`sandbox removed after the first document: ${await isPopupSandboxed(sandbox, null)}`);
+        const headers = { "Content-Security-Policy": `sandbox ${sandbox}` };
+        println(`first document sandboxed by its own policy: ${await isPopupSandboxed(null, null, headers)}`);
+    });
+</script>

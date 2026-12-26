@@ -80,6 +80,9 @@ public:
     Web::HTML::EmbedderPolicy const& embedder_policy() const { return m_embedder_policy; }
     void set_embedder_policy(Web::HTML::EmbedderPolicy embedder_policy) { m_embedder_policy = move(embedder_policy); }
 
+    Web::HTML::SandboxingFlagSet csp_derived_sandboxing_flags() const { return m_csp_derived_sandboxing_flags; }
+    void set_csp_derived_sandboxing_flags(Web::HTML::SandboxingFlagSet flags) { m_csp_derived_sandboxing_flags = flags; }
+
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy
     Web::PermissionsPolicy::PermissionsPolicy const& permissions_policy() const { return m_permissions_policy; }
     void set_permissions_policy(Web::PermissionsPolicy::PermissionsPolicy permissions_policy) { m_permissions_policy = move(permissions_policy); }
@@ -191,6 +194,7 @@ private:
     WeakPtr<CanonicalNavigable> m_navigable;
     NonnullRefPtr<CanonicalWindow> m_relevant_global_object;
     Web::HTML::SandboxingFlagSet m_active_sandboxing_flag_set {};
+    Web::HTML::SandboxingFlagSet m_csp_derived_sandboxing_flags {};
     IsInitialAboutBlank m_is_initial_about_blank { IsInitialAboutBlank::No };
     bool m_has_released_pointer_lock { false };
     Web::HTML::OpenerPolicy m_opener_policy;
