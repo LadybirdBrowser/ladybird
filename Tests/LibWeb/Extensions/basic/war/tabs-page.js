@@ -260,6 +260,17 @@ addEventListener("message", async event => {
     report(`removed: ${(await removed).map(details => details.removeInfo.isWindowClosing)}`);
     report(`get removed: ${(await describe(browser.tabs.get(tab.id))).replace(tab.id, "N")}`);
 
+    // A tab used to choose the window is only an opener when create() names it as such.
+    const opener = await browser.tabs.create({ windowId: current.windowId, active: false, url: "about:blank" });
+    report(`implicit opener: ${opener.openerTabId}`);
+    const child = await browser.tabs.create({ openerTabId: opener.id, active: false, url: "about:blank" });
+    const creation = await waitFor((name, tabId) => name === "onCreated" && tabId === child.id);
+    report(`opener at creation: ${child.openerTabId === opener.id}, event: ${creation.tab.openerTabId === opener.id}`);
+    report(`opener in get: ${(await browser.tabs.get(child.id)).openerTabId === opener.id}`);
+    await browser.tabs.remove(opener.id);
+    report(`opener after close: ${(await browser.tabs.get(child.id)).openerTabId}`);
+    await browser.tabs.remove(child.id);
+
     report(`remove none: ${await describe(browser.tabs.remove([]))}`);
     report(`get not a tab: ${await describe(browser.tabs.get(-5))}`);
     report(`create javascript: ${await describe(browser.tabs.create({ url: "javascript:void 0" }))}`);
