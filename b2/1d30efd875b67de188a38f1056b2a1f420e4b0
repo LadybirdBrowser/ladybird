@@ -1,0 +1,11 @@
+Ladybird throws a RangeError as soon as a String.raw literal or
+substitution makes the result too long. WebKit 26.5 did the same.
+JavaScriptCore’s stringRaw checks each append to its rope builder.
+
+Firefox 151.0 stopped at the same conversion with an InternalError.
+SpiderMonkey’s String_static_raw uses concatenation for each part,
+and js::ConcatStrings checks the sum. Chrome 159.0.8154.113 threw
+a RangeError after reading the remaining properties. V8’s StringRaw
+uses IncrementalStringBuilder, which records overflow in Accumulate
+and reports it in Finish. Ladybird checks each concatenation where
+the algorithm calls for it, and uses the same error as repeat().
