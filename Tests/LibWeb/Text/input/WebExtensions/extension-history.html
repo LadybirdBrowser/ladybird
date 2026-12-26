@@ -50,9 +50,10 @@
             println(`visit: ${await internals.changeHistoryForTesting("history-visit", JSON.stringify({ url, title, time, typed }))}`);
             const { visited } = await nextMessage(message => message.visited?.url === url);
             println(`onVisited: ${visited.url} "${visited.title}" visits=${visited.visitCount} typed=${visited.typedCount} at=${visited.lastVisitTime} id=${typeof visited.id}`.replaceAll(prefix, "<prefix>"));
+            return visited.id;
         };
-        await visit(pageA, "Page A", 1000, true);
-        await visit(pageB, "Page B", 2000);
+        const idA = await visit(pageA, "Page A", 1000, true);
+        const idB = await visit(pageB, "Page B", 2000);
         await visit(pageA, `Page A again ${prefix}`, 3000);
 
         println(`all: ${await search(ownPage, { text: prefix, startTime: 0 })}`);
@@ -71,6 +72,21 @@
             println(`startTime ${JSON.stringify(startTime)}: ${await search(ownPage, { text: prefix, startTime })}`);
         println(`invalid date: ${await search(ownPage, { text: prefix, endTime: new Date(NaN) })}`);
         println(`ISO date: ${await search(ownPage, { text: prefix, startTime: "1970-01-01T00:00:02.500Z" })}`);
+
+        const changeTitle = async (url, title) => {
+            const error = await internals.changeHistoryForTesting("history-title", JSON.stringify({ url, title }));
+            if (error) throw new Error(error);
+        };
+        await changeTitle(pageB, "Page B");
+        const missing = `http://${prefix}.history.test/missing`;
+        await changeTitle(missing, "Never visited");
+        await changeTitle(pageB, "Changed");
+        const { titleChanged } = await nextMessage(message => message.titleChanged?.url === pageB);
+        println(`onTitleChanged: ${titleChanged.title}, same id: ${titleChanged.id === idB}, keys: ${Object.keys(titleChanged).sort()}`);
+        println(`updated: ${await search(ownPage, { text: `${prefix} Changed`, startTime: 0 })}`);
+        println(`title for missing page: ${messages.some(message => message.titleChanged?.url === missing)}`);
+        const titles = messages.filter(message => message.titleChanged?.url === pageA).map(message => message.titleChanged);
+        println(`titles on revisiting: ${titles.length}, same id: ${titles[0]?.id === idA}, title: ${titles[0]?.title.replace(prefix, "<prefix>")}`);
 
         for (const url of [pageA, pageB]) {
             println(`remove: ${await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }))}`);

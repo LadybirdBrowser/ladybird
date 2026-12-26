@@ -261,8 +261,9 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
     )#"sv));
     statements.update_title = TRY(database.prepare_statement(R"#(
         UPDATE History
-        SET title = ?
-        WHERE url = ?;
+        SET title = ?1
+        WHERE url = ?2 AND title IS NOT ?1
+        RETURNING 1;
     )#"sv));
     statements.update_favicon = TRY(database.prepare_statement(R"#(
         UPDATE History
@@ -577,7 +578,7 @@ static double score_after_event(double score, UnixDateTime score_updated_at, Uni
     return score + AK::pow(0.5, event_age);
 }
 
-static HistoryEntry entry_after_visit(Optional<HistoryEntry> existing_entry, String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
+static HistoryStore::RecordedVisit entry_after_visit(Optional<HistoryEntry> existing_entry, String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
 {
     auto entry = existing_entry.value_or(HistoryEntry {
         .url = url,
@@ -589,8 +590,11 @@ static HistoryEntry entry_after_visit(Optional<HistoryEntry> existing_entry, Str
         .score_updated_at = {},
     });
 
-    if (title.has_value() && !title->is_empty())
+    bool title_changed = false;
+    if (title.has_value() && !title->is_empty()) {
+        title_changed = existing_entry.has_value() && entry.title != title;
         entry.title = title;
+    }
     VERIFY(entry.visit_count != NumericLimits<i64>::max());
     ++entry.visit_count;
     entry.last_visited_time = max(entry.last_visited_time, visited_at);
@@ -609,17 +613,17 @@ static HistoryEntry entry_after_visit(Optional<HistoryEntry> existing_entry, Str
         entry.score_updated_at = max(entry.score_updated_at, visited_at);
     }
 
-    return entry;
+    return { move(entry), title_changed };
 }
 
-void HistoryStore::record_visit(URL::URL const& url, Optional<String> title, UnixDateTime visited_at, HistoryVisitTransition transition)
+HistoryStore::RecordedVisit HistoryStore::record_visit(URL::URL const& url, Optional<String> title, UnixDateTime visited_at, HistoryVisitTransition transition)
 {
     if (m_is_disabled)
-        return;
+        return {};
 
     auto normalized_url = normalize_url_for_history(url);
     if (!normalized_url.has_value())
-        return;
+        return {};
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] Recording visit in {} store: url='{}' title='{}' visited_at={}",
         m_storage->name(),
@@ -627,29 +631,31 @@ void HistoryStore::record_visit(URL::URL const& url, Optional<String> title, Uni
         title.has_value() ? title->bytes_as_string_view() : "<none>"sv,
         visited_at.seconds_since_epoch());
 
-    m_storage->record_visit(*normalized_url, title, visited_at, transition);
+    return m_storage->record_visit(*normalized_url, title, visited_at, transition);
 }
 
-void HistoryStore::update_title(URL::URL const& url, String const& title)
+Optional<String> HistoryStore::update_title(URL::URL const& url, String const& title)
 {
     if (m_is_disabled)
-        return;
+        return {};
 
     if (title.is_empty()) {
         dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] Ignoring empty history title update for {}", url);
-        return;
+        return {};
     }
 
     auto normalized_url = normalize_url_for_history(url);
     if (!normalized_url.has_value())
-        return;
+        return {};
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] Updating history title in {} store: url='{}' title='{}'",
         m_storage->name(),
         *normalized_url,
         title);
 
-    m_storage->update_title(*normalized_url, title);
+    if (!m_storage->update_title(*normalized_url, title))
+        return {};
+    return normalized_url;
 }
 
 void HistoryStore::update_favicon(URL::URL const& url, String const& favicon_hash, bool is_root_favicon)
@@ -864,21 +870,24 @@ void HistoryStore::remove_entries_accessed_since(UnixDateTime since)
     m_storage->remove_entries_accessed_since(since);
 }
 
-void HistoryStore::TransientStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
+HistoryStore::RecordedVisit HistoryStore::TransientStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
 {
     Optional<HistoryEntry> existing_entry;
     if (auto entry = m_entries.get(url); entry.has_value())
         existing_entry = *entry;
-    m_entries.set(url, entry_after_visit(move(existing_entry), url, title, visited_at, transition));
+    auto visit = entry_after_visit(move(existing_entry), url, title, visited_at, transition);
+    m_entries.set(url, *visit.entry);
+    return visit;
 }
 
-void HistoryStore::TransientStorage::update_title(String const& url, String const& title)
+bool HistoryStore::TransientStorage::update_title(String const& url, String const& title)
 {
     auto entry = m_entries.find(url);
-    if (entry == m_entries.end())
-        return;
+    if (entry == m_entries.end() || entry->value.title == title)
+        return false;
 
-    entry->value.title = move(title);
+    entry->value.title = title;
+    return true;
 }
 
 void HistoryStore::TransientStorage::update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site)
@@ -1145,9 +1154,10 @@ HistoryStore::PersistedStorage::PersistedStorage(Database::Database& database, S
 
 HistoryStore::PersistedStorage::~PersistedStorage() = default;
 
-void HistoryStore::PersistedStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
+HistoryStore::RecordedVisit HistoryStore::PersistedStorage::record_visit(String const& url, Optional<String> const& title, UnixDateTime visited_at, HistoryVisitTransition transition)
 {
-    auto entry = entry_after_visit(entry_for_url(url), url, title, visited_at, transition);
+    auto visit = entry_after_visit(entry_for_url(url), url, title, visited_at, transition);
+    auto const& entry = *visit.entry;
     auto result = m_database->try_execute_statement(
         m_statements.upsert_entry,
         {},
@@ -1162,11 +1172,23 @@ void HistoryStore::PersistedStorage::record_visit(String const& url, Optional<St
         entry.decayed_direct_score,
         entry.score_updated_at);
     warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, result);
+    if (result.is_error())
+        return {};
+    return visit;
 }
 
-void HistoryStore::PersistedStorage::update_title(String const& url, String const& title)
+bool HistoryStore::PersistedStorage::update_title(String const& url, String const& title)
 {
-    warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, m_database->try_execute_statement(m_statements.update_title, {}, title, url));
+    bool changed = false;
+    auto result = m_database->try_execute_statement(
+        m_statements.update_title,
+        [&](auto) -> ErrorOr<void> {
+            changed = true;
+            return {};
+        },
+        title, url);
+    warn_of_store_write_failure("history"sv, s_has_warned_of_write_failure, result);
+    return !result.is_error() && changed;
 }
 
 void HistoryStore::PersistedStorage::update_favicon(String const& url, String const& favicon_hash, Optional<String> root_site)

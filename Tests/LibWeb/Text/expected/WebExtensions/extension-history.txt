@@ -22,6 +22,10 @@ startTime -1: error: startTime is not a valid date
 startTime 1.5: error: startTime is not a valid date
 invalid date: error: endTime is not a valid date
 ISO date: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 typed=1 at=3000
+onTitleChanged: Changed, same id: true, keys: id,title,url
+updated: http://<prefix>.history.test/b "Changed" visits=1 typed=0 at=2000
+title for missing page: false
+titles on revisiting: 1, same id: true, title: Page A again <prefix>
 remove: 
 onVisitRemoved: all=false http://<prefix>.history.test/a
 remove: 

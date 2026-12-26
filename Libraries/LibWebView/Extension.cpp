@@ -871,6 +871,15 @@ Optional<String> Extension::history_visited_event(StringView page_json)
     return arguments;
 }
 
+String Extension::history_title_changed_event(StringView url, StringView title)
+{
+    String arguments;
+    FFI::web_extensions_history_title_changed_event(bytes_of(url), bytes_of(title), &arguments, [](void* context, FFI::FfiBytes json) {
+        *static_cast<String*>(context) = string_of(json);
+    });
+    return arguments;
+}
+
 String Extension::history_visit_removed_event(bool all_history, StringView urls_json)
 {
     String arguments;

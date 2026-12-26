@@ -73,7 +73,8 @@ WEBVIEW_API void keep_session_values(u64 source, bool is_window);
 WEBVIEW_API void release_session_values(u64 source, bool is_window, Optional<u64> destination);
 
 // The UI recorded a visit of the page, which fires history.onVisited.
-WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);
+WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&, bool title_changed);
+WEBVIEW_API void history_title_changed(StringView url, StringView title);
 // The most URLs of removed pages that the UI tells of at once. For more, it tells that all history was removed, which
 // tells extensions to forget more than was removed, never less.
 static constexpr size_t max_removed_history_urls = 100'000;
