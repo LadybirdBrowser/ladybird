@@ -1,0 +1,18 @@
+book\.chapter:left
+book\.chapter:left
+book\.chapter:right
+first\ page:left
+first\ page:left
+first\ page:right
+a\,b:left
+a\,b:left
+a\,b:right
+a\:left:left
+a\:left:left
+a\:left:right
+\31 st:left
+\31 st:left
+\31 st:right
+雪:left
+雪:left
+雪:right

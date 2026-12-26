@@ -4252,7 +4252,7 @@ pub(crate) fn serialized_page_selectors(list: &PageSelectorList) -> ak::Utf16Str
             text.push_ascii(", ");
         }
         if let Some(name) = &selector.name {
-            name.iter().for_each(|&unit| text.push_code_unit(unit));
+            serialize_an_identifier(&mut text, &StringUnits::Utf16(name));
         }
         for pseudo_class in &selector.pseudo_classes {
             let name = match pseudo_class {
