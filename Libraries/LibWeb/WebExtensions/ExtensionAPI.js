@@ -3521,12 +3521,20 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
         if (hasPermission("cookies")) {
             const cookiesFunction = hubFunctions("cookies");
+            const byCookie = (name, extraKeys = []) => {
+                const keys = ["url", "name", "storeId", "firstPartyDomain", "partitionKey"];
+                for (let i = 0; i < extraKeys.length; ++i) call(ArrayPrototypePush, keys, extraKeys[i]);
+                return cookiesFunction(name, objectArgument(`cookies.${name}`, keys));
+            };
             api.cookies = {
-                get: cookiesFunction("get"),
-                getAll: cookiesFunction("getAll"),
-                set: cookiesFunction("set"),
-                remove: cookiesFunction("remove"),
-                getAllCookieStores: cookiesFunction("getAllCookieStores", () => []),
+                get: byCookie("get"),
+                getAll: byCookie("getAll", ["domain", "path", "secure", "session"]),
+                set: byCookie("set", ["value", "domain", "path", "secure", "httpOnly", "sameSite", "expirationDate"]),
+                remove: byCookie("remove"),
+                getAllCookieStores: cookiesFunction(
+                    "getAllCookieStores",
+                    atMostArguments("cookies.getAllCookieStores", 0)
+                ),
                 onChanged: onCookieChanged.event,
             };
         }
