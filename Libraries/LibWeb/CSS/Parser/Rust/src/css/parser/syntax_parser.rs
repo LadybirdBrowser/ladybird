@@ -2603,7 +2603,9 @@ fn structural_validation_code(
             || !matches!(parsed_prelude, ParsedRulePrelude::Import(_)))
         .then_some(FfiSyntaxDiagnosticCode::ImportInvalid),
         (Rule::At(rule), ParsedRuleKind::Layer) => {
-            if matches!(rule.outer_rule_name, Some(OuterRuleName::Context(RuleContext::Style))) && !rule.has_block {
+            // INTEROP: A layer statement is still nested in the style rule through a group rule.
+            //          Chromium and WebKit allow it again once @scope supplies the nesting parent.
+            if rule.nesting_parent == StyleNestingParent::Style && !rule.has_block {
                 Some(FfiSyntaxDiagnosticCode::InvalidRuleContext)
             } else if rule.has_block && !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
                 Some(FfiSyntaxDiagnosticCode::LayerInvalidName)
