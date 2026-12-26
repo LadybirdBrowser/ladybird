@@ -592,6 +592,13 @@ void hub_extension_action_clicked(View* view, Arguments::ExtensionActionClicked&
         dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 
+void hub_view_bookmark_menu_items(View* view, Arguments::ViewBookmarkMenuItems& arguments, void* reply)
+{
+    if (!view)
+        return respond(reply, Vector<WebView::ExtensionMenu> {});
+    return respond(reply, WebView::ExtensionMenus::bookmark_menu_for(*view, arguments.bookmark_id));
+}
+
 void hub_view_tab_menu_items(View* view, void* reply)
 {
     if (!view)

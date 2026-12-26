@@ -1622,6 +1622,12 @@ const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
 /// "tabId", the ID of the tab of the menu.
 fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
     let string = |key: &str| json.get(key).and_then(Value::as_str);
+    if let Some(id) = string("bookmarkId") {
+        return Some(MenuContext {
+            location: MenuLocation::Bookmark(id),
+            ..Default::default()
+        });
+    }
     Some(MenuContext {
         location: match string("location") {
             Some("button") => MenuLocation::Button,
@@ -1637,6 +1643,14 @@ fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
         selection_text: string("selectionText"),
         editable: json.get("editable").and_then(Value::as_bool).unwrap_or(false),
     })
+}
+
+fn offers_items_in(extension: &FfiExtension, context: &MenuContext) -> bool {
+    match context.location {
+        MenuLocation::Bookmark(_) => extension.extension.manifest.permissions.has("bookmarks"),
+        MenuLocation::Page => offers_items_on(extension, context.page_url),
+        MenuLocation::Button | MenuLocation::Tab => true,
+    }
 }
 
 /// Whether a context menu of the page offers the items of the extension: one of an ordinary page, or of the extension's
@@ -1661,6 +1675,9 @@ fn offers_items_on(extension: &FfiExtension, page_url: &str) -> bool {
 // NB: A click on an item with URL patterns still tells that the page matched them, which is less than the URL that other
 //     browsers tell.
 fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext) -> PageAccess {
+    if matches!(context.location, MenuLocation::Bookmark(_)) {
+        return PageAccess::default();
+    }
     let tab_id = json.get("tabId").and_then(Value::as_u64);
     if tab_id.is_some_and(|tab_id| extension.tabs.has_active_tab(tab_id, context.page_url)) {
         return PageAccess {
@@ -1704,7 +1721,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
             .and_then(|json| {
                 let menus = extension.menus.as_ref()?;
                 let context = menu_context(&json)?;
-                if context.location == MenuLocation::Page && !offers_items_on(extension, context.page_url) {
+                if !offers_items_in(extension, &context) {
                     return None;
                 }
                 let items = menus.shown_items(&context);
@@ -1754,7 +1771,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         let Some(context) = menu_context(&json) else {
             return;
         };
-        if context.location == MenuLocation::Page && !offers_items_on(extension, context.page_url) {
+        if !offers_items_in(extension, &context) {
             return;
         }
         if !extension

@@ -2,6 +2,7 @@
 browser.contextMenus.onClicked.addListener((info, tab) =>
     parent.postMessage({ clickedWithoutHosts: info, tabHasUrl: "url" in tab, tabHasTitle: "title" in tab }, "*")
 );
+browser.contextMenus.create({ id: "bookmark", title: "Bookmark without permission", contexts: ["bookmark"] });
 browser.contextMenus.create({ id: "everywhere", title: "Everywhere", contexts: ["all"] }, async () => {
     const { id } = await browser.tabs.getCurrent();
     browser.contextMenus.onShown.addListener((info, tab) => {

@@ -1636,7 +1636,7 @@
         }
         if (text === "menus.onClicked") {
             const parsed = JSONParse(json);
-            const args = [parsed[0], parsed[1]];
+            const args = [parsed[0], parsed[1] ?? undefined];
             // NB: The Hub tells which page gave the onclick that stays, as each page keeps the onclicks it gave.
             const onclick =
                 parsed[2] === true ? call(MapPrototypeGet, menuItemOnclicks, parsed[0].menuItemId) : undefined;

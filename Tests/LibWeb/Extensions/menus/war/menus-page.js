@@ -19,10 +19,17 @@ const onclick = name => info => {
 };
 
 // Neither the item's onclick nor an earlier listener should change the event below.
-browser.menus.onClicked.addListener((info, tab) => (tab.id = "edited"));
+browser.menus.onClicked.addListener((info, tab) => {
+    if (tab) tab.id = "edited";
+});
 browser.menus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === "box" || info.menuItemId === "page")
         request().then(result => parent.postMessage({ menuRequest: result }, "*"));
+    if (info.bookmarkId !== undefined) {
+        if (info.bookmarkId === browser.runtime.id)
+            parent.postMessage({ bookmarkClicked: info, noTab: tab === undefined }, "*");
+        return;
+    }
     parent.postMessage({ clicked: info, tabIsNumber: typeof tab?.id === "number" }, "*");
 });
 
@@ -30,7 +37,9 @@ const commands = {
     async watch() {
         const { id } = await browser.tabs.getCurrent();
         browser.menus.onShown.addListener((info, tab) => {
-            if (tab.id === id) parent.postMessage({ shown: info }, "*");
+            if (tab?.id === id) parent.postMessage({ shown: info }, "*");
+            if (info.bookmarkId === browser.runtime.id)
+                parent.postMessage({ bookmarkShown: info, noTab: tab === undefined }, "*");
         });
     },
     async create() {
@@ -39,6 +48,7 @@ const commands = {
         await new Promise(resolve =>
             chrome.contextMenus.create({ id: "link", title: "Open %s", contexts: ["link", "selection"] }, resolve)
         );
+        browser.menus.create({ id: "bookmark", title: "Bookmark item", contexts: ["bookmark"] });
         browser.menus.create({ id: "parent", title: "Parent", contexts: ["image"] });
         browser.menus.create({ id: "child", parentId: "parent", title: "Child" });
         browser.menus.create({ id: "box", type: "checkbox", title: "Box", contexts: ["selection"] });

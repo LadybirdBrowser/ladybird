@@ -22,6 +22,7 @@ enum class ExtensionMenuLocation {
     Page,
     Button,
     Tab,
+    Bookmark,
 };
 
 // Include the extensions' items and keep them up to date while the menu is open.

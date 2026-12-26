@@ -76,6 +76,20 @@
             println(`tab without host access has url: ${tabHasUrl}, title: ${tabHasTitle}`);
             const { hiddenWithoutHosts } = await nextMessage(message => message.hiddenWithoutHosts);
             println(`contextMenus.onHidden: ${hiddenWithoutHosts}`);
+
+            // Use a distinct bookmark ID for each concurrent copy of the test.
+            const bookmarkItems = JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify({ bookmarkId: id })));
+            const bookmarkItem = bookmarkItems.find(item => item.extension === id);
+            println(`bookmark: ${bookmarkItem.title}, without permission: ${bookmarkItems.some(item => item.extension === other.id)}`);
+            const bookmarkEvent = async key => {
+                const event = await nextMessage(message => message[key]);
+                const { bookmarkId, ...info } = event[key];
+                println(`${key}: ${bookmarkId === id}, no tab: ${event.noTab}, ${JSON.stringify(info)}`);
+            };
+            await bookmarkEvent("bookmarkShown");
+            println(`click bookmark: "${await internals.extensionMenuItemClickForTesting(bookmarkItem.id)}"`);
+            await bookmarkEvent("bookmarkClicked");
+
             await items("image", { srcUrl: "https://a.example/a.png", mediaType: "image" });
             // NB: A click names an item of the last menu.
             const selectionItems = (await items("selection", { selectionText: "  hello world  ", editable: true })).own;

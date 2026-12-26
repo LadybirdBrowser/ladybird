@@ -80,15 +80,15 @@ const BUTTON_CONTEXT: u16 = 1 << 8;
 
 /// The menu of a tab in the tab strip. "all" does not include this context.
 const TAB_CONTEXT: u16 = 1 << 9;
+const BOOKMARK_CONTEXT: u16 = 1 << 10;
 
 /// The most top-level items of the extension that the menu of its toolbar button shows, as other browsers show.
 const MAX_BUTTON_TOP_LEVEL_ITEMS: usize = 6;
 
 /// The contexts that the other browser takes, but that no menu of this browser is for, so an item for them alone is
 /// never shown.
-const OTHER_CONTEXTS: [&str; 7] = [
+const OTHER_CONTEXTS: [&str; 6] = [
     "action",
-    "bookmark",
     "browser_action",
     "page_action",
     "password",
@@ -115,17 +115,18 @@ struct Item {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum MenuLocation {
+pub enum MenuLocation<'a> {
     #[default]
     Page,
     Button,
     Tab,
+    Bookmark(&'a str),
 }
 
 /// What a context menu is for, as the Hub knows it.
 #[derive(Debug, Default)]
 pub struct MenuContext<'a> {
-    pub location: MenuLocation,
+    pub location: MenuLocation<'a>,
     pub page_url: &'a str,
     /// The URL of the document in a frame that the menu is for, and the ID of the frame. The menu of the page itself
     /// has none, and frame ID 0.
@@ -154,6 +155,7 @@ impl MenuContext<'_> {
         match self.location {
             MenuLocation::Button => return BUTTON_CONTEXT,
             MenuLocation::Tab => return TAB_CONTEXT,
+            MenuLocation::Bookmark(_) => return BOOKMARK_CONTEXT,
             MenuLocation::Page => {}
         }
         let bit = |name: &str| {
@@ -190,6 +192,9 @@ impl MenuContext<'_> {
         // NB: The toolbar button and the tab strip are outside the document.
         if self.location == MenuLocation::Page {
             info.insert("viewType".to_owned(), json!("tab"));
+        }
+        if let MenuLocation::Bookmark(id) = self.location {
+            info.insert("bookmarkId".to_owned(), json!(id));
         }
         if let Some(media_type) = self.media_type {
             info.insert("mediaType".to_owned(), json!(media_type));
@@ -385,6 +390,8 @@ impl ExtensionMenus {
                     item.contexts |= BUTTON_CONTEXT;
                 } else if name == "tab" {
                     item.contexts |= TAB_CONTEXT;
+                } else if name == "bookmark" {
+                    item.contexts |= BOOKMARK_CONTEXT;
                 } else if let Some((_, bit)) = CONTEXTS.iter().find(|(context, _)| *context == name) {
                     item.contexts |= bit;
                 } else if !OTHER_CONTEXTS.contains(&name) {
@@ -590,6 +597,10 @@ impl ExtensionMenus {
             .filter_map(parse_url)
             .collect();
         let shows = |item: &Item| {
+            // The bookmark menu has neither a document nor a target URL for matching patterns.
+            if matches!(context.location, MenuLocation::Bookmark(_)) {
+                return item.visible && item.contexts & contexts != 0;
+            }
             item.visible
                 && item.contexts & contexts != 0
                 && item
@@ -659,6 +670,7 @@ impl ExtensionMenus {
         let mut contexts = Vec::new();
         match context.location {
             MenuLocation::Tab => contexts.push("tab"),
+            MenuLocation::Bookmark(_) => contexts.push("bookmark"),
             MenuLocation::Button => contexts.extend([self.button_context, "all"]),
             MenuLocation::Page => {
                 for (name, bit) in CONTEXTS {

@@ -172,8 +172,9 @@ void refresh(Extension const& extension)
 }
 
 // The items of each loaded extension for the context, or of the one extension, which the view keeps.
-static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json, u64 request_id, Optional<StringView> only_extension_id = {})
+static Vector<ExtensionMenu> build(ViewImplementation& view, JsonObject const& context, u64 request_id, Optional<StringView> only_extension_id = {})
 {
+    auto context_json = context.serialized();
     ShownMenu shown { .request_id = request_id, .notified_extensions = {}, .context_json = context_json, .items = {}, .menus = {} };
     Vector<ExtensionMenu> menus;
     for (auto const& extension : Application::extension_registry().extensions()) {
@@ -182,8 +183,9 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
         auto contents = extension->menu_items(context_json);
         if (contents.on_shown_json.has_value()) {
             shown.notified_extensions.set(extension->load_serial());
-            auto tab = ExtensionTabs::tab_json(*extension, view);
-            auto arguments = MUST(String::formatted("[{},{}]", *contents.on_shown_json, tab.value_or("null"_string)));
+            auto arguments = context.has("bookmarkId"sv)
+                ? MUST(String::formatted("[{}]", *contents.on_shown_json))
+                : MUST(String::formatted("[{},{}]", *contents.on_shown_json, ExtensionTabs::tab_json(*extension, view).value_or("null"_string)));
             WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "menus.onShown"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         }
         auto menu = make_menu(shown, *extension, contents.items_json);
@@ -250,7 +252,7 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
         context.set("selectionText"sv, MUST(String::from_utf8(selection.unicode_substring_view(0, min(selection.length(), max_selection_length)).as_string())));
     }
     context.set("editable"sv, request.is_editable);
-    return build(view, context.serialized(), request.id);
+    return build(view, context, request.id);
 }
 
 Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView> button_of)
@@ -264,7 +266,17 @@ Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView
     context.set("pageUrl"sv, view.url().serialize());
     context.set("documentUrls"sv, JsonArray {});
     context.set("tabId"sv, view.view_id());
-    return build(view, context.serialized(), 0, button_of);
+    return build(view, context, 0, button_of);
+}
+
+Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, StringView bookmark_id)
+{
+    forget_menu(view);
+    if (!shows_extension_items(view))
+        return {};
+    JsonObject context;
+    context.set("bookmarkId"sv, bookmark_id);
+    return build(view, context, 0);
 }
 
 static RefPtr<Extension> loaded_extension(u64 load_serial)
@@ -324,7 +336,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     auto object = answer.value().as_array().at(0).as_object();
     object.set("modifiers"sv, modifier_names(modifiers));
     object.set("button"sv, 0);
-    auto tab_json = ExtensionTabs::tab_json(*extension, view);
+    auto tab_json = object.has("bookmarkId"sv) ? Optional<String> {} : ExtensionTabs::tab_json(*extension, view);
     // NB: The third argument tells the document whose onclick of the item runs, as the pages keep their own.
     auto arguments = MUST(String::formatted("[{},{},false]", object.serialized(), tab_json.value_or("null"_string)));
     auto owner_arguments = MUST(String::formatted("[{},{},true]", object.serialized(), tab_json.value_or("null"_string)));
@@ -353,6 +365,8 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
             return "The context is not an object"_string;
         if (auto extension_id = parsed.value().as_object().get_string("buttonOf"sv); extension_id.has_value()) {
             menus = tab_menu_for(view, *extension_id);
+        } else if (auto bookmark_id = parsed.value().as_object().get_string("bookmarkId"sv); bookmark_id.has_value()) {
+            menus = bookmark_menu_for(view, *bookmark_id);
         } else if (parsed.value().as_object().get_bool("tabMenu"sv).value_or(false)) {
             menus = tab_menu_for(view);
         } else if (!shows_extension_items(view)) {
@@ -366,7 +380,7 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
             JsonArray document_urls;
             document_urls.must_append(view.url().serialize());
             context.set("documentUrls"sv, move(document_urls));
-            menus = build(view, context.serialized(), 0);
+            menus = build(view, context, 0);
         }
     }
     JsonArray list;
