@@ -25,6 +25,11 @@
     ])
         report(`${name}: ${typeof browser[name]}`);
 
+    // Reading the current theme and listening for changes need no theme permission.
+    report(`theme.getCurrent(): ${await settle(browser.theme?.getCurrent())}`);
+    report(`theme.onUpdated: ${isEvent(browser.theme?.onUpdated)}`);
+    report(`theme.update without permission: ${typeof browser.theme?.update}`);
+
     const nextClose = () =>
         new Promise(resolve =>
             browser.notifications.onClosed.addListener(function listener(...args) {
@@ -62,6 +67,8 @@
         `windows.WINDOW_ID_NONE: ${browser.windows.WINDOW_ID_NONE}, WINDOW_ID_CURRENT: ${browser.windows.WINDOW_ID_CURRENT}`
     );
     const tab = await browser.tabs.getCurrent();
+    report(`chrome.theme.getCurrent(window): ${await settle(chrome.theme?.getCurrent(tab.windowId))}`);
+    report(`theme.getCurrent(unknown window): ${await settle(browser.theme?.getCurrent(999999999))}`);
     // NB: Other tests open windows at the same time, so the IDs and the number of windows vary.
     const describeWindow = window =>
         `the tab's window ${window.id === tab.windowId}, ${window.type}, ${window.state}, incognito ${window.incognito}`;

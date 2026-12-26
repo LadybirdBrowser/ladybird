@@ -2528,6 +2528,20 @@
             };
         }
 
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/theme/getCurrent
+        // Every extension page can read the theme. With no theme installed Firefox gives null for
+        // each part, which lets extensions such as Tab Center Reborn use their default colors.
+        api.theme = {
+            getCurrent: async (...args) => {
+                const windowId = args[0];
+                if (args.length > 1 || (windowId != null && !NumberIsInteger(windowId)))
+                    throw new TypeErrorConstructor("Incorrect argument types for theme.getCurrent.");
+                if (windowId != null) await request("windows", "get", [windowId, null]);
+                return { colors: null, images: null, properties: null };
+            },
+            onUpdated: makeEvent().event,
+        };
+
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
         // INTEROP: No notification is shown, so each one closes at once, as in a browser on a system that shows none:
         //          onClosed fires for it once the call resolved, and it is never one of the notifications that are
