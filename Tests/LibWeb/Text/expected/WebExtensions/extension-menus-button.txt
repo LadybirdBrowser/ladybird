@@ -41,4 +41,16 @@ after removing all: (empty)
 button after removeAll: (empty)
     of other extensions: false
     shown: {"menuIds":[],"contexts":["action","all"],"editable":false}
+page with view filters: Any, Document
+    shown: {"menuIds":["Any","Document"],"contexts":["page","all"],"viewType":"tab","editable":false,"frameId":0}
+button with view filters: Any
+    of other extensions: false
+    shown: {"menuIds":["Any"],"contexts":["action","all"],"editable":false}
+tab strip with view filters: Any
+    shown: {"menuIds":["Any"],"contexts":["tab"],"editable":false}
+add tab view: undefined
+no views: error: viewTypes is not a nonempty list of view types
+unknown view: error: Invalid enumeration value "background" for viewTypes
+page after changing views: Any, Document, Panel
+    shown: {"menuIds":["Any","Document","Panel"],"contexts":["page","all"],"viewType":"tab","editable":false,"frameId":0}
 additional onShown events: 0

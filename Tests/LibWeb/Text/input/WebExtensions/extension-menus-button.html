@@ -69,6 +69,13 @@
             await run("refresh");
             await items("after removing all");
             await items("button after removeAll", { buttonOf: id });
+            // A page in a tab has view type "tab". The tab strip and toolbar have no view type.
+            await run("views");
+            await items("page with view filters", {});
+            await items("button with view filters", { buttonOf: id });
+            await items("tab strip with view filters", { tabMenu: true });
+            await run("changeViews");
+            await items("page after changing views", {});
             println(`additional onShown events: ${messages.filter(message => message.shown).length}`);
         } finally {
             await internals.unloadExtension(id);
