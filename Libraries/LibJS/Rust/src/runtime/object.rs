@@ -5397,7 +5397,9 @@ impl Object {
                 self.make_room_for_indexed_storage();
                 self.indexed_storage_kind.set(IndexedStorageKind::Packed);
             }
-            self.resize_indexed_elements(new_size);
+            // OPTIMIZATION: Most arrays that start by appending one element get more than two of them.
+            const FIRST_CAPACITY: u32 = 4;
+            self.resize_indexed_elements(if index == 0 { FIRST_CAPACITY } else { new_size });
         }
         self.set_indexed_element(index, value);
         self.set_indexed_array_like_size_field(new_size);
