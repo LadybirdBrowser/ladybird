@@ -263,11 +263,9 @@ impl TabAccess {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
                 let title_preface = title_preface(object)?;
-                if optional_bool(object, "allowScriptsToClose")? == Some(true) {
-                    return Err("allowScriptsToClose is not supported".to_owned());
-                }
-                let urls = match object.get("url") {
-                    None | Some(Value::Null) => Vec::new(),
+                let requested_url = object.get("url").filter(|url| !url.is_null());
+                let urls = match requested_url {
+                    None => Vec::new(),
                     Some(Value::String(url)) => vec![self.resolve_url(url)?],
                     Some(Value::Array(urls)) if urls.len() <= MAX_NEW_WINDOW_URLS => urls
                         .iter()
@@ -275,6 +273,9 @@ impl TabAccess {
                         .collect::<Result<_, _>>()?,
                     Some(_) => return Err("url is not a URL or a short list of URLs".to_owned()),
                 };
+                // This applies to later navigations too. Require an explicit opt-in even when
+                // the initial URL belongs to the extension.
+                let allow_scripts_to_close = optional_bool(object, "allowScriptsToClose")?.unwrap_or(false);
                 let mut is_private = incognito == Some(true);
                 let tab_id = match object.get("tabId") {
                     None | Some(Value::Null) => None,
@@ -296,8 +297,12 @@ impl TabAccess {
                         return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
                     }
                 }
-                if tab_id.is_some() && !urls.is_empty() {
+                if tab_id.is_some() && requested_url.is_some() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
+                }
+                // Only apply the option to new tabs, never one moved out of another window.
+                if tab_id.is_some() && allow_scripts_to_close {
+                    return Err("`tabId` may not be used in conjunction with `allowScriptsToClose`".to_owned());
                 }
                 // NB: As in other browsers, every type but normal makes a popup window.
                 let is_popup = match optional_string(object, "type")? {
@@ -314,6 +319,7 @@ impl TabAccess {
                         from_key,
                         title_preface,
                         urls,
+                        allow_scripts_to_close,
                         tab_id,
                         state,
                         is_popup,
@@ -337,6 +343,7 @@ impl TabAccess {
                     muted: false,
                     discarded_title: None,
                     source_tab: None,
+                    allow_scripts_to_close,
                     opens_window: true,
                     placement: None,
                 })

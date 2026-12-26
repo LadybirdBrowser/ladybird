@@ -559,6 +559,7 @@ impl Handler for Rc<Service> {
         view_set_viewport => ViewSetViewport,
         view_set_system_theme => ViewSetSystemTheme,
         view_set_screen_rects => ViewSetScreenRects,
+        view_allow_scripts_to_close => ViewAllowScriptsToClose,
         view_set_pinned => ViewSetPinned,
         view_set_current_tab_of_window => ViewSetCurrentTabOfWindow,
         view_get_source => ViewGetSource,
