@@ -40,6 +40,23 @@ addEventListener("message", async event => {
     );
     lines.push(`earlier file throws: ${await run({ files: ["war/scripting/throws.js", "war/scripting/second.js"] })}`);
     lines.push(`all frames: ${await run({ func: () => location.hostname }, { allFrames: true })}`);
+    const documents = await browser.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: true },
+        func: async () => (await browser.runtime.sendMessage({ kind: "echo" })).sender.documentId,
+    });
+    lines.push(
+        `documents match senders: ${documents.every(({ documentId, result }) => typeof documentId === "string" && documentId === result)}`
+    );
+    lines.push(`distinct documents: ${documents[0].documentId !== documents[1].documentId}`);
+    const [thrown] = await browser.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: () => {
+            throw new Error("failed");
+        },
+    });
+    lines.push(
+        `document on error: ${thrown.error.message}, ${typeof thrown.documentId === "string" && thrown.documentId === documents[0].documentId}`
+    );
     lines.push(`frame 0: ${await run({ func: () => location.hostname }, { frameIds: [0] })}`);
     lines.push(`no frames: ${await run({ func: () => 1 }, { frameIds: [] })}`);
     lines.push(`no such frame: ${await run({ func: () => 1 }, { frameIds: [0, 2 ** 53] })}`);
