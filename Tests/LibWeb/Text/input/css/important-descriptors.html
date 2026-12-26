@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: Example;
+        font-family: Other !important;
+        font-weight: 400;
+        font-weight: 700 !/**/IMPORTANT;
+        font-style: italic ! important;
+        src: local("Fallback");
+        src: local("Other") !important;
+    }
+</style>
+<script>
+    test(() => {
+        const font = document.styleSheets[0].cssRules[0].style;
+        for (const name of ["font-family", "font-weight", "font-style", "src"])
+            println(`${name}: ${JSON.stringify(font.getPropertyValue(name))}`);
+
+        const sheet = new CSSStyleSheet();
+        function parse(text) {
+            sheet.replaceSync(text);
+            return sheet.cssRules[0];
+        }
+
+        const counter = parse(`@counter-style example {
+            system: cyclic;
+            symbols: "A";
+            symbols: "B" !important;
+            prefix: "x" !important;
+            suffix: "end";
+        }`);
+        println(`Counter: ${counter.symbols}, prefix=${JSON.stringify(counter.prefix)}, ${counter.suffix}`);
+
+        const palette = parse(`@font-palette-values --colors {
+            font-family: Example;
+            base-palette: dark;
+            base-palette: light !important;
+        }`);
+        println(`Palette: ${palette.basePalette}`);
+
+        const property = parse(`@property --size {
+            syntax: "<length>";
+            inherits: true;
+            inherits: false !important;
+            initial-value: 10px;
+            initial-value: 20px !important;
+        }`);
+        println(`Property: ${property.inherits}, ${property.initialValue}`);
+        parse('@property --invalid { syntax: "*" !important; inherits: false; }');
+        println(`Missing valid syntax: ${sheet.cssRules.length} rules`);
+
+        const functionRule = parse(`@function --foo() returns <length> {
+            --x: 4px;
+            --x: 5px !important;
+            result: var(--x);
+            result: 2px !important;
+        }`);
+        println(`Function: ${functionRule?.cssText}`);
+
+        const rule = parse("div { color: red !important; color: blue; }");
+        println(`Property priority: ${rule.style.color} ${rule.style.getPropertyPriority("color")}`);
+    });
+</script>
