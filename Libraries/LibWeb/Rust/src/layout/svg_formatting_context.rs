@@ -3765,7 +3765,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             || pass.lays_out_with_position_option()
             || (!forced && pass.arena().slot_capacity() < threshold)
             || !parallel_layout::can_fork_runs(pass)
-            || (!forced && parallel_layout::boxes_in_subtree_up_to(pass.arena(), root, threshold) < threshold)
+            || (!forced && parallel_layout::work_in_subtree_up_to(pass.arena(), root, threshold) < threshold)
         {
             return;
         }
