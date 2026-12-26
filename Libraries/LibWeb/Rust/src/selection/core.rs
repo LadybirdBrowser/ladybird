@@ -43,6 +43,9 @@ pub const SELECTION_CORE_OFFSET: usize = 24;
 /// A boundary point, https://dom.spec.whatwg.org/#concept-range-bp.
 pub type BoundaryPoint = (NodeRef, u32);
 
+/// A boundary point as the Rust bindings hold it.
+pub type BoundaryPointCell<'a> = (&'a NodeCell, u32);
+
 /// https://w3c.github.io/selection-api/#dfn-direction
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SelectionDirection {
@@ -345,6 +348,55 @@ impl SelectionCore {
         self.set_range(main_thread, None);
     }
 
+    /// The start and the end of the static range that getComposedRanges() returns, or none where it returns an empty
+    /// array.
+    /// https://w3c.github.io/selection-api/#dom-selection-getcomposedranges
+    fn composed_range_points(
+        &self,
+        main_thread: &MainThread<'_>,
+        shadow_roots: &[NodeRef],
+    ) -> Option<(BoundaryPoint, BoundaryPoint)> {
+        let host_of_shadow_tree_to_leave = |node: NodeRef| {
+            let root = node.root();
+            let may_stay_in_tree = !root.is_shadow_root()
+                || shadow_roots
+                    .iter()
+                    .any(|&shadow_root| is_shadow_including_inclusive_descendant_of(shadow_root, root));
+            (!may_stay_in_tree).then(|| root.host().expect("a shadow root has a host"))
+        };
+
+        // 1. If this is empty, return an empty array.
+        // 2. Otherwise, let startNode be start node of the range associated with this, and let startOffset be start
+        //    offset of the range.
+        // 4. Let endNode be end node of the range associated with this, and let endOffset be end offset of the range.
+        let ((mut start_node, mut start_offset), (mut end_node, mut end_offset)) = self.points(main_thread)?;
+
+        // 3. While startNode is a node, startNode's root is a shadow root, and startNode's root is not a
+        //    shadow-including inclusive ancestor of any of options["shadowRoots"], repeat these steps:
+        while let Some(host) = host_of_shadow_tree_to_leave(start_node) {
+            // 1. Set startOffset to index of startNode's root's host.
+            start_offset = host.read(main_thread).index() as u32;
+
+            // 2. Set startNode to startNode's root's host's parent.
+            // NB: A host without a parent leaves no node for the static range to start or end in.
+            start_node = host.parent()?;
+        }
+
+        // 5. While endNode is a node, endNode's root is a shadow root, and endNode's root is not a shadow-including
+        //    inclusive ancestor of any of options["shadowRoots"], repeat these steps:
+        while let Some(host) = host_of_shadow_tree_to_leave(end_node) {
+            // 1. Set endOffset to index of endNode's root's host plus 1.
+            end_offset = host.read(main_thread).index() as u32 + 1;
+
+            // 2. Set endNode to endNode's root's host's parent.
+            end_node = host.parent()?;
+        }
+
+        // 6. Return an array consisting of new StaticRange whose start node is startNode, start offset is startOffset,
+        //    end node is endNode, and end offset is endOffset.
+        Some(((start_node, start_offset), (end_node, end_offset)))
+    }
+
     /// https://w3c.github.io/selection-api/#dom-selection-collapse
     pub(crate) fn collapse(
         &self,
@@ -626,6 +678,27 @@ pub unsafe fn focus(cx: impl OnMainThread, core: &SelectionCore) -> Option<(&Nod
     let main_thread = MainThread::of(cx);
     core.focus_point(&main_thread)
         .map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
+}
+
+/// The start and the end of the static range that getComposedRanges() returns, or none where it returns an empty array.
+/// https://w3c.github.io/selection-api/#dom-selection-getcomposedranges
+///
+/// # Safety
+///
+/// See above.
+pub unsafe fn composed_range_points<'a>(
+    cx: impl OnMainThread,
+    core: &'a SelectionCore,
+    shadow_roots: &[&NodeCell],
+) -> Option<(BoundaryPointCell<'a>, BoundaryPointCell<'a>)> {
+    let main_thread = MainThread::of(cx);
+    let shadow_roots: Vec<_> = shadow_roots
+        .iter()
+        .map(|shadow_root| node_of(&main_thread, shadow_root))
+        .collect();
+    let (start, end) = core.composed_range_points(&main_thread, &shadow_roots)?;
+    let into_cell = |(node, offset): BoundaryPoint| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset);
+    Some((into_cell(start), into_cell(end)))
 }
 
 /// https://w3c.github.io/selection-api/#dom-selection-stringifier
