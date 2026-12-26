@@ -502,15 +502,13 @@ HTML::TokenizedFeature::NoOpener Element::get_an_elements_noopener(URL::URL cons
         return HTML::TokenizedFeature::NoOpener::Yes;
 
     // 3. If url's blob URL entry is not null:
-    if (auto blob_url_entry = FileAPI::blob_url_entry_in_the_user_agent_store(document().page(), url); blob_url_entry.has_value()) {
-        // 1. Let blobOrigin be url's blob URL entry's environment's origin.
-        auto blob_origin = blob_url_entry->origin;
-
+    // 1. Let blobOrigin be url's blob URL entry's environment's origin.
+    if (auto blob_origin = FileAPI::blob_url_entry_origin(document().page(), url); blob_origin.has_value()) {
         // 2. Let topLevelOrigin be element's relevant settings object's top-level origin.
         auto const& top_level_origin = HTML::relevant_settings_object(*this).top_level_origin;
 
         // 3. If blobOrigin is not same site with topLevelOrigin, then return true.
-        if (!blob_origin.is_same_site(top_level_origin.value()))
+        if (!blob_origin->is_same_site(top_level_origin.value()))
             return HTML::TokenizedFeature::NoOpener::Yes;
     }
 

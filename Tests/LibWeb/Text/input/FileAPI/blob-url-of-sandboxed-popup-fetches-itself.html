@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The popup is sandboxed like the iframe that opens it, so it doesn't have the origin of the blob URL's entry, and
+    // no other document of its process does either.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const runId = crypto.randomUUID();
+        const resultPath = `/echo/sandboxed-popup-result-${runId}`;
+        const headers = { "Access-Control-Allow-Origin": "*" };
+        const resultReady = await httpServer.createEcho("GET", "/sandboxed-popup-ready", {
+            status: 204,
+            headers,
+            wait_for_unblock: `sandboxed-popup-${runId}`,
+        });
+
+        const popupSource = `<!DOCTYPE html><script>
+            (async () => {
+                const result = await fetch(location.href, { mode: "no-cors" }).then(response => response.type + " response", error => error.message);
+                await fetch("${httpServer.baseURL}/echo", {
+                    method: "POST",
+                    mode: "no-cors",
+                    body: JSON.stringify({ method: "GET", path: "${resultPath}", status: 200, headers: ${JSON.stringify(headers)}, body: "origin " + origin + ": " + result }),
+                });
+                await fetch("${httpServer.baseURL}/unblock/sandboxed-popup-${runId}", { mode: "no-cors" });
+                close();
+            })();
+        <\/script>`;
+
+        const creatorUrl = new URL(
+            await httpServer.createEcho("GET", "/sandboxed-popup-blob-creator", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    const source = decodeURIComponent("${encodeURIComponent(popupSource)}");
+                    parent.postMessage(URL.createObjectURL(new Blob([source], { type: "text/html" })), "*");
+                <\/script>`,
+            })
+        );
+        creatorUrl.hostname = uniqueLocalhostHostname("sandboxed-popup-blob-creator");
+
+        const opener = document.createElement("iframe");
+        opener.sandbox = "allow-scripts allow-popups";
+        opener.srcdoc = `<script>onmessage = event => window.open(event.data);<\/script>`;
+        await new Promise(resolve => {
+            opener.onload = resolve;
+            document.body.appendChild(opener);
+        });
+
+        const blobUrlCreated = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const creator = document.createElement("iframe");
+        creator.src = creatorUrl;
+        document.body.appendChild(creator);
+        opener.contentWindow.postMessage(await blobUrlCreated, "*");
+
+        await fetch(resultReady);
+        println(await (await fetch(`${httpServer.baseURL}${resultPath}`)).text());
+    });
+</script>

@@ -579,6 +579,51 @@ TEST_CASE(renderer_blob_url_token_claims)
     outln("PASS: renderers cannot resolve a blob URL entry under another URL by its token");
 }
 
+TEST_CASE(renderer_blob_url_entries_of_other_origins)
+{
+    Test::HeadlessTestEnvironment environment { "TestRendererBlobURLEntriesOfOtherOrigins"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& traversable = view->traversable();
+    view->load_html("<!DOCTYPE html><iframe></iframe>"sv);
+    spin_until("the page has an iframe"sv, [&] { return traversable.children().size() == 1; });
+
+    auto& iframe = *traversable.children().first();
+    auto& client = view->page().client();
+    auto& stub = static_cast<WebContentClientStub&>(client);
+    auto& store = *client.session().blob_url_store;
+
+    auto own_origin = traversable.active_document().origin();
+    auto other_origin = URL::Parser::basic_parse("https://victim.example/"sv)->origin();
+    auto add_entry = [&](URL::Origin const& origin) {
+        return store.add_an_entry(html_blob_entry(origin), origin, WeakPtr<WebView::WebContentClient> {});
+    };
+
+    auto own_entry = add_entry(own_origin);
+    auto other_entry = add_entry(other_origin);
+    for (auto token : { Optional<URL::BlobURLEntry::Token> {}, Optional<URL::BlobURLEntry::Token> { own_entry.token } })
+        VERIFY(stub.did_request_blob_url_entry(own_entry.url, token).entry().has_value());
+    for (auto token : { Optional<URL::BlobURLEntry::Token> {}, Optional<URL::BlobURLEntry::Token> { other_entry.token } })
+        VERIFY(!stub.did_request_blob_url_entry(other_entry.url, token).entry().has_value());
+
+    VERIFY(stub.did_request_blob_url_entry_origin(other_entry.url).origin()->is_same_origin(other_origin));
+
+    stub.did_retain_blob_url_token(iframe.id(), other_entry.token);
+    store.remove_entries({ other_entry.url }, other_origin, WeakPtr<WebView::WebContentClient> {});
+    VERIFY(!store.resolve(other_entry.url, other_entry.token).has_value());
+
+    stub.did_retain_blob_url_token(iframe.id(), own_entry.token);
+    store.remove_entries({ own_entry.url }, own_origin, WeakPtr<WebView::WebContentClient> {});
+    VERIFY(store.resolve(own_entry.url, own_entry.token).has_value());
+
+    outln("PASS: renderers cannot obtain or keep the blob URL entries of origins they do not host");
+}
+
 TEST_CASE(certificate_warning_is_for_the_current_entry)
 {
     Test::HeadlessTestEnvironment environment { "TestCertificateWarningIsForTheCurrentEntry"sv };

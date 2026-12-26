@@ -199,6 +199,14 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> BlobURLStore::resolve(Utf16String
     return entry->entry;
 }
 
+Optional<URL::Origin> BlobURLStore::origin_of_entry(URL::BlobURLEntry::Token token) const
+{
+    auto url = m_entry_urls_by_token.get(token);
+    if (!url.has_value())
+        return {};
+    return m_entries.get(*url).map([](auto const& entry) { return entry.entry.origin; });
+}
+
 bool BlobURLStore::is_entry_of_local_file_content(Utf16String const& url, URL::Origin const& origin) const
 {
     auto entry = m_entries.get(url);

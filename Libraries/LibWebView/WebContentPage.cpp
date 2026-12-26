@@ -455,6 +455,16 @@ bool WebContentPage::hosts_an_environment_with_storage_key(Web::StorageAPI::Stor
     return hosts_one;
 }
 
+bool WebContentPage::hosts_the_top_level_document_created_at(Utf16String const& url) const
+{
+    bool hosts_it = false;
+    for_each_hosted_document([&](CanonicalDocument& document) {
+        hosts_it = document.is_top_level() && document.creation_url().serialize(URL::ExcludeFragment::Yes) == url;
+        return hosts_it ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return hosts_it;
+}
+
 void WebContentPage::for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&, bool has_cross_site_ancestor)> const& callback) const
 {
     for_each_hosted_document([&](CanonicalDocument& document) {
