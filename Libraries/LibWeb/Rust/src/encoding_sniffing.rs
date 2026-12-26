@@ -102,7 +102,8 @@ pub fn sniff_encoding_before_prescan(input: &[u8], transport_layer_charset: Opti
 pub fn sniff_encoding_after_prescan(input: &[u8], document: &DocumentFacts<'_>) -> SniffedEncoding {
     // AD-HOC: The prescan algorithm gets an XML encoding when it finds no declaration, so do that here.
     if let Some(encoding) = get_an_xml_encoding(input) {
-        return SniffedEncoding::tentative(encoding);
+        // INTEROP: After the prescan, a late meta declaration cannot override an XML declaration.
+        return SniffedEncoding::certain(encoding);
     }
 
     // 6. If the HTML parser for which this algorithm is being run is associated with a Document d whose container
