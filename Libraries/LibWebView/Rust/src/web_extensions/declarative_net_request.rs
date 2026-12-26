@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::is_extension_scheme;
+use regex::bytes::{Regex, RegexBuilder};
 use serde_json::{Value, json};
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
@@ -22,6 +23,7 @@ use super::profile_files::{self, MissingDirectory};
 use super::web_request::{self, Header};
 
 const LIMIT: usize = 5000;
+const REGEX_LIMIT: usize = 1000;
 const REQUEST_METHODS: &[&str] = &[
     "connect", "delete", "get", "head", "options", "other", "patch", "post", "put",
 ];
@@ -35,7 +37,7 @@ pub fn constants() -> Value {
         "MAX_NUMBER_OF_DYNAMIC_RULES": LIMIT,
         "MAX_NUMBER_OF_SESSION_RULES": LIMIT,
         "MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES": LIMIT,
-        "MAX_NUMBER_OF_REGEX_RULES": 1000,
+        "MAX_NUMBER_OF_REGEX_RULES": REGEX_LIMIT,
         "GUARANTEED_MINIMUM_STATIC_RULES": 30000,
         "MAX_NUMBER_OF_STATIC_RULESETS": 100,
         "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": 20,
@@ -425,6 +427,44 @@ const CONDITION_FIELDS: &[&str] = &[
     "excludedTabIds",
 ];
 
+// Request filters run synchronously in the Hub. Compile them once with a non-backtracking
+// engine and bound both the source and the compiled program. Match the ASCII serialization
+// of the URL, including its percent escapes, without Unicode case folding.
+fn compile_regex(pattern: &str, sensitive: bool) -> Result<Regex, &'static str> {
+    if pattern.is_empty() || !pattern.is_ascii() {
+        return Err("syntaxError");
+    }
+    if pattern.len() > 4096 {
+        return Err("memoryLimitExceeded");
+    }
+    RegexBuilder::new(pattern)
+        .unicode(false)
+        .case_insensitive(!sensitive)
+        .size_limit(16 * 1024)
+        .build()
+        .map_err(|error| match error {
+            regex::Error::CompiledTooBig(_) => "memoryLimitExceeded",
+            _ => "syntaxError",
+        })
+}
+
+fn is_regex_supported(arguments: &[Value]) -> Result<Value, String> {
+    let [options] = arguments else {
+        return Err("Expected regex options".into());
+    };
+    let pattern = options["regex"].as_str().ok_or("Expected a regular expression")?;
+    // The engine always supports capturing groups, even when requireCapturing is omitted.
+    for key in ["isCaseSensitive", "requireCapturing"] {
+        if !matches!(options[key], Value::Null | Value::Bool(_)) {
+            return Err(format!("{key} must be a boolean"));
+        }
+    }
+    Ok(match compile_regex(pattern, options["isCaseSensitive"] == true) {
+        Ok(_) => json!({ "isSupported": true }),
+        Err(reason) => json!({ "isSupported": false, "reason": reason }),
+    })
+}
+
 fn validate_condition(condition: &Value, session: bool) -> Result<(), String> {
     let Some(fields) = condition.as_object() else {
         return Err("Missing rule condition".into());
@@ -432,9 +472,8 @@ fn validate_condition(condition: &Value, session: bool) -> Result<(), String> {
     if fields.keys().any(|key| !CONDITION_FIELDS.contains(&key.as_str())) {
         return Err("Unsupported rule condition".into());
     }
-    // FIXME: Support regexFilter and isRegexSupported().
-    if !condition["regexFilter"].is_null() {
-        return Err("Unsupported regexFilter".into());
+    if !condition["regexFilter"].is_null() && !condition["urlFilter"].is_null() {
+        return Err("urlFilter and regexFilter are mutually exclusive".into());
     }
     if !condition["urlFilter"].is_null() {
         let filter = condition["urlFilter"].as_str().ok_or("Invalid urlFilter")?;
@@ -514,12 +553,12 @@ fn validate_condition(condition: &Value, session: bool) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(PartialEq)]
 struct Rule {
     id: i64,
     priority: i64,
     kind: Kind,
     raw: Value,
+    regex: Option<Regex>,
 }
 
 fn positive(value: &Value) -> Result<i64, String> {
@@ -538,11 +577,21 @@ impl Rule {
         let priority = positive(&raw["priority"])?;
         validate_condition(&raw["condition"], session)?;
         let kind = validate_action(&raw["action"])?;
+        let condition = &raw["condition"];
+        let regex = match &condition["regexFilter"] {
+            Value::Null => None,
+            Value::String(pattern) => Some(
+                compile_regex(pattern, condition["isUrlFilterCaseSensitive"] == true)
+                    .map_err(|reason| format!("Invalid regexFilter: {reason}"))?,
+            ),
+            _ => return Err("Invalid regexFilter".into()),
+        };
         Ok(Self {
             id,
             priority,
             kind,
             raw,
+            regex,
         })
     }
 
@@ -609,6 +658,10 @@ impl Rule {
                 *last_filter = Some((filter, sensitive, matched));
                 matched
             })
+            && self
+                .regex
+                .as_ref()
+                .is_none_or(|regex| regex.is_match(request.url.as_str().as_bytes()))
     }
 }
 
@@ -639,23 +692,36 @@ impl Observations {
     }
 }
 
-fn read_dynamic(file: &Path) -> Result<Vec<Rule>, String> {
+// Another browser process can update the file. Return None if the rules on disk are
+// unchanged so reads and incremental updates can reuse the compiled expressions.
+fn read_dynamic(file: &Path, current: &[Rule]) -> Result<Option<Vec<Rule>>, String> {
     let bytes = match std::fs::read(file) {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
         Err(error) => return Err(error.to_string()),
     };
     // A malformed ruleset can be replaced by the next update. An I/O error must leave the file alone.
     let Ok(raw) = serde_json::from_slice::<Vec<Value>>(&bytes) else {
         eprintln!("Ignoring invalid dynamic request rules in {}", file.display());
-        return Ok(Vec::new());
+        return Ok(Some(Vec::new()));
     };
+    if raw.iter().eq(current.iter().map(|rule| &rule.raw)) {
+        return Ok(None);
+    }
     let count = raw.len();
+    let mut regex_count = 0;
     let mut ids = HashSet::new();
     let rules: Vec<_> = raw
         .into_iter()
         .filter_map(|value| Rule::parse(value, false).ok())
         .filter(|rule| ids.insert(rule.id))
+        .filter(|rule| {
+            if rule.regex.is_none() {
+                return true;
+            }
+            regex_count += 1;
+            regex_count <= REGEX_LIMIT
+        })
         .take(LIMIT)
         .collect();
     if rules.len() != count {
@@ -665,7 +731,7 @@ fn read_dynamic(file: &Path) -> Result<Vec<Rule>, String> {
             file.display()
         );
     }
-    Ok(rules)
+    Ok(Some(rules))
 }
 
 impl Rules {
@@ -673,10 +739,10 @@ impl Rules {
         let file = directory.map(|path| path.join("dynamic-rules.json"));
         let dynamic = file
             .as_deref()
-            .map(|file| {
-                read_dynamic(file).unwrap_or_else(|error| {
+            .and_then(|file| {
+                read_dynamic(file, &[]).unwrap_or_else(|error| {
                     eprintln!("Could not load dynamic request rules from {}: {error}", file.display());
-                    Vec::new()
+                    None
                 })
             })
             .unwrap_or_default();
@@ -690,6 +756,9 @@ impl Rules {
     }
 
     pub fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Value, String> {
+        if function == "isRegexSupported" {
+            return is_regex_supported(arguments);
+        }
         let session = matches!(function, "getSessionRules" | "updateSessionRules");
         let file = self.file.as_deref().filter(|_| !session);
         if matches!(function, "getSessionRules" | "getDynamicRules") {
@@ -699,12 +768,11 @@ impl Rules {
                 [object @ Value::Object(_)] => Some(ids(object, "ruleIds")?),
                 _ => return Err("Invalid rule filter".into()),
             };
-            if let Some(file) = file {
-                let saved = read_dynamic(file)?;
-                if self.dynamic != saved {
-                    self.dynamic = saved;
-                    self.sort_for_evaluation();
-                }
+            if let Some(file) = file
+                && let Some(saved) = read_dynamic(file, &self.dynamic)?
+            {
+                self.dynamic = saved;
+                self.sort_for_evaluation();
             }
             let current = if session { &self.session } else { &self.dynamic };
             return Ok(Value::Array(
@@ -726,15 +794,22 @@ impl Rules {
         let _lock = file
             .map(|file| profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Create))
             .transpose()?;
-        let saved = file.map(read_dynamic).transpose()?;
+        let saved = file.map(|file| read_dynamic(file, current)).transpose()?.flatten();
         let old = saved.as_ref().unwrap_or(current);
         let kept = old.iter().filter(|rule| !remove.contains(&rule.id));
         let mut unique: HashSet<_> = kept.clone().map(|rule| rule.id).collect();
+        let mut regex_count = kept.clone().filter(|rule| rule.regex.is_some()).count();
         let mut added = Vec::new();
         for raw in array(options, "addRules")? {
             let rule = Rule::parse(raw.clone(), session)?;
             if !unique.insert(rule.id) {
                 return Err(format!("Duplicate rule ID: {}", rule.id));
+            }
+            if rule.regex.is_some() {
+                regex_count += 1;
+                if regex_count > REGEX_LIMIT {
+                    return Err("Number of rules exceeds MAX_NUMBER_OF_REGEX_RULES".into());
+                }
             }
             added.push(rule);
         }

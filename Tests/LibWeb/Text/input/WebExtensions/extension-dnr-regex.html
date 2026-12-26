@@ -1,0 +1,75 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, update, isRegexSupported, unload } = await loadRulesExtension();
+        const token = crypto.randomUUID();
+        const regexFilter = `/${token}/Item-(red|blue)[0-9]+$`;
+        const url = name => httpTestServer().createEcho("GET", `/${token}/${name}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+            body: "loaded",
+        });
+        const red = await url("Item-Red10");
+        const blue = await url("Item-blue2");
+        const other = await url("Item-red3x");
+        const load = url => fetch(url).then(response => response.text(), () => "blocked");
+        const report = async label => println(`${label}: ${await load(red)}, ${await load(blue)}, ${await load(other)}`);
+        const block = extra => ({
+            id: 1,
+            action: { type: "block" },
+            condition: { regexFilter, resourceTypes: ["xmlhttprequest"], ...extra },
+        });
+        const session = rule => update("updateSessionRules", [rule]);
+
+        const support = await isRegexSupported({ regex: regexFilter, isCaseSensitive: true, requireCapturing: true });
+        println(`supported: ${support.isSupported}, reason: ${support.reason}`);
+        const invalid = await isRegexSupported({ regex: "(" }, true);
+        println(`invalid: ${invalid.isSupported}, reason: ${invalid.reason}`);
+        const large = await isRegexSupported({ regex: "[0-9]{800}" });
+        println(`large: ${large.isSupported}, reason: ${large.reason}`);
+        for (const options of [{}, { regex: "a", requireCapturing: 1 }, { regex: "a", unexpected: true }]) {
+            try {
+                await isRegexSupported(options);
+                println("accepted invalid options");
+            } catch {}
+        }
+
+        await session(block());
+        await report("default");
+        await session(block({ isUrlFilterCaseSensitive: true }));
+        await report("case-sensitive");
+        for (const extra of [
+            { regexFilter: "" }, { regexFilter: "café" }, { regexFilter: "(" },
+            { regexFilter: "[0-9]{800}" }, { urlFilter: token },
+        ]) {
+            try {
+                await session(block(extra));
+                println("accepted invalid condition");
+            } catch {}
+        }
+        await report("after rejected updates");
+        await session(block({ resourceTypes: ["image"] }));
+        await report("images only");
+
+        // Fill the session ruleset with regex rules other than the one the helper replaces.
+        const rules = Array.from({ length: 1000 }, (_, index) => ({
+            ...block({ regexFilter: `never-${index}` }),
+            id: index + 2,
+        }));
+        await update("updateSessionRules", rules);
+        try {
+            await session(block());
+            println("exceeded the session regex limit");
+        } catch {}
+        await report("at session limit");
+
+        // Dynamic rules have a separate limit.
+        await update("updateDynamicRules", [block()]);
+        await internals.restartExtensionAsAtBrowserStart(id);
+        await report("after restart");
+        await unload();
+        await report("after unload");
+    });
+</script>

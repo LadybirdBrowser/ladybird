@@ -2651,6 +2651,7 @@ dependencies = [
  "libunicode_rust",
  "liburl_rust",
  "libwebcommon_rust",
+ "regex",
  "rustc-demangle",
  "rustix",
  "serde_json",

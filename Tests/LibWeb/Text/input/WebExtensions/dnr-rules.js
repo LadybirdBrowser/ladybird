@@ -5,15 +5,18 @@ async function loadRulesExtension() {
     frame.src = `moz-extension://${uuid}/rules.html`;
     document.body.appendChild(frame);
     await loaded;
-    const update = async (method, addRules) => {
+    const call = async data => {
         const reply = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
-        frame.contentWindow.postMessage({ method, addRules }, "*");
+        frame.contentWindow.postMessage(data, "*");
         const result = await reply;
-        if (result !== "ok") throw new Error(result);
+        if (typeof result === "string" && result !== "ok") throw new Error(result);
+        return result;
     };
     return {
+        id,
         uuid,
-        update,
+        update: (method, addRules) => call({ method, addRules }),
+        isRegexSupported: (options, callback = false) => call({ method: "isRegexSupported", options, callback }),
         async unload() {
             frame.remove();
             await internals.unloadExtension(id);

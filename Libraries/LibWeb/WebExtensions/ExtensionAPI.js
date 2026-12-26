@@ -3709,6 +3709,14 @@
             // FIXME: Implement getMatchedRules, onRuleMatchedDebug, testMatchOutcome and setExtensionActionOptions.
             api.declarativeNetRequest = {
                 ...bootstrap.declarativeNetRequest,
+                isRegexSupported: method(
+                    "isRegexSupported",
+                    objectArgument(
+                        "declarativeNetRequest.isRegexSupported",
+                        ["regex", "isCaseSensitive", "requireCapturing"],
+                        "regexOptions"
+                    )
+                ),
                 getDynamicRules: getRules("getDynamicRules"),
                 getSessionRules: getRules("getSessionRules"),
                 updateDynamicRules: updateRules("updateDynamicRules"),
