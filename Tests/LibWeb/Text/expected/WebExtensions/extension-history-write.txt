@@ -13,3 +13,11 @@ rejected visitTime
 rejected extra
 visits after invalid calls: 4
 unexpected visit: false
+invalid deletion rejected
+invalid deletion rejected
+invalid deletion rejected
+pages before deletion: 2
+deleteUrl: undefined
+removed only this page: true
+kept the other page: true
+repeated removal event: false
