@@ -36,6 +36,9 @@ enum class CommandDispatch {
 };
 WEBVIEW_API bool dispatch_command(ViewImplementation&, StringView shortcut, CommandDispatch = CommandDispatch::Execute);
 
+// Whether the extension ran its action. An ordinary command, which only a shortcut can run, returns no value.
+Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const&, StringView name);
+
 WEBVIEW_API ErrorOr<void, String> toggle_sidebar(ViewImplementation&, StringView extension_id);
 
 // The user clicked the toolbar button of the extension in the tab: it opens the popup, or fires onClicked in the pages

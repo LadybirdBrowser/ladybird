@@ -512,8 +512,8 @@ public:
         Optional<String> on_shown_json;
     };
     MenuItems menu_items(StringView context_json) const;
-    // The user clicked the item with the ID, as JSON, in a menu for the context. Returns the JSON of the OnClickData of
-    // menus.onClicked, if the item is still there for the menu. The tab shows the page with the URL now.
+    // If the clicked item is still in the menu for the context, return its OnClickData, onclick document and
+    // action command as a JSON list. The tab shows the page with the URL now.
     Optional<String> click_menu_item(StringView item_id_json, StringView context_json, URL::URL const& tab_url) const;
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
     static Optional<String> check_api_request(IsPrivate, StringView namespace_name, StringView function_name, size_t arguments_length);

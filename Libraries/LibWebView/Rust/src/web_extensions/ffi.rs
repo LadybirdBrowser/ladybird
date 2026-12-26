@@ -1734,9 +1734,9 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
 }
 
 /// The user clicked the item with the ID, as JSON, in a context menu, see web_extensions_extension_menu_items(). Calls
-/// `on_info` with the JSON of a list of the OnClickData of menus.onClicked and the document whose onclick of the item
-/// runs, as the two parts of its ID or null, if the item is still there for the menu. The tab shows the page with
-/// `tab_url` now.
+/// `on_info` if the item is still there for the menu. The JSON list contains the OnClickData of menus.onClicked,
+/// the document whose onclick runs (the two parts of its ID or null), and the action command or null.
+/// The tab shows the page with `tab_url` now.
 ///
 /// # Safety
 /// `extension` must be live, the bytes must be lent for the call, and `on_info` must be safe to call with `ctx`.
@@ -1797,7 +1797,11 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
             return;
         };
         let onclick_document = menus.onclick_document(&item_id);
-        report(ctx, on_info, &json!([info, onclick_document]).to_string());
+        report(
+            ctx,
+            on_info,
+            &json!([info, onclick_document, menus.command(&item_id)]).to_string(),
+        );
     });
 }
 

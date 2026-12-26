@@ -433,7 +433,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     if (!info_json.has_value())
         return "The item is gone"_string;
     auto answer = JsonValue::from_string(*info_json);
-    if (answer.is_error() || !answer.value().is_array() || answer.value().as_array().size() != 2 || !answer.value().as_array().at(0).is_object())
+    if (answer.is_error() || !answer.value().is_array() || answer.value().as_array().size() != 3 || !answer.value().as_array().at(0).is_object())
         return "The item is gone"_string;
     Optional<Web::HTML::CrossProcessId> onclick_document;
     if (auto const& owner = answer.value().as_array().at(1); owner.is_array() && owner.as_array().size() == 2) {
@@ -451,6 +451,16 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     // NB: The third argument tells the document whose onclick of the item runs, as the pages keep their own.
     auto arguments = MUST(String::formatted("[{},{},false]", object.serialized(), tab_json.value_or("null"_string)));
     auto owner_arguments = MUST(String::formatted("[{},{},true]", object.serialized(), tab_json.value_or("null"_string)));
+    // A built-in command acts on the active tab of the menu's window, even for the tab strip
+    // menu of a different tab. A menu click also fires the usual events for its own subject.
+    if (auto const& command = answer.value().as_array().at(2); command.is_string()) {
+        auto window = ExtensionTabs::window_id_of(view);
+        if (window.has_value()) {
+            if (auto tab = ExtensionTabs::active_tab_of(*window); tab.has_value() && ExtensionTabs::is_tab_of(*extension, *tab))
+                (void)ExtensionActions::dispatch_action_command(*tab, *extension, command.as_string());
+        }
+    }
+
     auto event_name = "menus.onClicked"_string;
     auto click = make_ref_counted<WebContentPage::ExtensionClick>(Extension::allocate_event_token());
     WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {

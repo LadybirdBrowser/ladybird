@@ -342,6 +342,18 @@ String command_shortcut(Web::KeyEvent const& event)
     return shortcut.to_string_without_validation();
 }
 
+Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const& extension, StringView name)
+{
+    if (name == "_execute_sidebar_action"sv)
+        return extension.has_sidebar_action() && !toggle_sidebar(tab, extension.id()).is_error();
+    if (name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv)) {
+        auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
+                                                                                                     : "pageAction"sv;
+        return extension.action_namespace() == action && !click(tab, extension.id()).is_error();
+    }
+    return {};
+}
+
 bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDispatch dispatch)
 {
     auto target = Application::extension_registry().command_target(shortcut);
@@ -361,13 +373,8 @@ bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDi
         return true;
 
     auto const& name = target->name;
-    if (name == "_execute_sidebar_action"sv)
-        return extension->has_sidebar_action() && !toggle_sidebar(*tab, extension->id()).is_error();
-    if (name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv)) {
-        auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
-                                                                                                     : "pageAction"sv;
-        return extension->action_namespace() == action && !click(*tab, extension->id()).is_error();
-    }
+    if (auto executed = dispatch_action_command(*tab, *extension, name); executed.has_value())
+        return *executed;
 
     extension->grant_active_tab(*tab);
     auto tab_json = ExtensionTabs::tab_json(*extension, *tab);
