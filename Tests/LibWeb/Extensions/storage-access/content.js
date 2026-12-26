@@ -16,6 +16,10 @@
     addEventListener("message", async event => {
         if (event.data?.id !== id) return;
         const step = event.data.step;
+        if (step === "access levels") {
+            const levels = chrome.storage.AccessLevel;
+            report(step, `${levels?.TRUSTED_AND_UNTRUSTED_CONTEXTS}, ${levels?.TRUSTED_CONTEXTS}`);
+        }
         if (step.startsWith("local.get")) report(step, await describe(chrome.storage.local.get(null)));
         if (step.startsWith("session.get")) report(step, await describe(chrome.storage.session.get(null)));
         if (step === "setAccessLevel")

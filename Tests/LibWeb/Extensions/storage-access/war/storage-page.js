@@ -9,4 +9,8 @@ addEventListener("message", async event => {
     }
     parent.postMessage({ answer: value }, "*");
 });
-parent.postMessage({ answer: "ready" }, "*");
+const levels = browser.storage.AccessLevel;
+parent.postMessage(
+    { answer: "ready", levels: `${levels?.TRUSTED_AND_UNTRUSTED_CONTEXTS}, ${levels?.TRUSTED_CONTEXTS}` },
+    "*"
+);
