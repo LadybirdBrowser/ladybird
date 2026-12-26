@@ -1290,6 +1290,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .loading = tab.loading,
         .zoom = tab.zoom,
         .default_zoom = tab.default_zoom,
+        .zoom_is_per_tab = tab.zoom_is_per_tab,
         .last_accessed = tab.last_accessed,
         .width = tab.size.width(),
         .height = tab.size.height(),
@@ -1367,6 +1368,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::GoForward:
             action.kind = ExtensionTabsAction::Kind::GoForward;
             break;
+        case FFI::FfiTabsActionKind::SetZoomScope:
+            action.kind = ExtensionTabsAction::Kind::SetZoomScope;
+            break;
         case FFI::FfiTabsActionKind::SetZoom:
             action.kind = ExtensionTabsAction::Kind::SetZoom;
             break;
@@ -1408,6 +1412,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->auto_discardable >= 0)
             action.auto_discardable = ffi_action->auto_discardable > 0;
         action.zoom = ffi_action->zoom;
+        action.zoom_is_per_tab = ffi_action->zoom_is_per_tab;
         action.bypass_cache = ffi_action->bypass_cache;
         if (ffi_action->frame_id >= 0)
             action.frame_id = static_cast<u64>(ffi_action->frame_id);
