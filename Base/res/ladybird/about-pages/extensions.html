@@ -106,9 +106,7 @@
                             <input type="checkbox" class="extension-private-allowed" />
                             Run in private windows
                         </label>
-                        <div class="extension-detail extension-private-detail">
-                            Allows the extension to see and change what you do in private windows.
-                        </div>
+                        <div class="extension-detail extension-private-detail"></div>
                     </div>
                     <div class="extension-user-scripts">
                         <label class="extension-enabled-label">
@@ -161,63 +159,34 @@
                 return "";
             }
 
-            // The control that has the keyboard focus, by the key of its row and its class, so that it keeps the
-            // focus once the list is made anew.
-            function focusedControl() {
-                const control = document.activeElement;
-                const row = control?.closest(".extension");
-                if (!row) return null;
-                const className = [
-                    "extension-enabled",
-                    "extension-private-allowed",
-                    "extension-user-scripts-allowed",
-                    "extension-options",
-                    "extension-review",
-                    "extension-remove",
-                    "extension-permissions-summary",
-                ].find(name => control.classList.contains(name));
-                return className ? { key: row.dataset.key, className } : null;
-            }
+            // The rows by their keys. A row stays the same element for as long as its extension is listed: The browser may
+            // send the list at any time, and replacing a control between the press and the release would lose the click.
+            const rows = new Map();
 
-            function restoreFocus(focused) {
-                if (!focused) return;
-                const row = [...extensionsElement.children].find(row => row.dataset.key === focused.key);
-                const control = row?.querySelector(`.${focused.className}`);
-                // NB: A row whose controls are all disabled or hidden, as one removed while it runs, gives the focus to
-                //     Install.
-                const canTakeFocus = ":not(:disabled):not(.hidden)";
-                const fallback =
-                    row?.querySelector(`input${canTakeFocus}, button${canTakeFocus}`) ??
-                    document.querySelector("#install");
-                (control?.matches(canTakeFocus) ? control : fallback).focus();
-            }
-
-            // The rows whose permissions are shown, by the keys of their rows, so that they stay shown once the list
-            // is made anew.
-            const openPermissions = new Set();
+            const canTakeFocus = ":not(:disabled):not(.hidden)";
 
             // NB: What an extension may do is in the browser's words, and names what its manifest asks for, so all of it
             //     is set as text.
-            function renderPermissions(row, extension) {
+            function renderPermissions(row, permissions) {
+                const contents = JSON.stringify(permissions ?? null);
+                if (row.permissionsContents === contents) return;
+                row.permissionsContents = contents;
+
                 const details = row.querySelector(".extension-permissions");
-                details.open = openPermissions.has(rowKey(extension));
-                details.addEventListener("toggle", () => {
-                    if (details.open) openPermissions.add(rowKey(extension));
-                    else openPermissions.delete(rowKey(extension));
-                });
-                if (!extension.permissions) {
+                details.replaceChildren(details.querySelector("summary"));
+                if (!permissions) {
                     const error = document.createElement("p");
                     error.textContent = "Permissions unavailable.";
                     details.append(error);
                     return;
                 }
-                if (extension.permissions.length === 0) {
+                if (permissions.length === 0) {
                     const none = document.createElement("p");
                     none.textContent = "No permissions needed.";
                     details.append(none);
                     return;
                 }
-                for (const group of extension.permissions) {
+                for (const group of permissions) {
                     const heading = document.createElement("h3");
                     heading.textContent = group.heading;
                     const list = document.createElement("ul");
@@ -230,89 +199,138 @@
                 }
             }
 
+            function makeRow() {
+                const row = template.content.cloneNode(true).querySelector(".extension");
+
+                const enabled = row.querySelector(".extension-enabled");
+                enabled.addEventListener("change", () =>
+                    ladybird.sendMessage("setEnabled", { id: row.extension.id, enabled: enabled.checked })
+                );
+
+                const privateAllowed = row.querySelector(".extension-private-allowed");
+                privateAllowed.addEventListener("change", () =>
+                    ladybird.sendMessage("setPrivateBrowsingAllowed", {
+                        id: row.extension.id,
+                        allowed: privateAllowed.checked,
+                        fromFolder: !!row.extension.fromFolder,
+                    })
+                );
+
+                const userScriptsAllowed = row.querySelector(".extension-user-scripts-allowed");
+                userScriptsAllowed.addEventListener("change", event => {
+                    if (!event.isTrusted) return;
+                    ladybird.sendMessage("setUserScriptsAllowed", {
+                        id: row.extension.id,
+                        fromFolder: !!row.extension.fromFolder,
+                        allowed: userScriptsAllowed.checked,
+                    });
+                });
+
+                row.querySelector(".extension-options").addEventListener("click", () =>
+                    ladybird.sendMessage("openOptions", { id: row.extension.id })
+                );
+                row.querySelector(".extension-review").addEventListener("click", () =>
+                    ladybird.sendMessage("review", { id: row.extension.id })
+                );
+                row.querySelector(".extension-remove").addEventListener("click", () => {
+                    const { id, name } = row.extension;
+                    if (confirm(`Remove “${name}” and its data?`)) ladybird.sendMessage("remove", { id });
+                });
+                return row;
+            }
+
+            function updateRow(row, extension) {
+                row.extension = extension;
+                row.querySelector(".extension-name").textContent = extension.name;
+                const detail = row.querySelector(".extension-detail");
+                detail.textContent = `Version ${extension.version}`;
+                // Old profiles may have multiple copies with the same name and version.
+                if (extension.canReview && extension.installTime)
+                    detail.textContent += ` · Installed ${new Date(extension.installTime).toLocaleString()}`;
+                if (extension.canReview && extension.id.endsWith("@unpacked-extension"))
+                    detail.textContent += ` · Copy ${extension.id.split("@")[0]}`;
+                row.querySelector(".extension-state").textContent = describeState(extension);
+                renderPermissions(row, extension.permissions);
+
+                const enabled = row.querySelector(".extension-enabled");
+                enabled.checked = extension.enabled;
+                enabled.disabled = extension.removed || !!extension.fromFolder;
+                // NB: What is loaded from a folder is not in the profile, so there is nothing to disable or remove.
+                enabled.closest("label").classList.toggle("hidden", !!extension.fromFolder);
+
+                const privateAllowed = row.querySelector(".extension-private-allowed");
+                privateAllowed.checked = extension.privateBrowsingAllowed;
+                // NB: An extension whose manifest keeps it out of private windows cannot be let in.
+                privateAllowed.disabled = extension.removed || extension.privateBrowsingRefused;
+                let privateDetail = "Allows the extension to see and change what you do in private windows.";
+                if (extension.privateBrowsingRefused) {
+                    privateDetail = extension.permissions
+                        ? "This extension doesn’t support private windows."
+                        : "Unavailable because the extension can’t be read.";
+                }
+                row.querySelector(".extension-private-detail").textContent = privateDetail;
+
+                const scripts = row.querySelector(".extension-user-scripts");
+                const userScriptsAllowed = scripts.querySelector("input");
+                const hasUserScripts = extension.userScriptsAllowed != null;
+                scripts.classList.toggle("hidden", !hasUserScripts);
+                scripts.querySelector(".extension-detail").textContent = extension.userScriptsWarning ?? "";
+                userScriptsAllowed.checked = !!extension.userScriptsAllowed;
+                userScriptsAllowed.disabled = extension.removed || !hasUserScripts;
+
+                row.querySelector(".extension-options").classList.toggle("hidden", !extension.hasOptions);
+                row.querySelector(".extension-review").classList.toggle("hidden", !extension.canReview);
+                const remove = row.querySelector(".extension-remove");
+                // NB: A removal that is not pending is one that failed, which the user may try again.
+                remove.disabled = extension.removalPending;
+                remove.classList.toggle("hidden", !!extension.fromFolder);
+            }
+
+            let renderTimer = null;
+
             function render(extensions) {
-                const focused = focusedControl();
-                extensionsElement.replaceChildren();
+                // The list waits for the end of a press, so that the click does what the user saw.
+                clearTimeout(renderTimer);
+                if (extensionsElement.querySelector(":active")) {
+                    renderTimer = setTimeout(() => render(extensions), 50);
+                    return;
+                }
+
+                const focused = document.activeElement;
+                const focusedRow = focused?.closest(".extension");
                 emptyElement.classList.toggle("hidden", extensions.length !== 0);
 
-                for (const extension of extensions) {
-                    const row = template.content.cloneNode(true).querySelector(".extension");
-                    row.dataset.key = rowKey(extension);
-                    row.querySelector(".extension-name").textContent = extension.name;
-                    const detail = row.querySelector(".extension-detail");
-                    detail.textContent = `Version ${extension.version}`;
-                    // Old profiles may have multiple copies with the same name and version.
-                    if (extension.canReview && extension.installTime)
-                        detail.textContent += ` · Installed ${new Date(extension.installTime).toLocaleString()}`;
-                    if (extension.canReview && extension.id.endsWith("@unpacked-extension"))
-                        detail.textContent += ` · Copy ${extension.id.split("@")[0]}`;
-                    row.querySelector(".extension-state").textContent = describeState(extension);
-                    renderPermissions(row, extension);
-
-                    const enabled = row.querySelector(".extension-enabled");
-                    enabled.checked = extension.enabled;
-                    enabled.disabled = extension.removed || !!extension.fromFolder;
-                    // NB: What is loaded from a folder is not in the profile, so there is nothing to disable or remove.
-                    enabled.closest("label").classList.toggle("hidden", !!extension.fromFolder);
-                    enabled.addEventListener("change", () =>
-                        ladybird.sendMessage("setEnabled", { id: extension.id, enabled: enabled.checked })
-                    );
-
-                    const privateAllowed = row.querySelector(".extension-private-allowed");
-                    privateAllowed.checked = extension.privateBrowsingAllowed;
-                    // NB: An extension whose manifest keeps it out of private windows cannot be let in.
-                    privateAllowed.disabled = extension.removed || extension.privateBrowsingRefused;
-                    if (extension.privateBrowsingRefused) {
-                        row.querySelector(".extension-private-detail").textContent = extension.permissions
-                            ? "This extension doesn’t support private windows."
-                            : "Unavailable because the extension can’t be read.";
-                    }
-                    privateAllowed.addEventListener("change", () =>
-                        ladybird.sendMessage("setPrivateBrowsingAllowed", {
-                            id: extension.id,
-                            allowed: privateAllowed.checked,
-                            fromFolder: !!extension.fromFolder,
-                        })
-                    );
-
-                    const scripts = row.querySelector(".extension-user-scripts");
-                    if (extension.userScriptsAllowed == null) {
-                        scripts.remove();
-                    } else {
-                        scripts.querySelector(".extension-detail").textContent = extension.userScriptsWarning;
-                        const box = scripts.querySelector("input");
-                        box.checked = extension.userScriptsAllowed;
-                        box.disabled = extension.removed;
-                        box.addEventListener("change", event => {
-                            if (!event.isTrusted) return;
-                            ladybird.sendMessage("setUserScriptsAllowed", {
-                                id: extension.id,
-                                fromFolder: !!extension.fromFolder,
-                                allowed: box.checked,
-                            });
-                        });
-                    }
-
-                    const options = row.querySelector(".extension-options");
-                    options.classList.toggle("hidden", !extension.hasOptions);
-                    options.addEventListener("click", () => ladybird.sendMessage("openOptions", { id: extension.id }));
-
-                    const review = row.querySelector(".extension-review");
-                    review.classList.toggle("hidden", !extension.canReview);
-                    review.addEventListener("click", () => ladybird.sendMessage("review", { id: extension.id }));
-
-                    const remove = row.querySelector(".extension-remove");
-                    // NB: A removal that is not pending is one that failed, which the user may try again.
-                    remove.disabled = extension.removalPending;
-                    remove.classList.toggle("hidden", !!extension.fromFolder);
-                    remove.addEventListener("click", () => {
-                        const question = `Remove “${extension.name}” and its data?`;
-                        if (confirm(question)) ladybird.sendMessage("remove", { id: extension.id });
-                    });
-
-                    extensionsElement.append(row);
+                const keys = new Set(extensions.map(rowKey));
+                for (const [key, row] of rows) {
+                    if (keys.has(key)) continue;
+                    row.remove();
+                    rows.delete(key);
                 }
-                restoreFocus(focused);
+
+                let next = extensionsElement.firstElementChild;
+                for (const extension of extensions) {
+                    const key = rowKey(extension);
+                    let row = rows.get(key);
+                    if (!row) {
+                        row = makeRow();
+                        rows.set(key, row);
+                    }
+                    updateRow(row, extension);
+                    if (row === next) next = next.nextElementSibling;
+                    else extensionsElement.insertBefore(row, next);
+                }
+
+                // NB: A row whose controls are all disabled or hidden, as one removed while it runs, gives the focus to
+                //     Install.
+                if (!focusedRow) return;
+                if (focusedRow.isConnected && focused.matches(canTakeFocus)) {
+                    focused.focus();
+                    return;
+                }
+                const fallback = focusedRow.isConnected
+                    ? focusedRow.querySelector(`input${canTakeFocus}, button${canTakeFocus}`)
+                    : null;
+                (fallback ?? document.querySelector("#install")).focus();
             }
 
             document.querySelector("#install").addEventListener("click", () => ladybird.sendMessage("installFromFile"));

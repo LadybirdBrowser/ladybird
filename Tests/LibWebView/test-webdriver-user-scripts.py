@@ -123,14 +123,13 @@ def check_permission(webdriver_binary, profile, expected):
         )
         assert result == [True, expected, "Allow user scripts", True], result
         if not expected:
-            # The browser answers a refused change with the list. Asking for one more would let a late answer replace the
-            # checkbox while the test clicks it.
-            assert not command(
+            # The browser answers a refused change with the list.
+            assert command(
                 "execute/async",
                 script="""
                     const [id, done] = arguments;
-                    document.addEventListener("WebUIMessage", () =>
-                        done(document.querySelector(".extension-user-scripts-allowed").checked), {once: true});
+                    const box = document.querySelector(".extension-user-scripts-allowed");
+                    document.addEventListener("WebUIMessage", () => done(box.isConnected && !box.checked), {once: true});
                     ladybird.sendMessage("setUserScriptsAllowed", {id, allowed: true, fromFolder: false});
                 """,
                 args=[extension_id],
@@ -141,16 +140,99 @@ def check_permission(webdriver_binary, profile, expected):
             "execute/async",
             script="""
                 const [expected, done] = arguments;
-                function check() {
-                    if (document.querySelector(".extension-user-scripts-allowed").checked !== expected) return;
-                    observer.disconnect();
-                    done(true);
-                }
-                const observer = new MutationObserver(check);
-                observer.observe(document.querySelector("#extensions"), { childList: true });
+                document.addEventListener("WebUIMessage", function check({detail}) {
+                    if (!detail.data.some(item => item.userScriptsAllowed === expected)) return;
+                    document.removeEventListener("WebUIMessage", check);
+                    done(document.querySelector(".extension-user-scripts-allowed").checked === expected);
+                });
                 ladybird.sendMessage("loadExtensions");
             """,
             args=[not expected],
+        )
+
+
+def check_change_during_press(webdriver_binary, profile):
+    with browser(webdriver_binary, profile) as command:
+
+        def point(*actions):
+            mouse = {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": actions}
+            command("actions", actions=[mouse])
+
+        def space(action):
+            command("actions", actions=[{"type": "key", "id": "keyboard", "actions": [{"type": action, "value": " "}]}])
+
+        def allow_private_during_press():
+            # Answers with what the checkbox shows once the page has got the changed list.
+            return command(
+                "execute/async",
+                script="""
+                    const [id, done] = arguments;
+                    document.addEventListener("WebUIMessage", function check({detail}) {
+                        if (!detail.data.some(item => item.id === id && item.privateBrowsingAllowed)) return;
+                        document.removeEventListener("WebUIMessage", check);
+                        done(document.querySelector(".extension-private-allowed").checked);
+                    });
+                    ladybird.sendMessage("setPrivateBrowsingAllowed", {id, allowed: true, fromFolder: false});
+                """,
+                args=[extension_id],
+            )
+
+        def is_private_allowed():
+            return command(
+                "execute/async",
+                script="""
+                    const done = arguments[0];
+                    document.addEventListener("WebUIMessage", () =>
+                        done(document.querySelector(".extension-private-allowed").checked), {once: true});
+                    ladybird.sendMessage("loadExtensions");
+                """,
+                args=[],
+            )
+
+        command("url", url="about:extensions")
+        x, y = command(
+            "execute/async",
+            script="""
+                const done = arguments[0];
+                (function check() {
+                    const box = document.querySelector(".extension-private-allowed");
+                    if (!box) return requestAnimationFrame(check);
+                    const { x, y, width, height } = box.getBoundingClientRect();
+                    done([Math.round(x + width / 2), Math.round(y + height / 2)]);
+                })();
+            """,
+            args=[],
+        )
+        assert not is_private_allowed()
+        point({"type": "pointerMove", "x": x, "y": y})
+        presses = [
+            (lambda: point({"type": "pointerDown", "button": 0}), lambda: point({"type": "pointerUp", "button": 0})),
+            (lambda: space("keyDown"), lambda: space("keyUp")),
+        ]
+        for press, release in presses:
+            press()
+            assert not allow_private_during_press()
+            release()
+            assert is_private_allowed()
+
+            # The first press left the focus on the checkbox, for the Space key.
+            press()
+            release()
+            assert not is_private_allowed()
+
+        point({"type": "pointerDown", "button": 0}, {"type": "pointerMove", "x": 1, "y": 1})
+        assert not allow_private_during_press()
+        point({"type": "pointerUp", "button": 0})
+        command(
+            "execute/async",
+            script="""
+                const done = arguments[0];
+                (function check() {
+                    if (document.querySelector(".extension-private-allowed").checked) done();
+                    else requestAnimationFrame(check);
+                })();
+            """,
+            args=[],
         )
 
 
@@ -219,6 +301,7 @@ if __name__ == "__main__":
         install(profile)
         for allowed in [False, True, False]:
             check_permission(binary, profile, allowed)
+        check_change_during_press(binary, profile)
 
     with tempfile.TemporaryDirectory() as directory:
         profile = Path(directory)
