@@ -6,8 +6,6 @@
 
 #pragma once
 
-#include <LibCompositing/DisplayList/DisplayListResources.h>
-
 #include <AK/ByteBuffer.h>
 #include <AK/Error.h>
 #include <AK/HashMap.h>
@@ -45,6 +43,8 @@ sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const&, RefPtr
 
 class CanvasHost {
 public:
+    AK_ALLOC_WITH_KMALLOC;
+
     explicit CanvasHost(RefPtr<Gfx::SkiaBackendContext>);
     ~CanvasHost();
 

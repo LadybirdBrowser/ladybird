@@ -14,6 +14,7 @@
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
+#include <Compositor/CanvasHost.h>
 #include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/Direct3DCompletionFence.h>
 #include <Compositor/DisplayListRasterCache.h>
@@ -21,7 +22,6 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
 #include <Compositor/VSyncScheduler.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Forward.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/Forward.h>
@@ -42,12 +42,8 @@ public:
     static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown = false);
     ~CompositorState();
 
-    using ContextOwnerCheckResult = RustFFI::ContextOwnerCheckResult;
-
     // Takes over the connection to the Browser that this process was started with, and tells the Browser of the GPU.
     ErrorOr<void> connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode> const&);
-
-    ContextOwnerCheckResult check_context_owner(Web::CompositorContextId, WebContentClientId);
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
 
@@ -55,8 +51,6 @@ public:
 
 private:
     CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
-
-    WebContentClient* web_content_client_if_present(WebContentClientId) const;
 
     // What the compositor keeps of a context to paint and present its frames.
     struct PresentedContext {
@@ -79,7 +73,7 @@ private:
     PresentedContext& presented_context(Web::CompositorContextId);
 
     // The entry points of the hosts, which the logic in Rust talks to the process, paints and presents through. None of
-    // them calls back into that logic, except for the one that handles a message.
+    // them calls back into that logic.
     static RustFFI::FfiCompositorCoreHost core_host(CompositorState&);
     static RustFFI::FfiRasterHost raster_host(CompositorState&);
     // Makes the painter of a painting, which lives until the painting ends.
@@ -102,7 +96,7 @@ private:
 
     HashMap<Web::CompositorContextId, NonnullOwnPtr<PresentedContext>> m_presented_contexts;
 
-    HashMap<WebContentClientId, NonnullOwnPtr<WebContentClient>> m_web_content_clients;
+    HashMap<WebContentClientId, NonnullOwnPtr<CanvasHost>> m_canvas_hosts;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
 
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;

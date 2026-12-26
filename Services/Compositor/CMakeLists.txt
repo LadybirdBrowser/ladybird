@@ -18,12 +18,6 @@ set(SOURCES
     VideoFrameSkia.cpp
     VideoFrameView.cpp
     VSyncScheduler.cpp
-    WebContentClient.cpp
-)
-
-set(GENERATED_SOURCES
-    CompositorWebContentClientEndpoint.h
-    CompositorWebContentServerEndpoint.h
 )
 
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME compositor_core FEATURES allocator FFI_HEADER CompositorCoreRustFFI.h)
@@ -32,8 +26,7 @@ target_link_libraries(compositor_core INTERFACE LibCore LibGfx LibMediaCodecs)
 target_link_libraries(compositor_core INTERFACE $<LINK_ONLY:harfbuzz>)
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME compositor_core)
 
-add_library(compositorservice STATIC ${SOURCES} ${GENERATED_SOURCES})
-ladybird_generated_sources(compositorservice)
+add_library(compositorservice STATIC ${SOURCES})
 
 add_executable(Compositor main.cpp)
 

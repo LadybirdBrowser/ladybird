@@ -14,7 +14,6 @@
 #include <Compositor/DrawnResources.h>
 #include <Compositor/Forward.h>
 #include <Compositor/VideoFrameView.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Rect.h>

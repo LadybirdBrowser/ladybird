@@ -24,8 +24,6 @@ use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
 use libgfx_rust::font::FontHandle;
 use libipc_rust::CallId;
-use libipc_rust::cpp_connection::RawAttachment;
-use libipc_rust::transport::ReceivedMessage;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
@@ -159,13 +157,9 @@ pub struct FfiCompositorCoreHost {
     pub host: *mut c_void,
     /// Called on each worker thread that prepares the messages of clients, as it starts.
     pub worker_started: extern "C" fn(),
-    /// Makes what the host keeps of a client.
-    pub create_web_content_client: unsafe extern "C" fn(*mut c_void, u64),
-    pub destroy_web_content_client: unsafe extern "C" fn(*mut c_void, u64),
-    /// Takes over a message of a client that is not marked [RustReceiver], and answers false if the client misbehaved. This
-    /// is the one entry point that calls into the core.
-    pub handle_message_from_web_content:
-        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>) -> bool,
+    /// Makes what the host draws the canvases of a client with.
+    pub create_canvas_host: unsafe extern "C" fn(*mut c_void, u64),
+    pub destroy_canvas_host: unsafe extern "C" fn(*mut c_void, u64),
     /// Arguments: the end of the channel to the font service, and its catalog, whose size and generation follow.
     pub set_font_service: unsafe extern "C" fn(*mut c_void, FfiTransportHandle, NativeHandle, u64, u64),
     /// Arguments: the number of the timer, and the delay in nanoseconds. Setting a timer again replaces its delay, and
@@ -211,8 +205,7 @@ type PresentationConnection =
 impl Host {
     /// # Safety
     ///
-    /// `ffi.host` must outlive the `Host`, and none of its entry points but `handle_message_from_web_content` may call back
-    /// into the core.
+    /// `ffi.host` must outlive the `Host`, and none of its entry points may call back into the core.
     pub unsafe fn new(ffi: FfiCompositorCoreHost, resources: Rc<Resources>) -> Self {
         Self {
             ffi,
@@ -234,7 +227,7 @@ impl Host {
     pub fn add_web_content(&self, client_id: WebContentClientId, connection: Rc<WebContentConnection>) {
         self.web_contents.borrow_mut().insert(client_id, connection);
         // SAFETY: The host outlives this.
-        unsafe { (self.ffi.create_web_content_client)(self.ffi.host, client_id.0) };
+        unsafe { (self.ffi.create_canvas_host)(self.ffi.host, client_id.0) };
     }
 
     /// Closes the connections to the client.
@@ -242,7 +235,7 @@ impl Host {
         self.web_contents.borrow_mut().remove(&client_id);
         self.render_clocks.borrow_mut().remove(&client_id);
         // SAFETY: The host outlives this.
-        unsafe { (self.ffi.destroy_web_content_client)(self.ffi.host, client_id.0) };
+        unsafe { (self.ffi.destroy_canvas_host)(self.ffi.host, client_id.0) };
     }
 
     fn web_content(&self, client_id: WebContentClientId) -> Option<Rc<WebContentConnection>> {
@@ -253,22 +246,6 @@ impl Host {
     pub fn take_messages_of_web_content(&self, client_id: WebContentClientId) {
         if let Some(web_content) = self.web_content(client_id) {
             web_content.take_arrived();
-        }
-    }
-
-    /// Answers false if the client misbehaved. Nothing may borrow the core meanwhile, which the host calls into.
-    #[must_use]
-    pub fn handle_message_from_web_content(&self, client_id: WebContentClientId, message: ReceivedMessage) -> bool {
-        let (bytes, attachments) = message.into_parts();
-        let attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
-        // SAFETY: The host outlives this, and takes every attachment over.
-        unsafe {
-            (self.ffi.handle_message_from_web_content)(
-                self.ffi.host,
-                client_id.0,
-                ak::Span::new(bytes.as_ref()),
-                ak::Span::new(&attachments),
-            )
         }
     }
 

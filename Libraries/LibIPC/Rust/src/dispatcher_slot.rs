@@ -130,7 +130,7 @@ impl<Local: Endpoint, Peer: Endpoint> ArrivedMessages<'_, Local, Peer> {
     }
 
     /// Leaves the messages that remain, without asking for a dispatch that takes them. The caller has one made.
-    pub fn leave_messages(mut self) {
+    pub fn leave_messages(&mut self) {
         self.leaves_messages = true;
     }
 

@@ -19,6 +19,5 @@ class CanvasHost;
 class CompositorState;
 class DisplayListRasterCache;
 class SkiaPainter;
-class WebContentClient;
 
 }
