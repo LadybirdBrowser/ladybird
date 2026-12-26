@@ -52,6 +52,7 @@ use crate::css::style::custom_property_environments::environment_identity;
 use crate::css::style::engine_calls::{
     held_environment, set_element_custom_property_data, set_pseudo_element_custom_property_data,
 };
+use crate::css::style::font_computer::has_flown_style_update;
 use crate::css::style::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::Application;
@@ -60,7 +61,7 @@ use crate::css::style::sheet_input;
 use crate::css::style::style_computer::{
     self, engine_custom_property_declarations_over, engine_custom_property_environment, environment_engine_hands_down,
     inheritable_custom_property_environment, is_engine_custom_property_environment, note_custom_property_environments,
-    optional_identity,
+    optional_identity, record_published_style_to_recompute,
 };
 use crate::css::style::style_invalidation::StyleInvalidation;
 use crate::css::style::style_nodes::node_for_style_node;
@@ -685,6 +686,55 @@ pub(crate) fn set_style_uses_tree_counting_function(element: NodeRef) {
         && let Some(core) = parent.element_core()
     {
         core.set_flag(ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION, true);
+    }
+}
+
+pub(super) fn invalidate_style_after_children_changed(main_thread: &MainThread<'_>, element: NodeRef) {
+    // NB: The style update that flew counted the children as they were when it was sealed, and a child whose
+    //     style it found to read its place among them is known to only once its drain installs that style.
+    let document = element.document();
+    if has_flown_style_update(document)
+        && let Some(style_node) = element.style_node_id()
+    {
+        sheet_input::host_of(document)
+            .engine_memo()
+            .parents_whose_children_changed_beside_flown_transaction
+            .borrow_mut()
+            .insert(style_node);
+    }
+    restyle_children_reading_sibling_position(main_thread, element);
+}
+
+/// Has the engine recompute the children of `parent` whose style reads their place among their siblings.
+fn restyle_children_reading_sibling_position(main_thread: &MainThread<'_>, parent: NodeRef) {
+    let child_style_uses_tree_counting_function = parent
+        .element_core()
+        .is_some_and(|core| core.flags() & ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION != 0);
+    if !child_style_uses_tree_counting_function {
+        return;
+    }
+    for child in parent.children() {
+        if child
+            .element_core()
+            .is_some_and(|core| core.style_flags() & ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION != 0)
+        {
+            record_published_style_to_recompute(main_thread, child);
+        }
+    }
+}
+
+/// Counts the children again that changed beside the transaction that flew, behind the writes made beside it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_restyle_children_changed_beside_flown_transaction(document: EntryNode<'_>) {
+    let (main_thread, document) = document.enter();
+    let parents = sheet_input::host_of(document)
+        .engine_memo()
+        .parents_whose_children_changed_beside_flown_transaction
+        .take();
+    for parent in parents {
+        if let Some(parent) = node_for_style_node(document, parent.raw()) {
+            restyle_children_reading_sibling_position(&main_thread, parent);
+        }
     }
 }
 

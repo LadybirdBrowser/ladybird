@@ -1354,15 +1354,17 @@ pub extern "C" fn style_engine_set_element_inline_style_properties(
     host: &DocumentHost,
     node: u32,
     block: Option<&crate::css::declaration_block::DeclarationBlock>,
-) -> bool {
+) {
     use crate::css::declaration_block::DeclarationBlock;
     let Some(node) = StyleNodeID::from_raw(node) else {
-        return false;
+        return;
     };
-    let has_transitions = block.is_some_and(DeclarationBlock::declares_transitions);
     let reads_attributes = block.is_some_and(DeclarationBlock::reads_attributes);
     let declares_custom = block.is_some_and(DeclarationBlock::has_custom_properties);
     let memo = host.engine_memo();
+    if block.is_some_and(DeclarationBlock::declares_transitions) {
+        memo.css_transitions_may_observe_style_changes.set(true);
+    }
     let previous_had_custom = memo.projection.borrow().inline_declarations_has_custom_properties(node);
 
     // OPTIMIZATION: Defer freezing a mutable inline declaration block into a packed
@@ -1371,7 +1373,7 @@ pub extern "C" fn style_engine_set_element_inline_style_properties(
     if !reads_attributes && !declares_custom && !previous_had_custom {
         let staged = block.filter(|block| !block.is_empty()).cloned();
         memo.unpublished.borrow_mut().inline_declarations.insert(node, staged);
-        return has_transitions;
+        return;
     }
 
     memo.unpublished.borrow_mut().inline_declarations.remove(&node);
@@ -1391,10 +1393,9 @@ pub extern "C" fn style_engine_set_element_inline_style_properties(
             super::engine_calls::EngineWrite::InlineCustomProperties { node, data },
         );
     }
-    has_transitions
 }
 
-/// Registers borrowed presentation hints and returns whether they can define transitions.
+/// Registers borrowed presentation hints.
 ///
 /// # Safety
 /// `host` must be a live document host, on its document's thread. `properties` must borrow `count`
@@ -1406,10 +1407,10 @@ pub unsafe extern "C" fn style_engine_set_element_presentational_hint_properties
     kind: FfiElementDeclarationKind,
     properties: *const c_void,
     count: usize,
-) -> bool {
+) {
     use crate::css::declaration_block::{FfiDeclaredProperty, declaration_from_view};
     let Some(node) = StyleNodeID::from_raw(node) else {
-        return false;
+        return;
     };
     let properties = if count == 0 {
         &[]
@@ -1425,15 +1426,12 @@ pub unsafe extern "C" fn style_engine_set_element_presentational_hint_properties
             .iter()
             .map(|property| unsafe { declaration_from_view(property) }),
     );
-    queue_presentational_hints(host, node, kind, hints)
+    queue_presentational_hints(host, node, kind, hints);
 }
 
 /// Publishes the presentation attributes of an SVG element whose hints all come from its own attributes.
 #[unsafe(no_mangle)]
-pub extern "C" fn style_engine_publish_svg_presentation_attributes(
-    host: &DocumentHost,
-    element: EntryNode<'_>,
-) -> bool {
+pub extern "C" fn style_engine_publish_svg_presentation_attributes(host: &DocumentHost, element: EntryNode<'_>) {
     let (main_thread, element) = element.enter();
     let node = element
         .style_node_id()
@@ -1451,7 +1449,7 @@ pub extern "C" fn style_engine_publish_svg_presentation_attributes(
             value: value.clone(),
         }))
     });
-    queue_presentational_hints(host, node, FfiElementDeclarationKind::SvgPresentationAttribute, hints)
+    queue_presentational_hints(host, node, FfiElementDeclarationKind::SvgPresentationAttribute, hints);
 }
 
 fn queue_presentational_hints(
@@ -1459,8 +1457,10 @@ fn queue_presentational_hints(
     node: StyleNodeID,
     kind: FfiElementDeclarationKind,
     hints: DeclarationBlockBuilder,
-) -> bool {
-    let has_transitions = declares_transitions(hints.properties.iter().map(DeclaredProperty::borrowed));
+) {
+    if declares_transitions(hints.properties.iter().map(DeclaredProperty::borrowed)) {
+        host.engine_memo().css_transitions_may_observe_style_changes.set(true);
+    }
     super::engine_calls::queue(
         host,
         super::engine_calls::EngineWrite::PresentationalHints {
@@ -1469,7 +1469,6 @@ fn queue_presentational_hints(
             properties: hints.properties.into_boxed_slice(),
         },
     );
-    has_transitions
 }
 
 /// The record of the document's own style, whose computed values are `values`, with the flags
