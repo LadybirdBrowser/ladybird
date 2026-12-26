@@ -15,6 +15,10 @@ click without host access: ""
 onClicked without host access: {"menuItemId":"everywhere","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
 tab without host access has url: false, title: false
 contextMenus.onHidden: true
+bookmark: Bookmark item, without permission: false
+bookmarkShown: true, no tab: true, {"menuIds":["bookmark"],"contexts":["bookmark"],"editable":false}
+click bookmark: ""
+bookmarkClicked: true, no tab: true, {"menuItemId":"bookmark","editable":false,"modifiers":[],"button":0}
 without host access: Everywhere
 image: Parent, Child (child)
 without host access: Everywhere
