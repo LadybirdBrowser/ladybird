@@ -57,7 +57,7 @@ protected:
 
 class DisplayListPainterResources final : public PainterResources {
 public:
-    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnFonts const&, DisplayListRasterCache&, DrawnResources const* = nullptr);
+    DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext>, DrawnResources const&, DisplayListRasterCache&);
 
     RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return m_skia_backend_context; }
     Gfx::Font const* font(Compositing::FontResourceId) const override;
@@ -69,9 +69,8 @@ public:
 
 private:
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
-    DrawnFonts const& m_fonts;
+    DrawnResources const& m_drawn_resources;
     DisplayListRasterCache& m_raster_cache;
-    DrawnResources const* m_drawn_resources { nullptr };
 };
 
 struct PainterOptions {

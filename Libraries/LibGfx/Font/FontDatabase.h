@@ -31,7 +31,6 @@ void install_fonts_of_this_process(Optional<StringView> uri = {});
 bool is_installed();
 
 RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16 width, u8 slope);
-RefPtr<Typeface> get_typeface_by_id(SystemFontIdentifier);
 RefPtr<Typeface> get_typeface_by_local_name(Utf16FlyString const&);
 // The installed family that the platform matches for a family name: for a generic family, such as 'sans-serif', or for
 // a family that the platform substitutes another for, such as a metric-compatible family for 'Arial'.

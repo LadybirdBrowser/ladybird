@@ -127,8 +127,6 @@ public:
         }
 
         ReadonlyBytes bytes() const;
-        // Encodes what another process makes the same typeface from.
-        void encode_for_ipc(IPC::Encoder&, u32 ttc_index) const;
 
         Storage storage;
         Optional<ByteString> file_path;
@@ -176,6 +174,9 @@ public:
 
     Optional<SystemFontIdentifier> system_font_identifier() const;
 
+    // The typeface that another process makes of what this one sends of it.
+    NonnullRefPtr<Typeface const> round_trip_through_ipc_for_testing() const;
+
     // Whether the face has a cmap subtable of the Windows symbol encoding, which marks a font of symbols rather than of
     // text, even where its other subtables map letters (to ornaments, e.g.).
     bool is_symbol_font() const { return facts().is_symbol_font; }
@@ -192,34 +193,9 @@ public:
     // caller releases it. Null for any other typeface.
     void const* create_core_text_font() const;
 #endif
-
-    // How a typeface is encoded for another process.
-    enum class FontDataFormat : u8 {
-        RawFontData,
-        MappedFile,
-        SystemUIFont,
-        SystemFontId,
-        PlatformFontName,
-    };
 };
 
 }
 
 template<>
 inline constexpr bool AllocatedWithCustomAllocator<Gfx::Typeface> = true;
-
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, Gfx::Typeface const&);
-
-template<>
-ErrorOr<NonnullRefPtr<Gfx::Typeface const>> decode(Decoder&);
-
-template<>
-ErrorOr<void> encode(Encoder&, Gfx::SystemUIFontStyle const&);
-
-template<>
-ErrorOr<Gfx::SystemUIFontStyle> decode(Decoder&);
-
-}

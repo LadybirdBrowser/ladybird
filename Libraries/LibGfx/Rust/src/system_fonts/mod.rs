@@ -48,7 +48,6 @@ use client::FontServiceClient;
 use hashbrown::HashMap;
 use libcore_rust::anonymous_buffer::SharedMemoryHandle;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
-use matcher::PlatformFontName;
 use path_font_provider::PathFontProvider;
 use shared_font_provider::SharedFontProvider;
 use std::ffi::c_void;
@@ -150,17 +149,12 @@ fn into_raw_or_null(typeface: Option<Arc<Typeface>>) -> *const Typeface {
     typeface.map_or(ptr::null(), Arc::into_raw)
 }
 
-/// The system UI font of a design, by a `SystemUiFontKind`, whose reference the caller gets, or null. The process may not
-/// have installed fonts yet.
+/// The system UI font of a design, whose reference the caller gets, or null. The process may not have installed fonts
+/// yet.
 #[unsafe(no_mangle)]
-pub extern "C" fn system_fonts_rust_system_ui_typeface(kind: u8, style: &FfiFaceStyle) -> *const Typeface {
-    into_raw_or_null(SystemUiFontKind::from_repr(kind).and_then(|kind| matcher::system_ui_typeface(kind, *style)))
-}
-
-/// The installed font that has a PostScript name, whose reference the caller gets, or null. The process may not have
-/// installed fonts yet.
-#[unsafe(no_mangle)]
-pub extern "C" fn system_fonts_rust_open_platform_font(postscript_name: Span<u8>) -> *const Typeface {
-    let name = str::from_utf8(postscript_name.as_slice()).ok();
-    into_raw_or_null(name.and_then(|name| matcher::open_platform_font(&PlatformFontName(name.to_string()), None)))
+pub extern "C" fn system_fonts_rust_system_ui_typeface(
+    kind: SystemUiFontKind,
+    style: &FfiFaceStyle,
+) -> *const Typeface {
+    into_raw_or_null(matcher::system_ui_typeface(kind, *style))
 }

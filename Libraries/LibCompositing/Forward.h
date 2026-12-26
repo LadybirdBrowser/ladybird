@@ -21,7 +21,6 @@ struct UIOverlays;
 
 struct Canvas2DCommandStreamSegment;
 struct DisplayListGlyph;
-class RegisteredTypefaces;
 enum class CompositorScrollNodeKind : u8;
 
 }

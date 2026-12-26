@@ -11,6 +11,7 @@ use crate::core::web_content_connection::WebContentConnection;
 use crate::hosted_connection::HostedConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use crate::raster_host::NativeHandle;
+use crate::resources::{DrawnFont, Resources};
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::SetFontService;
@@ -21,6 +22,7 @@ use libcompositing_rust::ipc_types::{
 };
 use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
+use libgfx_rust::font::FontHandle;
 use libipc_rust::CallId;
 use libipc_rust::cpp_connection::RawAttachment;
 use libipc_rust::transport::ReceivedMessage;
@@ -141,7 +143,7 @@ pub struct DisplayTickResult {
 /// A label of an overlay as the host shaped it, lent for the call it is handed to.
 #[repr(C)]
 pub struct FfiOverlayLabel<'a> {
-    pub font_id: u64,
+    pub font: *const DrawnFont,
     pub glyph_ids: ak::Span<'a, u32>,
     pub glyph_x_positions: ak::Span<'a, f32>,
     pub width: f32,
@@ -172,11 +174,9 @@ pub struct FfiCompositorCoreHost {
     pub cancel_timer: unsafe extern "C" fn(*mut c_void, u64),
     /// The timer is not set again, so the host forgets it.
     pub destroy_timer: unsafe extern "C" fn(*mut c_void, u64),
-    /// Arguments: the context, whether a font family is given, the font family, the font size in points, the device
+    /// Arguments: whether a font family is given, the font family, the font size in points, the device
     /// pixel ratio, the text, and what receives the shaped label, which is not called where no font draws the label.
     pub shape_overlay_label: unsafe extern "C" fn(
-        *mut c_void,
-        u64,
         bool,
         ak::Span<'_, u8>,
         f32,
@@ -189,6 +189,7 @@ pub struct FfiCompositorCoreHost {
 
 pub struct Host {
     ffi: FfiCompositorCoreHost,
+    resources: Rc<Resources>,
     display_tick_requests: RefCell<Vec<CompositorContextId>>,
     timer_numbers: RefCell<TimerNumbers>,
     web_contents: RefCell<HashMap<WebContentClientId, Rc<WebContentConnection>>>,
@@ -212,9 +213,10 @@ impl Host {
     ///
     /// `ffi.host` must outlive the `Host`, and none of its entry points but `handle_message_from_web_content` may call back
     /// into the core.
-    pub unsafe fn new(ffi: FfiCompositorCoreHost) -> Self {
+    pub unsafe fn new(ffi: FfiCompositorCoreHost, resources: Rc<Resources>) -> Self {
         Self {
             ffi,
+            resources,
             display_tick_requests: RefCell::new(Vec::new()),
             timer_numbers: RefCell::default(),
             web_contents: RefCell::default(),
@@ -466,23 +468,24 @@ impl OverlayLabelShaper for ContextOverlayLabelShaper<'_> {
     ) -> Option<OverlayLabel> {
         unsafe extern "C" fn receive(receiver: *mut c_void, label: *const FfiOverlayLabel<'_>) {
             // SAFETY: The receiver is the label below, and the host lends the shaped label for the call.
-            let (receiver, label) = unsafe { (&mut *receiver.cast::<Option<OverlayLabel>>(), &*label) };
-            *receiver = Some(OverlayLabel {
-                font_id: label.font_id,
+            let (receiver, label) = unsafe { (&mut *receiver.cast::<Option<(FontHandle, OverlayLabel)>>(), &*label) };
+            // SAFETY: The host lends a live font with the label.
+            let font = unsafe { FontHandle::retain(label.font.cast()) };
+            let label = OverlayLabel {
+                font_id: font.id().0,
                 glyph_ids: label.glyph_ids.as_slice().to_vec(),
                 glyph_x_positions: label.glyph_x_positions.as_slice().to_vec(),
                 width: label.width,
                 ascent: label.ascent,
                 descent: label.descent,
                 font_ascent: label.font_ascent,
-            });
+            };
+            *receiver = Some((font, label));
         }
-        let mut label: Option<OverlayLabel> = None;
-        // SAFETY: The host outlives this, shapes synchronously and never calls back into the core.
+        let mut label: Option<(FontHandle, OverlayLabel)> = None;
+        // SAFETY: The host shapes synchronously, and never calls back into the core.
         unsafe {
             (self.host.ffi.shape_overlay_label)(
-                self.host.ffi.host,
-                self.context_id.0,
                 font_family.is_some(),
                 ak::Span::new(font_family.unwrap_or_default().as_bytes()),
                 font_size_in_points,
@@ -492,6 +495,10 @@ impl OverlayLabelShaper for ContextOverlayLabelShaper<'_> {
                 receive,
             );
         }
-        label
+        let (font, label) = label?;
+        self.host
+            .resources
+            .add_overlay_font(self.context_id, font)
+            .then_some(label)
     }
 }

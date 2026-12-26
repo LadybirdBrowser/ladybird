@@ -29,7 +29,7 @@ use crate::compositor_connection::{CompositorConnection, SharedBuffer};
 use super::stream::{Canvas2DStream, flush, shared_stream};
 
 unsafe extern "C" {
-    fn web_canvas_2d_connection_post_stream_batch_fonts_and_image_frames(
+    fn web_canvas_2d_connection_register_fonts_and_image_frames(
         connection: *mut c_void,
         fonts: *const *const c_void,
         font_count: usize,
@@ -78,7 +78,7 @@ impl CompositorConnection {
         canvas_id.map(CanvasId)
     }
 
-    pub(crate) fn post_stream_batch_fonts_and_image_frames(
+    pub(crate) fn register_fonts_and_image_frames(
         self,
         fonts: &[&FontHandle],
         image_frames: &[&ImageFrameHandle],
@@ -86,7 +86,7 @@ impl CompositorConnection {
         let fonts: Vec<*const c_void> = fonts.iter().map(|font| font.as_raw()).collect();
         let image_frames: Vec<*const c_void> = image_frames.iter().map(|frame| frame.as_raw()).collect();
         unsafe {
-            web_canvas_2d_connection_post_stream_batch_fonts_and_image_frames(
+            web_canvas_2d_connection_register_fonts_and_image_frames(
                 self.as_ptr(),
                 fonts.as_ptr(),
                 fonts.len(),

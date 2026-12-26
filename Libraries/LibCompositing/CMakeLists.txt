@@ -1,8 +1,6 @@
 set(SOURCES
     CanvasColorSpace.cpp
     DisplayList/DisplayListResourceEncoding.cpp
-    DisplayList/DisplayListResources.cpp
-    DisplayList/RegisteredTypefaces.cpp
     DisplayList/RustFFIAssertions.cpp
     Scrolling/SmoothScrollAnimation.cpp
     UIOverlays.cpp

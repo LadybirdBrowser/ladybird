@@ -9,7 +9,6 @@
 #include <AK/Optional.h>
 #include <AK/Vector.h>
 #include <LibGfx/FourCC.h>
-#include <LibIPC/Forward.h>
 
 namespace Gfx {
 
@@ -60,15 +59,5 @@ struct FontVariationSettings {
 
     bool is_empty() const { return axes.is_empty(); }
 };
-
-}
-
-namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder&, Gfx::FontVariationSettings const&);
-
-template<>
-ErrorOr<Gfx::FontVariationSettings> decode(Decoder&);
 
 }

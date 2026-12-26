@@ -53,6 +53,7 @@ mod system_fonts;
 pub mod text_layout;
 mod text_shaping;
 pub mod typeface;
+pub mod typeface_source;
 pub mod woff;
 pub mod woff2;
 pub mod yuv;

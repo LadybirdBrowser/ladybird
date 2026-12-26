@@ -263,7 +263,7 @@ impl ContextRef {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Encode, Decode)]
 #[repr(transparent)]
 pub struct FontResourceId(pub u64);
 ffi_bytes_fields!(FontResourceId(0));

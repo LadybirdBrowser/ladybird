@@ -162,7 +162,6 @@ pub(crate) fn with_drawn_resources(
     mut image_frame_ids: Vec<u64>,
     clip_path_identities: &[u64],
     layer_filter_cache_keys: &[u64],
-    keep_described_fonts: bool,
     retain: impl FnOnce(DrawnResourceIds<'_>),
 ) {
     let ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| summary.map_or(&[][..], ids_of);
@@ -172,7 +171,6 @@ pub(crate) fn with_drawn_resources(
         union_of_drawn_ids(ids(|s| &s.video_sink_handles), previous_ids(|s| &s.video_sink_handles));
     image_frame_ids.extend_from_slice(previous_ids(|s| &s.image_frame_ids));
     retain(DrawnResourceIds {
-        keep_described_fonts,
         font_ids: &font_ids,
         image_frame_ids: &image_frame_ids,
         video_sink_handles: &video_sink_handles,
@@ -417,7 +415,7 @@ impl CompositorCore {
         if let Some(presenting) = self.presenting_of(context_id) {
             presenting.borrow_mut().stop_presenting_to_client();
         }
-        self.keep_only_drawn_resources_inner(context_id, true);
+        self.keep_only_drawn_resources_inner(context_id);
         self.finish_entry(now);
     }
 
@@ -785,10 +783,10 @@ impl CompositorCore {
     /// others.
     pub fn keep_only_drawn_resources(&self, context_id: CompositorContextId) {
         let _entered = self.enter();
-        self.keep_only_drawn_resources_inner(context_id, false);
+        self.keep_only_drawn_resources_inner(context_id);
     }
 
-    fn keep_only_drawn_resources_inner(&self, context_id: CompositorContextId, keep_described_fonts: bool) {
+    fn keep_only_drawn_resources_inner(&self, context_id: CompositorContextId) {
         self.update_still_images_drawn_by(context_id);
         self.update_animated_images_in_view_of(context_id);
         let Some(context) = self.context_if_present(context_id) else {
@@ -810,7 +808,6 @@ impl CompositorCore {
             context.image_frame_ids_drawn(),
             &context.clip_path_identities_drawn(),
             &context.layer_filter_cache_keys_drawn(),
-            keep_described_fonts,
             |ids| self.raster.keep_only_drawn_resources(context_id, &ids),
         );
         if let Some(presenting) = presenting {

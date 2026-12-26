@@ -46,7 +46,7 @@ sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const& frame, 
 
 Gfx::Font const* CanvasHost::Canvas2DPainterResources::font(Compositing::FontResourceId id) const
 {
-    return m_host.m_canvas_2d_fonts ? m_host.m_canvas_2d_fonts->fonts.get(id.value()).value_or(nullptr) : nullptr;
+    return m_host.m_canvas_2d_resources ? m_host.m_canvas_2d_resources->font(id) : nullptr;
 }
 
 Optional<DrawnImageFrame> CanvasHost::Canvas2DPainterResources::image_frame(Compositing::ImageFrameResourceId id) const
@@ -100,28 +100,6 @@ bool CanvasHost::create_webgl_context(Compositing::CanvasId canvas_id, OpenGLCon
 void CanvasHost::destroy_webgl_context(Compositing::CanvasId canvas_id)
 {
     m_webgl_contexts.remove(canvas_id);
-}
-
-bool CanvasHost::describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const& fonts, Compositing::RegisteredTypefaces const& registered_typefaces)
-{
-    if (!m_described_canvas_2d_fonts.add_described_fonts_made_of_registered_typefaces(fonts, registered_typefaces))
-        return false;
-    Vector<u64> described_font_ids;
-    described_font_ids.ensure_capacity(fonts.size());
-    for (auto const& font : fonts)
-        described_font_ids.unchecked_append(font.id.value());
-    (void)m_described_canvas_2d_fonts.retain_only(described_font_ids);
-    return true;
-}
-
-NonnullOwnPtr<Canvas2DFonts> CanvasHost::keep_canvas_2d_fonts(ReadonlySpan<u64> font_ids) const
-{
-    auto fonts = make<Canvas2DFonts>();
-    for (auto id : font_ids) {
-        if (Compositing::FontResourceId font_id { id }; m_described_canvas_2d_fonts.contains(font_id))
-            fonts->fonts.set(id, m_described_canvas_2d_fonts.font(font_id));
-    }
-    return fonts;
 }
 
 NonnullOwnPtr<SkiaPainter> CanvasHost::create_2d_painter(Gfx::PaintingSurface& surface)

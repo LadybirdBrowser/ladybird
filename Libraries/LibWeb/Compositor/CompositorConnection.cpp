@@ -233,8 +233,7 @@ static bool register_typefaces_of_fonts_with_compositor(IPC::ThreadSafeMessagePo
         auto const& typeface = font->typeface();
         if (resources->value.typeface_ids.contains(typeface.id()))
             continue;
-        auto encoded_message = MUST(Messages::CompositorWebContentServer::RegisterTypeface::static_encode(Compositing::TypefaceRegistration { typeface.id(), typeface }));
-        if (!poster.try_post(encoded_message))
+        if (!Layout::RustFFI::render_compositor_poster_register_typeface(poster.to_ffi_with_one_reference(), &typeface))
             return false;
         resources->value.typeface_ids.set(typeface.id());
     }
@@ -294,35 +293,12 @@ static bool register_image_frames_with_compositor(IPC::ThreadSafeMessagePoster& 
     return register_images_with_compositor(poster, images);
 }
 
-static Vector<Compositing::DisplayListFontDescription> descriptions_of_fonts(ReadonlySpan<Gfx::Font const*> fonts)
-{
-    Vector<Compositing::DisplayListFontDescription> descriptions;
-    descriptions.ensure_capacity(fonts.size());
-    for (auto const* font : fonts)
-        descriptions.unchecked_append(Compositing::DisplayListFontDescription::of(*font));
-    return descriptions;
-}
-
 // Shared memory Rust writes a message into, which stays mapped until Rust releases it.
 struct SharedBufferForRust {
     AK_ALLOC_WITH_KMALLOC;
 
     Core::AnonymousBuffer buffer;
 };
-
-// Registers what `fonts` and `images` need registered, posts the descriptions of `fonts` for the context to
-// hold, and answers whether the compositor could still be reached.
-static bool post_fonts_and_register_images(IPC::ThreadSafeMessagePoster& poster, Web::CompositorContextId context_id, ReadonlySpan<Gfx::Font const*> fonts, ReadonlySpan<FfiDrawnImage> images)
-{
-    if (!register_images_with_compositor(poster, images))
-        return false;
-    if (fonts.is_empty())
-        return true;
-    if (!register_typefaces_of_fonts_with_compositor(poster, fonts))
-        return false;
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::DescribeDisplayListFonts::static_encode(context_id, descriptions_of_fonts(fonts)));
-    return poster.try_post(encoded_message);
-}
 
 static Atomic<u64> s_next_connection_serial { 1 };
 
@@ -417,20 +393,12 @@ RefPtr<IPC::ThreadSafeMessagePoster> CompositorConnection::poster_while_composit
     return m_poster;
 }
 
-bool CompositorConnection::post_canvas_2d_stream_batch_fonts_and_image_frames(ReadonlySpan<Gfx::Font const*> fonts, ReadonlySpan<Gfx::DecodedImageFrame const*> image_frames)
+bool CompositorConnection::register_fonts_and_image_frames(ReadonlySpan<Gfx::Font const*> fonts, ReadonlySpan<Gfx::DecodedImageFrame const*> image_frames)
 {
-    if (!register_typefaces_of_fonts_with_compositor(*m_poster, fonts) || !register_image_frames_with_compositor(*m_poster, image_frames)) {
-        did_lose_compositor();
-        return false;
-    }
-    if (fonts.is_empty())
+    if (register_typefaces_of_fonts_with_compositor(*m_poster, fonts) && register_image_frames_with_compositor(*m_poster, image_frames))
         return true;
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::DescribeCanvas2dFonts::static_encode(descriptions_of_fonts(fonts)));
-    if (!m_poster->try_post(encoded_message)) {
-        did_lose_compositor();
-        return false;
-    }
-    return true;
+    did_lose_compositor();
+    return false;
 }
 
 void CompositorConnection::did_fail_to_post_canvas_2d_message()
@@ -927,7 +895,7 @@ bool CompositorConnection::can_send_message_to_compositor() const
 
 }
 
-extern "C" WEB_API bool web_compositor_post_fonts_and_images(void* poster, u64 context_id, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count);
+extern "C" WEB_API bool web_compositor_register_fonts_and_images(void* poster, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count);
 extern "C" WEB_API bool web_compositor_create_shared_buffer(size_t size, Web::Compositor::FfiSharedBuffer* out);
 extern "C" WEB_API void web_compositor_shared_buffer_release(void* owner);
 extern "C" WEB_API Core::Handle::NativeType web_compositor_shared_buffer_clone_descriptor(void* owner);
@@ -937,15 +905,13 @@ extern "C" WEB_API bool web_compositor_connection_for_sync_requests(Web::Composi
 extern "C" WEB_API bool web_compositor_connection_register_image_frames(Web::Compositor::CompositorConnection*, void const* const* image_frames, size_t image_frame_count);
 extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request);
 extern "C" WEB_API void web_screenshot_request_destroy(void* request);
-extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count, void const* target_bitmap);
+extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* target_bitmap);
 
-extern "C" WEB_API bool web_compositor_post_fonts_and_images(void* poster, u64 context_id, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count)
+extern "C" WEB_API bool web_compositor_register_fonts_and_images(void* poster, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count)
 {
-    return Web::Compositor::post_fonts_and_register_images(
-        *static_cast<IPC::ThreadSafeMessagePoster*>(poster),
-        Web::CompositorContextId { context_id },
-        { reinterpret_cast<Gfx::Font const* const*>(fonts), font_count },
-        { images, image_count });
+    auto& message_poster = *static_cast<IPC::ThreadSafeMessagePoster*>(poster);
+    return Web::Compositor::register_typefaces_of_fonts_with_compositor(message_poster, { reinterpret_cast<Gfx::Font const* const*>(fonts), font_count })
+        && Web::Compositor::register_images_with_compositor(message_poster, { images, image_count });
 }
 
 extern "C" WEB_API bool web_compositor_create_shared_buffer(size_t size, Web::Compositor::FfiSharedBuffer* out)
@@ -1023,20 +989,13 @@ extern "C" WEB_API void web_screenshot_request_destroy(void* request)
     delete static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request);
 }
 
-extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count, void const* target_bitmap)
+extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* target_bitmap)
 {
-    auto& message_poster = *static_cast<IPC::ThreadSafeMessagePoster*>(poster);
-    ReadonlySpan<Gfx::Font const*> staged_fonts { reinterpret_cast<Gfx::Font const* const*>(fonts), font_count };
-    if (!Web::Compositor::register_typefaces_of_fonts_with_compositor(message_poster, staged_fonts))
-        return false;
-    ReadonlySpan<Web::Compositor::FfiDrawnImage> staged_images { images, image_count };
-    if (!Web::Compositor::register_images_with_compositor(message_poster, staged_images))
-        return false;
     Optional<Gfx::ShareableBitmap> target;
     if (target_bitmap)
         target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, Web::Compositor::descriptions_of_fonts(staged_fonts), move(target)));
-    return message_poster.try_post(encoded_message);
+    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, move(target)));
+    return static_cast<IPC::ThreadSafeMessagePoster*>(poster)->try_post(encoded_message);
 }
 
 extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::Handle::NativeType encoded_data, u64 encoded_data_size, u64* id);

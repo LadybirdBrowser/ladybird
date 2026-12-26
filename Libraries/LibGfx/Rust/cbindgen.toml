@@ -11,7 +11,7 @@ tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
 usize_is_size_t = true
-includes = ["AK/Span.h", "AK/Utf16FlyString.h", "LibGfx/Forward.h"]
+includes = ["AK/Span.h", "AK/Utf16FlyString.h", "LibCore/Handle.h", "LibGfx/Forward.h"]
 # NB: See LibIPC/TransportHandleFFI.h and LibIPC/RawAttachment.h, which only the users of these functions need.
 after_includes = "\nstruct LadybirdIPCTransportHandle;\nnamespace IPC { struct RawAttachment; }"
 namespaces = ["Gfx", "FFI"]
@@ -47,6 +47,7 @@ include = [
 "Utf16FlyString" = "AK::Utf16FlyString"
 "FfiTransportHandle" = "LadybirdIPCTransportHandle"
 "RawAttachment" = "IPC::RawAttachment"
+"RawSharedMemoryHandle" = "Core::Handle::NativeType"
 
 [parse]
 parse_deps = false

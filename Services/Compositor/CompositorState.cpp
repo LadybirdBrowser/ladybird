@@ -12,6 +12,7 @@
 #include <Compositor/CanvasHost.h>
 #include <Compositor/CompositorState.h>
 #include <Compositor/OpenGLContext.h>
+#include <Compositor/OverlayLabel.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
 #include <Compositor/WebContentClient.h>
@@ -87,9 +88,9 @@ ErrorOr<void> CompositorState::connect_to_browser(StringView mach_server_name, O
     return {};
 }
 
-CompositorState::PresentedContext::PresentedContext(CompositorState const& state, DrawnResources const& drawn_resources_of_page)
-    : page_painter_resources(state.m_skia_backend_context, raster_targets.fonts(), raster_targets.raster_cache(), &drawn_resources_of_page)
-    , overlay_painter_resources(state.m_skia_backend_context, raster_targets.overlay_fonts(), raster_targets.overlay_raster_cache())
+CompositorState::PresentedContext::PresentedContext(CompositorState const& state, DrawnResources const& page, DrawnResources const& overlays)
+    : page_painter_resources(state.m_skia_backend_context, page, page_raster_cache)
+    , overlay_painter_resources(state.m_skia_backend_context, overlays, overlay_raster_cache)
 {
 }
 
@@ -114,11 +115,6 @@ WebContentClient* CompositorState::web_content_client_if_present(WebContentClien
 CompositorState::ContextOwnerCheckResult CompositorState::check_context_owner(Web::CompositorContextId context_id, WebContentClientId client)
 {
     return RustFFI::compositor_core_check_context_owner(m_core, context_id.value(), client.value());
-}
-
-bool CompositorState::describe_display_list_fonts(Web::CompositorContextId context_id, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, Compositing::RegisteredTypefaces const& registered_typefaces)
-{
-    return presented_context(context_id).raster_targets.describe_display_list_fonts(fonts, registered_typefaces);
 }
 
 void CompositorState::presented_bitmap_ready_to_paint(Web::CompositorContextId context_id, i32 bitmap_id)
@@ -207,35 +203,23 @@ bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI:
 
 void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, RustFFI::FfiDrawnResources const& resources)
 {
-    auto& raster_targets = presented_context(context_id).raster_targets;
-    raster_targets.retain_only_fonts(resources.font_ids, resources.keep_described_fonts);
-    raster_targets.raster_cache().forget_image_frames(resources.ids_of_image_frames_no_longer_drawn);
-    raster_targets.raster_cache().keep_only_video_sinks(resources.video_sink_handles);
-    raster_targets.raster_cache().keep_only_clip_paths(resources.clip_path_identities);
-    raster_targets.raster_cache().keep_only_layer_filters(resources.layer_filter_cache_keys);
+    auto& raster_cache = presented_context(context_id).page_raster_cache;
+    raster_cache.forget_fonts(resources.ids_of_fonts_no_longer_drawn);
+    raster_cache.forget_image_frames(resources.ids_of_image_frames_no_longer_drawn);
+    raster_cache.keep_only_video_sinks(resources.video_sink_handles);
+    raster_cache.keep_only_clip_paths(resources.clip_path_identities);
+    raster_cache.keep_only_layer_filters(resources.layer_filter_cache_keys);
 }
 
-bool CompositorState::context_holds_fonts(Web::CompositorContextId context_id, ReadonlySpan<u64> font_ids)
-{
-    auto const& fonts = presented_context(context_id).raster_targets.fonts();
-    for (auto id : font_ids) {
-        if (!fonts.contains(Compositing::FontResourceId { id }))
-            return false;
-    }
-    return true;
-}
-
-bool CompositorState::stage_rasterization(WebContentClient& client, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, Compositing::RegisteredTypefaces const& registered_typefaces, Optional<Gfx::ShareableBitmap> target_bitmap)
+bool CompositorState::stage_rasterization(WebContentClientId client, u64 token, Optional<Gfx::ShareableBitmap> target_bitmap)
 {
     // WebContent stages each rasterization right before the message that uses it up, so it has only the one in flight per
     // thread that rasterizes.
     static constexpr size_t maximum_staged_rasterizations_per_client = 16;
-    auto& staged = m_staged_rasterizations.ensure(client.id());
+    auto& staged = m_staged_rasterizations.ensure(client);
     if (staged.contains(token) || staged.size() >= maximum_staged_rasterizations_per_client)
         return false;
     auto rasterization = make<StagedRasterization>();
-    if (!rasterization->fonts.add_described_fonts_made_of_registered_typefaces(fonts, registered_typefaces))
-        return false;
     if (target_bitmap.has_value())
         rasterization->target_bitmap = target_bitmap.release_value();
     staged.set(token, move(rasterization));
@@ -251,18 +235,6 @@ CompositorState::StagedRasterization* CompositorState::staged_rasterization(WebC
     if (rasterization == staged->value.end())
         return nullptr;
     return rasterization->value.ptr();
-}
-
-bool CompositorState::staged_rasterization_has_fonts(WebContentClientId client, u64 token, ReadonlySpan<u64> font_ids)
-{
-    auto* rasterization = staged_rasterization(client, token);
-    if (!rasterization)
-        return false;
-    for (auto id : font_ids) {
-        if (!rasterization->fonts.contains(Compositing::FontResourceId { id }))
-            return false;
-    }
-    return true;
 }
 
 // The largest frame WebContent rasterizes for an SVG image.
@@ -298,7 +270,7 @@ bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 
         __builtin_memset(target.scanline_u8(0), 0, target.size_in_bytes());
         rasterization->target_surface = Gfx::PaintingSurface::wrap_bitmap(target);
     }
-    rasterization->painter_resources.emplace(rasterization->target_surface->skia_backend_context(), rasterization->fonts, rasterization->raster_cache, &drawn_resources);
+    rasterization->painter_resources.emplace(rasterization->target_surface->skia_backend_context(), drawn_resources, rasterization->raster_cache);
     Compositing::RustFFI::CanvasAtStart whole_surface_as_it_is { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = rasterization->target_surface->rect(), .allows_lcd_text = false };
     rasterization->painter = make<SkiaPainter>(*rasterization->target_surface, whole_surface_as_it_is, *rasterization->painter_resources, PainterOptions { .gain_map_headroom = 1.f });
     painter = rasterization->painter->raster_painter();
@@ -584,14 +556,11 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             (*timer)->stop();
             // NB: The timer may be the one whose callback is running.
             Core::deferred_invoke([timer = timer.release_value()] { }); },
-        .shape_overlay_label = [](void* host, u64 context_id, bool has_font_family, ReadonlyBytes font_family, float font_size_in_points, double device_pixel_ratio, ReadonlyBytes text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*)) {
-            auto* context = state_of(host).presented_context_if_present(Web::CompositorContextId { context_id });
-            if (!context)
-                return;
+        .shape_overlay_label = [](bool has_font_family, ReadonlyBytes font_family, float font_size_in_points, double device_pixel_ratio, ReadonlyBytes text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*)) {
             Optional<StringView> font_family_view;
             if (has_font_family)
                 font_family_view = StringView { font_family };
-            context->raster_targets.shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
+            Compositor::shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
     };
 }
 
@@ -641,9 +610,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .submit_gpu_work_without_waiting = [](void* host) {
             if (auto& skia_backend_context = state_of(host).m_skia_backend_context)
                 skia_backend_context->flush_and_submit_without_waiting(); },
-        .create_targets_of_context = [](void* host, u64 context_id, DrawnResources const* drawn_resources_of_page) {
+        .create_targets_of_context = [](void* host, u64 context_id, DrawnResources const* page, DrawnResources const* overlays) {
             auto& state = state_of(host);
-            state.m_presented_contexts.set(Context { context_id }, make<PresentedContext>(state, *drawn_resources_of_page)); },
+            state.m_presented_contexts.set(Context { context_id }, make<PresentedContext>(state, *page, *overlays)); },
         .destroy_targets_of_context = [](void* host, u64 context_id) { state_of(host).m_presented_contexts.remove(Context { context_id }); },
         .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::TargetState const* target_state, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), *target_state, resources, allows_lcd_text, gain_map_headroom); },
         .end_painting = [](void* painter) { end_painting(painter); },
@@ -668,8 +637,11 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .purge_unused_gpu_resources_once_idle = [](void*) {
             if (auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context())
                 skia_backend_context->purge_unused_resources_once_idle(); },
-        .forget_images = [](void* host, u64 context_id) { state_of(host).presented_context(Context { context_id }).raster_targets.forget_images(); },
-        .forget_images_of_image_frame = [](void* host, u64 context_id, u64 image_frame_id) { state_of(host).presented_context(Context { context_id }).raster_targets.raster_cache().forget_image_frames({ &image_frame_id, 1 }); },
+        .forget_images = [](void* host, u64 context_id) {
+            auto& context = state_of(host).presented_context(Context { context_id });
+            context.page_raster_cache.forget_images();
+            context.overlay_raster_cache.forget_images(); },
+        .forget_images_of_image_frame = [](void* host, u64 context_id, u64 image_frame_id) { state_of(host).presented_context(Context { context_id }).page_raster_cache.forget_image_frames({ &image_frame_id, 1 }); },
         .log_presented_frame = [](void*, u64 page_id, Gfx::IntRect damage_rect) { log_presented_frame(page_id, damage_rect); },
         .release_store_later = [](void* host, u64 context_id, i32 bitmap_id) { state_of(host).release_store_later(Context { context_id }, bitmap_id); },
         .request_vsync = [](void* host, bool has_display_id, u64 display_id, double refresh_rate) { state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).schedule(refresh_rate); },
@@ -702,8 +674,6 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             .unmap = [](void* mapping) { delete static_cast<SharedMemoryMapping*>(mapping); },
         },
         .set_drawn_resources = [](void* host, u64 context_id, RustFFI::FfiDrawnResources const* resources) { state_of(host).set_drawn_resources(Context { context_id }, *resources); },
-        .context_holds_fonts = [](void* host, u64 context_id, ReadonlySpan<u64> font_ids) { return state_of(host).context_holds_fonts(Context { context_id }, font_ids); },
-        .staged_rasterization_has_fonts = [](void* host, u64 client, u64 token, ReadonlySpan<u64> font_ids) { return state_of(host).staged_rasterization_has_fonts(WebContentClientId { client }, token, font_ids); },
         .begin_staged_rasterization = [](void* host, u64 client, u64 token, Gfx::PaintingSurface const* snapshot, DrawnResources const* drawn_resources, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_rasterization(WebContentClientId { client }, token, const_cast<Gfx::PaintingSurface*>(snapshot), *drawn_resources, *painter); },
         .finish_staged_rasterization = [](void* host, u64 client, u64 token) { state_of(host).finish_staged_rasterization(WebContentClientId { client }, token); },
         .create_canvas_2d_surface = [](void* host, Gfx::IntSize size, bool alpha, bool in_memory, Web::Bindings::PredefinedColorSpace color_space) -> Gfx::PaintingSurface const* {
@@ -715,10 +685,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             }
             return &surface.release_value().leak_ref();
         },
-        .keep_canvas_2d_fonts = [](void* host, u64 client, ReadonlySpan<u64> font_ids, RustFFI::FfiCppObject* fonts) {
-            fonts->object = state_of(host).canvas_host_of(WebContentClientId { client }).keep_canvas_2d_fonts(font_ids).leak_ptr();
-            fonts->destroy = [](void* object) { delete static_cast<Canvas2DFonts*>(object); }; },
-        .set_canvas_2d_resources = [](void* host, u64 client, void const* fonts, DrawnResources const* drawn_resources) { state_of(host).canvas_host_of(WebContentClientId { client }).set_canvas_2d_resources(static_cast<Canvas2DFonts const*>(fonts), drawn_resources); },
+        .set_canvas_2d_resources = [](void* host, u64 client, DrawnResources const* resources) { state_of(host).canvas_host_of(WebContentClientId { client }).set_canvas_2d_resources(resources); },
         .begin_canvas_2d_painting = [](void* host, u64 client, Gfx::PaintingSurface const* surface, Compositing::RustFFI::FfiRasterPainter* painter) {
             // The painter lives until the core ends the painting.
             *painter = state_of(host).canvas_host_of(WebContentClientId { client }).create_2d_painter(mutable_surface(surface)).leak_ptr()->raster_painter(); },

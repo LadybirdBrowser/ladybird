@@ -15,8 +15,8 @@
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <Compositor/CompositorCoreRustFFI.h>
-#include <Compositor/ContextRasterTargets.h>
 #include <Compositor/Direct3DCompletionFence.h>
+#include <Compositor/DisplayListRasterCache.h>
 #include <Compositor/Forward.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
@@ -52,11 +52,9 @@ public:
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
 
-    [[nodiscard]] bool describe_display_list_fonts(Web::CompositorContextId, ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&);
-    // The fonts that the display list of the next rasterization under the token draws, and the bitmap
-    // it is rasterized into, if it is not a snapshot. Answers false for a token in use, for more rasterizations than a
-    // client can have in flight, or for resources that a rasterization does not stage.
-    bool stage_rasterization(WebContentClient&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&, Optional<Gfx::ShareableBitmap> target_bitmap);
+    // The bitmap that the next rasterization under the token goes into, if it is not a snapshot. Answers false for a token in
+    // use, or for more rasterizations than a client can have in flight.
+    bool stage_rasterization(WebContentClientId, u64 token, Optional<Gfx::ShareableBitmap> target_bitmap);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
 private:
@@ -72,9 +70,10 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        PresentedContext(CompositorState const&, DrawnResources const& drawn_resources_of_page);
+        PresentedContext(CompositorState const&, DrawnResources const& page, DrawnResources const& overlays);
 
-        ContextRasterTargets raster_targets;
+        DisplayListRasterCache page_raster_cache;
+        DisplayListRasterCache overlay_raster_cache;
         // What a painting of the page of the context draws with, and what a painting of the overlays over it does.
         DisplayListPainterResources page_painter_resources;
         DisplayListPainterResources overlay_painter_resources;
@@ -92,10 +91,8 @@ private:
     static void end_painting(void* painter);
     bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&, Function<void(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>)> const& take_shared_image);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
-    bool context_holds_fonts(Web::CompositorContextId, ReadonlySpan<u64> font_ids);
     struct StagedRasterization;
     StagedRasterization* staged_rasterization(WebContentClientId, u64 token);
-    bool staged_rasterization_has_fonts(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids);
     bool begin_staged_rasterization(WebContentClientId, u64 token, Gfx::PaintingSurface* snapshot, DrawnResources const&, Compositing::RustFFI::FfiRasterPainter&);
     void finish_staged_rasterization(WebContentClientId, u64 token);
     CanvasHost& canvas_host_of(WebContentClientId);
@@ -122,7 +119,6 @@ private:
 
         StagedRasterization() = default;
 
-        DrawnFonts fonts;
         DisplayListRasterCache raster_cache;
         Gfx::ShareableBitmap target_bitmap;
         RefPtr<Gfx::PaintingSurface> target_surface;

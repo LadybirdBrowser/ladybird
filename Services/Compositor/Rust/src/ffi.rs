@@ -11,6 +11,7 @@ use crate::core::video_sinks::VideoSinks;
 use crate::core::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{FfiCompositorCoreHost, Host, WebContentClientId};
 use crate::raster_host::{FfiRasterHost, RasterHost};
+use crate::resources::Resources;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
@@ -33,11 +34,12 @@ pub unsafe extern "C" fn compositor_core_create(
     has_gpu: bool,
 ) -> *mut CompositorCore {
     let video_sinks = Rc::new(VideoSinks::default());
+    let resources = Rc::new(Resources::default());
     // SAFETY: The caller keeps the hosts alive for as long as the core, and their entry points out of the core.
     let (host, raster_host) = unsafe {
         (
-            Rc::new(Host::new(host)),
-            RasterHost::new(raster_host, video_sinks.clone()),
+            Rc::new(Host::new(host, resources.clone())),
+            RasterHost::new(raster_host, video_sinks.clone(), resources),
         )
     };
     CompositorCore::create(host, raster_host, video_sinks, scrollbars_always_shown, has_gpu)

@@ -77,6 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("ImageFrameResourceId", "Compositing::ImageFrameResourceId"),
         ("PaintingSurface", "Gfx::PaintingSurface"),
         ("DecodedImageFrame", "Gfx::DecodedImageFrame"),
+        ("DrawnFont", "Gfx::Font"),
         ("DrawnResources", "Compositor::DrawnResources"),
         ("PresentableSurface", "Compositor::PresentableSurface"),
         ("NativeHandle", "Core::Handle::NativeType"),
@@ -90,6 +91,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [
             "PaintingSurface",
             "DecodedImageFrame",
+            "DrawnFont",
             "DrawnResources",
             "PresentableSurface",
             "NativeHandle",

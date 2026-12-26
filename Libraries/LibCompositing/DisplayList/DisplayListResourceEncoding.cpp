@@ -6,98 +6,9 @@
 
 #include <AK/Math.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
-#include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/Typeface.h>
-#include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 
 namespace IPC {
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, Compositing::DisplayListFontDescription const& description)
-{
-    TRY(encoder.encode(description.id));
-    TRY(encoder.encode(description.typeface_id));
-    TRY(encoder.encode(description.point_size));
-    TRY(encoder.encode(description.variation_settings));
-    TRY(encoder.encode(description.synthesis.bold));
-    TRY(encoder.encode(description.synthesis.oblique_angle));
-    TRY(encoder.encode(description.metrics_overrides.ascent));
-    TRY(encoder.encode(description.metrics_overrides.descent));
-    TRY(encoder.encode(description.metrics_overrides.line_gap));
-    TRY(encoder.encode(description.palette.index));
-    TRY(encoder.encode(description.palette.overrides.size()));
-    for (auto const& override : description.palette.overrides) {
-        TRY(encoder.encode(override.index));
-        TRY(encoder.encode(override.color));
-    }
-    TRY(encoder.encode(description.is_invisible));
-    return {};
-}
-
-template<>
-ErrorOr<Compositing::DisplayListFontDescription> decode(Decoder& decoder)
-{
-    auto id = TRY(decoder.decode<Compositing::FontResourceId>());
-    auto typeface_id = TRY(decoder.decode<u64>());
-    auto point_size = TRY(decoder.decode<float>());
-    auto variation_settings = TRY(decoder.decode<Gfx::FontVariationSettings>());
-    Gfx::FontSynthesis synthesis;
-    synthesis.bold = TRY(decoder.decode<bool>());
-    synthesis.oblique_angle = TRY(decoder.decode<float>());
-    if (!__builtin_isfinite(synthesis.oblique_angle) || AK::fabs(synthesis.oblique_angle) > 90)
-        return Error::from_string_literal("Invalid synthetic oblique angle");
-    Gfx::FontMetricsOverrides metrics_overrides;
-    for (auto* override : { &metrics_overrides.ascent, &metrics_overrides.descent, &metrics_overrides.line_gap }) {
-        *override = TRY(decoder.decode<Optional<float>>());
-        if (override->has_value() && (!__builtin_isfinite(**override) || **override < 0))
-            return Error::from_string_literal("Invalid font metrics override");
-    }
-    Gfx::FontPalette palette;
-    palette.index = TRY(decoder.decode<u16>());
-    auto override_count = TRY(decoder.decode<size_t>());
-    // NB: A palette has at most 65535 entries.
-    if (override_count > NumericLimits<u16>::max())
-        return Error::from_string_literal("Invalid font palette override count");
-    TRY(palette.overrides.try_ensure_capacity(override_count));
-    for (size_t i = 0; i < override_count; ++i) {
-        auto index = TRY(decoder.decode<u16>());
-        auto color = TRY(decoder.decode<Gfx::Color>());
-        palette.overrides.unchecked_append({ index, color });
-    }
-    auto is_invisible = TRY(decoder.decode<bool>());
-
-    return Compositing::DisplayListFontDescription {
-        .id = id,
-        .typeface_id = typeface_id,
-        .point_size = point_size,
-        .variation_settings = move(variation_settings),
-        .synthesis = synthesis,
-        .metrics_overrides = metrics_overrides,
-        .palette = move(palette),
-        .is_invisible = is_invisible,
-    };
-}
-
-template<>
-ErrorOr<void> encode(Encoder& encoder, Compositing::TypefaceRegistration const& registration)
-{
-    TRY(encoder.encode(registration.typeface_id));
-    TRY(encoder.encode(*registration.typeface));
-    return {};
-}
-
-template<>
-ErrorOr<Compositing::TypefaceRegistration> decode(Decoder& decoder)
-{
-    auto typeface_id = TRY(decoder.decode<u64>());
-    auto typeface = TRY(decoder.decode<NonnullRefPtr<Gfx::Typeface const>>());
-
-    return Compositing::TypefaceRegistration {
-        .typeface_id = typeface_id,
-        .typeface = move(typeface),
-    };
-}
 
 template<>
 ErrorOr<void> encode(Encoder& encoder, Compositing::DisplayListImageFrameResource const& resource)

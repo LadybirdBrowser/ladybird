@@ -6,7 +6,6 @@ set(SOURCES
     Font/Font.cpp
     Font/FontDatabase.cpp
     Font/FontService.cpp
-    Font/FontVariationSettings.cpp
     Font/Typeface.cpp
     FontCascadeList.cpp
     GainMap.cpp

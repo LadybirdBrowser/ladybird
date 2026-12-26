@@ -7,14 +7,15 @@
 use crate::canvas_2d_recordings::{Goal, Recordings, Segment, StreamPosition};
 use crate::host::WebContentClientId;
 use crate::prepared_web_content::PreparedCanvas2DSegment;
-use crate::raster_host::{Canvas2DPainter, Canvas2DResources, RasterHost};
+use crate::raster_host::{Canvas2DPainter, RasterHost};
+use crate::resources::DrawnResources;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::WebGLHost;
 use libcompositing_rust::display_list::canvas_2d::{Canvas2DTapeSummary, state_commands_of_canvas_2d_tape};
 use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_size;
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
-use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId};
+use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
 use libcompositing_rust::ipc_types::Web_Bindings_PredefinedColorSpace;
 use libgfx_rust::{Color, IntSize};
@@ -67,7 +68,7 @@ const LARGEST_IMAGE_FRAMES_OF_CLIENT: usize = 64 * 1024 * 1024;
 struct RecordedCommands {
     tape: Vec<u8>,
     summary: Canvas2DTapeSummary,
-    resources: Option<Canvas2DResources>,
+    resources: Option<DrawnResources>,
 }
 
 #[derive(Default)]
@@ -93,11 +94,9 @@ impl ClientContexts {
         tape: Vec<u8>,
         summary: Canvas2DTapeSummary,
     ) {
-        let resources = raster.keep_canvas_2d_resources(client, &summary);
+        let resources = raster.resources().canvas_2d_resources(client, &summary);
         let image_frames = summary.image_frame_ids.iter().map(|&id| {
-            let frame = resources
-                .as_ref()
-                .and_then(|resources| resources.image_frame(ImageFrameResourceId(id)));
+            let frame = resources.as_ref().and_then(|resources| resources.image_frame(id));
             (id, frame.map_or(0, |frame| frame.size_in_bytes()))
         });
         let canvases_read = summary
@@ -310,7 +309,7 @@ impl Context {
         &mut self,
         &Drawing { client, raster, .. }: &Drawing<'_>,
         tape: &[u8],
-        resources: Option<&Canvas2DResources>,
+        resources: Option<&DrawnResources>,
         draw_surfaces_of_canvases_read: &HashMap<CanvasId, Rc<PaintingSurface>>,
     ) -> bool {
         let Self {
@@ -341,7 +340,7 @@ impl Context {
         };
         let write_pixels = |write: Canvas2DPixelWrite<'_>| match write {
             Canvas2DPixelWrite::PutImageFrame(id, position) => {
-                if let Some(frame) = resources.and_then(|resources| resources.image_frame(id)) {
+                if let Some(frame) = resources.and_then(|resources| resources.image_frame(id.0)) {
                     raster.write_image_frame(draw_surface, &frame, position);
                 }
             }
