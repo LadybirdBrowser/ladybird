@@ -1,0 +1,78 @@
+img
+bottom -> none, baseline
+AbsBottom -> none, bottom
+ bottom  -> none, baseline
+baseline -> none, baseline
+top -> none, top
+texttop -> none, text-top
+abscenter -> none, middle
+absmiddle -> none, middle
+left -> left, top
+RIGHT -> right, top
+float overridden -> top
+cleared -> none, baseline
+input type=image
+bottom -> none, baseline
+AbsBottom -> none, bottom
+ bottom  -> none, baseline
+baseline -> none, baseline
+top -> none, top
+texttop -> none, text-top
+abscenter -> none, middle
+absmiddle -> none, middle
+left -> left, top
+RIGHT -> right, top
+float overridden -> top
+cleared -> none, baseline
+embed
+bottom -> none, baseline
+AbsBottom -> none, bottom
+ bottom  -> none, baseline
+baseline -> none, baseline
+top -> none, top
+texttop -> none, text-top
+abscenter -> none, middle
+absmiddle -> none, middle
+left -> left, top
+RIGHT -> right, top
+float overridden -> top
+cleared -> none, baseline
+iframe
+bottom -> none, baseline
+AbsBottom -> none, bottom
+ bottom  -> none, baseline
+baseline -> none, baseline
+top -> none, top
+texttop -> none, text-top
+abscenter -> none, middle
+absmiddle -> none, middle
+left -> left, top
+RIGHT -> right, top
+float overridden -> top
+cleared -> none, baseline
+object
+bottom -> none, baseline
+AbsBottom -> none, bottom
+ bottom  -> none, baseline
+baseline -> none, baseline
+top -> none, top
+texttop -> none, text-top
+abscenter -> none, middle
+absmiddle -> none, middle
+left -> left, top
+RIGHT -> right, top
+float overridden -> top
+cleared -> none, baseline
+input type=text
+bottom -> none, baseline
+AbsBottom -> none, baseline
+ bottom  -> none, baseline
+baseline -> none, baseline
+top -> none, baseline
+texttop -> none, baseline
+abscenter -> none, baseline
+absmiddle -> none, baseline
+left -> none, baseline
+RIGHT -> none, baseline
+float overridden -> baseline
+cleared -> none, baseline
