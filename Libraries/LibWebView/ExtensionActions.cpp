@@ -19,6 +19,7 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
+#include <LibWebView/WebUI/ExtensionsUI.h>
 
 namespace WebView::ExtensionActions {
 
@@ -367,6 +368,15 @@ Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const&
         return extension.action_namespace() == action && !click(tab, extension.id()).is_error();
     }
     return {};
+}
+
+void commands_changed(Extension const& extension, String const& change)
+{
+    Application::the().extensions_did_change();
+    ExtensionsUI::commands_changed(extension);
+    if (!change.is_empty()) {
+        WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "commands.onChanged"_string, change); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    }
 }
 
 bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDispatch dispatch)

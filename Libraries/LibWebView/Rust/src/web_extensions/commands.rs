@@ -263,7 +263,13 @@ impl Commands {
         Some((id, name))
     }
 
-    pub fn request(&mut self, id: &str, function: &str, arguments: &[Value]) -> Result<(Value, Option<Value>), String> {
+    pub fn request(
+        &mut self,
+        id: &str,
+        function: &str,
+        arguments: &[Value],
+        from_settings: bool,
+    ) -> Result<(Value, Option<Value>), String> {
         match (function, arguments) {
             ("getAll", []) => return Ok((self.all(id), None)),
             ("reset", [Value::String(name)]) => self.reset(id, name)?,
@@ -275,7 +281,19 @@ impl Commands {
                         .transpose()
                 };
                 let name = field("name")?.ok_or("Missing command name")?;
-                let change = self.update(id, name, field("description")?, field("shortcut")?)?;
+                let text = field("shortcut")?;
+                // commands.update() lets extensions share a binding, with only the first one active.
+                // Don't let the user save a shortcut that won't run their command.
+                if from_settings && let Some(text) = text.filter(|text| !text.is_empty()) {
+                    let shortcut = shortcut(text, false).ok_or("Enter a valid shortcut, such as Alt+Shift+D.")?;
+                    if self.reserved.contains(&shortcut.key) {
+                        return Err("Ladybird uses this shortcut.".to_owned());
+                    }
+                    if self.target(&shortcut.key).is_some_and(|target| target != (id, name)) {
+                        return Err("Another command uses this shortcut.".to_owned());
+                    }
+                }
+                let change = self.update(id, name, field("description")?, text)?;
                 return Ok((Value::Null, change));
             }
             _ => return Err("Invalid command arguments".to_owned()),
@@ -495,6 +513,29 @@ mod tests {
         table.unload("two");
         table.reset("one", "a").unwrap();
         assert_eq!(table.all("one")[1]["shortcut"], "Alt+Shift+D");
+    }
+
+    #[test]
+    fn shortcut_settings_do_not_assign_inactive_bindings() {
+        let mut table = Commands::default();
+        table.reserve(&["Ctrl+T"]);
+        let commands = declarations(json!({"first": {"suggested_key":"Alt+Shift+D"}, "second": {}}));
+        table.load("one", &commands, None, "linux");
+        table.load("two", &commands, None, "linux");
+        let assign = |table: &mut Commands, id: &str, name: &str, shortcut: &str| {
+            table.request(id, "update", &[json!({"name":name, "shortcut":shortcut})], true)
+        };
+        assert!(assign(&mut table, "one", "first", "Ctrl+T").is_err());
+        assert!(assign(&mut table, "one", "second", "Shift+Alt+D").is_err());
+        assert!(assign(&mut table, "two", "first", "Alt+Shift+D").is_err());
+        assert_eq!(table.target("Alt+Shift+D"), Some(("one", "first")));
+        let (_, change) = assign(&mut table, "one", "first", "").unwrap();
+        assert_eq!(
+            change,
+            Some(json!({"name":"first", "oldShortcut":"Alt+Shift+D", "newShortcut":""}))
+        );
+        assign(&mut table, "two", "first", "Shift+Alt+D").unwrap();
+        assert_eq!(table.target("Alt+Shift+D"), Some(("two", "first")));
     }
 
     #[test]

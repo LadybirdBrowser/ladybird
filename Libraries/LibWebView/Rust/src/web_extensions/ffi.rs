@@ -1130,6 +1130,7 @@ pub unsafe extern "C" fn web_extensions_registry_command_request(
     id: FfiBytes,
     function: FfiBytes,
     arguments: FfiBytes,
+    from_settings: bool,
     ctx: *mut c_void,
     on_answer: OnString,
     on_change: OnString,
@@ -1144,7 +1145,7 @@ pub unsafe extern "C" fn web_extensions_registry_command_request(
             )
         };
         let result = api::read_arguments("commands", &function, &arguments)
-            .and_then(|args| registry.commands.request(&id, &function, &args));
+            .and_then(|args| registry.commands.request(&id, &function, &args, from_settings));
         match result {
             Ok((answer, change)) => {
                 report(ctx, on_answer, &answer.to_string());

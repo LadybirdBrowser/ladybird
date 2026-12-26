@@ -56,11 +56,13 @@
                 margin-top: 6px;
             }
 
+            .extension-shortcuts,
             .extension-permissions {
                 margin-top: 6px;
                 font-size: 12px;
             }
 
+            .extension-shortcuts summary,
             .extension-permissions summary {
                 cursor: default;
             }
@@ -74,6 +76,41 @@
             .extension-permissions ul {
                 margin: 0;
                 padding-left: 20px;
+            }
+
+            .shortcut-form {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 150px auto;
+                align-items: center;
+                gap: 6px;
+                margin-top: 6px;
+            }
+
+            .shortcut-form label {
+                display: contents;
+            }
+
+            .shortcut-error {
+                grid-column: 1 / -1;
+                color: var(--error);
+            }
+
+            .shortcut-error:empty {
+                display: none;
+            }
+
+            @media (max-width: 720px) {
+                .extension {
+                    flex-direction: column;
+                }
+
+                .extension-text {
+                    width: 100%;
+                }
+
+                .extension-controls {
+                    flex-wrap: wrap;
+                }
             }
         </style>
     </head>
@@ -118,6 +155,12 @@
                     <details class="extension-permissions">
                         <summary class="extension-permissions-summary">Permissions</summary>
                     </details>
+                    <details class="extension-shortcuts hidden">
+                        <summary class="extension-shortcuts-summary">Keyboard shortcuts</summary>
+                        <p class="extension-detail">
+                            Type a shortcut such as Alt+Shift+D. To remove a shortcut, clear its field and save.
+                        </p>
+                    </details>
                 </div>
                 <div class="extension-controls">
                     <label class="extension-enabled-label">
@@ -129,6 +172,17 @@
                     <button class="secondary-button extension-remove">Remove</button>
                 </div>
             </section>
+        </template>
+
+        <template id="shortcut-template">
+            <form class="shortcut-form">
+                <label>
+                    <span></span>
+                    <input type="text" placeholder="Not set" spellcheck="false" maxlength="64" />
+                </label>
+                <button class="primary-button" disabled>Save</button>
+                <div class="shortcut-error" role="alert"></div>
+            </form>
         </template>
 
         <script>
@@ -199,9 +253,69 @@
                 }
             }
 
+            const actionNames = new Map([
+                ["_execute_action", "Activate the toolbar button"],
+                ["_execute_browser_action", "Activate the toolbar button"],
+                ["_execute_page_action", "Activate the page action"],
+                ["_execute_sidebar_action", "Toggle the sidebar"],
+            ]);
+
+            function setCommand(form, command) {
+                const input = form.querySelector("input");
+                form.querySelector("span").textContent =
+                    command.description || actionNames.get(command.name) || command.name;
+                // Keep an edit in progress when another command changes.
+                if (input.defaultValue === command.shortcut && !form.hasAttribute("data-saving")) return;
+                delete form.dataset.saving;
+                input.defaultValue = input.value = command.shortcut;
+                input.removeAttribute("aria-invalid");
+                form.querySelector("button").disabled = true;
+                form.querySelector(".shortcut-error").textContent = "";
+            }
+
+            function renderShortcuts(row, extension) {
+                // Commands belong to one load of the extension. Keep the controls, including unsaved edits,
+                // while that same copy is running.
+                if (row.extension?.loadSerial === extension.loadSerial) return;
+                const details = row.querySelector(".extension-shortcuts");
+                for (const form of row.shortcutForms.values()) form.remove();
+                row.shortcutForms.clear();
+                details.classList.toggle("hidden", !extension.commands?.length);
+                if (!extension.commands?.length) return;
+
+                for (const command of extension.commands) {
+                    const form = document.querySelector("#shortcut-template").content.cloneNode(true).firstElementChild;
+                    form.dataset.name = command.name;
+                    row.shortcutForms.set(command.name, form);
+                    setCommand(form, command);
+                    const input = form.querySelector("input");
+                    const button = form.querySelector("button");
+                    input.addEventListener("input", () => {
+                        delete form.dataset.saving;
+                        input.removeAttribute("aria-invalid");
+                        form.querySelector(".shortcut-error").textContent = "";
+                        button.disabled = input.value.trim() === input.defaultValue;
+                    });
+                    form.addEventListener("submit", event => {
+                        event.preventDefault();
+                        if (button.disabled) return;
+                        form.dataset.saving = "";
+                        button.disabled = true;
+                        ladybird.sendMessage("setShortcut", {
+                            id: extension.id,
+                            loadSerial: extension.loadSerial,
+                            name: command.name,
+                            shortcut: input.value.trim(),
+                        });
+                    });
+                    details.append(form);
+                }
+            }
+
             function makeRow() {
                 const row = template.content.cloneNode(true).querySelector(".extension");
 
+                row.shortcutForms = new Map();
                 const enabled = row.querySelector(".extension-enabled");
                 enabled.addEventListener("change", () =>
                     ladybird.sendMessage("setEnabled", { id: row.extension.id, enabled: enabled.checked })
@@ -240,6 +354,7 @@
             }
 
             function updateRow(row, extension) {
+                renderShortcuts(row, extension);
                 row.extension = extension;
                 row.querySelector(".extension-name").textContent = extension.name;
                 const detail = row.querySelector(".extension-detail");
@@ -336,7 +451,31 @@
             document.querySelector("#install").addEventListener("click", () => ladybird.sendMessage("installFromFile"));
 
             document.addEventListener("WebUIMessage", event => {
-                if (event.detail.name === "loadExtensions") render(event.detail.data);
+                const { name, data } = event.detail;
+                if (name === "loadExtensions") {
+                    render(data);
+                    return;
+                }
+                if (name !== "commandsChanged" && name !== "shortcutError") return;
+                const row = [...rows.values()].find(row => row.extension.loadSerial === data.loadSerial);
+                if (!row) return;
+                if (name === "commandsChanged") {
+                    for (const command of data.commands) {
+                        const form = row.shortcutForms.get(command.name);
+                        if (form) setCommand(form, command);
+                    }
+                }
+                if (name === "shortcutError") {
+                    const form = row.shortcutForms.get(data.name);
+                    if (!form) return;
+                    const input = form.querySelector("input");
+                    if (input.value.trim() !== data.shortcut) return;
+                    delete form.dataset.saving;
+                    form.querySelector(".shortcut-error").textContent = data.message;
+                    form.querySelector("button").disabled = false;
+                    input.setAttribute("aria-invalid", "true");
+                    input.focus();
+                }
             });
 
             document.addEventListener("WebUILoaded", () => ladybird.sendMessage("loadExtensions"));

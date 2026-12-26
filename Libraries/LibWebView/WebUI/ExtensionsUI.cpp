@@ -11,6 +11,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ViewImplementation.h>
@@ -46,6 +47,27 @@ static RefPtr<Extension> extension_with_options_page(StringView id)
             return extension;
     }
     return {};
+}
+
+static void add_commands(JsonObject& object, Extension const& extension)
+{
+    auto commands = Application::extension_registry().command_request(extension.id(), "getAll"sv, "[]"sv);
+    if (commands.is_error())
+        return;
+    object.set("loadSerial"sv, extension.load_serial());
+    object.set("commands"sv, MUST(JsonValue::from_string(commands.value().result)));
+}
+
+void ExtensionsUI::commands_changed(Extension const& extension)
+{
+    if (s_open_pages->is_empty())
+        return;
+    JsonObject data;
+    add_commands(data, extension);
+    for (auto* page : *s_open_pages) {
+        if (page->has_client())
+            page->async_send_message("commandsChanged"sv, data);
+    }
 }
 
 void ExtensionsUI::register_interfaces()
@@ -112,6 +134,38 @@ void ExtensionsUI::register_interfaces()
         if (auto result = ExtensionTabs::open_options_page(*extension, opener); result.is_error())
             warnln("Could not open the options page of the extension {}: {}", *id, result.error());
     });
+    register_interface("setShortcut"sv, [this](auto const& data) {
+        auto id = id_of(data);
+        if (!id.has_value())
+            return;
+        auto& registry = Application::extension_registry();
+        auto extension = registry.find_by_id(*id);
+        // The user may still see a command of an extension that was just reloaded or replaced.
+        if (!extension || !extension->is_loaded() || data.as_object().get_u64("loadSerial"sv) != extension->load_serial()) {
+            load_extensions();
+            return;
+        }
+        auto name = data.as_object().get_string("name"sv);
+        auto shortcut = data.as_object().get_string("shortcut"sv);
+        if (!name.has_value() || !shortcut.has_value())
+            return;
+        JsonObject details;
+        details.set("name"sv, *name);
+        details.set("shortcut"sv, *shortcut);
+        JsonArray arguments;
+        arguments.must_append(move(details));
+        auto answer = registry.command_request(*id, "update"sv, arguments.serialized(), ExtensionRegistry::CommandSource::Settings);
+        if (answer.is_error()) {
+            JsonObject failure;
+            failure.set("loadSerial"sv, extension->load_serial());
+            failure.set("name"sv, *name);
+            failure.set("shortcut"sv, *shortcut);
+            failure.set("message"sv, answer.release_error());
+            async_send_message("shortcutError"sv, move(failure));
+            return;
+        }
+        ExtensionActions::commands_changed(*extension, answer.value().change);
+    });
     register_interface("installFromFile"sv, [](auto const&) {
         Application::the().choose_extension_to_install();
     });
@@ -151,6 +205,10 @@ void ExtensionsUI::load_extensions()
         object.set("privateBrowsingAllowed"sv, extension.private_browsing_allowed);
         object.set("privateBrowsingRefused"sv, extension.private_browsing_refused);
         object.set("hasOptions"sv, extension.is_loaded && extension_with_options_page(extension.id) != nullptr);
+        if (extension.is_loaded && !extension.removed) {
+            if (auto loaded = Application::extension_registry().find_by_id(extension.id))
+                add_commands(object, *loaded);
+        }
         // NB: What the extension may do is in the Hub's words, which the page shows as plain text.
         if (auto groups = Application::extension_registry().installed_permissions(extension.id); groups.is_error()) {
             // NB: The page tells only that the permissions are unavailable. The details go to the terminal.
@@ -172,6 +230,8 @@ void ExtensionsUI::load_extensions()
     }
     for (auto& object : Application::extension_registry().folder_extensions()) {
         object.set("hasOptions"sv, extension_with_options_page(*object.get_string("id"sv)) != nullptr);
+        if (auto loaded = Application::extension_registry().find_by_id(*object.get_string("id"sv)))
+            add_commands(object, *loaded);
         extensions.must_append(move(object));
     }
     async_send_message("loadExtensions"sv, move(extensions));
