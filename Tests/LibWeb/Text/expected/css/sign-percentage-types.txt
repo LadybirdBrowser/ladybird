@@ -1,0 +1,9 @@
+z-index: sign(12px - 10%) -> false, false
+z-index: calc(2 + sign(5px - 2%)) -> false, false
+z-index: abs(sign(12px - 10%)) -> false, false
+z-index: sign(2em - 5px) -> true, true
+opacity: sign(1s - 10%) -> false, false
+opacity: sign(12px - 10%) -> false, false
+opacity: sign(10% - 5%) -> true, true
+border-top-width: calc(1px * sign(12px - 10%)) -> false, false
+width: calc(1px * sign(12px - 10%)) -> true, true
