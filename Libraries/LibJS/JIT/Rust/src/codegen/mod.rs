@@ -3009,20 +3009,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     fn emit_branch_truthy(&mut self, node: NodeId, if_true: BlockId, if_false: BlockId, fallback: BlockId) {
         let input = self.input(node, 0);
-        let scratch = self.pinned.scratch;
         let (true_label, false_label, fallback_label) =
             (self.label(if_true), self.label(if_false), self.label(fallback));
-        let boolean = self.masm.new_label();
-        let other = self.masm.new_label();
-        self.extract_and_branch_on_tag(Condition::Equal, input, value::BOOLEAN_TAG, scratch, boolean);
-        self.masm
-            .branch32_imm(Condition::NotEqual, scratch, i32::from(value::INT32_TAG), other);
+        let low_bits = self.masm.new_label();
+        self.emit_truthiness(input, low_bits, true_label, false_label, fallback_label);
+        self.masm.bind(low_bits);
         self.masm.branch_test32(Condition::NonZero, input, u32::MAX, true_label);
-        self.masm.jump(false_label);
-        self.masm.bind(other);
-        self.emit_truthiness_of_other_values(input, true_label, false_label, fallback_label);
-        self.masm.bind(boolean);
-        self.masm.branch_test64(Condition::NonZero, input, 1, true_label);
         self.jump_to(if_false);
     }
 
