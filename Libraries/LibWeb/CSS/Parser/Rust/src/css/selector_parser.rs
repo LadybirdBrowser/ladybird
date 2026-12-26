@@ -1218,6 +1218,14 @@ impl<'a> SelectorParser<'a> {
             | PseudoElementType::Highlight
             | PseudoElementType::Selection
             | PseudoElementType::SpellingError => false,
+            // INTEROP: Only user action pseudo-classes can directly follow these form control pseudo-elements.
+            PseudoElementType::FileSelectorButton | PseudoElementType::Placeholder => match pseudo_class {
+                Some(PseudoClassType::Hover | PseudoClassType::Active | PseudoClassType::Focus) => true,
+                Some(PseudoClassType::FocusVisible | PseudoClassType::FocusWithin) => {
+                    pseudo_element == PseudoElementType::FileSelectorButton
+                }
+                _ => false,
+            },
             // https://drafts.csswg.org/css-pseudo-4/#element-like
             // INTEROP: Reject selectors that depend on the part's position in the shadow tree.
             // NB: Ladybird supports testing a part's children with :empty and :has().
