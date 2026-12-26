@@ -407,6 +407,8 @@ void NavigationParamsCreation::fetch_the_next_response()
     else {
         m_fetch_controller->process_the_next_manual_redirect();
     }
+    if (auto view = m_navigable.top_level_traversable().view(); view.has_value() && m_navigable.is_top_level_traversable())
+        view->did_change_which_server_navigation_waits_for({});
 
     // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
     //    navigationId. If the latter condition occurs, then abort fetchController, and return.
