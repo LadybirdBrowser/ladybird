@@ -301,7 +301,7 @@ fn record_namespace_information(
 }
 
 /// https://w3c.github.io/DOM-Parsing/#dfn-serializing-an-attribute-value
-fn serialize_an_attribute_value(markup: &mut Vec<u16>, attribute_value: Utf16StringUnits<'_>) {
+pub(crate) fn serialize_an_attribute_value(markup: &mut Vec<u16>, attribute_value: Utf16StringUnits<'_>) {
     // FIXME: 1. If require well-formed is true, and attribute value contains characters that are not matched by the
     //           XML Char production, then throw an exception. The serialization of attribute value would not be
     //           well-formed.

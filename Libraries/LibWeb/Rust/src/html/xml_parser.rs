@@ -41,6 +41,7 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
+use crate::dom::xml_serialization::serialize_an_attribute_value;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
 use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
@@ -845,6 +846,7 @@ fn parse_xml_fragment(
     //    return true.
     let mut feed = format!("<{qualified_name}");
     let mut declarations = Ok(());
+    let mut serialized_namespace = Vec::new();
     for_each_namespace_declaration_in_scope(context, |prefix, namespace| {
         feed.push_str(" xmlns");
         if let Some(prefix) = prefix {
@@ -855,7 +857,9 @@ fn parse_xml_fragment(
         }
         feed.push_str("=\"");
         if declarations.is_ok() {
-            declarations = push_units(&mut feed, namespace);
+            serialized_namespace.clear();
+            serialize_an_attribute_value(&mut serialized_namespace, namespace);
+            declarations = push_units(&mut feed, ak::Utf16StringUnits::Utf16(&serialized_namespace));
         }
         feed.push('"');
     });
