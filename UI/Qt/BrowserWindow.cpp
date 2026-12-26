@@ -1917,12 +1917,19 @@ int BrowserWindow::tab_index(Tab* tab)
     return m_tabs_container->index_of(tab);
 }
 
+void BrowserWindow::title_preface_changed()
+{
+    if (m_current_tab)
+        update_window_title(m_current_tab->title());
+    report_window_to_hub();
+}
+
 void BrowserWindow::update_window_title(QString const& title)
 {
     char const* format = is_private() == WebView::IsPrivate::Yes
         ? "%1 - " BROWSER_PRODUCT_NAME " (Private)"
         : "%1 - " BROWSER_PRODUCT_NAME;
-    setWindowTitle(QString(format).arg(title));
+    setWindowTitle(qstring_from_ak_string(title_preface()) + QString(format).arg(title));
 }
 
 void BrowserWindow::tab_title_changed(int index, QString const& title)

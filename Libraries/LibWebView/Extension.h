@@ -395,6 +395,7 @@ struct ExtensionTabsAction {
     Optional<i32> width;
     Optional<i32> height;
     bool draw_attention { false };
+    Optional<String> title_preface;
     bool populate { false };
 };
 

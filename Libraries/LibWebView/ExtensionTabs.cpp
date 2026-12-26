@@ -563,6 +563,7 @@ bool window_did_report(WindowReport const& report)
         .current = report.current_index.has_value() ? static_cast<i64>(*report.current_index) : -1,
         .moved_view_id = report.moved_view_id.value_or(0),
         .is_private = report.is_private,
+        .title_preface = { report.title_preface.bytes().data(), report.title_preface.bytes().size() },
     };
     Vector<FFI::FfiPlacementEvent> events;
     auto accepted = FFI::web_extensions_window_model_report(&window_model(), &ffi_report, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
@@ -661,6 +662,8 @@ static String window_request_json(u64 id, WindowRequest const& request)
     for (auto const& url : request.urls)
         urls.must_append(url.serialize());
     object.set("urls"sv, move(urls));
+    if (request.title_preface.has_value())
+        object.set("titlePreface"sv, *request.title_preface);
     if (request.focused.has_value())
         object.set("focused"sv, *request.focused);
     if (request.state.has_value()) {
@@ -781,6 +784,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         return;
     }
     report.is_popup = object.get_bool("popup"sv).value_or(false);
+    report.title_preface = object.get_string("titlePreface"sv).value_or(String {});
     report.is_private = object.get_bool("private"sv).value_or(false);
     report.is_focused = object.get_bool("focused"sv).value_or(false);
     report.is_closing = object.get_bool("closing"sv).value_or(false);
@@ -1861,6 +1865,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         request.width = action.width;
         request.height = action.height;
         request.draw_attention = action.draw_attention;
+        request.title_preface = move(action.title_preface);
         auto window_key = action.window_key;
         switch (action.kind) {
         case ExtensionTabsAction::Kind::MoveTabs:

@@ -38,6 +38,7 @@ struct WindowReport {
     bool is_focused { false };
     bool is_closing { false };
     Gfx::IntRect bounds;
+    String title_preface {};
     // The views of the tabs in the order of the tab strip, where a tab that shows no page has none.
     Vector<Optional<u64>> view_ids;
     // The position in view_ids of the tab that the window shows.
@@ -88,6 +89,7 @@ struct WindowRequest {
     Optional<i32> width;
     Optional<i32> height;
     bool draw_attention { false };
+    Optional<String> title_preface;
     // Whether OpenWindow opens a private window.
     bool is_private { false };
 };

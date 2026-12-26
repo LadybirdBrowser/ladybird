@@ -233,6 +233,7 @@ pub enum UiRequest {
     /// tab that moves to it, or with a new tab, and resolves with it and its tabs.
     OpenWindow {
         from_key: u64,
+        title_preface: Option<String>,
         urls: Vec<String>,
         tab_id: Option<u64>,
         state: Option<WindowState>,
@@ -245,6 +246,7 @@ pub enum UiRequest {
         window_key: u64,
         window_id: u64,
         focused: bool,
+        title_preface: Option<String>,
         state: Option<WindowState>,
         bounds: PartialBounds,
         draw_attention: bool,

@@ -2405,11 +2405,13 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
             configuration.maximized = false;
         }
         auto is_popup = request.is_popup ? BrowserWindow::IsPopupWindow::Yes : BrowserWindow::IsPopupWindow::No;
-        auto arrange = [&](QWidget& new_window) {
+        auto arrange = [&](HubWindow& new_window) {
+            if (request.title_preface.has_value())
+                new_window.set_title_preface(*request.title_preface);
             if (has_bounds)
-                set_window_frame(new_window, request);
+                set_window_frame(new_window.widget(), request);
             if (request.state.has_value())
-                set_window_state(new_window, *request.state);
+                set_window_state(new_window.widget(), *request.state);
         };
 
         // A page of an extension has controls of its own, while the user needs the address of a website. The new tab page
@@ -2448,6 +2450,8 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
     }
     auto& widget = target->widget();
     if (request.kind == Kind::ChangeWindow) {
+        if (request.title_preface.has_value())
+            target->set_title_preface(*request.title_preface);
         if (request.state.has_value())
             set_window_state(widget, *request.state);
         // NB: A bound that the request does not give stays as it is. The Hub takes bounds only with the normal state.

@@ -14,12 +14,13 @@ request: pin, tab C, pinned true
 pin refused: error: No pin
 request: create, tab B
 create with a tab: W3, tabs B in W3:0, focused false
-request: create, urls https://a.example/, top 20, width 100, popup
+request: create, urls https://a.example/, top 20, width 100, prefix "[1] ", popup
 create a popup: type popup, tabs 1
 create in private: error: Extension does not have permission for incognito mode
 create too far: error: left is not a coordinate on the screens
-request: update, window W2, state maximized, drawAttention
+request: update, window W2, state maximized, prefix "[2] ", drawAttention
 update: state maximized
+request: update, window W2, prefix ""
 update with nothing to do: W2
 request: close, window W4
 remove: undefined

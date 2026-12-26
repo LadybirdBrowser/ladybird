@@ -1451,6 +1451,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
                 *bounds[index] = ffi_action->bounds[index];
         }
         action.draw_attention = ffi_action->draw_attention;
+        if (ffi_action->set_title_preface)
+            action.title_preface = string_of(ffi_action->title_preface);
         action.populate = ffi_action->populate;
         auto world = ffi_action->is_in_main_world ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated;
         for (size_t index = 0; index < ffi_action->file_count; ++index) {

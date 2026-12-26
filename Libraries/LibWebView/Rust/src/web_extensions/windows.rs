@@ -14,6 +14,7 @@ use super::tabs::{
     Action, Caller, PartialBounds, Tab, TabAccess, UiRequest, invalid_tab_id, optional_bool, optional_string,
     properties, tab_id_of,
 };
+use super::ui_text::{MAX_TITLE_LENGTH, sanitize_ui_text};
 use super::window_model::{Event, Window, WindowState};
 
 /// windows.WINDOW_ID_NONE, which onFocusChanged tells as the focus leaves every window that extensions see.
@@ -32,6 +33,17 @@ const MAX_WINDOW_COORDINATE: i32 = 1 << 20;
 
 /// The smallest width and height of a window, as other browsers keep it.
 const MIN_WINDOW_SIZE: i32 = 100;
+
+fn title_preface(object: &Map<String, Value>) -> Result<Option<String>, String> {
+    Ok(optional_string(object, "titlePreface")?.map(|text| {
+        // Keep a trailing space that separates the prefix from the active tab's title.
+        let mut prefix = sanitize_ui_text(text, MAX_TITLE_LENGTH);
+        if !prefix.is_empty() && text.ends_with(char::is_whitespace) {
+            prefix.push(' ');
+        }
+        prefix
+    }))
+}
 
 fn state_name(state: WindowState) -> &'static str {
     match state {
@@ -173,9 +185,12 @@ impl TabAccess {
         let tabs: Vec<&Tab> = tabs.iter().filter(|tab| tab.window_id == window.id).collect();
         // NB: The title of a window is that of its active tab, which the extension may not see.
         if let Some(active) = tabs.iter().find(|tab| tab.active)
-            && let Some(title) = self.tab_json(active).get("title")
+            && let Some(Value::String(title)) = self.tab_json(active).get("title")
         {
-            object.insert("title".to_owned(), title.clone());
+            object.insert(
+                "title".to_owned(),
+                Value::String(format!("{}{title}", window.title_preface)),
+            );
         }
         if populate {
             object.insert(
@@ -244,9 +259,7 @@ impl TabAccess {
                 if incognito == Some(true) && !self.private_browsing_allowed {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
-                if optional_string(object, "titlePreface")?.is_some() {
-                    return Err("titlePreface is not supported".to_owned());
-                }
+                let title_preface = title_preface(object)?;
                 if optional_bool(object, "allowScriptsToClose")? == Some(true) {
                     return Err("allowScriptsToClose is not supported".to_owned());
                 }
@@ -296,6 +309,7 @@ impl TabAccess {
                 if let Some(from_key) = from_key {
                     return Ok(Action::Ui(UiRequest::OpenWindow {
                         from_key,
+                        title_preface,
                         urls,
                         tab_id,
                         state,
@@ -305,6 +319,7 @@ impl TabAccess {
                     }));
                 }
                 if urls.len() > 1
+                    || title_preface.is_some()
                     || is_private
                     || tab_id.is_some()
                     || is_popup
@@ -327,13 +342,16 @@ impl TabAccess {
             ("update", [id, update_info]) => {
                 let window = find_window(id, tabs, windows, caller)?;
                 let object = properties(update_info, "update info")?.ok_or("The update info is not an object")?;
-                if optional_string(object, "titlePreface")?.is_some() {
-                    return Err("titlePreface is not supported".to_owned());
-                }
+                let title_preface = title_preface(object)?;
                 let focused = optional_bool(object, "focused")? == Some(true);
                 let draw_attention = optional_bool(object, "drawAttention")? == Some(true);
                 let (state, bounds) = state_and_bounds(object)?;
-                if !focused && !draw_attention && state.is_none() && bounds.iter().all(Option::is_none) {
+                if !focused
+                    && !draw_attention
+                    && title_preface.is_none()
+                    && state.is_none()
+                    && bounds.iter().all(Option::is_none)
+                {
                     return result(self.window_json(window, tabs, false));
                 }
                 let window_key = window
@@ -343,6 +361,7 @@ impl TabAccess {
                     window_key,
                     window_id: window.id,
                     focused,
+                    title_preface,
                     state,
                     bounds,
                     draw_attention,
@@ -685,6 +704,7 @@ mod tests {
                 focused: false,
                 state: Some(WindowState::Minimized),
                 bounds: PartialBounds::default(),
+                title_preface: None,
                 draw_attention: true
             }))
         );

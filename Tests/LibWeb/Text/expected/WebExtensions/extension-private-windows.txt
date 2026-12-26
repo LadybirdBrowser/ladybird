@@ -16,6 +16,7 @@ query "firefox-default": {"normal":true,"private":false}
 query "firefox-private": {"normal":false,"private":true}
 query ["other","firefox-private"]: {"normal":false,"private":true}
 query ["firefox-default","firefox-private"]: {"normal":true,"private":true}
+window and tab titles: ["[1] Page","Page"]
 tab in normal with firefox-default: "firefox-default"
 tab in private with firefox-private: "firefox-private"
 tab in normal with firefox-private: error: Illegal to set private cookieStoreId in a non-private window

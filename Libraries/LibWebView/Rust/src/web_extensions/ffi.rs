@@ -3434,6 +3434,7 @@ pub struct FfiWindowReport {
     /// The view of the tab that the user moved, or 0.
     pub moved_view_id: u64,
     pub is_private: bool,
+    pub title_preface: FfiBytes,
 }
 
 /// Where a tab is, see window_model::Placement.
@@ -3628,7 +3629,7 @@ pub extern "C" fn web_extensions_window_model_create() -> *mut WindowModel {
 /// Returns whether the model took the report.
 ///
 /// # Safety
-/// The report must lend its views for the call, and `on_event` must be safe to call with `ctx`.
+/// The report must lend its views and title prefix for the call, and `on_event` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_window_model_report(
     model: &mut WindowModel,
@@ -3666,6 +3667,8 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
             current: usize::try_from(report.current).ok(),
             moved: (report.moved_view_id != 0).then_some(report.moved_view_id),
             is_private: report.is_private,
+            // SAFETY: The caller lends the prefix for the call.
+            title_preface: unsafe { report.title_preface.to_string_lossy() },
         };
         let Some(events) = model.report(report, has_ui, now) else {
             return false;
@@ -3950,6 +3953,9 @@ pub struct FfiTabsAction {
     pub bounds: [i32; 4],
     pub bounds_given: u8,
     pub draw_attention: bool,
+    /// OpenWindow and ChangeWindow can set a prefix, including the empty string to clear it.
+    pub set_title_preface: bool,
+    pub title_preface: FfiBytes,
     /// Whether ActivateTab resolves with the tabs of the window.
     pub populate: bool,
 }
@@ -4174,6 +4180,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             bounds: [0; 4],
             bounds_given: 0,
             draw_attention: false,
+            set_title_preface: false,
+            title_preface: FfiBytes::from_slice(&[]),
             populate: false,
         };
         let active_of = |active: Option<bool>| active.map_or(-1, i8::from);
@@ -4211,7 +4219,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             }
             _ => Vec::new(),
         };
-        let set_window = |action: &mut FfiTabsAction, state: Option<WindowState>, bounds: &tabs::PartialBounds| {
+        let set_window = |action: &mut FfiTabsAction,
+                          state: Option<WindowState>,
+                          bounds: &tabs::PartialBounds,
+                          title_preface: &Option<String>| {
+            if let Some(prefix) = title_preface {
+                action.set_title_preface = true;
+                action.title_preface = FfiBytes::from_slice(prefix.as_bytes());
+            }
             action.window_state = state.map_or(-1, |state| state as i8);
             for (index, bound) in bounds.iter().enumerate() {
                 if let Some(bound) = bound {
@@ -4319,6 +4334,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 }
                 tabs::UiRequest::OpenWindow {
                     from_key,
+                    title_preface,
                     tab_id,
                     state,
                     is_popup,
@@ -4333,10 +4349,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.urls = urls.as_ptr();
                     action.url_count = urls.len();
                     action.is_popup = *is_popup;
-                    set_window(&mut action, *state, bounds);
+                    set_window(&mut action, *state, bounds, title_preface);
                 }
                 tabs::UiRequest::ChangeWindow {
                     window_key,
+                    title_preface,
                     window_id,
                     focused,
                     state,
@@ -4348,7 +4365,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.window_id = *window_id;
                     action.focused = i8::from(*focused);
                     action.draw_attention = *draw_attention;
-                    set_window(&mut action, *state, bounds);
+                    set_window(&mut action, *state, bounds, title_preface);
                 }
                 tabs::UiRequest::RemoveWindow { window_key } => {
                     action.kind = FfiTabsActionKind::RemoveWindow;

@@ -363,6 +363,7 @@ private:
     void initialize_tab(Tab*, Optional<SessionStore::ReopenedTab> = {});
     void initialize_tab_view(Tab*);
     void uninitialize_tab(Tab*);
+    virtual void title_preface_changed() override;
     void update_window_title(QString const&);
     void register_window_with_session_store();
     void sync_session_tab_order();

@@ -32,6 +32,10 @@ const calls = {
         await browser.windows.remove(created.id);
         return created.incognito;
     },
+    titles: async windowId => {
+        const window = await browser.windows.get(windowId, { populate: true });
+        return [window.title, window.tabs.find(tab => tab.active).title];
+    },
     windowOf: async tabId => (await browser.tabs.get(tabId)).windowId,
     move: async ({ tabId, windowId }) => (await browser.tabs.move(tabId, { windowId, index: 0 })).length,
     openOptionsPage: async () => (await browser.runtime.openOptionsPage()) === undefined,

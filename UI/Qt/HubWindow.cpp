@@ -22,6 +22,14 @@ HubWindow::HubWindow(QWidget& widget)
     m_hub_window_key = s_next_hub_window_key++;
 }
 
+void HubWindow::set_title_preface(String const& prefix)
+{
+    if (m_title_preface == prefix)
+        return;
+    m_title_preface = prefix;
+    title_preface_changed();
+}
+
 void HubWindow::set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height)
 {
     x = x.value_or(0);
@@ -58,6 +66,7 @@ WebView::WindowReport HubWindow::report_without_tabs() const
 {
     WebView::WindowReport report;
     report.window_key = m_hub_window_key;
+    report.title_preface = m_title_preface;
     if (m_widget.isFullScreen())
         report.state = WebView::WindowState::Fullscreen;
     else if (m_widget.isMinimized())

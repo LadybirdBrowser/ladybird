@@ -25,6 +25,7 @@ public:
 
     // The window's name in its reports to the Hub.
     u64 hub_window_key() const { return m_hub_window_key; }
+    void set_title_preface(String const&);
 
     void set_window_rect(Optional<Web::DevicePixels> x, Optional<Web::DevicePixels> y, Optional<Web::DevicePixels> width, Optional<Web::DevicePixels> height);
     // Unminimizes, raises and activates the window, so the user sees it in front.
@@ -40,6 +41,8 @@ public:
 
 protected:
     explicit HubWindow(QWidget&);
+    String const& title_preface() const { return m_title_preface; }
+    virtual void title_preface_changed() = 0;
 
     // What the Hub is told of the window itself, to which the window adds its tabs.
     WebView::WindowReport report_without_tabs() const;
@@ -47,6 +50,7 @@ protected:
 private:
     QWidget& m_widget;
     u64 m_hub_window_key { 0 };
+    String m_title_preface;
 };
 
 }
