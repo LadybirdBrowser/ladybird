@@ -226,6 +226,7 @@ pub enum Action {
 
 enum Wake {
     CheckForStalls(DownloadId),
+    ReportProgress(DownloadId),
     RequestSegment {
         download: DownloadId,
         segment_index: usize,
@@ -305,6 +306,7 @@ struct Transfer {
     file_offset: Option<u64>,
     temporary_path: PathBuf,
     last_update: Option<Instant>,
+    pending_update: Option<WakeId>,
     last_save: Option<Instant>,
 
     effective_url: Url,
@@ -335,6 +337,7 @@ impl Transfer {
             file_offset: None,
             temporary_path,
             last_update: None,
+            pending_update: None,
             last_save: None,
             effective_url,
             redirect_count: 0,
@@ -828,12 +831,29 @@ impl Downloads {
             return;
         }
 
-        if transfer
-            .last_update
-            .is_some_and(|last_update| now - last_update < PROGRESS_UPDATE_INTERVAL)
+        // A server can stop sending data between two updates. In that case the UI and
+        // downloads.search() still need to see the last bytes we wrote.
+        if let Some(last_update) = transfer.last_update
+            && now - last_update < PROGRESS_UPDATE_INTERVAL
         {
+            if transfer.pending_update.is_none() {
+                let delay = PROGRESS_UPDATE_INTERVAL - (now - last_update);
+                let wake = self.wake_after(Wake::ReportProgress(id), delay);
+                if let Some((_, transfer)) = self.in_progress(id) {
+                    transfer.pending_update = Some(wake);
+                }
+            }
             return;
         }
+        self.report_progress(id);
+    }
+
+    fn report_progress(&mut self, id: DownloadId) {
+        let now = self.now;
+        let Some((download, transfer)) = self.in_progress(id) else {
+            return;
+        };
+        transfer.pending_update = None;
         transfer.last_update = Some(now);
         sample_rate(download, transfer, now);
         self.save(id, SaveUrgency::Throttled);
@@ -1130,6 +1150,7 @@ impl Downloads {
             transfer.file = None;
             transfer.file_offset = None;
             transfer.rate_sample = None;
+            transfer.pending_update = None;
             download.status = DownloadStatus::Paused;
             download.is_waiting_to_retry = false;
         }
@@ -1468,6 +1489,14 @@ impl Downloads {
         match self.wakes.remove(&id) {
             None => {}
             Some(Wake::CheckForStalls(download)) => self.check_for_stalls(download, id),
+            Some(Wake::ReportProgress(download)) => {
+                if self
+                    .in_progress(download)
+                    .is_some_and(|(_, transfer)| transfer.pending_update == Some(id))
+                {
+                    self.report_progress(download);
+                }
+            }
             Some(Wake::RequestSegment {
                 download,
                 segment_index,
