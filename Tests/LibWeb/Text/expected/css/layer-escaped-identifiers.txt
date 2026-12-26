@@ -1,0 +1,10 @@
+base\.a, base.a
+base.a vs base\.a: rgb(0, 128, 0)
+a\.b, middle, a\.c
+a\.c vs middle: rgb(0, 128, 0)
+a\\, middle, a\\.b
+a\\.b vs middle: rgb(255, 0, 0)
+a\.b, middle
+a\.b vs middle: rgb(255, 0, 0)
+a\ b, \31 st
+\31 st vs a\ b: rgb(0, 128, 0)
