@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style id="rules"></style>
+<section class="container"><span id="target"></span></section>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rules = document.getElementById("rules");
+        const target = document.getElementById("target");
+        for (const selector of [
+            ".cont/**/ainer",
+            "sec/*split*/tion",
+            ":first-/**/child",
+            ":is/**/(.container)",
+            ".container, .x/**/y",
+            ".container/**/:first-child",
+            "section/**/.container",
+            "section/**/ > /**/span",
+        ]) {
+            for (const scope of [`(${selector})`, `(.container) to (${selector})`]) {
+                rules.textContent = `@scope ${scope} { #target { --matches: yes } }`;
+                const matches = getComputedStyle(target).getPropertyValue("--matches") === "yes";
+                println(`${scope}: parsed ${rules.sheet.cssRules.length === 1}, matches ${matches}`);
+            }
+        }
+    });
+</script>
