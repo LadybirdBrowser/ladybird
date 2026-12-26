@@ -2432,15 +2432,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     }
                     4 if stored_as_cell(offset, 4) => {}
                     4 => self.masm.store_imm32(&address, bits as u32),
-                    _ => {
-                        self.masm.move_imm32(temp, bits as u32);
-                        held = None;
-                        if size == 2 {
-                            self.masm.store16(&address, temp);
-                        } else {
-                            self.masm.store8(&address, temp);
-                        }
-                    }
+                    2 => self.masm.store_imm16(&address, bits as u16),
+                    _ => self.masm.store_imm8(&address, bits as u8),
                 }
                 index += size;
             }
