@@ -104,6 +104,10 @@ impl ChannelMap {
         Self::new([Channel::FrontLeft, Channel::FrontRight])
     }
 
+    pub const fn surround_3_0() -> Self {
+        Self::new([Channel::FrontLeft, Channel::FrontRight, Channel::FrontCenter])
+    }
+
     pub const fn quadrophonic() -> Self {
         Self::new([
             Channel::FrontLeft,
@@ -124,6 +128,28 @@ impl ChannelMap {
         ])
     }
 
+    pub const fn surround_5_0() -> Self {
+        Self::new([
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::SideLeft,
+            Channel::SideRight,
+        ])
+    }
+
+    pub const fn surround_6_1() -> Self {
+        Self::new([
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::LowFrequency,
+            Channel::BackCenter,
+            Channel::SideLeft,
+            Channel::SideRight,
+        ])
+    }
+
     pub const fn surround_7_1() -> Self {
         Self::new([
             Channel::FrontLeft,
@@ -135,6 +161,21 @@ impl ChannelMap {
             Channel::SideLeft,
             Channel::SideRight,
         ])
+    }
+
+    /// The speakers a stream's channels are taken to be for when nothing says, if its channel count has a default.
+    pub const fn default_for_channel_count(channel_count: usize) -> Option<Self> {
+        match channel_count {
+            1 => Some(Self::mono()),
+            2 => Some(Self::stereo()),
+            3 => Some(Self::surround_3_0()),
+            4 => Some(Self::quadrophonic()),
+            5 => Some(Self::surround_5_0()),
+            6 => Some(Self::surround_5_1()),
+            7 => Some(Self::surround_6_1()),
+            8 => Some(Self::surround_7_1()),
+            _ => None,
+        }
     }
 
     pub const fn new<const N: usize>(channels: [Channel; N]) -> Self {

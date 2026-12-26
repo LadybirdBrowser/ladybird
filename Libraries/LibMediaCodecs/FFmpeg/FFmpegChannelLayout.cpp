@@ -40,16 +40,8 @@ ErrorOr<Audio::ChannelMap> FFmpegChannelLayout::to_channel_map() const
     channels.resize(m_channel_layout.nb_channels);
 
     if (m_channel_layout.order == AVChannelOrder::AV_CHANNEL_ORDER_UNSPEC) {
-        if (m_channel_layout.nb_channels == 1)
-            return Audio::ChannelMap::mono();
-        if (m_channel_layout.nb_channels == 2)
-            return Audio::ChannelMap::stereo();
-        if (m_channel_layout.nb_channels == 4)
-            return Audio::ChannelMap::quadrophonic();
-        if (m_channel_layout.nb_channels == 6)
-            return Audio::ChannelMap::surround_5_1();
-        if (m_channel_layout.nb_channels == 8)
-            return Audio::ChannelMap::surround_7_1();
+        if (auto channel_map = Audio::ChannelMap::default_for_channel_count(m_channel_layout.nb_channels); channel_map.is_valid())
+            return channel_map;
 
         for (int i = 0; i < m_channel_layout.nb_channels; ++i)
             channels[i] = Audio::Channel::Unknown;
