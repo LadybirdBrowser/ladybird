@@ -460,6 +460,7 @@ pub struct Changes {
 #[derive(Debug)]
 pub struct TabAccess {
     has_tabs_permission: bool,
+    has_cookies_permission: bool,
     pub(super) has_scripting_permission: bool,
     has_search_permission: bool,
     host_permissions: MatchPatternSet,
@@ -703,6 +704,7 @@ impl TabAccess {
     pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Self {
         let mut access = Self {
             has_tabs_permission: false,
+            has_cookies_permission: false,
             has_scripting_permission: false,
             has_search_permission: false,
             host_permissions: MatchPatternSet::default(),
@@ -723,12 +725,18 @@ impl TabAccess {
         self.host_permissions =
             MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
         self.has_tabs_permission = manifest.permissions.has("tabs");
+        self.has_cookies_permission = manifest.permissions.has("cookies");
         self.has_scripting_permission = manifest.permissions.has("scripting");
         self.has_search_permission = manifest.permissions.has("search");
         self.has_active_tab_permission = manifest.permissions.has("activeTab");
         if !self.has_active_tab_permission {
             self.active_tabs.clear();
         }
+    }
+
+    /// Each window uses one store, so a tab can only be opened in the store of its window.
+    pub(super) fn check_cookie_store(&self, store: &str, is_private: bool) -> Result<(), String> {
+        cookies::check_store(store, is_private, self.has_cookies_permission)
     }
 
     /// The user acted on the UI of the extension for the tab, which shows a page with the URL, as with its toolbar
@@ -1085,13 +1093,20 @@ impl TabAccess {
                 }
                 let pinned = optional_bool(object, "pinned")?.unwrap_or(false);
                 let index = optional_index(object)?;
+                let store = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty());
                 let needs_ui = pinned || index.is_some() || opener.is_some() || window.is_some();
                 let window_id = match (opener, window) {
                     (Some(opener), _) => Some(opener.window_id),
                     (None, Some(window)) => Some(window.id),
-                    (None, None) if needs_ui => windows::current_window_id(tabs, windows, caller),
+                    (None, None) if needs_ui || store.is_some() => current_window,
                     (None, None) => None,
                 };
+                if let Some(store) = store {
+                    let is_private = windows
+                        .iter()
+                        .any(|window| Some(window.id) == window_id && window.is_private);
+                    self.check_cookie_store(store, is_private)?;
+                }
                 let source_tab = match (opener, window_id) {
                     (Some(opener), _) => Some(SourceTab::Opener(opener.id)),
                     (None, Some(window_id)) => Some(SourceTab::Related(

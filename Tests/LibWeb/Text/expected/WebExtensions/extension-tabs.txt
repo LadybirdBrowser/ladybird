@@ -59,6 +59,7 @@ create in the window: in the window: false, pinned: false
 create from no tab: error: -5 is not a tab ID
 create in no window: error: Invalid window ID: 999999
 create with invalid mute state: error: muted is not a boolean
+create without cookies permission: error: No permission for cookieStoreId: firefox-default
 create pinned: in the window: false, pinned: false
 create at an index: in the window: false, pinned: false
 highlight not active: done
