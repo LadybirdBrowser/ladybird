@@ -921,12 +921,13 @@ impl<'a> Checker<'a> {
             };
             let intrinsic = match call.target {
                 CallTarget::Intrinsic(intrinsic @ Intrinsic::LowLevel(LowLevelOperation::Move))
-                | CallTarget::Intrinsic(intrinsic @ Intrinsic::Address(AddressOperation::EmbeddedField)) => intrinsic,
+                | CallTarget::Intrinsic(intrinsic @ Intrinsic::Address(AddressOperation::EmbeddedField))
+                | CallTarget::Intrinsic(intrinsic @ Intrinsic::Memory(MemoryOperation::Load { .. })) => intrinsic,
                 CallTarget::FieldAccess(field_access) => Intrinsic::Memory(field_access.kind.memory_operation()),
                 _ => {
                     return self.error(
                         initializer.span,
-                        "machine register assignment currently requires a binding or field projection",
+                        "machine register assignment currently requires a binding, a field projection, or a sequence element",
                     );
                 }
             };

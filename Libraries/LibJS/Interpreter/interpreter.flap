@@ -437,8 +437,7 @@ inline fn normalize_completion_value(initial_value: Value) -> (Value, Value) {
 inline fn switch_dispatch_table(executable: Executable) @profiling {
     let dispatch_table_index: u32 = alias(executable.dispatch_table_index);
     let vm = current_vm();
-    let dispatch_table = vm.dispatch_tables[dispatch_table_index & DISPATCH_TABLE_INDEX_MASK];
-    dispatch = dispatch_table;
+    dispatch = vm.dispatch_tables[dispatch_table_index & DISPATCH_TABLE_INDEX_MASK];
 }
 
 inline fn return_to_caller(
