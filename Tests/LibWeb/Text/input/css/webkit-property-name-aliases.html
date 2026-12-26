@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const [name, value] of [
+            ["column-count", "3"],
+            ["column-gap", "8px"],
+            ["column-rule", "2px solid red"],
+            ["column-rule-color", "red"],
+            ["column-rule-style", "solid"],
+            ["column-rule-width", "2px"],
+            ["column-span", "all"],
+            ["column-width", "40px"],
+            ["columns", "40px 3"],
+            ["hyphenate-character", '"x"'],
+            ["opacity", "0.5"],
+            ["shape-image-threshold", "0.2"],
+            ["shape-margin", "10px"],
+            ["shape-outside", "circle(25%)"],
+            ["text-emphasis", "circle red"],
+            ["text-emphasis-color", "red"],
+            ["text-emphasis-position", "under left"],
+            ["text-emphasis-style", "open circle"],
+        ]) {
+            const alias = `-webkit-${name}`;
+            style.cssText = `${alias}: ${value}`;
+            const parsed = style.getPropertyValue(name);
+            style.setProperty(name, "inherit");
+            const inherited = style.getPropertyValue(alias);
+            println(`${alias}: supports=${CSS.supports(alias, value)}, parsed=${parsed}, updated=${inherited}`);
+        }
+    });
+</script>

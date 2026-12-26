@@ -39,7 +39,6 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
 
     if (parser.m_document) {
         document_url = parser.m_document->serialized_url();
-        document_base_url = parser.m_document->serialized_base_url();
         if (mode == ParseContextMode::Syntax) {
             auto viewport_rect = parser.m_document->viewport_rect();
             viewport_size = { .width = viewport_rect.width().to_double(), .height = viewport_rect.height().to_double() };
@@ -56,7 +55,6 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser, ParseContextMod
         .value_contexts = context.value_contexts,
         .declared_namespaces = mode == ParseContextMode::Syntax ? parser.m_declared_namespaces.handle() : nullptr,
         .document_url = document_url.bytes(),
-        .document_base_url = document_base_url.bytes(),
         .viewport_size = viewport_size.has_value() ? &*viewport_size : nullptr,
         .random_function_index = &parser.m_random_function_index,
     };

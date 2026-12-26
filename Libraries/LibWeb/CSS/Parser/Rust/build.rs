@@ -1977,7 +1977,8 @@ fn generate_length_units(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
     let mut names = Vec::new();
     let mut ratios = Vec::new();
     for (name, unit) in lengths {
-        names.push(name.clone());
+        // NB: Units.json also names the CSS.Q() factory. CSS and SVG serialize the unit as q.
+        names.push(name.to_ascii_lowercase());
         let object = unit.as_object().unwrap();
         if object
             .get("is-canonical-unit")

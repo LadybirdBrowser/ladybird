@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const size of [
+            "15%",
+            "circle 0%",
+            "calc(25%)",
+            "calc(1px + 25%) circle",
+            "calc(1em + 2px)",
+            "circle 0",
+            "closest-side",
+            "closest-side 10%",
+            "20px farthest-side",
+            "ellipse closest-side farthest-side",
+            "25% 50%",
+            "ellipse 25% 2px",
+        ]) {
+            const gradient = `radial-gradient(${size}, red, blue)`;
+            println(`${size}: ${CSS.supports("background-image", gradient)}`);
+        }
+    });
+</script>

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const value of [
+            "2 0 0 30deg",
+            "calc(1 + 1) 0 0 30deg",
+            "calc(-1) 0 0 30deg",
+            "1 calc(0) 0 25deg",
+            "30deg calc(1) 2 3",
+            "0 0 calc(1) 1turn",
+            "calc(2) calc(0) calc(0) calc(10deg)",
+        ]) {
+            target.style.rotate = value;
+            println(`${value}: ${target.style.rotate}, computed ${getComputedStyle(target).rotate}`);
+        }
+    });
+</script>

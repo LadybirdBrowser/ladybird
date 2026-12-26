@@ -1,0 +1,13 @@
+initial: parentFont
+ INITIAL : parentFont
+in\69 tial: parentFont
+var(--family): parentFont
+var(--missing, fallbackFont): parentFont
+var(--family), serif: parentFont
+env(no-such-variable, fallbackFont): parentFont
+attr(title): parentFont
+attr(title type(<custom-ident>)): parentFont
+childFont: childFont
+monospace: monospace
+childFont, serif: childFont, serif
+Inline style: fromVariable

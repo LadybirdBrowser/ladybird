@@ -9,7 +9,7 @@ CSSStyleRule: CSSStyleProperties, instanceof CSSStyleDeclaration: true
 CSSFontFaceRule: CSSFontFaceDescriptors, instanceof CSSStyleDeclaration: true
   length 2, items [font-family,src], item(0) font-family, past the end: "", undefined
   own keys [0,1], 0 in style: true, 99 in style: false
-  cssText: font-family: "x"; src: url("x.woff");
+  cssText: font-family: x; src: url("x.woff");
 CSSPageRule: CSSPageDescriptors, instanceof CSSStyleDeclaration: true
   length 1, items [margin-top], item(0) margin-top, past the end: "", undefined
   own keys [0], 0 in style: true, 99 in style: false

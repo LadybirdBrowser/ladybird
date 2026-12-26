@@ -5,7 +5,7 @@
  */
 
 use crate::css::container_conditions::{ContainerConditionData, ContainerConditionsData};
-use crate::css::counter_style::{CounterStyleData, FfiCounterStyle};
+use crate::css::counter_style::{CounterStyleData, FfiCounterStyle, normalized_counter_style_name};
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_generic_font_family};
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{
@@ -1146,7 +1146,10 @@ where
         (Rule::At(rule), ParsedRuleKind::Keyframes) => {
             let values = non_whitespace(&rule.prelude);
             match values.as_slice() {
-                [value] if value.string().is_some() => {
+                // https://drafts.csswg.org/css-animations-1/#keyframes
+                // The <string> additionally excludes the empty string (but allows the string "none" and other
+                // excluded keywords).
+                [value] if value.string().is_some_and(|name| !name.is_empty()) => {
                     ParsedRulePrelude::Name(value.string().unwrap().to_vec().into_boxed_slice().into())
                 }
                 [value] if value.ident().is_some_and(|name| is_valid_custom_ident(name, &["none"])) => {
@@ -1520,7 +1523,8 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
     let [declaration] = found.declarations.as_slice() else {
         return false;
     };
-    let Some(property_id) = property_id_from_name(declaration.name().as_ref()) else {
+    let name = declaration.name();
+    let Some(property_id) = property_id_from_name(name.as_ref()) else {
         return false;
     };
 
@@ -1530,7 +1534,7 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
         kind: FfiValueParsingContextKind::Property,
         value: property_id,
         secondary_value: 0,
-        name: Default::default(),
+        name: FfiUtf16View::from_utf16(&name),
     };
     let mut value_context = *context;
     value_context.is_ua_style_sheet = false;
@@ -3279,7 +3283,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             kind: FfiValueParsingContextKind::Property,
             value: property_id,
             secondary_value: 0,
-            name: Default::default(),
+            name: FfiUtf16View::from_utf16(&name),
         });
         let mut context = *parse_context;
         context.value_contexts = ak::Span::new(&value_contexts);
@@ -3935,7 +3939,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             .then(|| CssString::from_utf16(parsed_prelude_name.as_deref().unwrap()));
         let counter_style = if rule_kind == ParsedRuleKind::CounterStyle {
             Some(StaticArc::new(CounterStyleData {
-                name: CssString::from_utf16(parsed_prelude_name.as_deref().unwrap()),
+                name: normalized_counter_style_name(parsed_prelude_name.as_deref().unwrap()),
                 descriptors: descriptor_block.as_ref().unwrap().clone(),
             }))
         } else {

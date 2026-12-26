@@ -1,0 +1,7 @@
+"": invalid, computed none, rules 0
+"fade": fade, computed fade, rules 1
+"two words": two\ words, computed two\ words, rules 1
+"123": \31 23, computed \31 23, rules 1
+"none": "none", computed "none", rules 1
+"inherit": "inherit", computed "inherit", rules 1
+From shorthand: linear, two\ words

@@ -1,0 +1,16 @@
+animation: ease steps(2) -> false, -, -, -
+animation: steps(2) ease -> true, ease, steps(2), auto
+animation: linear 1s cubic-bezier(0, 0, 1, 1) -> false, -, -, -
+animation: ease ease -> true, ease, ease, auto
+animation: fade 1s, ease steps(2) -> false, -, -, -
+animation: infinite 2 -> false, -, -, -
+animation: 2 infinite -> true, infinite, ease, auto
+animation: auto 1s 2s -> false, -, -, -
+animation: 1s 2s auto -> true, auto, ease, 1s
+animation: 1s auto fade -> false, -, -, -
+animation: auto 1s fade -> true, fade, ease, auto
+transition: ease steps(2) -> false, -, -, -
+transition: steps(2) ease -> true, ease, steps(2), 0s
+transition: linear 1s cubic-bezier(0, 0, 1, 1) -> false, -, -, -
+transition: ease ease -> true, ease, ease, 0s
+transition: fade 1s, ease steps(2) -> false, -, -, -

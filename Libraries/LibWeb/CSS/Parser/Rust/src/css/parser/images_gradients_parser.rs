@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use std::sync::Arc;
 
 use crate::css::calc::{
-    CalcNode, CalcNumericValue, FfiNumericType, length_percentage_calculated_style_value,
+    BASE_TYPE_LENGTH, CalcNode, CalcNumericValue, FfiNumericType, length_percentage_calculated_style_value,
     resolve_calculated_number_without_context, resolve_calculated_percentage_without_context,
     simplify_parsed_calculation,
 };
@@ -541,18 +541,6 @@ fn parse_ending_shape(tokens: &mut TokenStream<'_>) -> Option<u8> {
     Some(shape)
 }
 
-fn radial_size_shape(size: &StyleValueData) -> Option<(u8, bool)> {
-    let StyleValueData::RadialSize(radial_size_payload) = size else {
-        return None;
-    };
-    let RadialSizePayload {
-        component_count,
-        is_extent_0,
-        ..
-    } = &**radial_size_payload;
-    Some((*component_count, *is_extent_0))
-}
-
 // https://compat.spec.whatwg.org/#css-gradients-webkit-radial-gradient
 // https://www.w3.org/TR/2011/WD-css3-images-20110217/#radial-gradients
 fn parse_webkit_radial_gradient(
@@ -638,7 +626,7 @@ fn parse_webkit_radial_gradient(
     } else {
         default_radial_size()
     };
-    let has_radii = radial_size_shape(&size)?.0 == 2;
+    let has_radii = matches!(&size, StyleValueData::RadialSize(payload) if payload.component_count == 2);
     tokens.discard_whitespace();
     if has_shape_or_size || has_radii {
         if !tokens.next_token().is_comma() {
@@ -715,27 +703,34 @@ fn parse_radial_gradient(
     if !tokens.has_next_token() {
         return None;
     }
-    let mut expect_comma = false;
     let mut interpolation_method = parse_color_interpolation_method(&mut tokens);
     tokens.discard_whitespace();
     let mut ending_shape = parse_ending_shape(&mut tokens);
-    let mut size = parse_radial_size(context, property, &mut tokens);
+    let size = parse_radial_size(context, property, &mut tokens);
     if ending_shape.is_none() && size.is_some() {
         ending_shape = parse_ending_shape(&mut tokens);
     }
-    if size.is_some() {
-        expect_comma = true;
-    }
-    let size = size.take().unwrap_or_else(default_radial_size);
-    let (component_count, first_is_extent) = radial_size_shape(&size)?;
-    let ending_shape = if let Some(shape) = ending_shape {
-        expect_comma = true;
-        if (shape == 0 && component_count != 1) || (shape == 1 && component_count != 2 && !first_is_extent) {
-            return None;
+    let mut expect_comma = size.is_some() || ending_shape.is_some();
+    let size = size.unwrap_or_else(default_radial_size);
+    let StyleValueData::RadialSize(radii) = &size else {
+        unreachable!()
+    };
+    // https://drafts.csswg.org/css-images-3/#radial-gradients
+    // INTEROP: Browsers use the Level 3 grammar for gradient sizes.
+    // <radial-size> = <radial-extent> | <length [0,∞]> | <length-percentage [0,∞]>{2}
+    let ending_shape = match radii.component_count {
+        1 if radii.is_extent_0 => ending_shape.unwrap_or(1),
+        1 if ending_shape != Some(1) => {
+            match radii.value_0.data() {
+                StyleValueData::Length { .. } => {}
+                StyleValueData::Calculated(calc)
+                    if calc.resolved_type.to_calc().matches_dimension(BASE_TYPE_LENGTH, None) => {}
+                _ => return None,
+            }
+            0
         }
-        shape
-    } else {
-        u8::from(component_count != 1 || first_is_extent)
+        2 if !radii.is_extent_0 && !radii.is_extent_1 && ending_shape != Some(0) => 1,
+        _ => return None,
     };
     tokens.discard_whitespace();
     if !tokens.has_next_token() {

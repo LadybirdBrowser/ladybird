@@ -2208,7 +2208,6 @@ fn media_value_parse_context<'a>(value_context: &'a FfiValueParsingContext<'a>) 
         value_contexts: ak::Span::new(std::slice::from_ref(value_context)),
         declared_namespaces: None,
         document_url: ak::Span::default(),
-        document_base_url: ak::Span::default(),
         viewport_size: None,
         random_function_index: None,
     }

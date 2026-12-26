@@ -1,0 +1,20 @@
+list-style-type: two\ words, computed two\ words, round trip true
+list-style: inside two\ words, computed two\ words, round trip true
+content: counter(test, two\ words), computed counter(test, two\ words), round trip true
+content: counters(test, ".", two\ words), computed counters(test, ".", two\ words), round trip true
+list-style-type: \31 abc, computed \31 abc, round trip true
+list-style: inside \31 abc, computed \31 abc, round trip true
+content: counter(test, \31 abc), computed counter(test, \31 abc), round trip true
+content: counters(test, ".", \31 abc), computed counters(test, ".", \31 abc), round trip true
+list-style-type: a\,b, computed a\,b, round trip true
+list-style: inside a\,b, computed a\,b, round trip true
+content: counter(test, a\,b), computed counter(test, a\,b), round trip true
+content: counters(test, ".", a\,b), computed counters(test, ".", a\,b), round trip true
+list-style-type: a\.b, computed a\.b, round trip true
+list-style: inside a\.b, computed a\.b, round trip true
+content: counter(test, a\.b), computed counter(test, a\.b), round trip true
+content: counters(test, ".", a\.b), computed counters(test, ".", a\.b), round trip true
+list-style-type: a\\b, computed a\\b, round trip true
+list-style: inside a\\b, computed a\\b, round trip true
+content: counter(test, a\\b), computed counter(test, a\\b), round trip true
+content: counters(test, ".", a\\b), computed counters(test, ".", a\\b), round trip true

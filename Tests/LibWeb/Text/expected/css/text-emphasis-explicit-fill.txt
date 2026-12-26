@@ -1,0 +1,9 @@
+filled dot: filled dot, computed style: dot
+DOUBLE-CIRCLE FiLLeD: filled double-circle, computed style: double-circle
+filled sesame: filled sesame, computed style: sesame
+triangle: triangle, computed style: triangle
+circle open: open circle, computed style: open circle
+filled: filled, computed style: circle
+filled dot open: invalid, computed style: none
+red filled dot: filled dot red, computed style: dot
+dot filled red: filled dot red, computed style: dot

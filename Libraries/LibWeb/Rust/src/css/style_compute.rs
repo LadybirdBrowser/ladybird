@@ -1641,40 +1641,48 @@ fn repeat_style_value_list_to_n_elements(value: &StyleValueData, count: usize) -
     })))
 }
 
-/// https://drafts.csswg.org/css-animations-1/#animation-name
-/// list, each item either a case-sensitive css identifier or the keyword none
-#[allow(clippy::arc_with_non_send_sync)]
-fn compute_animation_name(value: &StyleValueData) -> Option<StyleValueArc> {
-    let StyleValueData::ValueList { values, .. } = value else {
-        return None;
+fn compute_legacy_box_names(data: &StyleValueData) -> Option<StyleValueArc> {
+    let computed_box = |value: &StyleValueData| {
+        let StyleValueData::Keyword { keyword: name } = value else {
+            return None;
+        };
+        let computed = match *name {
+            keyword::BORDER => keyword::BORDER_BOX,
+            keyword::PADDING => keyword::PADDING_BOX,
+            keyword::CONTENT => keyword::CONTENT_BOX,
+            _ => return None,
+        };
+        Some(RetainedStyleValueData::shared_keyword(computed).clone_retained())
     };
-    let computed_entries = values
-        .as_slice()
-        .iter()
-        .map(|entry| match entry.data() {
-            // none | <custom-ident>
-            StyleValueData::Keyword { keyword } if *keyword == keyword::NONE => Some(entry.clone_retained()),
-            StyleValueData::CustomIdent { .. } => Some(entry.clone_retained()),
-            // <string>
-            StyleValueData::String {
-                string,
-                is_valid_animation_name_custom_ident,
-                ..
-            } => Some(if *is_valid_animation_name_custom_ident {
-                RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::CustomIdent {
-                    custom_ident: string.clone(),
-                }))
-            } else {
-                entry.clone_retained()
-            }),
-            _ => None,
+    let StyleValueData::ValueList {
+        values,
+        separator,
+        collapsible,
+    } = data
+    else {
+        return computed_box(data).map(RetainedStyleValueData::into_arc);
+    };
+    let values = values.as_slice();
+    let mut changed = None;
+    for (index, item) in values.iter().enumerate() {
+        let Some(computed) = computed_box(item.data()) else {
+            continue;
+        };
+        let items = changed.get_or_insert_with(|| {
+            values
+                .iter()
+                .map(RetainedStyleValueData::clone_retained)
+                .collect::<Vec<_>>()
+        });
+        items[index] = computed;
+    }
+    changed.map(|items| {
+        StyleValueArc::new(StyleValueData::ValueList {
+            values: RetainedStyleValueDataList::from_retained_values(items),
+            separator: *separator,
+            collapsible: *collapsible,
         })
-        .collect::<Option<Vec<_>>>()?;
-    Some(StyleValueArc::new(StyleValueData::ValueList {
-        values: RetainedStyleValueDataList::from_retained_values(computed_entries),
-        separator: 1,
-        collapsible: true,
-    }))
+    })
 }
 
 /// These conversions only need the value itself, after resolving any relative lengths.
@@ -1682,6 +1690,7 @@ fn compute_animation_name(value: &StyleValueData) -> Option<StyleValueArc> {
 fn normalize_absolutized_value(property: u16, data: &StyleValueData) -> Option<StyleValueArc> {
     use crate::css::property_metadata::property_id as prop;
     match (property, data) {
+        (prop::BACKGROUND_ORIGIN | prop::MASK_ORIGIN | prop::MASK_CLIP, _) => compute_legacy_box_names(data),
         (prop::TRANSFORM_ORIGIN, _) => compute_transform_origin(data),
         (prop::STROKE_DASHARRAY, _) => stroke_dasharray_numbers_as_lengths(data),
         (prop::STROKE_DASHOFFSET | prop::STROKE_WIDTH, StyleValueData::Number { value }) => {
@@ -2665,7 +2674,12 @@ pub(crate) unsafe fn drive_property_computation(
             // Resolve recursively absolutized inputs once against the immutable facts
             // captured before entering the drive. Dedicated property rules then consume
             // the resolved structure just like any other specified value.
-            let externally_absolutized = if external_dependencies.uses_tree_counting_function
+            let externally_absolutized = if matches!(
+                inherited_property_id,
+                prop::BACKGROUND_ORIGIN | prop::MASK_ORIGIN | prop::MASK_CLIP
+            ) {
+                compute_legacy_box_names(value_data)
+            } else if external_dependencies.uses_tree_counting_function
                 || external_dependencies.container_relative_length_unit_mask != 0
                 || external_dependencies.has_unfixed_random_sharing
                 || matches!(value_data, StyleValueData::Calculated { .. })
@@ -2673,7 +2687,8 @@ pub(crate) unsafe fn drive_property_computation(
                     && matches!(
                         value_data,
                         StyleValueData::Calculated { .. } | StyleValueData::Function { .. }
-                    ) {
+                    )
+            {
                 let resolution_context =
                     length_resolution_context.expect("recursive inputs require a length resolution context");
                 let scheme = if phase == LONGHAND_DRIVE_PHASE_REMAINING {
@@ -3084,18 +3099,6 @@ pub(crate) unsafe fn drive_property_computation(
                         None => unsupported(),
                     }
                 }
-                (Some(_), prop::ANIMATION_NAME)
-                    if matches!(
-                        value_data,
-                        StyleValueData::Keyword { .. } | StyleValueData::CustomIdent { .. }
-                    ) =>
-                {
-                    NativeValue::Unchanged
-                }
-                (None, prop::ANIMATION_NAME) => match compute_animation_name(value_data) {
-                    Some(value) => NativeValue::StyleValue(value),
-                    None => unsupported(),
-                },
                 (_, prop::LETTER_SPACING | prop::WORD_SPACING)
                     if matches!(value_data, StyleValueData::Calculated { .. }) =>
                 {
@@ -3145,6 +3148,17 @@ pub(crate) unsafe fn drive_property_computation(
                         } else {
                             crate::css::parser::value_parser::open_text_emphasis_style(shape.data().clone())
                         })
+                    }
+                    // INTEROP: Chromium and WebKit preserve an explicit filled keyword in declarations
+                    //          and omit it from the computed value when a shape is specified.
+                    StyleValueData::ValueList { values, .. } => {
+                        if let [fill, shape] = values.as_slice()
+                            && matches!(fill.data(), StyleValueData::Keyword { keyword: code } if *code == keyword::FILLED)
+                        {
+                            NativeValue::StyleValue(shape.clone().into_arc())
+                        } else {
+                            NativeValue::Unchanged
+                        }
                     }
                     _ => NativeValue::Unchanged,
                 },

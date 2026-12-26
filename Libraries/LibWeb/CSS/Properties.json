@@ -53,6 +53,9 @@
   "-webkit-background-size": {
     "legacy-alias-for": "background-size"
   },
+  "-webkit-border-after": {
+    "legacy-alias-for": "border-block-end"
+  },
   "-webkit-border-after-color": {
     "legacy-alias-for": "border-block-end-color"
   },
@@ -61,6 +64,9 @@
   },
   "-webkit-border-after-width": {
     "legacy-alias-for": "border-block-end-width"
+  },
+  "-webkit-border-before": {
+    "legacy-alias-for": "border-block-start"
   },
   "-webkit-border-before-color": {
     "legacy-alias-for": "border-block-start-color"
@@ -77,6 +83,9 @@
   "-webkit-border-bottom-right-radius": {
     "legacy-alias-for": "border-bottom-right-radius"
   },
+  "-webkit-border-end": {
+    "legacy-alias-for": "border-inline-end"
+  },
   "-webkit-border-end-color": {
     "legacy-alias-for": "border-inline-end-color"
   },
@@ -88,6 +97,9 @@
   },
   "-webkit-border-radius": {
     "legacy-alias-for": "border-radius"
+  },
+  "-webkit-border-start": {
+    "legacy-alias-for": "border-inline-start"
   },
   "-webkit-border-start-color": {
     "legacy-alias-for": "border-inline-start-color"
@@ -169,6 +181,33 @@
   "-webkit-clip-path": {
     "legacy-alias-for": "clip-path"
   },
+  "-webkit-column-count": {
+    "legacy-alias-for": "column-count"
+  },
+  "-webkit-column-gap": {
+    "legacy-alias-for": "column-gap"
+  },
+  "-webkit-column-rule": {
+    "legacy-alias-for": "column-rule"
+  },
+  "-webkit-column-rule-color": {
+    "legacy-alias-for": "column-rule-color"
+  },
+  "-webkit-column-rule-style": {
+    "legacy-alias-for": "column-rule-style"
+  },
+  "-webkit-column-rule-width": {
+    "legacy-alias-for": "column-rule-width"
+  },
+  "-webkit-column-span": {
+    "legacy-alias-for": "column-span"
+  },
+  "-webkit-column-width": {
+    "legacy-alias-for": "column-width"
+  },
+  "-webkit-columns": {
+    "legacy-alias-for": "columns"
+  },
   "-webkit-filter": {
     "legacy-alias-for": "filter"
   },
@@ -206,6 +245,9 @@
     "valid-types": [
       "font-smoothing"
     ]
+  },
+  "-webkit-hyphenate-character": {
+    "legacy-alias-for": "hyphenate-character"
   },
   "-webkit-justify-content": {
     "legacy-alias-for": "justify-content"
@@ -298,6 +340,9 @@
   "-webkit-min-logical-width": {
     "legacy-alias-for": "min-inline-size"
   },
+  "-webkit-opacity": {
+    "legacy-alias-for": "opacity"
+  },
   "-webkit-order": {
     "legacy-alias-for": "order"
   },
@@ -318,6 +363,27 @@
   },
   "-webkit-perspective-origin": {
     "legacy-alias-for": "perspective-origin"
+  },
+  "-webkit-shape-image-threshold": {
+    "legacy-alias-for": "shape-image-threshold"
+  },
+  "-webkit-shape-margin": {
+    "legacy-alias-for": "shape-margin"
+  },
+  "-webkit-shape-outside": {
+    "legacy-alias-for": "shape-outside"
+  },
+  "-webkit-text-emphasis": {
+    "legacy-alias-for": "text-emphasis"
+  },
+  "-webkit-text-emphasis-color": {
+    "legacy-alias-for": "text-emphasis-color"
+  },
+  "-webkit-text-emphasis-position": {
+    "legacy-alias-for": "text-emphasis-position"
+  },
+  "-webkit-text-emphasis-style": {
+    "legacy-alias-for": "text-emphasis-style"
   },
   "-webkit-text-fill-color": {
     "style-group": "InheritedTextValues",
@@ -603,7 +669,7 @@
     "inherited": false,
     "initial": "none",
     "multiplicity": "coordinating-list",
-    "requires-computation": "cascaded-value",
+    "requires-computation": "never",
     "valid-types": [
       "string",
       "custom-ident ![none]"
@@ -823,10 +889,11 @@
     "inherited": false,
     "initial": "padding-box",
     "multiplicity": "coordinating-list",
-    "__comment": "FIXME: This shouldn't allow `text`",
     "requires-computation": "always",
-    "valid-types": [
-      "background-box"
+    "valid-identifiers": [
+      "border-box",
+      "content-box",
+      "padding-box"
     ]
   },
   "background-position": {
@@ -2477,10 +2544,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "cy": {
     "style-group": "SVGResetValues",
@@ -2493,10 +2557,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "d": {
     "style-group": "SVGResetValues",
@@ -3947,7 +4008,7 @@
     "inherited": false,
     "affects-layout": false,
     "multiplicity": "coordinating-list",
-    "requires-computation": "never",
+    "requires-computation": "non-inherited-value",
     "valid-types": [
       "coord-box"
     ],
@@ -4005,7 +4066,7 @@
     "inherited": false,
     "affects-layout": false,
     "multiplicity": "coordinating-list",
-    "requires-computation": "never",
+    "requires-computation": "non-inherited-value",
     "valid-types": [
       "coord-box"
     ],
@@ -5001,10 +5062,7 @@
       "length [0,∞]",
       "percentage [0,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "resize": {
     "affects-hit-testing": true,
@@ -5376,10 +5434,7 @@
     "valid-identifiers": [
       "auto"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "ry": {
     "style-group": "SVGResetValues",
@@ -5395,10 +5450,7 @@
     "valid-identifiers": [
       "auto"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "scale": {
     "style-group": "TransformValues",
@@ -6190,6 +6242,9 @@
     "requires-computation": "never",
     "valid-types": [
       "text-orientation"
+    ],
+    "valid-identifiers": [
+      "sideways-right>sideways"
     ]
   },
   "text-overflow": {
@@ -6774,10 +6829,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "y": {
     "style-group": "SVGResetValues",
@@ -6790,10 +6842,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "z-index": {
     "style-group": "BoxValues",

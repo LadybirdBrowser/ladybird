@@ -1,0 +1,34 @@
+-webkit-mask-origin fill-box: false, content-box
+unprefixed: true
+-webkit-mask-origin view-box: false, content-box
+unprefixed: true
+-webkit-mask-origin stroke-box: false, content-box
+unprefixed: true
+-webkit-mask-origin no-clip: false, content-box
+unprefixed: false
+-webkit-mask-origin border-box, fill-box: false, content-box
+unprefixed: true
+-webkit-mask-clip fill-box: false, content-box
+unprefixed: true
+-webkit-mask-clip view-box: false, content-box
+unprefixed: true
+-webkit-mask-clip stroke-box: false, content-box
+unprefixed: true
+-webkit-mask-clip no-clip: false, content-box
+unprefixed: true
+-webkit-mask-clip border-box, fill-box: false, content-box
+unprefixed: true
+-webkit-mask fill-box: false, content-box
+unprefixed: true
+-webkit-mask view-box: false, content-box
+unprefixed: true
+-webkit-mask stroke-box: false, content-box
+unprefixed: true
+-webkit-mask no-clip: false, content-box
+unprefixed: true
+-webkit-mask border-box, fill-box: false, content-box
+unprefixed: true
+-webkit-mask padding-box no-clip: false
+-webkit-mask no-clip padding-box: false
+-webkit-mask border-box fill-box: false
+-webkit-mask content-box padding-box: true

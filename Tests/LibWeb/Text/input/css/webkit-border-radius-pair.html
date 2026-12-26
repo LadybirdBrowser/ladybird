@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        -webkit-border-radius: 6px 12px;
+        --pair: 1px 5%;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        function printCorners(label) {
+            println(`${label}: ${style.borderTopLeftRadius}, ${style.borderTopRightRadius}, ${style.borderBottomRightRadius}, ${style.borderBottomLeftRadius}`);
+        }
+        printCorners("stylesheet");
+        for (const [property, value] of [
+            ["-webkit-border-radius", "1px 5%"],
+            ["-Webkit-Border-Radius", "0 1px"],
+            ["-webkit-border-radius", "calc(1px + 1%) 4px"],
+            ["-webkit-border-radius", "1px 2px 3px"],
+            ["-webkit-border-radius", "1px 2px / 4px"],
+            ["-webkit-border-radius", "var(--pair)"],
+            ["border-radius", "1px 5%"],
+        ]) {
+            element.style.setProperty(property, value);
+            println(`${property}: ${value} -> ${element.style.borderRadius}`);
+            printCorners("corners");
+        }
+    });
+</script>

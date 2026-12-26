@@ -1,0 +1,9 @@
+calc(50%): calc(50%), computed 0.5
+calc(1 + 1) calc(50%): calc(2) calc(50%), computed 2 0.5
+calc(1) calc(1): calc(1), computed 1
+sibling-index() sibling-index(): sibling-index(), computed 1
+calc(0.5) 50%: calc(0.5) 0.5, computed 0.5
+1 1 calc(100%): 1, computed 1
+2 2 calc(1 + 1): 2 2 calc(2), computed 2 2 2
+50% 0.5 100%: 0.5, computed 0.5
+halfway: 1 1.5, 100 by 150

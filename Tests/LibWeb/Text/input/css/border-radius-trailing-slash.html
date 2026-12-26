@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = document.createElement("div").style;
+        for (const property of ["border-top-left-radius", "border-end-end-radius", "-webkit-border-bottom-right-radius"]) {
+            for (const value of ["0/", "5% / ", "1px/ /**/", "calc(1px + 2%) /", "1px 5%"]) {
+                style.setProperty(property, "11px");
+                style.setProperty(property, value);
+                println(`${property} ${JSON.stringify(value)}: ${CSS.supports(property, value)}, ${style.getPropertyValue(property)}`);
+            }
+        }
+        println(`shorthand: ${CSS.supports("border-radius", "5% / 10px")}`);
+    });
+</script>

@@ -1,0 +1,11 @@
+anchor(--missing left, anchor-size(--real width, 10px)) => anchor(--missing left, anchor-size(--real width, 10px)) 40
+anchor-size(--missing width, anchor(--real right, 10px)) => anchor-size(--missing width, anchor(--real right, 10px)) 65
+anchor-size(anchor(--real right, 10px)) => anchor-size(anchor(--real right, 10px)) 65
+anchor(--real left, anchor-size(--missing height, 10px)) => anchor(--real left, anchor-size(--missing height, 10px)) 25
+anchor-size(--real width, anchor(--missing right, 10px)) => anchor-size(--real width, anchor(--missing right, 10px)) 40
+anchor(--a left, anchor-size(--b width, anchor(--c right, 10px))) => anchor(--a left, anchor-size(--b width, anchor(--c right, 10px))) 10
+anchor(left, anchor-size(width) 10px) => invalid 0
+anchor-size(width, anchor(left), 10px) => invalid 0
+left => true
+width => false
+margin-left => false

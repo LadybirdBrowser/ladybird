@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        const length = svg.createSVGLength();
+        const rect = document.createElementNS(svg.namespaceURI, "rect");
+
+        for (const value of ["2Q", "3q", "4MM"]) {
+            element.style.width = value;
+            println(`width: ${element.style.width}`);
+
+            length.valueAsString = value;
+            println(`SVGLength: ${length.valueAsString}`);
+            rect.setAttribute("x", value);
+            println(`x: ${rect.x.baseVal.valueAsString}, animated: ${rect.x.animVal.valueAsString}`);
+            rect.x.baseVal.valueInSpecifiedUnits = 5;
+            println(`updated attribute: ${rect.getAttribute("x")}`);
+        }
+    });
+</script>

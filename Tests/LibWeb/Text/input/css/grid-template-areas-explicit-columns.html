@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const property of ["grid-template", "grid"]) {
+            for (const value of [
+                '"a a" / repeat(2, 1fr)',
+                '"a" / repeat(1, auto)',
+                '"a b" 10px "c d" / 1fr repeat(1, 2fr)',
+                '[row] "a b" [end] / [start] repeat(2, 10px) [end]',
+                '"a b" / [start] 10px [middle] minmax(0, 1fr) [end]',
+                '"a b" / repeat(auto-fit, 10px)',
+                '10px / repeat(2, 1fr)',
+                'repeat(2, 1fr) / repeat(2, 1fr)',
+            ]) {
+                const { style } = document.createElement("div");
+                style.gridTemplateColumns = "5px";
+                style.setProperty(property, value);
+                println(`${property}: ${value} -> ${CSS.supports(property, value)}, ${style.gridTemplateColumns}`);
+            }
+        }
+    });
+</script>

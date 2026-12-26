@@ -1,0 +1,18 @@
+-webkit-column-count: supports=true, parsed=3, updated=inherit
+-webkit-column-gap: supports=true, parsed=8px, updated=inherit
+-webkit-column-rule: supports=true, parsed=2px solid red, updated=inherit
+-webkit-column-rule-color: supports=true, parsed=red, updated=inherit
+-webkit-column-rule-style: supports=true, parsed=solid, updated=inherit
+-webkit-column-rule-width: supports=true, parsed=2px, updated=inherit
+-webkit-column-span: supports=true, parsed=all, updated=inherit
+-webkit-column-width: supports=true, parsed=40px, updated=inherit
+-webkit-columns: supports=true, parsed=40px 3, updated=inherit
+-webkit-hyphenate-character: supports=true, parsed="x", updated=inherit
+-webkit-opacity: supports=true, parsed=0.5, updated=inherit
+-webkit-shape-image-threshold: supports=true, parsed=0.2, updated=inherit
+-webkit-shape-margin: supports=true, parsed=10px, updated=inherit
+-webkit-shape-outside: supports=true, parsed=circle(25%), updated=inherit
+-webkit-text-emphasis: supports=true, parsed=circle red, updated=inherit
+-webkit-text-emphasis-color: supports=true, parsed=red, updated=inherit
+-webkit-text-emphasis-position: supports=true, parsed=under left, updated=inherit
+-webkit-text-emphasis-style: supports=true, parsed=open circle, updated=inherit

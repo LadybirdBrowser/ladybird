@@ -1,0 +1,18 @@
+<!DOCTYPE quirks>
+<div id="target" style="width: 20px; width: -0.001; margin-top: -0.001"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        println(document.compatMode);
+        println(`width: ${target.style.width}, margin-top: ${target.style.marginTop}`);
+
+        for (const property of ["width", "margin-left", "padding-top", "border-left-width"]) {
+            for (const value of ["12.1", "0.001", "-0.001", "1e-3", "-0", "12.1px"]) {
+                target.style.setProperty(property, "5px");
+                target.style.setProperty(property, value);
+                println(`${property}: ${value} -> ${target.style.getPropertyValue(property)}`);
+            }
+        }
+    });
+</script>

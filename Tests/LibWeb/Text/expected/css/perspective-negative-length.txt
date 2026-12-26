@@ -1,0 +1,8 @@
+perspective(-1px) -> false
+perspective(-0.2em) rotate(45deg) -> false
+translateX(10px) perspective(-5vw) -> false
+perspective(0) -> true
+perspective(0.5px) -> true
+perspective(none) -> true
+perspective(calc(-1px)) -> true
+translateZ(-1px) -> true

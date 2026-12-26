@@ -105,6 +105,25 @@ pub(crate) fn rust_counter_style_descriptors(rule: &FfiCounterStyle) -> *mut Ffi
     crate::css::descriptor_block::rust_descriptor_block_retain(&rule.descriptors)
 }
 
+// https://drafts.csswg.org/css-counter-styles-3/#counter-style-names
+// Counter style names are generally case-sensitive.
+// However, the names defined in this specification are ASCII lowercased on parse
+// wherever they are used as counter styles, e.g.
+// in the 'list-style' set of properties,
+// in the @counter-style rule,
+// and in the counter() functions.
+pub(crate) fn normalized_counter_style_name(name: &[u16]) -> CssString {
+    if name.iter().any(|&unit| ascii_lowercase(unit) != unit)
+        && keyword_from_ascii_case_insensitive(name)
+            .and_then(keyword_to_counter_style_name_keyword)
+            .is_some()
+    {
+        let lowercase = name.iter().copied().map(ascii_lowercase).collect::<Vec<_>>();
+        return CssString::from_utf16(&lowercase);
+    }
+    CssString::from_utf16(name)
+}
+
 pub(crate) fn counter_style_set_name(rule: &FfiCounterStyle, name: FfiUtf16View) -> bool {
     let Some(mut name) = name.to_utf16() else {
         return false;

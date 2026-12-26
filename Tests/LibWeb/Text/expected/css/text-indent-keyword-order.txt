@@ -1,0 +1,6 @@
+20px hanging each-line: 20px hanging each-line, computed 20px hanging each-line
+20px each-line hanging: 20px hanging each-line, computed 20px hanging each-line
+hanging 20% each-line: 20% hanging each-line, computed 20% hanging each-line
+each-line hanging 5px: 5px hanging each-line, computed 5px hanging each-line
+each-line 1px: 1px each-line, computed 1px each-line
+hanging 1px: 1px hanging, computed 1px hanging

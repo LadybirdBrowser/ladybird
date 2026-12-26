@@ -347,10 +347,7 @@ impl TacticContext {
                     .then(|| StyleValueData::Percentage { value: 100.0 - value });
             }
             StyleValueData::Calculated { .. } => {
-                // NB: An <anchor-side> calculation holds percentages alone, which resolve against a basis of 100 to
-                //     the percentage they add up to.
-                let value = crate::css::calc::resolve_calculated_percentage_without_context(side)
-                    .or_else(|| crate::css::calc::resolve_calculated_length_without_context(side, 100.0))?;
+                let value = crate::css::calc::resolve_calculated_percentage_without_context(side)?;
                 return Some(StyleValueData::Percentage {
                     value: if self.reverses_axis_of(inset_side) {
                         100.0 - value

@@ -69,8 +69,8 @@ mod tests {
                     "[start] '雪 雨' minmax(10px, 1fr) [end] / 1fr 2fr",
                     "[start] \"雪 雨\" minmax(10px, 1fr) [end] / 1fr 2fr",
                 ),
-                (property_id::ROTATE, "calc(1 + 1) 0 0 30deg", "x 30deg"),
-                (property_id::SCALE, "calc(1 + 1) calc(50%)", "2 0.5"),
+                (property_id::ROTATE, "calc(1 + 1) 0 0 30deg", "calc(2) 0 0 30deg"),
+                (property_id::SCALE, "calc(1 + 1) calc(50%)", "calc(2) calc(50%)"),
                 (
                     property_id::TRANSFORM,
                     "scale(0.00001%)",
@@ -282,6 +282,16 @@ fn write_background_position(sink: &mut TextSink, x: &StyleValueData, y: &StyleV
         sink.push_ascii("top ");
     }
     write(sink, y, mode);
+}
+
+// https://drafts.csswg.org/css-grid-2/#placement-shorthands
+// NB: Omitting the end line copies a lone <custom-ident>. Every other start line implies auto.
+pub(super) fn can_omit_grid_line(start: &StyleValueData, end: &StyleValueData) -> bool {
+    if is_custom_ident_placement(start) {
+        start == end
+    } else {
+        matches!(end, StyleValueData::GridTrackPlacement(placement) if placement.kind == 0)
+    }
 }
 
 pub(super) fn serialize(
@@ -760,7 +770,6 @@ pub(super) fn serialize(
                 get(property_id::GRID_ROW_END),
                 get(property_id::GRID_COLUMN_END),
             ];
-            let is_auto = |value: &StyleValueData| matches!(value, StyleValueData::GridTrackPlacement(placement) if placement.kind == 0);
             // https://drafts.csswg.org/css-grid-2/#propdef-grid-area
             // When grid-column-end is omitted, if grid-column-start is a <custom-ident>, grid-column-end is set to
             // that <custom-ident>; otherwise, it is set to auto.
@@ -770,11 +779,7 @@ pub(super) fn serialize(
             // that value. Otherwise, it is set to auto.
             let is_value_when_omitted = |index: usize| {
                 let start = values[index.saturating_sub(2)];
-                if is_custom_ident_placement(start) {
-                    values[index] == start
-                } else {
-                    is_auto(values[index])
-                }
+                can_omit_grid_line(start, values[index])
             };
             let count = (1..values.len())
                 .rev()

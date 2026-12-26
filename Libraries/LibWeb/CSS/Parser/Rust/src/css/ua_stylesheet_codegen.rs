@@ -419,13 +419,12 @@ impl Emitter {
                 "StyleValueData::ColorInterpolationMethod {{ is_polar: {is_polar}, color_space: {color_space}, hue_interpolation_method: {hue_interpolation_method} }}"
             ),
             StyleValueData::String {
-                is_valid_animation_name_custom_ident,
                 serialize_without_quotes,
                 string,
             } => {
                 let s = self.emit_css_string(string);
                 format!(
-                    "StyleValueData::String {{ is_valid_animation_name_custom_ident: {is_valid_animation_name_custom_ident}, serialize_without_quotes: {serialize_without_quotes}, string: {s} }}"
+                    "StyleValueData::String {{ serialize_without_quotes: {serialize_without_quotes}, string: {s} }}"
                 )
             }
             StyleValueData::CustomIdent { custom_ident } => {

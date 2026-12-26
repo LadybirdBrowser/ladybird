@@ -1,0 +1,12 @@
+15%: false
+circle 0%: false
+calc(25%): false
+calc(1px + 25%) circle: false
+calc(1em + 2px): true
+circle 0: true
+closest-side: true
+closest-side 10%: false
+20px farthest-side: false
+ellipse closest-side farthest-side: false
+25% 50%: true
+ellipse 25% 2px: true

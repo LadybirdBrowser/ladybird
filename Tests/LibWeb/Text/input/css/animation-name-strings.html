@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const box = document.createElement("div");
+        document.body.append(box);
+        for (const name of ['""', '"fade"', '"two words"', '"123"', '"none"', '"inherit"']) {
+            const style = box.style;
+            style.animationName = name;
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(`@keyframes ${name} {}`);
+            const computed = getComputedStyle(box).animationName;
+            println(`${name}: ${style.animationName || "invalid"}, computed ${computed}, rules ${sheet.cssRules.length}`);
+        }
+        box.style.animation = '1s "linear", 2s "two words"';
+        println(`From shorthand: ${box.style.animationName}`);
+    });
+</script>

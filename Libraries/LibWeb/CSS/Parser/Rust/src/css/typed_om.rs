@@ -367,6 +367,22 @@ impl RetainedStyleValue {
         ak::Utf16String::from_utf16(&sink.into_utf16())
     }
 
+    /// The text of a declaration read by a possibly prefixed property name.
+    pub fn serialize_for_property(&self, mode: u8, name: &ak::Utf16String) -> ak::Utf16String {
+        let StyleValueData::Shorthand(shorthand) = self.data() else {
+            return self.serialize(mode);
+        };
+        let mut sink = TextSink::new();
+        crate::css::serialize::serialize_shorthand(
+            &mut sink,
+            self.data(),
+            shorthand,
+            SerializationMode::from_ffi(mode),
+            Some(name),
+        );
+        ak::Utf16String::from_utf16(&sink.into_utf16())
+    }
+
     pub fn is_transformation(&self) -> bool {
         matches!(self.data(), StyleValueData::Transformation(_))
     }
@@ -908,16 +924,23 @@ pub fn calculated_style_value(
 
 /// The value of the text for the property, with no document to parse it for.
 pub fn parse_value_for_property(property_id: u16, css_text: &ak::Utf16String) -> Option<RetainedStyleValue> {
-    parse_declaration_value(property_id, css_text, false)
+    parse_declaration_value(property_id, &ak::Utf16String::default(), css_text, false)
 }
 
 pub fn parse_declaration_value(
     property_id: u16,
+    property_name: &ak::Utf16String,
     css_text: &ak::Utf16String,
     in_quirks_mode: bool,
 ) -> Option<RetainedStyleValue> {
-    parse_standalone_property_value(in_quirks_mode, false, property_id, css_text.as_units().into())
-        .map(RetainedStyleValue::from_arc)
+    parse_standalone_property_value(
+        in_quirks_mode,
+        false,
+        property_id,
+        FfiUtf16View::from_units(property_name.as_units()),
+        css_text.as_units().into(),
+    )
+    .map(RetainedStyleValue::from_arc)
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        writing-mode: vertical-rl;
+        text-orientation: upright;
+        text-orientation: sideways-right;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const computed = getComputedStyle(target);
+        println(`stylesheet: ${computed.textOrientation}`);
+        target.style.setProperty("--orientation", "sideways-right");
+        for (const value of ["sideways", "sideways-right", "SIDEWAYS-RIGHT", "sideways-left", "var(--orientation)"]) {
+            target.style.textOrientation = "upright";
+            target.style.textOrientation = value;
+            println(`${value}: ${CSS.supports("text-orientation", value)}, ${computed.textOrientation}`);
+        }
+    });
+</script>

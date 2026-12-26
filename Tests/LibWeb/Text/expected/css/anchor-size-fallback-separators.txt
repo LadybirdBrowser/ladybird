@@ -1,0 +1,17 @@
+anchor-size() => true anchor-size()
+anchor-size(10px) => true anchor-size(10px)
+anchor-size(--a width) => true anchor-size(--a width)
+anchor-size(--a width, 15px) => true anchor-size(--a width, 15px)
+anchor-size(height --a, 25%) => true anchor-size(--a height, 25%)
+anchor-size(width, 0) => true anchor-size(width, 0px)
+anchor-size(, 10px) => false invalid
+anchor-size(width,) => false invalid
+anchor-size(width 10px) => false invalid
+anchor-size(--a 10%, 10px) => false invalid
+anchor-size(width 0, 0) => false invalid
+anchor-size(--a width width, 15px) => false invalid
+anchor-size(height --a --b, 10px) => false invalid
+anchor-size(width calc(1px), 20px) => false invalid
+anchor-size(width,, 10px) => false invalid
+anchor-size(width, 10px, 20px) => false invalid
+anchor-size(width, 10px 20px) => false invalid

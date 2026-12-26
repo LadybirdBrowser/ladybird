@@ -576,11 +576,11 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             each_line,
         } => {
             serialize_style_value(sink, length_percentage.data(), mode);
-            if *each_line {
-                sink.push_ascii(" each-line");
-            }
             if *hanging {
                 sink.push_ascii(" hanging");
+            }
+            if *each_line {
+                sink.push_ascii(" each-line");
             }
         }
         StyleValueData::OverflowClipMargin {
@@ -887,7 +887,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             } = &**counter_style_payload;
             use crate::css::css_enums::symbols_type as symbols_type_enum;
             if !*is_symbols {
-                with_fly_string_units(name, |units| push_units_raw(sink, &units));
+                with_fly_string_units(name, |units| serialize_an_identifier(sink, &units));
                 return;
             }
             sink.push_ascii("symbols(");
@@ -1608,9 +1608,14 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                         return serialize_style_value(sink, angle, mode);
                     }
                     _ => {
+                        // INTEROP: All three engines preserve calculated axes in specified values, even when
+                        //          the result would be parallel to a coordinate axis.
                         let axis = |index: usize| match entry_data(index)? {
                             StyleValueData::Number { value } => Some(*value),
-                            value => crate::css::calc::resolve_calculated_number_without_context(value),
+                            value if mode.is_resolved() => {
+                                crate::css::calc::resolve_calculated_number_without_context(value)
+                            }
+                            _ => None,
                         };
                         let (Some(x), Some(y), Some(z)) = (axis(0), axis(1), axis(2)) else {
                             for (index, entry) in entries.iter().enumerate() {
@@ -1660,54 +1665,43 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 }
             }
             if *property == property_id::SCALE {
-                // Numbers, percentages, and resolvable calculations serialize as plain numbers.
-                let resolve = |index: usize| -> Option<TextSink> {
-                    match entry_data(index) {
-                        None => None,
-                        Some(StyleValueData::Number { value }) => {
-                            let mut resolved = TextSink::new();
-                            serialize_a_number(&mut resolved, *value, mode);
-                            Some(resolved)
-                        }
-                        Some(StyleValueData::Percentage { value }) => {
-                            let mut resolved = TextSink::new();
-                            serialize_a_number(&mut resolved, value * 0.01, mode);
-                            Some(resolved)
-                        }
-                        Some(value) => {
-                            let mut resolved = TextSink::new();
-                            if let Some(number) = crate::css::calc::resolve_calculated_number_without_context(value)
-                                .or_else(|| {
-                                    crate::css::calc::resolve_calculated_percentage_without_context(value)
-                                        .map(|percentage| percentage * 0.01)
-                                })
-                            {
-                                serialize_a_number(&mut resolved, number, mode);
-                            } else {
-                                serialize_style_value(&mut resolved, value, mode);
-                            }
-                            Some(resolved)
-                        }
-                    }
+                let resolve = |value: &StyleValueData| match value {
+                    StyleValueData::Number { value } => Some(*value),
+                    StyleValueData::Percentage { value } => Some(value * 0.01),
+                    _ => crate::css::calc::resolve_calculated_number_without_context(value).or_else(|| {
+                        crate::css::calc::resolve_calculated_percentage_without_context(value)
+                            .map(|percentage| percentage * 0.01)
+                    }),
                 };
-                let (Some(x), Some(y)) = (resolve(0), resolve(1)) else {
+                let component = |value: &StyleValueData| {
+                    let mut serialized = TextSink::new();
+                    if (mode.is_resolved() || matches!(value, StyleValueData::Percentage { .. }))
+                        && let Some(number) = resolve(value)
+                    {
+                        serialize_a_number(&mut serialized, number, mode);
+                    } else {
+                        serialize_style_value(&mut serialized, value, mode);
+                    }
+                    serialized
+                };
+                let (Some(x), Some(y)) = (entry_data(0), entry_data(1)) else {
                     unreachable!("Transformation style values must have valid value graphs");
                 };
-                let z = match entries.len() {
-                    3 if !matches!(entry_data(2), Some(StyleValueData::Number { value: v }) if *v == 1.0) => resolve(2),
-                    _ => None,
-                };
+                let x = component(x);
+                let y = component(y);
                 sink.push_sink(&x);
-                let z_is_one = z.as_ref().is_none_or(|z| sink_is_ascii_str(z, "1"));
-                if !x.content_equals(&y) || !z_is_one {
+                // https://drafts.csswg.org/css-transforms-2/#individual-transform-serialization
+                // As usual, if the third value is 1, the default, then it is omitted when serializing.
+                let z = entry_data(2).filter(|value| resolve(value) != Some(1.0));
+                // If the third value is omitted and the second value is the same as the first (the default),
+                // then the second value is also omitted when serializing.
+                if !x.content_equals(&y) || z.is_some() {
                     sink.push_ascii(" ");
                     sink.push_sink(&y);
                 }
-                if let Some(z) = &z
-                    && !sink_is_ascii_str(z, "1")
-                {
+                if let Some(z) = z {
                     sink.push_ascii(" ");
-                    sink.push_sink(z);
+                    sink.push_sink(&component(z));
                 }
                 return;
             }
@@ -1822,21 +1816,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 sink.push_ascii(")");
             }
         }
-        StyleValueData::Shorthand(shorthand_payload) => {
-            let ShorthandPayload {
-                shorthand_property,
-                sub_properties,
-                values,
-            } = &**shorthand_payload;
-            serialize_shorthand(
-                sink,
-                value,
-                *shorthand_property,
-                sub_properties.as_slice(),
-                values,
-                mode,
-            );
-        }
+        StyleValueData::Shorthand(shorthand) => serialize_shorthand(sink, value, shorthand, mode, None),
         StyleValueData::ColorFunction(color_function_payload) => {
             let ColorFunctionPayload {
                 color_base,
@@ -2857,17 +2837,19 @@ fn gap_decoration_values_equal(first: &[&StyleValueData], second: &[&StyleValueD
 }
 
 /// Serialize shorthand values directly from their native longhands.
-fn serialize_shorthand(
+pub(crate) fn serialize_shorthand(
     sink: &mut TextSink,
     whole_value: &StyleValueData,
-    shorthand_property: u16,
-    sub_properties: &[u16],
-    values: &crate::css::style_value::RetainedStyleValueDataList,
+    shorthand: &ShorthandPayload,
     mode: SerializationMode,
+    property_name: Option<&ak::Utf16String>,
 ) {
     use crate::css::property_metadata::{POSITIONAL_VALUE_LIST_SHORTHANDS, property_id, property_initial_value};
     use crate::css::style_compute::{expand_shorthands_with, value_is_css_wide_keyword};
 
+    let shorthand_property = shorthand.shorthand_property;
+    let sub_properties = shorthand.sub_properties.as_slice();
+    let values = &shorthand.values;
     // If all the longhands are the same CSS-wide keyword, just return that once.
     let mut built_in_keyword: Option<u16> = None;
     let mut all_same_keyword = true;
@@ -2933,8 +2915,14 @@ fn serialize_shorthand(
             } else {
                 serialize_style_value(&mut initial_sink, &shorthand::initial(sub_properties[index]), mode);
             }
-            if value_sink.content_equals(&initial_sink)
-                || value_sink.content_equals_ascii_case_insensitive(&initial_sink)
+            // INTEROP: Chromium and Firefox keep the position when the counter style is named "outside".
+            //          Otherwise parsing the shorthand again would consume the name as the position.
+            let keep_position = sub_properties[index] == property_id::LIST_STYLE_POSITION
+                && matches!(longhand(property_id::LIST_STYLE_TYPE), Some(StyleValueData::CounterStyle(style))
+                    if style.name.units().iter().copied().eq("outside".encode_utf16()));
+            if !keep_position
+                && (value_sink.content_equals(&initial_sink)
+                    || value_sink.content_equals_ascii_case_insensitive(&initial_sink))
             {
                 continue;
             }
@@ -3168,6 +3156,7 @@ fn serialize_shorthand(
                 }
                 sink.push_sink(part);
             }
+            parts.len()
         };
         let mut horizontal = Vec::with_capacity(4);
         let mut vertical = Vec::with_capacity(4);
@@ -3179,13 +3168,21 @@ fn serialize_shorthand(
         let horizontal: [TextSink; 4] = horizontal.try_into().ok().unwrap();
         let vertical: [TextSink; 4] = vertical.try_into().ok().unwrap();
         let mut horizontal_sink = TextSink::new();
-        serialize_radius(&mut horizontal_sink, &horizontal);
+        let horizontal_count = serialize_radius(&mut horizontal_sink, &horizontal);
         let mut vertical_sink = TextSink::new();
         serialize_radius(&mut vertical_sink, &vertical);
         sink.push_sink(&horizontal_sink);
         if !horizontal_sink.content_equals(&vertical_sink) {
             sink.push_ascii(" / ");
             sink.push_sink(&vertical_sink);
+        } else if horizontal_count == 2
+            && property_name.is_some_and(|name| name.as_units().eq_ignore_ascii_case("-webkit-border-radius"))
+        {
+            // INTEROP: Two values in -webkit-border-radius would parse as the horizontal and
+            //          vertical radii of every corner. Like WebKit, repeat the first value so
+            //          alternating corners survive a round trip through the alias.
+            sink.push_ascii(" ");
+            sink.push_sink(&horizontal[0]);
         }
         return;
     }
@@ -3300,11 +3297,7 @@ fn serialize_shorthand(
         let (Some(start), Some(end)) = (longhand(start_id), longhand(end_id)) else {
             unreachable!("Shorthand style values must have valid value graphs");
         };
-        let end_is_auto_placement = matches!(end, StyleValueData::GridTrackPlacement(placement) if placement.kind == 0);
-        // NB: When the start line is a lone <custom-ident>, omitting the end line would make it copy
-        //     that ident on re-parse, so "/ auto" must be kept.
-        let start_is_lone_custom_ident = crate::css::parser::grid_parser::is_custom_ident_placement(start);
-        if start == end || (end_is_auto_placement && !start_is_lone_custom_ident) {
+        if shorthand::can_omit_grid_line(start, end) {
             return serialize_style_value(sink, start, mode);
         }
         serialize_style_value(sink, start, mode);

@@ -1,0 +1,16 @@
+border-top-left-radius "0/": false, 11px
+border-top-left-radius "5% / ": false, 11px
+border-top-left-radius "1px/ /**/": false, 11px
+border-top-left-radius "calc(1px + 2%) /": false, 11px
+border-top-left-radius "1px 5%": true, 1px 5%
+border-end-end-radius "0/": false, 11px
+border-end-end-radius "5% / ": false, 11px
+border-end-end-radius "1px/ /**/": false, 11px
+border-end-end-radius "calc(1px + 2%) /": false, 11px
+border-end-end-radius "1px 5%": true, 1px 5%
+-webkit-border-bottom-right-radius "0/": false, 11px
+-webkit-border-bottom-right-radius "5% / ": false, 11px
+-webkit-border-bottom-right-radius "1px/ /**/": false, 11px
+-webkit-border-bottom-right-radius "calc(1px + 2%) /": false, 11px
+-webkit-border-bottom-right-radius "1px 5%": true, 1px 5%
+shorthand: true
