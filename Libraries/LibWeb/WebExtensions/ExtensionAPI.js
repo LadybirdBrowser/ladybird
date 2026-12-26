@@ -2141,6 +2141,11 @@
             if (typeof value === "number" && !NumberIsFinite(value))
                 throw new TypeErrorConstructor(`The ${keys[i]} is not a number`);
         }
+        for (const key of ["danger", "error"]) {
+            const values = key === "danger" ? schemaEnums.downloads.DangerType : schemaEnums.downloads.InterruptReason;
+            if (query[key] != null && !call(ArrayPrototypeIncludes, values, query[key]))
+                throw new TypeErrorConstructor(`Invalid enumeration value ${JSONStringify(query[key])} for ${key}`);
+        }
         for (const key of ["startedBefore", "startedAfter", "endedBefore", "endedAfter"]) {
             if (query[key] != null) query[key] = queryTime(query[key]);
         }
