@@ -42,6 +42,7 @@ onAdded: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 onAdded in a frozen page: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 hide: {"result":["function","function"]}
 hide active tab: {"result":[]}
+hide arguments: {"result":["TypeError","TypeError","TypeError","TypeError","TypeError","TypeError"]}
 hide invalid tab: {"error":"Invalid tab ID: 999999"}
 show invalid tab: {"error":"Invalid tab ID: 999999"}
 hide in a frozen page: {"result":["undefined","function"]}

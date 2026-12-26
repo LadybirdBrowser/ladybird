@@ -8,6 +8,7 @@ move within: B in W1:0
 request: move, A to W2:1
 move to another window: A in W2:1
 request: activate, tab A
+highlight called toJSON: false
 highlight: active A
 request: activate, tab C
 highlight without a report: settled with window W2

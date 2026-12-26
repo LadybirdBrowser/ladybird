@@ -44,5 +44,11 @@ extra goBack argument: TypeError
 extra goForward argument: TypeError
 extra discard argument: TypeError
 null callback to promise-only discard: TypeError
+missing get ID: TypeError
+boxed discard ID: TypeError
+invalid warmup ID: TypeError
+sparse remove list: TypeError
+out of range ungroup ID: TypeError
 extra remove argument: TypeError
 still open: true
+removed intended tab: true, kept other: true, toJSON: 0

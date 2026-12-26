@@ -12,6 +12,18 @@ addEventListener("message", async event => {
         }
     };
 
+    const invalidCall = async call => {
+        let synchronous = true;
+        try {
+            const result = call();
+            synchronous = false;
+            await result;
+            return "accepted";
+        } catch (error) {
+            return `${synchronous ? "sync" : "async"} ${error.name}`;
+        }
+    };
+
     // NB: Other copies of this page may open tabs at the same time, so each copy looks only at the tabs it opened.
     const ownTabs = new Set();
     const events = [];
@@ -248,7 +260,7 @@ addEventListener("message", async event => {
     // Already ungrouped tabs still accept ungroup(), individually or as a list.
     report(`ungroup: ${await describe(browser.tabs.ungroup(tab.id))}`);
     report(`ungroup several: ${await describe(chrome.tabs.ungroup([tab.id, copy.id, tab.id]))}`);
-    report(`ungroup empty: ${await describe(browser.tabs.ungroup([]))}`);
+    report(`ungroup empty: ${await invalidCall(() => browser.tabs.ungroup([]))}`);
     report(`ungroup missing: ${await describe(browser.tabs.ungroup([tab.id, 999999]))}`);
     // A headless window's only tab is active, so discard() leaves it loaded.
     report(`discard none: ${await describe(browser.tabs.discard([]))}`);
@@ -331,7 +343,7 @@ addEventListener("message", async event => {
     await browser.tabs.remove([child.id, duplicate.id]);
 
     report(`remove none: ${await describe(browser.tabs.remove([]))}`);
-    report(`get not a tab: ${await describe(browser.tabs.get(-5))}`);
+    report(`get not a tab: ${await invalidCall(() => browser.tabs.get(-5))}`);
     report(`create javascript: ${await describe(browser.tabs.create({ url: "javascript:void 0" }))}`);
     // Only a UI pins and moves tabs, so where none reports windows, as here, a tab opens without the pin and the index,
     // and tells so.

@@ -14,7 +14,9 @@ addEventListener("message", async ({ data: ids }) => {
         await browser.tabs.moveInSuccession(...args);
         lines.push(`${label}: ${await links()}`);
     };
-    await move("chain", [a, b, c], d);
+    const chain = [a, b, c];
+    chain.toJSON = () => [a, c];
+    await move("chain", chain, d);
     await move("insert after B", [e], b, { append: true, insert: true });
     await move("put D before B", [d], b, { insert: true });
     await move("append to A", [c], a, { append: true });
