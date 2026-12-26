@@ -11,6 +11,9 @@
 //!   every function below answers as if the JIT never got to them.
 //! - `jit.forcesExits`: whether compiled code exits at random checks (LIBJS_JIT=stress-exits), so that it may run in
 //!   the interpreter at any point. These exits are not counted.
+//! - `jit.forcesDiscards`: whether compiled code is discarded at random checks (LIBJS_JIT=stress-invalidate), so that
+//!   functions may stop being compiled at any point. These discards are counted.
+//! - `jit.inlines`: whether compiled code may inline the functions it calls (it may, unless LIBJS_JIT=inline-depth=0).
 //! - `jit.prepare(f)`: the interpreter collects feedback for `f` from now on, and `f` is only compiled by
 //!   `jit.compile(f)`, never on its own.
 //! - `jit.feedback(f)`: the feedback the interpreter collected for `f` (see `feedback_dump::describe_feedback()`), or
@@ -84,6 +87,18 @@ pub fn define_jit_testing_object(vm: &Vm, realm: Gc<Realm>, global: &Object) {
         vm,
         &key("forcesExits"),
         Value::from_bool(vm.jit.options.stress_exits != 0),
+        attributes,
+    );
+    jit.define_direct_property(
+        vm,
+        &key("forcesDiscards"),
+        Value::from_bool(vm.jit.options.stress_invalidate != 0),
+        attributes,
+    );
+    jit.define_direct_property(
+        vm,
+        &key("inlines"),
+        Value::from_bool(vm.jit.options.inline_depth != 0),
         attributes,
     );
     for (name, function, length) in FUNCTIONS {

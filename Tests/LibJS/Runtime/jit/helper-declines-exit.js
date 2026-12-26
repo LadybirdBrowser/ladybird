@@ -12,6 +12,7 @@ function compiled(parameters, source, warmUp) {
 }
 
 function expectDeclineExited(f) {
+    if (jit.forcesDiscards) return;
     expect(jit.isCompiled(f)).toBe(jit.enabled);
     if (jit.enabled && !jit.forcesExits) expect(jit.exitCount(f)).toBe(1);
 }
@@ -79,7 +80,8 @@ test("ArraySpeciesCreate", () => {
     const mapped = map(subclassArray);
     expect(mapped instanceof SubclassArray).toBeTrue();
     expect([...mapped]).toEqual([2, 3]);
-    expectDeclineExited(map);
+    // NB: Only a map that is inlined calls the helper.
+    if (jit.inlines) expectDeclineExited(map);
     expectNoExitOnceRecompiled(map, SubclassArray.from([3]));
     expect(map([1, 2])).toEqual([2, 3]);
 });
