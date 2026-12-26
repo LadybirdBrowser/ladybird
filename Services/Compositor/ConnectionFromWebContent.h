@@ -48,9 +48,7 @@ private:
     virtual void describe_display_list_fonts(Web::CompositorContextId, Vector<Compositing::DisplayListFontDescription>) override;
     virtual void describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription>) override;
     virtual void stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription>, Vector<Compositing::ImageFrameResourceId>, Optional<Gfx::ShareableBitmap> target_bitmap) override;
-    virtual Messages::CompositorWebContentServer::DragImageForTestingResponse drag_image_for_testing(Web::CompositorContextId, Gfx::IntPoint pixel) override;
 
-    virtual void synchronize_for_testing() override { }
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
 
     bool context_is_owned_by_this_connection(Web::CompositorContextId);

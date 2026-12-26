@@ -59,9 +59,6 @@ public:
     // it is rasterized into, if it is not a snapshot. Answers false for a token in use, for more rasterizations than a
     // client can have in flight, or for resources that a rasterization does not stage.
     bool stage_rasterization(ConnectionFromWebContent&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&, Optional<Gfx::ShareableBitmap> target_bitmap);
-    // The rect of the drag image that the client shows over the outermost context that the context is nested in, and the
-    // color of the pixel of its snapshot, if the snapshot has the pixel.
-    Optional<Gfx::FloatRect> drag_image_for_testing(ConnectionFromWebContent&, Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
     void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
 
     // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.

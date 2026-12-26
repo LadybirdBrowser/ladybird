@@ -116,7 +116,7 @@ endpoint CompositorWebContentServer
     [RustReceiver, RustSender] show_drag_image(Web::CompositorContextId context_id, u64 snapshot_token, Gfx::FloatSize size, Gfx::FloatPoint hot_spot, Gfx::FloatPoint position, u64 input_event_id) =|
     // The rect of the drag image that is shown over the outermost context that the context is nested in, in device
     // pixels of that context, and the color of a pixel of its snapshot.
-    drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel) => (Optional<Gfx::FloatRect> rect, Optional<Gfx::Color> pixel_color)
+    [RustReceiver] drag_image_for_testing(Web::CompositorContextId context_id, Gfx::IntPoint pixel) => (Optional<Gfx::FloatRect> rect, Optional<Gfx::Color> pixel_color)
 
     // Only Rust sends and receives the messages of WebGL contexts. The commands of a context name the images that they
     // upload by their position among the image sources sent with them.
@@ -142,7 +142,7 @@ endpoint CompositorWebContentServer
     [RustReceiver, RustSender] apply_scroll_requests(Web::CompositorContextId context_id, Vector<Compositing::ScrollRequest> scroll_requests) =|
     [RustReceiver] scroll_state_for_testing(Web::CompositorContextId context_id, Web::AsyncScrollNodeStableID stretched_scroller) => (String scroll_state)
     // Returns once the compositor has handled every message WebContent sent before it.
-    synchronize_for_testing() => ()
+    [RustReceiver] synchronize_for_testing() => ()
     [RustReceiver] route_first_wheel_step_for_testing(Web::CompositorContextId context_id, Gfx::FloatPoint position, Gfx::FloatPoint delta_in_css_pixels) => (Optional<Web::InputRoutingDecision> decision, Optional<Web::AsyncScrollNodeStableID> scroller, Optional<Web::UniqueNodeID> document_id)
     [RustReceiver] begin_input_trace_for_testing(Web::CompositorContextId context_id) => ()
     [RustReceiver] clear_per_test_input_state_for_testing(Web::CompositorContextId context_id) => ()
