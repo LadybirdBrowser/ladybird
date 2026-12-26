@@ -1,0 +1,16 @@
+Ladybird throws a RangeError when adding HTML tags would make a
+string too long. Chrome 159.0.8154.113 did the same for bold(),
+where V8’s CreateHTML concatenates the tags. Firefox 151.0 threw
+an InternalError from the length check in js::ConcatStrings().
+WebKit’s createHTML checks the builder for overflow, and calls
+throwOutOfMemoryError(). In WebKit 26.5, concatenation threw a
+RangeError. The WebKit comparison for bold() is from source only.
+
+Ladybird checks the length ICU reports for case mapping, and sizes
+large normalization results before allocating them. The functions
+that allow these results to grow include V8’s LocaleConvertCase and
+Intl::Normalize, SpiderMonkey’s StringToUpperCase and str_normalize,
+and JavaScriptCore’s stringProtoFuncToUpperCase and its counterpart
+stringProtoFuncNormalize. All three engines returned two units for
+uppercase sharp S and lowercase dotted I, and 18 for U+FDFA in NFKD.
+The Unicode overflow comparison is from source only.
