@@ -97,7 +97,8 @@ fn read_rules(extension: &Extension, path: &str) -> Option<Vec<Rule>> {
     Some(rules)
 }
 
-// A change of extension version restores the defaults in the new manifest.
+// Both callers hold the settings lock. Forget the previous version's choices even if the new
+// version never makes an edit, so going back to the old version also uses its manifest defaults.
 fn read_settings(file: &Path, version: &str) -> Result<Option<Settings>, String> {
     let bytes = match std::fs::read(file) {
         Ok(bytes) => bytes,
@@ -108,6 +109,9 @@ fn read_settings(file: &Path, version: &str) -> Result<Option<Settings>, String>
         return Ok(None);
     };
     if data["version"] != version {
+        if data["version"].is_string() {
+            std::fs::remove_file(file).map_err(|error| error.to_string())?;
+        }
         return Ok(None);
     }
     let Some(enabled) = data["enabled"]
@@ -136,12 +140,15 @@ impl Rules {
     }
 
     pub fn load_static(&mut self, extension: &Extension) {
-        let resources = resources(extension);
-        if resources.is_empty() {
-            return;
-        }
+        let load = |file: &Path| {
+            if !file.try_exists().map_err(|error| error.to_string())? {
+                return Ok(None);
+            }
+            let _lock = profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Fail)?;
+            read_settings(file, &extension.manifest.version)
+        };
         let saved = self.settings_file().and_then(|file| {
-            read_settings(&file, &extension.manifest.version).unwrap_or_else(|error| {
+            load(&file).unwrap_or_else(|error| {
                 eprintln!(
                     "Could not load static request rule settings from {}: {error}",
                     file.display()
@@ -149,6 +156,10 @@ impl Rules {
                 None
             })
         });
+        let resources = resources(extension);
+        if resources.is_empty() {
+            return;
+        }
         let enabled = saved
             .map(|settings| {
                 self.disabled_static = settings.disabled;
@@ -308,5 +319,41 @@ impl Settings {
             self.disabled.remove(id);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::registry::ExtensionRegistry;
+    use super::super::super::resource_path::tests::TemporaryDirectory;
+    use super::*;
+
+    #[test]
+    fn changing_version_forgets_the_old_ruleset_settings() {
+        let package = TemporaryDirectory::new("static-rules");
+        let profile = TemporaryDirectory::new("static-rules-profile");
+        let load = |version| {
+            let manifest = json!({
+                "manifest_version": 3, "name": "Test", "version": version,
+                "permissions": ["declarativeNetRequest"],
+                "declarative_net_request": { "rule_resources": [
+                    { "id": "test", "path": "rules.json", "enabled": true }
+                ] }
+            });
+            package.write("manifest.json", &manifest.to_string());
+            package.write("rules.json", "[]");
+            let extension = ExtensionRegistry::new(None, "en-US").load(&package.path).unwrap();
+            let mut rules = Rules::new(Some(profile.path.clone()));
+            rules.load_static(&extension);
+            (rules, extension)
+        };
+        let (mut rules, extension) = load("1");
+        let disable = json!({"disableRulesetIds": ["test"]});
+        rules
+            .handle_static(&extension, "updateEnabledRulesets", &[disable])
+            .unwrap();
+        assert!(load("1").0.static_rulesets.is_empty());
+        assert_eq!(load("2").0.static_rulesets.len(), 1);
+        assert_eq!(load("1").0.static_rulesets.len(), 1);
     }
 }
