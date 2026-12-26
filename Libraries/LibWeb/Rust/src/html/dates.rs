@@ -44,8 +44,8 @@ pub(crate) struct YearMonthDay {
 pub(crate) struct HourMinuteSecond {
     pub(crate) hour: i32,
     pub(crate) minute: i32,
-    /// NB: The seconds are kept with the precision of an f32, which decides the milliseconds of a time.
-    pub(crate) second: f32,
+    pub(crate) second: u32,
+    pub(crate) millisecond: u32,
 }
 
 pub(crate) struct DateAndTime {
@@ -543,7 +543,8 @@ fn parse_a_time_component(input: &mut Lexer<'_>) -> Option<HourMinuteSecond> {
     }
 
     // 6. Let second be 0.
-    let mut second = 0.0_f32;
+    let mut second = 0;
+    let mut millisecond = 0;
 
     // 7. If position is not beyond the end of input and the character at position is U+003A (:), then:
     if input.consume_specific(COLON) {
@@ -573,23 +574,28 @@ fn parse_a_time_component(input: &mut Lexer<'_>) -> Option<HourMinuteSecond> {
         }
         // Otherwise, interpret the resulting sequence as a base-ten number (possibly with a fractional part). Set
         // second to that number.
-        let ascii: smallvec::SmallVec<[u8; 16]> = second_string.iter().map(|&unit| unit as u8).collect();
-        // SAFETY: Every byte is an ASCII digit or a full stop.
-        second = unsafe { core::str::from_utf8_unchecked(&ascii) }.parse().ok()?;
+        // NB: Keep the fractional digits in base ten. Rounding seconds to a float before truncating
+        //     to milliseconds loses a millisecond for values such as 0.251.
+        second = two_digit_value(second_string);
+        if let Some(fraction) = second_string.get(3..) {
+            for (&digit, place) in fraction.iter().zip([100, 10, 1]) {
+                millisecond += digit_value(digit) * place;
+            }
+        }
 
         // 4. If second is not a number in the range 0 ≤ second < 60, then fail.
-        if !(0.0..60.0).contains(&second) {
+        if second >= 60 {
             return None;
         }
     }
 
     // 8. Return hour, minute, and second.
-    Some(HourMinuteSecond { hour, minute, second })
-}
-
-/// The milliseconds of the time `time`.
-fn milliseconds_of(time: &HourMinuteSecond) -> i32 {
-    ((time.second * 1000.0) as i32) % 1000
+    Some(HourMinuteSecond {
+        hour,
+        minute,
+        second,
+        millisecond,
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#parse-a-time-string
@@ -614,8 +620,8 @@ pub(crate) fn parse_a_time_string(input: &[u16]) -> Option<f64> {
     Some(
         f64::from(time.hour) * MS_PER_HOUR
             + f64::from(time.minute) * MS_PER_MINUTE
-            + f64::from(time.second).trunc() * MS_PER_SECOND
-            + f64::from(milliseconds_of(&time)),
+            + f64::from(time.second) * MS_PER_SECOND
+            + f64::from(time.millisecond),
     )
 }
 
@@ -649,8 +655,7 @@ pub(crate) fn parse_a_local_date_and_time_string(input: &[u16]) -> Option<DateAn
     Some(DateAndTime { date, time })
 }
 
-/// The number of milliseconds from midnight UTC on 1970-01-01 to the date and time `date_and_time`, with its seconds
-/// truncated to whole seconds and its milliseconds added.
+/// The number of milliseconds from midnight UTC on 1970-01-01 to the date and time `date_and_time`.
 pub(crate) fn milliseconds_since_epoch(date_and_time: &DateAndTime) -> f64 {
     let date = &date_and_time.date;
     let time = &date_and_time.time;
@@ -660,7 +665,7 @@ pub(crate) fn milliseconds_since_epoch(date_and_time: &DateAndTime) -> f64 {
     let milliseconds = days * 86_400_000
         + i128::from(time.hour) * 3_600_000
         + i128::from(time.minute) * 60_000
-        + i128::from(time.second as u8) * 1_000
-        + i128::from(milliseconds_of(time));
+        + i128::from(time.second) * 1_000
+        + i128::from(time.millisecond);
     milliseconds as f64
 }
