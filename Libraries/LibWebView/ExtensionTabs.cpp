@@ -519,16 +519,17 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
             tab_states().set(event.tab_id, state_of(*view));
         send_window_to_pages(*view);
     }
+    // Schedule delivery before the callbacks that wait for the change, so that windows.onRemoved
+    // also precedes the resolution of windows.remove() when the last tab closes.
+    if (when == DeliverEvents::Later)
+        Core::deferred_invoke(deliver_undelivered_events);
     settle_awaited_tabs();
     send_window_to_background_pages();
     // NB: Events that wait for the event loop go out before those of a later change, so that extensions hear of the
     //     changes in the order in which they happened.
     undelivered_events().append(move(events));
-    if (when == DeliverEvents::Now) {
+    if (when == DeliverEvents::Now)
         deliver_undelivered_events();
-        return;
-    }
-    Core::deferred_invoke(deliver_undelivered_events);
 }
 
 static void collect_placement_event(void* context, FFI::FfiPlacementEvent const* event)
@@ -1165,12 +1166,14 @@ static bool is_ready(ViewImplementation const& view, bool needs_activation)
     return !needs_activation || placement->active || !view.on_activate_tab;
 }
 
-// A call can wait for particular tabs to be placed or gone, or for the UI to report its initial windows.
+// A call can wait for particular tabs to be placed or gone, for the UI to report its initial windows,
+// or for the last tab of a closing window to go away.
 struct PlacementWaiter {
     Vector<WeakPtr<ViewImplementation>> views;
     RefPtr<WebContentPage> page;
     Function<void()> callback;
     Optional<String> startup_extension_uuid;
+    Optional<u64> closing_window_key {};
 };
 
 // NB: A page may name tabs that are not placed yet in a loop, so the Hub holds a bounded number of its calls.
@@ -1200,6 +1203,11 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
     auto& waiters = placement_waiters();
     for (size_t i = 0; i < waiters.size();) {
         auto is_waiting_for = [&](auto const& view) { return view && view->view_id() != closing_view_id && !placement_of(*view).has_value(); };
+        auto closing_window = waiters[i].closing_window_key;
+        if (closing_window.has_value() && !FFI::web_extensions_window_model_takes_reports_of(&window_model(), *closing_window)) {
+            ++i;
+            continue;
+        }
         auto const& startup = waiters[i].startup_extension_uuid;
         if ((startup.has_value() && ui_is_starting_for(*startup)) || any_of(waiters[i].views, is_waiting_for)) {
             ++i;
@@ -2013,6 +2021,15 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             case ExtensionTabsAction::Kind::ActivateTab:
             case ExtensionTabsAction::Kind::ChangeWindow:
                 call->answer_with_window(action.window_id, action.populate);
+                return;
+            case ExtensionTabsAction::Kind::RemoveWindow:
+                // The UI can have approved the close while the Hub still has tabs in this window.
+                // The model stops taking reports of a closing window until it drops the window.
+                if (!FFI::web_extensions_window_model_takes_reports_of(&window_model(), action.window_key) && can_wait_for_placement(call->page)) {
+                    placement_waiters().append({ {}, call->page, [call] { call->respond({}); }, {}, action.window_key });
+                    return;
+                }
+                call->respond({});
                 return;
             case ExtensionTabsAction::Kind::OpenWindow: {
                 auto window_id = new_window_key.has_value() ? FFI::web_extensions_window_model_window_with_key(&window_model(), *new_window_key) : 0;

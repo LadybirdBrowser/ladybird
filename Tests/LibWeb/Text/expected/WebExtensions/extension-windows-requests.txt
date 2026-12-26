@@ -26,6 +26,8 @@ update: state maximized
 request: update, window W2, prefix ""
 update with nothing to do: W2
 request: close, window W4
-remove: undefined
 removed window is closing: true
 new tab in a closing window: The browser did not take the report
+waiting for the last tab: true
+remove: undefined, event, resolved
+removed window gone: true
