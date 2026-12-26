@@ -1,0 +1,21 @@
+Ladybird resolves an inline’s clip-path against its first fragment
+for both slice and clone. The same path clips every line. On two
+60px-wide lines with a 20px inset on each side, only the middle
+20px of the first line painted and accepted hits in both Chrome
+159.0.8154.113 and Firefox 151.0.
+
+Blink’s BorderBoxRect() takes the first inline fragment’s rectangle.
+ClipPathClipper uses that rectangle in CalcLocalReferenceBox() and
+RoundedReferenceBox(). In Gecko, CreateSimpleClipRegion() calls
+nsLayoutUtils::ComputeClipPathGeometryBox() on the display item’s
+frame. ComputeHTMLReferenceRect() then uses that frame’s own box.
+
+With a 20px first-line indent and a negative bottom inset, the
+clip reached the second line. Ladybird follows Chrome in keeping
+the clip at the first line’s horizontal position. Firefox placed
+the clip 20px farther left.
+
+WebKit 26.5 painted the middle of both lines in the original case
+and accepted hits even outside the painted strip. For an inline,
+ClipPathPaintScope::referenceBoxRectForClipPath() returns the bounds
+of the clipped content, spanning all the lines.
