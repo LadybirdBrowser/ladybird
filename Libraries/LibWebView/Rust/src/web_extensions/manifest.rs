@@ -88,11 +88,19 @@ pub enum Background {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct BrowserAction {
     pub is_page_action: bool,
+    pub theme_icons: Vec<ThemeIcon>,
     pub default_icon: Option<Icon>,
     pub default_title: Option<String>,
     pub default_popup: Option<String>,
     pub default_area: Option<String>,
     pub browser_style: Option<bool>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ThemeIcon {
+    pub size: u32,
+    pub light: String,
+    pub dark: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1106,6 +1114,38 @@ fn read_icon(reader: &Reader<'_>, key: &str) -> Result<Option<Icon>> {
     }
 }
 
+fn read_theme_icons(action: &Reader<'_>) -> Result<Vec<ThemeIcon>> {
+    let Some(value) = action.value("theme_icons") else {
+        return Ok(Vec::new());
+    };
+    let key = action.key_path("theme_icons");
+    let icons = value
+        .as_array()
+        .filter(|icons| !icons.is_empty())
+        .ok_or_else(|| ManifestError::new(&key, "Expected a nonempty array"))?;
+    icons
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let path = format!("{key}[{index}]");
+            let object = value
+                .as_object()
+                .ok_or_else(|| ManifestError::new(&path, "Expected an object"))?;
+            let icon = Reader::new(object, &path);
+            let size = icon
+                .value("size")
+                .and_then(Value::as_u64)
+                .and_then(|size| u32::try_from(size).ok())
+                .ok_or_else(|| ManifestError::new(icon.key_path("size"), "Expected an icon size in pixels"))?;
+            Ok(ThemeIcon {
+                size,
+                light: icon.required_string("light")?,
+                dark: icon.required_string("dark")?,
+            })
+        })
+        .collect()
+}
+
 fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Option<BrowserAction>> {
     let key = if manifest_version >= 3 {
         "action"
@@ -1123,6 +1163,11 @@ fn read_browser_action(reader: &Reader<'_>, manifest_version: u64) -> Result<Opt
     };
     Ok(Some(BrowserAction {
         is_page_action,
+        theme_icons: if is_page_action {
+            Vec::new()
+        } else {
+            read_theme_icons(&action)?
+        },
         default_icon: read_icon(&action, "default_icon")?,
         default_title: action.string("default_title")?,
         default_popup: action.string("default_popup")?,
@@ -2107,6 +2152,33 @@ mod tests {
         ] {
             let error = manifest_v3(&format!(r#""sidebar_action": {action}"#)).unwrap_err();
             assert_eq!(error.key, format!("sidebar_action.{key}"));
+        }
+    }
+
+    #[test]
+    fn theme_icons_override_manifest_icons_for_action() {
+        let manifest = manifest_v3(
+            r#""icons": {"32":"fallback.png"}, "action": {"theme_icons": [
+                {"size":32, "light":"light.svg", "dark":"dark.svg"}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            super::super::toolbar::action_icon_path(&manifest, 32, false),
+            Some("dark.svg")
+        );
+    }
+
+    #[test]
+    fn theme_icons_require_a_size_and_both_paths() {
+        for (icons, key) in [
+            ("[]", ""),
+            (r#"[{"size":32, "dark":"a"}]"#, "[0].light"),
+            (r#"[{"size":32, "light":"a", "dark":false}]"#, "[0].dark"),
+            (r#"[{"size":"32", "light":"a", "dark":"b"}]"#, "[0].size"),
+        ] {
+            let error = manifest_v3(&format!(r#""action": {{"theme_icons": {icons}}}"#)).unwrap_err();
+            assert_eq!(error.key, format!("action.theme_icons{key}"));
         }
     }
 

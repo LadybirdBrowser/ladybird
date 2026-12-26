@@ -194,6 +194,7 @@ if (NOT WIN32)
         TestCrashReportSubmission.cpp
         TestExtensionCommands.cpp
         TestExtensionIdentity.cpp
+        TestExtensionToolbarIcons.cpp
         TestExternalURLNavigation.cpp
         TestFavicon.cpp
         TestFileDownloader.cpp

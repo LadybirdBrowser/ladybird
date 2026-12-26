@@ -67,12 +67,15 @@ bool Application::ui_has_translator() const
 
 void Application::set_ui_info(Hub::UIInfo info)
 {
+    auto color_scheme_changed = interface_color_scheme() != info.interface_color_scheme;
     auto scrollbar_track_press_jumps_changed = !m_ui_info.has_value() || m_ui_info->scrollbar_track_press_jumps != info.scrollbar_track_press_jumps;
     auto scrollbars_always_shown_changed = !m_ui_info.has_value() || m_ui_info->scrollbars_always_shown != info.scrollbars_always_shown;
     auto prefers_reduced_motion_changed = !m_ui_info.has_value() || m_ui_info->prefers_reduced_motion != info.prefers_reduced_motion;
     auto prefers_more_contrast_changed = !m_ui_info.has_value() || m_ui_info->prefers_more_contrast != info.prefers_more_contrast;
     auto system_font_family_changed = !m_ui_info.has_value() || m_ui_info->system_font_family != info.system_font_family;
     m_ui_info = move(info);
+    if (color_scheme_changed)
+        send_extension_actions_to_ui();
     if (scrollbar_track_press_jumps_changed)
         platform_scrollbar_track_press_behavior_changed();
     if (scrollbars_always_shown_changed)
@@ -309,7 +312,7 @@ void Application::send_extension_actions_to_ui()
                 };
                 return ExtensionActionState {
                     .title = move(state->title),
-                    .icon = sidebar && !state->icon_serial ? m_extension_sidebar_icons.icon_of(*extension, true) : extension_action_icon(*extension, *state, action_icons),
+                    .icon = sidebar && !state->icon_serial ? m_extension_toolbar_icons.icon_of(*extension, true) : extension_action_icon(*extension, *state, action_icons),
                     .badge_text = move(state->badge_text),
                     .badge_background_color = color_of(state->badge_background_color),
                     .badge_text_color = color_of(state->badge_text_color),
@@ -341,7 +344,6 @@ void Application::send_extension_actions_to_ui()
             });
         }
     }
-    m_extension_sidebar_icons.keep_only(load_serials);
     m_extension_toolbar_icons.keep_only(load_serials);
     m_extension_action_icons = move(action_icons);
     ui->send<Messages::HubClient::ExtensionActionsChanged>(move(actions), has_loaded_extensions);
