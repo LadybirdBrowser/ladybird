@@ -796,6 +796,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             "PerformanceNavigationTimingMember",
             "GC::Member<Web::NavigationTiming::PerformanceNavigationTiming>",
         ),
+        ("ParserStartMember", "GC::Member<GC::Cell>"),
+        ("TimerMember", "GC::Member<Web::Platform::Timer>"),
         (
             "CustomElementRegistryMember",
             "GC::Member<Web::HTML::CustomElementRegistry>",

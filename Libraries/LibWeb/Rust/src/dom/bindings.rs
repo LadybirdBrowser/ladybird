@@ -2160,6 +2160,16 @@ pub fn document_cancel_parser_completion_for_open(_cx: impl OnMainThread, this: 
     the_end::discard_speculative_preloads(this);
 }
 
+pub fn document_abort_pending_navigation_parser_for_open(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    crate::dom::document::abort_pending_navigation_parser_for_open(&mut main_thread, document);
+}
+
+pub fn document_set_ready_to_run_scripts_unless_parser_start_is_held(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    crate::dom::document::set_ready_to_run_scripts_unless_parser_start_is_held(&mut main_thread, document);
+}
+
 /// The HTML parser of a document, as the steps that run it hold it.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub struct DocumentParser(NonNull<HtmlParser>);
@@ -5227,8 +5237,7 @@ pub fn set_text_directive_user_activation(cx: impl OnMainThread, document: &Node
 /// Runs the shared declarative refresh steps for the value of a `Refresh` header.
 /// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
 pub fn shared_declarative_refresh_steps(cx: impl OnMainThread, document: &NodeCell, input: &ak::Utf16String) {
-    let (mut main_thread, document) = main_thread_and_node(cx, document);
-    declarative_refresh::shared_declarative_refresh_steps(&mut main_thread, document, input.as_units(), None);
+    declarative_refresh::shared_declarative_refresh_steps(node(cx, document), input.as_units(), None);
 }
 
 /// The custom element registry of `document`, or null.

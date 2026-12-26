@@ -49,6 +49,9 @@ use super::hooks::HookException;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use super::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
+use super::node_core::DocumentLoadingFlag;
+use super::node_core::ParserStartHold;
 use super::node_objects::DocumentObject;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
@@ -80,6 +83,9 @@ use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::document_accessibility;
+use crate::html::document_lifecycle::web_html_run_function;
+use crate::html::event_loop::task::TaskSource;
+use crate::html::event_loop::task::queue_a_global_task;
 use crate::html::form_owner;
 use crate::html::html_image_element::republish_presentational_hints;
 use crate::html::navigable::LocalNavigableRef;
@@ -97,6 +103,7 @@ use crate::html::navigable_container::url_matches_about_blank;
 use crate::html::navigable_container::url_matches_about_srcdoc;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::the_end::release_service_worker_jobs;
 use crate::layout::CommittedRect;
 use crate::layout::FfiLayoutUpdateInputs;
 use crate::layout::committed_box_rect_holds;
@@ -137,6 +144,8 @@ unsafe extern "C" {
         previous_navigable: RawNullableNavigableRef,
         navigable: RawNullableNavigableRef,
     );
+    /// Returns a Platform::Timer that releases the held parser start of `document`, or null in test mode.
+    fn web_dom_document_start_parser_start_hold_cap(document: RawNodeRef) -> Option<NonNull<c_void>>;
 }
 
 /// The initial attribute lists a document keeps for its elements to share.
@@ -969,6 +978,68 @@ fn compute_is_fully_active(document: NodeRef) -> bool {
 pub extern "C" fn rust_dom_document_is_fully_active(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
     is_fully_active(document)
+}
+
+pub(crate) fn set_ready_to_run_scripts_unless_parser_start_is_held(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+) {
+    let core = document.document_core();
+    if core.parser_start_hold().get() != ParserStartHold::Requested {
+        set_ready_to_run_scripts(main_thread, document);
+        return;
+    }
+
+    core.parser_start_hold().set(ParserStartHold::Holding);
+    // SAFETY: The document is live.
+    if let Some(cap) = unsafe { web_dom_document_start_parser_start_hold_cap(document) } {
+        core.parser_start_hold_cap().set(cap);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#scripts-may-run-for-the-newly-created-document
+fn set_ready_to_run_scripts(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+    core.set_loading_flag(DocumentLoadingFlag::ReadyToRunScripts, true);
+    // The parser starts in a task of its own: This runs while a history step is being applied, and the parser can
+    // run script.
+    if core.deferred_parser_start().get().is_some() {
+        queue_a_global_task(main_thread, document, TaskSource::Networking, |_, document| {
+            let deferred_parser_start = document.document_core().deferred_parser_start();
+            if let Some(callback) = deferred_parser_start.get() {
+                deferred_parser_start.clear();
+                // SAFETY: The stack keeps the function alive.
+                unsafe { web_html_run_function(callback) };
+            }
+        });
+    }
+}
+
+pub(crate) fn release_held_parser_start(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+    core.parser_start_hold_cap().stop_and_clear();
+    if core.parser_start_hold().replace(ParserStartHold::None) == ParserStartHold::Holding {
+        set_ready_to_run_scripts(main_thread, document);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_release_held_parser_start(document: EntryNode<'_>) {
+    let (mut main_thread, document) = document.enter();
+    release_held_parser_start(&mut main_thread, document);
+}
+
+pub(crate) fn abort_pending_navigation_parser_for_open(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+    if !core.has_loading_flag(DocumentLoadingFlag::NavigationParserIsPending) {
+        return;
+    }
+    core.set_loading_flag(DocumentLoadingFlag::NavigationParserIsPending, false);
+    core.set_open_flag(DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
+    core.deferred_parser_start().clear();
+    // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
+    release_held_parser_start(main_thread, document);
+    release_service_worker_jobs(document.cell());
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable

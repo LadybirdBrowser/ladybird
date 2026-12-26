@@ -290,7 +290,6 @@ static GC::Ref<Web::DOM::Document> parse_html(Web::Page& page, Web::DOM::Documen
     document->set_document_type(Web::DOM::Document::Type::HTML);
     document->set_content_type("text/html"_utf16_fly_string);
     document->set_origin(origin_document.origin());
-    document->set_ready_to_run_scripts();
     document->set_allow_declarative_shadow_roots(Web::HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
     document->set_custom_element_registry(Web::HTML::CustomElementRegistry::create_global(*document));
 

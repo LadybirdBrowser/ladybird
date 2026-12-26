@@ -279,7 +279,8 @@ pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
     run(document, Operation::DiscardSpeculativePreloads);
 }
 
-/// Lets the service worker jobs of the Document run, which wait for it to dispatch DOMContentLoaded.
+/// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
+/// was aborted never does.
 pub(crate) fn release_service_worker_jobs(document: &NodeCell) {
     run(document, Operation::ReleaseServiceWorkerJobs);
 }

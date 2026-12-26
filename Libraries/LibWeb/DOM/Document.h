@@ -602,7 +602,6 @@ public:
 
     bool has_service_worker_jobs_waiting_for_dom_content_loaded() const { return m_has_service_worker_jobs_waiting_for_dom_content_loaded; }
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
-    void release_service_worker_jobs_waiting_for_dom_content_loaded();
 
     void update_rendering_for_readiness();
     void report_finished_loading();
@@ -614,7 +613,6 @@ public:
 
     // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
     void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
-    void abort_pending_navigation_parser_for_open();
     void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
     void reset_load_completion_for_open();
 
@@ -935,7 +933,6 @@ public:
     void make_unsalvageable(StringView reason);
 
     void run_lifecycle_operation(RustFFI::DocumentLifecycleOperation);
-    void create_active_refresh_timer(AK::Duration time, URL::URL url_record, bool meta_is_given);
     bool answer_lifecycle_query(RustFFI::DocumentLifecycleQuery) const;
     bool cancel_navigation_fetch();
     bool cancel_other_fetches();
@@ -1002,13 +999,11 @@ public:
     Vector<Animations::TimelineView> associated_animation_timelines() const;
 
     bool ready_to_run_scripts() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts); }
-    void set_ready_to_run_scripts();
-    void set_ready_to_run_scripts_unless_parser_start_is_held();
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
-    bool has_deferred_parser_start() const { return !!m_deferred_parser_start; }
+    bool has_deferred_parser_start() const { return !!m_document_core.deferred_parser_start; }
     // The embedder may hold the parser start of a new document past its activation: scripts may run for it once the
     // embedder releases it.
-    void hold_parser_start();
+    void hold_parser_start() { m_document_core.parser_start_hold = RustFFI::ParserStartHold::Requested; }
     void release_held_parser_start();
     bool navigation_parser_was_aborted() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED); }
     void set_navigation_parser_is_pending(bool pending) { set_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending, pending); }
@@ -1295,8 +1290,6 @@ private:
 
     void report_accessibility_focus();
 
-    void cancel_active_refresh();
-
     void queue_a_new_visibility_state_entry(HTML::VisibilityState, HighResolutionTime::DOMHighResTimeStamp timestamp);
 
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
@@ -1573,7 +1566,6 @@ private:
 
     GC::Ptr<IntersectionObserver::IntersectionObserver> m_video_viewport_intersection_observer;
 
-    RefPtr<Core::Timer> m_active_refresh_timer;
     RefPtr<Core::Timer> m_compositor_animation_wakeup_timer;
     Optional<MonotonicTime> m_compositor_animation_wakeup_deadline;
     RefPtr<Core::Timer> m_compositor_animation_observation_timer;
@@ -1609,17 +1601,6 @@ private:
     bool m_style_stabilization_has_style_reactions { false };
 
     bool m_needs_to_call_page_did_load { false };
-
-    GC::Ptr<GC::Function<void()>> m_deferred_parser_start;
-    enum class ParserStartHold : u8 {
-        None,
-        // The embedder holds the parser start, which the document has not reached yet.
-        Requested,
-        // Scripts may run for the document once the embedder releases it.
-        Holding,
-    };
-    ParserStartHold m_parser_start_hold { ParserStartHold::None };
-    GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
 
     bool m_needs_scroll_container_resnap { false };
     // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays

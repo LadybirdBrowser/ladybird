@@ -42,6 +42,7 @@ use crate::dom::dispatch::relevant_window;
 use crate::dom::document::descendant_navigables;
 use crate::dom::document::invalidate_full_activity;
 use crate::dom::document::is_fully_active;
+use crate::dom::document::release_held_parser_start;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
@@ -51,6 +52,7 @@ use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::DocumentUnloadTimingInfo;
+use crate::dom::node_core::ParserStartHold;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
@@ -76,7 +78,6 @@ pub enum DocumentLifecycleOperation {
     ForgetNavigationFetch,
     ReportContainerStateOfChildNavigables,
     ReportHostedNavigableState,
-    StartActiveRefreshTimer,
     ReportCompletelyFinishedLoading,
     TellObserversDocumentCompletelyLoaded,
 
@@ -120,7 +121,6 @@ pub enum DocumentLifecycleOperation {
     // Aborting.
     ForgetNavigationCacheMode,
     AbortNavigationForWebDriverBiDi,
-    ForgetDeferredParserStart,
     DidChangeWhetherItDelaysItsContainer,
     UnblockRendering,
 }
@@ -166,8 +166,7 @@ unsafe extern "C" {
     );
     fn web_html_local_navigable_stop_ongoing_navigation(navigable: RawLocalNavigableRef);
     fn web_html_request_remote_document_abort(document: RawNodeRef, navigable: RawNavigableRef);
-    /// `after_all_destruction` is a GC::Function<void()>.
-    fn web_html_run_after_all_destruction(after_all_destruction: NonNull<c_void>);
+    pub(crate) fn web_html_run_function(function: NonNull<c_void>);
     fn web_html_start_destruction_timeout() -> NonNull<c_void>;
     fn web_html_stop_destruction_timeout(timer: NonNull<c_void>);
 }
@@ -519,6 +518,12 @@ fn run_unloading_document_cleanup_steps(main_thread: &mut MainThread<'_>, docume
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
 fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let core = document.document_core();
+
+    // NB: A held parser start of a document that goes away is never released.
+    core.parser_start_hold_cap().stop_and_clear();
+    core.parser_start_hold().set(ParserStartHold::None);
+
     run(main_thread, document, Operation::TellBrowserDocumentIsGoingAway);
 
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
@@ -526,7 +531,6 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // NB: Every way a page goes away ends up here: navigating, closing its tab, and discarding it. When the process
     //     lives on, nothing else would tell the heap that the page has just become garbage. Frames can come and go
     //     frequently, so let the heap reclaim their old cells at the next collection without scheduling one.
-    let core = document.document_core();
     let garbage_navigable =
         node_navigable(document).filter(|_| !core.has_loading_flag(DocumentLoadingFlag::IsInitialAboutBlank));
     let document_becomes_garbage = garbage_navigable.is_some();
@@ -538,6 +542,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     abort(main_thread, document);
 
     run(main_thread, document, Operation::StopActivity);
+    core.active_refresh_timer().stop_and_clear();
 
     // AD-HOC: Notify document observers that this document became inactive.
     //         This handles iframe-removal destruction, which doesn't otherwise go through
@@ -758,8 +763,7 @@ pub unsafe extern "C" fn rust_html_destroy_a_document_and_its_descendants(
         // SAFETY: The function is live, and tasks are dropped before the heap is destroyed.
         let function = unsafe { ForeignCellRoot::new(function) };
         // SAFETY: The root keeps the function alive.
-        let run: AfterAllDestruction =
-            Box::new(move |_| unsafe { web_html_run_after_all_destruction(function.cell()) });
+        let run: AfterAllDestruction = Box::new(move |_| unsafe { web_html_run_function(function.cell()) });
         run
     });
     destroy_a_document_and_its_descendants(&mut main_thread, document, after_all_destruction);
@@ -835,7 +839,9 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
         core.set_loading_flag(DocumentLoadingFlag::NavigationParserIsPending, false);
         core.set_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted, true);
         core.set_open_flag(DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
-        run(main_thread, document, Operation::ForgetDeferredParserStart);
+        core.deferred_parser_start().clear();
+        // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
+        release_held_parser_start(main_thread, document);
         the_end::update_the_current_document_readiness(document.cell(), DocumentReadyState::Interactive);
         the_end::update_the_current_document_readiness(document.cell(), DocumentReadyState::Complete);
         the_end::release_service_worker_jobs(document.cell());
