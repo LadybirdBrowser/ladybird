@@ -1,0 +1,8 @@
+Ladybird rounds up the time left after dispatching the error event
+so the EventSource timer covers the full retry delay. From source,
+Blink and WebKit schedule the full delay before firing the error
+event. Blink passes the delay to StartOneShot() in EventSource::
+ScheduleReconnect(), and WebKit to scheduleTask() in EventSource::
+scheduleReconnect(). In Gecko, EventSourceImpl::RestartConnection()
+calls SetReconnectionTimeout(), which passes mReconnectionTime to
+InitWithCallback() for a one-shot timer.
