@@ -2,6 +2,8 @@ limits: 5000, 5000
 Duplicate rule ID: 1
 tabIds and excludedTabIds can only be specified in session rules
 retained: 1, priority: 1
+removed headers: null, null
+redirect: /rules.html, null, null, null
 filtered: 3
 Dynamic: rejected 11, unchanged: true
 Session: rejected 11, unchanged: true

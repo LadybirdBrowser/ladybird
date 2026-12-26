@@ -407,6 +407,8 @@ fn expand_substitution(template: &str, captures: Option<&Captures<'_>>) -> Optio
     Some(result)
 }
 
+const REDIRECT_FIELDS: &[&str] = &["url", "extensionPath", "regexSubstitution", "transform"];
+
 fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
     expect_properties(
         action.as_object().ok_or("Missing rule action")?,
@@ -414,7 +416,7 @@ fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
     )?;
     if !action["redirect"].is_null() {
         let redirect = action["redirect"].as_object().ok_or("Invalid redirect")?;
-        expect_properties(redirect, &["url", "extensionPath", "regexSubstitution", "transform"])?;
+        expect_properties(redirect, REDIRECT_FIELDS)?;
         for key in ["url", "extensionPath", "regexSubstitution"] {
             if redirect
                 .get(key)
@@ -689,20 +691,26 @@ impl Rule {
     }
 
     fn as_api_rule(&self) -> Value {
-        let mut rule = self.raw.clone();
-        for &key in CONDITION_FIELDS {
-            rule["condition"]
-                .as_object_mut()
-                .unwrap()
-                .entry(key)
-                .or_insert(Value::Null);
+        // Firefox supplies null for omitted optional fields, including those in nested dictionaries.
+        fn fill_fields(value: &mut Value, fields: &[&str]) {
+            if let Some(object) = value.as_object_mut() {
+                for &field in fields {
+                    object.entry(field).or_insert(Value::Null);
+                }
+            }
         }
-        for key in ["redirect", "requestHeaders", "responseHeaders"] {
-            rule["action"]
-                .as_object_mut()
-                .unwrap()
-                .entry(key)
-                .or_insert(Value::Null);
+
+        let mut rule = self.raw.clone();
+        fill_fields(&mut rule["condition"], CONDITION_FIELDS);
+        let action = &mut rule["action"];
+        fill_fields(action, &["redirect", "requestHeaders", "responseHeaders"]);
+        fill_fields(&mut action["redirect"], REDIRECT_FIELDS);
+        for key in ["requestHeaders", "responseHeaders"] {
+            if let Some(headers) = action[key].as_array_mut() {
+                for header in headers {
+                    fill_fields(header, &["value"]);
+                }
+            }
         }
         rule
     }
