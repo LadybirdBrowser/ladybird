@@ -126,6 +126,13 @@ public:
     {
         if (!m_handler)
             return;
+        // A frame may have been detached since the Hub sent the event or answer. Web IDL cannot call the
+        // handler then. Answer any event that the Hub is still waiting for as having no listeners.
+        if (!m_document->is_fully_active()) {
+            if (delivery.token != 0)
+                reply(delivery.token, false, false, {}, {});
+            return;
+        }
         auto raw = [](Optional<String> const& string) -> FlatPtr { return string.has_value() ? Utf16String::from_utf8(*string).into_raw() : 0; };
         if (delivery.on_response)
             web_extensions_call_handler(*delivery.on_response, 0, 0, raw(delivery.error_or_event_name), raw(delivery.json));

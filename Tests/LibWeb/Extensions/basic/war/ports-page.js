@@ -162,8 +162,14 @@
         while (!answer()) await new Promise(resolve => waiters.push(resolve));
         report(answer());
     }
+    // The Hub can deliver the connection and the queued message after these frames have been detached.
+    // The port still disconnects once all the other receivers have closed their ends.
+    const late = openPort(`late:${id}`);
+    late.postMessage("after removal");
     first.remove();
     second.remove();
+    await disconnected(late);
+    report(`disconnects with detached receivers: ${disconnects.get(late)}`);
 
     // The receiver's document goes away.
     const receiverFrame = frame(`receive:${id}`);

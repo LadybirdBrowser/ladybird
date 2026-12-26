@@ -34,6 +34,7 @@ closed by the other end: error null
 postMessage after close: Attempt to postMessage on disconnected port
 first: 1,2, null, undefined
 second: 1,2, null, undefined
+disconnects with detached receivers: 1
 from the receiver: hello from the receiver
 receiver went away: error null
 port from a frame: sender true, url true
