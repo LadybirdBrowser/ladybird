@@ -73,18 +73,15 @@ impl<Local: Endpoint, Remote: Endpoint> Peer<Local, Remote> {
     fn take_incoming(&mut self) -> Vec<Remote::Message> {
         let mut responses = Vec::new();
         for message in self.transport.take_incoming().0 {
-            let (bytes, attachments) = message.into_parts();
-            let bytes: &[u8] = bytes.as_ref();
-            if bytes.starts_with(&Local::MAGIC.to_ne_bytes()) {
+            let header = libipc_rust::MessageHeader::read(message.bytes()).unwrap();
+            if header.endpoint_magic == Local::MAGIC {
                 self.arrived
-                    .push_back(Incoming::Notification(Local::decode(bytes, attachments).unwrap()));
-            } else if let id = libipc_rust::MessageHeader::read(bytes).unwrap().request_id
-                && id != 0
-            {
+                    .push_back(Incoming::Notification(Local::decode(message).unwrap()));
+            } else if header.request_id != 0 {
                 self.arrived
-                    .push_back(Incoming::Reply(id, Remote::decode(bytes, attachments).unwrap()));
+                    .push_back(Incoming::Reply(header.request_id, Remote::decode(message).unwrap()));
             } else {
-                responses.push(Remote::decode(bytes, attachments).unwrap());
+                responses.push(Remote::decode(message).unwrap());
             }
         }
         responses

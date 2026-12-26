@@ -47,6 +47,9 @@ pub type IncomingMessageObserver = Box<dyn Fn(&[u8]) + Send>;
 /// what it tells of first arrived first, whichever transport it arrived at.
 pub type ArrivalListener = Box<dyn Fn(usize, bool) + Send>;
 
+/// What the IO thread lets have each message that the transport's owner is to take, before the owner can.
+pub type MessagePreparer = Box<dyn Fn(&mut ReceivedMessage) + Send>;
+
 /// The bytes of a message that waits to be sent, which it owns, wherever they are.
 pub type OwnedPayload = Box<dyn AsRef<[u8]> + Send>;
 
@@ -179,6 +182,7 @@ pub(crate) struct Incoming<Barrier> {
     read_notification_pipe: Option<File>,
     arrival_listener: Option<ArrivalListener>,
     response_router: Option<Arc<ResponseRouter>>,
+    message_preparer: Option<MessagePreparer>,
     // NB: The owner mostly hears of messages through the pipe, so a change wakes the condition variable only when
     //     something waits on it.
     waiter_count: usize,
@@ -186,12 +190,15 @@ pub(crate) struct Incoming<Barrier> {
 
 impl<Barrier> Incoming<Barrier> {
     fn take_in(&mut self, messages: impl IntoIterator<Item = ReceivedMessage>) {
-        let Some(response_router) = &self.response_router else {
-            self.messages.extend(messages);
-            return;
-        };
         for message in messages {
-            self.messages.extend(response_router.claim(message));
+            let mut message = match &self.response_router {
+                Some(response_router) => response_router.claim(message),
+                None => Some(message),
+            };
+            if let (Some(prepare), Some(message)) = (&self.message_preparer, &mut message) {
+                prepare(message);
+            }
+            self.messages.extend(message);
         }
     }
 
@@ -306,6 +313,13 @@ impl<Barrier> Inbox<Barrier> {
             incoming.messages.len(),
             self.peer_eof() || incoming.local_io_is_over,
         );
+    }
+
+    /// Sets what gets each message that is there to take, and then each one that arrives.
+    pub(crate) fn set_message_preparer(&self, preparer: MessagePreparer) {
+        let mut incoming = self.lock();
+        incoming.messages.iter_mut().for_each(&*preparer);
+        incoming.message_preparer = Some(preparer);
     }
 
     /// Sets what takes the responses to synchronous requests out of what arrives from now on.

@@ -1266,6 +1266,10 @@ impl TransportWindows {
         self.shared.inbox.set_arrival_listener(listener);
     }
 
+    pub(crate) fn set_message_preparer(&self, preparer: crate::transport::MessagePreparer) {
+        self.shared.inbox.set_message_preparer(preparer);
+    }
+
     pub(crate) fn set_response_router(&self, response_router: Arc<crate::response_router::ResponseRouter>) {
         self.shared.inbox.set_response_router(response_router);
     }

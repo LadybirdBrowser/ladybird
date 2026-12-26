@@ -2080,8 +2080,9 @@ def write_rust_handler(out: TextIO, endpoint: Endpoint) -> None:
         type Message = Message;
         type Handler = dyn Handler;
 
-        fn decode(bytes: &[u8], attachments: ::std::vec::Vec<::libipc_rust::Attachment>) -> ::std::result::Result<Message, ::libipc_rust::wire::DecodeError> {
-            Message::decode(bytes, attachments)
+        fn decode(message: ::libipc_rust::transport::ReceivedMessage) -> ::std::result::Result<Message, ::libipc_rust::wire::DecodeError> {
+            let (bytes, attachments) = message.into_parts();
+            Message::decode(bytes.as_ref(), attachments)
         }
 
         fn handle(handler: &mut Self::Handler, message: Message, reply_to: ::libipc_rust::ReplyTo) -> ::std::result::Result<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {
