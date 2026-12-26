@@ -500,11 +500,12 @@ fn filter_primitive(element: Element<'_>, dest_width: i32, dest_height: i32) -> 
     } else if class_id == NodeClassId::SVGFEMorphologyElement {
         values.kind = Kind::Morphology;
         // https://drafts.fxtf.org/filter-effects/#element-attrdef-femorphology-operator
-        // NB: Erode is 1 and dilate is 2. A value other than erode, which matches without its case, dilates.
-        values.morphology_operator = match attribute_in_no_namespace(element, ak::fly_string_raw!("operator")) {
-            Some(value) if !value.units().eq_ignore_ascii_case("erode") => 2,
-            _ => 1,
-        };
+        values.morphology_operator = enumeration_attribute(
+            element,
+            ak::fly_string_raw!("operator"),
+            &[("erode", 1), ("dilate", 2)],
+            1,
+        ) as u8;
         (values.radius_x, values.radius_y) =
             number_optional_number_attribute(element, ak::fly_string_raw!("radius"), 0.0);
     } else if class_id == NodeClassId::SVGFEOffsetElement {
