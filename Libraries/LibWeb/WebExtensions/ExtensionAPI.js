@@ -2088,6 +2088,17 @@
         return [args[0], { active, index: index == null ? null : MathMax(0, index) }];
     }
 
+    function injectionSource(source) {
+        if (!isPlainObject(source)) return source;
+        const { file, ...rest } = source;
+        return { ...rest, file: resolveExtensionPageURL(file) };
+    }
+
+    function tabInjectionArguments(args) {
+        const normalized = normalizeTabArguments(args);
+        return [normalized[0], injectionSource(normalized[1])];
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
     // The reference tab can be omitted even when the caller provides options.
     function successionArguments(args) {
@@ -3793,9 +3804,9 @@
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
-            executeScript: tabsFunction("executeScript", normalizeTabArguments),
-            insertCSS: tabsFunction("insertCSS", normalizeTabArguments),
-            removeCSS: tabsFunction("removeCSS", normalizeTabArguments),
+            executeScript: tabsFunction("executeScript", tabInjectionArguments),
+            insertCSS: tabsFunction("insertCSS", tabInjectionArguments),
+            removeCSS: tabsFunction("removeCSS", tabInjectionArguments),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
         if (hasPermission("tabHide")) {

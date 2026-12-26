@@ -8,12 +8,15 @@ not JSON: [null]
 page globals: ["undefined"]
 enums: [["linux","undefined","undefined"]]
 result that navigates: [1]
+relative file: [2]
 set testId: [null]
 file: ["top.executescript.localhost: extension, i18n, runtime, storage"]
 message from the injected script: top.executescript.localhost
 message to the injected script: "pong from top.executescript.localhost"
 insertCSS: undefined, color ["rgb(1, 2, 3)"]
 removeCSS: undefined, color ["rgb(0, 0, 0)"]
+insertCSS file: undefined, color ["rgb(1, 2, 3)"]
+removeCSS file: undefined, color ["rgb(0, 0, 0)"]
 removeCSS of a sheet of another: undefined, background ["rgb(4, 5, 6)"]
 throws: error: thrown
 code and file: error: The details must have either code or file
