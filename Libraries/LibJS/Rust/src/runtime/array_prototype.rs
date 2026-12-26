@@ -638,6 +638,9 @@ impl ArrayPrototype {
         if let Some(result) = packed_array_includes(this_object, length, value_to_find, from_index) {
             return Ok(result);
         }
+        if let Some(index) = host_object_index_of(this_object, length, value_to_find, from_index) {
+            return Ok(Value::from_bool(index != Value::from_i32(-1)));
+        }
         for i in from_index..length {
             let element = this_object.get(vm, &property_key(i))?;
             if same_value_zero(element, value_to_find) {
@@ -677,6 +680,9 @@ impl ArrayPrototype {
 
         if let Some(result) = packed_array_index_of(object, length, search_element, k) {
             return Ok(result);
+        }
+        if let Some(index) = host_object_index_of(object, length, search_element, k) {
+            return Ok(index);
         }
 
         // 10. Repeat, while k < len,
@@ -2098,6 +2104,16 @@ fn packed_array_includes(object: Gc<Object>, length: u64, search_element: Value,
             .indexed_packed_index_of(search_element, k as u32, same_value_zero)
             .is_some(),
     ))
+}
+
+/// Array.prototype.indexOf of a host object of `length` elements from `k` on, if it knows where it has the object
+/// `search_element`, or `None` for other objects and values.
+fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
+    if !search_element.is_object() {
+        return None;
+    }
+    let indices = u32::try_from(k).ok()?..u32::try_from(length).ok()?;
+    object.index_of_object_without_reading(search_element.as_object(), indices)
 }
 
 /// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of an empty array or of a

@@ -15,12 +15,12 @@
 )]
 
 use core::ffi::c_void;
-use core::ops::Deref;
+use core::ops::{Deref, Range};
 use core::ptr::NonNull;
 
 use crate::embedding::abi_types::{
     JSRealm, cell_from_abi, completion_from_abi, object_into_abi, optional_cell_from_abi, optional_object_into_abi,
-    vm_from_abi,
+    value_from_abi, vm_from_abi,
 };
 use crate::embedding::error::error_data_from_host_hook;
 use crate::embedding::hooks::lend_property_key_to_abi;
@@ -187,6 +187,9 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
         // combine HasProperty and Get as long as neither operation has to call another hook.
         if methods.has_own_index.is_some() && hooks.has_property.is_none() && hooks.get_prototype_of.is_none() {
             methods.get_own_index = Some(get_own_index_through_hook);
+            if hooks.index_of_object.is_some() {
+                methods.index_of_object = Some(index_of_object_through_hook);
+            }
         }
     }
     methods
@@ -353,6 +356,21 @@ fn get_own_index_through_hook(object: &Object, index: u32) -> ThrowCompletionOr<
         .expect("the class has a get_indexed_value hook");
     // SAFETY: The hook takes an object of its class and an index.
     completion_from_abi(unsafe { hook(lend_object_to_hook(object), index) })
+}
+
+fn index_of_object_through_hook(object: &Object, value: Gc<Object>, indices: Range<u32>) -> Value {
+    let hook = hooks_of(object)
+        .index_of_object
+        .expect("the class has an index_of_object hook");
+    // SAFETY: The hook takes an object of its class and a live object.
+    value_from_abi(unsafe {
+        hook(
+            lend_object_to_hook(object),
+            lend_object_to_hook(&value),
+            indices.start,
+            indices.end,
+        )
+    })
 }
 
 /// [[Get]] of a class with a get_indexed_value hook: the hook's value for an array index it answers, and otherwise

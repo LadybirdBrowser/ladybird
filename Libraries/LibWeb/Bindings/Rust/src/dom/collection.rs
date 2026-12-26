@@ -9,10 +9,11 @@
 //! Creating the objects that represent the collections of the DOM, https://dom.spec.whatwg.org/#old-style-collections
 
 use core::ffi::c_void;
+use core::ops::Range;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
-use libjs_rust::api::{DeferGc, Gc, MarkedVec, Object, Vm, is_host_instance_of};
+use libjs_rust::api::{DeferGc, Gc, MarkedVec, Object, Value, Vm, is_host_instance_of};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, COLLECTION_OF_NODES, Collection, CollectionFilter, CollectionNames, CollectionRecipe,
     CollectionScope,
@@ -21,7 +22,7 @@ use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Interface, allocate, cell_into_abi};
+use crate::bindings::interface::{Interface, allocate, cell_into_abi, implementation_of, is_exact_wrapper};
 use crate::bindings::world::on_main_thread;
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node_list::NodeList;
@@ -37,6 +38,31 @@ pub(crate) fn nodes_of<'v>(vm: &'v Vm, collection: &Collection) -> MarkedVec<'v,
         nodes.push(DomNode::from(node.expect("the collection has the index")));
     }
     nodes
+}
+
+/// The first of the indices at which the NodeList or HTMLCollection that `wrapper` wraps has the node, or -1 if there
+/// is none. `None` for other objects, and for a collection that does not reach the end of the indices.
+pub(crate) fn index_of_node_in_collection(
+    vm: &Vm,
+    wrapper: Gc<Object>,
+    node: DomNode,
+    indices: Range<u32>,
+) -> Option<Value> {
+    // NB: Other objects with indexed properties, like a select element, may hold no Rust implementation.
+    let node_list = is_exact_wrapper::<NodeList>(wrapper).then(|| implementation_of::<NodeList>(wrapper));
+    let html_collection =
+        is_exact_wrapper::<HTMLCollection>(wrapper).then(|| implementation_of::<HTMLCollection>(wrapper));
+    let collection = match (&node_list, &html_collection) {
+        (Some(list), _) => list.collection(),
+        (_, Some(collection)) => collection.collection(),
+        _ => return None,
+    };
+    let cx = on_main_thread(vm);
+    if dom_bindings::collection_length(cx, collection) < indices.end {
+        return None;
+    }
+    let index = dom_bindings::collection_index_of(cx, collection, node.cell(), indices);
+    Some(index.map_or(Value::from_i32(-1), |index| Value::from_f64(f64::from(index))))
 }
 
 /// Whether the object is a platform object that implements NodeList.

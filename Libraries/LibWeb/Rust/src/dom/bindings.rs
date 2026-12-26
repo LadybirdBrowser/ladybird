@@ -10,6 +10,7 @@
 //! starts of their cells.
 
 use core::ffi::c_void;
+use core::ops::Range;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
@@ -2049,6 +2050,18 @@ pub fn collection_root(collection: &Collection) -> &NodeCell {
 pub fn collection_length(cx: impl OnMainThread, collection: &Collection) -> u32 {
     let mut main_thread = main_thread(cx);
     collection::length(&mut main_thread, collection)
+}
+
+/// The first of the indices at which the collection has the node, if there is one.
+pub fn collection_index_of(
+    cx: impl OnMainThread,
+    collection: &Collection,
+    node: &NodeCell,
+    indices: Range<u32>,
+) -> Option<u32> {
+    let mut main_thread = main_thread(cx);
+    let node = NodeRef::from_cell(node, &main_thread);
+    collection::index_of(&mut main_thread, collection, node, indices)
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-item
