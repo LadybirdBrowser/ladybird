@@ -1,0 +1,12 @@
+Ladybird lays out a box with a huge length at the largest size its
+layout holds, 17895700px. An inline-block with a width of 2147483648px
+gets that width, a multi-column box and a math element get it as their
+height, and so does a box of vertical text with a minimum height of
+67108864px. A grid with a margin of 2147483648px beside a table gets
+that scrollWidth.
+
+No engine crashes on these, but their limits differ. For the same boxes,
+Chrome 159.0.8154.113 and WebKit 26.5 stop at about 33554430px, and
+their grid’s scrollWidth isn’t affected by the margin. Firefox 151.0
+stops at about 17895698px for the inline-block and the grid, and ignores
+the huge height or minimum height of the other three boxes.
