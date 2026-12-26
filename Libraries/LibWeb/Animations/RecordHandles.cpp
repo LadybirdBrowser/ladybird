@@ -9,7 +9,6 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -601,8 +600,8 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
                         value = base_value->value;
                 }
                 if (!value) {
-                    if (auto registration = document.get_registered_custom_property(property.name()); registration.has_value() && registration->initial_value)
-                        value = CSS::compute_registered_custom_property_initial_value(document, *registration);
+                    if (auto const* initial_value = CSS::StyleEngineFFI::style_engine_registered_custom_property_initial_value(&document, property.name().raw_identity()))
+                        value = CSS::StyleValue::adopt_rust_style_value_data(static_cast<CSS::StyleValueFFI::StyleValueData const*>(initial_value));
                 }
                 if (value)
                     declared_custom_properties.set(property.name(), { .property_id = CSS::PropertyID::Custom, .value = value.release_nonnull() });

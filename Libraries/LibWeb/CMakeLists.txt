@@ -24,7 +24,6 @@ set(SOURCES
     CSS/ComputedValues.cpp
     CSS/RustDeclarationBlock.cpp
     CSS/CountersSet.cpp
-    CSS/CustomPropertyRegistration.cpp
     CSS/CSS.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp

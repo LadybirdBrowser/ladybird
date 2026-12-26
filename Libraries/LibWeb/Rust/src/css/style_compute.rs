@@ -1545,8 +1545,6 @@ pub struct FfiDocumentLonghandInput {
     pub device_pixels_per_css_pixel: f64,
     pub initial_font_size_raw: i32,
     pub default_font_size_raw: i32,
-    pub viewport_width: f64,
-    pub viewport_height: f64,
 }
 
 impl FfiEffectiveColorSchemeInput {
@@ -5073,6 +5071,7 @@ pub(crate) fn display_of(value: &RetainedStyleValueData) -> FfiDisplay {
 unsafe fn create_document_style_record(
     defaults: &crate::css::computed_values::DefaultGroups,
     input: &FfiDocumentLonghandInput,
+    viewport_size: FfiViewportSize,
     length: &FfiLengthResolutionContext,
 ) -> crate::css::style::pipeline::Record {
     let store = CascadedPropertyStore::new();
@@ -5164,14 +5163,14 @@ unsafe fn create_document_style_record(
         writer.set(
             property_id::WIDTH,
             retained_new(StyleValueData::Length {
-                value: input.viewport_width,
+                value: viewport_size.width,
                 unit: px_length_unit(),
             }),
         );
         writer.set(
             property_id::HEIGHT,
             retained_new(StyleValueData::Length {
-                value: input.viewport_height,
+                value: viewport_size.height,
                 unit: px_length_unit(),
             }),
         );
@@ -5200,13 +5199,11 @@ pub unsafe extern "C" fn rust_intern_document_style(
     input: &FfiDocumentLonghandInput,
     document_node: u32,
 ) -> u64 {
+    let viewport_size = host.engine_memo().style_computer.viewport_size();
     crate::css::style::engine_calls::with_engine(read, host, |engine| {
+        let length = FfiLengthResolutionContext::outside_an_element(viewport_size);
         // SAFETY: Guaranteed by the caller.
-        let length = FfiLengthResolutionContext::outside_an_element(FfiViewportSize {
-            width: input.viewport_width,
-            height: input.viewport_height,
-        });
-        let record = unsafe { create_document_style_record(engine.default_groups(), input, &length) };
+        let record = unsafe { create_document_style_record(engine.default_groups(), input, viewport_size, &length) };
         let node = crate::css::style::tree::StyleNodeID::from_raw(document_node)
             .expect("a document whose layout is updated has a style node");
         crate::css::style::bridge::intern_document_style(engine, &record, node, &length)

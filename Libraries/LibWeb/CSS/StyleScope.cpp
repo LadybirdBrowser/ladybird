@@ -89,19 +89,9 @@ StyleEngineFFI::StyleScopeFields& StyleScope::fields() const
     return const_cast<StyleEngineFFI::StyleScopeFields&>(*fields);
 }
 
-StyleEngineFFI::StyleRuleCache const* StyleScope::rule_cache() const
-{
-    return StyleEngineFFI::rust_style_scope_rule_cache(m_node.ptr());
-}
-
 void StyleScope::invalidate_style_cache() const
 {
     StyleEngineFFI::rust_style_scope_invalidate_style_cache(m_node.ptr());
-}
-
-void StyleScope::build_rule_cache_if_needed() const
-{
-    StyleEngineFFI::rust_style_scope_build_rule_cache_if_needed(m_node.ptr());
 }
 
 void StyleScope::invalidate_counter_style_cache() const

@@ -8,7 +8,7 @@ use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::ffi_support::OwnedRc;
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
-use crate::css::rule::read::{NativeRuleView, RuleRef};
+use crate::css::rule::read::RuleRef;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRule, NativeRuleList, NativeRuleType};
 use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::shared_sheets::SharedCompiledSheet;
@@ -663,30 +663,6 @@ impl NativeStyleSheet {
     }
 }
 
-/// Visits the effective `@property` rules of `sheets` in document order, each with the precedence of its cascade layer,
-/// which is the highest for a rule outside any layer.
-///
-/// # Safety
-/// The callback must not mutate the sheet graph or retain the borrowed view.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheets_visit_property_rules(
-    sheets: ak::Span<'_, &NativeStyleSheet>,
-    context: *const c_void,
-    visit: unsafe extern "C" fn(*const c_void, &NativeRuleView<'_>, usize),
-) {
-    visit_rules_with_layer_ranks(
-        sheets.as_slice(),
-        NativeRuleType::Property,
-        &mut |rule, containers, rank| unsafe {
-            visit(
-                context,
-                &NativeRuleView { rule, containers },
-                rank.unwrap_or(usize::MAX),
-            );
-        },
-    );
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_identity(sheet: &NativeStyleSheet) -> u64 {
     sheet.identity()
@@ -767,10 +743,9 @@ pub(crate) fn style_sheet_import(sheet: &NativeStyleSheet, rule_identity: u64) -
         .map_or(std::ptr::null(), |imported| Rc::into_raw(imported.clone()))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_matches_dark_color_scheme(
+pub(crate) fn style_sheet_matches_dark_color_scheme(
     sheet: &NativeStyleSheet,
-    environment: FfiMediaEnvironment<'_>,
+    environment: MediaEnvironment<'_>,
 ) -> bool {
     fn visit(sheet: &NativeStyleSheet, rule: RuleRef<'_>, environment: MediaEnvironment<'_>) -> ControlFlow<()> {
         if !rule.cached_condition_holds() {
@@ -801,7 +776,7 @@ pub extern "C" fn rust_style_sheet_matches_dark_color_scheme(
             .visit_media_holding_rules(&mut |rule| visit(&rules, rule, environment))
     }
 
-    visit_sheet(sheet, environment.borrow()).is_break()
+    visit_sheet(sheet, environment).is_break()
 }
 
 /// Queue inherited condition gates for the document engine, and, where `gates_non_author_sheet`, whether the conditions of
@@ -962,7 +937,7 @@ pub(super) fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>
 
 /// Visits the effective rules of type `rule_type` of `sheets` in document order, each with the rank of its normal cascade
 /// layer precedence, or none for a rule outside any layer.
-fn visit_rules_with_layer_ranks<S: std::ops::Deref<Target = NativeStyleSheet>>(
+pub(crate) fn visit_rules_with_layer_ranks<S: std::ops::Deref<Target = NativeStyleSheet>>(
     sheets: &[S],
     rule_type: NativeRuleType,
     visit: &mut impl FnMut(RuleRef<'_>, &[Arc<ContainerConditionsData>], Option<usize>),

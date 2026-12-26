@@ -8,6 +8,7 @@
 //! reads and writes in place.
 
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
+use ak::time::Duration;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -43,6 +44,7 @@ use super::trace::ForeignCellMember;
 use super::trace::WrappableMember;
 use super::visual_viewport::VisualViewportState;
 use super::weak_cells::WeakCoreListField;
+use crate::css::style::document_style::DocumentStyleField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
@@ -504,9 +506,33 @@ pub struct TimerMember(WrappableMember);
 unsafe extern "C" {
     fn web_platform_timer_start(timer: NonNull<c_void>);
     fn web_platform_timer_stop(timer: NonNull<c_void>);
+    fn web_platform_timer_restart(timer: NonNull<c_void>, nanoseconds: i64);
+    fn web_platform_timer_is_active(timer: NonNull<c_void>) -> bool;
 }
 
 impl TimerMember {
+    pub(crate) const fn null() -> Self {
+        Self(WrappableMember::null())
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        // SAFETY: The field keeps the timer alive.
+        self.0
+            .get()
+            .is_some_and(|timer| unsafe { web_platform_timer_is_active(timer) })
+    }
+
+    pub(crate) fn restart(&self, delay: Duration) {
+        if let Some(timer) = self.0.get() {
+            // SAFETY: The field keeps the timer alive.
+            unsafe { web_platform_timer_restart(timer, delay.to_nanoseconds()) };
+        }
+    }
+
     pub(crate) fn set(&self, timer: NonNull<c_void>) {
         self.0.set(timer);
     }
@@ -1096,6 +1122,9 @@ pub struct DocumentCore {
     style_environment_version: Cell<u64>,
     /// The style sheets of the document, see css/style/scope_sheets.rs.
     style_scope: StyleScopeField,
+    /// What the document keeps for its style, see css/style/document_style.rs.
+    #[gc(untraced = "it holds no cells")]
+    style: DocumentStyleField,
     /// The Picture-in-Picture element of the document, which C++ sets.
     /// https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     picture_in_picture_element: ElementMember,
@@ -1215,7 +1244,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 752);
+const _: () = assert!(size_of::<DocumentCore>() == 760);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1289,13 +1318,14 @@ impl DocumentCore {
             view_transitions: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
-            parser_start_hold_cap: TimerMember(WrappableMember::null()),
-            active_refresh_timer: TimerMember(WrappableMember::null()),
+            parser_start_hold_cap: TimerMember::null(),
+            active_refresh_timer: TimerMember::null(),
             load_timing_info: Cell::default(),
             previous_document_unload_timing: Cell::default(),
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
             style_scope: StyleScopeField::new(),
+            style: DocumentStyleField::null(),
             picture_in_picture_element: ElementMember::new(None),
             number_of_things_delaying_the_load_event: Cell::new(0),
             number_of_pending_style_sheet_requests: Cell::new(0),
@@ -1603,6 +1633,8 @@ impl DocumentCore {
         // SAFETY: As above.
         unsafe { self.accessibility.release() };
         // SAFETY: As above.
+        unsafe { self.style.release() };
+        // SAFETY: As above.
         unsafe { self.hover_links.release() };
         // SAFETY: Nothing reads the strings of a document that is being destroyed.
         unsafe {
@@ -1622,6 +1654,10 @@ impl DocumentCore {
 
     pub(crate) fn accessibility(&self) -> &DocumentAccessibilityField {
         &self.accessibility
+    }
+
+    pub(crate) fn style(&self) -> &DocumentStyleField {
+        &self.style
     }
 
     /// The field that owns the document's find-in-page matches and custom highlights.
@@ -1952,6 +1988,10 @@ impl DocumentCore {
             .set(self.style_sheet_set_generation.get() + 1);
     }
 
+    pub(crate) fn style_environment_version(&self) -> u64 {
+        self.style_environment_version.get()
+    }
+
     pub(crate) fn bump_style_environment_version(&self) {
         self.style_environment_version
             .set(self.style_environment_version.get() + 1);
@@ -2083,6 +2123,13 @@ impl DocumentCore {
     pub(crate) fn set_image_map_areas_need_publication(&self) {
         self.extra_flags
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION);
+    }
+
+    pub(crate) fn take_needs_registered_properties_cache_update(&self) -> bool {
+        let flags = self.extra_flags.get();
+        self.extra_flags
+            .set(flags & !DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE);
+        flags & DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE != 0
     }
 
     pub(crate) fn set_needs_registered_properties_cache_update(&self) {

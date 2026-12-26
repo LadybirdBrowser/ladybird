@@ -17,6 +17,10 @@ use super::bridge::{
 };
 use super::computed_style_read::{display_is_none, has_animated_overlay, is_in_display_none_subtree};
 use super::custom_property_environments::environment_identity;
+use super::document_style::{
+    is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch,
+    note_animated_custom_properties_moved_in_stabilization_epoch,
+};
 use super::engine_calls::{
     EngineWrite, answer_pseudo_element_record_demand, element_custom_property_environments, queue,
     style_engine_answer_record_demand, with_engine,
@@ -25,8 +29,8 @@ use super::fast_hash::FastMap;
 use super::index::StyleAtomID;
 use super::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use super::pipeline::Record;
-use super::reaction_application::{is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch};
 use super::scope_sheets::layout_node_arena_host;
+use super::sheet_input;
 use super::style_nodes::node_for_style_node;
 use super::{StyleNodeID, StyleRecordView, TransitionBaseline, TransitionBaselines};
 use crate::animations::animation::OwningElement;
@@ -46,7 +50,9 @@ use crate::css::animated_overlay::{
     animated_overlay_animates_over_record, animated_overlay_may_read_custom_properties,
 };
 use crate::css::animation::KeyframeStores;
-use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore, retain_custom_property_registry};
+use crate::css::css_pixels::FfiCssPixelRect;
+use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore};
+use crate::css::media_features::{FfiViewportSize, MediaFeatureEnvironment};
 use crate::css::property_metadata::property_id;
 use crate::css::style::effect_descriptions::PublishedEffect;
 use crate::css::style_compute::{
@@ -76,6 +82,7 @@ use smallvec::{SmallVec, smallvec};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[repr(C)]
 pub struct FfiTransitionStepFacts {
@@ -86,19 +93,8 @@ pub struct FfiTransitionStepFacts {
 }
 
 unsafe extern "C" {
-    fn web_css_custom_property_registry(document: &NodeCell) -> *const c_void;
-    fn web_css_custom_property_registration_generation(document: &NodeCell) -> u64;
-    fn web_css_style_stabilization_has_style_reactions(document: &NodeCell) -> bool;
-    /// Answers how many times the animated custom properties of the element `style_node` names moved in the epoch.
-    fn web_css_note_animated_custom_properties_moved_in_stabilization_epoch(
-        document: &NodeCell,
-        style_node: u32,
-    ) -> u64;
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
-    fn web_css_is_reading_inheritance_chain(document: &NodeCell) -> bool;
-    fn web_css_last_style_update_has_starting_style_rules(document: &NodeCell) -> bool;
     fn web_css_transition_step_facts(document: &NodeCell) -> FfiTransitionStepFacts;
-    fn web_css_note_style_change(document: &NodeCell);
     fn web_css_request_frame_for_started_transitions(document: &NodeCell, needed_animated_style_update: bool);
     /// Runs `run` with the document's side of the environment that styles compute in, which lives for the call.
     fn web_css_with_style_computation_environment(
@@ -129,9 +125,18 @@ fn with_style_computation_environment<R, F: FnOnce(&FfiStyleComputationEnvironme
 }
 
 pub(super) fn custom_property_registry(document: NodeRef) -> Arc<CustomPropertyRegistry> {
-    // SAFETY: The document is live, and holds its registry.
-    unsafe { retain_custom_property_registry(web_css_custom_property_registry(document.cell())) }
-        .expect("a document has a registry")
+    let style = document.document_core().style().ensure();
+    let registry = style.custom_property_registry.borrow();
+    registry.clone()
+}
+
+fn custom_property_registration_generation(document: NodeRef) -> u64 {
+    document
+        .document_core()
+        .style()
+        .ensure()
+        .custom_property_registration_generation
+        .get()
 }
 
 struct InheritableEnvironment {
@@ -159,6 +164,21 @@ pub(crate) struct StyleComputer {
     /// The time of the style change event of a style update outside a rendering update, which all its transitions
     /// share, with the transition generation of that update.
     style_change_event_outside_rendering: Cell<Option<(u64, f64)>>,
+    style_update_depth: Cell<u64>,
+    inheritance_chain_read_depth: Cell<u64>,
+    /// The media features the style update under way computes styles with, or none where the document has no window.
+    style_update_media_features: RefCell<Option<Option<Box<MediaFeatureEnvironment>>>>,
+    viewport_environment_version: Cell<u64>,
+    /// The viewport the environment resolves viewport units against.
+    viewport_rect: Cell<FfiCssPixelRect>,
+    style_change_generation: Cell<u64>,
+    style_record_view_epoch_depth: Cell<u32>,
+}
+
+// NB: Generations come from one counter for all documents, so equal generations imply the same document.
+fn next_style_change_generation() -> u64 {
+    static LAST_STYLE_CHANGE_GENERATION: AtomicU64 = AtomicU64::new(0);
+    LAST_STYLE_CHANGE_GENERATION.fetch_add(1, Ordering::Relaxed) + 1
 }
 
 /// The before-change styles of the epoch's first pass in the order it named them, of which the first of a target is
@@ -171,6 +191,67 @@ struct FirstPassTransitionBaselines {
 }
 
 impl StyleComputer {
+    pub(super) fn new() -> Self {
+        Self {
+            style_change_generation: Cell::new(next_style_change_generation()),
+            ..Self::default()
+        }
+    }
+
+    fn begin_style_update(&self) {
+        self.style_update_depth.set(self.style_update_depth.get() + 1);
+        self.note_style_change();
+    }
+
+    fn end_style_update(&self) {
+        let depth = self.style_update_depth.get();
+        assert!(depth > 0);
+        self.style_update_depth.set(depth - 1);
+        if depth == 1 {
+            self.style_update_media_features.take();
+        }
+    }
+
+    fn note_style_change(&self) {
+        self.style_change_generation.set(next_style_change_generation());
+    }
+
+    pub(super) fn style_change_generation(&self) -> u64 {
+        self.style_change_generation.get()
+    }
+
+    fn begin_inheritance_chain_read(&self) {
+        self.inheritance_chain_read_depth
+            .set(self.inheritance_chain_read_depth.get() + 1);
+        self.note_style_change();
+    }
+
+    fn end_inheritance_chain_read(&self) {
+        let depth = self.inheritance_chain_read_depth.get();
+        assert!(depth > 0);
+        self.inheritance_chain_read_depth.set(depth - 1);
+    }
+
+    fn is_reading_inheritance_chain(&self) -> bool {
+        self.inheritance_chain_read_depth.get() > 0
+    }
+
+    /// The size of the viewport the environment resolves viewport units against.
+    pub(crate) fn viewport_size(&self) -> FfiViewportSize {
+        let viewport_rect = self.viewport_rect.get();
+        FfiViewportSize {
+            width: viewport_rect.width.to_double(),
+            height: viewport_rect.height.to_double(),
+        }
+    }
+
+    fn update_viewport_rect(&self, viewport_rect: FfiCssPixelRect) {
+        if self.viewport_rect.replace(viewport_rect) != viewport_rect {
+            self.viewport_environment_version
+                .set(self.viewport_environment_version.get() + 1);
+        }
+    }
+
     /// A style installation swaps in the styles the render side noted the elements hold as it published them, so it
     /// tells the render side only of the elements whose styles the installation cleared before swapping theirs in.
     pub(super) fn begin_style_installation(&self) {
@@ -304,8 +385,7 @@ pub(crate) fn inheritable_custom_property_environment(
     // What one built here hands down is kept by its identity, under the registrations it was made under, so that every
     // child inherits the same environment.
     let style_computer = &host.engine_memo().style_computer;
-    // SAFETY: The document is live.
-    let generation = unsafe { web_css_custom_property_registration_generation(document.cell()) };
+    let generation = custom_property_registration_generation(document);
     if style_computer
         .inheritable_custom_property_environments_generation
         .replace(generation)
@@ -385,9 +465,11 @@ pub(crate) fn note_custom_property_environments(
 /// The registrations decide what an environment hands down, and the engine resolves a child's environment over what
 /// its parent's hands down as the host last named it. Once the registrations change, name it again for every
 /// environment an element holds, so a child the engine styles from here on gets an environment the host can install.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_republish_element_custom_property_environments(document: EntryNode<'_>, read: &BegunRead) {
-    let (main_thread, document) = document.enter();
+pub(crate) fn republish_element_custom_property_environments(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    read: &BegunRead,
+) {
     let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
@@ -399,8 +481,85 @@ pub extern "C" fn rust_css_republish_element_custom_property_environments(docume
             element,
             pseudo_element: None,
         };
-        let is_animation_overlay = element.custom_property_data_is_animation_overlay(&main_thread);
+        let is_animation_overlay = element.custom_property_data_is_animation_overlay(main_thread);
         note_custom_property_environments(document, host, read, &data, is_animation_overlay);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_begin_style_update_scope(host: &DocumentHost) {
+    host.engine_memo().style_computer.begin_style_update();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_end_style_update_scope(host: &DocumentHost) {
+    host.engine_memo().style_computer.end_style_update();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_begin_inheritance_chain_read(host: &DocumentHost) {
+    host.engine_memo().style_computer.begin_inheritance_chain_read();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_end_inheritance_chain_read(host: &DocumentHost) {
+    host.engine_memo().style_computer.end_inheritance_chain_read();
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_update_viewport_rect(host: &DocumentHost, viewport_rect: &FfiCssPixelRect) {
+    host.engine_memo().style_computer.update_viewport_rect(*viewport_rect);
+}
+
+/// Whether `viewport_rect` is the viewport that styles resolve viewport units against.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_viewport_rect_is(host: &DocumentHost, viewport_rect: &FfiCssPixelRect) -> bool {
+    host.engine_memo().style_computer.viewport_rect.get() == *viewport_rect
+}
+
+/// The environment as a compositor animation request names it: the document's version and the viewport's.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_style_environment_version_for_sharing(document: EntryNode<'_>) -> u64 {
+    let (_, document) = document.enter();
+    let host = sheet_input::host_of(document);
+    let viewport_version = host.engine_memo().style_computer.viewport_environment_version.get();
+    document.document_core().style_environment_version() ^ (viewport_version << 32)
+}
+
+/// The media features of the current style update, or null, which stay readable until it ends.
+pub(super) fn media_features_for_style_update(document: NodeRef) -> *const MediaFeatureEnvironment {
+    let style_computer = &sheet_input::host_of(document).engine_memo().style_computer;
+    // NB: Outside a style update nothing clears the features, so they are always gathered anew.
+    let is_gathered =
+        style_computer.style_update_depth.get() > 0 && style_computer.style_update_media_features.borrow().is_some();
+    if !is_gathered {
+        let features = sheet_input::media_features(document).map(Box::new);
+        style_computer.style_update_media_features.replace(Some(features));
+    }
+    let features = style_computer.style_update_media_features.borrow();
+    features
+        .as_ref()
+        .and_then(Option::as_deref)
+        .map_or(std::ptr::null(), std::ptr::from_ref)
+}
+
+/// The engine keeps every style record it holds until the outermost epoch of `host` ends.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_begin_style_record_view_epoch(host: &DocumentHost) {
+    let depth = &host.engine_memo().style_computer.style_record_view_epoch_depth;
+    depth.set(depth.get() + 1);
+    if depth.get() == 1 {
+        host.queue_change(ArenaChange::Style(StyleChange::BeginStyleRecordViewEpoch));
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_end_style_record_view_epoch(host: &DocumentHost) {
+    let depth = &host.engine_memo().style_computer.style_record_view_epoch_depth;
+    assert!(depth.get() > 0);
+    depth.set(depth.get() - 1);
+    if depth.get() == 0 {
+        host.queue_change(ArenaChange::Style(StyleChange::EndStyleRecordViewEpoch));
     }
 }
 
@@ -488,8 +647,7 @@ pub(super) fn make_room_for_transition_baselines(document: NodeRef, host: &Docum
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_record_first_pass_transition_baselines(host: &DocumentHost) {
+pub(super) fn record_first_pass_transition_baselines(host: &DocumentHost) {
     let style_computer = &host.engine_memo().style_computer;
     let first_pass = style_computer.first_pass_transition_baselines.take();
     if first_pass.baselines.is_empty() {
@@ -501,9 +659,7 @@ pub extern "C" fn rust_css_record_first_pass_transition_baselines(host: &Documen
     style_computer.transition_baselines_recorded.set(true);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_commit_transition_stabilization_epoch(document: EntryNode<'_>, host: &DocumentHost) {
-    let (_, document) = document.enter();
+pub(super) fn commit_transition_stabilization_epoch(document: NodeRef, host: &DocumentHost) {
     let style_computer = &host.engine_memo().style_computer;
     drop(style_computer.first_pass_transition_baselines.take());
     // SAFETY: The document is live, and nothing holds a reference to what it knows of animations.
@@ -571,10 +727,7 @@ impl AnimationSample {
             custom_property_data_is_animation_overlay: target.custom_property_data_is_animation_overlay(main_thread),
             inheritance_custom_property_data: inheritance_parent
                 .and_then(|parent| parent.custom_property_data(main_thread)),
-            // SAFETY: The document is live.
-            registration_generation: unsafe {
-                web_css_custom_property_registration_generation(target.element.document().cell())
-            },
+            registration_generation: custom_property_registration_generation(target.element.document()),
             element_box: row_of(main_thread, host, target.element, target.pseudo_element)
                 .unwrap_or(NodeSlotId::INVALID),
         }
@@ -823,9 +976,7 @@ fn animated_custom_properties_may_move(
         return true;
     }
     let style_node = target.element.style_node_id().map_or(0, StyleNodeID::raw);
-    // SAFETY: The document is live.
-    let changes =
-        unsafe { web_css_note_animated_custom_properties_moved_in_stabilization_epoch(document.cell(), style_node) };
+    let changes = note_animated_custom_properties_moved_in_stabilization_epoch(document, style_node);
     if changes <= ORDINARY_CHANGE_LIMIT {
         return true;
     }
@@ -900,8 +1051,10 @@ fn invalidate_animated_custom_property_readers(
     let document = element.document();
     // NB: A read below an element that is not displayed samples the animations on its way down. No pass styles what is
     //     below that element, and what the read goes on to demand computes from the environment the sample published.
-    // SAFETY: The document is live.
-    if unsafe { web_css_is_reading_inheritance_chain(document.cell()) }
+    if sheet_input::host_of(document)
+        .engine_memo()
+        .style_computer
+        .is_reading_inheritance_chain()
         && AbstractElement::of_element(element)
             .installed_style(main_thread)
             .is_some_and(|style| is_in_display_none_subtree(style) || display_is_none(style))
@@ -1131,8 +1284,7 @@ pub(super) fn sample_transition_step_for_installed_record(
     let runs = before_change.is_some() || (starts_from_starting_style && has_provisional_transition_states(target));
     let working_set = runs
         .then(|| {
-            // SAFETY: The document is live.
-            unsafe { web_css_note_style_change(target.element.document().cell()) };
+            host.engine_memo().style_computer.note_style_change();
             start_needed_transitions(main_thread, host, read, target, before_change)
         })
         .flatten();
@@ -1300,8 +1452,11 @@ fn starting_style(
     if is_in_display_none_subtree(after_change_style) {
         return None;
     }
-    // SAFETY: The document is live.
-    if !unsafe { web_css_last_style_update_has_starting_style_rules(target.element.document().cell()) } {
+    if !sheet_input::host_of(target.element.document())
+        .engine_memo()
+        .last_style_update_has_starting_style_rules
+        .get()
+    {
         return None;
     }
 
@@ -1345,23 +1500,4 @@ pub(crate) fn publish_sampled_animation_overlays<'a>(
     with_style_computation_environment(document, |environment| {
         publish_sampled_animation_overlays_in_engine(host, read, &environment.color_scheme_input, &inputs)
     })
-}
-
-pub(crate) fn style_stabilization_has_style_reactions(document: NodeRef) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_css_style_stabilization_has_style_reactions(document.cell()) }
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_custom_property_registry(_: &NodeCell) -> *const c_void {
-        std::ptr::null()
-    }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_custom_property_registration_generation(_: &NodeCell) -> u64 {
-        0
-    }
 }

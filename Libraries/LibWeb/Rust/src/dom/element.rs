@@ -37,7 +37,8 @@ use super::element_core::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT;
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
 use super::element_style::{
-    clear_styles, play_or_cancel_animations_after_display_property_change, record_partial_relayout_escape,
+    clear_styles, invalidate_style_after_children_changed, play_or_cancel_animations_after_display_property_change,
+    record_partial_relayout_escape,
 };
 use super::fullscreen;
 use super::hooks;
@@ -82,6 +83,7 @@ use crate::css::style::arrivals::record_waiting_element_classes_changed;
 use crate::css::style::arrivals::web_css_record_element_id_changed;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::bridge::style_engine_record_identity;
+use crate::css::style::document_style::mark_style_attribute_dirty;
 use crate::css::style::engine_calls::park_element_random_base_values;
 use crate::css::style::engine_calls::unpark_element_random_base_values;
 use crate::css::style::index::StyleAtomID;
@@ -112,7 +114,6 @@ use crate::stage::OnMainThread;
 
 unsafe extern "C" {
     /// Has the children of `element` whose style reads their place among their siblings restyled.
-    fn web_dom_element_invalidate_style_after_children_changed(element: RawNodeRef);
 
     /// `value` is a raw word, or 0 where the element takes no declarations from the attribute.
     fn web_dom_element_set_inline_style_from_attribute(element: RawNodeRef, value: usize);
@@ -132,8 +133,6 @@ unsafe extern "C" {
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
 
     fn web_layout_restamp_table_spans(element: RawNodeRef);
-
-    fn web_dom_element_mark_style_attribute_dirty(element: RawNodeRef);
 
     fn web_dom_element_require_namespace_style_sheet(element: RawNodeRef);
 }
@@ -517,8 +516,7 @@ pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     if inserted_node.is_connected() {
         check_awaiting_style_attribute(main_thread, inserted_node);
         if core.style_attribute_is_dirty() {
-            // SAFETY: The element is live.
-            unsafe { web_dom_element_mark_style_attribute_dirty(inserted_node) };
+            mark_style_attribute_dirty(main_thread, inserted_node);
         }
         // NB: An HTMLElement is always in the HTML namespace.
         if !inserted_node.class_id().is_a(NodeClassId::HTMLElement) {
@@ -666,8 +664,7 @@ pub(super) fn removing_steps(
 pub(super) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = element.element_core().expect("the node is an element");
     if element.style_node_id().is_some() || core.flags() & ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION != 0 {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_invalidate_style_after_children_changed(element) };
+        invalidate_style_after_children_changed(main_thread, element);
     }
 
     // NB: Option labels include descendant text, so mutations below a wrapper must update their cached labels too.

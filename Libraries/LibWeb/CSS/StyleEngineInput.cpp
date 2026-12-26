@@ -133,9 +133,9 @@ static DOM::Element const* hovered_element_of(DOM::Node const* node)
     return node->parent_element().ptr();
 }
 
-bool StyleEngineFFI::web_css_is_in_style_stabilization_epoch(DOM::Node const* document)
+void StyleEngineFFI::web_css_publish_presentational_hints(DOM::Node const* element)
 {
-    return as<DOM::Document>(*document).is_in_style_stabilization_epoch();
+    publish_presentational_hints(const_cast<DOM::Element&>(as<DOM::Element>(*element)));
 }
 
 void publish_presentational_hints(DOM::Element& element)
@@ -146,8 +146,7 @@ void publish_presentational_hints(DOM::Element& element)
         && !element.matches_visited_pseudo_class()
         && !element.supports_dimension_attributes()) {
         if (auto* engine = style_engine_for_published(element)) {
-            if (StyleEngineFFI::style_engine_publish_svg_presentation_attributes(engine->host(), &element))
-                engine->note_css_transitions_may_observe_style_changes();
+            StyleEngineFFI::style_engine_publish_svg_presentation_attributes(engine->host(), &element);
             return;
         }
     }
@@ -165,11 +164,6 @@ void republish_presentational_hints(DOM::Element& element)
     publish_presentational_hints(element);
     // The hints moved, and so does the style they are cascaded into.
     record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
-}
-
-void StyleEngineFFI::web_css_note_local_link_state_withheld(DOM::Node const* document)
-{
-    const_cast<DOM::Document&>(as<DOM::Document>(*document)).style_computer().style_engine().note_local_link_state_withheld();
 }
 
 void StyleEngineFFI::web_css_republish_active_link_color_hint(DOM::Node const* element)
@@ -324,7 +318,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
 void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer& style_computer, Layout::BegunRead const& read)
 {
     auto now_read = style_engine.take_withheld_features_now_read(read);
-    if (!now_read.local_link_state && !now_read.validity_state && now_read.attributes.is_empty())
+    if (!now_read.states.local_link_state && !now_read.states.validity_state && now_read.attributes.is_empty())
         return;
     struct NameNowRead {
         StyleEngine::WithheldAttributeName name;
@@ -343,10 +337,10 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         auto& element = *registered;
         auto node = element.style_node_id();
         // NB: The row may hold that the link was a local link before a URL change that was withheld.
-        if (now_read.local_link_state && element.matches_link_pseudo_class())
+        if (now_read.states.local_link_state && element.matches_link_pseudo_class())
             StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, element.matches_local_link_pseudo_class());
         auto const* html_element = as_if<HTML::HTMLElement>(element);
-        if (now_read.validity_state && html_element && (HTML::is_form_associated_element(*html_element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
+        if (now_read.states.validity_state && html_element && (HTML::is_form_associated_element(*html_element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
             Invalidation::record_validity_states(element);
         for (auto const& [name, atom] : names_now_read) {
             if (auto value = element.get_attribute_ns(name.namespace_uri, name.local_name); value.has_value()) {
@@ -389,7 +383,6 @@ DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* docume
 void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node, u8 asks, FfiElementArrivalFacts* facts)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    auto& style_engine = element.document().style_computer().style_engine();
     // OPTIMIZATION: A style attribute whose declarations script changed is written only where something of the engine
     //               reads the attribute, so that the engine reads it as it is. Where nothing does, the engine leaves
     //               the attribute out of the row, and the document writes it for the first style update that
@@ -397,10 +390,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     if (asks & ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES)
         element.synchronize_all_attributes();
 
-    if (asks & ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD)
-        style_engine.note_local_link_state_withheld();
-    if (asks & ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD)
-        style_engine.note_validity_state_withheld();
     // NB: libweb_rust works out the other states, see Rust/src/css/element_states.rs.
     auto set = [&](FfiStateFact fact, bool matches) {
         if (matches)
@@ -605,18 +594,23 @@ void StyleEngineFFI::web_css_lend_media_environment(DOM::Node const* document_no
 
 void StyleEngineFFI::web_css_note_matching_dark_color_scheme_query(DOM::Node const* document)
 {
-    document_of(document).note_matching_dark_color_scheme_query();
+    document_of(document).did_match_dark_color_scheme_query();
+}
+
+void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const* document)
+{
+    document_of(document).did_enter_style_stabilization_epoch();
+}
+
+void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const* document)
+{
+    document_of(document).did_leave_style_stabilization_epoch();
 }
 
 void StyleEngineFFI::web_css_take_in_pending_style_arrivals(DOM::Node const* document_node)
 {
     auto& document = document_of(document_node);
     style_engine_take_in_pending_style_arrivals(document.style_computer().style_engine().host(), &document, Layout::ForcedReadScope { document });
-}
-
-void StyleEngineFFI::web_css_note_css_transitions_may_observe_style_changes(DOM::Node const* document)
-{
-    document_of(document).style_computer().style_engine().note_css_transitions_may_observe_style_changes();
 }
 
 bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
@@ -633,6 +627,12 @@ void StyleEngineFFI::web_css_sheet_lend_base_url(void const* companion, DOM::Nod
         return;
     }
     call(context, document_node ? document_of(document_node).serialized_base_url().bytes() : ReadonlyBytes {});
+}
+
+bool StyleEngineFFI::web_css_sheet_resolves_against_api_base_url(void const* companion, DOM::Node const* document)
+{
+    auto const& sheet = state_of(companion);
+    return !sheet.base_url().has_value() && !sheet.location().has_value() && sheet.owning_document().ptr() == document;
 }
 
 void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion)
@@ -718,10 +718,7 @@ void record_non_author_stylesheets(DOM::Document& document)
 bool element_validity_is_withheld(DOM::Element& element)
 {
     auto* style_engine = style_engine_for(element);
-    if (!style_engine || !style_engine->validity_is_known_untested())
-        return false;
-    style_engine->note_validity_state_withheld();
-    return true;
+    return style_engine && StyleEngineFFI::document_host_withholds_validity(style_engine->host());
 }
 
 bool can_record_element_state_change(DOM::Element& element)

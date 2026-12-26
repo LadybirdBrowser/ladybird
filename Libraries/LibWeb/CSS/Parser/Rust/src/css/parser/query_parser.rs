@@ -246,10 +246,14 @@ impl<'a> FfiMediaEnvironment<'a> {
         }
     }
 
+    pub fn features(&self) -> Option<&'a MediaFeatureEnvironment> {
+        // SAFETY: The features are null or lent for the lifetime of this environment.
+        unsafe { self.features.as_ref() }
+    }
+
     pub fn borrow(&self) -> MediaEnvironment<'a> {
         MediaEnvironment {
-            // SAFETY: The features are null or lent for the lifetime of this environment.
-            features: unsafe { self.features.as_ref() },
+            features: self.features(),
             // SAFETY: The steady viewport is null or valid for 'a, as the type says, and only the thread the
             //         environment is lent on reads and writes it.
             steady_viewport: unsafe { self.steady_viewport.cast::<Cell<FfiSteadyViewport>>().as_ref() },

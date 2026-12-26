@@ -297,7 +297,6 @@ style_boundary! {
         set_node_dom_paint_facts => SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
         record_environment_change => RecordEnvironmentChange { changes: u8 };
-        record_custom_property_registration_change => RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         flush => Flush => engine.flush_without_document_root();
         end_deferred_geometry_transaction_flush => EndDeferredGeometryTransactionFlush;
         record_derived_element_style_input => RecordDerivedElementStyleInput {
@@ -306,8 +305,6 @@ style_boundary! {
         set_element_replaced_content_input => SetElementReplacedContentInput {
             node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
         } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
-        begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
-        end_style_record_view_epoch => EndStyleRecordViewEpoch;
         note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
             node: StyleNodeID
         };
@@ -318,6 +315,9 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
+        BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();
+        EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();
         RecordContainerQueryInput { node: StyleNodeID } => engine.record_container_query_input(node);
         RecordTransitionBaseline { node: StyleNodeID, pseudo_kind: u8, style_record: HeldHostRecord } =>
             engine.record_transition_baseline(node, pseudo_kind, style_record.0);

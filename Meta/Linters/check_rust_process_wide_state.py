@@ -216,6 +216,7 @@ RENDER_STATE_ALLOWED = {
             "animations/timeline.rs:NEXT",
             "cow_column.rs:NEXT",
             "css/style/font_computer.rs:NEXT_ENVIRONMENT_GENERATION",
+            "css/style/style_computer.rs:LAST_STYLE_CHANGE_GENERATION",
             "css/style_compute/working_set.rs:NEXT_OVERLAY_IDENTITY",
             "css/style_sheet.rs:NEXT_SHEET_IDENTITY",
             "dom/element.rs:LAST_ANIMATION_STYLE_GENERATION",

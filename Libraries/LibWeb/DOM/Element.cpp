@@ -647,7 +647,7 @@ void Element::did_update_inline_style()
         RustFFI::rust_editing_history_notify_dom_mutation(&document());
 
     if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
-        document().mark_style_attribute_dirty(*this);
+        CSS::StyleEngineFFI::style_engine_mark_style_attribute_dirty(this);
     set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, true);
     // The style attribute is appended when it is next synchronized, but a selector query may skip this subtree before.
     add_to_subtree_name_filter(name_filter_bit(HTML::AttributeNames::style));
@@ -824,11 +824,6 @@ void RustFFI::web_dom_element_clone_inline_style(Node* node, Node* copy)
     as<Element>(*copy).clone_inline_style_from(as<Element>(*node));
 }
 
-void RustFFI::web_dom_element_mark_style_attribute_dirty(Node* element)
-{
-    element->document().mark_style_attribute_dirty(as<Element>(*element));
-}
-
 void RustFFI::web_dom_element_require_namespace_style_sheet(Node* node)
 {
     auto& element = as<Element>(*node);
@@ -918,19 +913,6 @@ void RustFFI::web_dom_document_did_change_timeline_declarations(Node* document)
 void RustFFI::web_dom_document_schedule_scroll_container_resnap(Node* document)
 {
     as<Document>(*document).schedule_scroll_container_resnap();
-}
-
-void RustFFI::web_dom_element_invalidate_style_after_children_changed(Node* node)
-{
-    auto& element = as<Element>(*node);
-    auto& style_engine = element.document().style_computer().style_engine();
-
-    // NB: The style update that flew counted the children as they were when it was sealed, and a child whose
-    //     style it found to read its place among them is known to only once its drain installs that style.
-    if (element.document().has_flown_style_update()) [[unlikely]]
-        style_engine.note_children_changed_beside_flown_transaction(element.style_node_id());
-    if (element.child_style_uses_tree_counting_function())
-        style_engine.restyle_children_reading_sibling_position(element);
 }
 
 void Element::record_style_environment_change()

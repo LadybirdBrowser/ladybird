@@ -25,7 +25,6 @@
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -79,40 +78,6 @@ StyleComputer::StyleComputer(DOM::Document& document)
     : m_document(document)
     , m_style_engine(this)
 {
-    m_style_change_generation = next_style_change_generation();
-}
-
-u64 StyleComputer::next_style_change_generation()
-{
-    static u64 s_next_style_change_generation = 0;
-    return ++s_next_style_change_generation;
-}
-
-void StyleComputer::begin_style_update() const
-{
-    ++m_style_update_depth;
-    m_style_change_generation = next_style_change_generation();
-}
-
-void StyleComputer::end_style_update() const
-{
-    VERIFY(m_style_update_depth > 0);
-    if (--m_style_update_depth != 0)
-        return;
-    m_style_update_ffi_media_environment.clear();
-    m_style_update_media_environment.clear();
-}
-
-Parser::ValueParserFFI::FfiMediaEnvironment const* StyleComputer::ensure_media_environment_for_style_update() const
-{
-    // NB: Outside a style update there is nothing to clear the cached snapshot, so always take a
-    //     fresh one. Every style-computation entry point currently opens a scope, so this is a
-    //     defensive path rather than one the engine relies on.
-    if (m_style_update_depth == 0 || !m_style_update_media_environment.has_value()) {
-        m_style_update_media_environment.emplace(m_document);
-        m_style_update_ffi_media_environment = m_style_update_media_environment->ffi_environment(nullptr);
-    }
-    return &*m_style_update_ffi_media_environment;
 }
 
 ComputedStyleRecordView StyleComputer::computed_style_record_view(InstalledStyle const& style) const
@@ -121,19 +86,6 @@ ComputedStyleRecordView StyleComputer::computed_style_record_view(InstalledStyle
         return {};
     // NB: The view holds the style it reads, so it reads it however long it lives.
     return ComputedStyleRecordView { style };
-}
-
-void StyleComputer::begin_style_record_view_epoch() const
-{
-    if (m_style_record_view_epoch_depth++ == 0)
-        StyleEngineFFI::style_engine_begin_style_record_view_epoch(m_style_engine.host());
-}
-
-void StyleComputer::end_style_record_view_epoch() const
-{
-    VERIFY(m_style_record_view_epoch_depth > 0);
-    if (--m_style_record_view_epoch_depth == 0)
-        StyleEngineFFI::style_engine_end_style_record_view_epoch(m_style_engine.host());
 }
 
 // Registration is where an element's publications keyed by its style node begin: an attribute written before it had one
@@ -212,26 +164,22 @@ Optional<Utf16String> StyleComputer::user_agent_style_sheet_source(Utf16View nam
     return {};
 }
 
-static ComputedValuesFFI::FfiEffectiveColorSchemeInput color_scheme_input_of(DOM::Document const& document, Vector<u8>& supported_scheme_codes)
+static ComputedValuesFFI::FfiEffectiveColorSchemeInput color_scheme_input_of(DOM::Document const& document, u8 (&supported_scheme_codes)[4])
 {
-    auto supported_color_schemes = document.supported_color_schemes();
-    if (supported_color_schemes.has_value()) {
-        supported_scheme_codes.ensure_capacity(supported_color_schemes->size());
-        for (auto const& scheme : *supported_color_schemes)
-            supported_scheme_codes.unchecked_append(to_underlying(preferred_color_scheme_from_string(scheme)));
-    }
+    u8 supported_scheme_count = 0;
+    auto has_supported_schemes = StyleEngineFFI::style_engine_supported_color_scheme_codes(&document, &supported_scheme_codes, &supported_scheme_count);
     return {
         .preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme())),
-        .has_document_supported_schemes = supported_color_schemes.has_value(),
-        .document_supported_scheme_codes = supported_scheme_codes.data(),
-        .document_supported_scheme_count = supported_scheme_codes.size(),
+        .has_document_supported_schemes = has_supported_schemes,
+        .document_supported_scheme_codes = supported_scheme_codes,
+        .document_supported_scheme_count = supported_scheme_count,
     };
 }
 
 void StyleEngineFFI::web_css_with_style_computation_environment(DOM::Node const* document_node, void* context, void (*run)(void*, ComputedValuesFFI::FfiStyleComputationEnvironment const*))
 {
     auto const& document = as<DOM::Document>(*document_node);
-    Vector<u8> supported_scheme_codes;
+    u8 supported_scheme_codes[4] {};
     auto document_base_url_bytes = document.serialized_base_url().bytes();
     ComputedValuesFFI::FfiStyleComputationEnvironment const environment {
         .box_type_input = {},
@@ -256,29 +204,9 @@ void StyleEngineFFI::web_css_with_style_computation_environment(DOM::Node const*
     run(context, &environment);
 }
 
-bool StyleEngineFFI::web_css_style_stabilization_has_style_reactions(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).style_stabilization_has_style_reactions();
-}
-
-u64 StyleEngineFFI::web_css_note_animated_custom_properties_moved_in_stabilization_epoch(DOM::Node const* document, u32 style_node)
-{
-    return const_cast<DOM::Document&>(as<DOM::Document>(*document)).note_animated_custom_properties_moved_in_stabilization_epoch(StyleNodeID { style_node });
-}
-
 u64 StyleEngineFFI::web_css_timeline_declarations_generation(DOM::Node const* document)
 {
     return as<DOM::Document>(*document).timeline_declarations_generation();
-}
-
-bool StyleEngineFFI::web_css_is_reading_inheritance_chain(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).style_computer().is_reading_inheritance_chain();
-}
-
-bool StyleEngineFFI::web_css_last_style_update_has_starting_style_rules(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).style_computer().style_engine().last_style_update_has_starting_style_rules();
 }
 
 StyleEngineFFI::FfiTransitionStepFacts StyleEngineFFI::web_css_transition_step_facts(DOM::Node const* document_node)
@@ -291,11 +219,6 @@ StyleEngineFFI::FfiTransitionStepFacts StyleEngineFFI::web_css_transition_step_f
         .needs_animated_style_update = document.needs_animated_style_update(),
         .is_in_rendering_update = event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(document),
     };
-}
-
-void StyleEngineFFI::web_css_note_style_change(DOM::Node const* document)
-{
-    as<DOM::Document>(*document).style_computer().note_style_change();
 }
 
 void StyleEngineFFI::web_css_request_frame_for_started_transitions(DOM::Node const* document_node, bool needed_animated_style_update)
@@ -415,25 +338,18 @@ CSSPixels StyleComputer::default_user_font_size()
 
 StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read) const
 {
-    Vector<u8> supported_scheme_codes;
+    u8 supported_scheme_codes[4] {};
     ComputedValuesFFI::FfiDocumentLonghandInput const input {
         .color_scheme_input = color_scheme_input_of(document(), supported_scheme_codes),
         .device_pixels_per_css_pixel = m_document->page().client().device_pixels_per_css_pixel(),
         .initial_font_size_raw = InitialValues::font_size().raw_value(),
         .default_font_size_raw = default_user_font_size().raw_value(),
-        .viewport_width = m_viewport_rect.width().to_double(),
-        .viewport_height = m_viewport_rect.height().to_double(),
     };
     if (auto record = ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()))
         return StyleRecordID { record };
     // The engine resolves the document style's font, so a document never styled gives it its fonts first.
     m_style_engine.publish_font_faces(document());
     return StyleRecordID { ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()) };
-}
-
-u64 StyleComputer::style_environment_version_for_sharing() const
-{
-    return document().style_environment_version() ^ (m_viewport_environment_version << 32);
 }
 
 // The FontStyleKeyword discriminants cross the boundary as the mapped keyword code; pin them.

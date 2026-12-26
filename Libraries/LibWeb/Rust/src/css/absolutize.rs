@@ -2627,16 +2627,15 @@ pub(crate) fn absolutize_with_element_facts(
 }
 
 /// What the initial value of a registered custom property computes to in a document with this viewport and base URL,
-/// and whether that depends on the viewport. Returns one strong reference to it.
+/// and whether that depends on the viewport.
 /// https://drafts.css-houdini.org/css-properties-values-api/#calculation-of-computed-values
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_compute_registered_custom_property_initial_value(
-    initial_value: &StyleValueData,
+pub(crate) fn compute_registered_custom_property_initial_value(
+    initial_value: &RetainedStyleValueData,
     viewport_width: f64,
     viewport_height: f64,
-    document_base_url: ak::Span<'_, u8>,
+    document_base_url: &[u8],
     depends_on_viewport_metrics: &mut bool,
-) -> *const StyleValueData {
+) -> RetainedStyleValueData {
     // NB: Our regular computed-value computation already behaves how the calculation of computed values wants.
     let length = FfiLengthResolutionContext {
         resolved_viewport_relative_length: std::ptr::from_mut(depends_on_viewport_metrics),
@@ -2645,10 +2644,9 @@ pub extern "C" fn rust_compute_registered_custom_property_initial_value(
             height: viewport_height,
         })
     };
-    match absolutize_with_element_facts(initial_value, &length, None, document_base_url.as_slice(), None) {
-        Some(Absolutized::Changed(computed)) => computed.into_raw().cast(),
-        // SAFETY: The value is live, and the caller takes the reference.
-        Some(Absolutized::Unchanged) | None => unsafe { crate::css::style_value::retain_style_value(initial_value) },
+    match absolutize_with_element_facts(initial_value.data(), &length, None, document_base_url, None) {
+        Some(Absolutized::Changed(computed)) => computed,
+        Some(Absolutized::Unchanged) | None => initial_value.clone(),
     }
 }
 

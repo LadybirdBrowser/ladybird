@@ -11,11 +11,11 @@
 //! what the installation did, from which the engine derives the reactions of the element's children.
 
 use super::StyleNodeID;
-use super::arrivals::web_css_is_in_style_stabilization_epoch;
 use super::bridge::{AnimationOverlayPublication, FfiAnimationInvalidation, MainEffects, host_record_identity};
 use super::computed_style_read::{
     display_is_none_ignoring_animations, has_inclusive_ancestor_hidden_by_display_none, is_in_display_none_subtree,
 };
+use super::document_style::{is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch};
 use super::engine_calls::{has_deferred_element_style_input, with_engine};
 use super::index::StyleAtomID;
 use super::pipeline::Record;
@@ -166,7 +166,6 @@ unsafe extern "C" {
         read: &BegunRead,
         invalidation: u32,
     );
-    fn web_css_is_in_style_stabilization_feedback_epoch(document: &NodeCell) -> bool;
     fn web_css_throttled_animation_visibility_changed(document: RawNodeRef);
     #[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
     fn web_css_schedule_accumulated_visual_context_update(
@@ -190,16 +189,6 @@ pub enum DisplayListInvalidation {
 fn request_document_repaint(_: &mut MainThread<'_>, document: NodeRef, invalidate: DisplayListInvalidation) {
     // SAFETY: The document is live.
     unsafe { web_css_request_document_repaint(document, invalidate) };
-}
-
-pub(crate) fn is_in_style_stabilization_epoch(document: NodeRef) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_css_is_in_style_stabilization_epoch(document.cell()) }
-}
-
-pub(crate) fn is_in_style_stabilization_feedback_epoch(document: NodeRef) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_css_is_in_style_stabilization_feedback_epoch(document.cell()) }
 }
 
 pub(crate) fn apply_animated_style_to_layout_node(

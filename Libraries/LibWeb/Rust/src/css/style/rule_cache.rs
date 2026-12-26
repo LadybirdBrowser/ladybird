@@ -180,6 +180,18 @@ impl StyleRuleCache {
         self.has_starting_style_rules |= other.has_starting_style_rules;
         self.has_size_dependent_starting_style |= other.has_size_dependent_starting_style;
     }
+
+    pub(super) fn has_functions(&self) -> bool {
+        !self.functions.is_empty()
+    }
+
+    pub(super) fn has_starting_style_rules(&self) -> bool {
+        self.has_starting_style_rules
+    }
+
+    pub(super) fn has_size_dependent_starting_style(&self) -> bool {
+        self.has_size_dependent_starting_style
+    }
 }
 
 fn contains_size_query(rule: RuleRef<'_>) -> bool {
@@ -197,21 +209,6 @@ fn contains_size_query(rule: RuleRef<'_>) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_rule_cache_release(cache: OwnedBox<StyleRuleCache>) {
     drop(cache);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_rule_cache_has_functions(cache: Option<&StyleRuleCache>) -> bool {
-    cache.is_some_and(|cache| !cache.functions.is_empty())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_rule_cache_has_starting_style_rules(cache: Option<&StyleRuleCache>) -> bool {
-    cache.is_some_and(|cache| cache.has_starting_style_rules)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_rule_cache_has_size_dependent_starting_style(cache: Option<&StyleRuleCache>) -> bool {
-    cache.is_some_and(|cache| cache.has_size_dependent_starting_style)
 }
 
 fn queue_animation_keyframes(host: &DocumentHost, tree_scope: u32, row: KeyframesRow) {
@@ -304,42 +301,28 @@ pub(super) fn give_up_position_try_rules(host: &DocumentHost, tree_scope: u32) {
     queue_position_try_rules(host, tree_scope, PositionTryRow::default());
 }
 
-/// The `@function` rules of a document's scopes, as the host lends them for a style update.
-#[derive(Default)]
-pub struct LentCustomFunctions(Vec<FfiCustomFunctionEntry>);
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_lent_custom_functions_create() -> *mut LentCustomFunctions {
-    Box::into_raw(Box::default())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_lent_custom_functions_release(functions: OwnedBox<LentCustomFunctions>) {
-    drop(functions);
-}
-
-/// Lends the functions of the scope whose identity is `scope` and whose rules `cache` holds, which must outlive
-/// `functions`. A name the scope does not define is looked up in `parent_scope` next, none for the document's.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_lent_custom_functions_add_scope(
-    functions: &mut LentCustomFunctions,
+/// Appends to `functions` those of the scope `tree_scope`, whose rules `cache` holds, which must outlive
+/// `functions`. A name the scope does not define is looked up in `parent_tree_scope` next, none for the document's.
+pub(super) fn add_custom_functions_of_scope(
+    functions: &mut Vec<FfiCustomFunctionEntry>,
     host: &DocumentHost,
     cache: Option<&StyleRuleCache>,
-    scope: usize,
-    parent_scope: usize,
     tree_scope: u32,
+    parent_tree_scope: Option<u32>,
 ) {
+    // NB: The document's tree scope is 0, which names no scope in an entry.
+    let scope_identity = |tree_scope: u32| tree_scope as usize + 1;
     let functions_of_scope = cache.map_or(&[][..], |cache| &cache.functions);
     let scope_without_functions = FfiCustomFunctionEntry {
         function: std::ptr::null(),
-        scope,
-        parent_scope,
+        scope: scope_identity(tree_scope),
+        parent_scope: parent_tree_scope.map_or(0, scope_identity),
         tree_scope,
         layer: 0,
         origin: 0,
     };
     if functions_of_scope.is_empty() {
-        functions.0.push(scope_without_functions);
+        functions.push(scope_without_functions);
     }
     let entries = functions_of_scope.iter().map(|cached| FfiCustomFunctionEntry {
         function: Arc::as_ptr(&cached.function).cast(),
@@ -347,19 +330,7 @@ pub extern "C" fn style_engine_lent_custom_functions_add_scope(
         origin: cached.origin,
         ..scope_without_functions
     });
-    functions.0.extend(entries);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_lent_custom_functions_entries(
-    functions: &LentCustomFunctions,
-) -> *const FfiCustomFunctionEntry {
-    functions.0.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_lent_custom_functions_count(functions: &LentCustomFunctions) -> usize {
-    functions.0.len()
+    functions.extend(entries);
 }
 
 /// The layer whose qualified name is `name`, which is empty for the rules outside of every layer.

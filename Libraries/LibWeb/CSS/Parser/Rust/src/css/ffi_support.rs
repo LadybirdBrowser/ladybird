@@ -137,6 +137,11 @@ pub struct OwnedBox<T> {
 }
 
 impl<T> OwnedBox<T> {
+    pub fn as_ref(&self) -> Option<&T> {
+        // SAFETY: A non-null pointer comes from `Box::into_raw()`, and its object is this handle's own.
+        unsafe { self.pointer.as_ref() }
+    }
+
     fn take(&mut self) -> Option<Box<T>> {
         let pointer = std::mem::replace(&mut self.pointer, std::ptr::null_mut());
         // SAFETY: A non-null pointer comes from `Box::into_raw()`, and its object is this handle's own.

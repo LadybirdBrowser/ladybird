@@ -40,7 +40,7 @@ unsafe extern "C" {
     fn web_css_has_flown_style_update(document: &NodeCell) -> bool;
 }
 
-fn has_flown_style_update(document: NodeRef) -> bool {
+pub(crate) fn has_flown_style_update(document: NodeRef) -> bool {
     // SAFETY: The document is live.
     unsafe { web_css_has_flown_style_update(document.cell()) }
 }
@@ -170,17 +170,12 @@ impl FontComputerState {
     }
 
     /// Publishes the faces to the style engine of `document`, unless it has those of the current font environment
-    /// generation already, as `published_generation` says. Answers the generation.
-    pub fn publish_to_style_engine(
-        &self,
-        cx: impl OnMainThread,
-        document: &NodeCell,
-        published_generation: u64,
-        add_faces: AddFontFaces<'_>,
-    ) -> u64 {
+    /// generation already.
+    pub fn publish_to_style_engine(&self, cx: impl OnMainThread, document: &NodeCell, add_faces: AddFontFaces<'_>) {
+        let document = crate::dom::bindings::node(cx, document);
         let generation = self.environment_generation.get();
-        if generation != published_generation {
-            let document = crate::dom::bindings::node(cx, document);
+        let published_generation = &host_of(document).engine_memo().published_font_environment_generation;
+        if published_generation.replace(generation) != generation {
             self.publish_font_faces_if_needed(Some(document), add_faces);
             let font_faces = self.font_faces.borrow().clone();
             queue(
@@ -191,7 +186,6 @@ impl FontComputerState {
                 },
             );
         }
-        generation
     }
 
     /// Forgets the font feature values that are declared for some families.
@@ -387,7 +381,21 @@ impl FontComputerState {
         relayout_users_of_font_lists(host, filled_font_lists);
     }
 
-    pub fn take_in_resolutions_against_older_tables(
+    /// Takes in the fonts passes resolved against a table older than the document's.
+    // NB: A pass resolves against an older table than the memo's only while the one the engine holds is behind.
+    pub fn take_in_resolutions_if_engine_is_behind(
+        &self,
+        cx: impl OnMainThread,
+        document: &NodeCell,
+        add_faces: AddFontFaces<'_>,
+    ) {
+        let host = host_of(crate::dom::bindings::node(cx, document));
+        if host.engine_memo().published_font_environment_generation.get() != self.environment_generation.get() {
+            self.take_in_resolutions_against_older_tables(cx, document, add_faces);
+        }
+    }
+
+    fn take_in_resolutions_against_older_tables(
         &self,
         cx: impl OnMainThread,
         document: &NodeCell,

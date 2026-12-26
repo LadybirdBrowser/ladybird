@@ -3004,8 +3004,8 @@ bool LocalNavigable::active_document_opts_out_of_force_dark() const
         return false;
     Layout::ForcedReadScope read { *document };
 
-    auto has_dark_theme = [&](ReadonlySpan<Utf16FlyString> schemes) {
-        if (!lists_a_dark_scheme(schemes) && !document->has_matching_dark_color_scheme_query())
+    auto has_dark_theme = [&](bool lists_a_dark_scheme) {
+        if (!lists_a_dark_scheme && !document->has_matching_dark_color_scheme_query())
             return false;
         if (!m_cached_document_is_already_dark.has_value())
             m_cached_document_is_already_dark = visible_page_background_is_dark(*document, read);
@@ -3017,14 +3017,12 @@ bool LocalNavigable::active_document_opts_out_of_force_dark() const
             return true;
         auto schemes = layout_node.color_schemes();
         if (!schemes.is_empty())
-            return has_dark_theme(schemes);
+            return has_dark_theme(lists_a_dark_scheme(schemes));
     }
 
     if (document->supported_color_schemes_are_only())
         return true;
-    if (auto supported = document->supported_color_schemes(); supported.has_value())
-        return has_dark_theme(supported->span());
-    return has_dark_theme({});
+    return has_dark_theme(document->supports_color_scheme(CSS::preferred_color_scheme_to_utf16_fly_string(CSS::PreferredColorScheme::Dark)));
 }
 
 bool LocalNavigable::force_dark_applies_to_active_document() const

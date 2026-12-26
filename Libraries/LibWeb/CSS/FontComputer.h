@@ -16,7 +16,7 @@ namespace Web::CSS {
 // Bindings/Rust/src/css/font_computer.rs.
 extern "C" {
 GC::ForeignCell* web_css_font_computer_create(DOM::Document&, HTML::EnvironmentSettingsObject&);
-u64 web_css_font_computer_publish(GC::ForeignCell const&, u64 published_generation);
+void web_css_font_computer_publish(GC::ForeignCell const&);
 u64 web_css_font_computer_environment_generation(GC::ForeignCell const&);
 void web_css_font_computer_take_in_resolutions_against_older_tables(GC::ForeignCell const&);
 void web_css_font_computer_did_end_flown_style_drain(GC::ForeignCell const&);

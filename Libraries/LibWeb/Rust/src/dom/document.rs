@@ -71,7 +71,6 @@ use super::tree::shadow_including_inclusive_descendants;
 use crate::css::css_enums::scroll_snap_strictness;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::element_states::link_href;
-use crate::css::element_states::note_local_link_state_withheld;
 use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::css::style::arrival_walk::has_pending_list_box_updates;
 use crate::css::style::bridge::FfiStateFact;
@@ -81,6 +80,8 @@ use crate::css::style::engine_calls::may_have_styles_decided_by_size_containers;
 use crate::css::style::engine_calls::style_engine_has_pending_transaction;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
+use crate::css::style::style_computer::style_engine_begin_style_record_view_epoch;
+use crate::css::style::style_computer::style_engine_end_style_record_view_epoch;
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::body::body_element;
@@ -703,12 +704,12 @@ pub(crate) fn respond_to_base_url_changes(
     }
 
     // OPTIMIZATION: Where no selector tests :local-link, the links publish whether they are local links once one does.
-    let local_link_is_known_untested = document
+    let host_without_local_link_selectors = document
         .document_core()
         .style_engine_host()
-        .is_some_and(|host| host.known_selectors_test_local_link() == Some(false));
-    if local_link_is_known_untested {
-        note_local_link_state_withheld(main_thread, document);
+        .filter(|host| host.known_selectors_test_local_link() == Some(false));
+    if let Some(host) = host_without_local_link_selectors {
+        host.engine_memo().local_link_state_is_withheld.set(true);
     } else {
         record_changed_local_links(
             main_thread,
@@ -1560,8 +1561,6 @@ pub enum DocumentLayoutStep {
     CanKeepStyleForGeometryRead,
     BeginStyleStabilizationEpoch,
     EndStyleStabilizationEpoch,
-    BeginStyleRecordViewEpoch,
-    EndStyleRecordViewEpoch,
     RequestWantedFontFaces,
     /// Answers whether an image or a font face that the last layout update went without may be there by now.
     TakeOwedImageOrFontFace,
@@ -2332,7 +2331,7 @@ fn update_style_and_layout_once(
 
     // Keep shared style records alive across both style and layout, so temporary views
     // during layout tree construction and layout do not need individual record pins.
-    layout_step(main_thread, document, Step::BeginStyleRecordViewEpoch);
+    style_engine_begin_style_record_view_epoch(host);
 
     run_layout_update(
         &main_thread.with_host(host),
@@ -2351,7 +2350,7 @@ fn update_style_and_layout_once(
 
     layout_step(main_thread, document, Step::HandSvgRootNaturalSizeToContainer);
 
-    layout_step(main_thread, document, Step::EndStyleRecordViewEpoch);
+    style_engine_end_style_record_view_epoch(host);
     if pending_work(document).needs_scroll_container_resnap && is_active(document) {
         layout_step(main_thread, document, Step::ReSnapScrollContainers);
     }
