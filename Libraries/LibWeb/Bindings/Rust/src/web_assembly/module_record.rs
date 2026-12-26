@@ -357,8 +357,14 @@ fn execute_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCom
         // 6. Let resolvedName be resolution.[[BindingName]].
         let resolved_name = &resolution.export_name;
 
-        // 7. If resolvedModule is a WebAssembly Module Record,
-        if is_webassembly_module_record(&resolved_module) {
+        // 7. If resolvedName is ~namespace~,
+        //     1. Let v be GetModuleNamespace(resolvedModule).
+        let namespace = resolution
+            .is_namespace()
+            .then(|| libjs_rust::api::Value::from_object(resolved_module.get_module_namespace(vm)));
+
+        // 8. If resolvedModule is a WebAssembly Module Record,
+        if namespace.is_none() && is_webassembly_module_record(&resolved_module) {
             // 1. If resolvedModule.[[Instance]] is ~empty~, throw a {LinkError} exception.
             let Some(resolved_instance) = data_of_webassembly_module_record(&resolved_module).instance.get() else {
                 return link_error(vm, realm, "Module has not been instantiated");
@@ -384,15 +390,19 @@ fn execute_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCom
             // 10. Append externval to imports.
             imports.get().push(externval);
         }
-        // 8. Otherwise,
+        // 9. Otherwise,
         else {
-            // 1. Let env be resolvedModule.[[Environment]].
-            let environment = resolved_module
-                .environment()
-                .expect("a linked module has an environment");
+            let v = if let Some(namespace) = namespace {
+                namespace
+            } else {
+                // 1. Let env be resolvedModule.[[Environment]].
+                let environment = resolved_module
+                    .environment()
+                    .expect("a linked module has an environment");
 
-            // 2. Let v be ?env.GetBindingValue(resolvedName, true).
-            let v = environment.get_binding_value(vm, resolved_name, true)?;
+                // 2. Let v be ?env.GetBindingValue(resolvedName, true).
+                environment.get_binding_value(vm, resolved_name, true)?
+            };
 
             let import = match &import.description {
                 // 3. If importtype is of the form func functype,
