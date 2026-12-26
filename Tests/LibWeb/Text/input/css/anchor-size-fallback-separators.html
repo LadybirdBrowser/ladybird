@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const args of [
+            "",
+            "10px",
+            "--a width",
+            "--a width, 15px",
+            "height --a, 25%",
+            "width, 0",
+            ", 10px",
+            "width,",
+            "width 10px",
+            "--a 10%, 10px",
+            "width 0, 0",
+            "--a width width, 15px",
+            "height --a --b, 10px",
+            "width calc(1px), 20px",
+            "width,, 10px",
+            "width, 10px, 20px",
+            "width, 10px 20px",
+        ]) {
+            const value = "anchor-size(" + args + ")";
+            style.width = "";
+            style.width = value;
+            println(value + " => " + CSS.supports("width", value) + " " + (style.width || "invalid"));
+        }
+    });
+</script>
