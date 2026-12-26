@@ -985,7 +985,7 @@ ExtensionAPIAnswer Extension::sessions_recently_closed_result(StringView closed_
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     if (!m_extension)
         return answer;
-    FFI::web_extensions_extension_sessions_recently_closed_result(m_extension, bytes_of(closed_tabs_json), max_results, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_sessions_recently_closed_result(m_extension, &ExtensionTabs::window_model(), bytes_of(closed_tabs_json), max_results, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
         answer.value = string_of(string);

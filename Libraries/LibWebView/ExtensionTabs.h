@@ -17,6 +17,12 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
+namespace WebView::FFI {
+
+struct WindowModel;
+
+}
+
 namespace WebView {
 
 enum class WindowState : u8 {
@@ -108,6 +114,7 @@ struct WindowRequest {
 // events of tabs to the documents of extensions that listen to them.
 namespace WebView::ExtensionTabs {
 
+FFI::WindowModel& window_model();
 void close_tab(ViewImplementation&);
 void request_tab_close(ViewImplementation&, Function<void(bool closed)>);
 WEBVIEW_API bool confirm_tab_close(ViewImplementation&);

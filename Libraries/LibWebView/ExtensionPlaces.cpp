@@ -100,6 +100,7 @@ struct ClosedTabForTesting {
     u64 id { 0 };
     String url;
     i64 closed_at { 0 };
+    Optional<u64> window_key;
 };
 static Vector<ClosedTabForTesting>& closed_tabs_for_testing(String const& extension_id)
 {
@@ -165,6 +166,8 @@ static String read_closed_tabs_for_testing(String const& extension_id)
         object.set("id"sv, closed_tab.id);
         object.set("url"sv, closed_tab.url);
         object.set("closedAt"sv, closed_tab.closed_at);
+        if (closed_tab.window_key.has_value())
+            object.set("window"sv, *closed_tab.window_key);
         array.must_append(move(object));
     }
     return array.serialized();
@@ -423,7 +426,7 @@ String play_ui_for_testing(StringView action, StringView json)
         if (!extension)
             return "Unknown extension"_string;
         auto& closed_tabs = closed_tabs_for_testing(extension->id());
-        closed_tabs.prepend({ s_next_closed_tab_id++, url->serialize(), object.get_i64("time"sv).value_or(0) });
+        closed_tabs.prepend({ s_next_closed_tab_id++, url->serialize(), object.get_i64("time"sv).value_or(0), object.get_u64("window"sv) });
         // NB: As the UI does, only so many closed tabs are kept.
         if (closed_tabs.size() > max_closed_tabs_for_testing)
             closed_tabs.take_last();

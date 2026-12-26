@@ -1,4 +1,6 @@
 count: 25
+source window: true
+hidden: false
 2000: (no url) id=string active=false
 1025: https://t<token>.seen.sessions.test/25 id=string active=false
 none: []
@@ -9,3 +11,4 @@ extra restore id: Incorrect argument types for sessions.restore.
 unknown id: Could not restore object using sessionId 1.
 empty id: Invalid sessionId.
 restore: The closed tabs are not available
+gone window: undefined

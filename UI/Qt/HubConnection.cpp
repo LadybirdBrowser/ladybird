@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -445,6 +446,13 @@ void HubConnection::extension_remove_history_entry(URL::URL url, IPC::Reply<bool
 void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
 {
     static constexpr size_t max_closed_tabs = 25;
+    // A window ID is meaningful to extensions only while the original window is still around.
+    HashMap<SessionWindowId, u64> window_keys;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = as_if<BrowserWindow>(widget);
+        if (window && window->is_private() == WebView::IsPrivate::No && window->session_window_id().has_value())
+            window_keys.set(*window->session_window_id(), window->hub_window_key());
+    }
     auto& session = Application::session_store(WebView::IsPrivate::No);
     JsonArray array;
     for (auto const& unit : session.recently_closed_units(NumericLimits<size_t>::max())) {
@@ -454,6 +462,10 @@ void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
         object.set("id"sv, static_cast<u64>(unit.id));
         object.set("url"sv, unit.active_url.serialize());
         object.set("closedAt"sv, unit.closed_at.milliseconds_since_epoch());
+        if (unit.source_window_id.has_value()) {
+            if (auto key = window_keys.get(*unit.source_window_id); key.has_value())
+                object.set("window"sv, *key);
+        }
         if (unit.source_tab_index.has_value() && *unit.source_tab_index >= 0)
             object.set("index"sv, *unit.source_tab_index);
         object.set("pinned"sv, unit.pinned);
