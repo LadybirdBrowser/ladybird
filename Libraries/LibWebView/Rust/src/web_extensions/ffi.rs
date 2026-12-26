@@ -2331,7 +2331,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             document: (document_namespace_id, document_local_id),
             is_content_script,
             storage: extension.storage.as_mut(),
-            rules: extension.rules.as_mut(),
+            rules: extension.rules.as_mut().map(|rules| (rules, &extension.extension)),
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),
             menus: extension.menus.as_mut(),
