@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const { call, ended, token, relative } = await loadDownloadsExtension();
+
+        // Without an explicit filename, use the decoded last URL segment. A separator
+        // inside that segment is part of the suggested name, not a subdirectory.
+        for (const segment of [
+            `.${token}-index.txt`,
+            `%2E%2E${token}-leading.txt`,
+            `${token}-trailing.txt...`,
+            `%E3%80%80.${token}-spaces.txt%20`,
+            `${token}%2Fsection%3A1.txt`,
+            `${token}%7Cfile%3F.txt`,
+            `${token}%20caf%C3%A9.txt`,
+        ]) {
+            const url = await server.createEcho("GET", `/${segment}`, {
+                status: 200,
+                headers: { "Content-Type": "text/plain" },
+                body: "text",
+            });
+            const id = await call("download", { url });
+            if (typeof id !== "number") {
+                println(id);
+                continue;
+            }
+            const { state } = (await ended(id)).argument;
+            const [item] = await call("search", { id });
+            println(`${segment.replace(token, "<token>")}: ${state.current}, ${relative(item.filename)}`);
+        }
+    });
+</script>

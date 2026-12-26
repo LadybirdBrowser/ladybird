@@ -277,11 +277,7 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
         respond_error("Invalid URL"_string);
         return;
     }
-    // NB: Without a name, the file is named after the URL as a page's download is.
-    auto filename = request.get_string("filename"sv);
-    auto file_name = filename.has_value()
-        ? filename->to_byte_string()
-        : Web::sanitize_suggested_download_filename(url->has_an_opaque_path() ? ByteString {} : url->basename()).to_byte_string();
+    auto file_name = request.get_string("filename"sv).value().to_byte_string();
 
     RefPtr<BrowsingSession> session = is_private == IsPrivate::Yes ? Application::private_session_if_open() : RefPtr { Application::default_session() };
     if (!session) {
@@ -293,7 +289,7 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
 
     // Only an explicit filename may contain directories. Rust checked each component. With saveAs
     // the user picks the directory, so suggest just the final component of the name.
-    if (filename.has_value() && file_name.contains('/')) {
+    if (file_name.contains('/')) {
         LexicalPath relative { file_name };
         file_name = relative.basename();
         if (!answer.save_as) {

@@ -12,6 +12,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
+use liburl_rust::url::percent_decode_bytes;
 use serde_json::{Map, Value, json};
 
 use super::api::time_of;
@@ -47,8 +48,8 @@ const MAX_QUERY_TERMS: usize = 64;
 #[derive(Debug, PartialEq)]
 pub struct DownloadRequest {
     pub url: String,
-    /// The name of the file in the downloads directory, or none to name it after the URL.
-    pub filename: Option<String>,
+    /// The relative path in the downloads directory, derived from the URL if omitted.
+    pub filename: String,
     /// Whether the user picks where the file goes.
     pub save_as: bool,
     /// Whether to save the body even for an HTTP error.
@@ -199,6 +200,27 @@ fn is_reserved_device_name(component: &str) -> bool {
     }
 }
 
+/// Without a name from the extension, use the last segment of the URL. Unlike an explicit
+/// filename we can clean up this suggestion. In particular, a percent-encoded slash is part of
+/// the name and must not introduce a directory.
+fn filename_from_url(url: &liburl_rust::Url) -> String {
+    if url.has_opaque_path() {
+        return "download".to_owned();
+    }
+    let segment = url.path_segments().last().unwrap_or_default();
+    let bytes = percent_decode_bytes(segment.as_bytes());
+    let decoded = String::from_utf8_lossy(&bytes);
+    let name = decoded.trim_matches(|c: char| c == '.' || c.is_whitespace());
+    if name.is_empty() {
+        return "download".to_owned();
+    }
+    let mut name = name.replace(|c| matches!(c, '/' | '%') || is_illegal_character(c), "_");
+    if is_reserved_device_name(&name) {
+        name.insert(0, '_');
+    }
+    name
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download
 fn download_request(options: &Map<String, Value>, downloads: &ExtensionDownloads) -> Result<DownloadRequest, String> {
     let url = optional_string(options, "url")?.ok_or("The url is missing")?;
@@ -212,8 +234,8 @@ fn download_request(options: &Map<String, Value>, downloads: &ExtensionDownloads
         return Err(format!("Access denied for URL {url}"));
     }
     let filename = match options.get("filename") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(filename)) => Some(file_name(filename)?),
+        None | Some(Value::Null) => filename_from_url(&parsed),
+        Some(Value::String(filename)) => file_name(filename)?,
         Some(_) => return Err("The filename is not a string".to_owned()),
     };
     match optional_string(options, "conflictAction")? {
@@ -959,7 +981,7 @@ mod tests {
             start(json!({ "url": "blob:moz-extension://x/y", "filename": "b.html", "saveAs": true })),
             Ok(Outcome::Start(DownloadRequest {
                 url: "blob:moz-extension://x/y".to_owned(),
-                filename: Some("b.html".to_owned()),
+                filename: "b.html".to_owned(),
                 save_as: true,
                 allow_http_errors: false,
                 incognito: false,
