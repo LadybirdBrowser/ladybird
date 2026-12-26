@@ -6966,14 +6966,19 @@ pub fn parse_css_value_from_source(
     }
 
     // NB: Only custom properties and values with substitutions keep their text.
+    let Some((values, text)) = declaration_value_with_source(source) else {
+        return ParseOutcome::NotHandled;
+    };
+    parse_css_value_with_utf16_source(context, property_id, &values, &text)
+}
+
+/// The component values and the original source from the first through the last non-whitespace token.
+pub(super) fn declaration_value_with_source(source: TokenizerInput<'_>) -> Option<(Vec<ComponentValue>, Vec<u16>)> {
     let mut replacements = SourceReplacements::default();
     let source = replacements.preprocess(source);
     let tokens = tokenize_preprocessed_for_parser(&source);
     let text = declaration_value_source(&tokens, &replacements);
-    match consume_a_list_of_component_values(tokens) {
-        Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, &text),
-        Err(()) => ParseOutcome::NotHandled,
-    }
+    Some((consume_a_list_of_component_values(tokens).ok()?, text))
 }
 
 /// Parses an attribute value as a value of the property `property_id`, as C++'s parse_css_value() does with the parsing

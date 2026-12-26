@@ -2525,18 +2525,23 @@ fn append_collected_descriptor(descriptors: &mut Vec<DescriptorData>, descriptor
 fn collect_descriptors<'a>(
     declarations: impl IntoIterator<Item = &'a Declaration>,
     context: &ParseContext,
+    replacements: &SourceReplacements,
 ) -> Vec<DescriptorData> {
     let mut descriptors = Vec::new();
     for declaration in declarations {
         let Some(at_rule) = descriptor_at_rule(declaration.rule_context) else {
             continue;
         };
+        let source = declaration
+            .value
+            .original_text(replacements)
+            .map_or_else(|| declaration.value.text(), std::borrow::Cow::Owned);
         let Some(descriptor) = parse_descriptor(
             context,
             at_rule,
             declaration.name().as_ref(),
             &declaration.value.component_values(),
-            declaration.value.text().as_ref(),
+            source.as_ref(),
         ) else {
             continue;
         };
@@ -3290,7 +3295,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 .first()
                 .is_some_and(|declaration| descriptor_at_rule(declaration.rule_context).is_some())
         {
-            let descriptors = collect_descriptors(declarations, context);
+            let descriptors = collect_descriptors(declarations, context, &self.source_replacements);
             for descriptor in &descriptors {
                 self.append_collected_declaration(descriptor);
             }

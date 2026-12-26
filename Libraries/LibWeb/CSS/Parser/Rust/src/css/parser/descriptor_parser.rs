@@ -9,21 +9,21 @@ use crate::css::css_enums::{
     keyword, keyword_from_ascii_case_insensitive, keyword_to_counter_style_name_keyword,
     keyword_to_counter_style_system, keyword_to_page_size,
 };
-use crate::css::css_tokenizer::tokenize_for_parser;
+use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::descriptor_metadata::{DescriptorMetadata, DescriptorSyntax, DescriptorValueType, descriptor_metadata};
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence, declaration_value_is_valid,
 };
 use crate::css::parser::color_parser::parse_color_value;
-use crate::css::parser::component_value::{ComponentValue, consume_a_list_of_component_values};
+use crate::css::parser::component_value::ComponentValue;
 use crate::css::parser::fonts_parser::parse_font_descriptor;
 use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::value_parser::{
     FfiValueParsingContext, FfiValueParsingContextKind, FontDescriptorKind, NumericRange, ParseContext, ParseOutcome,
-    is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_css_value, parse_integer_from_stream,
-    parse_length_from_stream, parse_length_value, parse_percentage_value, string_style_value, unresolved_value,
-    value_list,
+    declaration_value_with_source, is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_css_value,
+    parse_integer_from_stream, parse_length_from_stream, parse_length_value, parse_percentage_value,
+    string_style_value, unresolved_value, value_list,
 };
 use crate::css::property_metadata::property_id;
 use crate::css::style_compute::FfiLengthResolutionContext;
@@ -624,13 +624,11 @@ pub extern "C" fn rust_parse_css_descriptor(
     let Some(source) = source.units() else {
         return std::ptr::null();
     };
-    let Ok(values) = consume_a_list_of_component_values(tokenize_for_parser(source)) else {
+    let Some((values, source_units)) = declaration_value_with_source(source) else {
         return std::ptr::null();
     };
     let mut name_units = Vec::with_capacity(name.len());
     name.append_to(&mut name_units);
-    let mut source_units = Vec::with_capacity(source.len());
-    source.append_to(&mut source_units);
     parse_descriptor(context, at_rule, &name_units, &values, &source_units)
         .map(|descriptor| StyleValueArc::into_raw(descriptor.value).cast::<c_void>())
         .unwrap_or(std::ptr::null())
@@ -638,13 +636,15 @@ pub extern "C" fn rust_parse_css_descriptor(
 
 /// The value of the descriptor of the at-rule that the text parses to, in an empty context.
 pub fn parse_descriptor_text(at_rule: u8, name: &[u16], source: &[u16]) -> Option<StyleValueArc> {
-    let values = consume_a_list_of_component_values(tokenize_for_parser(source)).ok()?;
-    parse_descriptor(&ParseContext::default(), at_rule, name, &values, source).map(|descriptor| descriptor.value)
+    let (values, text) = declaration_value_with_source(TokenizerInput::Utf16(source))?;
+    parse_descriptor(&ParseContext::default(), at_rule, name, &values, &text).map(|descriptor| descriptor.value)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{consume_a_list_of_component_values, parse_descriptor, tokenize_for_parser};
+    use super::parse_descriptor;
+    use crate::css::css_tokenizer::tokenize_for_parser;
+    use crate::css::parser::component_value::consume_a_list_of_component_values;
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::style_value::StyleValueData;
     use crate::css::style_value_arc::StyleValueArc;

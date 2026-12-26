@@ -1,0 +1,6 @@
+["var(--x) \"ok\"/**/","var(--x) \"ok\"","var(--x) \"ok\"","var(--x) \"ok\""]
+["var(--x) url(abc)/* trailing */","var(--x) url(abc)","var(--x) url(abc)","var(--x) url(abc)"]
+["var(--x) /**/ \"ok\"","var(--x) /**/ \"ok\"","var(--x) /**/ \"ok\"","var(--x) /**/ \"ok\""]
+["var(--x,\r\n1px)","var(--x,\r\n1px)","var(--x,\r\n1px)","var(--x,\r\n1px)"]
+["var(--x,\f2px)","var(--x,\f2px)","var(--x,\f2px)","var(--x,\f2px)"]
+["var(--x,\r3px)","var(--x,\r3px)","var(--x,\r3px)","var(--x,\r3px)"]
