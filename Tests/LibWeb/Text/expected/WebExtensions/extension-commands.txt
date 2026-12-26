@@ -2,6 +2,16 @@ toggle: "Toggle", ""
 toggle: "Changed", "Ctrl+T"
 Unknown command "unknown"
 Invalid command shortcut
+Incorrect argument types for commands.getAll.
+Type error for parameter detail (Unexpected property "desc") for commands.update.
+Incorrect argument types for commands.update.
+Incorrect argument types for commands.reset.
+Incorrect argument types for commands.update.
+Incorrect argument types for commands.reset.
+Expected a string for shortcut
+Expected a string for description
+Expected a string for name
+toggle: "Changed", "Ctrl+T"
 toggle: "Changed", ""
 toggle: "Toggle", ""
 toggle, _execute_action, _execute_page_action

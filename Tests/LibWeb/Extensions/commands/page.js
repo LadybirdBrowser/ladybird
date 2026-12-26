@@ -21,6 +21,15 @@
             for (const request of [
                 () => commands.reset("unknown"),
                 () => commands.update({ name: "toggle", shortcut: "Shift+Y" }),
+                () => commands.getAll("toggle"),
+                () => commands.update({ name: "toggle", shortcut: "Alt+Z", desc: "Typo" }),
+                () => commands.update({ name: "toggle", shortcut: "Alt+Z" }, {}),
+                () => commands.reset("toggle", "_execute_action"),
+                () => commands.update({ name: "toggle", shortcut: "Alt+Z" }, null),
+                () => chrome.commands.reset("toggle", null, () => {}),
+                () => commands.update({ name: "toggle", shortcut: { toJSON: () => "Alt+Z" } }),
+                () => commands.update({ name: "toggle", description: () => "", shortcut: "Alt+Z" }),
+                () => commands.reset({ toJSON: () => "toggle" }),
             ]) {
                 try {
                     await request();
@@ -28,6 +37,8 @@
                     lines.push(error.message);
                 }
             }
+            await commands.update({ name: "toggle", description: null, shortcut: null });
+            await show();
             await commands.update({ name: "toggle", shortcut: "" });
             await show();
             await commands.update({ name: "toggle", shortcut: "Alt+Shift+D" });
