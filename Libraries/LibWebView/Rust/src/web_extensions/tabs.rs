@@ -673,7 +673,7 @@ fn move_steps(
         };
         let current_index = strips[from].1.iter().position(|id| *id == tab_id).unwrap_or(0);
         let length = strips[to].1.len();
-        let insertion = match last_insertions.iter().find(|(window_id, _)| *window_id == to_window) {
+        let mut insertion = match last_insertions.iter().find(|(window_id, _)| *window_id == to_window) {
             None => {
                 let max_index = length - usize::from(is_same_window);
                 usize::try_from(index).map_or(max_index, |index| index.min(max_index))
@@ -681,13 +681,18 @@ fn move_steps(
             Some((_, last)) if is_same_window && current_index <= *last => *last,
             Some((_, last)) => last + 1,
         };
-        let pinned_count = strips[to].1.iter().filter(|id| **id != tab_id && pinned(**id)).count();
-        let is_allowed = if pinned(tab_id) {
-            insertion <= pinned_count
-        } else {
-            insertion >= pinned_count
-        };
-        if !is_allowed {
+        let pinned_count = strips[to].1.iter().filter(|id| pinned(**id)).count();
+        // Firefox accepts the boundary for both kinds of tab. A pinned tab
+        // moving within its own strip ends up just before that boundary, and
+        // the next move is relative to where this one actually ended up.
+        if pinned(tab_id) {
+            if insertion > pinned_count {
+                continue;
+            }
+            if is_same_window {
+                insertion = insertion.min(pinned_count - 1);
+            }
+        } else if insertion < pinned_count {
             continue;
         }
         strips[from].1.retain(|id| *id != tab_id);
@@ -2618,8 +2623,7 @@ mod tests {
                 Err(error) => Err(error),
             };
         assert_eq!(moves(json!(3), json!({ "index": 0 })), Err("[]".to_owned()));
-        // NB: A pinned tab stays among the pinned tabs, which do not count it as it moves in its own window.
-        assert_eq!(moves(json!(1), json!({ "index": 1 })), Err("[]".to_owned()));
+        assert_eq!(moves(json!(1), json!({ "index": 1 })), Ok(vec![(1, 10, 0)]));
         assert_eq!(
             moves(json!([3, 2]), json!({ "index": -1 })),
             Ok(vec![(3, 10, 2), (2, 10, 2)])
