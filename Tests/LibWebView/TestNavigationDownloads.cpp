@@ -975,6 +975,17 @@ WebView::ContextMenuRequest open_context_menu(WebView::HeadlessWebView& view, We
     return request.release_value();
 }
 
+void wait_for_title(WebView::HeadlessWebView& view, StringView title)
+{
+    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
+    deadline->start();
+    Core::EventLoop::current().spin_until([&] { return view.title() == title || !deadline->is_active(); });
+    if (view.title() != title) {
+        warnln("FAIL: the page did not set its title to {} within 30 seconds", title);
+        VERIFY_NOT_REACHED();
+    }
+}
+
 void expect_context_menu_actions_take_the_navigations_of_their_menu(Core::AnonymousBuffer const& theme)
 {
     auto first_body = make_body(100);
@@ -990,8 +1001,11 @@ void expect_context_menu_actions_take_the_navigations_of_their_menu(Core::Anonym
             link.style = `position: absolute; left: 0; top: ${{top}}px; width: 100px; height: 100px; display: block`;
             document.body.append(link);
         }}
+        document.title = "links ready";
     }})",
         first_server.url(), second_server.url())));
+    // The mouse event can reach the renderer through the compositor before the script does.
+    wait_for_title(*view, "links ready"sv);
 
     auto first_menu = open_context_menu(*view, { 50, 50 });
     EXPECT(first_menu.link_url == first_server.url());
@@ -1044,13 +1058,7 @@ void show_image(WebView::HeadlessWebView& view, StringView set_source)
     }})",
         loaded_title, set_source)));
 
-    auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(30), [] { });
-    deadline->start();
-    Core::EventLoop::current().spin_until([&] { return view.title() == loaded_title.view() || !deadline->is_active(); });
-    if (view.title() != loaded_title.view()) {
-        warnln("FAIL: the image did not load within 30 seconds");
-        VERIFY_NOT_REACHED();
-    }
+    wait_for_title(view, loaded_title.view());
 }
 
 void expect_context_menu_saves_local_images(Core::AnonymousBuffer const& theme)
@@ -1168,8 +1176,10 @@ void show_link(WebView::HeadlessWebView& view, URL::URL const& url, StringView s
         link.style = "position: absolute; left: 0; top: 0; width: 100px; height: 100px; display: block";
         {}
         document.body.append(link);
+        document.title = "link ready";
     }})",
         url, set_attributes)));
+    wait_for_title(view, "link ready"sv);
 }
 
 void expect_context_menu_saves_a_cross_origin_link_with_credentials(Core::AnonymousBuffer const& theme)
