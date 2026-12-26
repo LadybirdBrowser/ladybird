@@ -68,15 +68,4 @@ ReadonlyBytes ReceivedMessageBytes::bytes() const
     return m_impl->bytes();
 }
 
-FfiReceivedMessageBytes ReceivedMessageBytes::release_to_ffi()
-{
-    VERIFY(m_impl);
-    auto* owner = m_impl.leak_ref();
-    return {
-        .bytes = owner->bytes(),
-        .owner = owner,
-        .destroy = [](void* owner) { static_cast<Impl*>(owner)->unref(); },
-    };
-}
-
 }

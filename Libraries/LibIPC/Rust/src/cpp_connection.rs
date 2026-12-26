@@ -143,31 +143,6 @@ pub struct RawMessage<'a> {
     make_reply_poster: Option<unsafe extern "C" fn(*mut c_void) -> FfiThreadSafeMessagePoster>,
 }
 
-/// One reference to the immutable storage an `IPC::RawMessage` received.
-#[repr(C)]
-pub struct FfiReceivedMessageBytes {
-    bytes: ak::Span<'static, u8>,
-    owner: *mut c_void,
-    destroy: unsafe extern "C" fn(*mut c_void),
-}
-
-// SAFETY: C++ lends bytes for the lifetime of the owner. Its storage is immutable and atomically reference counted,
-// and the destruction callback may release the owner from any thread.
-unsafe impl Send for FfiReceivedMessageBytes {}
-
-impl FfiReceivedMessageBytes {
-    pub fn bytes(&self) -> &[u8] {
-        self.bytes.as_slice()
-    }
-}
-
-impl Drop for FfiReceivedMessageBytes {
-    fn drop(&mut self) {
-        // SAFETY: IPC::RawMessage::release_payload gave us this owner and the callback that releases it.
-        unsafe { (self.destroy)(self.owner) };
-    }
-}
-
 impl RawMessage<'_> {
     /// Has `dispatch`, the dispatcher of the message's endpoint over a stub, decode the message and hand it to that
     /// stub. The connection gets the response of a synchronous message, or what its peer did that it must not do.
@@ -266,7 +241,6 @@ const _: () = {
     #[cfg(windows)]
     assert!(size_of::<RawAttachment>() == 16);
     assert!(size_of::<RawMessage<'_>>() == size_of::<[usize; 8]>());
-    assert!(size_of::<FfiReceivedMessageBytes>() == 4 * size_of::<usize>());
     assert!(size_of::<FfiThreadSafeMessagePoster>() == 6 * size_of::<usize>());
     assert!(size_of::<FfiConnection>() == 4 * size_of::<usize>());
 };
