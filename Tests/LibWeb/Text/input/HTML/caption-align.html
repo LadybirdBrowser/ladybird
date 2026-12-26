@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<table>
+    <caption align="BOTTOM">Caption</caption>
+    <tr><td>Cell</td></tr>
+</table>
+<script>
+    test(() => {
+        const caption = document.querySelector("caption");
+        const row = document.querySelector("tr");
+        const style = getComputedStyle(caption);
+        function check() {
+            const below = caption.getBoundingClientRect().top >= row.getBoundingClientRect().bottom;
+            println(`${JSON.stringify(caption.getAttribute("align"))}: ${style.captionSide}, below row: ${below}`);
+        }
+        check();
+        for (const value of ["top", "BoTtOm", " bottom ", "bott\\6Fm", "right", "var(--missing, bottom)"]) {
+            caption.setAttribute("align", value);
+            check();
+        }
+        caption.removeAttribute("align");
+        check();
+    });
+</script>

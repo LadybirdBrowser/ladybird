@@ -153,21 +153,12 @@ fn list_item_counter_value(is_reversed: bool, value: Option<i32>) -> StyleValueA
     )))
 }
 
-#[derive(Clone, Copy)]
-enum Case {
-    Sensitive,
-    Insensitive,
-}
-
 /// The keyword that `table` maps `value` to, if it maps it to one.
 #[inline(never)]
-fn keyword_for(value: Utf16StringUnits<'_>, case: Case, table: &[(&str, u16)]) -> Option<u16> {
+fn keyword_for(value: Utf16StringUnits<'_>, table: &[(&str, u16)]) -> Option<u16> {
     table
         .iter()
-        .find(|(candidate, _)| match case {
-            Case::Sensitive => units_equal_ascii(value, candidate),
-            Case::Insensitive => value.eq_ignore_ascii_case(candidate),
-        })
+        .find(|(candidate, _)| value.eq_ignore_ascii_case(candidate))
         .map(|&(_, keyword)| keyword)
 }
 
@@ -179,12 +170,11 @@ fn keyword_hints(
     hints: &mut PresentationalHints,
     name: usize,
     property: u16,
-    case: Case,
     table: &[(&str, u16)],
 ) {
     for (attribute_name, value) in attributes(element) {
         if attribute_name == name
-            && let Some(keyword) = keyword_for(value, case, table)
+            && let Some(keyword) = keyword_for(value, table)
         {
             hints.set(property, keyword_value(keyword));
         }
@@ -204,7 +194,6 @@ fn br_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
         hints,
         ak::fly_string_raw!("clear"),
         property_id::CLEAR,
-        Case::Insensitive,
         &[
             ("left", keyword::LEFT),
             ("right", keyword::RIGHT),
@@ -634,14 +623,12 @@ pub(crate) const TABLE_CAPTION: ElementSteps = ElementSteps {
 
 // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
 fn table_caption_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    keyword_hints(
-        element,
-        hints,
-        ak::fly_string_raw!("align"),
-        property_id::CAPTION_SIDE,
-        Case::Sensitive,
-        &[("bottom", keyword::BOTTOM)],
-    );
+    for (name, value) in attributes(element) {
+        if name == ak::fly_string_raw!("align") {
+            // INTEROP: Chromium and WebKit parse the attribute as a caption-side value.
+            css_value_hint(element, hints, value, property_id::CAPTION_SIDE);
+        }
+    }
 }
 
 pub(crate) const TABLE_COL: ElementSteps = ElementSteps {
@@ -849,7 +836,6 @@ fn table_child_align_hint(element: Element<'_>, hints: &mut PresentationalHints,
 fn legacy_text_align_hint(element: Element<'_>, hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
     if let Some(keyword) = keyword_for(
         value,
-        Case::Insensitive,
         &[
             ("center", keyword::_WEBKIT_CENTER),
             ("middle", keyword::_WEBKIT_CENTER),
