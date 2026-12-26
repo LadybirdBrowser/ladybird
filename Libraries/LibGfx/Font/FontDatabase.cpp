@@ -67,12 +67,6 @@ RefPtr<Font> get(Utf16FlyString const& family, float point_size, u16 weight, u16
     return adopt_ref(*const_cast<Font*>(font));
 }
 
-RefPtr<Typeface> get_typeface_by_id(SystemFontIdentifier identifier)
-{
-    auto ffi_identifier = bit_cast<FFI::FfiSystemFontIdentifier>(identifier);
-    return adopt_typeface_or_null(FFI::font_database_rust_typeface_by_id(&ffi_identifier));
-}
-
 RefPtr<Typeface> get_typeface_by_local_name(Utf16FlyString const& name)
 {
     return adopt_typeface_or_null(FFI::font_database_rust_typeface_by_local_name(&name));
@@ -100,7 +94,7 @@ RefPtr<Typeface> fallback_typeface(u32 code_point, Font const& base_font, FaceSt
 RefPtr<Typeface> system_ui_typeface(SystemUIFontStyle style)
 {
     FFI::FfiFaceStyle ffi_style { .weight = style.weight, .width = style.width, .slope = style.slope };
-    return adopt_typeface_or_null(FFI::system_fonts_rust_system_ui_typeface(to_underlying(style.kind), &ffi_style));
+    return adopt_typeface_or_null(FFI::system_fonts_rust_system_ui_typeface(static_cast<FFI::SystemUiFontKind>(style.kind), &ffi_style));
 }
 
 size_t fallback_typeface_count()

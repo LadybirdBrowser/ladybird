@@ -4,12 +4,12 @@ set(SOURCES
     CanvasHost.cpp
     ColorSpaceSkia.cpp
     CompositorState.cpp
-    ContextRasterTargets.cpp
     DisplayListRasterCache.cpp
     DrawnResources.cpp
     FontSkia.cpp
     GainMapSkia.cpp
     OpenGLContext.cpp
+    OverlayLabel.cpp
     PaintingSurface.cpp
     PresentableSurface.cpp
     SkiaBackendContext.cpp

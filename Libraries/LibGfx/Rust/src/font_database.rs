@@ -61,6 +61,8 @@ pub trait SystemFontProvider: Send + Sync {
     /// The typeface that the system draws its user interface in, for a design, if no family name matches it. It answers
     /// with the style that it was asked for.
     fn system_ui_typeface(&self, kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>>;
+    /// The font that has a PostScript name, where the platform gives fonts by name.
+    fn open_platform_font(&self, postscript_name: &str) -> Option<Arc<Typeface>>;
 }
 
 type FallbackTypefaces = HashMap<FallbackQuery, Option<Arc<Typeface>>, BuildHasherDefault<FastHasher>>;
@@ -78,7 +80,7 @@ pub struct FontDatabase {
 }
 
 impl FontDatabase {
-    fn installed() -> Option<&'static Self> {
+    pub(crate) fn installed() -> Option<&'static Self> {
         // SAFETY: The process only has a database that `system_fonts` made, which is never freed.
         unsafe { ladybird_gfx_process_font_database().cast::<Self>().as_ref() }
     }
@@ -177,12 +179,6 @@ pub extern "C" fn font_database_rust_has_family(family: &Utf16FlyString) -> bool
 
 fn into_raw_or_null(typeface: Option<Arc<Typeface>>) -> *const Typeface {
     typeface.map_or(ptr::null(), Arc::into_raw)
-}
-
-/// The typeface that an identifier names, whose reference the caller gets, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn font_database_rust_typeface_by_id(identifier: &FfiSystemFontIdentifier) -> *const Typeface {
-    into_raw_or_null(FontDatabase::of_process().provider.typeface_by_id(*identifier))
 }
 
 /// The typeface that has this full name or PostScript name, whose reference the caller gets, or null.

@@ -7,6 +7,7 @@
 //! Answers from the font files that this process loads itself.
 
 use super::font_files::{for_each_font_file_in_uri, installed_font_paths};
+use super::matcher::PlatformFontName;
 use super::{folded_units, matcher};
 use crate::face::FfiFaceStyle;
 use crate::font_database::{FallbackQuery, FamilyFace, SystemFontProvider};
@@ -124,6 +125,10 @@ impl SystemFontProvider for PathFontProvider {
 
     fn system_ui_typeface(&self, kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
         matcher::system_ui_typeface(kind, style)
+    }
+
+    fn open_platform_font(&self, postscript_name: &str) -> Option<Arc<Typeface>> {
+        matcher::open_platform_font(&PlatformFontName(postscript_name.to_string()), None)
     }
 }
 

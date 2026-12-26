@@ -22,8 +22,9 @@ use crate::painting::record::order_tree::RecordedChunk;
 use crate::painting::vector_image_records::{VectorImageRecords, chunk_holding_vector_image_records};
 use crate::painting::visual_context::VisualContextTree;
 use libcompositing_rust::display_list::window::RecordedWindow;
+use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
-    ApplyScrollRequests, PresentFrame, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree,
+    ApplyScrollRequests, PresentFrame, RegisterTypeface, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree,
 };
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollingMetadata, Compositing_DisplayListProperties, Compositing_KeyboardScrollState,
@@ -32,6 +33,8 @@ use libcompositing_rust::ipc_types::{
 use libcompositing_rust::scrolling::ScrollStateSnapshot;
 use libgfx_rust::IntRect;
 use libgfx_rust::font::FontHandle;
+use libgfx_rust::typeface::Typeface;
+use libgfx_rust::typeface_source::TypefaceSource;
 use libipc_rust::wire::{Decode, Decoder};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -594,14 +597,28 @@ impl Presentation {
     }
 }
 
-/// What a display list or a visual context tree draws goes ahead of it, in messages the C++ of the compositor takes,
-/// which C++ encodes. Answers whether the compositor could still be reached.
-fn post_resources_ahead(
-    poster: &crate::paint_stage::CompositorPoster,
-    context_id: CompositorContextId,
-    resources: &DrawnResources,
+/// Registers `typeface` with the compositor, and answers whether the compositor could still be reached.
+///
+/// # Safety
+///
+/// `poster` must hold one reference to a live poster on the transport of the connection to the compositor, which the
+/// caller gives up, and `typeface` must be a live `Gfx::Typeface`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_compositor_poster_register_typeface(
+    poster: libipc_rust::cpp_connection::FfiThreadSafeMessagePoster,
+    typeface: *const c_void,
 ) -> bool {
-    poster.post_fonts_and_images(context_id, &resources.fonts, &resources.images)
+    // SAFETY: Guaranteed by the caller.
+    let (poster, typeface) = unsafe {
+        (
+            crate::paint_stage::CompositorPoster::adopt(poster),
+            &*typeface.cast::<Typeface>(),
+        )
+    };
+    poster.post(RegisterTypeface {
+        typeface_id: typeface.facts().id.0,
+        typeface: TypefaceSource::of(typeface),
+    })
 }
 
 impl Presenting<'_> {
@@ -680,7 +697,7 @@ fn post_frame_through(
     } = frame;
     let sent = sent_display_list_chunks.entry(context_id).or_default();
     if let Some(update) = display_list_update {
-        if !post_resources_ahead(poster, context_id, &update.resources) {
+        if !poster.register_fonts_and_images(&update.resources.fonts, &update.resources.images) {
             return false;
         }
         // The compositor replays chunks with the records of the SVG images they draw in them.
@@ -702,6 +719,7 @@ fn post_frame_through(
             Some(display_list) => {
                 let message = UpdateDisplayList {
                     context_id,
+                    fonts: update.resources.fonts.iter().map(FontDescription::of).collect(),
                     display_list,
                     visual_context_tree: update.visual_context_tree,
                     scroll_state: update.scroll_state,
@@ -721,7 +739,7 @@ fn post_frame_through(
         }
     }
     if let Some(update) = visual_context_tree_update {
-        if !post_resources_ahead(poster, context_id, &update.resources) {
+        if !poster.register_fonts_and_images(&update.resources.fonts, &update.resources.images) {
             return false;
         }
         let message = UpdateVisualContextTree {

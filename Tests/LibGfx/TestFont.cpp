@@ -6,8 +6,6 @@
 
 #include "FallbackFont.h"
 #include <AK/ConditionVariable.h>
-#include <AK/MemoryStream.h>
-#include <AK/Queue.h>
 #include <AK/Random.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -19,8 +17,6 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/FontCascadeList.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
@@ -157,21 +153,6 @@ TEST_CASE(linux_system_font_metrics_enclose_the_legacy_ascent_and_descent)
 }
 #endif
 
-static NonnullRefPtr<Gfx::Typeface const> round_trip_typeface_through_ipc(Gfx::Typeface const& typeface)
-{
-    IPC::MessageBuffer message_buffer;
-    IPC::Encoder encoder { message_buffer };
-    MUST(encoder.encode(typeface));
-
-    Queue<IPC::Attachment> attachments;
-    for (auto& attachment : message_buffer.take_attachments())
-        attachments.enqueue(move(attachment));
-    auto data = message_buffer.take_data();
-    FixedMemoryStream stream { data.span() };
-    IPC::Decoder decoder { stream, attachments };
-    return MUST(IPC::decode<NonnullRefPtr<Gfx::Typeface const>>(decoder));
-}
-
 TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_shared_buffer)
 {
     auto font_file = MUST(Core::MappedFile::map(TEST_INPUT("fonts/colrv1-noname.ttf"sv)));
@@ -179,7 +160,7 @@ TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_sh
     font_file->bytes().copy_to({ shared_font_data.data<u8>(), shared_font_data.size() });
     auto typeface = MUST(Gfx::Typeface::try_load_from_anonymous_buffer(shared_font_data, 0));
 
-    auto decoded = round_trip_typeface_through_ipc(*typeface);
+    auto decoded = typeface->round_trip_through_ipc_for_testing();
     Bytes { shared_font_data.data<u8>(), shared_font_data.size() }.fill(0);
     EXPECT(decoded->font_data() == font_file->bytes());
 }
@@ -192,7 +173,7 @@ TEST_CASE(mapped_typeface_keeps_a_non_utf8_symlink_target_through_ipc)
     auto font = Gfx::FontDatabase::get("SerenitySans"_utf16_fly_string, 12, 400, Gfx::FontWidth::Normal, 0);
     VERIFY(font);
     auto original = TRY_OR_FAIL(Core::MappedFile::map(Global::installed_font_path));
-    EXPECT_EQ(round_trip_typeface_through_ipc(font->typeface())->font_data(), original->bytes());
+    EXPECT_EQ(font->typeface().round_trip_through_ipc_for_testing()->font_data(), original->bytes());
 }
 
 TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_named_file)
@@ -204,7 +185,7 @@ TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_na
 
     auto typeface = MUST(load_face(path, path));
 
-    auto decoded = round_trip_typeface_through_ipc(*typeface);
+    auto decoded = typeface->round_trip_through_ipc_for_testing();
     auto zeros = MUST(ByteBuffer::create_zeroed(font_file->bytes().size()));
     MUST(MUST(Core::File::open(path, Core::File::OpenMode::ReadWrite))->write_until_depleted(zeros));
     EXPECT(decoded->font_data() == font_file->bytes());
@@ -228,7 +209,7 @@ TEST_CASE(system_ui_italic_keeps_its_slope_with_variations)
     EXPECT_EQ(font->slope(), 1u);
     EXPECT_EQ(font->typeface().slope(), 1u);
 
-    auto decoded = round_trip_typeface_through_ipc(font->typeface());
+    auto decoded = font->typeface().round_trip_through_ipc_for_testing();
     EXPECT_EQ(decoded->slope(), 1u);
     EXPECT_EQ(decoded.ptr(), &font->typeface());
 }

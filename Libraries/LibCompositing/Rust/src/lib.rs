@@ -24,6 +24,7 @@ pub mod easing;
 pub mod fast_hash;
 pub mod ffi;
 pub mod filter_bytes;
+pub mod font_description;
 pub mod force_dark;
 pub mod host;
 pub mod ipc_types;

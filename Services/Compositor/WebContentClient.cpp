@@ -43,50 +43,10 @@ void WebContentClient::did_misbehave(StringView reason)
     m_has_misbehaved = true;
 }
 
-bool WebContentClient::owns_context(Web::CompositorContextId context_id)
+void WebContentClient::stage_rasterization(u64 token, Optional<Gfx::ShareableBitmap> target_bitmap)
 {
-    switch (m_compositor_state.check_context_owner(context_id, m_id)) {
-    case CompositorState::ContextOwnerCheckResult::OwnedByClient:
-        return true;
-    case CompositorState::ContextOwnerCheckResult::ContextUnavailable:
-        return false;
-    case CompositorState::ContextOwnerCheckResult::ConflictingOwner:
-        did_misbehave("WebContent tried to use a compositor context owned by another connection"sv);
-        return false;
-    }
-
-    VERIFY_NOT_REACHED();
-}
-
-void WebContentClient::register_typeface(Compositing::TypefaceRegistration registration)
-{
-    if (!m_registered_typefaces.register_typeface(move(registration)))
-        did_misbehave("WebContent registered a typeface under an id that names another one"sv);
-}
-
-void WebContentClient::unregister_typeface(u64 typeface_id)
-{
-    m_registered_typefaces.unregister_typeface(typeface_id);
-}
-
-void WebContentClient::describe_display_list_fonts(Web::CompositorContextId context_id, Vector<Compositing::DisplayListFontDescription> fonts)
-{
-    if (!owns_context(context_id))
-        return;
-    if (!m_compositor_state.describe_display_list_fonts(context_id, fonts, m_registered_typefaces))
-        did_misbehave("WebContent described a font of a typeface it has not registered"sv);
-}
-
-void WebContentClient::describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> fonts)
-{
-    if (!m_canvas_host.describe_canvas_2d_fonts(fonts, m_registered_typefaces))
-        did_misbehave("WebContent described a font of a typeface it has not registered"sv);
-}
-
-void WebContentClient::stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Optional<Gfx::ShareableBitmap> target_bitmap)
-{
-    if (!m_compositor_state.stage_rasterization(*this, token, fonts, m_registered_typefaces, move(target_bitmap)))
-        did_misbehave("WebContent staged a rasterization under a token in use, or with a typeface it has not registered"sv);
+    if (!m_compositor_state.stage_rasterization(m_id, token, move(target_bitmap)))
+        did_misbehave("WebContent staged a rasterization under a token in use"sv);
 }
 
 }

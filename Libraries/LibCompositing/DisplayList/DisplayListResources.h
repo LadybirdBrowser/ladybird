@@ -17,36 +17,10 @@
 #include <LibCompositing/Forward.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibGfx/Font/Font.h>
-#include <LibGfx/Font/FontVariationSettings.h>
-#include <LibGfx/Font/Typeface.h>
 #include <LibGfx/Forward.h>
 #include <LibIPC/Forward.h>
 
 namespace Compositing {
-
-struct DisplayListFontResource {
-    FontResourceId id;
-    NonnullRefPtr<Gfx::Font const> font;
-};
-
-struct COMPOSITING_API DisplayListFontDescription {
-    static DisplayListFontDescription of(Gfx::Font const&);
-
-    FontResourceId id;
-    u64 typeface_id { 0 };
-    float point_size { 0 };
-    Gfx::FontVariationSettings variation_settings;
-    Gfx::FontSynthesis synthesis;
-    Gfx::FontMetricsOverrides metrics_overrides;
-    Gfx::FontPalette palette;
-    bool is_invisible { false };
-};
-
-struct TypefaceRegistration {
-    u64 typeface_id { 0 };
-    NonnullRefPtr<Gfx::Typeface const> typeface;
-};
 
 struct DisplayListImageFrameResource {
     ImageFrameResourceId id;
@@ -87,16 +61,6 @@ enum class FontSmoothing : u8 {
 }
 
 namespace IPC {
-
-template<>
-COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::DisplayListFontDescription const&);
-template<>
-COMPOSITING_API ErrorOr<Compositing::DisplayListFontDescription> decode(Decoder&);
-
-template<>
-COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::TypefaceRegistration const&);
-template<>
-COMPOSITING_API ErrorOr<Compositing::TypefaceRegistration> decode(Decoder&);
 
 template<>
 COMPOSITING_API ErrorOr<void> encode(Encoder&, Compositing::DisplayListImageFrameResource const&);

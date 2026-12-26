@@ -14,7 +14,7 @@ use crate::canvas_surfaces::CanvasSurfaces;
 use crate::core::video_sinks::VideoSinks;
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
-use crate::resources::{DecodedImageFrame, DrawnResources, ImageFrameContent, Resources};
+use crate::resources::{ContextResources, DecodedImageFrame, DrawnResources, ImageFrameContent, Resources};
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
 use crate::surfaces::presentable_surface::{PresentableSurface, PresentableSurfacePool};
 use crate::webgl::host::{
@@ -23,10 +23,7 @@ use crate::webgl::host::{
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::{Duration, MonotonicTime};
-use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
-use libcompositing_rust::display_list::commands::{
-    CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle,
-};
+use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, VideoSinkHandle};
 use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
@@ -124,7 +121,6 @@ pub struct LiveContent {
 /// the identities of the paths that the clips of the tree clip to, and the keys of the layers of the tree that hold a
 /// filter or a backdrop filter.
 pub struct DrawnResourceIds<'a> {
-    pub keep_described_fonts: bool,
     pub font_ids: &'a [u64],
     pub image_frame_ids: &'a [u64],
     pub video_sink_handles: &'a [u64],
@@ -132,12 +128,11 @@ pub struct DrawnResourceIds<'a> {
     pub layer_filter_cache_keys: &'a [u64],
 }
 
-/// The fonts, the video sinks, the clip paths and the layer filters that a context draws, of which the host keeps what it made
-/// for the context, and the image frames that it no longer draws. Lent for the call it is handed to.
+/// The video sinks, the clip paths and the layer filters that a context draws, of which the host keeps what it made for
+/// the context, and the fonts and the image frames that it no longer draws. Lent for the call it is handed to.
 #[repr(C)]
 pub struct FfiDrawnResources<'a> {
-    pub keep_described_fonts: bool,
-    pub font_ids: ak::Span<'a, u64>,
+    pub ids_of_fonts_no_longer_drawn: ak::Span<'a, u64>,
     pub ids_of_image_frames_no_longer_drawn: ak::Span<'a, u64>,
     pub video_sink_handles: ak::Span<'a, u64>,
     pub clip_path_identities: ak::Span<'a, u64>,
@@ -234,9 +229,9 @@ pub struct FfiRasterHost {
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
     pub submit_gpu_work_without_waiting: unsafe extern "C" fn(*mut c_void),
 
-    /// Makes what a context is painted with, before the core has the context. Arguments: the context, and the image frames that
-    /// its page draws, which live until the function below has returned for the context.
-    pub create_targets_of_context: unsafe extern "C" fn(*mut c_void, u64, *const DrawnResources),
+    /// Makes what a context is painted with, before the core has the context. Arguments: the context, and what
+    /// its page and its overlays draw, which live until the function below has returned for the context.
+    pub create_targets_of_context: unsafe extern "C" fn(*mut c_void, u64, *const DrawnResources, *const DrawnResources),
     /// Lets go of that again, once the core no longer has the context.
     pub destroy_targets_of_context: unsafe extern "C" fn(*mut c_void, u64),
 
@@ -314,14 +309,8 @@ pub struct FfiRasterHost {
     /// Arguments: the context, and what it draws. The host lets go of what it kept for the context that it no longer
     /// draws.
     pub set_drawn_resources: unsafe extern "C" fn(*mut c_void, u64, *const FfiDrawnResources<'_>),
-    /// Arguments: the context, and the ids of the fonts that a display list draws. Answers whether the host holds all
-    /// of them for the context.
-    pub context_holds_fonts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>) -> bool,
-    /// Arguments: the client, the token it staged the rasterization under, and the fonts that the display list draws. Answers
-    /// whether the rasterization is staged with all of them.
-    pub staged_rasterization_has_fonts: unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, u64>) -> bool,
-    /// Writes the painter that paints into the snapshot, or else into the target bitmap of the staged rasterization, with its
-    /// fonts and the image frames given, until `finish_staged_rasterization`. Answers false for a target that cannot be painted
+    /// Writes the painter that paints into the snapshot, or else into the target bitmap of the staged rasterization, with the
+    /// resources given, until `finish_staged_rasterization`. Answers false for a target that cannot be painted
     /// into.
     pub begin_staged_rasterization: unsafe extern "C" fn(
         *mut c_void,
@@ -344,12 +333,8 @@ pub struct FfiRasterHost {
         bool,
         Web_Bindings_PredefinedColorSpace,
     ) -> *const PaintingSurface,
-    /// Arguments: the client, the fonts it described last, and where what keeps them is written. Those that the client replaces
-    /// afterwards stay as they are now.
-    pub keep_canvas_2d_fonts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>, *mut FfiCppObject),
-    /// Arguments: the client, what `keep_canvas_2d_fonts` made for it, and the image frames, or null for both. The 2D canvases of
-    /// the client draw with them until this is called again.
-    pub set_canvas_2d_resources: unsafe extern "C" fn(*mut c_void, u64, *const c_void, *const DrawnResources),
+    /// Arguments: the client, and what its 2D canvases draw with until this is called again, or null.
+    pub set_canvas_2d_resources: unsafe extern "C" fn(*mut c_void, u64, *const DrawnResources),
     /// Arguments: the client, the surface of one of its 2D canvases, and where the painter is written. The painting
     /// lasts until `end_painting` is handed the `context` of the painter.
     pub begin_canvas_2d_painting: unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, *mut FfiRasterPainter),
@@ -413,18 +398,6 @@ pub struct FfiImageSource {
     pub canvas_2d_surface: *const PaintingSurface,
     /// The held video frame, lent for the call. All three are null for a video frame that the client does not hold.
     pub video_frame: *const VideoFrame,
-}
-
-/// The fonts and the image frames that commands of 2D canvases name, as they were when the commands arrived.
-pub struct Canvas2DResources {
-    fonts: Option<CppObject>,
-    image_frames: DrawnResources,
-}
-
-impl Canvas2DResources {
-    pub fn image_frame(&self, id: ImageFrameResourceId) -> Option<ImageFrameHandle> {
-        self.image_frames.image_frame(id.0)
-    }
 }
 
 #[repr(C)]
@@ -551,8 +524,8 @@ impl RasterHost {
     /// # Safety
     ///
     /// `ffi.host` must outlive the `RasterHost`, and none of its entry points may call back into the core.
-    pub unsafe fn new(ffi: FfiRasterHost, video_sinks: Rc<VideoSinks>) -> Self {
-        Self(ffi, video_sinks, Rc::default(), Rc::default(), Rc::default())
+    pub unsafe fn new(ffi: FfiRasterHost, video_sinks: Rc<VideoSinks>, resources: Rc<Resources>) -> Self {
+        Self(ffi, video_sinks, Rc::default(), Rc::default(), resources)
     }
 
     fn host(&self) -> *mut c_void {
@@ -577,9 +550,12 @@ impl RasterHost {
     }
 
     pub fn create_targets_of_context(&self, context_id: CompositorContextId) {
-        let page = self.4.add_context(context_id);
-        // SAFETY: The host outlives this, and the resources keep those of the page until it let go of them below.
-        unsafe { (self.0.create_targets_of_context)(self.host(), context_id.0, Rc::as_ptr(&page)) };
+        let ContextResources { page, overlays } = self.4.add_context(context_id);
+        // SAFETY: The host outlives this, and the resources keep those of the context until the host let go of them
+        // below.
+        unsafe {
+            (self.0.create_targets_of_context)(self.host(), context_id.0, Rc::as_ptr(&page), Rc::as_ptr(&overlays));
+        }
     }
 
     pub fn destroy_targets_of_context(&self, context_id: CompositorContextId) {
@@ -1020,10 +996,11 @@ impl RasterHost {
 
     /// Lets go of what was kept for the context that it no longer draws.
     pub fn keep_only_drawn_resources(&self, context_id: CompositorContextId, ids: &DrawnResourceIds<'_>) {
-        let ids_of_image_frames_no_longer_drawn = self.4.keep_only_image_frames(context_id, ids.image_frame_ids);
+        let page = self.4.page_of(context_id);
+        let ids_of_fonts_no_longer_drawn = page.retain_only_fonts(ids.font_ids);
+        let ids_of_image_frames_no_longer_drawn = page.retain_only_image_frames(ids.image_frame_ids);
         let resources = FfiDrawnResources {
-            keep_described_fonts: ids.keep_described_fonts,
-            font_ids: ak::Span::new(ids.font_ids),
+            ids_of_fonts_no_longer_drawn: ak::Span::new(&ids_of_fonts_no_longer_drawn),
             ids_of_image_frames_no_longer_drawn: ak::Span::new(&ids_of_image_frames_no_longer_drawn),
             video_sink_handles: ak::Span::new(ids.video_sink_handles),
             clip_path_identities: ak::Span::new(ids.clip_path_identities),
@@ -1031,16 +1008,6 @@ impl RasterHost {
         };
         // SAFETY: The host outlives this, and reads the IDs during the call.
         unsafe { (self.0.set_drawn_resources)(self.host(), context_id.0, &raw const resources) };
-    }
-
-    pub fn context_holds_fonts(&self, context_id: CompositorContextId, font_ids: &[u64]) -> bool {
-        // SAFETY: The host outlives this, and reads the ids during the call.
-        unsafe { (self.0.context_holds_fonts)(self.host(), context_id.0, ak::Span::new(font_ids)) }
-    }
-
-    pub fn staged_rasterization_has_fonts(&self, client: u64, token: u64, font_ids: &[u64]) -> bool {
-        // SAFETY: The host outlives this, and reads the IDs during the call.
-        unsafe { (self.0.staged_rasterization_has_fonts)(self.host(), client, token, ak::Span::new(font_ids)) }
     }
 
     /// Drops what the client staged under the token, without painting it.
@@ -1094,45 +1061,20 @@ impl RasterHost {
         }
     }
 
-    /// What keeps the fonts and the image frames that the commands draw, as they are now, if they draw any.
-    pub fn keep_canvas_2d_resources(
-        &self,
-        client: WebContentClientId,
-        summary: &Canvas2DTapeSummary,
-    ) -> Option<Canvas2DResources> {
-        if summary.font_ids.is_empty() && summary.image_frame_ids.is_empty() {
-            return None;
-        }
-        let mut fonts = FfiCppObject::default();
-        // SAFETY: The host outlives this, and hands over the object it writes.
-        let fonts = unsafe {
-            (self.0.keep_canvas_2d_fonts)(self.host(), client.0, ak::Span::new(&summary.font_ids), &raw mut fonts);
-            CppObject::adopt(fonts)
-        };
-        Some(Canvas2DResources {
-            fonts,
-            image_frames: self.4.image_frames_with_pixels(client, &summary.image_frame_ids),
-        })
-    }
-
     pub fn with_canvas_2d_resources(
         &self,
         client: WebContentClientId,
-        resources: Option<&Canvas2DResources>,
+        resources: Option<&DrawnResources>,
         draw: impl FnOnce(),
     ) {
         let Some(resources) = resources else {
             return draw();
         };
-        let fonts = resources
-            .fonts
-            .as_ref()
-            .map_or(std::ptr::null(), |fonts| fonts.as_ptr().cast_const());
         // SAFETY: The host outlives this, and the resources outlive the drawing with them.
-        unsafe { (self.0.set_canvas_2d_resources)(self.host(), client.0, fonts, &raw const resources.image_frames) };
+        unsafe { (self.0.set_canvas_2d_resources)(self.host(), client.0, resources) };
         draw();
         // SAFETY: The host outlives this.
-        unsafe { (self.0.set_canvas_2d_resources)(self.host(), client.0, std::ptr::null(), std::ptr::null()) };
+        unsafe { (self.0.set_canvas_2d_resources)(self.host(), client.0, std::ptr::null()) };
     }
 
     pub fn begin_canvas_2d_painting(

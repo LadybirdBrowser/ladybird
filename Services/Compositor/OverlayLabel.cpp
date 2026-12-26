@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <Compositor/ContextRasterTargets.h>
 #include <Compositor/FontSkia.h>
+#include <Compositor/OverlayLabel.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <core/SkFont.h>
@@ -13,37 +13,6 @@
 #include <core/SkFontTypes.h>
 
 namespace Compositor {
-
-bool ContextRasterTargets::describe_display_list_fonts(ReadonlySpan<Compositing::DisplayListFontDescription> descriptions, Compositing::RegisteredTypefaces const& registered_typefaces)
-{
-    if (!m_fonts.add_described_fonts_made_of_registered_typefaces(descriptions, registered_typefaces))
-        return false;
-    for (auto const& description : descriptions)
-        m_described_font_ids.set(description.id.value());
-    return true;
-}
-
-void ContextRasterTargets::retain_only_fonts(ReadonlySpan<u64> font_ids, bool keep_described_fonts)
-{
-    if (!keep_described_fonts)
-        m_described_font_ids.clear();
-    if (m_described_font_ids.is_empty()) {
-        m_raster_cache.forget_fonts(m_fonts.retain_only(font_ids));
-        return;
-    }
-
-    // A stack preparation completion can present a frame between a font description and the list that uses it.
-    Vector<u64> retained_ids { font_ids };
-    for (auto id : m_described_font_ids)
-        retained_ids.append(id);
-    m_raster_cache.forget_fonts(m_fonts.retain_only(retained_ids.span()));
-}
-
-void ContextRasterTargets::forget_images()
-{
-    m_raster_cache.forget_images();
-    m_overlay_raster_cache.forget_images();
-}
 
 static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_points)
 {
@@ -57,7 +26,7 @@ static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_poin
     return Gfx::FontDatabase::get("SerenitySans"_utf16_fly_string, font_size_in_points, 400, Gfx::FontWidth::Normal, 0);
 }
 
-void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*))
+void shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*))
 {
     RefPtr<Gfx::Font> font;
     if (font_family.has_value())
@@ -84,7 +53,7 @@ void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family,
     SkFontMetrics font_metrics;
     skia_font->getMetrics(&font_metrics);
     RustFFI::FfiOverlayLabel label {
-        .font_id = m_overlay_fonts.add(*font).value(),
+        .font = font.ptr(),
         .glyph_ids = glyph_ids.span(),
         .glyph_x_positions = glyph_x_positions.span(),
         .width = skia_font->measureText(text.characters_without_null_termination(), text.length(), SkTextEncoding::kUTF8),

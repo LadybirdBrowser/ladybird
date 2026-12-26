@@ -95,7 +95,7 @@ public:
     // Waits for the compositor to say that the sink's frame follows its clock, until the deadline if there is one.
     void bring_video_sink_up_to_date(Compositing::VideoSinkHandle, Optional<MonotonicTime> deadline);
     RefPtr<IPC::ThreadSafeMessagePoster> poster_while_compositor_is_reachable();
-    bool post_canvas_2d_stream_batch_fonts_and_image_frames(ReadonlySpan<Gfx::Font const*>, ReadonlySpan<Gfx::DecodedImageFrame const*>);
+    bool register_fonts_and_image_frames(ReadonlySpan<Gfx::Font const*>, ReadonlySpan<Gfx::DecodedImageFrame const*>);
     void did_fail_to_post_canvas_2d_message();
     bool register_image_frames(ReadonlySpan<Gfx::DecodedImageFrame const*>);
     bool can_send_message_to_compositor() const;

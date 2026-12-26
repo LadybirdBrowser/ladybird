@@ -31,9 +31,8 @@ use std::ptr::NonNull;
 use std::sync::OnceLock;
 
 unsafe extern "C" {
-    fn web_compositor_post_fonts_and_images(
+    fn web_compositor_register_fonts_and_images(
         poster: *mut c_void,
-        context_id: u64,
         fonts: *const *const c_void,
         font_count: usize,
         images: *const FfiDrawnImage,
@@ -43,15 +42,7 @@ unsafe extern "C" {
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
     fn web_compositor_post_screenshot_request(poster: *mut c_void, request: *mut c_void) -> bool;
     fn web_screenshot_request_destroy(request: *mut c_void);
-    fn web_compositor_stage_rasterization(
-        poster: *mut c_void,
-        token: u64,
-        fonts: *const *const c_void,
-        font_count: usize,
-        images: *const FfiDrawnImage,
-        image_count: usize,
-        target_bitmap: *const c_void,
-    ) -> bool;
+    fn web_compositor_stage_rasterization(poster: *mut c_void, token: u64, target_bitmap: *const c_void) -> bool;
 }
 
 /// Shared memory C++ made for a message, which the caller writes and then releases: `Web::Compositor::FfiSharedBuffer`.
@@ -93,15 +84,9 @@ impl CompositorPoster {
         self.0.try_post(message).expect("a message to the compositor encodes")
     }
 
-    /// Describes `fonts` to the compositor context `context_id` names and registers `images` with the
-    /// compositor, ahead of the display list or the visual context tree that draws them, and answers whether the
-    /// compositor could still be reached. The caller holds `images` until it has posted what draws them.
-    pub(crate) fn post_fonts_and_images(
-        &self,
-        context_id: CompositorContextId,
-        fonts: &[FontHandle],
-        images: &[DrawnImage],
-    ) -> bool {
+    /// Registers the typefaces of `fonts`, and `images`, with the compositor, ahead of the message that names them, and
+    /// answers whether the compositor could still be reached. The caller holds them until it has posted that message.
+    pub(crate) fn register_fonts_and_images(&self, fonts: &[FontHandle], images: &[DrawnImage]) -> bool {
         if fonts.is_empty() && images.is_empty() {
             return true;
         }
@@ -110,9 +95,8 @@ impl CompositorPoster {
         // SAFETY: This holds a reference to the poster, and the handles keep the fonts and images live for the call, in
         // which C++ takes references of its own.
         unsafe {
-            web_compositor_post_fonts_and_images(
+            web_compositor_register_fonts_and_images(
                 self.0.as_cpp_poster(),
-                context_id.0,
                 fonts.as_ptr(),
                 fonts.len(),
                 images.as_ptr(),
@@ -179,34 +163,15 @@ impl CompositorPoster {
         })
     }
 
-    /// Stages `fonts` and `images` for the rasterization `token` names, into `target_bitmap`, a shareable
-    /// `Gfx::Bitmap`, unless it is null for a snapshot, and answers whether the compositor could still be reached.
+    /// Stages `target_bitmap`, a shareable `Gfx::Bitmap` or null for a snapshot, for the rasterization `token` names, and
+    /// answers whether the compositor could still be reached.
     ///
     /// # Safety
     ///
     /// `target_bitmap` must be null or live for the call.
-    pub(crate) unsafe fn stage_rasterization(
-        &self,
-        token: u64,
-        fonts: &[FontHandle],
-        images: &[DrawnImage],
-        target_bitmap: *const c_void,
-    ) -> bool {
-        let fonts: Vec<*const c_void> = fonts.iter().map(FontHandle::as_raw).collect();
-        let images: Vec<FfiDrawnImage> = images.iter().map(DrawnImage::to_ffi).collect();
-        // SAFETY: This holds a reference to the poster, the handles keep the fonts and images live for the call, in
-        // which C++ takes references of its own, and the caller keeps any bitmap live for it.
-        unsafe {
-            web_compositor_stage_rasterization(
-                self.0.as_cpp_poster(),
-                token,
-                fonts.as_ptr(),
-                fonts.len(),
-                images.as_ptr(),
-                images.len(),
-                target_bitmap,
-            )
-        }
+    pub(crate) unsafe fn stage_rasterization(&self, token: u64, target_bitmap: *const c_void) -> bool {
+        // SAFETY: This holds a reference to the poster, and the caller keeps any bitmap live for the call.
+        unsafe { web_compositor_stage_rasterization(self.0.as_cpp_poster(), token, target_bitmap) }
     }
 
     /// The `IPC::ThreadSafeMessagePoster` this posts through, for C++ to post what it encodes.
@@ -427,9 +392,8 @@ mod ffi_test_stubs {
     use std::ffi::c_void;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_compositor_post_fonts_and_images(
+    extern "C" fn web_compositor_register_fonts_and_images(
         _: *mut c_void,
-        _: u64,
         _: *const *const c_void,
         _: usize,
         _: *const FfiDrawnImage,
@@ -455,15 +419,7 @@ mod ffi_test_stubs {
     extern "C" fn web_screenshot_request_destroy(_: *mut c_void) {}
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_compositor_stage_rasterization(
-        _: *mut c_void,
-        _: u64,
-        _: *const *const c_void,
-        _: usize,
-        _: *const FfiDrawnImage,
-        _: usize,
-        _: *const c_void,
-    ) -> bool {
+    extern "C" fn web_compositor_stage_rasterization(_: *mut c_void, _: u64, _: *const c_void) -> bool {
         true
     }
 }

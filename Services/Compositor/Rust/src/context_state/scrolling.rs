@@ -1057,8 +1057,6 @@ mod tests {
     unsafe extern "C" fn cancel_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn destroy_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn shape_overlay_label(
-        _: *mut c_void,
-        _: u64,
         _: bool,
         _: ak::Span<'_, u8>,
         _: f32,
@@ -1083,18 +1081,21 @@ mod tests {
         fn new(kind: AsyncScrollNodeKind) -> Self {
             // SAFETY: The callbacks do nothing.
             let host = unsafe {
-                Host::new(FfiCompositorCoreHost {
-                    host: std::ptr::null_mut(),
-                    worker_started,
-                    create_web_content_client,
-                    destroy_web_content_client,
-                    handle_message_from_web_content,
-                    set_font_service,
-                    set_timer,
-                    cancel_timer,
-                    destroy_timer,
-                    shape_overlay_label,
-                })
+                Host::new(
+                    FfiCompositorCoreHost {
+                        host: std::ptr::null_mut(),
+                        worker_started,
+                        create_web_content_client,
+                        destroy_web_content_client,
+                        handle_message_from_web_content,
+                        set_font_service,
+                        set_timer,
+                        cancel_timer,
+                        destroy_timer,
+                        shape_overlay_label,
+                    },
+                    Rc::default(),
+                )
             };
             let mut context = ContextState::new(
                 CompositorContextId(1),

@@ -585,7 +585,7 @@ impl CompositorCore {
         let Some(prepared_frame) = prepared_frame else {
             drop(presenting);
             if switched_lists {
-                self.keep_only_drawn_resources_inner(context_id, true);
+                self.keep_only_drawn_resources_inner(context_id);
             }
             return;
         };
@@ -624,7 +624,7 @@ impl CompositorCore {
             && self.frame_hand_off(context_id) == FrameHandOff::OnceGpuWorkIsScheduled;
         drop(presenting);
         if switched_lists {
-            self.keep_only_drawn_resources_inner(context_id, true);
+            self.keep_only_drawn_resources_inner(context_id);
         }
         if hands_off_early {
             self.raster.hand_off_once_gpu_work_is_scheduled(token);
@@ -915,7 +915,7 @@ impl CompositorCore {
             bound_presentation,
         );
         if outcome != StoreResizeOutcome::Unchanged && held_previous_list {
-            self.keep_only_drawn_resources_inner(context_id, true);
+            self.keep_only_drawn_resources_inner(context_id);
         }
         match outcome {
             StoreResizeOutcome::Unchanged | StoreResizeOutcome::ReallocatedOffscreen => {}
@@ -1044,7 +1044,7 @@ impl CompositorCore {
             keeps_purgeable_tiles |=
                 presenting.start_over(&self.raster, &self.host, id, publishing_presentation, purgeable_tiles);
             drop(presenting);
-            self.keep_only_drawn_resources_inner(id, true);
+            self.keep_only_drawn_resources_inner(id);
         }
         if keeps_purgeable_tiles {
             self.host.set_timer(

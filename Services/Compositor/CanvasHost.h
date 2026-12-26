@@ -43,13 +43,6 @@ namespace Compositor {
 
 sk_sp<SkImage> image_of_canvas_image_frame(Gfx::DecodedImageFrame const&, RefPtr<Gfx::SkiaBackendContext> const&);
 
-// The fonts that commands of 2D canvases name, as they were when the commands arrived.
-struct Canvas2DFonts {
-    AK_ALLOC_WITH_KMALLOC;
-
-    HashMap<u64, NonnullRefPtr<Gfx::Font const>> fonts;
-};
-
 class CanvasHost {
 public:
     explicit CanvasHost(RefPtr<Gfx::SkiaBackendContext>);
@@ -58,13 +51,7 @@ public:
     bool create_webgl_context(Compositing::CanvasId, OpenGLContext::WebGLVersion, OpenGLContext::DrawingBufferOptions, Gfx::IntSize);
     void destroy_webgl_context(Compositing::CanvasId);
 
-    [[nodiscard]] bool describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const&, Compositing::RegisteredTypefaces const&);
-    NonnullOwnPtr<Canvas2DFonts> keep_canvas_2d_fonts(ReadonlySpan<u64> font_ids) const;
-    void set_canvas_2d_resources(Canvas2DFonts const* fonts, DrawnResources const* drawn_resources)
-    {
-        m_canvas_2d_fonts = fonts;
-        m_canvas_2d_resources = drawn_resources;
-    }
+    void set_canvas_2d_resources(DrawnResources const* resources) { m_canvas_2d_resources = resources; }
     // The painter draws with the resources that are set when it does, and this host has to outlive it.
     NonnullOwnPtr<SkiaPainter> create_2d_painter(Gfx::PaintingSurface&);
     // Whether 2D canvases drew video frames on the GPU since the last call that they had not drawn before.
@@ -111,8 +98,6 @@ private:
     Canvas2DPainterResources m_painter_resources_on_gpu { *this, m_skia_backend_context };
     Canvas2DPainterResources m_painter_resources_in_memory { *this, nullptr };
     HashMap<Compositing::CanvasId, NonnullOwnPtr<OpenGLContext>> m_webgl_contexts;
-    DrawnFonts m_described_canvas_2d_fonts;
-    Canvas2DFonts const* m_canvas_2d_fonts { nullptr };
     DrawnResources const* m_canvas_2d_resources { nullptr };
 
     struct VideoFrameImage;

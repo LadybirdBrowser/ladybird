@@ -26,6 +26,7 @@ use crate::painting::vector_image_records::{VectorImageRecords, display_list_hol
 use crate::painting::visual_context::{SpatialData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::render_state::DocumentHost;
 use libcompositing_rust::display_list::raster_inside_context::{MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext};
+use libcompositing_rust::font_description::FontDescription;
 use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     CreateSnapshot, RasterizeDisplayList, RasterizeDisplayListWithoutReply,
@@ -219,9 +220,12 @@ pub(crate) fn rasterize(
         RasterTarget::Snapshot(..) => core::ptr::null(),
     };
     // SAFETY: The caller keeps a target bitmap live for the call.
-    if !unsafe { poster.stage_rasterization(token, &fonts, &images, target_bitmap) } {
+    if !poster.register_fonts_and_images(&fonts, &images)
+        || !unsafe { poster.stage_rasterization(token, target_bitmap) }
+    {
         return RasterizationOutcome::NotRasterized;
     }
+    let fonts = fonts.iter().map(FontDescription::of).collect();
     let posted = |was_posted| {
         if was_posted {
             RasterizationOutcome::Rasterized
@@ -232,6 +236,7 @@ pub(crate) fn rasterize(
     match target {
         RasterTarget::Bitmap(connection, _) => match connection.send_sync(RasterizeDisplayList {
             token,
+            fonts,
             display_list,
             visual_context_tree: tree,
             scroll_offsets,
@@ -242,6 +247,7 @@ pub(crate) fn rasterize(
         },
         RasterTarget::BitmapForCompositor(_) => posted(poster.post(RasterizeDisplayListWithoutReply {
             token,
+            fonts,
             display_list,
             visual_context_tree: tree,
             scroll_offsets,
@@ -249,6 +255,7 @@ pub(crate) fn rasterize(
         RasterTarget::Snapshot(size, inside_context) => posted(poster.post(CreateSnapshot {
             token,
             size,
+            fonts,
             display_list,
             visual_context_tree: tree,
             scroll_offsets,

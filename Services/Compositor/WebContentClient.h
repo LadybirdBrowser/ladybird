@@ -12,16 +12,13 @@
 #include <Compositor/CompositorState.h>
 #include <Compositor/CompositorWebContentServerEndpoint.h>
 #include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
-#include <LibCompositing/DisplayList/RegisteredTypefaces.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/RawAttachment.h>
 
 namespace Compositor {
 
-// What C++ keeps of a WebContent process, and the handlers of the messages that C++ still takes, which are about the fonts
-// that it draws with. Rust has the connection.
+// What C++ keeps of a WebContent process, and the handler of the message that C++ still takes. Rust has the connection.
 class WebContentClient final : public CompositorWebContentServerStub {
     AK_MAKE_NONCOPYABLE(WebContentClient);
     AK_MAKE_NONMOVABLE(WebContentClient);
@@ -40,20 +37,13 @@ private:
     virtual void did_misbehave(StringView message_name, StringView reason) override;
     void did_misbehave(StringView reason);
 
-    virtual void register_typeface(Compositing::TypefaceRegistration) override;
-    virtual void unregister_typeface(u64 typeface_id) override;
-    virtual void describe_display_list_fonts(Web::CompositorContextId, Vector<Compositing::DisplayListFontDescription>) override;
-    virtual void describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription>) override;
-    virtual void stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription>, Optional<Gfx::ShareableBitmap> target_bitmap) override;
+    virtual void stage_rasterization(u64 token, Optional<Gfx::ShareableBitmap> target_bitmap) override;
 
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override { VERIFY_NOT_REACHED(); }
-
-    bool owns_context(Web::CompositorContextId);
 
     CompositorState& m_compositor_state;
     WebContentClientId m_id;
     bool m_has_misbehaved { false };
-    Compositing::RegisteredTypefaces m_registered_typefaces;
     CanvasHost m_canvas_host;
 };
 

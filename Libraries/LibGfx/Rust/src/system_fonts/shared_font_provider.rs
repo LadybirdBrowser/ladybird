@@ -229,6 +229,10 @@ impl<Server: FontServer> SystemFontProvider for SharedFontProvider<Server> {
     fn system_ui_typeface(&self, kind: SystemUiFontKind, style: FfiFaceStyle) -> Option<Arc<Typeface>> {
         system_ui_typeface(kind, style)
     }
+
+    fn open_platform_font(&self, postscript_name: &str) -> Option<Arc<Typeface>> {
+        open_platform_font(&PlatformFontName(postscript_name.to_string()), None)
+    }
 }
 
 #[cfg(test)]

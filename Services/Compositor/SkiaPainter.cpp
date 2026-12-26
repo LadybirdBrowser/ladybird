@@ -48,6 +48,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
+#include <LibGfx/Font/Font.h>
 #include <private/SkGainmapShader.h>
 
 namespace Compositor {
@@ -75,22 +76,21 @@ static SkM44 to_skia_matrix4x4(Gfx::FloatMatrix4x4 const& matrix)
         matrix[3, 3]);
 }
 
-DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, DrawnFonts const& fonts, DisplayListRasterCache& raster_cache, DrawnResources const* drawn_resources)
+DisplayListPainterResources::DisplayListPainterResources(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, DrawnResources const& drawn_resources, DisplayListRasterCache& raster_cache)
     : m_skia_backend_context(move(skia_backend_context))
-    , m_fonts(fonts)
-    , m_raster_cache(raster_cache)
     , m_drawn_resources(drawn_resources)
+    , m_raster_cache(raster_cache)
 {
 }
 
 Gfx::Font const* DisplayListPainterResources::font(FontResourceId id) const
 {
-    return m_fonts.contains(id) ? &m_fonts.font(id) : nullptr;
+    return m_drawn_resources.font(id);
 }
 
 Optional<DrawnImageFrame> DisplayListPainterResources::image_frame(ImageFrameResourceId id) const
 {
-    return m_drawn_resources ? m_drawn_resources->image_frame(id) : OptionalNone {};
+    return m_drawn_resources.image_frame(id);
 }
 
 sk_sp<SkImage> DisplayListPainterResources::image_of_image_frame(Gfx::DecodedImageFrame const& frame, ImageFrameResourceId id) const
