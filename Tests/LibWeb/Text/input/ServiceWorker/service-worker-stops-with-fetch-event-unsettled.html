@@ -6,7 +6,7 @@
         // The worker requests one of these when it has run a fetch event once, so that the worker that runs again, and
         // this page, can tell from the server's request count.
         const ranURLs = {};
-        for (const id of ["subresource", "navigation"]) {
+        for (const id of ["subresource", "sharedworker", "twice", "retry", "navigation"]) {
             ranURLs[id] = await server.createEcho("GET", `/unsettled/ran-${id}`, {
                 status: 200,
                 headers: { "Content-Type": "text/plain" },
@@ -25,6 +25,14 @@
                     return;
                 event.respondWith((async () => {
                     const ranCount = await (await fetch(ranCountURLs[id])).json();
+                    if (id === "twice") {
+                        await fetch(ranURLs[ranCount > 0 ? "retry" : "twice"]);
+                        return new Promise(() => {});
+                    }
+                    if (ranCount > 0 && id === "sharedworker") {
+                        return new Response("onconnect = event => event.ports[0].postMessage(navigator.serviceWorker.controller !== null);",
+                            { headers: { "Content-Type": "text/javascript" } });
+                    }
                     if (ranCount > 0)
                         return new Response("The worker responded when it ran again");
                     await fetch(ranURLs[id]);
@@ -56,6 +64,30 @@
         await server.waitForRequest(ranURLs.subresource);
         internals.terminateServiceWorker(worker);
         println(`A fetch whose event was unsettled when the worker stopped: ${await fetched}`);
+
+        const sharedWorkerURL = await server.createEcho("GET", "/unsettled/shared-worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: 'onconnect = event => event.ports[0].postMessage("network fallback");',
+        });
+        const startSharedWorker = id => {
+            const shared = new frame.contentWindow.SharedWorker(sharedWorkerURL + "?unsettled=" + id);
+            return new Promise(resolve => {
+                shared.port.onmessage = event => resolve(event.data);
+                shared.onerror = () => resolve("error");
+            });
+        };
+        const connected = startSharedWorker("sharedworker");
+        await server.waitForRequest(ranURLs.sharedworker);
+        internals.terminateServiceWorker(worker);
+        println("The shared worker's script fetch was retried and it is controlled: " + (await connected));
+
+        const interruptedTwice = startSharedWorker("twice");
+        await server.waitForRequest(ranURLs.twice);
+        internals.terminateServiceWorker(worker);
+        await server.waitForRequest(ranURLs.retry);
+        internals.terminateServiceWorker(worker);
+        println("A shared worker whose retry was interrupted: " + (await interruptedTwice));
 
         const navigated = loadFrame(`${frameURL}?unsettled=navigation`);
         await server.waitForRequest(ranURLs.navigation);

@@ -1,5 +1,7 @@
 The frame is controlled: true
 A fetch whose event was unsettled when the worker stopped: The worker responded when it ran again
+The shared worker's script fetch was retried and it is controlled: true
+A shared worker whose retry was interrupted: error
 A navigation whose event was unsettled when the worker stopped: The page from the network
 Its document is controlled: false
 unregister(): true

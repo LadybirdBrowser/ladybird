@@ -213,12 +213,13 @@ private:
 
     struct HubFetchEvent {
         Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        WeakPtr<Web::ServiceWorker::FetchEventChannel> channel;
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
         Web::HTML::EnvironmentId reserved_client;
         Function<void(Web::ServiceWorker::FetchEventResult)> on_complete;
     };
     Optional<HubFetchEventId> handle_fetch(Optional<Partition> const&, Web::HTML::EnvironmentId const& reserved_client, Web::Fetch::Infrastructure::Request const&, NavigationFrame, Function<void(Web::ServiceWorker::FetchEventResult)> on_complete);
-    void service_worker_stopped_before_hub_fetch_event_settled(HubFetchEventId);
+    void service_worker_stopped_before_hub_fetch_event_settled(HubFetchEventId, Web::ServiceWorker::FetchEventRequest, Function<void(Web::ServiceWorker::FetchEventResult)> on_settled);
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker-client
     struct ControlledClient {
