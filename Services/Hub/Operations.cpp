@@ -599,9 +599,14 @@ void hub_extension_command_activated(View* view, Arguments::ExtensionCommandActi
     WebView::ExtensionActions::dispatch_command(*view, arguments.shortcut);
 }
 
-void hub_view_extension_omnibox_entered(View* view, u64 load_serial, Arguments::ViewExtensionOmniboxEntered& arguments)
+void hub_view_extension_omnibox_query(View* view, u64 load_serial, u64 query_id, Arguments::ViewExtensionOmniboxQuery& arguments)
 {
-    WebView::ExtensionOmnibox::enter(*view, load_serial, arguments.query, arguments.disposition);
+    WebView::ExtensionOmnibox::change(*view, load_serial, query_id, arguments.query);
+}
+
+void hub_view_extension_omnibox_entered(View* view, u64 load_serial, u64 suggestion_id, Arguments::ViewExtensionOmniboxEntered& arguments)
+{
+    WebView::ExtensionOmnibox::enter(*view, load_serial, arguments.query, arguments.disposition, suggestion_id);
 }
 
 void hub_extension_action_clicked(View* view, Arguments::ExtensionActionClicked& arguments)

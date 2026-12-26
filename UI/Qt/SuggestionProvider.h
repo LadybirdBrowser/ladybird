@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibWebView/Autocomplete.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/Omnibox.h>
 
 namespace Ladybird {
@@ -22,19 +23,21 @@ public:
     virtual ~SuggestionProvider() override;
 
     static void default_suggestion_changed(u64 load_serial, String const&);
+    static void suggestions_changed(u64 view_id, u64 load_serial, u64 query_id, Vector<WebView::ExtensionOmnibox::Suggestion>);
 
     virtual void query(WebView::AutocompleteQueryID, String, size_t max_suggestions) override;
     virtual void cancel() override;
-    virtual bool accept_extension_input(String const&, Optional<u64>) override;
+    virtual bool accept_extension_input(String const&, Optional<u64>, u64 suggestion_id) override;
     virtual void record_engagement(WebView::OmniboxEngagement) override;
 
 private:
     struct ExtensionInput {
+        u64 view_id;
         u64 load_serial;
         WebView::AutocompleteQueryID query_id;
         Vector<WebView::AutocompleteSuggestion> suggestions;
     };
-    void end_extension_input();
+    void end_extension_input(bool cancelled = true);
 
     Tab& m_tab;
     WebView::IsPrivate m_is_private;

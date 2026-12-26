@@ -92,7 +92,7 @@ public:
         ++cancel_count;
     }
 
-    virtual bool accept_extension_input(String const& text, Optional<u64> load_serial) override
+    virtual bool accept_extension_input(String const& text, Optional<u64> load_serial, u64) override
     {
         return on_accept_extension_input ? on_accept_extension_input(text, load_serial) : false;
     }

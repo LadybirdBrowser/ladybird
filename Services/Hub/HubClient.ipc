@@ -31,6 +31,7 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/DefaultBrowser.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FileDownloader.h>
@@ -225,6 +226,13 @@ struct Hub::DownloadState {
     bool is_waiting_to_retry;
     UnixDateTime created_time;
     Vector<WebView::FileDownloader::SegmentProgress> segments;
+}
+
+[ExistingCpp]
+struct WebView::ExtensionOmnibox::Suggestion {
+    u64 id;
+    String content;
+    String description;
 }
 
 struct Hub::ExtensionKeyword {
@@ -473,6 +481,7 @@ endpoint HubClient
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
     new_tab_page_override_changed(Optional<URL::URL> url) =|
+    extension_suggestions_changed(u64 view_id, u64 load_serial, u64 query_id, Vector<WebView::ExtensionOmnibox::Suggestion> suggestions) =|
     extension_default_suggestion_changed(u64 load_serial, String description) =|
     extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts, Vector<Hub::ExtensionKeyword> keywords) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|

@@ -268,6 +268,9 @@
     const missingPermissionFunctions = new WeakSetConstructor();
     const onCommand = makeEvent();
     const onCommandChanged = makeEvent();
+    const onOmniboxInputStarted = makeEvent();
+    const onOmniboxInputChanged = makeEvent();
+    const onOmniboxInputCancelled = makeEvent();
     const onOmniboxInputEntered = makeEvent();
     const onActionClicked = makeEvent();
     const onPanelOpened = makeEvent();
@@ -1633,6 +1636,18 @@
             dispatchEvent(onStartup, []);
             return;
         }
+        if (text === "omnibox.onInputStarted" || text === "omnibox.onInputCancelled") {
+            dispatchJSONEvent(
+                text === "omnibox.onInputStarted" ? onOmniboxInputStarted : onOmniboxInputCancelled,
+                json
+            );
+            return;
+        }
+        if (text === "omnibox.onInputChanged") {
+            const change = JSONParse(json);
+            callListeners(onOmniboxInputChanged.snapshot(), () => [change[0], items => suggest(change[1], items)]);
+            return;
+        }
         if (text === "omnibox.onInputEntered") {
             dispatchClick(id, onOmniboxInputEntered, JSONParse(json));
             return;
@@ -1955,6 +1970,24 @@
             call(ArrayPrototypePush, strings, value);
         }
         return strings;
+    }
+
+    // A listener can call suggest() more than once, even after the input has changed. The Hub
+    // decides which callbacks are current. Only send the fields that the address bar can show.
+    function suggest(token, items) {
+        if (!ArrayIsArray(items)) return;
+        const suggestions = [];
+        for (let i = 0; i < items.length && i < 32; ++i) {
+            const item = items[i];
+            const content = item?.content;
+            const description = item?.description;
+            if (typeof content !== "string" || typeof description !== "string") continue;
+            call(ArrayPrototypePush, suggestions, { content, description });
+        }
+        if (suggestions.length !== 0)
+            call(PromisePrototypeThen, request("omnibox", "suggest", [token, suggestions]), undefined, error =>
+                call(consoleError, console, `omnibox: ${errorMessage(error)}`)
+            );
     }
 
     // A single required dictionary. Only its own enumerable properties supply values,
@@ -3518,10 +3551,10 @@
                         error => call(consoleError, console, `omnibox.setDefaultSuggestion(): ${errorMessage(error)}`)
                     );
                 },
-                onInputStarted: makeEvent().event,
-                onInputChanged: makeEvent().event,
+                onInputStarted: onOmniboxInputStarted.event,
+                onInputChanged: onOmniboxInputChanged.event,
                 onInputEntered: onOmniboxInputEntered.event,
-                onInputCancelled: makeEvent().event,
+                onInputCancelled: onOmniboxInputCancelled.event,
                 onDeleteSuggestion: makeEvent().event,
             };
         }

@@ -5,6 +5,23 @@ First row: Search the library
 "bookshelf lamp" unclaimed: true
 "my books" unclaimed: true
 "books\ttitle" unclaimed: true
+Events: ["start","a"], tab: unavailable
+Suggestions: alpha
+Events: ["ab"], tab: unavailable
+Suggestions: abc, abcd
+Events: ["ab"], tab: unavailable
+Suggestions: abc, abcd
+Fresh suggestions when reopened: true
+Events: [""], tab: unavailable
+Suggestions: none
+After cancellation: 0 rows, tab: unavailable
+Events: ["start","many"], tab: unavailable
+Suggestions: 0, 1, 2, 3, 4, 5, 6
+Events: ["pick"], tab: unavailable
+Suggestions: One two three
+Selected label: Pick this
+Old row ignored: true
+Selected: ["One  two\nthree","currentTab"] in Library tab, 0 rows left
 Updated row: Last search: A Study in Scarlet
 ["A Study in Scarlet","currentTab"] in Library tab, same in chrome: true
 [" two spaces","newForegroundTab"] in Library tab, same in chrome: true

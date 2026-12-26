@@ -2039,7 +2039,10 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             reply("The extension has no address bar keyword"_string, {});
             break;
         }
-        ExtensionOmnibox::set_default_suggestion(*extension, move(answer.value));
+        if (function_name == "setDefaultSuggestion"sv)
+            ExtensionOmnibox::set_default_suggestion(*extension, move(answer.value));
+        else
+            ExtensionOmnibox::suggest(*extension, answer.value);
         reply({}, "null"_string);
         break;
     case ExtensionAPIAnswer::Kind::Notification:

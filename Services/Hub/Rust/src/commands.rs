@@ -487,6 +487,7 @@ impl Handler for Rc<Service> {
     // Extension commands and toolbar actions belong to tabs, never popups or picture-in-picture windows.
     view_commands! { tab {
         extension_command_activated => ExtensionCommandActivated,
+        view_extension_omnibox_query => ViewExtensionOmniboxQuery,
         view_extension_omnibox_entered => ViewExtensionOmniboxEntered,
     } }
 

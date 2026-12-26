@@ -52,6 +52,7 @@
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -205,6 +206,7 @@ ViewImplementation::~ViewImplementation()
     end_discard_request();
     ExtensionActions::view_will_close(*this);
     ExtensionMenus::view_will_close(*this);
+    ExtensionOmnibox::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());

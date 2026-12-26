@@ -605,6 +605,11 @@ void HubConnection::new_tab_page_override_changed(Optional<URL::URL> url)
     }
 }
 
+void HubConnection::extension_suggestions_changed(u64 view_id, u64 load_serial, u64 query_id, Vector<WebView::ExtensionOmnibox::Suggestion> suggestions)
+{
+    SuggestionProvider::suggestions_changed(view_id, load_serial, query_id, move(suggestions));
+}
+
 void HubConnection::extension_default_suggestion_changed(u64 load_serial, String description)
 {
     for (auto& entry : m_extension_keywords) {
