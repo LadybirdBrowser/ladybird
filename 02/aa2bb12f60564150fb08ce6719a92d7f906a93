@@ -1,0 +1,12 @@
+When a style change adds or removes a ::before or ::after box, Ladybird
+gives the new style to the anonymous boxes the element’s box keeps, in
+the layout tree build. Blink and WebKit give it to them as soon as the
+element’s own box takes its style: Blink’s LayoutBlock::StyleDidChange()
+calls PropagateStyleToAnonymousChildren(), and WebKit’s RenderBlock::
+styleDidChange() calls propagateStyleToAnonymousChildren(). That’s from
+reading their code. Gecko’s code for this wasn’t traced.
+
+In 546 combinations of inherited properties, pseudo-elements, and
+contents, each compared with a fresh box in the same style, Chrome
+159.0.8154.113 and Firefox 162.0.2 had no differences. WebKit 26.5 had
+two, both for text-indent with a block ::before ahead of the text.
