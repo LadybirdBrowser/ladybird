@@ -21,6 +21,7 @@ use liburl_rust::{
     url::ExcludeFragment,
 };
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
 use super::speculative_html_parser::{document_base_url, document_origin};
@@ -406,6 +407,11 @@ pub(super) fn navigate(
             // 4. Set initiatorBaseURLSnapshot to sourceDocument's document base URL.
             initiator_base_url_snapshot = document_base_url(source_document.cell());
         }
+    }
+
+    // AD-HOC: See is_url_too_long_to_navigate_to().
+    if is_url_too_long_to_navigate_to(url) {
+        return Ok(());
     }
 
     // AD-HOC: See is_too_deeply_nested_to_load(). Only a navigation without a document resource or response can be one

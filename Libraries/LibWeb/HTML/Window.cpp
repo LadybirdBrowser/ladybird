@@ -68,6 +68,7 @@
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Promise.h>
+#include <LibWebCommon/HTML/URLLength.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 
 namespace Web::Bindings {
@@ -371,7 +372,8 @@ WebIDL::ExceptionOr<Window::OpenedWindow> Window::window_open_steps_internal(Utf
         // NOTE: This is implemented in choose_a_navigable when creating the top level traversable.
 
         // 3. If urlRecord is null, then set urlRecord to a URL record representing about:blank.
-        if (!url_record.has_value())
+        // AD-HOC: Do the same for a URL that's too long.
+        if (!url_record.has_value() || is_url_too_long_to_navigate_to(*url_record))
             url_record = URL::about_blank();
 
         // 4. If urlRecord matches about:blank, then perform the URL and history update steps given targetNavigable's active document and urlRecord.

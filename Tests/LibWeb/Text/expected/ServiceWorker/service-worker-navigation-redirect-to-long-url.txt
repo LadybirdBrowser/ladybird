@@ -1,0 +1,3 @@
+?short: 1025 characters in the query, fragment inherited: true
+?short#long: 1025 characters in the query, fragment inherited: true
+?long: SecurityError
