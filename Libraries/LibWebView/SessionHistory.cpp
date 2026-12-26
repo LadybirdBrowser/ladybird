@@ -347,6 +347,88 @@ void TraversableSessionHistory::clear_the_forward_session_history()
     clear_forward_session_history_entries(m_entries, m_current_session_history_step);
 }
 
+static size_t size_in_bytes(Utf16View string)
+{
+    return string.length_in_code_units() * sizeof(char16_t);
+}
+
+static size_t size_in_bytes(URL::URL const& url)
+{
+    return url.serialize().bytes().size();
+}
+
+static size_t size_in_bytes(Web::HTML::SerializedPolicyContainer const& policy_container)
+{
+    size_t size = 0;
+    for (auto const& policy : policy_container.csp_list) {
+        size += policy.pre_parsed_policy_string.bytes().size();
+        for (auto const& directive : policy.directives) {
+            for (auto const& value : directive.value)
+                size += size_in_bytes(value);
+        }
+    }
+    return size;
+}
+
+// The size of everything in an entry that a page can make as long as it wants. A document state counts for each entry
+// that has it, since each entry's descriptor is sent with a copy of it (but without its nested histories).
+static size_t size_in_bytes(CanonicalSessionHistoryEntry const& entry)
+{
+    auto const& document_state = *entry.document_state;
+
+    auto size = size_in_bytes(entry.url);
+    size += entry.classic_history_api_state.data.size();
+    size += entry.navigation_api_state.data.size();
+    if (entry.directive_state_value.has_value())
+        size += entry.directive_state_value->bytes().size();
+    if (document_state.about_base_url.has_value())
+        size += size_in_bytes(*document_state.about_base_url);
+    if (auto const* referrer = document_state.request_referrer.get_pointer<URL::URL>())
+        size += size_in_bytes(*referrer);
+    if (auto const* policy_container = document_state.history_policy_container.get_pointer<Web::HTML::SerializedPolicyContainer>())
+        size += size_in_bytes(*policy_container);
+    size += size_in_bytes(document_state.navigable_target_name);
+
+    document_state.resource.visit(
+        [](Empty) { },
+        [&](Utf16String const& srcdoc) { size += size_in_bytes(srcdoc); },
+        [&](Web::HTML::POSTResource const& post_resource) {
+            if (post_resource.request_body.has_value())
+                size += post_resource.request_body->size();
+        });
+    return size;
+}
+
+size_t TraversableSessionHistory::size_in_bytes() const
+{
+    Vector<Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> const*> entry_lists { &m_entries };
+    size_t size = 0;
+
+    for (size_t i = 0; i < entry_lists.size(); ++i) {
+        auto const* entries = entry_lists[i];
+        for (auto const& entry : *entries) {
+            size += WebView::size_in_bytes(*entry);
+            for (auto const& nested_history : entry->document_state->nested_histories) {
+                if (!entry_lists.contains_slow(&nested_history.entries))
+                    entry_lists.append(&nested_history.entries);
+            }
+        }
+    }
+    return size;
+}
+
+// AD-HOC: The spec puts no limit on the size of the session history. Past ours, remove the oldest steps, but none from
+//         step_to_keep on.
+void TraversableSessionHistory::remove_the_oldest_steps_past_the_maximum_size(i32 step_to_keep)
+{
+    auto steps = used_steps();
+    for (size_t i = 1; i < steps.size() && steps[i] <= step_to_keep; ++i) {
+        if (size_in_bytes() <= m_maximum_size_in_bytes)
+            return;
+        clear_back_session_history_entries(m_entries, steps[i]);
+    }
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-cross-document-navigation, step 9
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-same-document-navigation, step 5
 i32 TraversableSessionHistory::push_session_history_entry(CanonicalNavigable const& navigable, NonnullRefPtr<CanonicalSessionHistoryEntry> entry)
@@ -372,6 +454,8 @@ i32 TraversableSessionHistory::push_session_history_entry(CanonicalNavigable con
     if (auto steps = used_steps(); steps.size() > 50)
         clear_back_session_history_entries(m_entries, steps[steps.size() - 50]);
 
+    remove_the_oldest_steps_past_the_maximum_size(m_current_session_history_step);
+
     return target_step;
 }
 
@@ -392,7 +476,6 @@ bool TraversableSessionHistory::replace_session_history_entry(CanonicalNavigable
     // 2. Set historyEntry's step to entryToReplace's step.
     entry->step = entry_to_replace.step;
     *existing_entry = move(entry);
-
     return true;
 }
 

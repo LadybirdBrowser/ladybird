@@ -22,6 +22,10 @@ namespace WebView {
 
 inline constexpr size_t MAX_NESTED_HISTORY_DEPTH = 16;
 
+// The entries of one navigable go to its process in one message, and those of the top-level traversable to the UI. A
+// message can hold at most 4 GiB, and the state of an entry can still grow after the entry was added.
+inline constexpr size_t MAX_SESSION_HISTORY_SIZE_IN_BYTES = 512 * MiB;
+
 // NB: The UI process holds the traversable's session history, so that it survives WebContent process swaps and crash
 //     recovery. Entries cross to WebContent and to session storage as descriptors.
 //
@@ -49,6 +53,7 @@ public:
     [[nodiscard]] Optional<i32> step_at_delta_from(i32 used_step, int delta) const;
     size_t current_top_level_entry_index() const;
 
+    void set_maximum_size_in_bytes_for_testing(size_t size) { m_maximum_size_in_bytes = size; }
     bool initialize_for_testing(Vector<Web::HTML::SessionHistoryEntryDescriptor>, Vector<i32> used_steps, size_t current_used_step_index);
     [[nodiscard]] ErrorOr<void> restore_from_ui_snapshot(Vector<Web::HTML::SessionHistoryEntryDescriptor> entries, Vector<i32> used_steps, size_t current_used_step_index, Function<Web::HTML::CrossProcessId()> allocate_cross_process_id, Vector<Web::HTML::CrossProcessId> const& document_states_holding_local_file_content = {});
     bool remove_nested_history(CanonicalNavigable const& parent_navigable, Web::HTML::CrossProcessId parent_document_state_id, Web::HTML::CrossProcessId child_navigable_id);
@@ -59,6 +64,7 @@ public:
     // Replaces entry_to_replace in navigable's session history entries with entry, at its step. Changes nothing if
     // entry_to_replace is not among them.
     bool replace_session_history_entry(CanonicalNavigable const&, CanonicalSessionHistoryEntry const& entry_to_replace, NonnullRefPtr<CanonicalSessionHistoryEntry>);
+    void remove_the_oldest_steps_past_the_maximum_size(i32 step_to_keep);
     void update_directive_state_value(Web::HTML::CrossProcessId, Optional<String>);
     Vector<Web::HTML::SessionHistoryEntryDescriptor> entries() const;
     Vector<Web::HTML::CrossProcessId> document_states_holding_local_file_content() const;
@@ -85,6 +91,8 @@ public:
     [[nodiscard]] CanonicalSessionHistoryEntry* top_level_entry_for_step(i32 step) const;
 
 private:
+    size_t size_in_bytes() const;
+
     // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-session-history-entries
     Vector<NonnullRefPtr<CanonicalSessionHistoryEntry>> m_entries;
 
@@ -92,6 +100,8 @@ private:
     // NB: A step that removing a navigable or replacing an entry made unused stays until applying the history step
     //     resolves it to the used step at or before it, as getting the used step does.
     i32 m_current_session_history_step { 0 };
+
+    size_t m_maximum_size_in_bytes { MAX_SESSION_HISTORY_SIZE_IN_BYTES };
 };
 
 struct SessionHistorySnapshot {
