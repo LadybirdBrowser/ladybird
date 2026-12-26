@@ -44,6 +44,11 @@ pub fn date_picker_closed(cx: impl OnMainThread, input: &NodeCell, value: Option
     date_time_fields::date_picker_closed(&mut main_thread, input, value);
 }
 
+/// The picker of the input element closed without an answer, along with the document that opened it.
+pub fn picker_withdrawn(cx: impl OnMainThread, input: &NodeCell) {
+    input_state::set_is_open(main_thread_and_node(cx, input).1, false);
+}
+
 /// The user closed the drop-down box of the select or input element, having chosen the item with the ID, if any. Runs
 /// script.
 pub fn select_dropdown_closed(cx: impl OnMainThread, element: &NodeCell, chosen_id: Option<u32>) {
