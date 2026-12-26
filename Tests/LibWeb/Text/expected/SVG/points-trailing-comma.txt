@@ -1,0 +1,16 @@
+polyline "1,2 3,4 5,6": 3, animated: 3
+polyline "1,2 3,4 5,6,": 0, animated: 0
+polyline "1 2, 3 4 , ": 0, animated: 0
+polyline "1 2,": 0, animated: 0
+polyline "1 2 ": 1, animated: 1
+polyline "1 2 3": 1, animated: 1
+polyline "1 2 3,": 1, animated: 1
+polyline "1 2,3 4": 2, animated: 2
+polygon "1,2 3,4 5,6": 3, animated: 3
+polygon "1,2 3,4 5,6,": 0, animated: 0
+polygon "1 2, 3 4 , ": 0, animated: 0
+polygon "1 2,": 0, animated: 0
+polygon "1 2 ": 1, animated: 1
+polygon "1 2 3": 1, animated: 1
+polygon "1 2 3,": 1, animated: 1
+polygon "1 2,3 4": 2, animated: 2

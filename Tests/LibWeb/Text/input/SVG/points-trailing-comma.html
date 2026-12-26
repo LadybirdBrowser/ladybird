@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const name of ["polyline", "polygon"]) {
+            const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+            const { points, animatedPoints } = element;
+            for (const value of ["1,2 3,4 5,6", "1,2 3,4 5,6,", "1 2, 3 4 , ", "1 2,", "1 2 ", "1 2 3", "1 2 3,", "1 2,3 4"]) {
+                element.setAttribute("points", value);
+                println(`${name} ${JSON.stringify(value)}: ${points.numberOfItems}, animated: ${animatedPoints.numberOfItems}`);
+            }
+        }
+    });
+</script>

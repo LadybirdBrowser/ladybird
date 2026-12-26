@@ -105,7 +105,10 @@ fn parse_points(input: Input<'_>) -> Vec<[f32; 2]> {
             return Vec::new();
         };
         points.push([x, y]);
-        parser.parse_optional_comma_whitespace();
+        // INTEROP: Firefox and WebKit require another coordinate after a comma following a complete pair.
+        if parser.parse_optional_comma_whitespace() && parser.done() {
+            return Vec::new();
+        }
     }
     points
 }
@@ -274,13 +277,8 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
         }
         parser.consume();
         transforms.push(Transform { kind, values });
-        parser.parse_whitespace();
-        if parser.current_ascii() == Some(b',') {
-            parser.consume();
-            parser.parse_whitespace();
-            if parser.done() {
-                return None;
-            }
+        if parser.parse_optional_comma_whitespace() && parser.done() {
+            return None;
         }
     }
     Some(transforms)
