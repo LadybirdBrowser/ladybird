@@ -16,6 +16,7 @@ use liburl_rust::url::{ExcludeFragment, default_port_for_scheme};
 use serde_json::{Map, Value, json};
 
 use super::parse_url;
+use super::tabs::optional_string;
 use super::web_request::DocumentKey;
 
 /// The events of the API.
@@ -503,6 +504,23 @@ pub fn handle_frames_request(function: &str, arguments: &[Value], frames: &[Fram
     let [Value::Object(details)] = arguments else {
         return Err("The details are not an object".to_owned());
     };
+    if function == "getFrame"
+        && let Some(document_id) = optional_string(details, "documentId")?
+    {
+        let optional_id = |key| match details.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => value.as_u64().map(Some).ok_or_else(|| format!("{key} is not valid")),
+        };
+        let tab_id = optional_id("tabId")?;
+        let frame_id = optional_id("frameId")?;
+        // A document that went away or that belongs to another frame or tab gives the same answer.
+        let found = frames.iter().find(|frame| {
+            frame.document_id.eq_ignore_ascii_case(document_id)
+                && tab_id.is_none_or(|id| id == frame.tab_id)
+                && frame_id.is_none_or(|id| id == frame.frame_id)
+        });
+        return Ok(found.map_or(Value::Null, frame_json).to_string());
+    }
     let tab_id = details
         .get("tabId")
         .and_then(Value::as_u64)
@@ -519,7 +537,7 @@ pub fn handle_frames_request(function: &str, arguments: &[Value], frames: &[Fram
                 .ok_or("The frame ID is not valid")?;
             Ok(frames_of_tab
                 .find(|frame| frame.frame_id == frame_id)
-                .map_or(Value::Null, |frame| frame_json(frame))
+                .map_or(Value::Null, frame_json)
                 .to_string())
         }
         "getAllFrames" => Ok(Value::Array(frames_of_tab.map(frame_json).collect()).to_string()),

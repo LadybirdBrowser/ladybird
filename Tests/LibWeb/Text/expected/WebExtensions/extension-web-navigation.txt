@@ -27,6 +27,10 @@ document before commit: undefined
 same document through history updates: true
 same parent through navigations: true
 new document on navigation: true
+by document: true
+by frame and document: true
+wrong tab: null, wrong frame: null, replaced document: null
+invalid document: null
 missing frame: null
 missing tab: Invalid tab ID: 1000000000
 onBeforeNavigate: refused
