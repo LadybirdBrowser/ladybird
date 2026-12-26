@@ -1294,13 +1294,14 @@ pub(crate) fn parse_calculated_numeric_value_allowing_size_keyword(
         values,
         crate::css::parser::calc_parser::CalcParserContext {
             percentages_resolve_as,
-            // AD-HOC: Number contexts keep accepting percentages, which a later type check can still
-            //         resolve or reject (for example, a ratio of two percentages is a number).
+            // AD-HOC: A ratio of two percentages can still resolve to a number.
+            // INTEROP: Chromium and Firefox disallow percentages anywhere in z-index calculations.
             allow_percentages: percentages_resolve_as.is_some()
                 || matches!(
                     value_type,
-                    VALUE_TYPE_NUMBER | VALUE_TYPE_INTEGER | VALUE_TYPE_PERCENTAGE | VALUE_TYPE_OPACITY_VALUE
-                ),
+                    VALUE_TYPE_NUMBER | VALUE_TYPE_PERCENTAGE | VALUE_TYPE_OPACITY_VALUE
+                )
+                || (value_type == VALUE_TYPE_INTEGER && property != property_id::Z_INDEX),
             property,
             random_function_index: context.random_function_index,
             allowed_color_channels: 0,
