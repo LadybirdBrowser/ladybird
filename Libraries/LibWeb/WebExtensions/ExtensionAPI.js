@@ -3124,9 +3124,21 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
         // NB: A stub. Neither the Hub nor the UI knows how long the user has been idle, so the user is always active.
         if (hasPermission("idle")) {
+            function detectionInterval(method, args) {
+                atMostArguments(`idle.${method}`, 1, null, method === "queryState")(args);
+                const seconds = args[0];
+                if (!NumberIsSafeInteger(seconds) || seconds < 15 || (isChrome && seconds > 0x7fffffff))
+                    throw new TypeErrorConstructor(`Invalid detection interval for idle.${method}.`);
+                return seconds;
+            }
             api.idle = {
-                queryState: stubFunction(takesCallbacks, () => "active"),
-                setDetectionInterval: nothing,
+                queryState: promiseFunction(takesCallbacks, args => {
+                    detectionInterval("queryState", args);
+                    return new PromiseConstructor(resolve => resolve("active"));
+                }),
+                setDetectionInterval(...args) {
+                    detectionInterval("setDetectionInterval", args);
+                },
                 onStateChanged: makeEvent().event,
             };
         }

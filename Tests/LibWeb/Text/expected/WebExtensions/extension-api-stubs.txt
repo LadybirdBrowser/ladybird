@@ -63,6 +63,11 @@ notifications events: true
 idle.queryState(): resolves "active"
 idle.setDetectionInterval(): undefined
 idle.onStateChanged: true
+idle.queryState() callback: active
+idle.queryState() throws: true
+idle.queryState() large interval: true, string
+idle.setDetectionInterval() throws: true
+idle.setDetectionInterval() large interval: true, undefined
 management.getSelf(): true, Basic test extension, 1.0, extension, true
 management.getSelf().permissions: true, hosts: true
 management.getAll: undefined
