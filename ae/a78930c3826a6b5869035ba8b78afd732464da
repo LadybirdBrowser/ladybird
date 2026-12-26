@@ -1,0 +1,17 @@
+Ladybird applies HSTS to a name with a trailing dot as to one without:
+for the policies that sites send, and for the preload list.
+
+Chrome 159, Firefox 162, and WebKit 26.5 all do that for the hosts of
+their preload lists. For policies that sites send, Chrome does it, too,
+no matter which of the two forms sent the policy. Firefox and WebKit
+weren’t compared for those by running them, since neither kept a policy
+from a server with a test certificate. By its source, Firefox does it:
+nsSiteSecurityService uses CanonicalizeHostname() for its preload list,
+and to store and look up what sites send.
+
+For a name with two trailing dots, which can’t be resolved, Firefox
+applies HSTS, as Ladybird does. Chrome fails the request, and WebKit
+sends it without HTTPS.
+
+Cookies of the two forms stay apart, as in Chrome and Firefox. WebKit
+shares them.
