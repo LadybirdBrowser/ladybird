@@ -28,12 +28,13 @@ use liburl_rust::{
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
-use super::browsing_context::BrowsingContextRef;
+use super::browsing_context::{BrowsingContextRef, RawNullableBrowsingContextRef};
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
+use super::web_view_hints::WebViewHints;
 use super::window_proxy::WindowProxyCore;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
-use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
+use crate::dom::document::{inclusive_ancestor_navigables, inclusive_descendant_navigables, is_fully_active};
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
 use crate::dom::hooks;
 use crate::dom::node::NodeCell;
@@ -62,12 +63,42 @@ unsafe extern "C" {
     /// Tells the Hub process that the navigation of `navigable` with the ID `navigation_id`, the raw word of a string,
     /// stopped.
     fn web_html_local_navigable_report_navigation_stopped(navigable: RawLocalNavigableRef, navigation_id: usize);
-    /// The first return value of applying the rules for choosing a navigable, or null. `name` is the raw word of a string.
-    fn web_html_local_navigable_choose_a_navigable(
+    fn web_html_local_navigable_should_block_pop_ups(navigable: RawLocalNavigableRef) -> bool;
+    /// Writes `window_type`, and returns a web view to pass to [`web_html_create_a_new_top_level_traversable`] once, or
+    /// returns null. `name` is the raw word of a string.
+    fn web_html_local_navigable_request_a_new_web_view(
         navigable: RawLocalNavigableRef,
         name: usize,
         no_opener: bool,
         activate_tab: ActivateTab,
+        hints: &FfiWebViewHints<'_>,
+        window_type: &mut WindowType,
+    ) -> *mut c_void;
+    fn web_html_create_a_new_top_level_traversable(
+        web_view: NonNull<c_void>,
+        opener: RawNullableBrowsingContextRef,
+        popup_sandboxing_flags: SandboxingFlagSet,
+    ) -> RawLocalNavigableRef;
+    /// `navigable` must be an HTML::LocalTraversableNavigable.
+    fn web_html_local_navigable_set_is_created_by_web_content(
+        navigable: RawLocalNavigableRef,
+        is_created_by_web_content: bool,
+    );
+    /// The target name of `navigable`, a string that the caller owns.
+    fn web_html_navigable_target_name(navigable: RawNavigableRef) -> usize;
+    /// Calls `receive` with the navigable that each top-level browsing context in the group of that of `navigable`, a
+    /// top-level traversable, is active in.
+    fn web_html_navigable_for_each_top_level_navigable_in_browsing_context_group(
+        navigable: RawNavigableRef,
+        context: *mut c_void,
+        receive: ReceiveNavigable,
+    );
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_browsing_context_is_auxiliary(navigable: RawNavigableRef) -> bool;
+    /// The navigable that the opener browsing context of the active browsing context of `navigable`, which must be an
+    /// HTML::RemoteNavigable, is active in, or null.
+    fn web_html_remote_navigable_active_browsing_context_opener_navigable(
+        navigable: RawNavigableRef,
     ) -> RawNullableNavigableRef;
     /// The active HTML::WindowProxy of `navigable`, which must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_window_proxy(navigable: RawNavigableRef) -> *mut c_void;
@@ -119,6 +150,29 @@ pub enum UserNavigationInvolvement {
     BrowserUI,
     Activation,
     None,
+}
+
+/// The windowType that the rules for choosing a navigable return, laid out as HTML::WindowType.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowType {
+    ExistingOrNone,
+    NewAndUnrestricted,
+    NewWithNoOpener,
+}
+
+#[repr(C)]
+pub struct FfiWebViewHints<'a> {
+    popup: bool,
+    width: Option<&'a i32>,
+    height: Option<&'a i32>,
+    screen_x: Option<&'a i32>,
+    screen_y: Option<&'a i32>,
+}
+
+struct NewWebView {
+    web_view: NonNull<c_void>,
+    window_type: WindowType,
 }
 
 /// Laid out as HTML::ActivateTab.
@@ -653,6 +707,83 @@ impl NavigableRef {
         anything_is_delaying_the_load_event(document)
     }
 
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-target
+    pub fn target_name(self) -> Utf16String {
+        // SAFETY: The navigable is live, and C++ returns an owned string.
+        unsafe { Utf16String::from_raw_owned(web_html_navigable_target_name(self)) }
+    }
+
+    fn active_browsing_context_is_auxiliary(self) -> bool {
+        match self.as_local() {
+            Some(navigable) => navigable
+                .active_browsing_context()
+                .is_some_and(BrowsingContextRef::is_auxiliary),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => unsafe { web_html_remote_navigable_active_browsing_context_is_auxiliary(self) },
+        }
+    }
+
+    fn active_browsing_context_opener_navigable(self) -> Option<NavigableRef> {
+        match self.as_local() {
+            Some(navigable) => navigable.active_browsing_context()?.opener_navigable(),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => unsafe { web_html_remote_navigable_active_browsing_context_opener_navigable(self) }.into(),
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#familiar-with
+    // AD-HOC: Stated on the navigables whose active browsing contexts are compared, since the browsing context of a
+    //         navigable another process hosts is there, while what the algorithm needs is replicated here.
+    pub fn is_familiar_with(self, other: NavigableRef) -> bool {
+        // A browsing context A is familiar with a second browsing context B if the following algorithm returns true:
+        let a = self;
+        let b = other;
+        let a_origin = a
+            .active_document_origin()
+            .expect("the navigable has an active document");
+
+        // 1. If A's active document's origin is same origin with B's active document's origin, then return true.
+        if b.active_document_origin()
+            .is_some_and(|b_origin| a_origin.is_same_origin(&b_origin))
+        {
+            return true;
+        }
+
+        // 2. If A's top-level browsing context is B, then return true.
+        if a.top_level_traversable() == b {
+            return true;
+        }
+
+        // 3. If B is an auxiliary browsing context and A is familiar with B's opener browsing context, then return true.
+        if b.active_browsing_context_is_auxiliary()
+            && b.active_browsing_context_opener_navigable()
+                .is_some_and(|opener_navigable| a.is_familiar_with(opener_navigable))
+        {
+            return true;
+        }
+
+        // 4. If there exists an ancestor browsing context of B whose active document has the same origin as the active
+        //    document of A, then return true.
+        // NOTE: This includes the case where A is an ancestor browsing context of B.
+
+        // If B's active document is not fully active then it cannot have ancestor browsing context
+        if !b.active_document_is_fully_active() {
+            return false;
+        }
+
+        if b.inclusive_ancestors().skip(1).any(|ancestor| {
+            ancestor
+                .active_document_origin()
+                .expect("the parent of a navigable has an active document")
+                .is_same_origin(&a_origin)
+        }) {
+            return true;
+        }
+
+        // 5. Return false.
+        false
+    }
+
     fn one_permitted_sandboxed_navigator(self) -> Option<NavigableRef> {
         match self.as_local() {
             Some(navigable) => navigable
@@ -694,18 +825,269 @@ impl LocalNavigableRef {
         unsafe { WindowProxyCore::of(window_proxy) }.window()
     }
 
-    /// The first return value of applying the rules for choosing a navigable given `name`, the navigable and `no_opener`.
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
-    pub(super) fn choose_a_navigable(
+    fn request_a_new_web_view(
         self,
-        _: &mut MainThread<'_>,
         name: &Utf16String,
         no_opener: bool,
         activate_tab: ActivateTab,
-    ) -> Option<NavigableRef> {
-        // SAFETY: The navigable is live, and the name lives for the call.
-        unsafe { web_html_local_navigable_choose_a_navigable(self, name.raw_identity(), no_opener, activate_tab) }
-            .into()
+        hints: &WebViewHints,
+    ) -> Option<NewWebView> {
+        let hints = FfiWebViewHints {
+            popup: hints.popup,
+            width: hints.width.as_ref(),
+            height: hints.height.as_ref(),
+            screen_x: hints.screen_x.as_ref(),
+            screen_y: hints.screen_y.as_ref(),
+        };
+        let mut window_type = WindowType::ExistingOrNone;
+        // SAFETY: The navigable is live, and the name and the hints live for the call.
+        let web_view = unsafe {
+            web_html_local_navigable_request_a_new_web_view(
+                self,
+                name.raw_identity(),
+                no_opener,
+                activate_tab,
+                &hints,
+                &mut window_type,
+            )
+        };
+        NonNull::new(web_view).map(|web_view| NewWebView { web_view, window_type })
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    pub(crate) fn choose_a_navigable(
+        self,
+        main_thread: &mut MainThread<'_>,
+        name: &Utf16String,
+        no_opener: bool,
+        activate_tab: ActivateTab,
+        hints: &WebViewHints,
+    ) -> (Option<NavigableRef>, WindowType) {
+        // 1. Let chosen be null.
+        let mut chosen = None;
+
+        // 2. Let windowType be "existing or none".
+        let mut window_type = WindowType::ExistingOrNone;
+
+        // 3. Let sandboxingFlagSet be currentNavigable's active document's active sandboxing flag set.
+        let sandboxing_flag_set = self.active_document_sandboxing_flag_set();
+
+        // 4. If name is the empty string or an ASCII case-insensitive match for "_self", then set chosen to currentNavigable.
+        if name.is_empty() || name.as_units().eq_ignore_ascii_case("_self") {
+            chosen = Some(*self);
+        }
+        // 5. Otherwise, if name is an ASCII case-insensitive match for "_parent", set chosen to currentNavigable's parent,
+        //    if any, and currentNavigable otherwise.
+        else if name.as_units().eq_ignore_ascii_case("_parent") {
+            chosen = Some(self.parent().unwrap_or(*self));
+        }
+        // 6. Otherwise, if name is an ASCII case-insensitive match for "_top", set chosen to currentNavigable's traversable
+        //    navigable.
+        else if name.as_units().eq_ignore_ascii_case("_top") {
+            chosen = Some(self.top_level_traversable());
+        }
+        // 7. Otherwise, if name is not an ASCII case-insensitive match for "_blank", then set chosen to the result of
+        //    finding a navigable by target name given name and currentNavigable.
+        else if !name.as_units().eq_ignore_ascii_case("_blank") {
+            chosen = self.find_a_navigable_by_target_name(name);
+        }
+
+        // 8. If chosen is null, then a new top-level traversable is being requested, and what happens depends on the user
+        //    agent's configuration and abilities — it is determined by the rules given for the first applicable option
+        //    from the following list:
+        if chosen.is_none() {
+            // --> If currentNavigable's active window does not have transient activation and the user agent has been
+            //     configured to not show popups (i.e., the user agent has a "popup blocker" enabled)
+            if let Some(active_window) = self.active_window()
+                && !hooks::has_transient_activation(main_thread, active_window)
+                // SAFETY: The navigable is live.
+                && unsafe { web_html_local_navigable_should_block_pop_ups(self) }
+            {
+                // FIXME: The user agent may inform the user that a popup has been blocked.
+                ak::dbgln!("Pop-up blocked!");
+            }
+            // --> If sandboxingFlagSet has the sandboxed auxiliary navigation browsing context flag set
+            else if sandboxing_flag_set.contains(SandboxingFlagSet::SANDBOXED_AUXILIARY_NAVIGATION) {
+                // FIXME: The user agent may report to a developer console that a popup has been blocked.
+                ak::dbgln!("Pop-up blocked!");
+            }
+            // --> If the user agent has been configured such that in this instance it will create a new top-level traversable
+            // NB: The Hub process runs this branch for the traversable it creates, and returns windowType. The renderer
+            //     runs it too, for its page of the traversable.
+            else if let Some(NewWebView {
+                web_view,
+                window_type: new_window_type,
+            }) = self.request_a_new_web_view(name, no_opener, activate_tab, hints)
+            {
+                // 1. Consume user activation of currentNavigable's active window.
+                let active_window = self.active_window().expect("the navigable has an active window");
+                hooks::consume_user_activation(main_thread, active_window);
+
+                // 2. Set windowType to "new and unrestricted".
+                // NB: The Hub process runs steps 2 to 4, as it creates the traversable with or without an opener, and
+                //     returns windowType.
+                window_type = new_window_type;
+
+                // 3. Let currentDocument be currentNavigable's active document.
+                // 4. If currentDocument's opener policy's value is "same-origin" or "same-origin-plus-COEP", and
+                //    currentDocument's origin is not same origin with currentDocument's relevant settings object's
+                //    top-level origin:
+                //    1. Set noopener to true.
+                //    2. Set name to "_blank".
+                //    3. Set windowType to "new with no opener".
+                // NOTE: In the presence of an opener policy, nested documents that are cross-origin with their top-level
+                //       browsing context's active document always set noopener to true.
+                let no_opener = no_opener || window_type == WindowType::NewWithNoOpener;
+
+                // 5. Let targetName be the empty string.
+                // 6. If name is not an ASCII case-insensitive match for "_blank", then set targetName to name.
+                // NB: The Hub process gives chosen its target name.
+
+                // 9. If sandboxingFlagSet's sandbox propagates to auxiliary browsing contexts flag is set, then all the
+                //    flags that are set in sandboxingFlagSet must be set in chosen's active browsing context's popup
+                //    sandboxing flag set.
+                // AD-HOC: Done as chosen is created, so that its initial about:blank document is sandboxed.
+                //         See https://github.com/whatwg/html/issues/13334
+                let popup_sandboxing_flags = if sandboxing_flag_set
+                    .contains(SandboxingFlagSet::SANDBOX_PROPAGATES_TO_AUXILIARY_BROWSING_CONTEXTS)
+                {
+                    sandboxing_flag_set
+                } else {
+                    SandboxingFlagSet::default()
+                };
+
+                // FIXME: Pass currentNavigable in steps 7 and 8.1, as the openerNavigableForWebDriver parameter.
+                let traversable = if no_opener {
+                    // 7. If noopener is true, then set chosen to the result of creating a new top-level traversable given
+                    //    null, targetName, and currentNavigable.
+                    // SAFETY: The web view is passed once.
+                    unsafe { web_html_create_a_new_top_level_traversable(web_view, None, popup_sandboxing_flags) }
+                } else {
+                    // 8. Otherwise:
+                    //    1. Set chosen to the result of creating a new top-level traversable given currentNavigable's
+                    //       active browsing context, targetName, and currentNavigable.
+                    let opener = self.active_browsing_context();
+                    // SAFETY: The web view is passed once, and the opener is live.
+                    unsafe { web_html_create_a_new_top_level_traversable(web_view, opener, popup_sandboxing_flags) }
+                };
+                chosen = Some(*traversable);
+
+                // 8.2. If sandboxingFlagSet's sandboxed navigation browsing context flag is set, then set chosen's active
+                //      browsing context's one permitted sandboxed navigator to currentNavigable's active browsing context.
+                // AD-HOC: For a noopener popup too, or a sandboxed document could not navigate the popup a target=_blank
+                //         link opens. See https://github.com/whatwg/html/issues/12297
+                if sandboxing_flag_set.contains(SandboxingFlagSet::SANDBOXED_NAVIGATION) {
+                    traversable
+                        .active_browsing_context()
+                        .expect("a new traversable has an active browsing context")
+                        .set_the_one_permitted_sandboxed_navigator(self.active_browsing_context());
+                }
+
+                // 10. Set chosen's is created by web content to true.
+                // SAFETY: The traversable is live.
+                unsafe { web_html_local_navigable_set_is_created_by_web_content(traversable, true) };
+            }
+
+            // FIXME: --> If the user agent has been configured such that in this instance it will choose currentNavigable
+            //            Set chosen to currentNavigable.
+
+            // FIXME: --> If the user agent has been configured such that in this instance it will not find a navigable
+            //            Do nothing.
+        }
+
+        // 9. Return chosen and windowType.
+        (chosen, window_type)
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#find-a-navigable-by-target-name
+    fn find_a_navigable_by_target_name(self, name: &Utf16String) -> Option<NavigableRef> {
+        // 1. Let currentDocument be currentNavigable's active document.
+        let current_document = self.active_document().expect("the navigable has an active document");
+
+        // 2. Let sourceSnapshotParams be the result of snapshotting source snapshot params given currentDocument.
+        // SAFETY: The document is live.
+        let source_snapshot_params = unsafe { web_html_snapshot_source_snapshot_params(Some(current_document).into()) };
+
+        // 3. Let subtreesToSearch be an implementation-defined choice of one of the following:
+        //    - « currentNavigable's traversable navigable, currentNavigable »
+        //    - the inclusive ancestor navigables of currentDocument
+        // FIXME: Decide which to use, or wait until the spec picks one.
+        let subtrees_to_search = inclusive_ancestor_navigables(current_document);
+
+        // 4. For each subtreeToSearch of subtreesToSearch, in reverse order:
+        for subtree_to_search in subtrees_to_search.iter().rev() {
+            // 1. Let documentToSearch be subtreeToSearch's active document.
+            // 2. For each navigable of the inclusive descendant navigables of documentToSearch:
+            // NB: An ancestor's document is in the process hosting it. Its inclusive descendant navigables are the subtree
+            //     the Hub process replicates here, with this page's own navigables among them.
+            for navigable in rooted_navigable(subtree_to_search).active_document_inclusive_descendant_navigables() {
+                let navigable = rooted_navigable(&navigable);
+
+                // 1. If currentNavigable is not allowed by sandboxing to navigate navigable given sourceSnapshotParams,
+                //    then optionally continue.
+                if !allowed_by_sandboxing_to_navigate(*self, navigable, &source_snapshot_params) {
+                    continue;
+                }
+
+                // 2. If navigable's target name is name, then return navigable.
+                if navigable.target_name() == *name {
+                    return Some(navigable);
+                }
+            }
+        }
+
+        // 5. Let currentTopLevelBrowsingContext be currentNavigable's active browsing context's top-level browsing context.
+        let current_top_level_traversable = self.top_level_traversable();
+
+        // 6. Let group be currentTopLevelBrowsingContext's group.
+        // NB: The Hub process holds the group. It represents the group's top-level browsing contexts here by the
+        //     navigables they are active in: those this process hosts, and stand-ins for the rest.
+        // SAFETY: The traversable is live.
+        let group = root_navigables(|context, receive| unsafe {
+            web_html_navigable_for_each_top_level_navigable_in_browsing_context_group(
+                current_top_level_traversable,
+                context,
+                receive,
+            );
+        });
+
+        // 7. For each topLevelBrowsingContext of group's browsing context set, in an implementation-defined order (the user
+        //    agent should pick a consistent ordering, such as the most recently opened, most recently focused, or more
+        //    closely related):
+        for top_level_traversable in &group {
+            let top_level_traversable = rooted_navigable(top_level_traversable);
+
+            // 1. If currentTopLevelBrowsingContext is topLevelBrowsingContext, then continue.
+            if top_level_traversable.id() == current_top_level_traversable.id() {
+                continue;
+            }
+
+            // 2. Let documentToSearch be topLevelBrowsingContext's active document.
+            // 3. For each navigable of the inclusive descendant navigables of documentToSearch:
+            for navigable in top_level_traversable.active_document_inclusive_descendant_navigables() {
+                let navigable = rooted_navigable(&navigable);
+
+                // 1. If currentNavigable's active browsing context is not familiar with navigable's active browsing
+                //    context, then continue.
+                if !self.is_familiar_with(navigable) {
+                    continue;
+                }
+
+                // 2. If currentNavigable is not allowed by sandboxing to navigate navigable given sourceSnapshotParams,
+                //    then optionally continue.
+                if !allowed_by_sandboxing_to_navigate(*self, navigable, &source_snapshot_params) {
+                    continue;
+                }
+
+                // 3. If navigable's target name is name, then return navigable.
+                if navigable.target_name() == *name {
+                    return Some(navigable);
+                }
+            }
+        }
+
+        // 8. Return null.
+        None
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
@@ -1314,6 +1696,17 @@ pub unsafe extern "C" fn rust_html_navigable_is_ancestor_of(
     other: RawNavigableRef,
 ) -> bool {
     navigable.is_ancestor_of(other)
+}
+
+/// # Safety
+///
+/// As for [`rust_html_navigable_is_ancestor_of`], and `navigable` must have an active document.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_is_familiar_with(
+    navigable: RawNavigableRef,
+    other: RawNavigableRef,
+) -> bool {
+    navigable.is_familiar_with(other)
 }
 
 /// # Safety

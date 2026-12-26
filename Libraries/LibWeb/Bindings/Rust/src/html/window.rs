@@ -29,7 +29,7 @@ use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::dom::bindings::{self as dom_bindings, CloseWatcherManager, OnMainThreadByContract};
 use libweb_rust::dom::find_in_page;
 use libweb_rust::domurl;
-use libweb_rust::html::navigable::{NavigateParams, UserNavigationInvolvement};
+use libweb_rust::html::navigable::{NavigateParams, UserNavigationInvolvement, WindowType};
 use libweb_rust::html::navigable_container::url_matches_about_blank;
 use libweb_rust::html::tokenized_features::{
     TokenizedFeatures, check_if_a_popup_window_is_requested, parse_boolean_feature, tokenize_open_features,
@@ -76,7 +76,7 @@ use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSou
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
 use crate::html::navigable::{
-    CppNavigable, NavigablesByTargetName, WindowType, document_tree_child_navigable_target_name_property_set,
+    CppNavigable, NavigablesByTargetName, document_tree_child_navigable_target_name_property_set,
 };
 use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
 use crate::html::navigation::{Navigation, SameDocumentNavigationKind, perform_url_and_history_update_steps};
@@ -918,6 +918,18 @@ pub extern "C" fn web_html_run_activation_notification_steps(
     notify_page_client: NotifyPageClient,
 ) {
     Window::run_activation_notification_steps(document.vm(), &CppDocument::from_lent(document), notify_page_client);
+}
+
+/// For Rust/src/html/navigable.rs.
+#[unsafe(no_mangle)]
+extern "C" fn web_html_has_transient_activation(window: &LentCppCell<cpp_class::Window>) -> bool {
+    CppWindow::from_lent(window).has_transient_activation()
+}
+
+/// For Rust/src/html/navigable.rs.
+#[unsafe(no_mangle)]
+extern "C" fn web_html_consume_user_activation(window: &LentCppCell<cpp_class::Window>) {
+    CppWindow::from_lent(window).consume_user_activation();
 }
 
 #[unsafe(no_mangle)]

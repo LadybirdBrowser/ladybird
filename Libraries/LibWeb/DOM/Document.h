@@ -858,7 +858,6 @@ public:
     Vector<GC::Root<HTML::Navigable>> descendant_navigables() const;
     Vector<GC::Root<HTML::Navigable>> inclusive_descendant_navigables() const;
     Vector<GC::Root<HTML::Navigable>> ancestor_navigables() const;
-    Vector<GC::Root<HTML::Navigable>> inclusive_ancestor_navigables() const;
     Vector<GC::Root<HTML::Navigable>> document_tree_child_navigables() const;
 
     [[nodiscard]] bool has_been_destroyed() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::HasBeenDestroyed); }

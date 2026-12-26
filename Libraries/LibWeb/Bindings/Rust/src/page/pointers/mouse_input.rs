@@ -1046,7 +1046,7 @@ impl Pointers {
         // FIXME: Currently cannot spawn a new top-level browsing context for new tab operations, because the
         //        new top-level browsing context would be in another process. To fix this, there needs to be
         //        some way to be able to communicate with browsing contexts in remote WebContent processes, and
-        //        then step 8 of this algorithm needs to be implemented in LocalNavigable::choose_a_navigable:
+        //        then step 8 of this algorithm needs to be implemented in LocalNavigableRef::choose_a_navigable:
         //        https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
         if let Some(link) = link {
             outcome.activated_link = link.as_ptr();

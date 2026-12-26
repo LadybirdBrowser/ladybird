@@ -18,7 +18,7 @@ use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::html::browsing_context::BrowsingContextRef;
 use libweb_rust::html::navigable::{
-    LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation, SourceSnapshotParams,
+    LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation, SourceSnapshotParams, WindowType,
     allowed_by_sandboxing_to_navigate,
 };
 use libweb_rust::html::web_view_hints::WebViewHints;
@@ -31,37 +31,13 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::dom::document::{CppDocument, document_from};
 
-/// The windowType that the rules for choosing a navigable return, laid out as HTML::WindowType.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub(crate) enum WindowType {
-    ExistingOrNone,
-    #[allow(dead_code, reason = "C++ makes NewAndUnrestricted")]
-    NewAndUnrestricted,
-    NewWithNoOpener,
-}
-
 unsafe extern "C" {
     fn web_html_local_navigable_reload(navigable: *mut c_void);
-    fn web_html_navigable_target_name(navigable: *mut c_void) -> usize;
     fn web_html_navigable_container_name_is(navigable: *mut c_void, name: usize) -> bool;
-    /// Returns the chosen navigable, or null.
-    fn web_html_navigable_choose_a_navigable(
-        navigable: *mut c_void,
-        name: usize,
-        no_opener: bool,
-        popup: bool,
-        width: Option<&i32>,
-        height: Option<&i32>,
-        screen_x: Option<&i32>,
-        screen_y: Option<&i32>,
-        window_type: &mut WindowType,
-    ) -> *mut c_void;
     fn web_html_remote_navigable_request_set_opener(navigable: *mut c_void, opener: *mut c_void);
     fn web_html_navigable_set_target_name(navigable: *mut c_void, name: usize);
     fn web_html_navigable_set_closing(navigable: *mut c_void, is_closing: bool);
     fn web_html_navigable_is_script_closable(navigable: *mut c_void) -> bool;
-    fn web_html_navigable_is_familiar_with(navigable: *mut c_void, other: *mut c_void) -> bool;
     fn web_html_navigable_definitely_close(navigable: *mut c_void);
     fn web_html_navigable_stop_loading(navigable: *mut c_void);
     fn web_html_navigable_report_opener_browsing_context(navigable: *mut c_void);
@@ -261,8 +237,7 @@ impl CppNavigable {
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-target
     pub(crate) fn target_name(&self) -> Utf16String {
-        // SAFETY: The navigable is live, and LibWeb returns an owned string.
-        unsafe { Utf16String::from_raw_owned(web_html_navigable_target_name(self.0.as_ptr())) }
+        self.as_navigable_ref().target_name()
     }
 
     pub(crate) fn target_name_is(&self, name: &Utf16FlyString) -> bool {
@@ -292,22 +267,15 @@ impl CppNavigable {
         no_opener: bool,
         hints: &WebViewHints,
     ) -> (Option<CppNavigable>, WindowType) {
-        let mut window_type = WindowType::ExistingOrNone;
-        // SAFETY: The navigable is live, the arguments are lent for the call, and LibWeb returns null or a live navigable.
-        unsafe {
-            let chosen = web_html_navigable_choose_a_navigable(
-                self.0.as_ptr(),
-                name.raw_identity(),
-                no_opener,
-                hints.popup,
-                hints.width.as_ref(),
-                hints.height.as_ref(),
-                hints.screen_x.as_ref(),
-                hints.screen_y.as_ref(),
-                &mut window_type,
-            );
-            ((!chosen.is_null()).then(|| Self::from_raw(chosen)), window_type)
-        }
+        // SAFETY: A navigable is used on the main thread.
+        let main_thread = unsafe { OnMainThreadByContract::new() };
+        let (chosen, window_type) =
+            dom_bindings::choose_a_navigable(main_thread, self.as_local_navigable_ref(), name, no_opener, hints);
+        // SAFETY: The chosen navigable is live.
+        (
+            chosen.map(|chosen| unsafe { Self::from_raw(chosen.as_ptr()) }),
+            window_type,
+        )
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
@@ -372,8 +340,7 @@ impl CppNavigable {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#familiar-with
     // NB: The navigable must be local.
     pub(crate) fn is_familiar_with(&self, other: &CppNavigable) -> bool {
-        // SAFETY: Both navigables are live.
-        unsafe { web_html_navigable_is_familiar_with(self.0.as_ptr(), other.0.as_ptr()) }
+        self.as_navigable_ref().is_familiar_with(other.as_navigable_ref())
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#definitely-close-a-top-level-traversable

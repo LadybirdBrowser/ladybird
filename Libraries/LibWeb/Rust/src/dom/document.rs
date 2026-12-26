@@ -1228,7 +1228,7 @@ pub(crate) fn ancestor_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#inclusive-ancestor-navigables
-fn inclusive_ancestor_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
+pub(crate) fn inclusive_ancestor_navigables(document: NodeRef) -> Vec<ForeignCellRoot> {
     // FIXME: The document's node navigable should not be null here. But we currently do not implement the "unload a
     //        document and its descendants" steps correctly, and the navigable becomes null during unloading. We are
     //        essentially destroying the document too early. See: https://github.com/LadybirdBrowser/ladybird/issues/7825
@@ -1341,20 +1341,6 @@ pub unsafe extern "C" fn rust_dom_document_ancestor_navigables(
     let (_, document) = document.enter();
     // SAFETY: Guaranteed by the caller.
     unsafe { lend_navigables(&ancestor_navigables(document), context, receive) };
-}
-
-/// # Safety
-///
-/// `receive` must take `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_inclusive_ancestor_navigables(
-    document: EntryNode<'_>,
-    context: *mut c_void,
-    receive: ReceiveNavigable,
-) {
-    let (_, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { lend_navigables(&inclusive_ancestor_navigables(document), context, receive) };
 }
 
 /// # Safety

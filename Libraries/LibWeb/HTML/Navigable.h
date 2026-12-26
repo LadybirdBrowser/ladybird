@@ -73,7 +73,6 @@ public:
     virtual Optional<u64> browsing_context_group_id() const = 0;
     virtual Optional<URL::URL> active_document_url() const = 0;
     virtual Optional<URL::Origin> active_document_origin() const = 0;
-    virtual bool active_document_is_fully_active() const = 0;
     virtual bool active_window_has_sticky_activation() const = 0;
     virtual bool active_document_is_completely_loaded() const = 0;
     virtual bool active_document_is(DOM::Document const&) const = 0;
@@ -85,7 +84,6 @@ public:
     virtual Optional<URL::Origin> active_document_top_level_origin() const = 0;
     virtual OpenerPolicy const& active_document_opener_policy() const = 0;
     virtual bool active_browsing_context_is_auxiliary() const = 0;
-    virtual GC::Ptr<Navigable> active_browsing_context_opener_navigable() const = 0;
 
     virtual ReplicatedContainerState container_state() const = 0;
     bool container_is_in_document_tree() const { return container_state().element.is_in_document_tree; }

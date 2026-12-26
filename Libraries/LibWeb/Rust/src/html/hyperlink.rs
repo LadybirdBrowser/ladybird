@@ -67,6 +67,7 @@ use crate::html::navigable::{
 use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::web_view_hints::WebViewHints;
 use crate::html::window::WindowCore;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::row_reads::RowIdentities;
@@ -1100,7 +1101,14 @@ fn follow_the_hyperlink(
     };
     let Some(target_navigable) = node_navigable(subject)
         .expect("a fully active document has a node navigable")
-        .choose_a_navigable(main_thread, &target_attribute_value, noopener, activate_tab)
+        .choose_a_navigable(
+            main_thread,
+            &target_attribute_value,
+            noopener,
+            activate_tab,
+            &WebViewHints::default(),
+        )
+        .0
     else {
         return;
     };

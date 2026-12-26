@@ -165,7 +165,7 @@ void RemoteWindow::close()
         traversable->is_script_closable()
 
         // the incumbent global object's browsing context is familiar with browsingContext; and
-        && incumbent_navigable->is_familiar_with(*traversable)
+        && DOM::RustFFI::rust_html_navigable_is_familiar_with(incumbent_navigable.ptr(), traversable.ptr())
 
         // the incumbent global object's navigable is allowed by sandboxing to navigate thisTraversable, given sourceSnapshotParams,
         && incumbent_navigable->allowed_by_sandboxing_to_navigate(*traversable, source_snapshot_params))

@@ -38,7 +38,6 @@
 #include <LibWeb/HTML/SourceSnapshotParams.h>
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
 #include <LibWeb/HTML/TargetSnapshotParams.h>
-#include <LibWeb/HTML/TokenizedFeatures.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Painting/ScrollSnap.h>
@@ -46,7 +45,6 @@
 #include <LibWeb/XHR/FormDataEntry.h>
 #include <LibWebCommon/Bindings/CSS.h>
 #include <LibWebCommon/Bindings/Navigation.h>
-#include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/InitialInsertion.h>
@@ -57,8 +55,6 @@
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 #include <LibWebCommon/HTML/UserAgentInitiated.h>
 #include <LibWebCommon/HTML/VisibilityState.h>
-#include <LibWebCommon/HTML/WebViewHints.h>
-#include <LibWebCommon/HTML/WindowType.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Painting {
@@ -166,7 +162,6 @@ public:
 
     virtual Optional<URL::URL> active_document_url() const override;
     virtual Optional<URL::Origin> active_document_origin() const override;
-    virtual bool active_document_is_fully_active() const override;
     virtual bool active_window_has_sticky_activation() const override;
     virtual bool active_document_is_completely_loaded() const override;
     virtual bool active_document_is(DOM::Document const&) const override;
@@ -176,7 +171,6 @@ public:
     virtual OpenerPolicy const& active_document_opener_policy() const override;
     virtual Optional<u64> browsing_context_group_id() const override;
     virtual bool active_browsing_context_is_auxiliary() const override;
-    virtual GC::Ptr<Navigable> active_browsing_context_opener_navigable() const override;
     virtual ReplicatedContainerState container_state() const override;
     ReplicatedNavigableState replicated_state() const;
     HostedNavigableState hosted_state() const;
@@ -193,16 +187,6 @@ public:
     [[nodiscard]] virtual GC::Ptr<DOM::Node> currently_focused_area() override;
     // What currently_focused_area() would be with system focus.
     [[nodiscard]] GC::Ptr<DOM::Node> focused_area_regardless_of_system_focus();
-
-    struct ChosenNavigable {
-        GC::Ptr<Navigable> navigable;
-        WindowType window_type;
-    };
-
-    ChosenNavigable choose_a_navigable(Utf16View name, TokenizedFeature::NoOpener no_opener, ActivateTab = ActivateTab::Yes, WebViewHints const& = {});
-
-    GC::Ptr<Navigable> find_a_navigable_by_target_name(Utf16View name);
-    bool is_familiar_with(Navigable&);
 
     enum class Traversal {
         Tag

@@ -311,7 +311,9 @@ pub use crate::html::media_data::{
     register_media_element_ops,
 };
 use crate::html::named_properties;
-use crate::html::navigable::{self as html_navigable, LocalNavigableRef, NavigableRef, NavigateParams, SecurityError};
+use crate::html::navigable::{
+    self as html_navigable, ActivateTab, LocalNavigableRef, NavigableRef, NavigateParams, SecurityError, WindowType,
+};
 use crate::html::navigable_container::node_navigable;
 use crate::html::option;
 pub use crate::html::option::OptionMember;
@@ -339,6 +341,7 @@ use crate::html::text_control;
 pub use crate::html::text_control::SelectionMode;
 use crate::html::the_end;
 use crate::html::title;
+use crate::html::web_view_hints::WebViewHints;
 use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
@@ -5209,6 +5212,18 @@ pub unsafe fn begin_upgrading_an_element(
 /// The custom element registry of `element`, or null.
 pub fn custom_element_registry_of_element(cx: impl OnMainThread, element: &NodeCell) -> RawCustomElementRegistry {
     custom_element_registry::look_up_a_custom_element_registry(node(cx, element)).into()
+}
+
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+pub fn choose_a_navigable(
+    cx: impl OnMainThread,
+    navigable: LocalNavigableRef,
+    name: &ak::Utf16String,
+    no_opener: bool,
+    hints: &WebViewHints,
+) -> (Option<NavigableRef>, WindowType) {
+    let mut main_thread = main_thread(cx);
+    navigable.choose_a_navigable(&mut main_thread, name, no_opener, ActivateTab::Yes, hints)
 }
 
 /// Navigates `navigable` to `url` using `source_document`. Can run script.

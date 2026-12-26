@@ -32,14 +32,11 @@ void web_html_navigation_params_set_up_a_window_environment_settings_object(Navi
 void web_html_navigation_params_set_active_service_worker(NavigationParams const&, EnvironmentSettingsObject&);
 
 // Called by Bindings/Rust/src/html/navigable.rs.
-FlatPtr web_html_navigable_target_name(Navigable const&);
 bool web_html_navigable_container_name_is(Navigable const&, FlatPtr name);
 void web_html_navigable_set_target_name(LocalNavigable&, FlatPtr name);
-Navigable* web_html_navigable_choose_a_navigable(LocalNavigable&, FlatPtr name, bool no_opener, bool popup, i32 const* width, i32 const* height, i32 const* screen_x, i32 const* screen_y, WindowType*);
 void web_html_remote_navigable_request_set_opener(RemoteNavigable&, Navigable const& opener);
 void web_html_navigable_set_closing(LocalNavigable&, bool);
 bool web_html_navigable_is_script_closable(LocalNavigable&);
-bool web_html_navigable_is_familiar_with(LocalNavigable&, Navigable&);
 void web_html_navigable_definitely_close(LocalNavigable&);
 void web_html_navigable_stop_loading(LocalNavigable&);
 void web_html_navigable_report_opener_browsing_context(LocalNavigable&);
@@ -95,34 +92,10 @@ void web_html_navigation_params_set_active_service_worker(NavigationParams const
     settings_object.active_service_worker = navigation_params.initialization.active_service_worker;
 }
 
-FlatPtr web_html_navigable_target_name(Navigable const& navigable)
-{
-    return Utf16String { navigable.target_name() }.to_raw_leaked();
-}
-
 bool web_html_navigable_container_name_is(Navigable const& navigable, FlatPtr raw_name)
 {
     auto container_name = navigable.container_name();
     return container_name.has_value() && container_name->raw_identity() == raw_name;
-}
-
-Navigable* web_html_navigable_choose_a_navigable(LocalNavigable& navigable, FlatPtr raw_name, bool no_opener, bool popup, i32 const* width, i32 const* height, i32 const* screen_x, i32 const* screen_y, WindowType* window_type)
-{
-    auto device_pixels = [](i32 const* value) -> Optional<DevicePixels> {
-        if (!value)
-            return {};
-        return DevicePixels { *value };
-    };
-    WebViewHints hints;
-    hints.popup = popup;
-    hints.width = device_pixels(width);
-    hints.height = device_pixels(height);
-    hints.screen_x = device_pixels(screen_x);
-    hints.screen_y = device_pixels(screen_y);
-    auto name = Utf16String::from_raw(raw_name);
-    auto chosen = navigable.choose_a_navigable(name, no_opener ? TokenizedFeature::NoOpener::Yes : TokenizedFeature::NoOpener::No, ActivateTab::Yes, hints);
-    *window_type = chosen.window_type;
-    return chosen.navigable.ptr();
 }
 
 void web_html_remote_navigable_request_set_opener(RemoteNavigable& navigable, Navigable const& opener)
@@ -145,11 +118,6 @@ void web_html_navigable_set_closing(LocalNavigable& navigable, bool is_closing)
 bool web_html_navigable_is_script_closable(LocalNavigable& navigable)
 {
     return navigable.is_script_closable();
-}
-
-bool web_html_navigable_is_familiar_with(LocalNavigable& navigable, Navigable& other)
-{
-    return navigable.is_familiar_with(other);
 }
 
 void web_html_navigable_definitely_close(LocalNavigable& navigable)

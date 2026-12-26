@@ -67,6 +67,7 @@ use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group;
 use crate::html::select::for_each_option;
+use crate::html::web_view_hints::WebViewHints;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
@@ -515,7 +516,14 @@ pub(crate) fn submit_entry_list(
     // 23. If targetNavigable is null, then return.
     let Some(target_navigable) = node_navigable(form_document)
         .expect("a form that can navigate has a node navigable")
-        .choose_a_navigable(main_thread, &target, noopener, ActivateTab::Yes)
+        .choose_a_navigable(
+            main_thread,
+            &target,
+            noopener,
+            ActivateTab::Yes,
+            &WebViewHints::default(),
+        )
+        .0
     else {
         return;
     };

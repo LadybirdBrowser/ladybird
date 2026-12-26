@@ -2105,6 +2105,12 @@ extern "C" Node* web_html_create_the_browsing_context_and_document_of_a_containe
 // Defined in Bindings/Rust/src/html/navigable.rs.
 extern "C" void web_html_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
 
+// Defined in Bindings/Rust/src/html/window.rs.
+extern "C" {
+bool web_html_has_transient_activation(void* window);
+void web_html_consume_user_activation(void* window);
+}
+
 extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
 
 void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, u64 request_id, double* anchor)
@@ -2260,6 +2266,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .finalize_canvas = web_html_canvas_element_finalize,
         .create_a_new_browsing_context_and_document = web_html_create_the_browsing_context_and_document_of_a_container,
         .inform_the_navigation_api_about_aborting_navigation = web_html_inform_the_navigation_api_about_aborting_navigation,
+        .has_transient_activation = web_html_has_transient_activation,
+        .consume_user_activation = web_html_consume_user_activation,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
