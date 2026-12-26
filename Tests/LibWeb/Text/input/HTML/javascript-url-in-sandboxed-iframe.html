@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        window.ran = {};
+
+        function addFrame() {
+            const frame = document.createElement("iframe");
+            document.body.append(frame);
+            frame.contentDocument.body.textContent = "first";
+            return frame;
+        }
+
+        const urlFor = name => `javascript:parent.ran[${JSON.stringify(name)}] = true; "<p>second"`;
+
+        // A frame that isn't sandboxed runs its javascript: URL after the others, so they're all done once it loads.
+        async function waitForNavigations() {
+            const frame = addFrame();
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.src = urlFor("not sandboxed");
+            await loaded;
+            frame.remove();
+        }
+
+        const cases = {
+            "allow-scripts added": name => {
+                const frame = addFrame();
+                frame.sandbox = "allow-scripts";
+                frame.src = urlFor(name);
+                return frame;
+            },
+            "allow-scripts allow-same-origin added": name => {
+                const frame = addFrame();
+                frame.sandbox = "allow-scripts allow-same-origin";
+                frame.src = urlFor(name);
+                return frame;
+            },
+            "allow-scripts added once the navigation has started": name => {
+                const frame = addFrame();
+                frame.src = urlFor(name);
+                frame.sandbox = "allow-scripts";
+                return frame;
+            },
+            "allow-scripts removed once the navigation has started": name => {
+                const frame = addFrame();
+                frame.sandbox = "allow-scripts";
+                frame.src = urlFor(name);
+                frame.removeAttribute("sandbox");
+                return frame;
+            },
+        };
+        for (const [name, run] of Object.entries(cases)) {
+            const frame = run(name);
+            await waitForNavigations();
+            println(`${name}: ran: ${name in ran}, document: ${frame.contentDocument?.body.textContent}`);
+            frame.remove();
+        }
+
+        const name = "sandboxed from the start";
+        addEventListener("message", () => (ran[name] = true));
+        const frame = document.createElement("iframe");
+        frame.sandbox = "allow-scripts";
+        frame.src = `javascript:parent.postMessage("ran", "*")`;
+        let loadCount = 0;
+        frame.addEventListener("load", () => ++loadCount);
+        document.body.append(frame);
+        await waitForNavigations();
+        println(`${name}: ran: ${name in ran}, load events: ${loadCount}`);
+        frame.remove();
+    });
+</script>

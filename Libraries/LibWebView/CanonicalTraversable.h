@@ -260,7 +260,7 @@ private:
     void enqueue_browser_history_traversal(i32 target_step, bool check_for_cancelation);
     void run_browser_history_traversal_at_queue_position(i32 target_step, bool check_for_cancelation, u64 sequence_number, Function<void()> on_ready, NonnullRefPtr<Core::Promise<Empty>>);
     void did_attempt_to_populate_the_history_entry_document(WebContentPage& source_page, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
-    void navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable&, CanonicalNavigation&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
+    void navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable&, CanonicalNavigation&, Web::HTML::TargetSnapshotParams const&, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const&);
     void finalize_a_cross_document_navigation(HistoryOperation&);
     void apply_history_step(HistoryOperation&, i32 step, bool check_for_cancelation, Optional<Web::HTML::CrossProcessId> initiator_to_check, Web::HTML::UserNavigationInvolvement, Optional<Web::Bindings::NavigationType>, Optional<Web::HTML::NavigationSourceSnapshot> source_snapshot_params = {});
     void apply_the_push_or_replace_history_step(HistoryOperation&, i32 step, Web::HTML::HistoryHandlingBehavior, Web::HTML::UserNavigationInvolvement);

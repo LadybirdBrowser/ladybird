@@ -770,6 +770,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     document->set_navigable({}, this);
     document->set_opener_policy(initialization.opener_policy);
     document->set_embedder_policy(navigation_params.policy_container->embedder_policy);
+    document->set_csp_derived_sandboxing_flags(navigation_params.policy_container->csp_list.csp_derived_sandboxing_flags());
     document->set_permissions_policy(initialization.permissions_policy);
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
@@ -2216,7 +2217,7 @@ void CanonicalNavigable::begin_evaluating_javascript_url(URL::URL const& url, Ut
         .url = url,
         .navigation_id = navigation_id,
         .sequence_number = top_level_traversable().next_sequence_number(),
-        .state = CanonicalNavigation::EvaluatingJavaScriptURL {},
+        .state = CanonicalNavigation::EvaluatingJavaScriptURL { snapshot_target_snapshot_params() },
         .page = host,
     });
     if (is_top_level_traversable() && host.displays_tab())

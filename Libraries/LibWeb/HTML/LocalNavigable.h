@@ -237,7 +237,7 @@ public:
     bool can_reuse_window_for_population(NavigationPopulation const&) const;
     ErrorOr<GC::Ptr<PendingDocument>> prepare_navigation_population(NavigationPopulation);
 
-    GC::Ptr<PendingDocument> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, Utf16String navigation_id);
+    GC::Ptr<PendingDocument> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, TargetSnapshotParams const&, Utf16String navigation_id);
 
     void reload(Optional<StorageSerializationRecord> navigation_api_state = {}, UserNavigationInvolvement = UserNavigationInvolvement::None, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker = {});
 
@@ -485,7 +485,7 @@ private:
     void park_navigation_for_population(Utf16String navigation_id, Optional<CrossProcessId> document_checked_for_unloading = {});
     void clear_parked_navigations();
     Optional<NavigationParkedForPopulation> take_navigation_parked_for_population(Utf16String const& navigation_id);
-    void navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastructure::Request>, SourceSnapshotParams const&, HistoryHandlingBehavior, URL::Origin const& initiator_origin, UserNavigationInvolvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, InitialInsertion, Utf16String navigation_id);
+    void navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastructure::Request>, SourceSnapshotParams const&, TargetSnapshotParams const&, HistoryHandlingBehavior, URL::Origin const& initiator_origin, UserNavigationInvolvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, InitialInsertion, Utf16String navigation_id);
 
     void reset_cursor_blink_cycle();
 

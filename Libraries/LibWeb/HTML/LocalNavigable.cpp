@@ -1935,6 +1935,7 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
     //        client: sourceSnapshotParams's fetch client
     //        policy container: sourceSnapshotParams's source policy container
     auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(source_snapshot);
+    auto target_snapshot_params = snapshot_target_snapshot_params(*this);
     auto request = Fetch::Infrastructure::Request::create();
     request->set_url(url);
     request->set_policy_container(source_snapshot_params->source_policy_container);
@@ -1948,8 +1949,8 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
     // NB: initialInsertion is false for a navigation the UI process runs: it never inserts a container.
     // NB: sourceSnapshotParams holds request's client until the task runs.
     m_queued_javascript_url_navigations.append(navigation_id);
-    queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*window), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params, history_handling, initiator_origin, user_involvement, csp_navigation_type, move(navigation_id)), [](auto& self, auto& request, auto& source_snapshot_params, auto& history_handling, auto& initiator_origin, auto& user_involvement, auto& csp_navigation_type, auto& navigation_id) {
-        self.navigate_to_a_javascript_url(request, source_snapshot_params, history_handling, initiator_origin, user_involvement, csp_navigation_type, InitialInsertion::No, navigation_id);
+    queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*window), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params, target_snapshot_params, history_handling, initiator_origin, user_involvement, csp_navigation_type, move(navigation_id)), [](auto& self, auto& request, auto& source_snapshot_params, auto& target_snapshot_params, auto& history_handling, auto& initiator_origin, auto& user_involvement, auto& csp_navigation_type, auto& navigation_id) {
+        self.navigate_to_a_javascript_url(request, source_snapshot_params, target_snapshot_params, history_handling, initiator_origin, user_involvement, csp_navigation_type, InitialInsertion::No, navigation_id);
     }));
 }
 
@@ -2129,8 +2130,8 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         // NB: sourceSnapshotParams holds request's client until the task runs.
         VERIFY(active_window());
         m_queued_javascript_url_navigations.append(navigation_id);
-        queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*active_window()), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params, history_handling, initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id), [](auto& self, auto& request, auto& source_snapshot_params, auto& history_handling, auto& initiator_origin_snapshot, auto& user_involvement, auto& csp_navigation_type, auto& initial_insertion, auto& navigation_id) {
-            self.navigate_to_a_javascript_url(request, source_snapshot_params, to_history_handling_behavior(history_handling), initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id);
+        queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*active_window()), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params, target_snapshot_params, history_handling, initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id), [](auto& self, auto& request, auto& source_snapshot_params, auto& target_snapshot_params, auto& history_handling, auto& initiator_origin_snapshot, auto& user_involvement, auto& csp_navigation_type, auto& initial_insertion, auto& navigation_id) {
+            self.navigate_to_a_javascript_url(request, source_snapshot_params, target_snapshot_params, to_history_handling_behavior(history_handling), initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id);
         }));
 
         // 3. Return.
@@ -2427,7 +2428,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
-GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
+GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, TargetSnapshotParams const& target_snapshot_params, Utf16String navigation_id)
 {
     VERIFY(active_window());
 
@@ -2477,11 +2478,9 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     // 11. Let policyContainer be targetNavigable's active document's policy container.
     auto const& policy_container = active_document()->policy_container();
 
-    // AD-HOC: Get the target snapshot params. This is missing from the spec, see https://github.com/whatwg/html/issues/12563
-    auto target_snapshot_params = snapshot_target_snapshot_params(*this);
-
     // 12. Let finalSandboxFlags be policyContainer's CSP list's CSP-derived sandboxing flags.
-    // AD-HOC: Include targetSnapshotParams's sandboxing flags, as every other navigation does.
+    // AD-HOC: Include targetSnapshotParams's sandboxing flags, as every other navigation does. The spec doesn't pass
+    //         targetSnapshotParams to this algorithm, see https://github.com/whatwg/html/issues/12563
     auto final_sandbox_flags = target_snapshot_params.sandboxing_flags | policy_container->csp_list.csp_derived_sandboxing_flags();
 
     // 13. Let coop be targetNavigable's active document's opener policy.
@@ -2570,7 +2569,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
-void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastructure::Request> request, SourceSnapshotParams const& source_snapshot_params, HistoryHandlingBehavior history_handling, URL::Origin const& initiator_origin, UserNavigationInvolvement user_involvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, InitialInsertion initial_insertion, Utf16String navigation_id)
+void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastructure::Request> request, SourceSnapshotParams const& source_snapshot_params, TargetSnapshotParams const& target_snapshot_params, HistoryHandlingBehavior history_handling, URL::Origin const& initiator_origin, UserNavigationInvolvement user_involvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, InitialInsertion initial_insertion, Utf16String navigation_id)
 {
     // AD-HOC: These return paths do not run finalize_a_cross_document_navigation(). Clear a child navigable's
     //         load-event delay and tell the UI that the admitted navigation produced no document.
@@ -2603,6 +2602,13 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
         return;
     }
 
+    // AD-HOC: The spec goes on, and gives newDocument initiatorOrigin. But a document that these flags sandbox has to
+    //         have an opaque origin of its own, so navigate nowhere, and don't run the script.
+    if (has_flag(target_snapshot_params.sandboxing_flags, SandboxingFlagSet::SandboxedOrigin)) {
+        finish_loading_without_navigation();
+        return;
+    }
+
     // 5. If the result of should navigation request of type be blocked by Content Security Policy? given request and cspNavigationType is "Blocked", then return.
     // NB: This can change request's URL, as the require-trusted-types-for pre-navigation check passes the script source
     //     through the default policy.
@@ -2616,7 +2622,7 @@ void LocalNavigable::navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastru
     //         initiated the navigation does not. See https://github.com/whatwg/html/pull/13479
     GC::Ptr<PendingDocument> new_document;
     if (!has_flag(source_snapshot_params.sandboxing_flags, SandboxingFlagSet::SandboxedScripts))
-        new_document = evaluate_javascript_url(request->url(), initiator_origin, navigation_id);
+        new_document = evaluate_javascript_url(request->url(), initiator_origin, target_snapshot_params, navigation_id);
 
     // 7. If newDocument is null:
     if (!new_document) {

@@ -1,0 +1,5 @@
+allow-scripts added: ran: false, document: first
+allow-scripts allow-same-origin added: ran: true, document: second
+allow-scripts added once the navigation has started: ran: true, document: second
+allow-scripts removed once the navigation has started: ran: false, document: first
+sandboxed from the start: ran: false, load events: 0

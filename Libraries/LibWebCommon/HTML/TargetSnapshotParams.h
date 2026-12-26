@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <LibGC/HoldsNoCellEdges.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
@@ -13,6 +14,8 @@ namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#target-snapshot-params
 struct TargetSnapshotParams {
+    GC_HOLDS_NO_CELL_EDGES;
+
     // sandboxing flags: a sandboxing flag set
     SandboxingFlagSet sandboxing_flags {};
 

@@ -2095,16 +2095,18 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     if (!navigation || navigation->is_finalizing() || navigation->host() != &source_page)
         return;
 
-    auto is_javascript_url_navigation = navigation->state.has<CanonicalNavigation::EvaluatingJavaScriptURL>();
+    Optional<Web::HTML::TargetSnapshotParams> javascript_url_target_snapshot_params;
+    if (auto const* evaluating = navigation->state.get_pointer<CanonicalNavigation::EvaluatingJavaScriptURL>())
+        javascript_url_target_snapshot_params = evaluating->target_snapshot_params;
     RefPtr<NavigationLoader> loader;
     if (auto* populating = navigation->state.get_pointer<CanonicalNavigation::Populating>())
         loader = move(populating->loader);
     navigation->page = source_page;
     navigation->state = CanonicalNavigation::Finalizing { move(loader) };
 
-    if (is_javascript_url_navigation) {
+    if (javascript_url_target_snapshot_params.has_value()) {
         if (parameters.javascript_url_history_entry.has_value() && parameters.document_id.has_value())
-            navigate_to_a_javascript_url(source_page, *navigable, *navigation, parameters);
+            navigate_to_a_javascript_url(source_page, *navigable, *navigation, *javascript_url_target_snapshot_params, parameters);
         return;
     }
 
@@ -2113,7 +2115,7 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
-static NonnullRefPtr<CanonicalDocument> evaluate_javascript_url(CanonicalNavigable& target_navigable, URL::URL const& url, URL::Origin const& new_document_origin, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> const& environment_id)
+static NonnullRefPtr<CanonicalDocument> evaluate_javascript_url(CanonicalNavigable& target_navigable, URL::URL const& url, URL::Origin const& new_document_origin, Web::HTML::TargetSnapshotParams const& target_snapshot_params, Web::HTML::CrossProcessId document_id, Optional<Web::HTML::EnvironmentId> const& environment_id)
 {
     // NB: The renderer runs steps 1-9, and reports only a result that is a String.
 
@@ -2126,16 +2128,15 @@ static NonnullRefPtr<CanonicalDocument> evaluate_javascript_url(CanonicalNavigab
     response->set_url_list({ target_navigable.active_document_url() });
 
     // 11. Let policyContainer be targetNavigable's active document's policy container.
-    // NB: The Hub records only the embedder policy of a document's policy container.
+    // NB: The Hub records only the embedder policy and the CSP-derived sandboxing flags of a document's policy container.
     auto policy_container = Web::HTML::PolicyContainer::create();
     policy_container->embedder_policy = target_navigable.active_document().embedder_policy();
 
-    // AD-HOC: Get the target snapshot params. This is missing from the spec, see https://github.com/whatwg/html/issues/12563
-    auto target_snapshot_params = target_navigable.snapshot_target_snapshot_params();
-
     // 12. Let finalSandboxFlags be policyContainer's CSP list's CSP-derived sandboxing flags.
-    // FIXME: Use targetSnapshotParams's sandboxing flags and the CSP-derived sandboxing flags, as LibWeb does.
-    auto final_sandbox_flags = target_navigable.active_document().active_sandboxing_flag_set();
+    // AD-HOC: Include targetSnapshotParams's sandboxing flags, as every other navigation does. The spec doesn't pass
+    //         targetSnapshotParams to this algorithm, see https://github.com/whatwg/html/issues/12563
+    auto csp_derived_sandboxing_flags = target_navigable.active_document().csp_derived_sandboxing_flags();
+    auto final_sandbox_flags = target_snapshot_params.sandboxing_flags | csp_derived_sandboxing_flags;
 
     // 13. Let coop be targetNavigable's active document's opener policy.
     auto const& coop = target_navigable.active_document().opener_policy();
@@ -2178,11 +2179,13 @@ static NonnullRefPtr<CanonicalDocument> evaluate_javascript_url(CanonicalNavigab
     };
 
     // 16. Return the result of loading an HTML document given navigationParams.
-    return target_navigable.create_and_initialize_a_document(navigation_params, document_id, CanonicalNavigable::ReuseInitialWindow::Yes, environment_id).document;
+    auto new_document = target_navigable.create_and_initialize_a_document(navigation_params, document_id, CanonicalNavigable::ReuseInitialWindow::Yes, environment_id).document;
+    new_document->set_csp_derived_sandboxing_flags(csp_derived_sandboxing_flags);
+    return new_document;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-to-a-javascript:-url
-void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable& target_navigable, CanonicalNavigation& navigation, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const& parameters)
+void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable& target_navigable, CanonicalNavigation& navigation, Web::HTML::TargetSnapshotParams const& target_snapshot_params, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const& parameters)
 {
     auto const& reported_entry = *parameters.javascript_url_history_entry;
 
@@ -2198,6 +2201,11 @@ void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_p
     // FIXME: Once document.domain exists, take initiatorOrigin from a source document that the start request names.
     auto const& initiator_origin = target_navigable.active_document().origin();
 
+    // AD-HOC: The spec goes on, and gives newDocument initiatorOrigin. But a document that these flags sandbox has to
+    //         have an opaque origin of its own. The renderer doesn't evaluate the URL then, and reports no document.
+    if (has_flag(target_snapshot_params.sandboxing_flags, Web::HTML::SandboxingFlagSet::SandboxedOrigin))
+        return;
+
     // NB: The new document has the environment of the active document's window, which it reuses, or one the renderer derived.
     if (parameters.environment_id.has_value()) {
         auto const& environment_id = *parameters.environment_id;
@@ -2210,7 +2218,7 @@ void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_p
     // NB: The renderer runs step 5, and step 7 for a null newDocument.
 
     // 6. Let newDocument be the result of evaluating a javascript: URL given targetNavigable, request's URL, initiatorOrigin, userInvolvement, and navigationId.
-    auto new_document = evaluate_javascript_url(target_navigable, navigation.url, initiator_origin, *parameters.document_id, parameters.environment_id);
+    auto new_document = evaluate_javascript_url(target_navigable, navigation.url, initiator_origin, target_snapshot_params, *parameters.document_id, parameters.environment_id);
 
     // 8. Assert: initiatorOrigin is newDocument's origin.
     VERIFY(initiator_origin == new_document->origin());
