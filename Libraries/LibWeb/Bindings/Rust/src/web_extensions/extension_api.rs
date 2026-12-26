@@ -22,7 +22,9 @@ use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 
 use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::conversions::{BufferSource, to_usv_string, window_proxy_of_realm};
+use crate::bindings::conversions::{
+    BufferSource, to_usv_string, window_proxy_cell, window_proxy_from_object, window_proxy_of_realm,
+};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::current_settings_object;
@@ -72,6 +74,11 @@ unsafe extern "C" {
     /// Answers a query of the publicSuffix API about the hostname, which the caller gives up, with the options of
     /// getDomain() as bits. Gives a string, which the callee gives up, through `result` for an answer that has one.
     fn web_extensions_public_suffix(query: u8, hostname: usize, options: u8, result: *mut usize) -> u8;
+
+    /// The frame ID of the window, or -1 if it has no frame.
+    fn web_extensions_frame_id(context: *mut c_void, target: *mut c_void) -> i64;
+    /// The document ID of the window as a string that the callee gives up, or zero if it has no document.
+    fn web_extensions_document_id(context: *mut c_void, target: *mut c_void) -> usize;
 
     /// The window of the page, or zero when it has none.
     fn web_extensions_current_window_id(context: *mut c_void) -> u64;
@@ -270,6 +277,51 @@ fn control_filter(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
         );
     }
     Ok(Value::UNDEFINED)
+}
+
+// Both an extension page and a content script can name a window or the element that embeds it.
+// Take the WindowProxy directly, without invoking any property of the target in either world.
+fn target_id(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
+    let target = vm.argument(0);
+    let document = vm.argument(1).to_boolean();
+    let proxy = if target.is_object()
+        && let Some(proxy) = window_proxy_from_object(target.as_object())
+    {
+        window_proxy_cell(proxy)
+    } else if target.is_object()
+        && let Some(element) = DomNode::of_wrapper(&target.as_object(), NodeClassId::NavigableContainer)
+    {
+        libweb_rust::html::navigable_container::content_window(element.on_main_thread(), element.cell())
+    } else {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("Invalid argument: target is not a valid window or frame element."),
+        );
+    };
+    if !document {
+        // SAFETY: The function keeps the context alive and the argument keeps the WindowProxy alive.
+        let id = if proxy.is_null() {
+            -1
+        } else {
+            unsafe { web_extensions_frame_id(context.as_ptr(), proxy) }
+        };
+        return Ok(Value::from_f64(id as f64));
+    }
+    // SAFETY: As above. The callee gives up the string.
+    let id = if proxy.is_null() {
+        0
+    } else {
+        unsafe { web_extensions_document_id(context.as_ptr(), proxy) }
+    };
+    if id == 0 {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::Error,
+            Utf16String::from_utf8("Could not determine document for target."),
+        );
+    }
+    // SAFETY: The callee gave up the string.
+    let id = unsafe { Utf16String::from_raw_owned(id) };
+    Ok(Value::from_string(PrimitiveString::create(vm, id)))
 }
 
 fn override_context_menu(vm: &Vm) -> ThrowCompletionOr<Value> {
@@ -680,6 +732,17 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(decode_message.upcast::<Object>()));
+        let target_id = NativeFunction::create(
+            vm,
+            context.clone(),
+            target_id,
+            2,
+            &PropertyKey::from_utf8("targetId"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(target_id.upcast::<Object>()));
         if is_content_script {
             let sites = weak_map_in(vm, realm, &realm_data(vm, realm).extension_request_sites);
             arguments.push(Value::from_object(sites.upcast::<Object>()));

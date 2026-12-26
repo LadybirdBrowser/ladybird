@@ -89,6 +89,29 @@ public:
     GC::Ptr<WebIDL::CallbackType> handler() const { return m_handler; }
     void set_handler(GC::Ref<WebIDL::CallbackType> handler) { m_handler = handler; }
 
+    bool is_torn_down() const { return m_is_torn_down; }
+
+    i64 frame_id(HTML::WindowProxy& target)
+    {
+        if (m_is_torn_down)
+            return -1;
+        auto navigable = target.navigable();
+        if (!navigable)
+            return -1;
+        if (navigable->is_top_level_traversable())
+            return 0;
+        // The Hub assigns the ID and the frame keeps it across navigations. Remember the last
+        // lookup so a script can ask for its own ID repeatedly without another round trip.
+        if (m_last_frame == navigable->id())
+            return m_last_frame_id;
+        auto frame = navigable->page().client().page_did_request_extension_frame_info(navigable->id());
+        if (!frame.has_value())
+            return -1;
+        m_last_frame = navigable->id();
+        m_last_frame_id = frame->frame_id;
+        return m_last_frame_id;
+    }
+
     bool send_request(String namespace_name, String function_name, String arguments_json, WebIDL::CallbackType& callback)
     {
         if (m_is_torn_down)
@@ -237,6 +260,8 @@ private:
     Vector<HeldDelivery> m_held_deliveries;
     IPC::ReplyScope m_requests;
     HashTable<u64> m_unanswered_events;
+    HTML::CrossProcessId m_last_frame;
+    i64 m_last_frame_id { -1 };
 };
 
 GC_DEFINE_ALLOCATOR(ExtensionContext);
@@ -300,6 +325,8 @@ void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, b
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 void web_extensions_control_response_filter(ExtensionContext&, u8 command, double filter_id, double argument, ReadonlyBytes data);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
+i64 web_extensions_frame_id(ExtensionContext&, HTML::WindowProxy&);
+FlatPtr web_extensions_document_id(ExtensionContext&, HTML::WindowProxy&);
 u64 web_extensions_current_window_id(ExtensionContext&);
 void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, ReadonlyBytes document_id));
 }
@@ -416,6 +443,33 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
     }
     }
     return answer(InvalidHostname);
+}
+
+i64 web_extensions_frame_id(ExtensionContext& context, HTML::WindowProxy& target)
+{
+    return context.frame_id(target);
+}
+
+FlatPtr web_extensions_document_id(ExtensionContext& context, HTML::WindowProxy& target)
+{
+    if (context.is_torn_down())
+        return 0;
+    auto navigable = target.navigable();
+    if (!navigable || navigable->is_in_a_destroyed_subtree())
+        return 0;
+
+    // A content script can run at document_start, before the Hub has committed the new document.
+    // Take its ID from the target window itself whenever the document is local to this process.
+    Optional<HTML::CrossProcessId> document_id;
+    if (navigable->is_local_navigable()) {
+        if (auto window = target.window())
+            document_id = window->associated_document().optional_id();
+    } else if (auto frame = navigable->page().client().page_did_request_extension_frame_info(navigable->id()); frame.has_value()) {
+        document_id = frame->document_id;
+    }
+    if (!document_id.has_value())
+        return 0;
+    return Utf16String::from_utf8(document_id_for_api(*document_id)).into_raw();
 }
 
 u64 web_extensions_current_window_id(ExtensionContext& context)
