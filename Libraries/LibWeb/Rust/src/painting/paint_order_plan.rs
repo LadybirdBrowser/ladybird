@@ -674,17 +674,22 @@ impl<R: PaintRead, LeavesOut: PlanLeavesOut> PaintOrderBuilder<'_, R, LeavesOut>
     }
 
     fn append_hoisted_stacking_context(&mut self, owner: NodeSlotId) {
-        if !is_painted_at_its_place_in_svg_content(self.layout_arena, owner) {
-            self.append_stacking_context(owner);
+        // NB: A hit test leaves out most of these, which takes less than finding what paints them.
+        let scope = PaintScope::stacking_context(owner);
+        if !self.leaves_out_child_scope(scope) && !is_painted_at_its_place_in_svg_content(self.layout_arena, owner) {
+            self.items.push(PaintOrderItem::Scope(scope));
         }
     }
 
     fn append_child_scope(&mut self, scope: PaintScope) {
-        let owner_inputs = self.inputs(scope.owner);
-        if self.leaves_out.leaves_out_child_scope(scope, owner_inputs) {
-            return;
+        if !self.leaves_out_child_scope(scope) {
+            self.items.push(PaintOrderItem::Scope(scope));
         }
-        self.items.push(PaintOrderItem::Scope(scope));
+    }
+
+    fn leaves_out_child_scope(&mut self, scope: PaintScope) -> bool {
+        let owner_inputs = self.inputs(scope.owner);
+        self.leaves_out.leaves_out_child_scope(scope, owner_inputs)
     }
 
     fn append_svg_root(&mut self) {
