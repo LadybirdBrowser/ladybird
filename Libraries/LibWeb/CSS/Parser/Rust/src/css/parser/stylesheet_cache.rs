@@ -33,66 +33,40 @@ struct ParsingInputs {
 
 struct ContextKey {
     inputs: ParsingInputs,
-    document_base_url: Box<[u16]>,
     /// The size of the viewport, as bits.
     viewport_size: Option<[u64; 2]>,
 }
 
-#[derive(Clone, Copy, Default)]
-struct ParseDependencies {
-    base_url: bool,
-    length_resolution: bool,
-}
-
-impl ParseDependencies {
-    fn index(self) -> usize {
-        usize::from(self.base_url) | (usize::from(self.length_resolution) << 1)
-    }
-
-    fn record(self) {
-        let previous = PARSE_DEPENDENCIES.get();
-        PARSE_DEPENDENCIES.set(Self {
-            base_url: previous.base_url || self.base_url,
-            length_resolution: previous.length_resolution || self.length_resolution,
-        });
-    }
-}
-
 thread_local! {
-    static PARSE_DEPENDENCIES: Cell<ParseDependencies> = const { Cell::new(ParseDependencies {
-        base_url: false,
-        length_resolution: false,
-    }) };
+    static DEPENDS_ON_VIEWPORT_SIZE: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) fn record_length_resolution_dependency() {
-    ParseDependencies {
-        length_resolution: true,
-        ..Default::default()
-    }
-    .record();
+    DEPENDS_ON_VIEWPORT_SIZE.set(true);
 }
 
 struct ParseDependencyScope {
-    previous: ParseDependencies,
+    previous: bool,
 }
 
 impl ParseDependencyScope {
     fn new() -> Self {
         Self {
-            previous: PARSE_DEPENDENCIES.replace(ParseDependencies::default()),
+            previous: DEPENDS_ON_VIEWPORT_SIZE.replace(false),
         }
     }
 
-    fn dependencies(&self) -> ParseDependencies {
-        PARSE_DEPENDENCIES.get()
+    fn depends_on_viewport_size(&self) -> bool {
+        DEPENDS_ON_VIEWPORT_SIZE.get()
     }
 }
 
 impl Drop for ParseDependencyScope {
     fn drop(&mut self) {
-        // Propagate dependencies if a parser invokes another cached parse on this thread.
-        self.previous.record();
+        // NB: Propagate viewport dependencies through nested parses on this thread.
+        if self.previous {
+            record_length_resolution_dependency();
+        }
     }
 }
 
@@ -106,14 +80,6 @@ fn own_view(view: FfiUtf16View) -> Option<Box<[u16]>> {
     Some(own_text(view.units()?))
 }
 
-fn own_url(bytes: &[u8]) -> Option<Box<[u16]>> {
-    if bytes.is_empty() {
-        return Some(Box::default());
-    }
-    // The legacy URL context is UTF-8. Keep the cache's owned strings in native UTF-16.
-    Some(std::str::from_utf8(bytes).ok()?.encode_utf16().collect())
-}
-
 impl ContextKey {
     fn new(context: &ParseContext) -> Option<Self> {
         // Keep this exhaustive so new parsing inputs cannot silently bypass the cache key.
@@ -125,9 +91,8 @@ impl ContextKey {
             is_ua_style_sheet,
             value_contexts: borrowed_value_contexts,
             declared_namespaces,
-            // Parsed values do not use the document URL. Image values capture the base URL.
+            // NB: The document URL only determines the site partition.
             document_url: _,
-            document_base_url,
             viewport_size,
             random_function_index,
         } = *context;
@@ -164,7 +129,6 @@ impl ContextKey {
                 declared_namespaces,
                 random_function_index: random_function_index.map(RandomFunctionIndex::get),
             },
-            document_base_url: own_url(document_base_url.as_slice())?,
             viewport_size: viewport_size.map(|size| [size.width.to_bits(), size.height.to_bits()]),
         })
     }
@@ -234,14 +198,13 @@ impl Hash for StyleSheetKey {
 }
 
 impl StyleSheetKey {
-    fn matches(&self, other: &Self, dependencies: ParseDependencies) -> bool {
+    fn matches(&self, other: &Self, depends_on_viewport_size: bool) -> bool {
         self.text == other.text
             && match (&self.context, &other.context) {
                 (None, None) => true,
                 (Some(left), Some(right)) => {
                     left.inputs == right.inputs
-                        && (!dependencies.base_url || left.document_base_url == right.document_base_url)
-                        && (!dependencies.length_resolution || left.viewport_size == right.viewport_size)
+                        && (!depends_on_viewport_size || left.viewport_size == right.viewport_size)
                 }
                 _ => false,
             }
@@ -271,7 +234,7 @@ impl SitePartition {
 
 pub(super) struct CachedParseMetadata {
     key: StyleSheetKey,
-    dependencies: ParseDependencies,
+    depends_on_viewport_size: bool,
     final_random_function_index: Option<usize>,
     /// The partition of the document that last asked for the parse.
     partition: AtomicU64,
@@ -330,7 +293,7 @@ fn find(entries: &Entries, hash: u64, key: &StyleSheetKey, partition: SitePartit
         sheet.cache_metadata.as_ref().is_some_and(|metadata| {
             // NB: Only the upgrade and what the process keeps hold a parse no document holds.
             let only_kept = metadata.kept.load(Ordering::Relaxed) && Arc::strong_count(sheet) == 2;
-            metadata.key.matches(key, metadata.dependencies)
+            metadata.key.matches(key, metadata.depends_on_viewport_size)
                 && (!only_kept || metadata.partition.load(Ordering::Relaxed) == partition.0)
         })
     })
@@ -369,25 +332,17 @@ pub(super) fn parse_with_cache(
         context: context_key,
     };
     static HASHER: OnceLock<RandomState> = OnceLock::new();
-    let hash = HASHER.get_or_init(RandomState::new).hash_one(&key);
-    // Keep context-dependent variants in separate buckets so many documents using one
-    // contextual sheet do not create a linear scan. Independent sheets use the common key.
-    let hasher = HASHER.get().unwrap();
-    let base_url = key.context.as_ref().map(|context| &context.document_base_url);
+    let hasher = HASHER.get_or_init(RandomState::new);
+    let hash = hasher.hash_one(&key);
+    // NB: Only descriptors that resolve lengths during parsing need a viewport-specific entry.
     let viewport_size = key.context.as_ref().map(|context| &context.viewport_size);
-    let hashes = [
-        hash,
-        hasher.hash_one((hash, 1_u8, base_url)),
-        hasher.hash_one((hash, 2_u8, viewport_size)),
-        hasher.hash_one((hash, 3_u8, base_url, viewport_size)),
-    ];
+    let viewport_hash = hasher.hash_one((hash, viewport_size));
     let shared = SharedCache::the();
     let cached = {
         let mut cache = shared.lock();
         loop {
-            if let Some(sheet) = hashes
-                .iter()
-                .find_map(|&hash| find(&cache.entries, hash, &key, partition))
+            if let Some(sheet) = find(&cache.entries, hash, &key, partition)
+                .or_else(|| find(&cache.entries, viewport_hash, &key, partition))
             {
                 break Some(sheet);
             }
@@ -407,7 +362,9 @@ pub(super) fn parse_with_cache(
             .lock()
             .expect("the parsed sheets lock is not poisoned")
             .note_use(&sheet);
-        metadata.dependencies.record();
+        if metadata.depends_on_viewport_size {
+            record_length_resolution_dependency();
+        }
         if let Some(counter) = context.and_then(|context| context.random_function_index) {
             counter.set(
                 sheet
@@ -425,9 +382,9 @@ pub(super) fn parse_with_cache(
     let in_flight = InFlightParse { hash };
     let dependency_scope = ParseDependencyScope::new();
     let mut sheet = parse();
-    let dependencies = dependency_scope.dependencies();
+    let depends_on_viewport_size = dependency_scope.depends_on_viewport_size();
     drop(dependency_scope);
-    let hash = hashes[dependencies.index()];
+    let hash = if depends_on_viewport_size { viewport_hash } else { hash };
     let mut cache = shared.lock();
     let entries = &mut cache.entries;
     // A worker whose context matched this key under another dependency may have published while this one parsed.
@@ -442,7 +399,7 @@ pub(super) fn parse_with_cache(
     });
     sheet.cache_metadata = Some(CachedParseMetadata {
         key,
-        dependencies,
+        depends_on_viewport_size,
         final_random_function_index: context
             .and_then(|context| context.random_function_index)
             .map(RandomFunctionIndex::get),

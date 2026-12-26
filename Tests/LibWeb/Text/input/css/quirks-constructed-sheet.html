@@ -1,0 +1,46 @@
+<!DOCTYPE quirks>
+<script src="../include.js"></script>
+<div hidden id="target"></div>
+<script>
+    test(() => {
+        function check(description, rule) {
+            println(`${description}: width=${rule.style.width}, color=${rule.style.color}`);
+        }
+
+        println(document.compatMode);
+        const sheet = new CSSStyleSheet();
+        sheet.insertRule("p { width: 20; color: abc }");
+        check("insertRule", sheet.cssRules[0]);
+        sheet.replaceSync("p { width: 25; color: 123 }");
+        check("replaceSync", sheet.cssRules[0]);
+
+        document.adoptedStyleSheets = [sheet];
+        sheet.insertRule("p { width: 30; color: f00 }");
+        check("adopted", sheet.cssRules[0]);
+
+        const target = document.getElementById("target");
+        const directory = new URL(".", location.href).href;
+        const sheets = ["one/", "two/"].map(path => new CSSStyleSheet({ baseURL: new URL(path, location.href).href }));
+        for (const sheet of sheets)
+            sheet.replaceSync("#target { width: 40; background-image: url(image.png) }");
+
+        for (const sheet of sheets) {
+            document.adoptedStyleSheets = [sheet];
+            const computed = getComputedStyle(target);
+            println(`shared rules: ${computed.width}, ${computed.backgroundImage.replace(directory, "")}`);
+        }
+
+        const style = document.createElement("style");
+        style.textContent = "p {}";
+        document.head.append(style);
+        const detached = style.sheet;
+        style.remove();
+        detached.insertRule("p { width: 35; color: abc }");
+        check("detached", detached.cssRules[0]);
+
+        const standards = new DOMParser().parseFromString("<!DOCTYPE html><style></style>", "text/html");
+        const standardSheet = standards.styleSheets[0];
+        standardSheet.insertRule("p { width: 20; color: abc }");
+        check(standards.compatMode, standardSheet.cssRules[0]);
+    });
+</script>

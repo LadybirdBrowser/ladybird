@@ -627,11 +627,9 @@ fn cached_sheets_share_across_urls_without_capturing_image_resource_contexts() {
     let mut first_context = super::tests::parse_context();
     let first_url = b"https://first.example/path/";
     first_context.document_url = ak::Span::new(first_url);
-    first_context.document_base_url = ak::Span::new(first_url);
     let mut second_context = first_context;
     let second_url = b"https://second.example/other/";
     second_context.document_url = ak::Span::new(second_url);
-    second_context.document_base_url = ak::Span::new(second_url);
 
     let source = utf16(".shared-without-images { display: none !important; --image: url(later.png) }");
     let first = parse(&source, &first_context);
@@ -681,11 +679,6 @@ fn cache_keys_include_parsing_context_and_replay_side_effects() {
     let quirks = parse(&source, &context);
     assert!(!Arc::ptr_eq(&first, &quirks));
     context.in_quirks_mode = false;
-    let base_url = b"https://example.com/directory/";
-    context.document_base_url = ak::Span::new(base_url);
-    let with_base_url = parse(&source, &context);
-    assert!(Arc::ptr_eq(&first, &with_base_url));
-    context.document_base_url = ak::Span::default();
 
     let viewport = crate::css::media_features::FfiViewportSize::default();
     context.viewport_size = Some(&viewport);

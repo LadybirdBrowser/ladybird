@@ -643,7 +643,6 @@ impl CustomPropertyRegistry {
             value_contexts: ak::Span::default(),
             declared_namespaces: None,
             document_url: ak::Span::new(&self.document_url),
-            document_base_url: ak::Span::new(&self.document_base_url),
             viewport_size: None,
             random_function_index: Some(random_function_index),
         }

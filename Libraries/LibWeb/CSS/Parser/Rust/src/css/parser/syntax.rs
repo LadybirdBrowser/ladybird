@@ -540,7 +540,6 @@ mod tests {
             value_contexts: ak::Span::default(),
             declared_namespaces: None,
             document_url: ak::Span::default(),
-            document_base_url: ak::Span::default(),
             viewport_size: None,
             random_function_index: Some(random_function_index),
         }
