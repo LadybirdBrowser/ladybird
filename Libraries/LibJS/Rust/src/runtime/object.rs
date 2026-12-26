@@ -5261,7 +5261,11 @@ impl Object {
 
         // Packed or Holey
         if index >= materialized_elements {
-            self.ensure_indexed_elements(index + 1);
+            // OPTIMIZATION: An array that got its length first, like Array(n), mostly gets all of its elements next.
+            //               Make room for them at once, instead of moving them each time that the storage is full.
+            //               Storage beyond that of a size class can grow in place.
+            let expected_size = self.indexed_array_like_size().min(value_storage::MAX_CELL_CAPACITY);
+            self.ensure_indexed_elements(expected_size.max(index + 1));
         }
 
         if index >= self.indexed_array_like_size() {
