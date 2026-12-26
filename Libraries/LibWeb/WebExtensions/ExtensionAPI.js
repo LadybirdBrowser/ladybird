@@ -1805,6 +1805,19 @@
         return promiseFunction(takesCallback, args => new PromiseConstructor(resolve => resolve(implementation(args))));
     }
 
+    // A synchronous getter has no callback slot. The asynchronous version accepts a callback
+    // or an explicit null or undefined in its place.
+    function synchronousGetter(method, read) {
+        return function () {
+            if (arguments.length !== 0) throw new TypeErrorConstructor(`${method}() takes no arguments`);
+            return read();
+        };
+    }
+
+    function asynchronousGetter(method, read) {
+        return stubFunction(takesCallbacks, atMostArguments(method, 0, read));
+    }
+
     // A function of a feature that the browser does not have, which rejects to say so.
     function notSupported(takesCallback, name) {
         return stubFunction(takesCallback, () => {
@@ -2801,7 +2814,7 @@
         // NB: The Hub tells of the extensions that the browser has.
         const managementFunction = hubFunctions("management");
         api.management = {
-            getSelf: managementFunction("getSelf", () => []),
+            getSelf: managementFunction("getSelf", atMostArguments("management.getSelf", 0)),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/management/uninstallSelf
             // NB: The browser lets no extension remove itself, and answers as the other browser does for an extension
             //     that it may not remove.
@@ -2983,18 +2996,17 @@
             // INTEROP: The path goes after the base of the extension's URLs, less one leading "/". It never replaces
             //          the base, so that even an absolute URL gives a URL of the extension.
             getURL(path) {
+                if (arguments.length !== 1)
+                    throw new TypeErrorConstructor("Incorrect argument types for runtime.getURL.");
                 if (typeof path !== "string") throw new TypeErrorConstructor("The path is not a string");
                 // Firefox accepts the extension's own URLs, such as those returned by getManifest(), as is.
                 if (call(StringPrototypeStartsWith, path, bootstrap.baseURL)) return path;
                 if (call(StringPrototypeStartsWith, path, "/")) path = call(StringPrototypeSlice, path, 1);
                 return new URLConstructor(bootstrap.baseURL + path).href;
             },
-            getManifest(...args) {
-                if (args.length !== 0) throw new TypeErrorConstructor("runtime.getManifest() takes no arguments");
-                return JSONParse(manifestJSON);
-            },
+            getManifest: synchronousGetter("runtime.getManifest", () => JSONParse(manifestJSON)),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getVersion
-            getVersion: () => bootstrap.manifest.version,
+            getVersion: synchronousGetter("runtime.getVersion", () => bootstrap.manifest.version),
         };
         if (!isContentScript) {
             runtime.getPlatformInfo = runtimeFunction("getPlatformInfo", args => args);
@@ -3064,20 +3076,24 @@
         }
         if (!isContentScript) {
             extension.getViews = getViews;
-            extension.getBackgroundPage = getBackgroundPage;
+            extension.getBackgroundPage = synchronousGetter("extension.getBackgroundPage", getBackgroundPage);
             // NB: The browser runs no extension on files.
             const privateBrowsingAllowed = bootstrap.privateBrowsingAllowed === true;
-            extension.isAllowedIncognitoAccess = stubFunction(takesCallbacks, () => privateBrowsingAllowed);
-            extension.isAllowedFileSchemeAccess = stubFunction(takesCallbacks, () => false);
+            extension.isAllowedIncognitoAccess = asynchronousGetter(
+                "extension.isAllowedIncognitoAccess",
+                () => privateBrowsingAllowed
+            );
+            extension.isAllowedFileSchemeAccess = asynchronousGetter(
+                "extension.isAllowedFileSchemeAccess",
+                () => false
+            );
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBackgroundPage
-            runtime.getBackgroundPage = stubFunction(takesCallbacks, getBackgroundPage);
+            runtime.getBackgroundPage = asynchronousGetter("runtime.getBackgroundPage", getBackgroundPage);
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
         // NB: Extension pages have it in both namespaces, as in the browser that has it. Content scripts do not.
         if (!isContentScript) {
-            runtime.getBrowserInfo = stubFunction(takesCallbacks, () => {
-                return { ...bootstrap.browserInfo };
-            });
+            runtime.getBrowserInfo = asynchronousGetter("runtime.getBrowserInfo", () => ({ ...bootstrap.browserInfo }));
         }
         const acceptLanguages = () => {
             const languages = call(navigatorLanguagesGetter, navigatorObject);
@@ -3087,15 +3103,16 @@
         };
         const i18n = {
             getMessage,
-            getUILanguage() {
-                return bootstrap.uiLanguage;
-            },
+            getUILanguage: synchronousGetter("i18n.getUILanguage", () => bootstrap.uiLanguage),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getAcceptLanguages
             // NB: These are the languages that the browser asks web servers for, which pages read as navigator.languages.
-            getAcceptLanguages: stubFunction(takesCallbacks, acceptLanguages),
+            getAcceptLanguages: asynchronousGetter("i18n.getAcceptLanguages", acceptLanguages),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getPreferredSystemLanguages
             // NB: The Hub tells the languages of the system only to a script that asks, as a page cannot learn them.
-            getPreferredSystemLanguages: hubFunctions("i18n")("getPreferredSystemLanguages", () => []),
+            getPreferredSystemLanguages: hubFunctions("i18n")(
+                "getPreferredSystemLanguages",
+                atMostArguments("i18n.getPreferredSystemLanguages", 0)
+            ),
         };
         const tabs = {
             TAB_ID_NONE: -1,

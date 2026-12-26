@@ -814,7 +814,7 @@ fn connect_native(context: &Context, arguments: &[Value]) -> Result<Answer, Stri
 }
 
 fn expect_no_arguments(arguments: &[Value]) -> Result<(), String> {
-    if arguments.iter().any(|argument| !argument.is_null()) {
+    if !matches!(arguments, [] | [Value::Null]) {
         return Err("Too many arguments".to_owned());
     }
     Ok(())
