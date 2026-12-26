@@ -191,6 +191,7 @@ if (NOT WIN32)
         TestBrowserHistoryTraversal.cpp
         TestBrowserPageNavigation.cpp
         TestChildFrameReports.cpp
+        TestColorPicker.cpp
         TestCompositorRelaunchFailure.cpp
         TestCompositorStartup.cpp
         TestCrashOverlay.cpp
