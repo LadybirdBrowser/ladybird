@@ -66,8 +66,13 @@ static FFI::MoveResult move_downloaded_file(FFI::FfiBytes from, FFI::FfiBytes to
         : FileSystem::rename_without_replacing(string_view(to), string_view(from));
     if (!result.is_error())
         return FFI::MoveResult::Moved;
-    *error_code = result.error().is_errno() ? result.error().code() : EIO;
-    return !may_replace && *error_code == EEXIST ? FFI::MoveResult::DestinationExists : FFI::MoveResult::Failed;
+    // Rust expects a native error code. On Windows ERROR_NOT_SAME_DEVICE has the same
+    // value as the C runtime's EEXIST, so only treat the latter as a name collision.
+    auto const& error = result.error();
+    if (!may_replace && error.is_errno() && error.code() == EEXIST)
+        return FFI::MoveResult::DestinationExists;
+    *error_code = error.is_errno() || error.is_windows_error() ? error.code() : EIO;
+    return FFI::MoveResult::Failed;
 }
 
 static void mark_as_downloaded([[maybe_unused]] FFI::FfiBytes path, [[maybe_unused]] bool is_private)
