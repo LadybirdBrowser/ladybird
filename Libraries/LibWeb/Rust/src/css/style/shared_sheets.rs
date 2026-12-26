@@ -89,14 +89,7 @@ impl SharedCompiledSheets {
     }
 
     fn release(&self, host: &DocumentHost, sheet: &SharedCompiledSheet) {
-        super::rule_writes::begin_sheet_rules_replacement(host, sheet.sheet);
-        let declaration_block = host.next_declaration_block_version();
-        if let Some(sheet) = sheet.sheet.checked_sub(1).map(super::pipeline::rule_store::SheetID) {
-            host.queue_change(ArenaChange::Style(StyleChange::FinishSheetRulesReplacement {
-                sheet,
-                declaration_block,
-            }));
-        }
+        super::sheet_input::release_sheet_rules(host, sheet.sheet);
         self.by_contents.borrow_mut().remove(&sheet.contents.identity());
         let mut sheets = self.sheets.borrow_mut();
         let variants = sheets.get_mut(&sheet.contents_lookup).expect("the sheet is shared");

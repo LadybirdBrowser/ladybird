@@ -12,7 +12,6 @@ use super::bridge::FfiCascadeOrigin;
 use super::index::StyleAtomID;
 use super::non_author_sheets::{FfiNonAuthorSheetsKey, FfiPrepareNonAuthorSheets};
 use super::pipeline::rule_store::SheetID;
-use super::scope_sheets::ScopeSheet;
 use super::sheet_owners::SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE;
 use super::tree::TreeScopeID;
 use crate::css::media_list::MediaQueries;
@@ -89,10 +88,12 @@ pub(crate) struct SheetInputs {
     sources: RefCell<FastMap<u64, Weak<NativeStyleSheet>>>,
     /// How many sources there may be before those of dead sheets are dropped.
     sources_to_prune_at: Cell<usize>,
-    /// The sheet number of each constructed sheet attached in the document, by its native identity. A constructed
-    /// sheet compiles once in each document that adopts it, so the number is the document's. The document keeps each
-    /// such sheet, and its state, alive.
-    constructed: RefCell<FastMap<u64, (ScopeSheet, u32)>>,
+    /// The sheet number of each constructed sheet the document ever adopted, by its native identity. A constructed
+    /// sheet compiles once in each document that adopts it, so the number is the document's. A page that still holds a
+    /// sheet can adopt it again, so its rules stay compiled until its state dies.
+    constructed: RefCell<FastMap<u64, (Weak<NativeStyleSheet>, u32)>>,
+    /// How many constructed sheets there may be before the rules of those whose state died are let go of.
+    constructed_to_prune_at: Cell<usize>,
     /// Whether the engine last heard that the document was an HTML document.
     is_html_document: Cell<bool>,
     /// Lives as long as the document, which the sheets that keep what their media queries held in it tell by.
@@ -258,7 +259,45 @@ fn set_sheet_id_for(host: &DocumentHost, sheet: &NativeStyleSheet, sheet_id: u32
         .borrow_mut()
         .entry(sheet.identity())
         .and_modify(|entry| entry.1 = sheet_id)
-        .or_insert_with(|| (ScopeSheet::new(sheet), sheet_id));
+        .or_insert_with(|| (Rc::downgrade(&sheet.retained()), sheet_id));
+}
+
+/// Has the engine let go of the rules of the sheet the host numbered `sheet_id`, which no tree scope holds any longer.
+pub(super) fn release_sheet_rules(host: &DocumentHost, sheet_id: u32) {
+    super::rule_writes::begin_sheet_rules_replacement(host, sheet_id);
+    let declaration_block = host.next_declaration_block_version();
+    if let Some(sheet) = sheet_number(sheet_id) {
+        queue_style_change(
+            host,
+            StyleChange::FinishSheetRulesReplacement {
+                sheet,
+                declaration_block,
+            },
+        );
+    }
+}
+
+/// Lets go of the rules of the constructed sheets whose state died, once there are twice as many sheets as were alive
+/// when it last did.
+fn release_rules_of_dead_constructed_sheets(host: &DocumentHost) {
+    let inputs = host.sheet_inputs();
+    let mut constructed = inputs.constructed.borrow_mut();
+    if constructed.len() < inputs.constructed_to_prune_at.get() {
+        return;
+    }
+    let mut dead = Vec::new();
+    constructed.retain(|_, (sheet, sheet_id)| {
+        let is_alive = sheet.upgrade().is_some_and(|sheet| !sheet.companion().is_null());
+        if !is_alive {
+            dead.push(*sheet_id);
+        }
+        is_alive
+    });
+    inputs.constructed_to_prune_at.set((constructed.len() * 2).max(8));
+    drop(constructed);
+    for sheet_id in dead {
+        release_sheet_rules(host, sheet_id);
+    }
 }
 
 fn register_sheet_source(host: &DocumentHost, sheet: &NativeStyleSheet) {
@@ -586,6 +625,9 @@ pub(super) fn record_stylesheet_attached(
     let first_attachment = sheet_id == 0;
     let tree_scope = tree_scope_of(host, document_or_shadow_root);
     if first_attachment {
+        if sheet.constructed() {
+            release_rules_of_dead_constructed_sheets(host);
+        }
         sheet_id = share_compiled_style_sheet(host, sheet, tree_scope, document);
         if sheet_id != 0 {
             sheet.set_shares_compiled_style_sheet(true);
@@ -821,15 +863,27 @@ pub(crate) fn record_stylesheet_detached(sheet: &NativeStyleSheet, node: NodeRef
     flush_deferred_style_change_event(document);
     document.document_core().note_style_sheet_set_change();
     let host = host_of(document);
-    if sheet_id_for(host, sheet) == 0 {
+    let sheet_id = sheet_id_for(host, sheet);
+    if sheet_id == 0 {
         return;
     }
     let tree_scope = tree_scope_of(host, node).0;
     let keeps_sharing = !sheet.engine.owners.is_empty();
     super::shared_sheets::detach_occurrences(Some(host), sheet, &[tree_scope], sheet.occurrence_id(), keeps_sharing);
-    if sheet.shares_compiled_style_sheet() && !keeps_sharing {
-        sheet.set_shares_compiled_style_sheet(false);
+    if sheet.shares_compiled_style_sheet() {
+        if !keeps_sharing {
+            sheet.set_shares_compiled_style_sheet(false);
+            sheet.engine.engine_sheet_id.set(0);
+        }
+        return;
+    }
+    // A sheet of an element rarely comes back once it left its list, as the element makes a new one. One that does, as
+    // where its element moves to another scope, is compiled again.
+    // NB: An adopted sheet leaves the engine before the scope stops owning it.
+    let has_other_owner = (0..sheet.engine.owners.len()).any(|index| sheet.engine.owners.get(index) != node);
+    if !sheet.constructed() && !has_other_owner {
         sheet.engine.engine_sheet_id.set(0);
+        release_sheet_rules(host, sheet_id);
     }
 }
 
@@ -1487,21 +1541,6 @@ pub(super) fn sheet_source(host: &DocumentHost, identity: u64) -> Option<Rc<Nati
         .borrow()
         .get(&identity)
         .and_then(Weak::upgrade)
-}
-
-/// Visits the states of the constructed sheets the document of `host` keeps alive.
-///
-/// # Safety
-///
-/// `visitor` must be a live GC::Cell::Visitor.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_visit_constructed_sheets(host: &DocumentHost, visitor: *mut c_void) {
-    let Some(visitor) = std::ptr::NonNull::new(visitor.cast()) else {
-        return;
-    };
-    for (sheet, _) in host.sheet_inputs().constructed.borrow().values() {
-        super::scope_sheets::visit(sheet, visitor);
-    }
 }
 
 #[cfg(test)]

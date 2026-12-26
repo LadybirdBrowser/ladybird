@@ -785,7 +785,7 @@ pub(crate) fn style_element_add_sheet(
     let Some(replaced) = replaced else {
         return;
     };
-    sheet.engine.engine_sheet_id.set(replaced.engine.engine_sheet_id.get());
+    sheet.engine.engine_sheet_id.set(replaced.engine.engine_sheet_id.take());
     sheet.engine.occurrence_id.set(replaced.occurrence_id());
     sheet_input::record_rules_replaced(sheet);
     sheet_input::evaluate_media_queries(sheet, element.document());

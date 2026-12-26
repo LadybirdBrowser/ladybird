@@ -184,7 +184,6 @@ void StyleComputer::visit_edges(Visitor& visitor)
     visitor.visit(m_document);
     m_style_engine.visit_edges(visitor);
     StyleEngineFFI::style_engine_visit_style_nodes(m_style_engine.host(), &visitor);
-    StyleEngineFFI::style_engine_visit_constructed_sheets(m_style_engine.host(), &visitor);
 }
 
 template<size_t length>
