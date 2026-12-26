@@ -132,28 +132,6 @@ bool InstalledStyle::display_is_none_ignoring_animations() const
     return StyleEngineFFI::style_engine_view_display_is_none_ignoring_animations(&view);
 }
 
-bool InstalledStyle::may_name_svg_resource() const
-{
-    if (!m_record)
-        return false;
-    auto const& mask = *static_cast<ComputedValuesFFI::MaskValues const*>(style_record_group_payload<ComputedValues::MaskValues::style_group_index>(groups()));
-    auto tag = [](auto const& handle) { return static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer)->tag; };
-    return tag(mask.clip_path) == StyleValueFFI::StyleValueData::Tag::Url || tag(mask.mask_image) != StyleValueFFI::StyleValueData::Tag::Keyword;
-}
-
-bool InstalledStyle::display_is_none() const
-{
-    if (!m_record)
-        return false;
-    // The record's base payloads are the ones an animation overlay was layered on top of, matching
-    // what ComputedValues::base_values() exposes.
-    auto view = this->view();
-    auto const* groups = StyleEngineFFI::style_engine_view_base_groups(&view);
-    if (!groups)
-        return false;
-    return display_from_ffi_display(style_record_group<ComputedValues::BoxValues>(groups).display).is_none();
-}
-
 // NB: Out of line, as what other libraries link against does not include the engine's calls the destructor makes.
 ComputedStyleRecordView::~ComputedStyleRecordView() = default;
 

@@ -311,8 +311,7 @@ pub extern "C" fn render_state_needs_layout_tree_update(host: &DocumentHost, sty
 }
 
 /// Which narrower rebuilds the marks the node `style_node` names has collected still permit.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_layout_tree_update_reuse_reasons(host: &DocumentHost, style_node: u32) -> u8 {
+pub(crate) fn render_state_layout_tree_update_reuse_reasons(host: &DocumentHost, style_node: u32) -> u8 {
     read_marks(host, style_node, LayoutTreeUpdateMarks::reuse_reasons)
 }
 

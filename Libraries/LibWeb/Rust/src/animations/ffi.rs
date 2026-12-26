@@ -2560,14 +2560,6 @@ unsafe fn style_engine_target<'a>(host: *const DocumentHost, node: u32) -> Optio
     })
 }
 
-/// Whether the element has had CSS animations since it last canceled them, or has transitions.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_has_css_animations_or_transitions(
-    animations: &ElementAnimations,
-) -> bool {
-    animations.has_css_animations_or_transitions()
-}
-
 /// The host's function that runs `run` with `run_context` in an execution context it opens for `animation`, as its
 /// caller, which hands it `context`, asks.
 pub type FfiInExecutionContext = unsafe extern "C" fn(

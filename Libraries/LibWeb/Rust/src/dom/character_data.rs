@@ -372,24 +372,14 @@ pub unsafe extern "C" fn rust_dom_set_data(node: EntryNode<'_>, data: usize) {
 
 /// Marks `element`, whose style started or stopped collapsing white space, and each white space text in it, which may
 /// gain or lose its box.
-///
-/// # Safety
-///
-/// `element` must be a live element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_white_space_collapse_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+pub(crate) fn white_space_collapse_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // NB: The list of the element may be built again only around its marked children, so its own mark is not enough.
     for child in element.children() {
-        if is_text(child) && units_are_ascii_whitespace(child.read(&main_thread).data().units()) {
-            set_needs_layout_tree_update(&mut main_thread, child, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
+        if is_text(child) && units_are_ascii_whitespace(child.read(main_thread).data().units()) {
+            set_needs_layout_tree_update(main_thread, child, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
         }
     }
-    set_needs_layout_tree_update(
-        &mut main_thread,
-        element,
-        LayoutTreeUpdateReason::WhitespaceTextBoxChange,
-    );
+    set_needs_layout_tree_update(main_thread, element, LayoutTreeUpdateReason::WhitespaceTextBoxChange);
 }
 
 /// "Substring data" of the CharacterData node with `offset` and `count`, or none where it throws an "IndexSizeError"

@@ -74,7 +74,7 @@ pub extern "C" fn style_engine_record_identity(record: &Record) -> u64 {
 
 /// The identity the engine names `record`, a record the host holds, by, as
 /// [`style_engine_record_identity`] answers it.
-pub(in crate::css::style) fn host_record_identity(record: &Record) -> u64 {
+pub(crate) fn host_record_identity(record: &Record) -> u64 {
     match record.sample_of_animations() {
         Some(sample) => sample.identity.raw(),
         None => record.installed_record().map_or(0, |installed| {

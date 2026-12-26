@@ -329,16 +329,10 @@ fn record_size_container_query_dependents(document: NodeRef, container: u32) {
 
 /// Has a scroll-state() query of a style ask about `container`, whose snapshot it reads. The container is snapshotted
 /// from the first query on, so a container queried for the first time reads no state until the next snapshot.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_scroll_state_container_queried(container: EntryNode<'_>) {
-    let (mut main_thread, container) = container.enter();
+pub(crate) fn scroll_state_container_queried(main_thread: &mut MainThread<'_>, container: NodeRef) {
     let document = container.document();
-    let id = unique_id(&mut main_thread, container);
-    let state = ensure_scroll_state(&mut main_thread, document);
+    let id = unique_id(main_thread, container);
+    let state = ensure_scroll_state(main_thread, document);
     // SAFETY: Nothing borrows the containers across a call out of this module, and publishing calls nothing outside it.
     let entry = unsafe { &mut *state.containers.get() }
         .entry(id)
@@ -351,8 +345,8 @@ pub unsafe extern "C" fn rust_css_scroll_state_container_queried(container: Entr
     if entry.element.get().is_none() {
         entry.element.set(Some(container.pointer()));
     }
-    if entry.published_style_node_id != style_node_id(&main_thread, container) {
-        entry.published_style_node_id = publish_scroll_state(&main_thread, container, entry.snapshot);
+    if entry.published_style_node_id != style_node_id(main_thread, container) {
+        entry.published_style_node_id = publish_scroll_state(main_thread, container, entry.snapshot);
     }
     set_has_containers(document, state);
 }

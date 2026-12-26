@@ -177,7 +177,7 @@ fn begin_move(
             .inclusive_descendants()
             .filter(|descendant| descendant.is_element())
         {
-            unregister_anchor_names_before_leaving_tree_scope(element, old_parent_root);
+            unregister_anchor_names_before_leaving_tree_scope(main_thread, element, old_parent_root);
         }
     }
     holds_a_propagating_state_source

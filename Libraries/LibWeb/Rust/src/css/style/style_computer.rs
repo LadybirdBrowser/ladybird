@@ -8,9 +8,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::computed_style_read::has_animated_overlay;
 use super::custom_property_environments::environment_identity;
 use super::engine_calls::{EngineWrite, element_custom_property_environments, queue, with_engine};
 use super::fast_hash::FastMap;
+use super::pipeline::Record;
 use super::style_nodes::node_for_style_node;
 use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore, retain_custom_property_registry};
 use crate::dom::abstract_element::AbstractElement;
@@ -18,6 +20,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MainThread;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -293,19 +296,105 @@ pub extern "C" fn rust_css_sweep_custom_property_environments(host: &DocumentHos
     host.engine_memo().style_computer.sweep_custom_property_environments();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_begin_style_installation(host: &DocumentHost) {
-    host.engine_memo().style_computer.begin_style_installation();
+// NB: Composing the animations of an element over its style is C++'s, see CSS/StyleComputer.cpp. These are about an
+//     element, or its pseudo-element `pseudo_element` where it names one.
+#[expect(improper_ctypes, reason = "C++ holds the records and the read opaque, by pointer")]
+unsafe extern "C" {
+    fn web_css_make_room_for_transition_baselines(document: &NodeCell, count: usize);
+    fn web_css_record_transition_baseline_for_later_passes(
+        element: &NodeCell,
+        pseudo_element: u8,
+        before_change: *const Record,
+    );
+    fn web_css_record_transition_stabilization_baseline(element: &NodeCell, before_change: *const Record);
+    fn web_css_apply_settled_animation_plan(element: &NodeCell, read: &BegunRead);
+    fn web_css_has_animations_to_compose(element: &NodeCell, pseudo_element: u8) -> bool;
+    fn web_css_sample_installed_style(element: &NodeCell, pseudo_element: u8);
+    fn web_css_stop_publishing_animated_custom_properties(element: &NodeCell);
+    fn web_css_compose_installed_engine_record(
+        element: &NodeCell,
+        pseudo_element: u8,
+        read: &BegunRead,
+        before_change: *const Record,
+    );
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_end_style_installation(host: &DocumentHost) {
-    host.engine_memo().style_computer.end_style_installation();
+fn record_for_host(record: Option<&Record>) -> *const Record {
+    record.map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_subtree_style_generation_for_move(host: &DocumentHost) -> u64 {
-    host.engine_memo().style_computer.subtree_style_generation_for_move()
+pub(super) fn make_room_for_transition_baselines(document: NodeRef, count: usize) {
+    // SAFETY: The document is live.
+    unsafe { web_css_make_room_for_transition_baselines(document.cell(), count) };
+}
+
+pub(super) fn record_transition_baseline_for_later_passes(target: AbstractElement, before_change: Option<&Record>) {
+    // SAFETY: The element and the record are live.
+    unsafe {
+        web_css_record_transition_baseline_for_later_passes(
+            target.element.cell(),
+            target.pseudo_element_for_host(),
+            record_for_host(before_change),
+        );
+    }
+}
+
+pub(super) fn record_transition_stabilization_baseline(
+    _: &mut MainThread<'_>,
+    element: NodeRef,
+    before_change: Option<&Record>,
+) {
+    // SAFETY: The element and the record are live.
+    unsafe { web_css_record_transition_stabilization_baseline(element.cell(), record_for_host(before_change)) };
+}
+
+pub(crate) fn apply_settled_animation_plan(_: &mut MainThread<'_>, read: &BegunRead, element: NodeRef) {
+    // SAFETY: The element is live.
+    unsafe { web_css_apply_settled_animation_plan(element.cell(), read) };
+}
+
+pub(super) fn has_animations_to_compose(_: &MainThread<'_>, target: AbstractElement) -> bool {
+    // SAFETY: The element is live.
+    unsafe { web_css_has_animations_to_compose(target.element.cell(), target.pseudo_element_for_host()) }
+}
+
+pub(super) fn sample_installed_style(_: &mut MainThread<'_>, target: AbstractElement) {
+    // SAFETY: The element is live.
+    unsafe { web_css_sample_installed_style(target.element.cell(), target.pseudo_element_for_host()) };
+}
+
+pub(super) fn composes_animations(main_thread: &MainThread<'_>, target: AbstractElement) -> bool {
+    target.installed_style(main_thread).is_some_and(has_animated_overlay)
+        || target.custom_property_data_is_animation_overlay(main_thread)
+}
+
+pub(crate) fn sample_installed_style_if_animated(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let target = AbstractElement::of_element(element);
+    if composes_animations(main_thread, target) {
+        sample_installed_style(main_thread, target);
+    }
+}
+
+pub(super) fn stop_publishing_animated_custom_properties(_: &mut MainThread<'_>, element: NodeRef) {
+    // SAFETY: The element is live.
+    unsafe { web_css_stop_publishing_animated_custom_properties(element.cell()) };
+}
+
+pub(crate) fn compose_installed_engine_record(
+    _: &mut MainThread<'_>,
+    read: &BegunRead,
+    target: AbstractElement,
+    before_change: Option<&Record>,
+) {
+    // SAFETY: The element and the record are live.
+    unsafe {
+        web_css_compose_installed_engine_record(
+            target.element.cell(),
+            target.pseudo_element_for_host(),
+            read,
+            record_for_host(before_change),
+        );
+    }
 }
 
 #[cfg(test)]

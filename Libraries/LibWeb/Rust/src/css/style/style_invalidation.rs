@@ -66,21 +66,22 @@ pub(crate) struct ElementDamageFacts {
     verifies_reads: bool,
 }
 
+/// What a change of a style damages, as the host's `CSS::RequiredInvalidationAfterStyleChange` names it.
 #[derive(Clone, Copy, Default)]
-struct StyleInvalidation {
+pub(crate) struct StyleInvalidation {
     level: u8,
     visual_context: u8,
     rebuild_root: u8,
     rebuild_stacking_context: bool,
-    resnap_scroll_container: bool,
+    pub(crate) resnap_scroll_container: bool,
     recompute_descendants: bool,
     inherited_groups: u8,
     repaint_text_decorations: bool,
     non_inherited_inheritance_source: bool,
     any_computed_value_changed: bool,
     affects_hit_testing: bool,
-    repaint_highlights: bool,
-    white_space_collapse_changed: bool,
+    pub(crate) repaint_highlights: bool,
+    pub(crate) white_space_collapse_changed: bool,
     cursor_changed: bool,
     background_visibility_changed: bool,
 }
@@ -88,6 +89,53 @@ struct StyleInvalidation {
 impl StyleInvalidation {
     fn is_none(self) -> bool {
         self.pack() == 0
+    }
+
+    /// A change of the cursor, or only of computed values, damages nothing.
+    pub(crate) fn damages_nothing(self) -> bool {
+        Self {
+            rebuild_root: 0,
+            any_computed_value_changed: false,
+            cursor_changed: false,
+            ..self
+        }
+        .is_none()
+    }
+
+    pub(crate) fn needs_repaint(self) -> bool {
+        self.level >= INVALIDATION_REPAINT || self.rebuild_stacking_context
+    }
+
+    pub(crate) fn needs_relayout(self) -> bool {
+        self.level >= INVALIDATION_RELAYOUT
+    }
+
+    pub(crate) fn needs_layout_tree_rebuild(self) -> bool {
+        self.level >= INVALIDATION_REBUILD_LAYOUT_TREE
+    }
+
+    pub(crate) fn layout_tree_rebuild_root(self) -> super::bridge::LayoutTreeRebuildRoot {
+        assert!(self.needs_layout_tree_rebuild());
+        super::bridge::LayoutTreeRebuildRoot::from_raw(self.rebuild_root)
+    }
+
+    pub(crate) fn needs_stacking_context_tree_rebuild(self) -> bool {
+        self.rebuild_stacking_context
+    }
+
+    pub(crate) fn updates_visual_contexts(self) -> bool {
+        self.visual_context != 0
+    }
+
+    pub(crate) fn rebuilds_visual_contexts(self) -> bool {
+        self.visual_context == VISUAL_CONTEXT_REBUILD
+    }
+
+    pub(crate) fn invalidates_hit_test_display_list(self) -> bool {
+        self.affects_hit_testing
+            || self.needs_relayout()
+            || self.needs_stacking_context_tree_rebuild()
+            || self.rebuilds_visual_contexts()
     }
 
     fn ensure_level(&mut self, level: u8) {
@@ -114,7 +162,7 @@ impl StyleInvalidation {
         Self::rebuild_layout_tree_from(REBUILD_ROOT_PARENT)
     }
 
-    fn merge(&mut self, other: Self) {
+    pub(crate) fn merge(&mut self, other: Self) {
         if other.level >= INVALIDATION_REBUILD_LAYOUT_TREE {
             self.rebuild_root = if self.level >= INVALIDATION_REBUILD_LAYOUT_TREE {
                 self.rebuild_root.max(other.rebuild_root)
@@ -152,7 +200,7 @@ impl StyleInvalidation {
             && !self.repaint_text_decorations
     }
 
-    fn unpack(packed: u32) -> Self {
+    pub(crate) fn unpack(packed: u32) -> Self {
         let has = |field: FfiStyleInvalidationField| packed & field as u32 != 0;
         Self {
             level: (packed & FfiStyleInvalidationField::LevelMask as u32) as u8,
@@ -176,7 +224,7 @@ impl StyleInvalidation {
         }
     }
 
-    fn pack(self) -> u32 {
+    pub(crate) fn pack(self) -> u32 {
         let mut packed = u32::from(self.level) & FfiStyleInvalidationField::LevelMask as u32;
         packed |= u32::from(self.visual_context) << FfiStyleInvalidationField::VisualContextShift as u32;
         packed |= u32::from(self.rebuild_root) << FfiStyleInvalidationField::RebuildRootShift as u32;

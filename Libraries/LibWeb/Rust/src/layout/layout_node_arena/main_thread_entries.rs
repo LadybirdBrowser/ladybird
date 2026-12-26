@@ -142,8 +142,7 @@ pub unsafe extern "C" fn render_state_reinherit_anonymous_descendants(
 
 /// The anonymous boxes that give the text of the `display: contents` element `element` its style take it again, which
 /// their layout nodes hear of once the host has its next job back.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_reinherit_display_contents_text(host: &DocumentHost, element: u32) {
+pub(crate) fn render_state_reinherit_display_contents_text(host: &DocumentHost, element: u32) {
     let Some(element) = StyleNodeID::from_raw(element) else {
         return;
     };

@@ -1446,6 +1446,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EntryHost", "Web::Layout::RustFFI::DocumentHost const*"),
         ("LentNode", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
+        ("RawNodeRef", "Web::DOM::Node*"),
         ("RawNullableNodeRef", "Web::DOM::Node*"),
         ("FlyStringField", "AK::Utf16FlyString"),
         ("Utf16FlyString", "AK::Utf16FlyString"),

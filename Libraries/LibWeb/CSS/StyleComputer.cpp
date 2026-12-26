@@ -478,7 +478,7 @@ void StyleComputer::compute_css_keyframe_values(DOM::AbstractElement element, Re
     auto working_set = create_animation_working_set(element.installed_style());
     auto sample = begin_animation_sample(read, element, {}, *working_set.ptr(), AnimationSamplePurpose::KeyframeReflection);
     ComputedValuesFFI::rust_compute_css_keyframe_values(&sample->input, read, properties.data(), properties.size(), keyframe_count, &resource_context, context, emit);
-    element.element().record_engine_container_query_effects(read);
+    DOM::RustFFI::rust_dom_element_record_engine_container_query_effects(&element.element(), read);
 }
 
 void StyleComputer::finish_animation_sample(Layout::BegunRead const& read, AnimationSample& sample, ComputedValuesFFI::FfiHostAnimationSampleResult const& result) const
@@ -487,7 +487,7 @@ void StyleComputer::finish_animation_sample(Layout::BegunRead const& read, Anima
     // substituted.
     auto& element = sample.abstract_element.element();
     if (result.reads_container_units)
-        element.record_engine_container_query_effects(read);
+        DOM::RustFFI::rust_dom_element_record_engine_container_query_effects(&element, &read);
     if (sample.purpose == AnimationSamplePurpose::Rendering && result.substitution_marks & ComputedValuesFFI::SUBSTITUTION_MARK_ATTR)
         element.set_style_uses_attr_css_function();
     if (sample.purpose == AnimationSamplePurpose::Rendering && result.substitution_marks & ComputedValuesFFI::SUBSTITUTION_MARK_IF)
@@ -779,18 +779,6 @@ Optional<StyleComputer::SampledAnimationOverlay> StyleComputer::sample_transitio
         return {};
     }
     return SampledAnimationOverlay { abstract_element, move(working_set) };
-}
-
-RequiredInvalidationAfterStyleChange StyleComputer::install_transition_sample(Layout::BegunRead const& read, DOM::AbstractElement target, StyleEngineFFI::FfiAnimationOverlayPublication const& publication)
-{
-    auto& element = target.element();
-    auto pseudo_element = target.pseudo_element();
-    element.refresh_computed_style(read, pseudo_element, InstalledStyle::adopt(publication.record));
-    if (auto* layout_node = pseudo_element.has_value() ? element.pseudo_element_unsafe_layout_node(read, *pseudo_element) : element.unsafe_layout_node(read))
-        layout_node->apply_animated_style(element.installed_style(pseudo_element), publication.invalidation);
-    if (element.is_svg_element() && !pseudo_element.has_value())
-        DOM::RustFFI::rust_svg_element_style_changed(&element);
-    return decode_style_invalidation(publication.invalidation.invalidation);
 }
 
 void StyleComputer::adopt_lane_transitions()

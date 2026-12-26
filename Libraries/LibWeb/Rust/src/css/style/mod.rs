@@ -121,7 +121,7 @@ pub mod sheet_fonts;
 pub mod sheet_input;
 pub(crate) mod sheet_owners;
 pub(crate) mod style_computer;
-mod style_invalidation;
+pub(crate) mod style_invalidation;
 pub(crate) mod style_nodes;
 pub(crate) use style_invalidation::{SampleBounds, style_value_is_none};
 pub(crate) mod pipeline;

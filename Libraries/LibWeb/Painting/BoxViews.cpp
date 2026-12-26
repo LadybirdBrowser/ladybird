@@ -313,15 +313,6 @@ DOM::NodeIdentity node_identity_of(Layout::RustFFI::FfiNodeIdentity identity)
     return DOM::NodeIdentity::of_style_node(CSS::StyleNodeID { identity.style_node });
 }
 
-void push_highlight_pseudo_styles(DOM::Element const& element)
-{
-    auto* arena = const_cast<DOM::Document&>(element.document()).layout_node_arena_if_created();
-    if (!arena)
-        return;
-    Layout::RustFFI::render_state_sync_highlight_pseudo_styles(arena->host(), element.style_node_id().value(), element.style_record_identity(CSS::PseudoElement::Selection).value(), element.style_record_identity(CSS::PseudoElement::SearchText).value(), element.style_record_identity(CSS::PseudoElement::SearchTextCurrent).value(), element.style_record_identity(CSS::PseudoElement::SpellingError).value());
-    DOM::RustFFI::rust_dom_element_sync_custom_highlight_styles(&element);
-}
-
 class BoxViewRepaintAccess {
 public:
     static void set_document_needs_repaint(DOM::Document& document, InvalidateDisplayList should_invalidate_display_list)

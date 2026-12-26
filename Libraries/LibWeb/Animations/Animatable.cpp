@@ -183,11 +183,6 @@ void Animatable::visit_edges(GC::Cell::Visitor& visitor)
     RustFFI::animations_element_animations_for_each_host_cell(m_animations, &visitor, visit_host_cell);
 }
 
-bool Animatable::has_css_animations_or_transitions() const
-{
-    return m_animations && RustFFI::animations_element_animations_has_css_animations_or_transitions(m_animations);
-}
-
 bool Animatable::has_css_defined_animations(Optional<CSS::PseudoElement> pseudo_element) const
 {
     auto slot = owner_slot(pseudo_element);

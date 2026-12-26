@@ -1599,6 +1599,16 @@ impl InstalledStyleField {
         unsafe { self.0.get().as_ref() }
     }
 
+    /// # Safety
+    ///
+    /// Nothing may borrow the record from the field.
+    #[inline(always)]
+    pub(super) unsafe fn replace(&self, record: Option<Arc<Record>>) -> Option<Arc<Record>> {
+        let held_before = self.0.replace(record.map_or(core::ptr::null(), Arc::into_raw));
+        // SAFETY: The field held a reference, as an Arc gave it up.
+        (!held_before.is_null()).then(|| unsafe { Arc::from_raw(held_before) })
+    }
+
     /// Lets go of the record.
     ///
     /// # Safety
@@ -1606,11 +1616,8 @@ impl InstalledStyleField {
     /// Nothing may borrow the record from the field.
     #[inline(always)]
     pub(super) unsafe fn clear(&self) {
-        let record = self.0.replace(core::ptr::null());
-        if !record.is_null() {
-            // SAFETY: The field held a reference, as an Arc gave it up.
-            drop(unsafe { Arc::from_raw(record) });
-        }
+        // SAFETY: Guaranteed by the caller.
+        drop(unsafe { self.replace(None) });
     }
 }
 

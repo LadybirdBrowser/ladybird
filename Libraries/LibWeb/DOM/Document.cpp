@@ -1283,15 +1283,6 @@ void Document::invalidate_layout_tree(InvalidateLayoutTreeReason reason)
     tear_down_layout_tree();
 }
 
-void Document::record_partial_relayout_escape(PartialRelayoutEscapeReason reason)
-{
-    dbgln_if(UPDATE_LAYOUT_DEBUG, "Pending updates escape partial relayout boundaries ({})", to_string(reason));
-    // A document without an arena has no layout root either, and the full pass that builds one
-    // clears the bit before any boundary can be registered.
-    if (m_layout_node_arena)
-        Layout::RustFFI::render_state_record_partial_relayout_escape(m_layout_node_arena->host());
-}
-
 // The style engine keeps the containers, and records their dependents once a full layout has committed their
 // boxes.
 void Document::set_needs_container_query_evaluation_after_layout(Element const& query_container)
@@ -4573,7 +4564,7 @@ void Document::note_style_update_flew_past_assigned_slot_changes()
     m_elements_whose_assigned_slot_changed.clear();
 }
 
-void Document::settle_elements_whose_assigned_slot_changed(AssignedSlotChanges changes, Layout::BegunRead const& read, Function<void(Element&)> const& compose_element)
+void Document::settle_elements_whose_assigned_slot_changed(AssignedSlotChanges changes, Layout::BegunRead const& read)
 {
     auto& noted = changes == AssignedSlotChanges::FlewPast ? m_elements_whose_assigned_slot_change_flew_past : m_elements_whose_assigned_slot_changed;
     GC::RootVector<GC::Ref<Element>> elements { move(noted) };
@@ -4581,7 +4572,7 @@ void Document::settle_elements_whose_assigned_slot_changed(AssignedSlotChanges c
     for (auto& element : elements) {
         // NB: Leaving took the animations of what left along.
         if (element->is_connected())
-            element->settle_animations_of_flat_tree_subtree(read, compose_element);
+            RustFFI::rust_dom_element_settle_animations_of_flat_tree_subtree(element.ptr(), &read);
     }
 }
 
@@ -5441,18 +5432,6 @@ Utf16View to_string(InvalidateLayoutTreeReason reason)
         return #e##sv;
         ENUMERATE_INVALIDATE_LAYOUT_TREE_REASONS(ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON)
 #undef ENUMERATE_INVALIDATE_LAYOUT_TREE_REASON
-    }
-    VERIFY_NOT_REACHED();
-}
-
-Utf16View to_string(PartialRelayoutEscapeReason reason)
-{
-    switch (reason) {
-#define ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASON(e) \
-    case PartialRelayoutEscapeReason::e:            \
-        return #e##sv;
-        ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASONS(ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASON)
-#undef ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASON
     }
     VERIFY_NOT_REACHED();
 }

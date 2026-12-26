@@ -151,12 +151,21 @@ fn unscaled_by_zoom(property: u16, value: StyleValueArc, zoom: f32) -> RetainedS
 
 /// Whether the record is one of an element that display: none, but for what its animations make of it, keeps out of the
 /// box tree.
-fn display_is_none_ignoring_animations(record: &Record) -> bool {
+pub(crate) fn display_is_none_ignoring_animations(record: &Record) -> bool {
     // SAFETY: The record outlives the view.
     unsafe { style_engine_view_display_is_none_ignoring_animations(&FfiStyleRecordView::of_record(record)) }
 }
 
-fn is_in_display_none_subtree(record: &Record) -> bool {
+pub(crate) fn display_is_none(record: &Record) -> bool {
+    let base = record.sample_of_animations().map_or(record, |sample| &sample.base);
+    base.computed_values().display().is_none()
+}
+
+pub(crate) fn has_animated_overlay(record: &Record) -> bool {
+    record.sample_of_animations().is_some()
+}
+
+pub(super) fn is_in_display_none_subtree(record: &Record) -> bool {
     FfiStyleRecordView::of_record(record).dependency_flags & IN_DISPLAY_NONE_SUBTREE != 0
 }
 

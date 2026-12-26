@@ -380,8 +380,7 @@ pub(crate) fn user_select_generation(host: &DocumentHost, read: &crate::render_s
     super::ffi::read_arena(host, read, (), |arena, ()| arena.paint_state().user_select_generation)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_sync_highlight_pseudo_styles(
+pub(crate) fn render_state_sync_highlight_pseudo_styles(
     host: &DocumentHost,
     element: u32,
     selection_style_record: u64,

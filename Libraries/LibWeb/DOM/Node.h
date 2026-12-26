@@ -339,7 +339,6 @@ public:
     void set_descendant_style_arrival_pending(bool value) { m_core.cpp_flags.descendant_style_arrival_pending = value; }
     // Whether this element arrived alone in a display:none subtree, its children waiting to arrive until something
     // could observe them. See CSS::take_in_pending_style_arrivals().
-    bool child_style_arrivals_wait() const { return m_core.cpp_flags.child_style_arrivals_wait; }
     void set_child_style_arrivals_wait(bool value) { m_core.cpp_flags.child_style_arrivals_wait = value; }
 
     // OPTIMIZATION: Ancestor walks and removals ask this of every node they pass, and almost none are assigned to a slot,
@@ -391,8 +390,6 @@ public:
     void set_needs_layout_tree_update(bool, SetNeedsLayoutTreeUpdateReason);
     // Which narrower rebuild a layout tree update mark made for `reason` permits.
     static u8 layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason);
-
-    [[nodiscard]] bool may_reuse_layout_node_for_child_list_insertion() const { return layout_tree_update_reuse_reasons() & ChildListInsertion; }
 
     // The number of animations associated with this node's shadow-including inclusive subtree. A
     // synchronous read of layout geometry has to catch up the style of a throttled animation that
@@ -536,7 +533,6 @@ protected:
         // The element's box may stay if a fresh build gives it a box of the same kind.
         Restyle = 128,
     };
-    [[nodiscard]] u8 layout_tree_update_reuse_reasons() const;
 
     // NB: libweb_rust keeps the count, see Rust/src/dom/links.rs.
     u32 m_associated_animation_count_in_subtree { 0 };

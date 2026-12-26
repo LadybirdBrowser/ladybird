@@ -156,18 +156,6 @@ enum class InvalidateLayoutTreeReason {
 
 [[nodiscard]] Utf16View to_string(InvalidateLayoutTreeReason);
 
-#define ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASONS(X) \
-    X(AnchorNamesUnregisteredByElementRemoval)       \
-    X(AnchorNamesUnregisteredByStyleChange)
-
-enum class PartialRelayoutEscapeReason {
-#define ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASON(e) e,
-    ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASONS(ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASON)
-#undef ENUMERATE_PARTIAL_RELAYOUT_ESCAPE_REASON
-};
-
-[[nodiscard]] Utf16View to_string(PartialRelayoutEscapeReason);
-
 // The times are unsafe shared current times, as the document they are relative to is created after the unload.
 struct UnloadOfReplacedDocument {
     URL::Origin origin;
@@ -771,7 +759,7 @@ public:
         Recorded,
         FlewPast,
     };
-    void settle_elements_whose_assigned_slot_changed(AssignedSlotChanges, Layout::BegunRead const&, Function<void(Element&)> const& compose_element);
+    void settle_elements_whose_assigned_slot_changed(AssignedSlotChanges, Layout::BegunRead const&);
     void set_has_completed_style_update() { m_has_completed_style_update = true; }
     void mark_style_attribute_dirty(Element&);
     void mark_svg_presentation_attribute_style_dirty(Element&);
@@ -811,10 +799,6 @@ public:
     [[nodiscard]] Layout::NodeArena& layout_node_arena();
     [[nodiscard]] Layout::NodeArena* layout_node_arena_if_created() { return m_layout_node_arena; }
     [[nodiscard]] Layout::NodeArena const* layout_node_arena_if_created() const { return m_layout_node_arena; }
-
-    // Records that a pending update cannot be attributed to any boundary in the partial relayout
-    // root set; the layout node arena keeps the escape bit next to those roots.
-    void record_partial_relayout_escape(PartialRelayoutEscapeReason);
 
     GC::Ptr<Node> active_favicon() const { return m_active_favicon; }
     bool has_active_favicon() const { return !!m_active_favicon; }
