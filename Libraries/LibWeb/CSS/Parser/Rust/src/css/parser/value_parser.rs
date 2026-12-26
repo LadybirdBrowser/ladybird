@@ -16,8 +16,8 @@ use crate::css::css_enums::{
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::{CssString, CssStringList};
 use crate::css::css_tokenizer::{
-    CssNumberType, ParserSource, ParserToken, ParserTokenKind, TokenizerInput, tokenize_for_parser,
-    trim_component_value_boundary_whitespace,
+    CssNumberType, ParserSource, ParserToken, ParserTokenKind, SourceReplacements, TokenizerInput, tokenize_for_parser,
+    tokenize_preprocessed_for_parser, trim_component_value_boundary_whitespace,
 };
 use crate::css::display::FfiDisplay;
 use crate::css::ffi_support::FfiUtf16View;
@@ -6878,39 +6878,28 @@ pub(crate) enum FontDescriptorKind {
 
 // INTEROP: As in Chromium and WebKit, keep the text between the first and last
 //          non-whitespace tokens so setProperty() discards boundary comments only.
-fn declaration_value_source<'a>(source: &'a [u16], tokens: &[ParserToken]) -> &'a [u16] {
+fn declaration_value_source(tokens: &[ParserToken], replacements: &SourceReplacements) -> Vec<u16> {
     let mut significant = tokens
         .iter()
         .filter(|token| !matches!(token.kind, ParserTokenKind::Whitespace));
     let Some(first) = significant.next() else {
-        return &[];
+        return Vec::new();
     };
     let last = significant.next_back().unwrap_or(first);
-    let Some(ParserSource::Shared { storage, range }) = ParserSource::covering(&first.source, &last.source) else {
+    let Some(ParserSource::Shared { storage, mut range }) = ParserSource::covering(&first.source, &last.source) else {
         unreachable!("tokens from one input share their source");
     };
 
-    let mut start = range.start;
-    let mut end = range.end;
-    let filtered_length = storage.as_input().len();
-    if filtered_length != source.len() {
-        // NB: Preprocessing counts each CRLF as one unit. Count in from either end to
-        //     preserve the original line endings inside the value.
-        let crlf = [u16::from(b'\r'), u16::from(b'\n')];
-        start = 0;
-        for _ in 0..range.start {
-            start += if source[start..].starts_with(&crlf) { 2 } else { 1 };
-        }
-        end = source.len();
-        for _ in range.end..filtered_length {
-            end -= if source[..end].ends_with(&crlf) { 2 } else { 1 };
-        }
-    }
+    let source = storage.as_input();
     // NB: Preserve the newline required to serialize a U+005C delimiter.
-    if matches!(last.kind, ParserTokenKind::Delim(0x5c)) && end < source.len() {
-        end += 1;
+    if matches!(last.kind, ParserTokenKind::Delim(0x5c)) && range.end < source.len() {
+        range.end += 1;
     }
-    &source[start..end]
+    replacements.original_text(source, range.clone()).unwrap_or_else(|| {
+        let mut text = Vec::with_capacity(range.len());
+        source.slice(range).append_to(&mut text);
+        text
+    })
 }
 
 /// Parses `source` as a value of the property `property_id`.
@@ -6929,12 +6918,12 @@ pub fn parse_css_value_from_source(
     }
 
     // NB: Only custom properties and values with substitutions keep their text.
-    let mut source_utf16 = Vec::with_capacity(source.len());
-    source.append_to(&mut source_utf16);
-    let tokens = tokenize_for_parser(source_utf16.as_slice());
-    let source = declaration_value_source(&source_utf16, &tokens);
+    let mut replacements = SourceReplacements::default();
+    let source = replacements.preprocess(source);
+    let tokens = tokenize_preprocessed_for_parser(&source);
+    let text = declaration_value_source(&tokens, &replacements);
     match consume_a_list_of_component_values(tokens) {
-        Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, source),
+        Ok(values) => parse_css_value_with_utf16_source(context, property_id, &values, &text),
         Err(()) => ParseOutcome::NotHandled,
     }
 }
