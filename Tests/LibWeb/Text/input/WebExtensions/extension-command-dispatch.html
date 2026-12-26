@@ -21,8 +21,17 @@
             println(`command request: ${permission}`);
             println(`user gesture: ${gesture}`);
             if (!gesture) return;
-            send(internals.MOD_ALT | internals.MOD_SHIFT);
-            const { clicked, events } = await nextMessage(message => message.clicked !== undefined);
+
+            // The UI can send a printable character with an Alt shortcut, even in a rich text editor.
+            const editor = document.createElement("div");
+            editor.contentEditable = "true";
+            document.body.appendChild(editor);
+            editor.focus();
+            const typed = new Promise(resolve => editor.addEventListener("input", () => resolve({ clicked: false })));
+            const action = nextMessage(message => message.clicked !== undefined);
+            internals.sendTextThroughUIProcess(key, internals.MOD_ALT | internals.MOD_SHIFT);
+            const { clicked, events } = await Promise.race([action, typed]);
+            println(`editor unchanged: ${editor.textContent === ""}`);
             println(`clicked: ${clicked}`);
             println(`commands: ${JSON.stringify(events)}`);
         } finally {
