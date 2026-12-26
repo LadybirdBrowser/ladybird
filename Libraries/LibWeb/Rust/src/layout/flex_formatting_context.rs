@@ -5545,9 +5545,16 @@ impl<'pass> FlexFormattingContext<'pass> {
             formatting_context::BaselineSet::First => formatting_context::BaselineSet::Last,
             formatting_context::BaselineSet::Last => formatting_context::BaselineSet::First,
         };
-        let participating = participant_in_group(baseline_set)
-            .map(|index| (index, baseline_set))
-            .or_else(|| participant_in_group(other_set).map(|index| (index, other_set)));
+        // NB: A column container's inline axis is its cross axis, and its baselines then come from its startmost and
+        //     endmost items, as in other engines, whatever the items' baseline alignment across that axis.
+        let participating = self
+            .is_row_layout()
+            .then(|| {
+                participant_in_group(baseline_set)
+                    .map(|index| (index, baseline_set))
+                    .or_else(|| participant_in_group(other_set).map(|index| (index, other_set)))
+            })
+            .flatten();
         // 2. Otherwise, the flex container's first (last) main-axis baseline set is generated from the alignment
         //    baseline of the startmost (endmost) flex item. If that item has no alignment baseline, then one is first
         //    synthesized from its border edges.
