@@ -1,0 +1,18 @@
+http-equiv="Content-Type" content="text/html; charset=windows-1251"
+windows-1251: Г©
+windows-1251: Г©
+charset=windows-1252 http-equiv="Content-Type" content="text/html; charset=windows-1251"
+windows-1252: Ã©
+windows-1252: Ã©
+charset="" http-equiv="Content-Type" content="text/html; charset=windows-1251"
+UTF-8: é
+UTF-8: é
+http-equiv="Content-Type" content="text/html; charset=windows-1251" charset
+UTF-8: é
+UTF-8: é
+charset=unknown http-equiv="Content-Type" content="text/html; charset=windows-1251"
+UTF-8: é
+UTF-8: é
+http-equiv="Content-Type" content="text/html; charset=windows-1251" charset=unknown
+UTF-8: é
+UTF-8: é

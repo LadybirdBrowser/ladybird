@@ -498,9 +498,11 @@ fn run_prescan_byte_stream_algorithm_steps(input: &[u8]) -> Option<&'static str>
                     // Apply the algorithm for extracting a character encoding from a meta element, giving the
                     // attribute's value as the string to parse. If a character encoding is returned, and if charset is
                     // still set to null, let charset be the encoding returned, and set need pragma to true.
-                    let encoding = extract_character_encoding_from_meta_element(&attribute.value);
-                    if encoding.is_some() && charset.is_none() {
-                        charset = encoding;
+                    // NB: need_pragma is still null only if there was no charset attribute, even an invalid one.
+                    if need_pragma.is_none()
+                        && let Some(encoding) = extract_character_encoding_from_meta_element(&attribute.value)
+                    {
+                        charset = Some(encoding);
                         need_pragma = Some(true);
                     }
                 }
@@ -508,10 +510,8 @@ fn run_prescan_byte_stream_algorithm_steps(input: &[u8]) -> Option<&'static str>
                 else if attribute_name == b"charset" {
                     // Let charset be the result of getting an encoding from the attribute's value, and set need pragma
                     // to false.
-                    if let Some(maybe_charset) = standardized_encoding(&attribute.value) {
-                        charset = Some(maybe_charset);
-                        need_pragma = Some(false);
-                    }
+                    charset = standardized_encoding(&attribute.value);
+                    need_pragma = Some(false);
                 }
 
                 // 10. Return to the step labeled attributes.

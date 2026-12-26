@@ -1989,21 +1989,26 @@ impl HtmlParser {
 
             // 1. If the element has a charset attribute, and getting an encoding from its value results in an encoding,
             //    and the confidence is currently tentative, then change the encoding to the resulting encoding.
-            let charset_encoding = attribute(element, ak::fly_string_raw!("charset"))
-                .and_then(|charset| standardized_encoding(&label_bytes(charset.units())));
-            // 2. Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match
-            //    for "Content-Type", and the element has a content attribute, and applying the algorithm for extracting
-            //    a character encoding from a meta element to that attribute's value returns an encoding, and the
-            //    confidence is currently tentative, then change the encoding to the extracted encoding.
-            charset_encoding.or_else(|| {
-                let http_equiv = attribute_in_no_namespace(element, ak::fly_string_raw!("http-equiv"))?;
+            // INTEROP: A charset attribute takes precedence over http-equiv even when its label is invalid.
+            if let Some(charset) = attribute(element, ak::fly_string_raw!("charset")) {
+                standardized_encoding(&label_bytes(charset.units()))
+            } else {
+                // 2. Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match
+                //    for "Content-Type", and the element has a content attribute, and applying the algorithm for extracting
+                //    a character encoding from a meta element to that attribute's value returns an encoding, and the
+                //    confidence is currently tentative, then change the encoding to the extracted encoding.
+                let Some(http_equiv) = attribute_in_no_namespace(element, ak::fly_string_raw!("http-equiv")) else {
+                    return;
+                };
                 if !http_equiv.units().eq_ignore_ascii_case("content-type") {
-                    return None;
+                    return;
                 }
-                let content = attribute(element, ak::fly_string_raw!("content"))?;
+                let Some(content) = attribute(element, ak::fly_string_raw!("content")) else {
+                    return;
+                };
                 let content = String::from_utf16_lossy(&code_units(content.units()).collect::<Vec<u16>>());
                 extract_character_encoding_from_meta_element(content.as_bytes())
-            })
+            }
         };
         if let Some(new_encoding) = new_encoding {
             self.change_the_encoding(new_encoding);
