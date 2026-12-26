@@ -272,7 +272,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
 
     w.section("Shape layout");
     field!(w, "SHAPE_REALM", "Shape.realm", "Realm", Shape, realm, 4, "nonnull", "compressed");
-    offset!(w, "SHAPE_PROTOTYPE", Shape, prototype);
+    field!(w, "SHAPE_PROTOTYPE", "Shape.prototype", "Object", Shape, prototype, 4, "nullable", "compressed");
     field!(w, "SHAPE_DICTIONARY_GENERATION", "Shape.dictionary_generation", "u32", Shape, dictionary_generation, 4, "nullable", "scalar");
     w.constant("SHAPE_SIZE", size_of::<Shape>());
 
@@ -384,6 +384,10 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.constant("KEYED_FEEDBACK_MAGICAL_LENGTH", keyed_feedback_bits::MAGICAL_LENGTH);
     w.constant("KEYED_FEEDBACK_INT32_INDEX_PACKED", keyed_feedback_bits::INT32_INDEX | keyed_feedback_bits::PACKED);
     w.constant("KEYED_FEEDBACK_INT32_INDEX_HOLEY", keyed_feedback_bits::INT32_INDEX | keyed_feedback_bits::HOLEY);
+    w.constant(
+        "KEYED_FEEDBACK_INT32_INDEX_HOLE",
+        keyed_feedback_bits::INT32_INDEX | keyed_feedback_bits::HOLEY | keyed_feedback_bits::OUT_OF_BOUNDS,
+    );
     w.constant(
         "KEYED_FEEDBACK_PRIMITIVE_BASE",
         keyed_feedback_bits::OTHER_KEY | keyed_feedback_bits::OTHER_ELEMENTS,
