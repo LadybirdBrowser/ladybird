@@ -1,0 +1,20 @@
+generated ID: true
+same options: true
+shown on both pages: true
+shown: Extension: Notification test, Test title, Body, silent: true
+other extension: {}, clear: false
+clicked after creator closed: true
+closed: true, by user: true
+after click: {}
+empty ID generated: true
+clear: true, again: false
+cleared: true, by user: false
+named: status
+replaced: ["status",false], shown: status
+replacement: 1, same slot: true, Changed
+backend failed: ["unavailable",false], remaining: {}
+evicted: ["0",false], remaining: 1,2,3,4,5,6,7,8
+invalid replacement: Missing notification title
+original still shown: Body
+other extension heard events: false
+remaining after unload: 0

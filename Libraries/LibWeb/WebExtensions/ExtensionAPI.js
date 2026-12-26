@@ -238,9 +238,9 @@
     // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
     const onMenuClicked = makeEvent();
     let menuItemOnclicks = new MapConstructor();
-    // NB: The browser and chrome namespaces share the notifications, so that each sees those of the other close.
+    const onNotificationShown = makeEvent();
+    const onNotificationClicked = makeEvent();
     const onNotificationClosed = makeEvent();
-    let nextNotificationId = 1;
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
@@ -1663,6 +1663,18 @@
             if (settingEvent !== undefined) dispatchClonedEvent(settingEvent, [parsed[2]]);
             return;
         }
+        if (text === "notifications.onShown") {
+            dispatchJSONEvent(onNotificationShown, json);
+            return;
+        }
+        if (text === "notifications.onClicked") {
+            dispatchJSONEvent(onNotificationClicked, json);
+            return;
+        }
+        if (text === "notifications.onClosed") {
+            dispatchJSONEvent(onNotificationClosed, json);
+            return;
+        }
         if (text === "alarms.onAlarm") {
             dispatchJSONEvent(onAlarm, json);
             return;
@@ -2691,31 +2703,17 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
-        // INTEROP: No notification is shown, so each one closes at once, as in a browser on a system that shows none:
-        //          onClosed fires for it once the call resolved, and it is never one of the notifications that are
-        //          there.
-        // FIXME: Show the notifications of extensions as the browser shows those of web pages.
         if (hasPermission("notifications")) {
+            const notification = hubFunctions("notifications");
             api.notifications = {
-                create: stubFunction(takesCallbacks, args => {
-                    const id =
-                        typeof args[0] === "string" && args[0] !== ""
-                            ? args[0]
-                            : `notification-${nextNotificationId++}`;
-                    // NB: What waits for the call runs in the job after this one, and the event fires after that.
-                    //     byUser is true, as the other browser always sends it.
-                    const settled = new PromiseConstructor(resolve => resolve());
-                    const afterTheCall = call(PromisePrototypeThen, settled, nothing);
-                    call(PromisePrototypeThen, afterTheCall, () => dispatchEvent(onNotificationClosed, [id, true]));
-                    return id;
-                }),
+                create: notification("create", args => (args.length === 1 ? [null, args[0]] : args)),
                 update: stubFunction(takesCallbacks, () => false),
-                clear: stubFunction(takesCallbacks, () => false),
-                getAll: stubFunction(takesCallbacks, () => ({})),
-                onClicked: makeEvent().event,
+                clear: notification("clear", args => args),
+                getAll: notification("getAll", atMostArguments("notifications.getAll", 0)),
+                onClicked: onNotificationClicked.event,
                 onButtonClicked: makeEvent().event,
                 onClosed: onNotificationClosed.event,
-                onShown: makeEvent().event,
+                onShown: onNotificationShown.event,
                 // NB: The browser asks for no permission level, and has no settings for notifications.
                 onPermissionLevelChanged: makeEvent().event,
                 onShowSettings: makeEvent().event,

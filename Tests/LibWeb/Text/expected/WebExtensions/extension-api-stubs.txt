@@ -23,14 +23,6 @@ tabGroups.get(): rejects No group with id: 42
 tabGroups.move(): rejects No group with id: 42
 tabGroups.update(): rejects No group with id: 42
 tabGroups events: true
-notifications.create(): resolves "notification-1"
-notifications.onClosed: ["notification-1",true]
-chrome notification closes in browser: ["from-chrome",true]
-notifications.create(""): notification-2, closed with same ID: true
-notifications.create("id"): resolves "id"
-notifications.update(): resolves false
-notifications.clear(): resolves false
-notifications.getAll(): resolves {}
 notifications events: true
 contextMenus.onClicked: true
 commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]

@@ -1,0 +1,85 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { messages, nextMessage } = messageQueue();
+        const extension = JSON.parse(await internals.loadTestExtension("notifications"));
+        const other = JSON.parse(await internals.loadTestExtension("notifications"));
+        const frame = async ({ uuid }, page) => {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/page.html#${page}`;
+            document.body.appendChild(iframe);
+            const next = predicate => nextMessage(message => message.page === page && predicate(message));
+            await next(message => message.ready);
+            const call = async (method, ...args) => {
+                iframe.contentWindow.postMessage({ method, args }, "*");
+                const reply = await next(message => message.method === method);
+                if (reply.error) throw new Error(reply.error);
+                return reply.result;
+            };
+            const event = async name => (await next(message => message.event === name)).args;
+            return { iframe, call, event };
+        };
+
+        try {
+            const first = await frame(extension, "first");
+            const { call, event } = await frame(extension, "second");
+            const third = await frame(other, "third");
+            const options = { type: "basic", title: "Test\ntitle", message: "Body", silent: true };
+            const id = await first.call("create", options);
+            println(`generated ID: ${typeof id === "string" && id.length > 0}`);
+            const live = await call("getAll");
+            println(`same options: ${JSON.stringify(live[id]) === JSON.stringify(options)}`);
+            if (!live[id]) return;
+            println(`shown on both pages: ${(await first.event("onShown"))[0] === id && (await event("onShown"))[0] === id}`);
+            const [shown] = await first.call("shown");
+            println(`shown: ${shown.attribution}, ${shown.title}, ${shown.body}, silent: ${shown.silent}`);
+            println(`other extension: ${JSON.stringify(await third.call("getAll"))}, clear: ${await third.call("clear", id)}`);
+            first.iframe.remove();
+            await call("click", shown.id);
+            println(`clicked after creator closed: ${(await event("onClicked"))[0] === id}`);
+            const [closedId, byUser] = await event("onClosed");
+            println(`closed: ${closedId === id}, by user: ${byUser}`);
+            println(`after click: ${JSON.stringify(await call("getAll"))}`);
+
+            const empty = await call("chromeCreate", "", options);
+            println(`empty ID generated: ${empty.length > 0 && empty !== id && (await event("onShown"))[0] === empty}`);
+            println(`clear: ${await call("clear", empty)}, again: ${await call("clear", empty)}`);
+            const [clearedId, manually] = await event("onClosed");
+            println(`cleared: ${clearedId === empty}, by user: ${manually}`);
+
+            println(`named: ${await call("create", "status", options)}`);
+            await event("onShown");
+            const [original] = await call("shown");
+            await call("create", "status", { ...options, message: "Changed" });
+            println(`replaced: ${JSON.stringify(await event("onClosed"))}, shown: ${await event("onShown")}`);
+            const replacements = await call("shown");
+            println(`replacement: ${replacements.length}, same slot: ${replacements[0].replaces === original.id}, ${replacements[0].body}`);
+            await call("clear", "status");
+            await event("onClosed");
+
+            await call("hold");
+            await call("create", "unavailable", options);
+            await call("fail");
+            println(`backend failed: ${JSON.stringify(await event("onClosed"))}, remaining: ${JSON.stringify(await call("getAll"))}`);
+            // Keep the same upper bound as notifications from a single web origin.
+            for (let index = 0; index < 9; ++index) {
+                await call("create", String(index), options);
+                await event("onShown");
+            }
+            println(`evicted: ${JSON.stringify(await event("onClosed"))}, remaining: ${Object.keys(await call("getAll"))}`);
+            try {
+                await call("create", "1", { type: "basic", message: "no title" });
+            } catch (error) {
+                println(`invalid replacement: ${error.message}`);
+            }
+            println(`original still shown: ${(await call("getAll"))["1"].message}`);
+            println(`other extension heard events: ${messages.some(message => message.page === "third" && message.event)}`);
+        } finally {
+            await internals.unloadExtension(extension.id);
+            await internals.unloadExtension(other.id);
+        }
+        println(`remaining after unload: ${JSON.parse(internals.notificationsStateForTesting()).shown.length}`);
+    });
+</script>

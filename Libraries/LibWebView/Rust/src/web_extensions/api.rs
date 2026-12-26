@@ -160,6 +160,8 @@ pub enum Answer {
     Reload,
     /// dns.resolve(): the browser looks up the hostname, and the call resolves with dns::record() of what it finds.
     ResolveHost(String),
+    /// notifications: the browser manages notifications with the platform backend.
+    Notification(String),
     LaunchWebAuthFlow(String),
     /// permissions.request(): the browser asks the user for the permissions, as JSON, unless permissions::needs_prompt()
     /// says it need not, and the call resolves with whether they were granted.
@@ -210,6 +212,35 @@ pub struct Context<'a> {
     pub uninstall_url: Option<&'a mut Option<String>>,
     /// The directories with the manifests of native messaging hosts, for runtime.connectNative().
     pub native_messaging_directories: &'a [PathBuf],
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
+fn notification_request(function: &str, arguments: &[Value]) -> Result<Answer, String> {
+    use super::ui_text::{MAX_TEXT_LENGTH, MAX_TITLE_LENGTH, sanitize_ui_text};
+
+    let request = match (function, arguments) {
+        ("getAll", []) => json!({}),
+        ("clear", [Value::String(id)]) => json!({ "id": id }),
+        ("create", [id, Value::Object(options)]) if id.is_null() || id.is_string() => {
+            match tabs::optional_string(options, "type")? {
+                Some("basic" | "image" | "list" | "progress") => {}
+                _ => return Err("Invalid notification type".to_owned()),
+            }
+            let title = tabs::optional_string(options, "title")?.ok_or("Missing notification title")?;
+            let message = tabs::optional_string(options, "message")?.ok_or("Missing notification message")?;
+            // Keep the original options for getAll(). Only the display text goes to the platform.
+            json!({
+                "id": id,
+                "options": options,
+                "title": sanitize_ui_text(title, MAX_TITLE_LENGTH),
+                "message": sanitize_ui_text(message, MAX_TEXT_LENGTH),
+                "silent": tabs::optional_bool(options, "silent")?,
+                "requireInteraction": tabs::optional_bool(options, "requireInteraction")?.unwrap_or(false),
+            })
+        }
+        _ => return Err(format!("Incorrect arguments for notifications.{function}")),
+    };
+    Ok(Answer::Notification(request.to_string()))
 }
 
 /// The longest URL that runtime.setUninstallURL() takes, as other browsers allow.
@@ -418,6 +449,12 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         ("runtime", "setUninstallURL") if !context.is_content_script => {
             set_uninstall_url(context.uninstall_url, &arguments)
         }
+        ("notifications", _) => {
+            if context.is_content_script || !context.permissions.has("notifications") {
+                return Answer::Error("The extension does not have the notifications permission".to_owned());
+            }
+            notification_request(function, &arguments)
+        }
         ("i18n", "getPreferredSystemLanguages") => expect_no_arguments(&arguments)
             .map(|()| Answer::Result(json!(system_languages(context.system_languages)).to_string())),
         ("runtime", "connectNative") if !context.is_content_script => connect_native(&context, &arguments),
@@ -495,6 +532,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("notifications", "create" | "clear") => Some(64 * 1024),
+        ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: An item may have many URL patterns.
         ("menus", "create" | "update") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),

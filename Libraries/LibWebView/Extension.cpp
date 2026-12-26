@@ -596,6 +596,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         case FFI::FfiAnswerKind::ResolveHost:
             answer.kind = ExtensionAPIAnswer::Kind::ResolveHost;
             break;
+        case FFI::FfiAnswerKind::Notification:
+            answer.kind = ExtensionAPIAnswer::Kind::Notification;
+            break;
         case FFI::FfiAnswerKind::LaunchWebAuthFlow:
             answer.kind = ExtensionAPIAnswer::Kind::LaunchWebAuthFlow;
             break;

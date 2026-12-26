@@ -51,29 +51,6 @@
         `tabGroups events: ${["onCreated", "onUpdated", "onRemoved", "onMoved"].every(name => isEvent(groups?.[name]))}`
     );
 
-    const nextClose = () =>
-        new Promise(resolve =>
-            browser.notifications.onClosed.addListener(function listener(...args) {
-                browser.notifications.onClosed.removeListener(listener);
-                resolve(args);
-            })
-        );
-    const options = { type: "basic", title: "t", message: "m" };
-    const closed = nextClose();
-    report(`notifications.create(): ${await settle(browser.notifications.create(options))}`);
-    report(`notifications.onClosed: ${JSON.stringify(await closed)}`);
-    const closedInBrowser = nextClose();
-    chrome.notifications.create("from-chrome", options);
-    report(`chrome notification closes in browser: ${JSON.stringify(await closedInBrowser)}`);
-    const closedWithGeneratedId = nextClose();
-    const generated = await chrome.notifications.create("", options);
-    report(
-        `notifications.create(""): ${generated}, closed with same ID: ${(await closedWithGeneratedId)[0] === generated}`
-    );
-    report(`notifications.create("id"): ${await settle(browser.notifications.create("id", options))}`);
-    report(`notifications.update(): ${await settle(browser.notifications.update("id", {}))}`);
-    report(`notifications.clear(): ${await settle(browser.notifications.clear("id"))}`);
-    report(`notifications.getAll(): ${await settle(browser.notifications.getAll())}`);
     report(
         `notifications events: ${["onClicked", "onButtonClicked", "onClosed", "onShown"].every(name => isEvent(browser.notifications[name]))}`
     );
