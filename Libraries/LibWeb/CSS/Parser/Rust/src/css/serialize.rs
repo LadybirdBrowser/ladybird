@@ -2933,8 +2933,14 @@ fn serialize_shorthand(
             } else {
                 serialize_style_value(&mut initial_sink, &shorthand::initial(sub_properties[index]), mode);
             }
-            if value_sink.content_equals(&initial_sink)
-                || value_sink.content_equals_ascii_case_insensitive(&initial_sink)
+            // INTEROP: Chromium and Firefox keep the position when the counter style is named "outside".
+            //          Otherwise parsing the shorthand again would consume the name as the position.
+            let keep_position = sub_properties[index] == property_id::LIST_STYLE_POSITION
+                && matches!(longhand(property_id::LIST_STYLE_TYPE), Some(StyleValueData::CounterStyle(style))
+                    if style.name.units().iter().copied().eq("outside".encode_utf16()));
+            if !keep_position
+                && (value_sink.content_equals(&initial_sink)
+                    || value_sink.content_equals_ascii_case_insensitive(&initial_sink))
             {
                 continue;
             }

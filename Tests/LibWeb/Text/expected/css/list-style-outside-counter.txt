@@ -1,0 +1,7 @@
+outside outside -> outside, outside
+OUTSIDE outside -> outside, outside
+outside none outside -> outside, outside
+outside url("data:,a") outside -> outside, outside
+inside outside -> inside, outside
+outside -> outside, disc
+outside "outside" -> outside, "outside"

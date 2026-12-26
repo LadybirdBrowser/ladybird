@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        const copy = document.createElement("li").style;
+        for (const value of [
+            "outside outside",
+            "OUTSIDE outside",
+            "outside none outside",
+            'outside url("data:,a") outside',
+            "inside outside",
+            "outside",
+            'outside "outside"',
+        ]) {
+            sheet.replaceSync(`li { list-style: ${value}; }`);
+            const style = sheet.cssRules[0].style;
+            copy.cssText = "";
+            copy.listStyle = style.listStyle;
+            println(`${value} -> ${copy.listStylePosition}, ${copy.listStyleType}`);
+        }
+    });
+</script>
