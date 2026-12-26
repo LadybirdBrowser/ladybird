@@ -646,13 +646,13 @@ fn visit_value_branch<'f>(
 /// (or shape) the node accesses, and nothing else.
 fn accesses_properties(op: &Op, index: usize) -> bool {
     match op {
-        Op::CheckObject | Op::CellAddress | Op::InitializeNamed { .. } => index == 0,
+        Op::CheckObject | Op::CellAddress => index == 0,
         Op::CheckShape { .. }
         | Op::ShapeSwitch { .. }
         | Op::LoadNamed { .. }
         | Op::CheckAccessorFunction { .. }
         | Op::LoadAccessorFunction { .. } => true,
-        Op::StoreNamed { .. } | Op::AddNamed { .. } => index != 1,
+        Op::InitializeNamed { .. } | Op::StoreNamed { .. } | Op::AddNamed { .. } => index != 1,
         _ => false,
     }
 }

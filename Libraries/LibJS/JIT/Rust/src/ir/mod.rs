@@ -1008,7 +1008,8 @@ define_ops! {
         /// 0, made by an `AllocateObject` with a shape that has the property as
         /// a writable data property, and seen by nothing but the code
         /// initializing it (an object literal's own `InitObjectLiteralProperty`
-        /// instructions), so its shape is still that one.
+        /// instructions), so its shape is still that one. Input 2 may be the
+        /// `CellAddress` of input 0.
         InitializeNamed {
             offset: u32,
         },
