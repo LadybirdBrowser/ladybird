@@ -3,7 +3,7 @@ AccumulatedVisualContext Tree:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
         [s2] scroll (BlockContainer<DIV>.container)
-          [s3] transform=[1,0,0,1,20,20] origin=(110,110) bounds=[10,10 200x200] (BlockContainer<DIV>.transformed)
+          [s3] transform=[1,0,0,1,20,20] position=(10,10) origin=(100,100) bounds=[0,0 200x200] (BlockContainer<DIV>.transformed)
   clips:
     [c0 in s1] clip=[10,10 150x150] (BlockContainer<DIV>.container)
   effects:
@@ -17,6 +17,6 @@ Layers (for a window server that shows tiles and filters what is below layers):
 
 DisplayList:
 L0 FillRoundedRectRing@s1/e0 rect=[8,8 154x154] top_width=2 right_width=2 bottom_width=2 left_width=2 color=rgb(0, 0, 0) owner=BlockContainer<DIV>.container phase=border
-L0 FillRect@s3/c0/e0 rect=[10,10 200x200] color=rgb(144, 238, 144) owner=BlockContainer<DIV>.transformed phase=background
-L0 DrawGlyphRun@s3/c0/e0 font_id=font1 glyphs=21 rect=[10,10 185x16] glyph_bounding_rect=[10,10 190x15] translation=[10,23] color=rgb(0, 0, 0) text="Clipped + Transformed" owner=BlockContainer<DIV>.transformed phase=foreground
+L0 FillRect@s3/c0/e0 rect=[0,0 200x200] color=rgb(144, 238, 144) owner=BlockContainer<DIV>.transformed phase=background
+L0 DrawGlyphRun@s3/c0/e0 font_id=font1 glyphs=21 rect=[0,0 185x16] glyph_bounding_rect=[0,0 190x15] translation=[0,13] color=rgb(0, 0, 0) text="Clipped + Transformed" owner=BlockContainer<DIV>.transformed phase=foreground
 

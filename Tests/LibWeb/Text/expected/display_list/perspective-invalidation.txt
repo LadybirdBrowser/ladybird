@@ -3,7 +3,7 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-        [s2] transform3d=[1,0,0,0,0,1,0,0,0,0,1,10,0,0,0,1] origin=(58,58) bounds=[8,8 100x100] (BlockContainer<DIV>#child)
+        [s2] transform3d=[1,0,0,0,0,1,0,0,0,0,1,10,0,0,0,1] position=(8,8) origin=(50,50) bounds=[0,0 100x100] (BlockContainer<DIV>#child)
   effects:
     [e0 in s0] effects=[]
 
@@ -11,7 +11,7 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
 
 DisplayList:
-L0 FillRect@s2/e0 rect=[8,8 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#child phase=background
+L0 FillRect@s2/e0 rect=[0,0 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#child phase=background
 
 After perspective change:
 AccumulatedVisualContext Tree:
@@ -19,7 +19,7 @@ AccumulatedVisualContext Tree:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
         [s2] perspective=[1,0,-0.58,0,0,1,-0.58,0,0,0,1,0,0,0,-0.01,1] (BlockContainer<DIV>#box)
-          [s3] transform3d=[1,0,0,0,0,1,0,0,0,0,1,10,0,0,0,1] origin=(58,58) flattens_inherited_transform=false bounds=[8,8 100x100] (BlockContainer<DIV>#child)
+          [s3] transform3d=[1,0,0,0,0,1,0,0,0,0,1,10,0,0,0,1] position=(8,8) origin=(50,50) flattens_inherited_transform=false bounds=[0,0 100x100] (BlockContainer<DIV>#child)
   effects:
     [e0 in s0] effects=[]
 
@@ -27,5 +27,5 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
 
 DisplayList:
-L0 FillRect@s3/e0 rect=[8,8 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#child phase=background
+L0 FillRect@s3/e0 rect=[0,0 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#child phase=background
 

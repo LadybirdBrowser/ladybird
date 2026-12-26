@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #moved { position: absolute; left: 10px; top: 20px; width: 200px; height: 200px; will-change: transform; background: red; }
+    #clip { overflow: hidden; width: 100px; height: 50px; border-radius: 5px; }
+    #nested { transform: rotate(10deg); width: 50px; height: 80px; background: green; }
+    #tall { position: absolute; left: 500px; top: 20px; will-change: transform; }
+    #tall > div { position: absolute; width: 50px; height: 50px; background: blue; }
+</style>
+<div id="moved">
+    Text
+    <div id="clip"><div id="nested"></div></div>
+</div>
+<div id="tall"></div>
+<script>
+    test(() => {
+        const moved = document.getElementById("moved");
+        const tall = document.getElementById("tall");
+        for (let i = 0; i < 14; ++i) {
+            const child = document.createElement("div");
+            child.style.top = `${i * 60}px`;
+            tall.appendChild(child);
+        }
+        const changes = [];
+        internals.dumpDisplayListChanges();
+        const printChanges = () => changes.push(internals.dumpDisplayListChanges());
+        moved.style.top = "-7px";
+        printChanges();
+        moved.style.left = "40px";
+        moved.style.marginTop = "3px";
+        printChanges();
+        // What the recording is cut into stays the same too.
+        tall.style.top = "-30px";
+        printChanges();
+        // Half a pixel is left to the content, which stays on the pixels it is rounded to.
+        moved.style.top = "30.5px";
+        printChanges();
+        for (const change of changes) println(change);
+    });
+</script>

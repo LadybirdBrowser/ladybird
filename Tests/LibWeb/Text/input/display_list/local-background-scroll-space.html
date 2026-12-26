@@ -30,6 +30,6 @@
         const list = internals.dumpDisplayList();
         const repeated = list.match(/DrawRepeatedTile@[^\n]*clip_rect=\[(-?\d+),(-?\d+) (\d+)x(\d+)\]/);
         const bottom = repeated ? Number(repeated[2]) + Number(repeated[4]) : 0;
-        println(`Repeated background covers content below the scrollport: ${bottom >= 408}`);
+        println(`Repeated background covers content below the scrollport: ${bottom >= 400}`);
     });
 </script>

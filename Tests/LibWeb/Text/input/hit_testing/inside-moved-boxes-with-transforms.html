@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #outer { position: absolute; left: 50px; top: 60px; width: 300px; height: 300px; will-change: transform; background: silver; }
+    #scroller { position: absolute; left: 10px; top: 20px; width: 200px; height: 100px; overflow: scroll; scrollbar-width: none; }
+    #sticky { position: sticky; top: 0; height: 20px; background: yellow; }
+    #tall { height: 500px; background: green; }
+    #inner { position: absolute; left: 30px; top: 150px; width: 100px; height: 40px; transform: scale(2); transform-origin: 0 0; background: red; }
+    #inside { width: 20px; height: 10px; background: blue; }
+    svg { position: absolute; left: 240px; top: 20px; }
+</style>
+<div id="outer">
+    <div id="scroller"><div id="sticky"></div><div id="tall"></div></div>
+    <div id="inner"><div id="inside"></div>text</div>
+    <svg id="svg" width="40" height="40" viewBox="0 0 20 20"><rect id="rect" x="5" y="5" width="10" height="10" /></svg>
+</div>
+<script>
+    test(() => {
+        const outer = document.getElementById("outer");
+        const elements = ["outer", "scroller", "sticky", "tall", "inner", "inside", "rect"].map(id => document.getElementById(id));
+        document.getElementById("scroller").scrollTop = 30;
+        const printWhereElementsAre = () => {
+            for (const element of elements) {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                const left = Math.max(x, 0) + 1;
+                const hit = document.elementFromPoint(left, y + Math.min(height, 40) / 2 + 1);
+                println(`#${element.id} is at ${x},${y} ${width}x${height}, and #${hit?.id} is hit there`);
+            }
+            const matrix = document.getElementById("rect").getScreenCTM();
+            println(`User space of the SVG starts at ${matrix.e},${matrix.f}`);
+            const text = document.getElementById("inner").lastChild;
+            const range = document.createRange();
+            range.selectNodeContents(text);
+            const rect = range.getBoundingClientRect();
+            const caret = document.caretPositionFromPoint(rect.right - 1, rect.y + rect.height / 2);
+            println(`Text is at ${rect.x},${rect.y}, and its caret at the end is ${caret.offset} in ${caret.offsetNode.nodeName}`);
+        };
+        printWhereElementsAre();
+        println("");
+        outer.style.left = "100px";
+        outer.style.top = "10px";
+        printWhereElementsAre();
+        println("");
+        outer.style.transform = "scale(0.5)";
+        outer.style.transformOrigin = "0 0";
+        printWhereElementsAre();
+    });
+</script>

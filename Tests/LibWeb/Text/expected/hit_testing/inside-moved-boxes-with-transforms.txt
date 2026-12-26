@@ -1,0 +1,29 @@
+#outer is at 50,60 300x300, and #outer is hit there
+#scroller is at 60,80 200x100, and #tall is hit there
+#sticky is at 60,80 200x20, and #sticky is hit there
+#tall is at 60,70 200x500, and #sticky is hit there
+#inner is at 80,210 200x80, and #inner is hit there
+#inside is at 80,210 40x20, and #inside is hit there
+#rect is at 300,90 20x20, and #rect is hit there
+User space of the SVG starts at 290,80
+Text is at 80,230, and its caret at the end is 4 in #text
+
+#outer is at 100,10 300x300, and #outer is hit there
+#scroller is at 110,30 200x100, and #tall is hit there
+#sticky is at 110,30 200x20, and #sticky is hit there
+#tall is at 110,20 200x500, and #sticky is hit there
+#inner is at 130,160 200x80, and #inner is hit there
+#inside is at 130,160 40x20, and #inside is hit there
+#rect is at 350,40 20x20, and #rect is hit there
+User space of the SVG starts at 340,30
+Text is at 130,180, and its caret at the end is 4 in #text
+
+#outer is at 100,10 150x150, and #outer is hit there
+#scroller is at 105,20 100x50, and #tall is hit there
+#sticky is at 105,20 100x10, and #sticky is hit there
+#tall is at 105,15 100x250, and #tall is hit there
+#inner is at 115,85 100x40, and #inner is hit there
+#inside is at 115,85 20x10, and #inside is hit there
+#rect is at 225,25 10x10, and #rect is hit there
+User space of the SVG starts at 220,20
+Text is at 115,95, and its caret at the end is 4 in #text

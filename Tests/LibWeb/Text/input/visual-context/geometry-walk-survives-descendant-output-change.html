@@ -4,7 +4,7 @@
 <style>
     body { margin: 0; }
     #moving { margin-left: 0; width: 100px; height: 50px; }
-    #barrier { width: 100px; height: 50px; overflow: hidden; transform: translateX(0); }
+    #barrier { width: 100px; height: 50px; overflow: hidden; contain: paint; }
     #clip { width: 50px; height: 50px; overflow: hidden; }
     #target { width: 100px; height: 50px; background: green; }
 </style>
@@ -59,7 +59,6 @@
                     update DIRTY-PATH
                       div#moving clip-path ALLOCATED
                       div#moving clip-path ALLOCATED
-                      div#barrier transform UPDATED
                       div#barrier clip REPURPOSED
                       div#clip clip UPDATED
                       div#clip scroll UPDATED

@@ -1,0 +1,34 @@
+Nodes: 0 added, 0 removed, 1 changed, 7 unchanged
+  ~ [s2] transform=[1,0,0,1,0,0] position=(10,-7) origin=(100,100) bounds=[0,0 200x200] (BlockContainer<DIV>#moved)
+    was [s2] transform=[1,0,0,1,0,0] position=(10,20) origin=(100,100) bounds=[0,0 200x200] (BlockContainer<DIV>#moved)
+Records: 0 added, 0 removed, 0 changed, 17 unchanged
+Chunks: 4 of 4 kept their id
+
+Nodes: 0 added, 0 removed, 1 changed, 7 unchanged
+  ~ [s2] transform=[1,0,0,1,0,0] position=(40,-4) origin=(100,100) bounds=[0,0 200x200] (BlockContainer<DIV>#moved)
+    was [s2] transform=[1,0,0,1,0,0] position=(10,-7) origin=(100,100) bounds=[0,0 200x200] (BlockContainer<DIV>#moved)
+Records: 0 added, 0 removed, 0 changed, 17 unchanged
+Chunks: 4 of 4 kept their id
+
+Nodes: 0 added, 0 removed, 1 changed, 7 unchanged
+  ~ [s5] transform=[1,0,0,1,0,0] position=(500,-30) origin=(0,0) bounds=[0,0 50x830] (BlockContainer<DIV>#tall)
+    was [s5] transform=[1,0,0,1,0,0] position=(500,20) origin=(0,0) bounds=[0,0 50x830] (BlockContainer<DIV>#tall)
+Records: 0 added, 0 removed, 0 changed, 17 unchanged
+Chunks: 4 of 4 kept their id
+
+Nodes: 0 added, 0 removed, 3 changed, 5 unchanged
+  ~ [s2] transform=[1,0,0,1,0,0] position=(40,33) origin=(100,100.5) bounds=[0,0.5 200x200] (BlockContainer<DIV>#moved)
+    was [s2] transform=[1,0,0,1,0,0] position=(40,-4) origin=(100,100) bounds=[0,0 200x200] (BlockContainer<DIV>#moved)
+  ~ [s4] transform=[0.9848077,-0.17364818,0.17364818,0.9848077,0,0] position=(0,16) origin=(25,40.5) bounds=[0,0.5 50x80] (BlockContainer<DIV>#nested)
+    was [s4] transform=[0.9848077,-0.17364818,0.17364818,0.9848077,0,0] position=(0,16) origin=(25,40) bounds=[0,0 50x80] (BlockContainer<DIV>#nested)
+  ~ [c0] clip=[0,17 100x50] radii=(5,5,5,5) (BlockContainer<DIV>#clip)
+    was [c0] clip=[0,16 100x50] radii=(5,5,5,5) (BlockContainer<DIV>#clip)
+Records: 0 added, 0 removed, 3 changed, 14 unchanged
+  ~ FillRect {"rect":[0,1,200,200],"color":"#ff0000ff"} owner=BlockContainer<DIV>#moved phase=background
+    was FillRect {"rect":[0,0,200,200],"color":"#ff0000ff"} owner=BlockContainer<DIV>#moved phase=background
+  ~ DrawGlyphRun {"font_id":{"name":"font1"},"glyphs":4,"rect":[0,0,38,17],"glyph_bounding_rect":[0,1,44,15],"translation":[0.0,13.5],"color":"#000000ff"} text="Text" owner=BlockContainer(anonymous) phase=foreground
+    was DrawGlyphRun {"font_id":{"name":"font1"},"glyphs":4,"rect":[0,0,38,16],"glyph_bounding_rect":[0,0,44,15],"translation":[0.0,13.0],"color":"#000000ff"} text="Text" owner=BlockContainer(anonymous) phase=foreground
+  ~ FillRect {"rect":[0,1,50,80],"color":"#008000ff"} owner=BlockContainer<DIV>#nested phase=background
+    was FillRect {"rect":[0,0,50,80],"color":"#008000ff"} owner=BlockContainer<DIV>#nested phase=background
+Chunks: 3 of 4 kept their id
+

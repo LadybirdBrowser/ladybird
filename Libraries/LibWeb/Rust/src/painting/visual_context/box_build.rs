@@ -11,11 +11,12 @@ use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::{PaintableRowsRead, PaintableRowsWrite};
-use crate::painting::space::{Space, SpacesOfBox};
+use crate::painting::space::{Space, SpaceOrigins, SpacesOfBox};
 
 pub(crate) struct BoxBuildEnvironment<'a, Arena> {
     pub layout_arena: &'a Arena,
     pub pixel_ratio: f64,
+    pub space_origins: SpaceOrigins,
     pub force_dark: bool,
     pub root_background_source: crate::painting::host::RootBackgroundSource,
 }
@@ -28,6 +29,7 @@ pub(crate) struct PaintableVisualContextAssignment {
     pub has_accumulated_visual_context: bool,
     pub accumulated_visual_context: ContextRef,
     pub accumulated_visual_context_for_descendants: ContextRef,
+    pub space_owner: NodeSlotId,
     pub has_non_invertible_css_transform: bool,
     pub has_svg_clip_mask: bool,
     pub record: PaintableVisualContextRecord,
@@ -46,6 +48,7 @@ impl PaintableVisualContextAssignment {
             has_accumulated_visual_context: data.has_flag(PaintableFlag::HasAccumulatedVisualContext),
             accumulated_visual_context: data.accumulated_visual_context,
             accumulated_visual_context_for_descendants: data.accumulated_visual_context_for_descendants,
+            space_owner: data.space_owner,
             has_non_invertible_css_transform: data.has_flag(PaintableFlag::HasNonInvertibleCssTransform),
             has_svg_clip_mask: data.has_flag(PaintableFlag::HasSvgClipMask),
             record,
@@ -61,7 +64,7 @@ impl PaintableVisualContextAssignment {
         }
         // Commands and hit-test items name the row's own nodes; the scroll metadata of every
         // descendant names the nearest scroll node above it.
-        let (scroll_nodes_changed, non_invertible_transform_flipped) = match layout_arena
+        let (scroll_nodes_changed, non_invertible_transform_flipped, space_owner_changed) = match layout_arena
             .paintable_visual_context_record(self.slot)
         {
             Some(_) => {
@@ -70,9 +73,10 @@ impl PaintableVisualContextAssignment {
                     data.own_scroll_node_index != self.own_scroll_node_index
                         || data.node_identity != self.node_identity,
                     data.has_flag(PaintableFlag::HasNonInvertibleCssTransform) != self.has_non_invertible_css_transform,
+                    data.space_owner != self.space_owner,
                 )
             }
-            None => (false, false),
+            None => (false, false, false),
         };
         let is_scroll_container = crate::painting::style_queries::is_scroll_container(layout_arena, self.slot);
         let scroll_container_flipped = layout_arena
@@ -87,6 +91,7 @@ impl PaintableVisualContextAssignment {
             data.node_identity = self.node_identity;
             data.accumulated_visual_context = self.accumulated_visual_context;
             data.accumulated_visual_context_for_descendants = self.accumulated_visual_context_for_descendants;
+            data.space_owner = self.space_owner;
             data.set_flag(
                 PaintableFlag::HasNonInvertibleCssTransform,
                 self.has_non_invertible_css_transform,
@@ -103,6 +108,9 @@ impl PaintableVisualContextAssignment {
         if scroll_nodes_changed {
             layout_arena.note_paint_change(self.slot, RowPaintChange::EVERYTHING_IT_PAINTS);
             layout_arena.note_paint_change_in_paint_subtree(self.slot, RowPaintChange::SCROLL_METADATA);
+        }
+        if space_owner_changed {
+            layout_arena.note_paint_change(self.slot, RowPaintChange::EVERYTHING_IT_PAINTS);
         }
         if scroll_container_flipped {
             // NB: The plan of a stacking context's root holds its overlay phase only while it is a scroller.
@@ -306,13 +314,40 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         slot,
         inherited.enclosing_stacking_context,
     );
+    let inherited_chain = if is_fixed {
+        inherited.fixed_position
+    } else if is_absolute {
+        inherited.absolute_position
+    } else {
+        // In-flow and relatively positioned boxes inherit the normal descendant context from
+        // their visual parent.
+        inherited.normal
+    };
+    let space_around = Space::owned_by(layout_arena, inherited_chain.space_owner);
+    // NB: SVG content stays in the user space of its viewport.
+    let own_space = (!layout_arena
+        .node_kind_if_live(slot)
+        .is_some_and(crate::painting::node_painting::is_svg)
+        && super::node_values::has_transform_node(layout_arena, slot))
+    .then(|| {
+        env.space_origins
+            .space_at_or_before(paintable_geometry::page_border_box_rect(layout_arena, slot).location())
+    })
+    .flatten();
+    let spaces = SpacesOfBox {
+        around: space_around,
+        inside: own_space.unwrap_or(space_around),
+    };
+    let space_owner = if own_space.is_some() {
+        sink.set_spaces(spaces);
+        slot
+    } else {
+        inherited_chain.space_owner
+    };
     let (facts, svg_filter_bounds) = super::build::BoxFacts::gather(
         layout_arena,
         slot,
-        SpacesOfBox {
-            around: Space::around(layout_arena, slot),
-            inside: Space::inside(layout_arena, slot),
-        },
+        spaces,
         env.pixel_ratio,
         env.force_dark,
         layout_arena.default_scroll_shift_anchor(slot),
@@ -332,16 +367,8 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     assignment.own_scroll_node_index = VISUAL_VIEWPORT_NODE_INDEX;
     assignment.node_identity = 0;
     assignment.gathered_svg_filter_bounds = Some(svg_filter_bounds);
+    assignment.space_owner = space_owner;
 
-    let inherited_chain = if is_fixed {
-        inherited.fixed_position
-    } else if is_absolute {
-        inherited.absolute_position
-    } else {
-        // In-flow and relatively positioned boxes inherit the normal descendant context from
-        // their visual parent.
-        inherited.normal
-    };
     let mut nearest_scroll_like_node_for_descendants = inherited_chain.nearest_scroll_like_node;
     // Build this element's own state from inherited state.
     let mut own_state = inherited_chain.with_effect(inherited.effect);
@@ -439,7 +466,9 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     let flattens_inherited_transform = inherited.flattens_inherited_transform;
 
     let mut appended_transform_node = false;
+    debug_assert!(own_space.is_none() || transform_data.is_some());
     if let Some(mut transform) = transform_data {
+        transform.position = env.space_origins.device_position_of_inside(spaces);
         transform.flattens_inherited_transform = flattens_inherited_transform;
         transform.sorting_context_root_index = inherited.sorting_context_root;
         transform.establishes_sorting_context =
@@ -630,15 +659,18 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         clip: state_for_descendants.clip,
         nearest_scroll_like_node: nearest_scroll_like_node_for_descendants,
         plane_root: plane_root_for_descendants,
+        space_owner,
     };
+    let mut space_owner_for_descendants = space_owner;
     if let Some(svg_viewport_transform) = super::build::svg_viewport_transform_of(layout_arena, slot) {
         let mut viewport_transform_data = super::build::compute_svg_viewport_transform_data(
             layout_arena,
             slot,
-            Space::inside(layout_arena, slot),
+            spaces.inside,
             svg_viewport_transform,
             env.pixel_ratio,
         );
+        space_owner_for_descendants = NodeSlotId::INVALID;
         viewport_transform_data.flattens_inherited_transform = descendants_flatten_inherited_transform;
         descendants_flatten_inherited_transform = false;
         state_for_descendants =
@@ -648,7 +680,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     let backgrounds = crate::painting::record::paint::background_context::build_background_contexts(
         env,
         slot,
-        Space::inside(layout_arena, slot),
+        spaces.inside,
         own_state,
         state_for_descendants,
         assignment.own_scroll_node_index,
@@ -671,6 +703,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
             clip: state_for_descendants.clip,
             nearest_scroll_like_node: nearest_scroll_like_node_for_descendants,
             plane_root: plane_root_for_descendants,
+            space_owner: space_owner_for_descendants,
         },
         absolute_position: state_for_absolute_position_descendants,
         fixed_position: state_for_fixed_position_descendants,

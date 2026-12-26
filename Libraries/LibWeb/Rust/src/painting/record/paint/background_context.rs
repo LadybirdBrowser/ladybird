@@ -25,9 +25,10 @@ use crate::painting::paintable_geometry as geometry;
 use crate::painting::space::Space;
 use crate::painting::style_queries;
 use crate::painting::visual_context::{
-    AttachedBackgroundContext, BackgroundPart, ClipData, ClipMode, ClipNodeData, ContextRef, SpatialNodeIndex,
-    VISUAL_VIEWPORT_NODE_INDEX, VisualContextNodeSink,
+    AttachedBackgroundContext, BackgroundPart, ClipData, ClipMode, ClipNodeData, ContextRef, SpatialData,
+    SpatialNodeIndex, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextNodeSink,
 };
+use libgfx_rust::IntPoint;
 
 pub(super) fn fragment_background_rect(
     border_box: CssPixelRect,
@@ -156,7 +157,14 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
         let mut spatial = own.spatial;
         while spatial != VISUAL_VIEWPORT_NODE_INDEX {
             let node = sink.spatial_node_at(spatial);
-            if node.data.is_scroll_like() {
+            // NB: A box with will-change has a transform node though it has no transform, which moves what it holds with
+            //     its space.
+            let is_node_of_will_change = matches!(
+                &node.data,
+                SpatialData::Transform(transform)
+                    if transform.role == TransformDataRole::CssTransform && !transform.synthetic_plane
+            );
+            if node.data.is_scroll_like() || is_node_of_will_change {
                 fixed_space = node.parent;
             }
             spatial = node.parent;
@@ -174,6 +182,25 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
     if layers.is_empty() {
         return contexts;
     }
+    let origin_of_box_space_in = |ancestor: SpatialNodeIndex| {
+        let mut origin = IntPoint::default();
+        let mut spatial = own.spatial;
+        while spatial != ancestor {
+            let node = sink.spatial_node_at(spatial);
+            if let SpatialData::Transform(transform) = &node.data {
+                // NB: The user space of an SVG viewport stands in for the page.
+                if transform.role == TransformDataRole::SvgViewportTransform {
+                    break;
+                }
+                origin.x += transform.position.x;
+                origin.y += transform.position.y;
+            }
+            spatial = node.parent;
+        }
+        env.space_origins.css_offset(origin)
+    };
+    let origin_of_box_space_in_fixed_space = origin_of_box_space_in(fixed_space);
+    let origin_of_box_space_in_canvas_space = origin_of_box_space_in(canvas_space.unwrap_or(own.spatial));
     let insets = opaque_border_insets(arena, slot, converter);
     for_each_background_box(
         arena,
@@ -184,13 +211,12 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
             let contour = background_contour(arena, slot, space, converter, border_box, root);
             for &(attachment, clip_box) in &layers {
                 let local = attachment == background_attachment::LOCAL;
-                let spatial = match attachment {
-                    background_attachment::LOCAL => scroll,
-                    background_attachment::FIXED => fixed_space,
-                    _ => canvas_space.unwrap_or(own.spatial),
+                let (spatial, origin_of_box_space) = match attachment {
+                    background_attachment::LOCAL => (scroll, CssPixelPoint::default()),
+                    background_attachment::FIXED => (fixed_space, origin_of_box_space_in_fixed_space),
+                    _ => (canvas_space.unwrap_or(own.spatial), origin_of_box_space_in_canvas_space),
                 };
                 let mut push = |context| {
-                    let origin_of_box_space = CssPixelPoint::default();
                     contexts.push((
                         (part, attachment, clip_box),
                         AttachedBackgroundContext {

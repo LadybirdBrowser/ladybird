@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<body></body>
+<script>internals.setDevicePixelRatio(2);</script>
+<script src="../data/boxes-that-may-have-a-transform.js"></script>
+<script>
+    placeBoxes(0);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    });
+</script>

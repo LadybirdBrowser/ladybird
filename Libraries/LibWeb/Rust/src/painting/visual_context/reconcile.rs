@@ -10,6 +10,7 @@ use super::shape::{
     spatial_payloads_are_equal,
 };
 use super::*;
+use crate::painting::space::SpacesOfBox;
 
 // Reuse a box's handles in emission order, writing each node before returning its final
 // handle. Surplus handles stay live until finish(), then enter the usual quarantine.
@@ -55,6 +56,10 @@ impl<'a> BoxNodeWriter<'a> {
             self.delta.requires_display_list_recording = true;
         }
         self.handles.backgrounds = contexts;
+    }
+
+    pub(crate) fn set_spaces(&mut self, spaces: SpacesOfBox) {
+        self.handles.spaces = Some(spaces);
     }
 
     pub(crate) fn begin_descendants(&mut self) {

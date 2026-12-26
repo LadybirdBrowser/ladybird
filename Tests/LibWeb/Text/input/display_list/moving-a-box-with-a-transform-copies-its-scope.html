@@ -1,0 +1,164 @@
+<!doctype html>
+<html id="html">
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<style>
+    body { margin: 0; font: 16px/20px monospace; }
+    #moved { position: absolute; left: 10px; top: 20px; width: 200px; height: 200px; will-change: transform; background: red; }
+    #layer { position: relative; z-index: 1; width: 50px; height: 20px; background: green; }
+    #scroller { overflow: auto; width: 100px; height: 40px; }
+    #tall { height: 100px; background: blue; }
+    #nested { transform: rotate(10deg); width: 50px; height: 20px; background: yellow; }
+</style>
+<body id="body">
+<div id="moved"><div id="text">Text</div><div id="layer"></div><div id="scroller"><div id="tall"></div></div><div id="nested"></div></div>
+<script>
+const moved = document.getElementById("moved");
+displayListTest({
+    setup: removeBodyWhitespace,
+    steps: [
+        {
+            name: "move the box by whole pixels",
+            mutate: () => { moved.style.top = "-7px"; moved.style.left = "33px"; },
+            check: equal => { equal(moved.getBoundingClientRect().top, -7, "top of the box"); },
+            expect: `
+                @canvas RECORD (empty)
+                @viewport ASSEMBLE
+                  @viewport/preamble COPY
+                  @viewport/scroll-metadata COPY
+                  @viewport/background COPY
+                  @viewport/border COPY
+                  BlockContainer<HTML>#html/descendants(background-and-borders) ASSEMBLE
+                  @viewport/foreground COPY
+                  BlockContainer<HTML>#html/descendants(foreground) ASSEMBLE
+                  BlockContainer<HTML>#html ASSEMBLE
+                    BlockContainer<HTML>#html/preamble COPY
+                    BlockContainer<HTML>#html/scroll-metadata COPY
+                    BlockContainer<HTML>#html/background COPY
+                    BlockContainer<HTML>#html/border COPY
+                    BlockContainer<BODY>#body/descendants(background-and-borders) ASSEMBLE
+                      BlockContainer<BODY>#body/scroll-metadata COPY
+                      BlockContainer<BODY>#body/background COPY
+                      BlockContainer<BODY>#body/border COPY
+                      BlockContainer<DIV>#moved/descendants(background-and-borders) ASSEMBLE
+                    BlockContainer<HTML>#html/foreground COPY
+                    BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
+                      BlockContainer<BODY>#body/foreground COPY
+                      BlockContainer<DIV>#moved/descendants(foreground) ASSEMBLE
+                      BlockContainer<BODY>#body/outline COPY
+                      BlockContainer<BODY>#body/overlay COPY
+                    BlockContainer<DIV>#moved ASSEMBLE
+                      BlockContainer<DIV>#moved/preamble RECORD (empty)
+                      BlockContainer<DIV>#moved/scroll-metadata RECORD
+                      BlockContainer<DIV>#moved/background RECORD
+                      BlockContainer<DIV>#moved/border SKIP
+                      BlockContainer<DIV>#text/descendants(background-and-borders) COPY
+                      BlockContainer<DIV>#layer/descendants(background-and-borders) COPY
+                      BlockContainer<DIV>#scroller/descendants(background-and-borders) ASSEMBLE
+                        BlockContainer<DIV>#scroller/scroll-metadata COPY
+                        BlockContainer<DIV>#scroller/background COPY
+                        BlockContainer<DIV>#scroller/border COPY
+                        BlockContainer<DIV>#tall/descendants(background-and-borders) COPY
+                      BlockContainer<DIV>#nested/descendants(background-and-borders) COPY
+                      BlockContainer<DIV>#moved/foreground RECORD (empty)
+                      BlockContainer<DIV>#text/descendants(foreground) COPY
+                      BlockContainer<DIV>#layer/descendants(foreground) COPY
+                      BlockContainer<DIV>#scroller/descendants(foreground) ASSEMBLE
+                        BlockContainer<DIV>#scroller/foreground COPY
+                        BlockContainer<DIV>#tall/descendants(foreground) COPY
+                        BlockContainer<DIV>#scroller/outline COPY
+                        BlockContainer<DIV>#scroller/overlay COPY
+                      BlockContainer<DIV>#nested/descendants(foreground) COPY
+                      BlockContainer<DIV>#nested COPY
+                      BlockContainer<DIV>#layer COPY
+                      BlockContainer<DIV>#moved/outline SKIP
+                    BlockContainer<HTML>#html/outline COPY
+                  @viewport/outline COPY
+            `,
+        },
+        {
+            name: "move the box by a half pixel",
+            mutate: () => { moved.style.top = "-6.5px"; },
+            check: equal => { equal(moved.getBoundingClientRect().top, -6.5, "top of the box"); },
+            expect: `
+                @canvas RECORD (empty)
+                @viewport ASSEMBLE
+                  @viewport/preamble COPY
+                  @viewport/scroll-metadata COPY
+                  @viewport/background COPY
+                  @viewport/border COPY
+                  BlockContainer<HTML>#html/descendants(background-and-borders) ASSEMBLE
+                  @viewport/foreground COPY
+                  BlockContainer<HTML>#html/descendants(foreground) ASSEMBLE
+                  BlockContainer<HTML>#html ASSEMBLE
+                    BlockContainer<HTML>#html/preamble COPY
+                    BlockContainer<HTML>#html/scroll-metadata COPY
+                    BlockContainer<HTML>#html/background COPY
+                    BlockContainer<HTML>#html/border COPY
+                    BlockContainer<BODY>#body/descendants(background-and-borders) ASSEMBLE
+                      BlockContainer<BODY>#body/scroll-metadata COPY
+                      BlockContainer<BODY>#body/background COPY
+                      BlockContainer<BODY>#body/border COPY
+                      BlockContainer<DIV>#moved/descendants(background-and-borders) ASSEMBLE
+                    BlockContainer<HTML>#html/foreground COPY
+                    BlockContainer<BODY>#body/descendants(foreground) ASSEMBLE
+                      BlockContainer<BODY>#body/foreground COPY
+                      BlockContainer<DIV>#moved/descendants(foreground) ASSEMBLE
+                      BlockContainer<BODY>#body/outline COPY
+                      BlockContainer<BODY>#body/overlay COPY
+                    BlockContainer<DIV>#moved ASSEMBLE
+                      BlockContainer<DIV>#moved/preamble RECORD (empty)
+                      BlockContainer<DIV>#moved/scroll-metadata RECORD
+                      BlockContainer<DIV>#moved/background RECORD
+                      BlockContainer<DIV>#moved/border SKIP
+                      BlockContainer<DIV>#text/descendants(background-and-borders) ASSEMBLE
+                        BlockContainer<DIV>#text/scroll-metadata RECORD
+                        BlockContainer<DIV>#text/background SKIP
+                        BlockContainer<DIV>#text/border SKIP
+                      BlockContainer<DIV>#layer/descendants(background-and-borders) ASSEMBLE
+                      BlockContainer<DIV>#scroller/descendants(background-and-borders) ASSEMBLE
+                        BlockContainer<DIV>#scroller/scroll-metadata RECORD
+                        BlockContainer<DIV>#scroller/background SKIP
+                        BlockContainer<DIV>#scroller/border SKIP
+                        BlockContainer<DIV>#tall/descendants(background-and-borders) ASSEMBLE
+                          BlockContainer<DIV>#tall/scroll-metadata RECORD
+                          BlockContainer<DIV>#tall/background RECORD
+                          BlockContainer<DIV>#tall/border SKIP
+                      BlockContainer<DIV>#nested/descendants(background-and-borders) ASSEMBLE
+                      BlockContainer<DIV>#moved/foreground RECORD (empty)
+                      BlockContainer<DIV>#text/descendants(foreground) ASSEMBLE
+                        BlockContainer<DIV>#text/foreground RECORD
+                        BlockContainer<DIV>#text/outline SKIP
+                        BlockContainer<DIV>#text/overlay SKIP
+                      BlockContainer<DIV>#layer/descendants(foreground) ASSEMBLE
+                      BlockContainer<DIV>#scroller/descendants(foreground) ASSEMBLE
+                        BlockContainer<DIV>#scroller/foreground RECORD (empty)
+                        BlockContainer<DIV>#tall/descendants(foreground) ASSEMBLE
+                          BlockContainer<DIV>#tall/foreground RECORD (empty)
+                          BlockContainer<DIV>#tall/outline SKIP
+                          BlockContainer<DIV>#tall/overlay SKIP
+                        BlockContainer<DIV>#scroller/outline SKIP
+                        BlockContainer<DIV>#scroller/overlay RECORD
+                      BlockContainer<DIV>#nested/descendants(foreground) ASSEMBLE
+                      BlockContainer<DIV>#nested ASSEMBLE
+                        BlockContainer<DIV>#nested/preamble RECORD (empty)
+                        BlockContainer<DIV>#nested/scroll-metadata RECORD
+                        BlockContainer<DIV>#nested/background RECORD
+                        BlockContainer<DIV>#nested/border SKIP
+                        BlockContainer<DIV>#nested/foreground RECORD (empty)
+                        BlockContainer<DIV>#nested/outline SKIP
+                      BlockContainer<DIV>#layer ASSEMBLE
+                        BlockContainer<DIV>#layer/preamble RECORD (empty)
+                        BlockContainer<DIV>#layer/scroll-metadata RECORD
+                        BlockContainer<DIV>#layer/background RECORD
+                        BlockContainer<DIV>#layer/border SKIP
+                        BlockContainer<DIV>#layer/foreground RECORD (empty)
+                        BlockContainer<DIV>#layer/outline SKIP
+                      BlockContainer<DIV>#moved/outline SKIP
+                    BlockContainer<HTML>#html/outline COPY
+                  @viewport/outline COPY
+            `,
+        },
+    ],
+});
+</script>

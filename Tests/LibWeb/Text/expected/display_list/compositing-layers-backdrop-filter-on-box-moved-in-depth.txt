@@ -2,12 +2,12 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-        [s2] transform3d=[0.8660254,0,0.5,0,0,1,0,0,-0.5,0,0.8660254,0,0,0,0,1] origin=(70,50) bounds=[20,20 100x60] (BlockContainer<DIV>#turned-in-depth.frosted)
-        [s3] transform3d=[1,0,0,0,0,1,0,0,0,0,1,1,0,0,0,1] origin=(250,50) bounds=[200,20 100x60] (BlockContainer<DIV>#moved-in-depth.frosted)
+        [s2] transform3d=[0.8660254,0,0.5,0,0,1,0,0,-0.5,0,0.8660254,0,0,0,0,1] position=(20,20) origin=(50,30) bounds=[0,0 100x60] (BlockContainer<DIV>#turned-in-depth.frosted)
+        [s3] transform3d=[1,0,0,0,0,1,0,0,0,0,1,1,0,0,0,1] position=(200,20) origin=(50,30) bounds=[0,0 100x60] (BlockContainer<DIV>#moved-in-depth.frosted)
   effects:
     [e0 in s0] effects=[]
-      [e1 in s2] effects=[backdrop-filter=[region=[20,20 100x60] filter=[blur(8,8)]]] (BlockContainer<DIV>#turned-in-depth.frosted)
-      [e2 in s3] effects=[backdrop-filter=[region=[200,20 100x60] filter=[blur(8,8)]]] (BlockContainer<DIV>#moved-in-depth.frosted)
+      [e1 in s2] effects=[backdrop-filter=[region=[0,0 100x60] filter=[blur(8,8)]]] (BlockContainer<DIV>#turned-in-depth.frosted)
+      [e2 in s3] effects=[backdrop-filter=[region=[0,0 100x60] filter=[blur(8,8)]]] (BlockContainer<DIV>#moved-in-depth.frosted)
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport held by the frame: it is under a layer the frame holds

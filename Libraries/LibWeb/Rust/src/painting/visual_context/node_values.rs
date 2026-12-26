@@ -142,6 +142,35 @@ pub(crate) fn transform_reference_box_size(
     })
 }
 
+/// Whether the box in `node` has a transform node.
+pub(crate) fn has_transform_node(layout_arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    has_transform_node_against(
+        layout_arena,
+        node,
+        &CommittedTransformGeometry {
+            arena: layout_arena,
+            node,
+            space: Space::PAGE,
+        },
+    )
+}
+
+fn has_transform_node_against(
+    layout_arena: &impl PaintRead,
+    node: NodeSlotId,
+    geometry: &impl TransformGeometry,
+) -> bool {
+    let Some(style) = layout_arena.node_style_if_live(node) else {
+        return false;
+    };
+    let transform_values = style.transform();
+    (transform_values.resolved_transforms.length != 0
+        || transform_values.has_offset_path
+        || geometry.svg_additional_element_transform().is_some()
+        || style_queries::will_change_promotes_transform_node(style))
+        && style_queries::is_transformable(layout_arena, node)
+}
+
 /// The transform of the box in `node`, with its origin and bounds in `space`.
 // https://drafts.csswg.org/css-transforms-2/#ctm
 pub(crate) fn compute_transform(
@@ -171,14 +200,7 @@ pub(crate) fn compute_transform_against(
     let row = layout_arena.node(node)?;
     let (style, node_kind) = (row.style()?, row.kind());
 
-    let additional_element_transform = geometry.svg_additional_element_transform();
-
-    let transform_values = style.transform();
-    let style_has_transform = transform_values.resolved_transforms.length != 0 || transform_values.has_offset_path;
-    let has_transform_node_input = style_has_transform
-        || additional_element_transform.is_some()
-        || style_queries::will_change_promotes_transform_node(style);
-    if !has_transform_node_input || !style_queries::is_transformable(layout_arena, node) {
+    if !has_transform_node_against(layout_arena, node, geometry) {
         return None;
     }
 
@@ -196,7 +218,7 @@ pub(crate) fn compute_transform_against(
                 origin,
             )
         },
-        additional_element_transform,
+        geometry.svg_additional_element_transform(),
     );
 
     let scale = pixel_ratio as f32;
