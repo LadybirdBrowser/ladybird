@@ -48,6 +48,7 @@ const answer = answer => {
     };
 
     const tab = await browser.tabs.getCurrent();
+    report(`move with empty URL list: ${await describe(browser.windows.create({ tabId: tab.id, url: [] }))}`);
     tabNames.set(tab.id, "this");
     const first = await openWindow(["this", "new", "new"]);
     const [, a, b] = first.tabs;

@@ -1,4 +1,5 @@
 second question: The page waits for a request already
+move with empty URL list: error: `tabId` may not be used in conjunction with `url`
 request: move, A to W1:1, B to W1:2, A to W1:2
 move again: A in W1:2, B in W1:1, A in W1:2
 request: move, B to W1:0

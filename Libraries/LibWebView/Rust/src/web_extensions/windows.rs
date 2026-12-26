@@ -263,8 +263,9 @@ impl TabAccess {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
                 let title_preface = title_preface(object)?;
-                let urls = match object.get("url") {
-                    None | Some(Value::Null) => Vec::new(),
+                let requested_url = object.get("url").filter(|url| !url.is_null());
+                let urls = match requested_url {
+                    None => Vec::new(),
                     Some(Value::String(url)) => vec![self.resolve_url(url)?],
                     Some(Value::Array(urls)) if urls.len() <= MAX_NEW_WINDOW_URLS => urls
                         .iter()
@@ -275,7 +276,7 @@ impl TabAccess {
                 // Firefox defaults this to true for a single extension page given as a string.
                 // A list of URLs, even one containing a single page, gets the ordinary default.
                 let allow_scripts_to_close = optional_bool(object, "allowScriptsToClose")?.unwrap_or_else(|| {
-                    matches!(object.get("url"), Some(Value::String(_)))
+                    matches!(requested_url, Some(Value::String(_)))
                         && urls.first().is_some_and(|url| self.is_own_url(url))
                 });
                 let mut is_private = incognito == Some(true);
@@ -299,7 +300,7 @@ impl TabAccess {
                         return Err("`cookieStoreId` must match the tab's cookieStoreId".to_owned());
                     }
                 }
-                if tab_id.is_some() && !urls.is_empty() {
+                if tab_id.is_some() && requested_url.is_some() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
                 }
                 // Only apply the option to new tabs, never one moved out of another window.
