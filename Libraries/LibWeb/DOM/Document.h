@@ -246,8 +246,6 @@ public:
     void ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url);
     void reset_cookie_version() { m_cookie_version = Core::INVALID_SHARED_VERSION; }
 
-    void set_referrer(Utf16String);
-
     void set_url(URL::URL const& url);
     URL::URL url() const;
     URL::URL fallback_base_url() const;
@@ -849,7 +847,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
     Optional<URL::URL> about_base_url() const;
-    void set_about_base_url(Optional<URL::URL> const&);
 
     // https://dom.spec.whatwg.org/#document-base-url-override
     void set_base_url_override(URL::URL const&);
@@ -860,7 +857,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/origin.html#active-sandboxing-flag-set
     HTML::SandboxingFlagSet active_sandboxing_flag_set() const { return m_document_core.active_sandboxing_flag_set; }
-    void set_active_sandboxing_flag_set(HTML::SandboxingFlagSet sandboxing_flag_set) { m_document_core.active_sandboxing_flag_set = sandboxing_flag_set; }
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-permissions-policy
     PermissionsPolicy::PermissionsPolicy const& permissions_policy() const { return m_permissions_policy; }
@@ -898,7 +894,6 @@ public:
     // https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     RustFFI::DocumentLoadTimingInfo& load_timing_info() { return m_document_core.load_timing_info; }
     RustFFI::DocumentLoadTimingInfo const& load_timing_info() const { return m_document_core.load_timing_info; }
-    void set_load_timing_info(RustFFI::DocumentLoadTimingInfo const& load_timing_info) { m_document_core.load_timing_info = load_timing_info; }
 
     // Whether the user changed the value of a text control or the content of an editing host in this document, which
     // they would lose if the document were unloaded without asking them.
@@ -1263,10 +1258,6 @@ public:
     Optional<ContainerDocumentOrigins> const& container_document_origins() const { return m_container_document_origins; }
     void set_container_document_origins(Optional<ContainerDocumentOrigins> origins) { m_container_document_origins = move(origins); }
     Optional<Vector<URL::Origin>> internal_ancestor_origin_objects_list() const;
-    void set_internal_ancestor_origin_objects_list(Vector<URL::Origin> const&);
-
-    GC::Ref<HTML::DOMStringList> ancestor_origins_list_creation_steps() const;
-    void set_ancestor_origins_list(GC::Ref<HTML::DOMStringList> list) { m_document_core.ancestor_origins_list = list; }
 
     // AD-HOC: The WebExtension APIs of the document, which it keeps for as long as it lives.
     Vector<GC::Ref<GC::Cell>>& web_extension_contexts() { return m_web_extension_contexts; }

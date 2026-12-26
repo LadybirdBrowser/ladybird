@@ -24,7 +24,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#is-origin-keyed
     bool agent_cluster_is_origin_keyed() const { return m_core.agent_cluster_is_origin_keyed; }
-    void set_agent_cluster_is_origin_keyed(bool value) { m_core.agent_cluster_is_origin_keyed = value; }
 
 private:
     WindowEnvironmentSettingsObject(GC::Ref<Page>, Window&, GC::Ref<GC::Cell>, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode);

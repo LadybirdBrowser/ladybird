@@ -591,22 +591,6 @@ pub extern "C" fn rust_dom_origin_list_append(list: &mut OriginList, origin: &Ff
     list.0.push(unsafe { origin.to_origin() });
 }
 
-/// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
-///
-/// # Safety
-///
-/// `list` must be a list of rust_dom_create_origin_list() that C++ hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_document_set_internal_ancestor_origin_objects_list(
-    document: EntryNode<'_>,
-    list: NonNull<OriginList>,
-) {
-    let (_, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let list = unsafe { OriginList::into_origins(list) };
-    document.document_core().set_internal_ancestor_origin_objects_list(list);
-}
-
 /// Calls `on_origin` with `context` and each origin of the list, or returns false if the list is null.
 /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
 ///
@@ -800,15 +784,6 @@ pub unsafe extern "C" fn rust_dom_document_about_base_url(
     // SAFETY: Guaranteed by the caller.
     unsafe { on_url(result, &RustUrl::from_url(&url)) };
     true
-}
-
-/// Sets the about base URL of `document` to `url`, which lives for the call, or to null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_set_about_base_url(document: EntryNode<'_>, url: Option<&RustUrl>) {
-    let (_, document) = document.enter();
-    // SAFETY: The caller lends the URL for the call.
-    let url = url.map(|url| Rc::new(unsafe { url.to_url() }));
-    document.document_core().about_base_url.set(url);
 }
 
 /// Sets the base URL override of `document` to `url`, which lives for the call.
