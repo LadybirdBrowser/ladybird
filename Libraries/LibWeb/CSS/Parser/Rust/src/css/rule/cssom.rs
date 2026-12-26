@@ -16,7 +16,9 @@ use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::{DescriptorData, FfiDescriptorBlock, serialize_descriptors};
-use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_longhands, descriptor_metadata};
+use crate::css::descriptor_metadata::{
+    CUSTOM_DESCRIPTOR_ID, descriptor_longhands, descriptor_metadata, descriptor_shorthand, descriptor_shorthands,
+};
 use crate::css::font_feature_values::FontFeatureValuesRuleKind;
 use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::parser::query_parser::{FfiQueryHandle, serialized_query_condition, supports_query_matches};
@@ -32,7 +34,7 @@ use crate::css::selector_serialization::{serialize_a_group_of_selectors, seriali
 use crate::css::serialize::{
     SerializationMode, StringUnits, TextSink, serialize_a_string, serialize_an_identifier, serialize_style_value,
 };
-use crate::css::style_value::{ShorthandPayload, StyleValueData};
+use crate::css::style_value::StyleValueData;
 use crate::css::style_value_arc::StyleValueArc;
 
 fn rule_context_for_rule(rule_type: NativeRuleType) -> RuleContext {
@@ -348,20 +350,60 @@ impl NativeRule {
 
     /// https://drafts.csswg.org/cssom/#serialize-a-css-declaration-block
     pub fn descriptors_serialized(&self) -> Utf16String {
-        serialize_descriptors(&self.descriptor_block().data()).into_utf16_string()
+        let shorthands = if matches!(self.payload, RulePayload::Page { .. }) {
+            descriptor_shorthands(1)
+        } else {
+            &[]
+        };
+        serialize_descriptors(&self.descriptor_block().data(), shorthands).into_utf16_string()
     }
 
     /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
     pub fn descriptor_property_value(&self, at_rule: u8, property: &Utf16String) -> Utf16String {
         // 1. If property is not a custom property, follow these substeps: ...
-        // NB: These substeps only apply to shorthands, and descriptors cannot be shorthands.
-
+        let Some((id, name)) = descriptor_name(at_rule, &property.to_utf16()) else {
+            return utf16(&[]);
+        };
+        let block = self.descriptor_block();
+        if let Some(shorthand) = descriptor_shorthand(at_rule, id) {
+            return block
+                .data()
+                .shorthand_value(shorthand)
+                .map_or_else(|| utf16(&[]), TextSink::into_utf16_string);
+        }
         // 2. If property is a case-sensitive match for a property name of a CSS declaration in the declarations, then
         //    return the result of invoking serialize a CSS value of that declaration.
         // 3. Return the empty string.
-        descriptor_name(at_rule, &property.to_utf16())
-            .and_then(|(id, name)| self.descriptor_block().get(id, &name))
+        block
+            .get(id, &name)
             .map_or_else(|| utf16(&[]), |value| value_text(&value))
+    }
+
+    /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertypriority
+    pub fn descriptor_is_important(&self, at_rule: u8, property: &Utf16String) -> bool {
+        if !matches!(self.payload, RulePayload::Page { .. }) {
+            return false;
+        }
+        let Some(metadata) = descriptor_metadata(at_rule, &property.to_utf16()) else {
+            return false;
+        };
+        let data = self.descriptor_block().data();
+        let is_important = |id| {
+            data.descriptors
+                .iter()
+                .any(|descriptor| descriptor.id == id && descriptor.important)
+        };
+
+        // 1.2. If property is a shorthand property, follow these substeps:
+        let longhands = descriptor_longhands(at_rule, metadata.id);
+        if !longhands.is_empty() {
+            // 3. If all items in list are the string "important", then return the string "important".
+            return longhands.iter().all(|longhand| is_important(longhand.descriptor_id));
+        }
+        // 2. If property is a case-sensitive match for a property name of a CSS declaration in the declarations
+        //    that has the important flag set, return the string "important".
+        // 3. Return the empty string.
+        is_important(metadata.id)
     }
 
     /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
@@ -393,46 +435,17 @@ impl NativeRule {
         };
         prepare();
         let block = self.descriptor_block();
-        let set = |id: u8, name: Vec<u16>, value: StyleValueArc| {
-            block.set(DescriptorData {
-                name: CssString::from_utf16(&name),
-                id,
-                value,
-            })
-        };
-
         // 7. Let updated be false.
+        let mut updated = false;
         // 8. If property is a shorthand property, then for each longhand property longhand that property maps to, in canonical order, follow these substeps:
-        let longhands = descriptor_longhands(at_rule, id);
-        if let (false, StyleValueData::Shorthand(shorthand)) = (longhands.is_empty(), component_value_list.as_ref()) {
-            let ShorthandPayload {
-                sub_properties, values, ..
-            } = &**shorthand;
-            let mut updated = false;
-            for longhand in longhands {
-                let Some(index) = sub_properties
-                    .as_slice()
-                    .iter()
-                    .position(|property| *property == longhand.property_id)
-                else {
-                    continue;
-                };
-                // 1. Let longhand result be the result of set the CSS declaration longhand with the appropriate value(s)
-                //    from component value list, with the important flag set if priority is not the empty string, and unset
-                //    otherwise, and with the list of declarations being the declarations.
-                // 2. If longhand result is true, let updated be true.
-                updated |= set(
-                    longhand.descriptor_id,
-                    longhand.name.encode_utf16().collect(),
-                    values.as_slice()[index].clone().into_arc(),
-                );
-            }
-            return updated;
+        DescriptorData {
+            name: CssString::from_utf16(&name),
+            id,
+            important: matches!(self.payload, RulePayload::Page { .. }) && !priority.is_empty(),
+            value: component_value_list,
         }
-        // 9. Otherwise, let updated be the result of set the CSS declaration property with value component value list,
-        //    with the important flag set if priority is not the empty string, and unset otherwise, and with the list of
-        //    declarations being the declarations.
-        set(id, name, component_value_list)
+        .expand(at_rule, |descriptor| updated |= block.set(descriptor));
+        updated
     }
 
     /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-removeproperty
@@ -451,15 +464,19 @@ impl NativeRule {
         // AD-HOC: We compare names case-insensitively instead.
 
         // 3. Let value be the return value of invoking getPropertyValue() with property as argument.
-        let value = self.descriptor_property_value(at_rule, property);
+        let Some((id, name)) = descriptor_name(at_rule, &property.to_utf16()) else {
+            return (utf16(&[]), false);
+        };
+        // INTEROP: Chromium and WebKit return an empty string when removing a page
+        //          shorthand. Only a directly stored declaration has a return value.
+        let value = self
+            .descriptor_block()
+            .get(id, &name)
+            .map_or_else(|| utf16(&[]), |value| value_text(&value));
 
         // 4. Let removed be false.
-        let descriptor = descriptor_name(at_rule, &property.to_utf16());
         prepare();
         let block = self.descriptor_block();
-        let Some((id, name)) = descriptor else {
-            return (value, false);
-        };
         let longhands = descriptor_longhands(at_rule, id);
 
         // 5. If property is a shorthand property, for each longhand property longhand that property maps to:

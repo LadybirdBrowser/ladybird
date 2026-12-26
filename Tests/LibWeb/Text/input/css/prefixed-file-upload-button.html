@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<style>
+    input::-WEBKIT-FILE-UPLOAD-BUTTON { color: rgb(5, 6, 7); }
+</style>
+<input type="file">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        const button = "::-webkit-file-upload-button";
+        for (const suffix of ["", "()", ":hover", ":focus-visible", ":disabled", ".active"]) {
+            const selector = button + suffix;
+            println(`${selector}: ${CSS.supports(`selector(${selector})`)}`);
+        }
+        println(`Button color: ${getComputedStyle(input, "::file-selector-button").color}`);
+        println(`Prefixed lookup is empty: ${getComputedStyle(input, button).length === 0}`);
+    });
+</script>

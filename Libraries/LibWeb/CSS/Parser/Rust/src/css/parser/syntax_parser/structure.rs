@@ -20,8 +20,8 @@ use super::{
     is_accepted_position_try_property, is_font_feature_value_rule_name, is_margin_rule_name, starts_with_ascii,
 };
 use crate::css::css_tokenizer::{
-    LineCursor, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceStorage, TokenizerInput,
-    filter_code_points,
+    LineCursor, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceReplacements, SourceStorage,
+    TokenizerInput, filter_code_points,
 };
 use crate::css::parser::block::Unit;
 use crate::css::parser::component_value::{
@@ -359,6 +359,10 @@ impl DeclarationValue {
         }
     }
 
+    pub(super) fn original_text(&self, replacements: &SourceReplacements) -> Option<Vec<u16>> {
+        replacements.original_text(self.source.as_input(), self.range())
+    }
+
     /// The text of the value.
     pub fn text(&self) -> Cow<'_, [u16]> {
         match self.source.as_ref() {
@@ -483,8 +487,8 @@ pub(super) trait Sink {
     /// A rule starts. `rule` has no declarations and no children: they come next, up to [`Sink::end_rule`].
     /// `prelude` is the tokens of the prelude of a qualified rule that is a selector list, or none if they are nested
     /// too deep to be a list of component values.
-    /// A qualified rule ends the list of declarations that is open, unless it is an invalid rule error, which a nested
-    /// rule's invalid selector list makes it: the declarations around that one are a single list.
+    /// The sink decides whether a rule ends the current declaration list. Invalid nested rules can be
+    /// ignored without splitting the declarations around them.
     /// https://drafts.csswg.org/css-syntax-3/#consume-block-contents
     fn begin_rule(&mut self, rule: Rule, prelude: Option<&Rows>);
     fn end_rule(&mut self);
@@ -766,7 +770,7 @@ impl<'a, U: Unit> Core<'a, U> {
             return;
         }
         self.stream.advance();
-        self.consume_block_contents(sink);
+        self.consume_block_contents(Nested::Yes, sink);
         if self.kind() == Kind::CloseCurly {
             self.stream.advance();
         }
@@ -794,7 +798,14 @@ impl<'a, U: Unit> Core<'a, U> {
 
     // https://drafts.csswg.org/css-syntax-3/#consume-block-contents
     /// Consumes the contents of a block, and gives the rules and the declarations in them to `sink`.
-    fn consume_block_contents<S: Sink>(&mut self, sink: &mut S) {
+    fn consume_block_contents<S: Sink>(&mut self, nested: Nested, sink: &mut S) {
+        // INTEROP: In a style attribute, cssText or a keyframe, a selector followed by a block is
+        //          part of a bad declaration. Only a semicolon separates it from the next declaration.
+        let declarations_only = matches!(
+            (nested, self.rule_context.last()),
+            (Nested::No, Some(RuleContext::Style)) | (_, Some(RuleContext::Keyframe))
+        );
+
         // AD-HOC: CSS Syntax uses declaration recovery in every block. In a rule list that can turn the tail of an
         // invalid selector into a rule of its own or discard the next rule along with it.
         let accepts_declarations = match self.rule_context.last().copied() {
@@ -815,13 +826,10 @@ impl<'a, U: Unit> Core<'a, U> {
         loop {
             match self.kind() {
                 Kind::Semicolon => self.stream.advance(),
-                Kind::EndOfFile | Kind::CloseCurly => {
-                    sink.end_declarations();
-                    return;
-                }
+                Kind::EndOfFile => break,
+                Kind::CloseCurly if nested == Nested::Yes => break,
                 Kind::AtKeyword => {
-                    sink.end_declarations();
-                    self.consume_at_rule(Nested::Yes, sink);
+                    self.consume_at_rule(nested, sink);
                 }
                 kind => {
                     if accepts_declarations && kind == Kind::Ident {
@@ -830,16 +838,18 @@ impl<'a, U: Unit> Core<'a, U> {
                         self.stream.advance();
                         if self.kind() == Kind::Colon {
                             self.stream.advance();
-                            if let Some(declaration) = self.consume_declaration_value(name) {
+                            if let Some(declaration) = self.consume_declaration_value(name, nested) {
                                 sink.declaration(declaration);
                                 continue;
                             }
                         }
                         self.stream.restore(start);
                     }
-                    if self
-                        .consume_qualified_rule(accepts_declarations, Nested::Yes, sink)
-                        .is_err()
+                    if declarations_only {
+                        self.consume_bad_declaration(nested);
+                        continue;
+                    }
+                    if self.consume_qualified_rule(accepts_declarations, nested, sink).is_err()
                         && self.kind() == Kind::Semicolon
                     {
                         self.stream.advance();
@@ -847,11 +857,12 @@ impl<'a, U: Unit> Core<'a, U> {
                 }
             }
         }
+        sink.end_declarations();
     }
 
     // https://drafts.csswg.org/css-syntax-3/#consume-declaration
     /// Consumes the rest of a declaration whose name is the token `name`, from after its colon.
-    fn consume_declaration_value(&mut self, name_token: Token) -> Option<Declaration> {
+    fn consume_declaration_value(&mut self, name_token: Token, nested: Nested) -> Option<Declaration> {
         let value_start = self.stream.token.start as usize;
         let mut may_not_be_shared = false;
         // What the last two component values at the top level are, and where the last three end.
@@ -865,6 +876,10 @@ impl<'a, U: Unit> Core<'a, U> {
             let token = self.stream.token;
             has_unmatched_closer |= matches!(token.kind, Kind::CloseParen | Kind::CloseSquare);
             let top_level = match token.kind {
+                // INTEROP: In a standalone declaration list there is no opening brace to close.
+                //          An unmatched brace invalidates this declaration and parsing resumes at
+                //          the next semicolon.
+                Kind::CloseCurly if nested == Nested::No => return None,
                 Kind::EndOfFile | Kind::Semicolon | Kind::CloseCurly => break,
                 Kind::OpenCurly => TopLevel::CurlyBlock,
                 Kind::Delim if self.stream.units[token.start as usize].code() == 0x21 => TopLevel::Bang,
@@ -1141,8 +1156,8 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses the source as the contents of a block, and gives the rules and the declarations in them to `sink`.
-    pub(super) fn parse_block_contents<S: Sink>(&mut self, sink: &mut S) {
-        each_width!(self, core => core.consume_block_contents(sink));
+    pub(super) fn parse_block_contents<S: Sink>(&mut self, nested: Nested, sink: &mut S) {
+        each_width!(self, core => core.consume_block_contents(nested, sink));
     }
 
     /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
@@ -1312,7 +1327,7 @@ mod tests {
 
     #[test]
     fn a_value_has_no_whitespace_from_after_it() {
-        use super::{Declaration, Parser, Rows, Rule, Sink, source_of};
+        use super::{Declaration, Nested, Parser, Rows, Rule, Sink, source_of};
         use crate::css::parser::syntax_parser::RuleContext;
 
         #[derive(Default)]
@@ -1328,7 +1343,7 @@ mod tests {
         for text in ["a: b ", "a: b /* c */", "a: b\n", "a: b !important ", "a: b ;", "a: b"] {
             let source = source_of(text.as_bytes().into());
             let mut declarations = Declarations::default();
-            Parser::new(&source, vec![RuleContext::Style]).parse_block_contents(&mut declarations);
+            Parser::new(&source, vec![RuleContext::Style]).parse_block_contents(Nested::No, &mut declarations);
             let values = declarations.0[0].value.component_values();
             assert_eq!(values.len(), 1, "{text:?}");
             assert!(!values[0].is_whitespace(), "{text:?}");

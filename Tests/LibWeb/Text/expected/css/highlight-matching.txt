@@ -1,0 +1,27 @@
+#probe::selection: 1 rule, matched true
+#probe::selection:is(): 1 rule, matched false
+#probe::selection:not(:is()): 1 rule, matched true
+#probe::selection:not(:where()): 1 rule, matched true
+#probe::selection:not(:is(.a)): 1 rule, matched true
+#probe::selection:is(:not(:is())): 1 rule, matched true
+#probe::selection:not(:not(:is())): 1 rule, matched false
+#probe::selection:not(:where(#probe)):not(:is()): 1 rule, matched true
+#probe::selection:is(:not(:is()) + :not(:is())): 1 rule, matched false
+#probe::highlight(example): 1 rule, matched true
+#probe::highlight(example):is(): 1 rule, matched false
+#probe::highlight(example):not(:is()): 1 rule, matched true
+#probe::highlight(example):not(:where()): 1 rule, matched true
+#probe::highlight(example):not(:is(.a)): 1 rule, matched true
+#probe::highlight(example):is(:not(:is())): 1 rule, matched true
+#probe::highlight(example):not(:not(:is())): 1 rule, matched false
+#probe::highlight(example):not(:where(#probe)):not(:is()): 1 rule, matched true
+#probe::highlight(example):is(:not(:is()) + :not(:is())): 1 rule, matched false
+#probe::before: 1 rule, matched true
+#probe::before:is(): 1 rule, matched false
+#probe::before:not(:is()): 1 rule, matched true
+#probe::before:not(:where()): 1 rule, matched true
+#probe::before:not(:is(.a)): 1 rule, matched true
+#probe::before:is(:not(:is())): 1 rule, matched true
+#probe::before:not(:not(:is())): 1 rule, matched false
+#probe::before:not(:where(#probe)):not(:is()): 1 rule, matched true
+#probe::before:is(:not(:is()) + :not(:is())): 1 rule, matched false

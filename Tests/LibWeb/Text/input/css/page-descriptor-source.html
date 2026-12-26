@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const value of [
+            'var(--x) "ok"/**/',
+            "var(--x) url(abc)/* trailing */",
+            'var(--x) /**/ "ok"',
+            "var(--x,\r\n1px)",
+            "var(--x,\f2px)",
+            "var(--x,\r3px)",
+        ]) {
+            const declaration = "margin-left: " + value;
+            sheet.replaceSync("@page { " + declaration + "; }");
+            const style = sheet.cssRules[0].style;
+            const read = () => style.getPropertyValue("margin-left");
+            const fromSheet = read();
+            style.cssText = declaration;
+            const fromText = read();
+            style.removeProperty("margin-left");
+            style.setProperty("margin-left", value);
+            println(JSON.stringify([value, fromSheet, fromText, read()]));
+        }
+    });
+</script>

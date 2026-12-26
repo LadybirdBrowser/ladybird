@@ -5,9 +5,16 @@
  */
 
 use crate::css::css_string::CssString;
-use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_metadata};
-use crate::css::serialize::{SerializationMode, StringUnits, TextSink, serialize_an_identifier, serialize_style_value};
+use crate::css::descriptor_metadata::{
+    CUSTOM_DESCRIPTOR_ID, DescriptorShorthand, descriptor_metadata, descriptor_shorthand,
+};
+use crate::css::serialize::{
+    SerializationMode, StringUnits, TextSink, serialize_an_identifier, serialize_style_value,
+    shorthand_value_of_longhands,
+};
 use crate::css::static_data::StaticArc;
+use crate::css::style_compute::expand_shorthands_with;
+use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value_arc::StyleValueArc;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -16,7 +23,34 @@ use std::rc::Rc;
 pub struct DescriptorData {
     pub name: CssString,
     pub id: u8,
+    pub important: bool,
     pub value: StyleValueArc,
+}
+
+impl DescriptorData {
+    pub(crate) fn expand(self, at_rule: u8, mut emit: impl FnMut(Self)) {
+        let Some(shorthand) = descriptor_shorthand(at_rule, self.id) else {
+            emit(self);
+            return;
+        };
+        // NB: Use the same expansion as property declarations, including CSS-wide keywords.
+        let value = RetainedStyleValueData::from_arc(self.value);
+        expand_shorthands_with(shorthand.property_id, &value, false, &mut |property, value, _| {
+            let Some(longhand) = shorthand
+                .longhands
+                .iter()
+                .find(|longhand| longhand.property_id == property)
+            else {
+                return;
+            };
+            emit(Self {
+                id: longhand.descriptor_id,
+                important: self.important,
+                name: CssString::from_utf16(&longhand.name.encode_utf16().collect::<Vec<_>>()),
+                value: value.clone().into_arc(),
+            });
+        });
+    }
 }
 
 #[derive(Clone, Default)]
@@ -25,6 +59,27 @@ pub struct DescriptorBlockData {
 }
 
 impl DescriptorBlockData {
+    // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
+    pub(crate) fn shorthand_value(&self, shorthand: &DescriptorShorthand) -> Option<TextSink> {
+        let mut values = Vec::with_capacity(shorthand.longhands.len());
+        let mut important = None;
+        for longhand in shorthand.longhands {
+            let declaration = self
+                .descriptors
+                .iter()
+                .find(|descriptor| descriptor.id == longhand.descriptor_id)?;
+            if important.is_some_and(|important| important != declaration.important) {
+                return None;
+            }
+            important = Some(declaration.important);
+            values.push(RetainedStyleValueData::from_arc(declaration.value.clone()));
+        }
+        let value = shorthand_value_of_longhands(shorthand.property_id, values)?;
+        let mut text = TextSink::new();
+        serialize_style_value(&mut text, &value, SerializationMode::Normal);
+        (!text.is_empty()).then_some(text)
+    }
+
     /// The value of a descriptor of the at-rule whose descriptors these are.
     pub fn value(&self, at_rule: u8, name: &str) -> Option<&StyleValueArc> {
         let name: Vec<u16> = name.encode_utf16().collect();
@@ -65,6 +120,7 @@ impl FfiDescriptorBlock {
         let descriptor = DescriptorData {
             name: CssString::from_utf16(name),
             id,
+            important: false,
             value,
         };
         self.mutate(|data| {
@@ -117,7 +173,12 @@ impl FfiDescriptorBlock {
     pub fn set(&self, descriptor: DescriptorData) -> bool {
         self.mutate(|data| {
             match Self::position(data, descriptor.id, descriptor.name.units()) {
-                Some(index) if data.descriptors[index].value.as_ref() == descriptor.value.as_ref() => return false,
+                Some(index)
+                    if data.descriptors[index].important == descriptor.important
+                        && data.descriptors[index].value.as_ref() == descriptor.value.as_ref() =>
+                {
+                    return false;
+                }
                 Some(index) => data.descriptors[index] = descriptor,
                 None => data.descriptors.push(descriptor),
             }
@@ -153,20 +214,39 @@ pub(crate) fn rust_descriptor_block_retain(block: &FfiDescriptorBlock) -> *mut F
     }))
 }
 
-pub(crate) fn serialize_descriptors(data: &DescriptorBlockData) -> TextSink {
+// https://drafts.csswg.org/cssom/#serialize-a-css-declaration-block
+pub(crate) fn serialize_descriptors(data: &DescriptorBlockData, shorthands: &[DescriptorShorthand]) -> TextSink {
     let mut sink = TextSink::new();
-    for (index, descriptor) in data.descriptors.iter().enumerate() {
-        if index != 0 {
+    let mut serialized = Vec::new();
+    for descriptor in &data.descriptors {
+        if serialized.contains(&descriptor.id) {
+            continue;
+        }
+        if !sink.is_empty() {
             sink.push_ascii(" ");
         }
-        // AD-HOC: Descriptors have no shorthand serialization or important flags.
-        // Escape names consistently with serialize a CSS declaration.
-        serialize_an_identifier(&mut sink, &StringUnits::Utf16(descriptor.name.units()));
-        sink.push_ascii(": ");
-        let mut value = TextSink::new();
-        serialize_style_value(&mut value, &descriptor.value, SerializationMode::Normal);
-        if !value.is_ascii_whitespace() {
+        if let Some(shorthand) = shorthands.iter().find(|shorthand| {
+            shorthand
+                .longhands
+                .iter()
+                .any(|longhand| longhand.descriptor_id == descriptor.id)
+        }) && let Some(value) = data.shorthand_value(shorthand)
+        {
+            serialized.extend(shorthand.longhands.iter().map(|longhand| longhand.descriptor_id));
+            sink.push_ascii(shorthand.name);
+            sink.push_ascii(": ");
             sink.push_sink(&value);
+        } else {
+            serialize_an_identifier(&mut sink, &StringUnits::Utf16(descriptor.name.units()));
+            sink.push_ascii(": ");
+            let mut value = TextSink::new();
+            serialize_style_value(&mut value, &descriptor.value, SerializationMode::Normal);
+            if !value.is_ascii_whitespace() {
+                sink.push_sink(&value);
+            }
+        }
+        if descriptor.important {
+            sink.push_ascii(" !important");
         }
         sink.push_ascii(";");
     }
@@ -185,6 +265,7 @@ mod tests {
         let descriptor = |name: &str, value| DescriptorData {
             name: CssString::from_utf16(&name.encode_utf16().collect::<Vec<_>>()),
             id: CUSTOM_DESCRIPTOR_ID,
+            important: false,
             value: StyleValueArc::new(StyleValueData::Number { value }),
         };
         let data = StaticArc::new(DescriptorBlockData {
@@ -237,7 +318,7 @@ mod tests {
         let value = block.get(descriptor.id, descriptor.name.units()).unwrap();
         assert!(StyleValueArc::ptr_eq(&value, &descriptor.value));
         assert_eq!(
-            serialize_descriptors(&block.data()).into_utf16(),
+            serialize_descriptors(&block.data(), &[]).into_utf16(),
             "font-family: 文字; src: url(\"font.woff\");"
                 .encode_utf16()
                 .collect::<Vec<_>>()

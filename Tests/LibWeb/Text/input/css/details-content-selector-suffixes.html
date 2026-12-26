@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "::details-content.active",
+            "::details-content#panel",
+            "::details-content[open]",
+            "::details-content:empty",
+            "::details-content:has(.child)",
+            "::details-content:last-child",
+            "::details-content:not(:first-child)",
+            "::details-content:is(.active, :hover)",
+            "::details-content:hover",
+            "::details-content:not(:focus)",
+            "details[open]::details-content",
+        ]) {
+            sheet.replaceSync(`${selector} {}`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const name of [":host", "::slotted"]) {
+            for (const argument of [
+                ":not(div .child)",
+                ":is(.one + .two, .valid)",
+                ":where(div > .item)",
+                ":not(:is(div .child))",
+                ":not(.a, .b)",
+                ":has(> .child)",
+                ":nth-child(1 of div > .foo)",
+            ]) {
+                const selector = `${name}(${argument})`;
+                sheet.replaceSync(`${selector} { color: red }`);
+                const supported = CSS.supports(`selector(${selector})`);
+                println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+            }
+        }
+    });
+</script>

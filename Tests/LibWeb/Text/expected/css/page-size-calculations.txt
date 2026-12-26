@@ -1,0 +1,12 @@
+calc(2in + 3px): calc(195px), calc(195px)
+calc(1px + 3em) 3in: calc(3em + 1px) 3in, calc(3em + 1px) 3in
+4in max(10px, 20px): 4in calc(20px), 4in calc(20px)
+calc(12px * 2) min(1in, 50px): calc(24px) calc(50px), calc(24px) calc(50px)
+calc(-1px): calc(-1px), calc(-1px)
+-1px: portrait, portrait
+calc(10%): portrait, portrait
+calc(1px + 10%): portrait, portrait
+calc(1 + 2): portrait, portrait
+calc(1s) 4in: portrait, portrait
+calc(1px) 2px 3px: portrait, portrait
+landscape calc(1in): portrait, portrait

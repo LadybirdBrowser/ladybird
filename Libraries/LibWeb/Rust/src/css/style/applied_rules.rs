@@ -20,7 +20,7 @@ use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::{DeclarationBlock, DeclarationBlockHeader};
 use crate::css::media_list::MediaList;
-use crate::css::parser::syntax_parser::{RuleContext, parse_shared_block};
+use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::property_metadata::{property_id, property_id_from_name, property_is_inherited, property_name};
 use crate::css::rule::{NativeRule, NativeRuleList, NativeRuleType};
@@ -355,7 +355,7 @@ impl RuleCollector {
         properties.chain(custom_properties).collect()
     }
 
-    fn declarations_of_authored_text(&self, text: &Utf16String) -> Vec<AppliedDeclaration> {
+    fn declarations_of_authored_text(&self, text: &Utf16String, nested: Nested) -> Vec<AppliedDeclaration> {
         let random_function_index = RandomFunctionIndex::new(0);
         let context = ParseContext {
             in_quirks_mode: self.document.document_core().in_quirks_mode(),
@@ -365,6 +365,7 @@ impl RuleCollector {
         parse_shared_block(
             TokenizerInput::Utf16(&text.to_utf16()),
             vec![RuleContext::Style],
+            nested,
             Some(&context),
             true,
         )
@@ -391,10 +392,11 @@ impl RuleCollector {
         &self,
         authored_text: Option<Utf16String>,
         block: &DeclarationBlock,
+        nested: Nested,
     ) -> (Utf16String, Vec<AppliedDeclaration>) {
         match authored_text {
             Some(text) => {
-                let declarations = self.declarations_of_authored_text(&text);
+                let declarations = self.declarations_of_authored_text(&text, nested);
                 (text, declarations)
             }
             None => (block.cssom_serialized(), self.declarations_of_block(&block.data())),
@@ -411,7 +413,7 @@ impl RuleCollector {
         synchronize_attribute(main_thread, element, || true);
         let authored_text = attribute(as_element(main_thread, element), ak::fly_string_raw!("style"))
             .map(|value| value.to_utf16_string());
-        let (authored_text, declarations) = self.text_and_declarations(authored_text, block);
+        let (authored_text, declarations) = self.text_and_declarations(authored_text, block, Nested::No);
         self.rules.push(AppliedRule {
             origin: AppliedRuleOrigin::StyleAttribute {
                 node_id: unique_id(main_thread, element),
@@ -473,7 +475,7 @@ impl RuleCollector {
             .declaration_block()
             .expect("the rules that match an element declare something for it");
         let (authored_text, declarations) =
-            self.text_and_declarations(authored_text_of_rule(sheet.rules(), &rule), block);
+            self.text_and_declarations(authored_text_of_rule(sheet.rules(), &rule), block, Nested::Yes);
         self.rules.push(AppliedRule {
             origin: AppliedRuleOrigin::StyleRule {
                 sheet_identifier: style_sheet_identifier(main_thread, &sheet),

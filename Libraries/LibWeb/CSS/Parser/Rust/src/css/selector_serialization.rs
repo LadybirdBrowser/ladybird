@@ -234,9 +234,8 @@ fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, con
                 PseudoElementValue::TransitionName(argument) => {
                     sink.push_ascii("(");
                     match &argument.name {
-                        Some(TransitionNameSelector::Universal) => sink.push_ascii("*"),
-                        Some(TransitionNameSelector::Name(name)) => serialize_identifier(sink, *name),
-                        None => {}
+                        TransitionNameSelector::Universal => sink.push_ascii("*"),
+                        TransitionNameSelector::Name(name) => serialize_identifier(sink, *name),
                     }
                     for class_name in argument.classes.iter() {
                         sink.push_ascii(".");

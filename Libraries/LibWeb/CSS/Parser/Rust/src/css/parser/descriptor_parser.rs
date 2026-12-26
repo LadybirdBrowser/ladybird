@@ -9,20 +9,21 @@ use crate::css::css_enums::{
     keyword, keyword_from_ascii_case_insensitive, keyword_to_counter_style_name_keyword,
     keyword_to_counter_style_system, keyword_to_page_size,
 };
-use crate::css::css_tokenizer::tokenize_for_parser;
+use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::descriptor_metadata::{DescriptorMetadata, DescriptorSyntax, DescriptorValueType, descriptor_metadata};
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence, declaration_value_is_valid,
 };
 use crate::css::parser::color_parser::parse_color_value;
-use crate::css::parser::component_value::{ComponentValue, consume_a_list_of_component_values};
+use crate::css::parser::component_value::ComponentValue;
 use crate::css::parser::fonts_parser::parse_font_descriptor;
 use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::value_parser::{
     FfiValueParsingContext, FfiValueParsingContextKind, FontDescriptorKind, NumericRange, ParseContext, ParseOutcome,
-    is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_css_value, parse_integer_from_stream,
-    parse_length_value, parse_percentage_value, string_style_value, unresolved_value, value_list,
+    declaration_value_with_source, is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_css_value,
+    parse_integer_from_stream, parse_length_from_stream, parse_length_value, parse_percentage_value,
+    string_style_value, unresolved_value, value_list,
 };
 use crate::css::property_metadata::property_id;
 use crate::css::style_compute::FfiLengthResolutionContext;
@@ -104,7 +105,7 @@ fn parse_symbol(_context: &ParseContext, value: &ComponentValue) -> Option<Style
     })
 }
 
-fn parse_integer_component(
+pub(super) fn parse_integer_component(
     context: &ParseContext,
     value: &ComponentValue,
     accepted_range: NumericRange,
@@ -222,28 +223,18 @@ fn parse_page_size(context: &ParseContext, values: &[ComponentValue]) -> Option<
     if let Some(auto) = parse_keyword(values, "auto") {
         return Some(auto);
     }
-    let values = non_whitespace(values);
-    if (1..=2).contains(&values.len()) {
-        let lengths = values
-            .iter()
-            .map(|value| {
-                parse_length_value(
-                    context,
-                    property_id::CUSTOM,
-                    value,
-                    NumericRange::new(0.0, f64::INFINITY),
-                )
-            })
-            .collect::<Option<Vec<_>>>();
-        if let Some(mut lengths) = lengths {
-            return if lengths.len() == 1 {
-                lengths.pop()
-            } else {
-                Some(value_list(lengths, 0, true))
-            };
+    let mut stream = TokenStream::new(values);
+    if let Some(first) = parse_length_from_stream(context, property_id::CUSTOM, &mut stream, NumericRange::NON_NEGATIVE)
+    {
+        stream.discard_whitespace();
+        if stream.is_empty() {
+            return Some(first);
         }
+        let second = parse_length_from_stream(context, property_id::CUSTOM, &mut stream, NumericRange::NON_NEGATIVE)?;
+        stream.discard_whitespace();
+        return stream.is_empty().then(|| value_list(vec![first, second], 0, true));
     }
-    let keywords = values
+    let keywords = non_whitespace(values)
         .iter()
         .map(|value| keyword_from_ascii_case_insensitive(value.ident()?))
         .collect::<Option<Vec<_>>>()?;
@@ -549,13 +540,19 @@ fn parse_with_metadata(
     values: &[ComponentValue],
     source: &[u16],
 ) -> Option<StyleValueData> {
-    if !metadata.allow_css_wide_keywords
-        && single_non_whitespace(values)
-            .and_then(ComponentValue::ident)
-            .and_then(keyword_from_ascii_case_insensitive)
-            .is_some_and(|keyword| is_css_wide_keyword(&StyleValueData::Keyword { keyword }))
+    if let Some(keyword) = single_non_whitespace(values)
+        .and_then(ComponentValue::ident)
+        .and_then(keyword_from_ascii_case_insensitive)
+        && is_css_wide_keyword(&StyleValueData::Keyword { keyword })
     {
-        return None;
+        if !metadata.allow_css_wide_keywords {
+            return None;
+        }
+        // NB: Descriptors with property syntax already handle CSS-wide keywords
+        //     in the property parser, including custom property values.
+        if !matches!(metadata.syntax, [DescriptorSyntax::Property(_)]) {
+            return Some(StyleValueData::Keyword { keyword });
+        }
     }
     for syntax in metadata.syntax {
         let parsed = match syntax {
@@ -627,13 +624,11 @@ pub extern "C" fn rust_parse_css_descriptor(
     let Some(source) = source.units() else {
         return std::ptr::null();
     };
-    let Ok(values) = consume_a_list_of_component_values(tokenize_for_parser(source)) else {
+    let Some((values, source_units)) = declaration_value_with_source(source) else {
         return std::ptr::null();
     };
     let mut name_units = Vec::with_capacity(name.len());
     name.append_to(&mut name_units);
-    let mut source_units = Vec::with_capacity(source.len());
-    source.append_to(&mut source_units);
     parse_descriptor(context, at_rule, &name_units, &values, &source_units)
         .map(|descriptor| StyleValueArc::into_raw(descriptor.value).cast::<c_void>())
         .unwrap_or(std::ptr::null())
@@ -641,13 +636,15 @@ pub extern "C" fn rust_parse_css_descriptor(
 
 /// The value of the descriptor of the at-rule that the text parses to, in an empty context.
 pub fn parse_descriptor_text(at_rule: u8, name: &[u16], source: &[u16]) -> Option<StyleValueArc> {
-    let values = consume_a_list_of_component_values(tokenize_for_parser(source)).ok()?;
-    parse_descriptor(&ParseContext::default(), at_rule, name, &values, source).map(|descriptor| descriptor.value)
+    let (values, text) = declaration_value_with_source(TokenizerInput::Utf16(source))?;
+    parse_descriptor(&ParseContext::default(), at_rule, name, &values, &text).map(|descriptor| descriptor.value)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{consume_a_list_of_component_values, parse_descriptor, tokenize_for_parser};
+    use super::parse_descriptor;
+    use crate::css::css_tokenizer::tokenize_for_parser;
+    use crate::css::parser::component_value::consume_a_list_of_component_values;
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::style_value::StyleValueData;
     use crate::css::style_value_arc::StyleValueArc;

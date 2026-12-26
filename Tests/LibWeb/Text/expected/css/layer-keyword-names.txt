@@ -1,0 +1,11 @@
+initial: rules=3, rgb(0, 128, 0)
+inherit: rules=3, rgb(0, 128, 0)
+unset: rules=3, rgb(0, 128, 0)
+revert: rules=3, rgb(0, 128, 0)
+revert-layer: rules=3, rgb(0, 128, 0)
+revert-rule: rules=3, rgb(0, 128, 0)
+INITIAL: rules=3, rgb(0, 128, 0)
+outer.unset: rules=3, rgb(0, 128, 0)
+initial.inner: rules=3, rgb(0, 128, 0)
+outer. inherit: rules=1, rgb(255, 0, 0)
+Import layer: imports.inherit

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        const element = document.createElement("div");
+
+        function describe(style) {
+            return [style.marginTop, style.color, style.opacity];
+        }
+
+        for (const item of [
+            "& { color: red; }",
+            ".other { --a: 1; --b: 2; }",
+            "b:active {}",
+            "color: {}",
+            "1% {}",
+            "div {};",
+            "@unknown {}",
+            "@media all {}",
+            "invalid;",
+        ]) {
+            const text = `margin-top: 5px; ${item} color: blue; opacity: 0.5;`;
+            element.setAttribute("style", text);
+            const attribute = describe(element.style);
+            element.style.cssText = text;
+            sheet.replaceSync(`@keyframes test { to { ${text} } }`);
+            const keyframe = sheet.cssRules[0].cssRules[0];
+            println(JSON.stringify([item, attribute, describe(element.style), describe(keyframe.style)]));
+        }
+
+        sheet.replaceSync("div { & span { color: red } color: blue; }");
+        const styleRule = sheet.cssRules[0];
+        println(`nested style rule: ${styleRule.cssRules[0].style.color}, ${styleRule.cssRules[1].style.color}`);
+    });
+</script>

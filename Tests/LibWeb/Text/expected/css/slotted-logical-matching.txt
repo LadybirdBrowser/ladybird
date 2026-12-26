@@ -1,0 +1,8 @@
+slot::slotted(.a): 1 rule, yes, no
+slot::slotted(.a):is(): 1 rule, no, no
+slot::slotted(.a):not(:is()): 1 rule, yes, no
+slot::slotted(.a):not(:where()): 1 rule, yes, no
+slot::slotted(.a):not(:is(.a)): 1 rule, yes, no
+slot::slotted(.a):is(:not(:is())): 1 rule, yes, no
+slot::slotted(.a):not(:not(:is())): 1 rule, no, no
+slot::slotted(.a):not(:where(#id)):not(:is()): 1 rule, yes, no

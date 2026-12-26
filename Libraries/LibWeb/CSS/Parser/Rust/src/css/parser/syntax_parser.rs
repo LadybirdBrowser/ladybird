@@ -9,13 +9,13 @@ use crate::css::counter_style::{CounterStyleData, FfiCounterStyle};
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_generic_font_family};
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{
-    CssNumberType, ParserString, ParserTokenKind, SourcePosition, TokenizerInput, tokenize_for_parser,
+    ParserString, ParserTokenKind, SourcePosition, SourceReplacements, TokenizerInput, tokenize_for_parser,
 };
 use crate::css::declaration_block::{
     DeclarationBlock, DeclarationBlockBuilder, DeclaredProperty, SharedDeclarationBlock,
 };
 use crate::css::descriptor_block::{DescriptorBlockData, DescriptorData, FfiDescriptorBlock};
-use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_longhands};
+use crate::css::descriptor_metadata::CUSTOM_DESCRIPTOR_ID;
 use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
 pub use crate::css::font_feature_values::FontFeatureValuesRuleKind;
 use crate::css::font_feature_values::{FontFeatureValuesData, FontFeatureValuesRule};
@@ -32,7 +32,7 @@ use crate::css::parser::arbitrary_substitution::{
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
 };
-use crate::css::parser::descriptor_parser::parse_descriptor;
+use crate::css::parser::descriptor_parser::{parse_descriptor, parse_integer_component};
 use crate::css::parser::query_parser::{
     ContainerCondition, Expression, FfiQueryHandle, MediaQuery, QueryKind, declared_namespaces_from_context,
     expression_query_handle, parse_container_condition_list_from_component_values,
@@ -44,7 +44,7 @@ use crate::css::parser::sheet_source_text::SheetSourceText;
 use crate::css::parser::stylesheet_cache::{CachedParseMetadata, parse_with_cache};
 use crate::css::parser::syntax::{SyntaxNode, parse_syntax, parse_with_syntax};
 use crate::css::parser::value_parser::{
-    FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, ParseOutcome, RandomFunctionIndex,
+    FfiValueParsingContext, FfiValueParsingContextKind, NumericRange, ParseContext, ParseOutcome, RandomFunctionIndex,
     is_valid_custom_ident, parse_css_value_with_utf16_source, parse_url_value,
 };
 use crate::css::property_metadata::{property_id, property_id_from_name};
@@ -56,13 +56,12 @@ use crate::css::selector_parser::{
     RustParsedSelectorList, SelectorType, StyleNestingParent, parse_selector_list_from_component_values,
     parse_selector_list_of_rows,
 };
-use crate::css::serialize::TextSink;
-use crate::css::serialize::serialize_component_values_to_utf16;
+use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, serialize_component_values_to_utf16};
 use crate::css::static_data::{StaticArc, StaticSlice, UserAgentStyleSheetKind, preparsed_ua_stylesheets};
 use crate::css::style_compute::value_is_computationally_independent;
 use crate::css::style_rule::StyleRule;
+use crate::css::style_value::UrlPayload;
 use crate::css::style_value::{RetainedRequestUrlModifierList, RetainedString, StyleValueBox, StyleValueData};
-use crate::css::style_value::{ShorthandPayload, UrlPayload};
 use crate::css::style_value_arc::StyleValueArc;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -203,7 +202,7 @@ impl Declaration {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Nested {
+pub enum Nested {
     No,
     Yes,
 }
@@ -302,46 +301,25 @@ fn parse_single_name(values: &[ComponentValue], validate: impl Fn(&[u16]) -> boo
     ParsedRulePrelude::Name(name.to_vec().into_boxed_slice().into())
 }
 
-fn is_css_wide_identifier(value: &[u16]) -> bool {
-    [
-        b"inherit".as_slice(),
-        b"initial",
-        b"unset",
-        b"revert",
-        b"revert-layer",
-        b"revert-rule",
-    ]
-    .iter()
-    .any(|keyword| equals_ascii_case_insensitive(value, keyword))
-}
-
+// https://drafts.csswg.org/css-cascade-5/#layer-names
+// <layer-name> = <ident> [ '.' <ident> ]*
+// INTEROP: Chromium, Firefox and WebKit allow CSS-wide keywords in layer names despite the spec reserving them.
 fn parse_layer_name(values: &[ComponentValue], allow_blank: bool) -> Option<ParserString> {
-    let mut position = 0;
-    while values.get(position).is_some_and(ComponentValue::is_whitespace) {
-        position += 1;
-    }
-    if position == values.len() && allow_blank {
+    let values = trim_whitespace(values);
+    if values.is_empty() && allow_blank {
         return Some(Vec::new().into_boxed_slice().into());
     }
-    let first = values.get(position)?.ident()?;
-    if is_css_wide_identifier(first) {
-        return None;
-    }
-    let mut name = first.to_vec();
-    position += 1;
-    while values.get(position).is_some_and(|value| value.is_delim(b'.')) {
-        let part = values.get(position + 1)?.ident()?;
-        if is_css_wide_identifier(part) {
+    let mut name = TextSink::new();
+    for part in values.split(|value| value.is_delim(b'.')) {
+        let [identifier] = part else {
             return None;
+        };
+        if !name.is_empty() {
+            name.push_ascii(".");
         }
-        name.push(u16::from(b'.'));
-        name.extend_from_slice(part);
-        position += 2;
+        serialize_an_identifier(&mut name, &StringUnits::Utf16(identifier.ident()?));
     }
-    while values.get(position).is_some_and(ComponentValue::is_whitespace) {
-        position += 1;
-    }
-    (position == values.len()).then(|| name.into_boxed_slice().into())
+    Some(name.into_utf16().into_boxed_slice().into())
 }
 
 fn parse_layer_prelude(values: &[ComponentValue], has_block: bool) -> ParsedRulePrelude {
@@ -1022,7 +1000,6 @@ fn parse_property_prelude(rule: &AtRule, declarations: &[Declaration], context: 
             // NB: A var() reference matches the descriptor's <declaration-value>? grammar, so it replaces an earlier
             //     initial value. It is not computationally independent, so it makes the rule invalid.
             if equals_ascii_case_insensitive(name, b"initial-value")
-                && !declaration.important
                 && declaration_value_is_valid(&declaration_values)
                 && initial_value_contains_variable_reference(&declaration_values) == Some(true)
             {
@@ -1513,7 +1490,7 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
         }
     }
     let mut found = Declarations::default();
-    Parser::new(&source, vec![RuleContext::SupportsCondition]).parse_block_contents(&mut found);
+    Parser::new(&source, vec![RuleContext::SupportsCondition]).parse_block_contents(Nested::No, &mut found);
     if found.rule_count != 0 || found.list_count != 1 {
         return false;
     }
@@ -1985,7 +1962,7 @@ struct OpenRule {
     rule: Rule,
     original_rule_kind: ParsedRuleKind,
     font_feature_maximum_value_count: Option<usize>,
-    /// Whether a list of declarations with nothing before it is the declarations of the rule.
+    /// Whether the next declarations still belong to the rule itself.
     takes_declarations: bool,
     declarations_start: usize,
     declaration_count: usize,
@@ -1998,15 +1975,13 @@ struct OpenRule {
     /// The declarations in the lists of declarations that are children of an `@property` rule, which its prelude is
     /// made from.
     kept_declarations: Vec<Declaration>,
-    /// Whether the rule is a nested style rule with an invalid selector list, which is dropped without a trace in the
-    /// rule it is in.
-    is_invalid_nested_style_rule: bool,
-    /// The open list of declarations of the rule an invalid nested style rule is in, which continues after it.
-    outer_declarations: Vec<Declaration>,
+    /// The outer declaration list, if this nested rule might be ignored without ending the list.
+    outer_declarations: Option<Vec<Declaration>>,
 }
 
 // Parser state is discarded before publishing the owned result.
 struct SyntaxParseBuilder<'a> {
+    source_replacements: SourceReplacements,
     declarations_kind: NestedDeclarationsKind,
     values: Vec<u16>,
     /// The names and value texts of the declarations, which the parse keeps of only the few
@@ -2539,6 +2514,9 @@ fn append_collected_descriptor(descriptors: &mut Vec<DescriptorData>, descriptor
     if let Some(index) = descriptors.iter().position(|existing| {
         existing.id == descriptor.id && (descriptor.id != CUSTOM_DESCRIPTOR_ID || existing.name == descriptor.name)
     }) {
+        if descriptors[index].important && !descriptor.important {
+            return;
+        }
         descriptors.remove(index);
     }
     descriptors.push(descriptor);
@@ -2547,74 +2525,51 @@ fn append_collected_descriptor(descriptors: &mut Vec<DescriptorData>, descriptor
 fn collect_descriptors<'a>(
     declarations: impl IntoIterator<Item = &'a Declaration>,
     context: &ParseContext,
+    replacements: &SourceReplacements,
 ) -> Vec<DescriptorData> {
     let mut descriptors = Vec::new();
     for declaration in declarations {
         let Some(at_rule) = descriptor_at_rule(declaration.rule_context) else {
             continue;
         };
+        let source = declaration
+            .value
+            .original_text(replacements)
+            .map_or_else(|| declaration.value.text(), std::borrow::Cow::Owned);
         let Some(descriptor) = parse_descriptor(
             context,
             at_rule,
             declaration.name().as_ref(),
             &declaration.value.component_values(),
-            declaration.value.text().as_ref(),
+            source.as_ref(),
         ) else {
             continue;
         };
-        let longhands = descriptor_longhands(at_rule, descriptor.id);
-        if !longhands.is_empty()
-            && let StyleValueData::Shorthand(shorthand_payload) = descriptor.value.as_ref()
-        {
-            let ShorthandPayload {
-                sub_properties, values, ..
-            } = &**shorthand_payload;
-            for longhand in longhands {
-                let Some(index) = sub_properties
-                    .as_slice()
-                    .iter()
-                    .position(|property| *property == longhand.property_id)
-                else {
-                    continue;
-                };
-                append_collected_descriptor(
-                    &mut descriptors,
-                    DescriptorData {
-                        id: longhand.descriptor_id,
-                        name: CssString::from_utf16(&longhand.name.encode_utf16().collect::<Vec<_>>()),
-                        value: values.as_slice()[index].clone().into_arc(),
-                    },
-                );
-            }
-            continue;
+        DescriptorData {
+            id: descriptor.id,
+            important: declaration.important,
+            name: CssString::from_utf16(declaration.name().as_ref()),
+            value: descriptor.value,
         }
-        append_collected_descriptor(
-            &mut descriptors,
-            DescriptorData {
-                id: descriptor.id,
-                name: CssString::from_utf16(declaration.name().as_ref()),
-                value: descriptor.value,
-            },
-        );
+        .expand(at_rule, |descriptor| {
+            append_collected_descriptor(&mut descriptors, descriptor);
+        });
     }
     descriptors
 }
 
 fn parse_font_feature_values(declaration: &Declaration, maximum_value_count: usize) -> Option<Vec<u32>> {
-    if declaration.important {
-        return None;
-    }
+    // INTEROP: Chromium and WebKit resolve calculations in feature values. There is no element
+    //          to resolve relative lengths against.
+    let context = ParseContext::default();
     let values = declaration
         .value
         .component_values()
         .iter()
         .filter(|value| !value.is_whitespace())
-        .map(|value| match value.kind {
-            ComponentKind::Token(ParserTokenKind::Number {
-                value,
-                number_type: CssNumberType::Integer | CssNumberType::IntegerWithExplicitSign,
-            }) if value >= 0.0 && value <= f64::from(u32::MAX) => Some(value as u32),
-            _ => None,
+        .map(|value| {
+            let (integer, _) = parse_integer_component(&context, value, NumericRange::NON_NEGATIVE)?;
+            u32::try_from(integer).ok()
         })
         .collect::<Option<Vec<_>>>()?;
     (!values.is_empty() && values.len() <= maximum_value_count).then_some(values)
@@ -2653,7 +2608,9 @@ fn structural_validation_code(
             || !matches!(parsed_prelude, ParsedRulePrelude::Import(_)))
         .then_some(FfiSyntaxDiagnosticCode::ImportInvalid),
         (Rule::At(rule), ParsedRuleKind::Layer) => {
-            if matches!(rule.outer_rule_name, Some(OuterRuleName::Context(RuleContext::Style))) && !rule.has_block {
+            // INTEROP: A layer statement is still nested in the style rule through a group rule.
+            //          Chromium and WebKit allow it again once @scope supplies the nesting parent.
+            if rule.nesting_parent == StyleNestingParent::Style && !rule.has_block {
                 Some(FfiSyntaxDiagnosticCode::InvalidRuleContext)
             } else if rule.has_block && !matches!(parsed_prelude, ParsedRulePrelude::Name(_)) {
                 Some(FfiSyntaxDiagnosticCode::LayerInvalidName)
@@ -3034,6 +2991,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             parse_context,
             preserve_property_source_text,
             dedup: DeclarationDedup::default(),
+            source_replacements: SourceReplacements::default(),
             selectors: RefCell::new({
                 let mut selectors = crate::css::selector_arena::SheetSelectorsBuilder::default();
                 if let Some(declared) = parse_context.and_then(|context| context.declared_namespaces) {
@@ -3137,7 +3095,9 @@ impl<'a> SyntaxParseBuilder<'a> {
         declaration: &Declaration,
         font_feature_maximum_value_count: Option<usize>,
     ) -> usize {
-        let shareable = declaration.is_property && !declaration.value.may_not_be_shared;
+        let original = declaration.value.original_text(&self.source_replacements);
+        // NB: The declaration cache compares preprocessed text, which can hide differences visible in CSSOM.
+        let shareable = declaration.is_property && !declaration.value.may_not_be_shared && original.is_none();
         let hash = shareable.then(|| declaration.value.hash_of_text(&self.dedup.hasher));
         let shared = hash.and_then(|hash| {
             self.dedup.values.find(hash, |text| {
@@ -3150,7 +3110,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 Some(text) => (text.number, text.name_offset, text.name_length, text.parsed.clone()),
                 None => {
                     let (name_offset, name_length) = self.append_declaration_text(declaration.name().as_ref());
-                    let mut value = self.parse_declaration_value(declaration);
+                    let mut value = self.parse_declaration_value(declaration, original.as_deref());
                     // NB: A value taking part in a substitution keeps its own: it is resolved for the
                     //     property declaring it, and the longhands a shorthand awaiting substitution
                     //     expands to name it by identity.
@@ -3209,7 +3169,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         };
         let needs_value_text = self.preserve_property_source_text || rejection == FfiDeclarationRejection::InvalidValue;
         let (value_source_offset, value_source_length) = if needs_value_text {
-            self.append_declaration_text(&declaration.value.text())
+            self.append_declaration_text(&original.map_or_else(|| declaration.value.text(), std::borrow::Cow::Owned))
         } else {
             (0, 0)
         };
@@ -3237,6 +3197,7 @@ impl<'a> SyntaxParseBuilder<'a> {
     fn parse_declaration_value(
         &mut self,
         declaration: &Declaration,
+        original: Option<&[u16]>,
     ) -> (u16, u8, FfiDeclarationRejection, Option<StyleValueArc>) {
         let Some(parse_context) = self.parse_context else {
             return (u16::MAX, u8::MAX, FfiDeclarationRejection::None, None);
@@ -3250,7 +3211,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 at_rule,
                 declaration.name().as_ref(),
                 &declaration.value.component_values(),
-                &declaration.value.text(),
+                original.unwrap_or_else(|| declaration.value.text_in(&mut self.text_scratch)),
             ) {
                 Some(descriptor) => (
                     u16::MAX,
@@ -3287,7 +3248,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         // NB: Each value uses the memory of the one before it for its component values and its text.
         let mut values = std::mem::take(&mut self.value_scratch);
         declaration.value.append_component_values_to(&mut values);
-        let text = declaration.value.text_in(&mut self.text_scratch);
+        let text = original.unwrap_or_else(|| declaration.value.text_in(&mut self.text_scratch));
         let outcome = parse_css_value_with_utf16_source(&context, property_id, &values, text);
         values.clear();
         self.value_scratch = values;
@@ -3310,7 +3271,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             value_source_offset: 0,
             value_source_length: 0,
             is_property: false,
-            important: false,
+            important: descriptor.important,
             start_line: 0,
             start_column: 0,
             preserve_source_text: false,
@@ -3334,7 +3295,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 .first()
                 .is_some_and(|declaration| descriptor_at_rule(declaration.rule_context).is_some())
         {
-            let descriptors = collect_descriptors(declarations, context);
+            let descriptors = collect_descriptors(declarations, context, &self.source_replacements);
             for descriptor in &descriptors {
                 self.append_collected_declaration(descriptor);
             }
@@ -3476,7 +3437,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         Some((list, ordinal))
     }
 
-    fn rule_descriptors(children: &[ParsedRuleChild], kind: ParsedRuleKind) -> Option<StaticArc<DescriptorBlockData>> {
+    fn merged_descriptors(children: &[ParsedRuleChild]) -> Option<StaticArc<DescriptorBlockData>> {
         // NB: A single list's block is shared as is; the descriptors are merged only once a second list appends.
         let mut first: Option<&StaticArc<DescriptorBlockData>> = None;
         let mut merged: Option<Vec<DescriptorData>> = None;
@@ -3497,12 +3458,16 @@ impl<'a> SyntaxParseBuilder<'a> {
                 append_collected_descriptor(merged, descriptor.clone());
             }
         }
-        let data = match merged {
+        match merged {
             Some(merged) => Some(StaticArc::new(DescriptorBlockData {
                 descriptors: merged.into_iter().collect(),
             })),
             None => first.cloned(),
-        };
+        }
+    }
+
+    fn rule_descriptors(children: &[ParsedRuleChild], kind: ParsedRuleKind) -> Option<StaticArc<DescriptorBlockData>> {
+        let data = Self::merged_descriptors(children);
         if data.as_ref().is_none_or(|data| data.descriptors.is_empty())
             && !matches!(
                 kind,
@@ -3552,19 +3517,21 @@ impl<'a> SyntaxParseBuilder<'a> {
                 }),
             _ => (None, None),
         };
-        // INTEROP: A nested style rule whose selector list is invalid does not split the declarations around it into two
-        //          lists, as other engines do and as the tests expect, though the syntax spec appends the list before it.
-        let is_invalid_nested_style_rule = matches!(&rule, Rule::Qualified(qualified) if qualified.prelude_is_selector
-            && qualified.nesting_parent != StyleNestingParent::None
-            && (selectors.is_none() || !qualified.valid_in_context));
-        let outer_declarations = if is_invalid_nested_style_rule {
-            // NB: The list stays open past the rule, so it is set aside while the rule's block is consumed.
-            std::mem::take(&mut self.open_declarations)
-        } else {
-            if matches!(rule, Rule::Qualified(_)) {
-                self.end_declarations();
+        // INTEROP: Browsers don't split declarations around an ignored nested rule. For a style rule
+        //          we already know if its selectors are valid. For an at-rule we find out in finish_rule().
+        let defer_split = match &rule {
+            Rule::Qualified(qualified) => {
+                qualified.prelude_is_selector
+                    && qualified.nesting_parent != StyleNestingParent::None
+                    && (selectors.is_none() || !qualified.valid_in_context)
             }
-            Vec::new()
+            Rule::At(rule) => rule.nesting_parent != StyleNestingParent::None,
+        };
+        let outer_declarations = if defer_split {
+            Some(std::mem::take(&mut self.open_declarations))
+        } else {
+            self.end_declarations();
+            None
         };
         // NB: A `&` in a `<scope-start>` names the rule the `@scope` is directly in.
         let outer_parent = self.parent.get().unwrap_or(outer_nesting);
@@ -3591,21 +3558,19 @@ impl<'a> SyntaxParseBuilder<'a> {
             outer_parent,
             first_child: self.open_children.len(),
             kept_declarations: Vec::new(),
-            is_invalid_nested_style_rule,
             outer_declarations,
         });
     }
 
-    /// Ends the list of declarations that is open, if one is. The first list of a qualified rule, with nothing before
-    /// it, is the declarations of the rule. Each other list is a child of the rule it is in.
+    /// Ends the list of declarations that is open, if one is. Declarations before the first valid nested rule
+    /// belong to the qualified rule itself. Each other list is a child of the rule it is in.
     fn end_declarations(&mut self) {
         if self.open_declarations.is_empty() {
             return;
         }
         let declarations = std::mem::take(&mut self.open_declarations);
-        let child_count = self.open_children.len();
         match self.open_rules.last_mut() {
-            Some(open) if open.takes_declarations && open.first_child == child_count => {
+            Some(open) if open.takes_declarations => {
                 open.takes_declarations = false;
                 let (start, count, _) = self.append_declarations(&declarations, None);
                 let open = self.open_rules.last_mut().unwrap();
@@ -3630,16 +3595,24 @@ impl<'a> SyntaxParseBuilder<'a> {
 
     /// Ends the rule that is open, and makes it a child of the rule it is in, or a rule of the sheet.
     fn end_rule(&mut self) {
-        let mut open = self.open_rules.pop().expect("a rule is open");
-        if open.is_invalid_nested_style_rule {
-            self.open_declarations = std::mem::take(&mut open.outer_declarations);
-        }
+        let open = self.open_rules.pop().expect("a rule is open");
         // NB: The children of the rule move to the end of the children of the sheet, where they stay together.
         let first_child = self.children.len();
         self.children.extend(self.open_children.drain(open.first_child..));
         self.nesting.set(Some(open.outer_nesting));
         self.parent.set(Some(open.outer_parent));
         let parsed = self.finish_rule(&open, first_child..self.children.len());
+        let ignore_nested_rule = open.outer_declarations.is_some()
+            && matches!(
+                parsed.rule_kind,
+                ParsedRuleKind::Invalid | ParsedRuleKind::Unknown | ParsedRuleKind::IgnoredVendor
+            );
+        if let Some(declarations) = open.outer_declarations {
+            self.open_declarations = declarations;
+            if !ignore_nested_rule {
+                self.end_declarations();
+            }
+        }
         let index = shared_rules::narrow_index(self.rules.len());
         self.has_layer_or_import_rules |= matches!(parsed.rule_kind, ParsedRuleKind::Layer | ParsedRuleKind::Import);
         self.has_font_rules |= matches!(
@@ -3650,7 +3623,12 @@ impl<'a> SyntaxParseBuilder<'a> {
         self.rules.push(parsed);
         if self.open_rules.is_empty() && !self.roots_are_items {
             self.append_root(&open.rule, index);
-        } else if !open.is_invalid_nested_style_rule {
+        } else if !ignore_nested_rule || matches!(open.rule, Rule::At(_)) {
+            // NB: Keep invalid at-rules in the syntax tree for diagnostics. Only a valid nested
+            //     rule ends the parent's initial list of declarations.
+            if !ignore_nested_rule && let Some(parent) = self.open_rules.last_mut() {
+                parent.takes_declarations = false;
+            }
             self.open_children.push(ParsedRuleChild::Rule(index));
         }
     }
@@ -4109,6 +4087,11 @@ impl structure::Sink for SyntaxParseBuilder<'_> {
     }
 
     fn declaration(&mut self, declaration: Declaration) {
+        // INTEROP: Browsers ignore !important descriptors, except in @page where declarations
+        //          participate in the cascade.
+        if declaration.important && !declaration.is_property && declaration.rule_context != RuleContext::AtPage {
+            return;
+        }
         self.open_declarations.push(declaration);
     }
 
@@ -4131,9 +4114,9 @@ pub(crate) fn parse_stylesheet_uncached(
     source: TokenizerInput<'_>,
     parse_context: Option<&ParseContext<'_>>,
 ) -> ParsedStyleSheet {
-    let text = source_of(source);
-    let mut parser = Parser::new(&text, Vec::new());
     let mut parse = SyntaxParseBuilder::new(parse_context, false);
+    let text = parse.source_replacements.preprocess(source);
+    let mut parser = Parser::new(&text, Vec::new());
     parser.parse_stylesheet(&mut parse);
     // The tokens' own diagnostics come ahead of the rules'.
     parse.diagnostics.splice(0..0, parser.token_diagnostics());
@@ -4217,9 +4200,9 @@ pub(crate) fn parse_shared_rule(
     nested: bool,
     parse_context: Option<&ParseContext<'_>>,
 ) -> Arc<ParsedStyleSheet> {
-    let source = source_of(source);
-    let mut parser = Parser::new(&source, contexts);
     let mut parse = SyntaxParseBuilder::new(parse_context, false);
+    let source = parse.source_replacements.preprocess(source);
+    let mut parser = Parser::new(&source, contexts);
     if parser.rule_context().contains(&RuleContext::AtFunction) {
         parse.declarations_kind = NestedDeclarationsKind::Function;
     }
@@ -4253,13 +4236,7 @@ pub(crate) fn parse_keyframe_rule(source: TokenizerInput<'_>) -> Option<Rc<Nativ
         random_function_index: Some(&random_function_index),
         ..ParseContext::default()
     };
-    let parse = parse_shared_block(source, vec![RuleContext::AtKeyframes], Some(&parse_context), false);
-    if rust_css_syntax_root_count(&parse) != 1 {
-        return None;
-    }
-    let rules = NativeRuleList::from_parsed(parse);
-    (rules.len() == 1)
-        .then(|| rules.rule_at(0))
+    parse_one_native_rule(source, vec![RuleContext::AtKeyframes], false, &parse_context)
         .filter(|rule| rule.cssom_type() == NativeRuleType::Keyframe)
 }
 
@@ -4268,7 +4245,7 @@ pub(crate) fn parse_declaration_block_contents(
     contexts: Vec<RuleContext>,
     parse_context: &ParseContext<'_>,
 ) -> SharedDeclarationBlock {
-    let parsed = parse_shared_block(source, contexts, Some(parse_context), false);
+    let parsed = parse_shared_block(source, contexts, Nested::No, Some(parse_context), false);
     declaration_block_from_blocks(parsed.items.iter().filter_map(|item| match item {
         ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
         ParsedRuleChild::Rule(_) => None,
@@ -4291,7 +4268,7 @@ pub(crate) fn serialized_page_selectors(list: &PageSelectorList) -> ak::Utf16Str
             text.push_ascii(", ");
         }
         if let Some(name) = &selector.name {
-            name.iter().for_each(|&unit| text.push_code_unit(unit));
+            serialize_an_identifier(&mut text, &StringUnits::Utf16(name));
         }
         for pseudo_class in &selector.pseudo_classes {
             let name = match pseudo_class {
@@ -4329,32 +4306,16 @@ pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> StaticAr
         4 => RuleContext::AtFunction,
         _ => unreachable!("only these at-rules have a CSSOM block of descriptors"),
     };
-    let parsed = parse_shared_block(text.into(), vec![context], Some(&ParseContext::default()), false);
-    // https://drafts.csswg.org/cssom/#parse-a-css-declaration-block
-    // 2. Let parsed declarations be a new empty list.
-    let mut descriptors: Option<StaticArc<DescriptorBlockData>> = None;
-    // 3. For each item declaration in declarations, follow these substeps:
-    for item in &parsed.items {
-        let ParsedRuleChild::Declarations(list) = item else {
-            continue;
-        };
-        let Some(block) = &list.descriptor_block else {
-            continue;
-        };
-        // 1. Let parsed declaration be the result of parsing declaration according to the appropriate CSS
-        //    specifications, dropping parts that are said to be ignored. If the whole declaration is dropped, let
-        //    parsed declaration be null.
-        // 2. If parsed declaration is not null, append it to parsed declarations.
-        // NB: Declaration-list items already own their parsed descriptors.
-        if let Some(descriptors) = &mut descriptors {
-            let data = StaticArc::make_mut(descriptors);
-            data.descriptors = data.descriptors.iter().chain(&block.descriptors).cloned().collect();
-        } else {
-            descriptors = Some(block.clone());
-        }
-    }
-    // 4. Return parsed declarations.
-    descriptors.unwrap_or_default()
+    let parsed = parse_shared_block(
+        text.into(),
+        vec![context],
+        Nested::No,
+        Some(&ParseContext::default()),
+        false,
+    );
+    // NB: Collect the parsed declarations just as for the original rule, including duplicates
+    //     on either side of a nested rule.
+    SyntaxParseBuilder::merged_descriptors(&parsed.items).unwrap_or_default()
 }
 
 /// Parses block contents into a Rust-owned arena.
@@ -4374,6 +4335,7 @@ pub extern "C" fn rust_parse_css_block_syntax(
     Arc::into_raw(parse_shared_block(
         source,
         contexts,
+        Nested::No,
         parse_context,
         preserve_property_source_text,
     ))
@@ -4382,17 +4344,18 @@ pub extern "C" fn rust_parse_css_block_syntax(
 pub fn parse_shared_block(
     source: TokenizerInput<'_>,
     contexts: Vec<RuleContext>,
+    nested: Nested,
     parse_context: Option<&ParseContext<'_>>,
     preserve_property_source_text: bool,
 ) -> Arc<ParsedStyleSheet> {
-    let source = source_of(source);
-    let mut parser = Parser::new(&source, contexts);
     let mut parse = SyntaxParseBuilder::new(parse_context, preserve_property_source_text);
+    let source = parse.source_replacements.preprocess(source);
+    let mut parser = Parser::new(&source, contexts);
     if parser.rule_context().contains(&RuleContext::AtFunction) {
         parse.declarations_kind = NestedDeclarationsKind::Function;
     }
     parse.roots_are_items = true;
-    parser.parse_block_contents(&mut parse);
+    parser.parse_block_contents(nested, &mut parse);
     parse.items = std::mem::take(&mut parse.open_children);
     parse.diagnostics.splice(0..0, parser.token_diagnostics());
     Arc::new(parse.finish())
@@ -4561,6 +4524,7 @@ mod tests {
         let parse = super::parse_shared_block(
             crate::css::css_tokenizer::TokenizerInput::Utf16(&source),
             vec![RuleContext::Style],
+            super::Nested::Yes,
             Some(&parse_context()),
             true,
         );

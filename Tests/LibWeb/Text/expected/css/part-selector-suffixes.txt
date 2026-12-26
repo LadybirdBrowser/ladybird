@@ -1,0 +1,9 @@
+::part(tab).active: 0 rules, supported false
+::part(tab)#selected: 0 rules, supported false
+::part(tab)[selected]: 0 rules, supported false
+::part(tab):first-child: 0 rules, supported false
+::part(tab):nth-of-type(3): 0 rules, supported false
+::part(tab):hover: 1 rules, supported true
+::part(tab):not(:disabled): 1 rules, supported true
+::part(tab):is(:hover, :focus): 1 rules, supported true
+::part(tab):state(open)::before: 1 rules, supported true

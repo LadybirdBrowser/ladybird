@@ -1,0 +1,9 @@
+::view-transition-group(.card) -> ::view-transition-group(*.card)
+::view-transition-image-pair(.photo.active) -> ::view-transition-image-pair(*.photo.active)
+::view-transition-old(.title):only-child -> ::view-transition-old(*.title):only-child
+::view-transition-new(.title) -> ::view-transition-new(*.title)
+::view-transition-new(*.title) -> ::view-transition-new(*.title)
+::view-transition-new(\*.title) -> ::view-transition-new(\*.title)
+::view-transition-new(item.title) -> ::view-transition-new(item.title)
+::view-transition-new() -> invalid
+::view-transition-new(.) -> invalid

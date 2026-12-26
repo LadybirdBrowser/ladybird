@@ -1,0 +1,28 @@
+size: initial (important)
+initial
+size: inherit (important)
+inherit
+size: unset (important)
+unset
+size: revert (important)
+revert
+size: revert-layer (important)
+revert-layer
+size: var(--page) (important)
+var(--page)
+size: env(page-size) (important)
+env(page-size)
+page-orientation: initial (important)
+initial
+page-orientation: inherit (important)
+inherit
+page-orientation: unset (important)
+unset
+page-orientation: revert (important)
+revert
+page-orientation: revert-layer (important)
+revert-layer
+page-orientation: var(--page) (important)
+var(--page)
+page-orientation: env(page-size) (important)
+env(page-size)

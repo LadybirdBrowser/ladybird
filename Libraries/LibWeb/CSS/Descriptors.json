@@ -120,30 +120,40 @@
         ]
       },
       "margin": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin'>"
         ]
       },
       "margin-bottom": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-bottom'>"
         ]
       },
       "margin-left": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-left'>"
         ]
       },
       "margin-right": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-right'>"
         ]
       },
       "margin-top": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-top'>"
@@ -157,6 +167,8 @@
         ]
       },
       "page-orientation": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "upright",
         "syntax": [
           "upright",
@@ -165,6 +177,8 @@
         ]
       },
       "size": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "auto",
         "FIXME": "Replace with actual syntax once we parse grammar properly",
         "syntax": [

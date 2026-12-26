@@ -98,8 +98,22 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                         }
                     }
                 }
-                // FIXME: The pseudo-classes written after a pseudo-element no element backs, which describe the
-                //        pseudo-element itself, but for the search text filters, which pick the entry.
+                // NB: The parser restricts these suffixes to logical combinations of empty lists,
+                //     so their result is independent of the originating element.
+                CompoundTarget::Transparent
+                    if !target.simple_selectors.after_first().is_empty()
+                        && selector
+                            .target_pseudo_element()
+                            .is_some_and(|kind| kind.only_allows_logical_pseudo_classes()) =>
+                {
+                    for simple in target.simple_selectors.after_first().iter() {
+                        if !self.matches_simple_component(&simple, node, context)? {
+                            return Ok(false);
+                        }
+                    }
+                }
+                // FIXME: Match other states of pseudo-elements without a backing element.
+                //        Search text filters have already selected the rule index entry.
                 _ if target
                     .simple_selectors
                     .after_first()
@@ -123,6 +137,14 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             return self.matches_part(left_of(target), &target, names, node, context);
         }
         if let Some(argument) = slotted_argument(&target) {
+            // NB: Pseudo-classes after ::slotted() apply to the assigned element, not the slot.
+            for simple in target.simple_selectors.after_first().iter() {
+                if !matches!(simple, SimpleSelector::PseudoClass(_))
+                    || !self.matches_simple_component(&simple, node, context)?
+                {
+                    return Ok(false);
+                }
+            }
             return self.matches_slotted(left_of(target), argument, node, context);
         }
         self.matches_from(at, None, node, context)
@@ -1701,9 +1723,9 @@ fn part_names<'a>(compound: &CompoundRef<'a>) -> Option<&'a [StyleAtomID]> {
         .then_some(names)
 }
 
-/// The argument of a compound that is `::slotted()` alone, after the compounds naming the slot.
+/// The argument of a compound that starts with `::slotted()`, after the compounds naming the slot.
 fn slotted_argument<'a>(compound: &CompoundRef<'a>) -> Option<Selector<'a>> {
-    if compound.combinator != Combinator::PseudoElement || compound.simple_selectors.len() != 1 {
+    if compound.combinator != Combinator::PseudoElement {
         return None;
     }
     match compound_target(compound) {

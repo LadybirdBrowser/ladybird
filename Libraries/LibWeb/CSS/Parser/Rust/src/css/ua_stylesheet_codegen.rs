@@ -988,8 +988,8 @@ impl Emitter {
                     &d.value,
                 );
                 format!(
-                    "DescriptorData {{ name: {name}, id: {}, value: StyleValueArc::from_static(&{alloc}) }}",
-                    d.id
+                    "DescriptorData {{ name: {name}, id: {}, important: {}, value: StyleValueArc::from_static(&{alloc}) }}",
+                    d.id, d.important
                 )
             })
             .collect();
@@ -1124,13 +1124,12 @@ impl Emitter {
                         format!("PseudoElementRareValue::Identifiers({})", Self::emit_pool_range(r))
                     }
                     PseudoElementRareValue::TransitionName { name, classes } => {
-                        let n = match name {
+                        let name = match name {
                             None => "None".to_string(),
-                            Some(None) => "Some(None)".to_string(),
-                            Some(Some(r)) => format!("Some(Some({}))", Self::emit_pool_range(r)),
+                            Some(range) => format!("Some({})", Self::emit_pool_range(range)),
                         };
                         format!(
-                            "PseudoElementRareValue::TransitionName {{ name: {n}, classes: {} }}",
+                            "PseudoElementRareValue::TransitionName {{ name: {name}, classes: {} }}",
                             Self::emit_pool_range(classes)
                         )
                     }

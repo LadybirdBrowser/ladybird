@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = document.createElement("span").style;
+        for (const value of [
+            '"', '"foo', '"foo ', '"a\\"b', 'x "end', '"foo""bar',
+            "url(", "url(name", "x url(label", "url(a\\ ", "url(name\\\\",
+            '"closed"', "'closed'", "url(name)", 'url("quoted")',
+        ]) {
+            style.cssText = "";
+            style.setProperty("--x", value);
+            style.color = "red";
+            const specified = style.getPropertyValue("--x");
+            style.cssText = style.cssText;
+            println(JSON.stringify([value, specified, style.getPropertyValue("--x"), style.color]));
+        }
+    });
+</script>

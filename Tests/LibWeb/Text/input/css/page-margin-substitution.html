@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const value of ["var(--gutter)", "env(safe-area-inset-left)", "attr(data-width px)"]) {
+            sheet.replaceSync(`@page { margin: 20px; margin: ${value} !important; }`);
+            const { style } = sheet.cssRules[0];
+            const report = () => println(JSON.stringify([
+                style.getPropertyValue("margin"),
+                style.getPropertyPriority("margin"),
+                style.getPropertyValue("margin-top"),
+                style.getPropertyValue("margin-left"),
+            ]));
+
+            report();
+            println(style.cssText);
+            style.setProperty("margin-left", "2px");
+            report();
+            style.setProperty("margin", value);
+            report();
+            println(style.cssText);
+            style.cssText = `margin: 10px; margin-left: ${value}`;
+            report();
+            println(style.removeProperty("margin-left"));
+        }
+    });
+</script>

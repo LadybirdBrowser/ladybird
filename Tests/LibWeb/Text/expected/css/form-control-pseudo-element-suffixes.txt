@@ -1,0 +1,10 @@
+input::file-selector-button:hover: 1 rules, supported true
+input::file-selector-button:not(:focus): 1 rules, supported true
+input::file-selector-button:disabled: 0 rules, supported false
+input::file-selector-button:not(.active): 0 rules, supported false
+input::file-selector-button:where(.active): 1 rules, supported false
+input::file-selector-button[value]: 0 rules, supported false
+input::placeholder#name: 0 rules, supported false
+input::placeholder:valid: 0 rules, supported false
+input::placeholder:is(.active): 1 rules, supported false
+input:disabled::placeholder: 1 rules, supported true

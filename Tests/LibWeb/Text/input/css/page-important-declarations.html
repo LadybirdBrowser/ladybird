@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @page {
+        margin: 10px 20px !important;
+        margin-right: 1px;
+        margin-bottom: 30px !important;
+        margin-top: 40px;
+        size: A4 !important;
+        size: landscape;
+    }
+</style>
+<script>
+    test(() => {
+        const { style } = document.styleSheets[0].cssRules[0];
+        function print(name) {
+            println(`${name}: ${style.getPropertyValue(name)} (${style.getPropertyPriority(name)})`);
+        }
+        for (const name of ["margin-top", "margin-right", "margin-bottom", "margin-left", "size"])
+            print(name);
+        println(`Margin priority: ${JSON.stringify(style.getPropertyPriority("margin"))}`);
+
+        style.setProperty("margin-left", "20px");
+        print("margin-left");
+        println(`Mixed priority: ${JSON.stringify(style.getPropertyPriority("margin"))}`);
+        style.setProperty("margin-left", "15px", "IMPORTANT");
+        print("margin-left");
+
+        style.cssText = "margin-left: 3px !important; margin-left: 4px";
+        println(style.cssText);
+        style.setProperty("margin-left", "3px");
+        println(style.cssText);
+        style.setProperty("margin-left", "3px", "important");
+        println(style.cssText);
+        style.removeProperty("margin-left");
+        print("margin-left");
+    });
+</script>

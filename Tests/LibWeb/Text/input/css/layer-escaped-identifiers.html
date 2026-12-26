@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="layers"></style>
+<div id="target"></div>
+<script>
+    test(() => {
+        const layers = document.getElementById("layers");
+        const target = document.getElementById("target");
+        function check(names, first, second) {
+            layers.textContent = `
+                @layer ${names};
+                @layer ${first} { #target { color: green } }
+                @layer ${second} { #target { color: red } }
+            `;
+            const [statement, green, red] = layers.sheet.cssRules;
+            println(statement.nameList.join(", "));
+            println(`${green.name} vs ${red.name}: ${getComputedStyle(target).color}`);
+        }
+
+        check("base\\.a, base.a", "base.a", "base\\.a");
+        check("a\\.b, middle, a\\.c", "a\\.c", "middle");
+        check("a\\\\, middle, a\\\\.b", "a\\\\.b", "middle");
+        check("a\\2e b, middle", "a\\.b", "middle");
+        check("a\\ b, \\31 st", "\\31 st", "a\\ b");
+    });
+</script>

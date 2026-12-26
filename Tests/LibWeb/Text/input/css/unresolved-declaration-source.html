@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const sheet = new CSSStyleSheet();
+        for (const [name, value] of [
+            ["width", "var(   --x   )"],
+            ["width", "var(--x, 0.0000em)"],
+            ["width", "/**/ var(--x) /**/"],
+            ["width", "var(--x,5/*hi*/px)"],
+            ["width", "calc(1.00px    +   var(--x))"],
+            ["width", "var(--x,\\33 .14px)"],
+            ["margin", "var(--x)   2px"],
+            ["content", "attr(    foo    )"],
+            ["content", "'hello'  var(--x)"],
+            ["fill", "url(#a) var(--x)"],
+            ["color", "VAR(--x,  rgba( 10,  20,  30,  0.25))"],
+        ]) {
+            const style = target.style;
+            style.cssText = "";
+            style.setProperty(name, value);
+            const direct = style.getPropertyValue(name);
+            style.cssText = `${name}: ${value} !important`;
+            const inline = style.getPropertyValue(name);
+            sheet.replaceSync(`div { ${name}: ${value}; }`);
+            const rule = sheet.cssRules[0].style.getPropertyValue(name);
+            println(`${name} = ${JSON.stringify([direct, inline, rule])}`);
+        }
+
+        target.style.cssText = "width: calc(1.00px    +   var(--x, 4px))";
+        println(getComputedStyle(target).width);
+        target.style.setProperty("--x", "20px");
+        println(getComputedStyle(target).width);
+        println(target.style.width);
+    });
+</script>
