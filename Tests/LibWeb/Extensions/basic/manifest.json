@@ -29,6 +29,7 @@
         "http://*.shared.localhost/*",
         "*://*.executescript.localhost/*"
     ],
+    "omnibox": { "keyword": "test" },
     "background": {
         "scripts": ["background.js"]
     },

@@ -61,6 +61,23 @@
         `tabGroups events: ${["onCreated", "onUpdated", "onRemoved", "onMoved"].every(name => isEvent(groups?.[name]))}`
     );
 
+    const omnibox = browser.omnibox;
+    report(`omnibox suggestion: ${omnibox?.setDefaultSuggestion({ description: "Search" })}`);
+    try {
+        chrome.omnibox?.setDefaultSuggestion({});
+    } catch (error) {
+        report(`missing description: ${error.name}`);
+    }
+    const inputEvents = [
+        "onInputStarted",
+        "onInputChanged",
+        "onInputEntered",
+        "onInputCancelled",
+        "onDeleteSuggestion",
+    ];
+    report(`omnibox events: ${inputEvents.every(name => isEvent(omnibox?.[name]))}`);
+    report(`omnibox disposition: ${omnibox?.OnInputEnteredDisposition.NEWBACKGROUNDTAB}`);
+
     report(
         `notifications events: ${["onClicked", "onButtonClicked", "onClosed", "onShown"].every(name => isEvent(browser.notifications[name]))}`
     );
