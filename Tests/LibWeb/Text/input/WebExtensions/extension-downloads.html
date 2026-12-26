@@ -1,77 +1,37 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
 <script>
     // An extension with the downloads permission saves data: and blob: URLs of its own to a file in the downloads
     // directory, hears of their progress, and finds and erases those that ended. Names that name a directory, could
     // leave the directory or mean something else are refused. Without the permission, the API is absent.
     promiseTest(async () => {
-        // NB: Other copies of this test may run at the same time, so each saves to names of its own.
-        const own = JSON.parse(await internals.loadTestExtension("downloads"));
-        const none = JSON.parse(await internals.loadTestExtension("downloads-none"));
-        const server = await httpTestServer();
-        const token = `d${uniqueID()}`;
-        const messages = [];
-        let waiter = null;
-        addEventListener("message", event => {
-            messages.push({ source: event.source, data: event.data });
-            waiter?.();
-        });
-        const nextMessage = async predicate => {
-            for (;;) {
-                const index = messages.findIndex(predicate);
-                if (index !== -1) return messages.splice(index, 1)[0];
-                await new Promise(resolve => (waiter = resolve));
-            }
-        };
-        const frame = async uuid => {
-            const iframe = document.createElement("iframe");
-            iframe.src = `moz-extension://${uuid}/downloads-page.html`;
-            document.body.appendChild(iframe);
-            await nextMessage(message => message.source === iframe.contentWindow && message.data.ready);
-            return iframe.contentWindow;
-        };
-        let nextId = 0;
-        const call = async (target, name, args) => {
-            const id = ++nextId;
-            target.postMessage({ id, call: name, args }, "*");
-            const { data } = await nextMessage(message => message.data.id === id);
-            return data.error !== undefined ? `error: ${data.error}` : data.result;
-        };
-        const ended = id =>
-            nextMessage(
-                message =>
-                    message.data.event === "onChanged" &&
-                    message.data.argument.id === id &&
-                    ["complete", "interrupted"].includes(message.data.argument.state?.current)
-            );
-        // NB: The name of the file is what follows the last separator of the path, of either kind.
-        const relative = filename =>
-            filename.slice(Math.max(filename.lastIndexOf("/"), filename.lastIndexOf("\\")) + 1).replace(token, "<token>");
-
-        const page = await frame(own.uuid);
+        const server = httpTestServer();
+        const { id: extensionId, call, ended, nextMessage, token, relative, search } = await loadDownloadsExtension();
         const save = async (name, args, text) => {
-            const id = await call(page, name, args);
+            const id = await call(name, args);
             if (typeof id !== "number") {
                 println(`${args.filename.replace(token, "<token>")}: ${id}`);
                 return;
             }
-            const created = await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === id);
-            const change = (await ended(id)).data.argument;
-            const [item] = await call(page, "search", { id });
+            const created = await nextMessage(message => message.event === "onCreated" && message.argument.id === id);
+            const change = (await ended(id)).argument;
+            const [item] = await call("search", { id });
             const response = await fetch(`${server.baseURL}/downloads/${relative(item.filename).replace("<token>", token)}`);
             const saved = response.status === 200 ? await response.text() : `status ${response.status}`;
             println(
-                `${args.filename.replace(token, "<token>")}: created ${created.data.argument.state}, ${change.state.previous} -> ${change.state.current}, ` +
+                `${args.filename.replace(token, "<token>")}: created ${created.argument.state}, ${change.state.previous} -> ${change.state.current}, ` +
                     `${relative(item.filename)}, exists ${item.exists}, saved ${saved === text ? "the same bytes" : saved}`
             );
             println(
-                `fileSize: created ${created.data.argument.fileSize}, changed ${change.fileSize?.previous} -> ${change.fileSize?.current}, search ${item.fileSize}`
+                `fileSize: created ${created.argument.fileSize}, changed ${change.fileSize?.previous} -> ${change.fileSize?.current}, search ${item.fileSize}`
             );
-            println(`MIME: created "${created.data.argument.mime}", search "${item.mime}"`);
+            println(`MIME: created "${created.argument.mime}", search "${item.mime}"`);
             const hasOwner = entry =>
-                entry.byExtensionId === own.id && entry.byExtensionName === "Downloads test extension";
-            println(`extension owner: created ${hasOwner(created.data.argument)}, search ${hasOwner(item)}`);
-            println(`store: created ${created.data.argument.cookieStoreId}, search ${item.cookieStoreId}`);
+                entry.byExtensionId === extensionId && entry.byExtensionName === "Downloads test extension";
+            println(`extension owner: created ${hasOwner(created.argument)}, search ${hasOwner(item)}`);
+            println(`store: created ${created.argument.cookieStoreId}, search ${item.cookieStoreId}`);
             return id;
         };
 
@@ -80,25 +40,21 @@
         const second = await save("downloadBlob", { text: "more blob bytes", filename: `${token}-blob.txt` }, "more blob bytes");
 
         for (const filename of ["a/b.txt", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
-            println(`${JSON.stringify(filename)}: ${await call(page, "download", { url: "data:,x", filename })}`);
-        println(`overwrite: ${await call(page, "download", { url: "data:,x", filename: `${token}-o.txt`, conflictAction: "overwrite" })}`);
-        println(`file URL: ${await call(page, "download", { url: "file:///etc/passwd" })}`);
+            println(`${JSON.stringify(filename)}: ${await call("download", { url: "data:,x", filename })}`);
+        println(`overwrite: ${await call("download", { url: "data:,x", filename: `${token}-o.txt`, conflictAction: "overwrite" })}`);
+        println(`file URL: ${await call("download", { url: "file:///etc/passwd" })}`);
         const pageBlob = URL.createObjectURL(new Blob(["page bytes"]));
-        println(`blob of the page: ${await call(page, "download", { url: pageBlob, filename: `${token}-page.txt` })}`);
+        println(`blob of the page: ${await call("download", { url: pageBlob, filename: `${token}-page.txt` })}`);
 
         const withStore = { url: "data:,test", cookieStoreId: "firefox-default", filename: `${token}-store.txt` };
-        println(`download without cookies permission: ${await call(page, "download", withStore)}`);
+        println(`download without cookies permission: ${await call("download", withStore)}`);
         for (const cookieStoreId of ["firefox-default", "firefox-private"]) {
-            const found = await call(page, "search", { id: first, cookieStoreId });
+            const found = await call("search", { id: first, cookieStoreId });
             println(`search in ${cookieStoreId}: ${found.length}`);
         }
-        println(`search bad state: ${await call(page, "search", { state: "done" })}`);
-        println(`erase bad state: ${await call(page, "erase", { state: "done" })}`);
+        println(`search bad state: ${await call("search", { state: "done" })}`);
+        println(`erase bad state: ${await call("erase", { state: "done" })}`);
         // SingleFile checks whether a file already exists by matching the end of its full path.
-        const search = async query => {
-            const result = await call(page, "search", query);
-            return Array.isArray(result) ? result.map(item => relative(item.filename)).join(", ") : result;
-        };
         println(`by filename: ${await search({ filenameRegex: String.raw`(\\|/)${token}-BLOB\.txt$`, exists: true })}`);
         const filenameRegex = `${token}-`;
         println(`by URL, limit 1: ${await search({ filenameRegex, urlRegex: "^BLOB:", limit: 1 })}`);
@@ -122,7 +78,7 @@
         println(`under 15: ${await search({ query: [token], totalBytesLess: 15 })}`);
         println(`between 10 and 15: "${await search({ query: [token], totalBytesGreater: 10, totalBytesLess: 15 })}"`);
         println(`bad size: ${await search({ fileSize: "10" })}`);
-        const [{ startTime, endTime }] = await call(page, "search", { id: first });
+        const [{ startTime, endTime }] = await call("search", { id: first });
         const start = Date.parse(startTime);
         const end = Date.parse(endTime);
         println(`exact times: ${await search({ id: first, startTime, endTime })}`);
@@ -133,103 +89,32 @@
         println(`ended between: ${await search({ id: first, endedAfter: end - 1, endedBefore: end + 1 })}`);
         println(`ended before: "${await search({ id: first, endedBefore: endTime })}"`);
         println(`ended after: "${await search({ id: first, endedAfter: endTime })}"`);
-        println(`erase invalid time: ${await call(page, "erase", { id: first, startedAfter: "invalid" })}`);
+        println(`erase invalid time: ${await call("erase", { id: first, startedAfter: "invalid" })}`);
         println(`safe download: ${await search({ id: first, danger: "safe" })}`);
         println(`danger mismatch: "${await search({ id: first, danger: "file" })}"`);
         println(`invalid danger: ${await search({ danger: "bad" })}`);
         println(`invalid error: ${await search({ error: "bad" })}`);
         println(`search non-finite limit: ${await search({ limit: Infinity })}`);
-        println(`erase non-finite size: ${await call(page, "erase", { id: first, totalBytes: NaN })}`);
-        println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
-        const removed = await call(page, "erase", { query: [token, "blob", "-(1).txt"], orderBy: null });
+        println(`erase non-finite size: ${await call("erase", { id: first, totalBytes: NaN })}`);
+        println(`search with limit 0: ${(await call("search", { id: first, limit: 0 })).length}`);
+        const removed = await call("erase", { query: [token, "blob", "-(1).txt"], orderBy: null });
         println(`erase: ${JSON.stringify(removed) === JSON.stringify([first])}`);
         if (!Array.isArray(removed) || !removed.includes(first)) return;
-        const erased = await nextMessage(message => message.data.event === "onErased");
-        println(`onErased: ${erased.data.argument === first}`);
-        println(`search after erase: ${(await call(page, "search", { id: first })).length}`);
-        println(`erase bad pattern: ${await call(page, "erase", { id: second, filenameRegex: "[" })}`);
-        const erasedByPattern = await call(page, "erase", {
+        const erased = await nextMessage(message => message.event === "onErased");
+        println(`onErased: ${erased.argument === first}`);
+        println(`search after erase: ${(await call("search", { id: first })).length}`);
+        println(`erase bad pattern: ${await call("erase", { id: second, filenameRegex: "[" })}`);
+        const erasedByPattern = await call("erase", {
             filenameRegex,
             urlRegex: "^BLOB:",
             limit: 1,
         });
         println(`erase by pattern: ${JSON.stringify(erasedByPattern) === JSON.stringify([second])}`);
         println(`still there: ${await search({ filenameRegex })}`);
-        // NB: A download in progress stays until it ends, so that it can still be canceled.
-        const holdToken = uniqueID();
-        const heldURL = await server.createEcho("GET", `/held-download-${token}`, {
-            status: 200,
-            body: "held",
-            wait_for_unblock: holdToken,
-        });
-        const held = await call(page, "download", { url: heldURL, filename: `${token}-held.txt` });
-        await nextMessage(message => message.data.event === "onCreated" && message.data.argument.id === held);
-        println(`erase in progress: ${JSON.stringify(await call(page, "erase", { id: held }))}`);
-        println(`erase in progress by pattern: ${JSON.stringify(await call(page, "erase", { id: held, urlRegex: "." }))}`);
-        println(`search in progress: ${(await call(page, "search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
-        println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
-        println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
-        println(`no end time: "${await search({ id: held, endedAfter: 0 })}"`);
-        const cannotPause = await call(page, "pause", held);
-        println(`pause before headers: ${cannotPause?.replace(String(held), "<id>")}`);
-        await call(page, "cancel", held);
-        const canceled = (await ended(held)).data.argument;
-        println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
-        await fetch(`${server.baseURL}/unblock/${holdToken}`);
-        println(`by error: ${await search({ id: held, error: "USER_CANCELED" })}`);
-        println(`erase other error: ${JSON.stringify(await call(page, "erase", { id: held, error: "NETWORK_FAILED" }))}`);
-        println(`erase canceled: ${JSON.stringify(await call(page, "erase", { id: held, limit: 0 })) === JSON.stringify([held])}`);
 
-        // A server that supplies a strong validator and accepts ranges lets the download resume.
-        // Hold the body after the first chunk so that the extension has time to pause it.
-        const pauseToken = uniqueID();
-        const text = "one chunk and another";
-        const resumableURL = await server.createEcho("GET", `/resumable-${token}`, {
-            status: 200,
-            headers: {
-                "Accept-Ranges": "bytes",
-                "Content-Length": String(text.length),
-                "Content-Type": "Text/Plain; charset=utf-8",
-                ETag: '"v1"',
-            },
-            body: text,
-        });
-        const resumable = await call(page, "download", {
-            url: `${resumableURL}?chunks=9&chunk_unblock_tokens=${pauseToken}`,
-            filename: `${token}-resumable.txt`,
-        });
-        const changed = key =>
-            nextMessage(({ data }) => data.event === "onChanged" && data.argument.id === resumable && key in data.argument);
-        const headers = (await changed("totalBytes")).data.argument;
-        println(`MIME from HTTP: "${headers.mime?.previous}" -> "${headers.mime?.current}"`);
-        // bytesReceived is available in search results but does not produce change events.
-        for (let i = 0; i < 100; ++i) {
-            const [item] = await call(page, "search", { id: resumable });
-            if (item.bytesReceived > 0) break;
-            await timeout(20);
-        }
-        const pause = await call(page, "pause", resumable);
-        await fetch(`${server.baseURL}/unblock/${pauseToken}`);
-        println(`pause: ${pause}`);
-        if (pause === undefined) {
-            const { paused, canResume } = (await changed("paused")).data.argument;
-            println(`paused: ${paused.previous} -> ${paused.current}, canResume: ${canResume.previous} -> ${canResume.current}`);
-            const [item] = await call(page, "search", { id: resumable, paused: true, state: "in_progress" });
-            println(`paused item: ${item.bytesReceived} bytes, ${item.paused}, ${item.canResume}, endTime: ${item.endTime}`);
-            println(`erase paused: ${JSON.stringify(await call(page, "erase", { id: resumable }))}`);
-            println(`resume: ${await call(page, "resume", resumable)}`);
-            const resumed = (await changed("paused")).data.argument;
-            println(`resumed: paused ${resumed.paused.current}, canResume ${resumed.canResume.current}`);
-            const done = (await ended(resumable)).data.argument;
-            const response = await fetch(`${server.baseURL}/downloads/${token}-resumable.txt`);
-            println(`MIME after resume: ${await search({ id: resumable, mime: "text/plain" })}`);
-            println(`resumed file: ${done.state.current}, same bytes: ${(await response.text()) === text}`);
-            const cannotResume = await call(page, "resume", resumable);
-            println(`resume completed: ${cannotResume?.replace(String(resumable), "<id>")}`);
-        }
+        println(`open: ${await call("open", 1)}`);
 
-        println(`open: ${await call(page, "open", 1)}`);
-
-        println(`without the permission: ${await call(await frame(none.uuid), "namespace")}`);
+        const other = await loadDownloadsExtension("downloads-none");
+        println(`without the permission: ${await other.call("namespace")}`);
     });
 </script>

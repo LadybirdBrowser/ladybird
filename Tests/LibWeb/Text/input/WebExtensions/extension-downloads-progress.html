@@ -1,0 +1,83 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    // Hold network downloads before and after the headers to test cancellation and resumption.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const { call, ended, nextMessage, token, search } = await loadDownloadsExtension();
+        // NB: A download in progress stays until it ends, so that it can still be canceled.
+        const holdToken = uniqueID();
+        const heldURL = await server.createEcho("GET", `/held-download-${token}`, {
+            status: 200,
+            body: "held",
+            wait_for_unblock: holdToken,
+        });
+        const held = await call("download", { url: heldURL, filename: `${token}-held.txt` });
+        await nextMessage(message => message.event === "onCreated" && message.argument.id === held);
+        println(`erase in progress: ${JSON.stringify(await call("erase", { id: held }))}`);
+        println(`erase in progress by pattern: ${JSON.stringify(await call("erase", { id: held, urlRegex: "." }))}`);
+        println(`search in progress: ${(await call("search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
+        println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
+        println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
+        println(`no end time: "${await search({ id: held, endedAfter: 0 })}"`);
+        const cannotPause = await call("pause", held);
+        println(`pause before headers: ${cannotPause?.replace(String(held), "<id>")}`);
+        await call("cancel", held);
+        const canceled = (await ended(held)).argument;
+        println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
+        await fetch(`${server.baseURL}/unblock/${holdToken}`);
+        println(`by error: ${await search({ id: held, error: "USER_CANCELED" })}`);
+        println(`erase other error: ${JSON.stringify(await call("erase", { id: held, error: "NETWORK_FAILED" }))}`);
+        println(`erase canceled: ${JSON.stringify(await call("erase", { id: held, limit: 0 })) === JSON.stringify([held])}`);
+
+        // A server that supplies a strong validator and accepts ranges lets the download resume.
+        // Hold the body after the first chunk so that the extension has time to pause it.
+        const pauseToken = uniqueID();
+        const text = "one chunk and another";
+        const resumableURL = await server.createEcho("GET", `/resumable-${token}`, {
+            status: 200,
+            headers: {
+                "Accept-Ranges": "bytes",
+                "Content-Length": String(text.length),
+                "Content-Type": "Text/Plain; charset=utf-8",
+                ETag: '"v1"',
+            },
+            body: text,
+        });
+        const resumable = await call("download", {
+            url: `${resumableURL}?chunks=9&chunk_unblock_tokens=${pauseToken}`,
+            filename: `${token}-resumable.txt`,
+        });
+        const changed = key =>
+            nextMessage(data => data.event === "onChanged" && data.argument.id === resumable && key in data.argument);
+        const headers = (await changed("totalBytes")).argument;
+        println(`MIME from HTTP: "${headers.mime?.previous}" -> "${headers.mime?.current}"`);
+        // bytesReceived is available in search results but does not produce change events.
+        for (let i = 0; i < 100; ++i) {
+            const [item] = await call("search", { id: resumable });
+            if (item.bytesReceived > 0) break;
+            await timeout(20);
+        }
+        const pause = await call("pause", resumable);
+        await fetch(`${server.baseURL}/unblock/${pauseToken}`);
+        println(`pause: ${pause}`);
+        if (pause === undefined) {
+            const { paused, canResume } = (await changed("paused")).argument;
+            println(`paused: ${paused.previous} -> ${paused.current}, canResume: ${canResume.previous} -> ${canResume.current}`);
+            const [item] = await call("search", { id: resumable, paused: true, state: "in_progress" });
+            println(`paused item: ${item.bytesReceived} bytes, ${item.paused}, ${item.canResume}, endTime: ${item.endTime}`);
+            println(`erase paused: ${JSON.stringify(await call("erase", { id: resumable }))}`);
+            println(`resume: ${await call("resume", resumable)}`);
+            const resumed = (await changed("paused")).argument;
+            println(`resumed: paused ${resumed.paused.current}, canResume ${resumed.canResume.current}`);
+            const done = (await ended(resumable)).argument;
+            const response = await fetch(`${server.baseURL}/downloads/${token}-resumable.txt`);
+            println(`MIME after resume: ${await search({ id: resumable, mime: "text/plain" })}`);
+            println(`resumed file: ${done.state.current}, same bytes: ${(await response.text()) === text}`);
+            const cannotResume = await call("resume", resumable);
+            println(`resume completed: ${cannotResume?.replace(String(resumable), "<id>")}`);
+        }
+    });
+</script>
