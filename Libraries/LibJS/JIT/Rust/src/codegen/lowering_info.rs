@@ -401,10 +401,6 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::CheckInt32 | Op::CheckNumber | Op::BoxInt32 | Op::BoxBool => plain,
         // NB: Comparisons and int32 arithmetic take a constant right-hand side as an immediate.
-        Op::Int32Binary { op: BinaryOp::Mul } => LoweringInfo {
-            reuses_first_input: true,
-            ..plain
-        },
         // The quotient of a remainder.
         Op::Int32Binary { op: BinaryOp::Mod } => LoweringInfo {
             reuses_first_input: true,

@@ -929,6 +929,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.jcc(Cond::Overflow, overflow);
     }
 
+    fn branch_mul32_imm_overflow(&mut self, dst: Gpr, lhs: Gpr, imm: i32, overflow: Label) {
+        self.assembler.imul_rri(W32, dst, lhs, imm);
+        self.assembler.jcc(Cond::Overflow, overflow);
+    }
+
     fn branch_mul32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label) {
         self.mul32(dst, lhs, rhs);
         self.assembler.jcc(Cond::Overflow, overflow);

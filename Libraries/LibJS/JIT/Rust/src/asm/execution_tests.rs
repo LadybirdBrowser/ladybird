@@ -307,7 +307,7 @@ fn integer_operations_with_immediates() {
 fn overflow_checking_arithmetic() {
     type Emit = fn(&mut MacroAssembler, Gpr, Gpr, Gpr, super::Label);
     type Reference = fn(u64, u64) -> Option<u64>;
-    let operations: [(&str, Emit, Reference); 5] = [
+    let operations: [(&str, Emit, Reference); 7] = [
         (
             "branch_add32_overflow",
             |m, d, l, r, o| m.branch_add32_overflow(d, l, r, o),
@@ -334,6 +334,16 @@ fn overflow_checking_arithmetic() {
                     .checked_mul(low32(b) as i32)
                     .map(|v| u64::from(v as u32))
             },
+        ),
+        (
+            "branch_mul32_imm_overflow(4)",
+            |m, d, l, _, o| m.branch_mul32_imm_overflow(d, l, 4, o),
+            |a, _| (low32(a) as i32).checked_mul(4).map(|v| u64::from(v as u32)),
+        ),
+        (
+            "branch_mul32_imm_overflow(-1000)",
+            |m, d, l, _, o| m.branch_mul32_imm_overflow(d, l, -1000, o),
+            |a, _| (low32(a) as i32).checked_mul(-1000).map(|v| u64::from(v as u32)),
         ),
         (
             "branch_add32_imm_overflow(-7)",
