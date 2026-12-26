@@ -23,6 +23,7 @@ use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException, OnMainThreadByContract};
 use libweb_rust::html::navigable::is_document_too_deeply_nested_to_load;
 pub(crate) use libweb_rust::html::navigable::{NavigationHistoryBehavior, UserNavigationInvolvement};
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -620,7 +621,10 @@ impl Navigation {
             return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded")));
         }
 
-        // AD-HOC: navigate() ignores this navigation, which would leave the promises unsettled.
+        // AD-HOC: navigate() ignores these navigations, which would leave the promises unsettled.
+        if is_url_too_long_to_navigate_to(&url_record) {
+            return Ok(self.early_error_result(vm, dom_exception("AbortError", "URL is too long")));
+        }
         if is_document_too_deeply_nested_to_load(cx, document.cell(), &url_record) {
             return Ok(self.early_error_result(vm, dom_exception("AbortError", "Frame is nested too deeply")));
         }
