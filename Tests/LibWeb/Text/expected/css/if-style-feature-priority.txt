@@ -1,0 +1,12 @@
+--x: 3!important -> yes
+--x: 3 ! IMPORTANT -> yes
+--x: 3 !/**/important -> yes
+--x: 4 !important -> no
+--y: 2 -> yes
+--y: 2 !important -> yes
+(--x: 3 !important) and (--y: 2) -> yes
+not (--x: 4 !important) -> yes
+--x: 3 !invalid -> no
+--x !important -> no
+--x: 3 !important !important -> no
+--x: 3 !important extra -> no

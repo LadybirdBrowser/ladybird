@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<div id="target" style="--x: 3; --y: 2 !important"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const query of [
+            "--x: 3!important",
+            "--x: 3 ! IMPORTANT",
+            "--x: 3 !/**/important",
+            "--x: 4 !important",
+            "--y: 2",
+            "--y: 2 !important",
+            "(--x: 3 !important) and (--y: 2)",
+            "not (--x: 4 !important)",
+            "--x: 3 !invalid",
+            "--x !important",
+            "--x: 3 !important !important",
+            "--x: 3 !important extra",
+        ]) {
+            element.style.removeProperty("--result");
+            element.style.setProperty("--result", `if(style(${query}): yes; else: no)`);
+            println(`${query} -> ${style.getPropertyValue("--result")}`);
+        }
+    });
+</script>
