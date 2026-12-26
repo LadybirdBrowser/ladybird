@@ -175,6 +175,10 @@ fn property_values_are_transitionable(
     {
         return true;
     }
+    // OPTIMIZATION: Two legacy sRGB colors always interpolate.
+    if crate::css::animation::are_legacy_srgb_colors(old_value, new_value) {
+        return true;
+    }
 
     let result = crate::css::animation::interpolate_value(Some(context), property_id, old_value, new_value, 0.5);
     assert!(result.handled);

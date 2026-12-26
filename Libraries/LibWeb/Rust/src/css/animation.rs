@@ -2385,6 +2385,11 @@ fn legacy_srgb_components(value: &StyleValueData) -> Option<([f32; 4], [bool; 4]
     Some((components, missing))
 }
 
+/// Whether both values are colors in a legacy sRGB syntax, which interpolate in sRGB whatever their components are.
+pub(crate) fn are_legacy_srgb_colors(from: &StyleValueData, to: &StyleValueData) -> bool {
+    legacy_srgb_components(from).is_some() && legacy_srgb_components(to).is_some()
+}
+
 // How two colors are combined channel-wise: linear interpolation at a given progress, or addition
 // of both inputs for effect composition.
 #[derive(Clone, Copy)]
