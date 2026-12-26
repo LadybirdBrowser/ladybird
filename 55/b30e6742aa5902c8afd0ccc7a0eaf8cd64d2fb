@@ -1,0 +1,21 @@
+Ladybird never uses the URL of an extension as a referrer: not in the
+Referer header of any request, and not in document.referrer, even
+between two pages of the same extension.
+
+Chrome and Firefox behave the same. That was measured in Chrome for
+Testing 156.0.8078.4 and Firefox 162.0.2, with fetch() from the
+background and from a page, a POST request, the unsafe-url policy,
+links, frames, and new windows.
+
+From source only: Blink’s SecurityPolicy::ShouldHideReferrer() hides a
+referrer whose scheme SchemeRegistry doesn’t allow, and Chrome doesn’t
+allow its extension scheme there. Gecko’s
+ReferrerInfo::IsReferrerSchemeAllowed() allows just http and https, and
+so does WebKit’s SecurityPolicy::generateReferrerHeader().
+
+The one place where a script can still see that URL is a blank document
+that a page of the extension opens, in a window or a frame. The HTML
+spec has its document.referrer be the URL of the page that created it.
+Only the extension’s own scripts can read it, and a site that then loads
+there gets no referrer. Chrome does the same. In Firefox, the
+document.referrer of such a document is empty.
