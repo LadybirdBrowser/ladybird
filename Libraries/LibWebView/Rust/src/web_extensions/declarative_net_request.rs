@@ -43,6 +43,8 @@ pub fn permitted(permissions: &Permissions) -> bool {
 
 pub fn constants() -> Value {
     json!({
+        "DYNAMIC_RULESET_ID": "_dynamic",
+        "SESSION_RULESET_ID": "_session",
         "MAX_NUMBER_OF_DYNAMIC_RULES": LIMIT,
         "MAX_NUMBER_OF_SESSION_RULES": LIMIT,
         "MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES": LIMIT,

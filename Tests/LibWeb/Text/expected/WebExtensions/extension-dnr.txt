@@ -1,4 +1,5 @@
 limits: 5000, 5000
+built-in IDs: _dynamic, _session
 Duplicate rule ID: 1
 tabIds and excludedTabIds can only be specified in session rules
 retained: 1, priority: 1
