@@ -10,5 +10,23 @@
     await ready;
     const answer = next();
     await browser.tabs.create({ url: tabURL(`remover,${guarded.id}`), active: false });
-    parent.postMessage([`answer of the page whose tab was removed: ${await answer}`], "*");
+    const lines = [`answer of the page whose tab was removed: ${await answer}`];
+
+    // For other tabs the removal event should have arrived when the call resolves.
+    const { tabs } = browser;
+    const removed = new Set();
+    tabs.onRemoved.addListener(id => removed.add(id));
+    const create = async () => (await tabs.create({ url: "about:blank", active: false })).id;
+    const gone = id =>
+        tabs.get(id).then(
+            () => false,
+            () => true
+        );
+    const one = await create();
+    await tabs.remove(one);
+    lines.push(`single: event ${removed.has(one)}, gone ${await gone(one)}`);
+    const two = [await create(), await create()];
+    await tabs.remove(two);
+    lines.push(`multiple: events ${two.every(id => removed.has(id))}, gone ${await Promise.all(two.map(gone))}`);
+    parent.postMessage(lines, "*");
 })();
