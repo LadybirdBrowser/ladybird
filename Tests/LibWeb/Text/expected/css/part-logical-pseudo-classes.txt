@@ -1,0 +1,9 @@
+::part(tab):not(.active): 0 rules, supported false
+::part(tab):not(button): 0 rules, supported false
+::part(tab):not(:last-child): 0 rules, supported false
+::part(tab):not(:disabled, [selected]): 0 rules, supported false
+::part(tab):not(:disabled, :hover): 1 rules, supported true
+::part(tab):not(:not([selected])): 0 rules, supported false
+::part(tab):not(:nth-of-type(3)): 0 rules, supported false
+::part(tab):not(:is(:hover, :focus)): 1 rules, supported true
+button:not(.active)::part(tab): 1 rules, supported true
