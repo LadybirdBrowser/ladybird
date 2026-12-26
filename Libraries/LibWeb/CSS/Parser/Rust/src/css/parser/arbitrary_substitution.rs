@@ -373,23 +373,22 @@ fn names_a_custom_property(values: &[ComponentValue]) -> bool {
 
 // https://drafts.csswg.org/css-env-1/#env-function
 // env() = env( <custom-ident> <integer [0,inf]>*, <declaration-value>? )
-// AD-HOC: As for var(), a name that doesn't match this grammar makes the declaration invalid at parse time.
+// INTEROP: Chromium, Firefox and WebKit accept any identifier as the name, including CSS-wide keywords and default.
 fn names_an_environment_variable(values: &[ComponentValue]) -> bool {
     let mut parts = first_argument(values).iter().filter(|value| !value.is_whitespace());
-    let Some(name) = parts.next().and_then(ComponentValue::ident) else {
+    if parts.next().and_then(ComponentValue::ident).is_none() {
         return false;
-    };
-    crate::css::parser::value_parser::is_valid_custom_ident(name, &[])
-        && parts.all(|value| {
-            matches!(
-                value.kind,
-                ComponentKind::Token(ParserTokenKind::Number {
-                    value,
-                    number_type: crate::css::css_tokenizer::CssNumberType::Integer
-                        | crate::css::css_tokenizer::CssNumberType::IntegerWithExplicitSign,
-                }) if value >= 0.0
-            )
-        })
+    }
+    parts.all(|value| {
+        matches!(
+            value.kind,
+            ComponentKind::Token(ParserTokenKind::Number {
+                value,
+                number_type: crate::css::css_tokenizer::CssNumberType::Integer
+                    | crate::css::css_tokenizer::CssNumberType::IntegerWithExplicitSign,
+            }) if value >= 0.0
+        )
+    })
 }
 
 pub fn arguments_are_valid(function: ArbitrarySubstitutionFunction, values: &[ComponentValue]) -> bool {

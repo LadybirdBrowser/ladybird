@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const name of ["initial", "inherit", "unset", "revert", "revert-layer", "default", "Initial", "default 0 1", "default -1", "initial 1px", "123"]) {
+            const value = `env(${name}, 5px)`;
+            target.style.cssText = "max-width: 7px";
+            target.style.maxWidth = value;
+            println(`${value}: ${CSS.supports("max-width", value)}, ${getComputedStyle(target).maxWidth}`);
+        }
+
+        target.style.cssText = "--size: env(default, 13px); max-width: var(--size)";
+        println(`From custom property: ${getComputedStyle(target).maxWidth}`);
+    });
+</script>
