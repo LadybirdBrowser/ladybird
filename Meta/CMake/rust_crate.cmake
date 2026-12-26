@@ -642,7 +642,7 @@ endfunction()
 # The tests of every crate test_rust_crate() was called for, once the crates they are built with are all imported.
 function(_rust_crate_add_tests)
     get_property(crates GLOBAL PROPERTY RUST_TESTS)
-    if (NOT crates)
+    if (NOT crates OR BUILD_BROWSER_TESTS_ONLY)
         return()
     endif()
 
