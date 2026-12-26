@@ -2594,6 +2594,27 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting() {
         const scriptingFunction = hubFunctions("scripting");
+        // Check the whole batch before registering or updating any scripts.
+        const scriptKeys = [
+            "id",
+            "matches",
+            "excludeMatches",
+            "js",
+            "css",
+            "cssOrigin",
+            "allFrames",
+            "matchOriginAsFallback",
+            "runAt",
+            "world",
+            "persistAcrossSessions",
+        ];
+        const registrations = method =>
+            atMostArguments(method, 1, args => {
+                const scripts = args[0];
+                if (!ArrayIsArray(scripts)) throw new TypeErrorConstructor("scripts is not an array");
+                for (let i = 0; i < scripts.length; ++i) queryObject([scripts[i]], method, scriptKeys, "scripts");
+                return args;
+            });
         // An omitted filter selects all scripts, so reject misspelled properties before unregistering anything.
         const scriptFilter = method =>
             atMostArguments(method, 1, args => {
@@ -2617,12 +2638,20 @@
             }),
             insertCSS: scriptingFunction("insertCSS", firstArgument, nothing),
             removeCSS: scriptingFunction("removeCSS", firstArgument, nothing),
-            registerContentScripts: scriptingFunction("registerContentScripts", firstArgument, nothing),
+            registerContentScripts: scriptingFunction(
+                "registerContentScripts",
+                registrations("scripting.registerContentScripts"),
+                nothing
+            ),
             getRegisteredContentScripts: scriptingFunction(
                 "getRegisteredContentScripts",
                 scriptFilter("scripting.getRegisteredContentScripts")
             ),
-            updateContentScripts: scriptingFunction("updateContentScripts", firstArgument, nothing),
+            updateContentScripts: scriptingFunction(
+                "updateContentScripts",
+                registrations("scripting.updateContentScripts"),
+                nothing
+            ),
             unregisterContentScripts: scriptingFunction(
                 "unregisterContentScripts",
                 scriptFilter("scripting.unregisterContentScripts"),
