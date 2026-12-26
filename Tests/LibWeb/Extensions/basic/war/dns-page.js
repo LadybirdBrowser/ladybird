@@ -1,8 +1,10 @@
 // Reports what dns.resolve() answers for addresses and for names that need no server, and what it refuses.
 (async () => {
     const lines = [];
-    const resolve = async (...args) =>
-        lines.push(`resolve(${JSON.stringify(args).slice(1, -1)}): ${await describe(browser.dns.resolve(...args))}`);
+    const resolve = async (...args) => {
+        const result = await describe(Promise.resolve().then(() => browser.dns.resolve(...args)));
+        lines.push(`resolve(${JSON.stringify(args).slice(1, -1)}): ${result}`);
+    };
 
     lines.push(`chrome.dns.resolve: ${typeof chrome.dns.resolve}`);
     await resolve("127.0.0.1");
@@ -23,6 +25,20 @@
     lines.push(`a name of 254 bytes: ${await describe(browser.dns.resolve("a".repeat(254)))}`);
     await resolve(1);
     await resolve();
+    for (const args of [
+        ["127.0.0.1", [], null],
+        ["127.0.0.1", [], {}],
+        [new String("127.0.0.1")],
+        ["127.0.0.1", [new String("canonical_name")]],
+        ["127.0.0.1", () => {}],
+    ]) {
+        try {
+            await browser.dns.resolve(...args);
+            lines.push("invalid arguments: resolved");
+        } catch (error) {
+            lines.push(`invalid arguments: ${error.message}`);
+        }
+    }
     lines.push(
         `with a callback: ${await new Promise(resolve => chrome.dns.resolve("127.0.0.1", record => resolve(JSON.stringify(record))))}`
     );

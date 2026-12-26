@@ -17,4 +17,9 @@ resolve(""): error: The hostname is not one of 1 to 253 bytes
 a name of 254 bytes: error: The hostname is not one of 1 to 253 bytes
 resolve(1): error: dns.resolve() takes a hostname and a list of flags
 resolve(): error: dns.resolve() takes a hostname and a list of flags
+invalid arguments: Incorrect argument types for dns.resolve.
+invalid arguments: Incorrect argument types for dns.resolve.
+invalid arguments: dns.resolve() takes a hostname and a list of flags
+invalid arguments: dns.resolve() takes a hostname and a list of flags
+invalid arguments: This function does not take a callback
 with a callback: {"addresses":["127.0.0.1"],"isTRR":false}
