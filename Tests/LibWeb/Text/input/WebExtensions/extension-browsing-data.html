@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // Clearing the HTTP cache affects all the tests that are checking for a cache hit.
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("browsing-data"));
+        const previous = internals.setHttpMemoryCacheEnabled(true);
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const run = async command => {
+                frame.contentWindow.postMessage(command, "*");
+                for (const line of (await nextMessage(message => message.lines)).lines) println(line);
+            };
+
+            const server = httpTestServer();
+            const make = async () => await server.createEcho("GET", `/clear-${crypto.randomUUID()}`, {
+                status: 200,
+                body: "cacheable",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
+            });
+            const memory = await make();
+            const disk = await make();
+            const count = async url => await (await fetch(server.recordedRequestCountURL(url), { cache: "no-store" })).json();
+            const load = async () => {
+                internals.setHttpMemoryCacheEnabled(true);
+                await (await fetch(memory)).text();
+                internals.setHttpMemoryCacheEnabled(false);
+                await (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
+                println(`server requests: memory ${await count(memory)}, disk ${await count(disk)}`);
+            };
+            await load();
+            await load();
+            await run("filtered");
+            await load();
+            await run("clear");
+            await load();
+            await load();
+            await run("callback");
+            await load();
+        } finally {
+            internals.setHttpMemoryCacheEnabled(previous);
+            await internals.unloadExtension(id);
+        }
+    }
+</script>

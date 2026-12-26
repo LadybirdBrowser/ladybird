@@ -1,0 +1,45 @@
+addEventListener("message", async ({ data: command }) => {
+    const { browsingData } = browser;
+    const lines = [];
+    if (!browsingData) {
+        lines.push("missing browsingData");
+    } else if (command === "filtered") {
+        const refuse = async (...args) => {
+            try {
+                await browsingData.removeCache(...args);
+                lines.push(`unexpectedly cleared cache with ${JSON.stringify(args)}`);
+            } catch {}
+        };
+        await refuse();
+        await refuse(null);
+        await refuse("cache");
+        await refuse({}, {});
+        await refuse({ typo: true });
+        await refuse({ since: NaN });
+        await refuse({ hostnames: Symbol() });
+        await refuse({ originTypes: { unprotectedWeb: () => false } });
+        await refuse({ since: -1 });
+        await refuse({ since: "0" });
+        await refuse({ since: Date.now() });
+        await refuse({ hostnames: ["example.org"] });
+        await refuse({ originTypes: { protectedWeb: true } });
+        await refuse({ cookieStoreId: "firefox-private" });
+        await browsingData.removeCache({ hostnames: [] });
+        await browsingData.removeCache({ originTypes: {} });
+        await browsingData.removeCache({ hostnames: [], originTypes: { unprotectedWeb: true } });
+        await browsingData.removeCache({ originTypes: { unprotectedWeb: false } });
+        lines.push("checked cache filters");
+    } else if (command === "clear") {
+        await browsingData.removeCache({});
+        lines.push("cleared with a promise");
+    } else if (command === "callback") {
+        await new Promise(resolve => {
+            chrome.browsingData.removeCache({ since: 0 }, () => {
+                lines.push(chrome.runtime.lastError?.message ?? "cleared with a callback");
+                resolve();
+            });
+        });
+    }
+    parent.postMessage({ lines }, "*");
+});
+parent.postMessage({ ready: true }, "*");

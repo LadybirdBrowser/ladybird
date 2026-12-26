@@ -80,6 +80,7 @@ struct ExtensionAPIAnswer {
         ResolveHost,
         DetectLanguage,
         Notification,
+        ClearCache,
         LaunchWebAuthFlow,
         // The browser asks the user for the permissions, as JSON in the value, and the call resolves with whether
         // they were granted.

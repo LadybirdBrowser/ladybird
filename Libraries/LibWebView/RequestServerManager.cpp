@@ -609,7 +609,7 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
     return estimation->promise;
 }
 
-NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since)
+NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since, bool include_private_data)
 {
     struct Clearing : public RefCounted<Clearing> {
         size_t pending { 0 };
@@ -629,8 +629,11 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
             clearing->promise->resolve({});
     };
 
-    clearing->pending = m_instances.size() + 1;
+    clearing->pending = 1;
     for (auto& instance : m_instances) {
+        if (!include_private_data && instance->session()->is_private() == IsPrivate::Yes)
+            continue;
+        ++clearing->pending;
         instance->control_client().clear_cache(since)->when_resolved([settle](Empty) { settle(); }).when_rejected([settle](Error&) { settle(); });
     }
     settle();

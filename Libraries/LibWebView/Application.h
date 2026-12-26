@@ -571,6 +571,7 @@ public:
         Delete delete_history { Delete::No };
         Delete delete_download_history { Delete::No };
         Delete delete_site_data { Delete::No };
+        bool include_private_data { true };
     };
     NonnullRefPtr<Core::Promise<Empty>> clear_browsing_data(ClearBrowsingDataOptions const&);
 

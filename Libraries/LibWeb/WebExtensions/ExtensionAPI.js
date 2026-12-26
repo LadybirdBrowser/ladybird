@@ -2381,6 +2381,32 @@
         return validated;
     }
 
+    const browsingDataKeys = ["since", "hostnames", "originTypes", "cookieStoreId"];
+
+    // Never let JSON serialization turn an invalid filter into a missing one.
+    function browsingDataOptions(options) {
+        const { since, hostnames, originTypes, cookieStoreId } = options;
+        const invalid = "Invalid browsingData removal options";
+        if (since != null && (!NumberIsSafeInteger(since) || since < 0)) throw new TypeErrorConstructor(invalid);
+        if (cookieStoreId != null && typeof cookieStoreId !== "string") throw new TypeErrorConstructor(invalid);
+        if (hostnames != null) {
+            if (!ArrayIsArray(hostnames)) throw new TypeErrorConstructor(invalid);
+            options.hostnames = checkedStrings(hostnames, invalid);
+        }
+        if (originTypes != null) {
+            if (!isPlainObject(originTypes)) throw new TypeErrorConstructor(invalid);
+            const types = ObjectCreate(null);
+            const keys = ObjectKeys(originTypes);
+            for (let i = 0; i < keys.length; ++i) {
+                const value = originTypes[keys[i]];
+                if (typeof value !== "boolean" && value != null) throw new TypeErrorConstructor(invalid);
+                types[keys[i]] = value;
+            }
+            options.originTypes = types;
+        }
+        return options;
+    }
+
     function dnsArguments(args) {
         const hostname = args[0];
         const flags = args[1] ?? [];
@@ -4219,6 +4245,17 @@
                 onErased: onDownloadErased.event,
             };
         }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCache
+        if (hasPermission("browsingData")) {
+            api.browsingData = {
+                removeCache: hubFunctions("browsingData")(
+                    "removeCache",
+                    objectArgument("browsingData.removeCache", browsingDataKeys, "options", browsingDataOptions),
+                    nothing
+                ),
+            };
+        }
+
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/topSites/get
         if (hasPermission("topSites")) {
             api.topSites = {

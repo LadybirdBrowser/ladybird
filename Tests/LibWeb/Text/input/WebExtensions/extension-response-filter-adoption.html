@@ -2,7 +2,9 @@
 <script src="../include.js"></script>
 <script src="response-filter-helpers.js"></script>
 <script>
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
         const { make, report, run, done } = await setUpResponseFilterTest(["response-filter"]);
         // Sniffing keeps the frame from adopting the response until the filter writes more than the pipe can take.
         const url = await make(
@@ -20,5 +22,5 @@
         }
         await report("response-filter", "adoption");
         await done();
-    });
+    }
 </script>

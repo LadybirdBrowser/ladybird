@@ -4491,11 +4491,13 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     bool did_change_history = false;
 
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes) {
-        promise = m_request_server_manager->clear_cache(options.since);
+        promise = m_request_server_manager->clear_cache(options.since, options.include_private_data);
 
         // FIXME: Maybe we should forward the "since" parameter to the WebContent process, but the in-memory cache is
         //        transient anyways, so just assuming they were all accessed in the last hour is fine for now.
-        ViewImplementation::for_each_view([](ViewImplementation& view) {
+        ViewImplementation::for_each_view([&](ViewImplementation& view) {
+            if (!options.include_private_data && view.is_private() == IsPrivate::Yes)
+                return IterationDecision::Continue;
             // FIXME: This should be promoted from a debug request to a proper endpoint.
             view.debug_request("clear-cache"sv);
             return IterationDecision::Continue;
@@ -4510,7 +4512,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     }
 
     if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes)
-        m_file_downloader.remove_inactive_downloads_created_since(options.since);
+        m_file_downloader.remove_inactive_downloads_created_since(options.since, options.include_private_data ? Optional<IsPrivate> {} : IsPrivate::No);
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
         m_default_session->cookie_jar->expire_cookies_accessed_since(options.since);
@@ -4522,7 +4524,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
         IndexedDBRegistry::the().clear_site_data_since(*m_default_session, options.since);
         m_default_session->service_worker_registry->clear_site_data_since(options.since);
 
-        if (auto private_session = m_private_session.strong_ref()) {
+        if (auto private_session = m_private_session.strong_ref(); options.include_private_data && private_session) {
             private_session->cookie_jar->expire_cookies_accessed_since(options.since);
             private_session->storage_jar->remove_items_accessed_since(options.since);
             private_session->hsts_store->remove_policies_observed_since(options.since);

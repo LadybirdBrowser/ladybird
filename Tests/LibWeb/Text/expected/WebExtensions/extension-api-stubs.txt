@@ -11,6 +11,7 @@ browserAction: object
 theme.getCurrent(): resolves {"colors":null,"images":null,"properties":null}
 theme.onUpdated: true
 theme.update without permission: undefined
+browsingData without permission: undefined
 contextualIdentities.query(): resolves []
 getSupportedColors(): [], callback: []
 getSupportedColors(true): rejects Incorrect argument types for contextualIdentities.getSupportedColors.

@@ -31,6 +31,7 @@
     report(`theme.onUpdated: ${isEvent(browser.theme?.onUpdated)}`);
     report(`theme.update without permission: ${typeof browser.theme?.update}`);
 
+    report(`browsingData without permission: ${typeof browser.browsingData}`);
     const identities = browser.contextualIdentities;
     report(`contextualIdentities.query(): ${await settle(identities?.query({}))}`);
     // Sidebery asks for both lists alongside the identities when it opens its sidebar.

@@ -2,7 +2,9 @@
 <script src="../include.js"></script>
 <script>
     // The webRequest events of a request say fromCache: true only when the HTTP cache gave the response.
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
         const server = httpTestServer();
         const path = `/from-cache-${crypto.randomUUID()}`;
         const url = new URL(
@@ -53,5 +55,5 @@
             internals.setDiskCacheEnabledForNavigations(diskCacheWasEnabledForNavigations);
         }
         page.close();
-    });
+    }
 </script>

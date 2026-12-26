@@ -1,0 +1,9 @@
+server requests: memory 1, disk 1
+server requests: memory 1, disk 1
+checked cache filters
+server requests: memory 1, disk 1
+cleared with a promise
+server requests: memory 2, disk 2
+server requests: memory 2, disk 2
+cleared with a callback
+server requests: memory 3, disk 3
