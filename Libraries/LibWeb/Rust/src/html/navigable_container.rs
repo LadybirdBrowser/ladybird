@@ -294,7 +294,7 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, cont
     if let Some(local_navigable) = local_navigable {
         // AD-HOC: Otherwise, the navigable's "is delaying load events" flag could delay the load event of container's
         //         node document until the navigable is collected.
-        local_navigable.stop_delaying_load_events();
+        local_navigable.set_delaying_load_events(false);
 
         // 4. Inform the navigation API about child navigable destruction given navigable.
         // INTEROP: Step 3 leaves navigable without a container, so its document is no longer fully active and the

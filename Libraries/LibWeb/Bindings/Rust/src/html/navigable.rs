@@ -18,7 +18,8 @@ use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::html::browsing_context::BrowsingContextRef;
 use libweb_rust::html::navigable::{
-    NavigableRef, NavigateParams, SourceSnapshotParams, allowed_by_sandboxing_to_navigate,
+    LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation, SourceSnapshotParams,
+    allowed_by_sandboxing_to_navigate,
 };
 use libweb_rust::html::web_view_hints::WebViewHints;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
@@ -27,6 +28,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::global_object::CppWindow;
+use crate::bindings::interface::with_temporary_execution_context;
 use crate::dom::document::{CppDocument, document_from};
 
 /// The windowType that the rules for choosing a navigable return, laid out as HTML::WindowType.
@@ -57,7 +59,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_html_remote_navigable_request_set_opener(navigable: *mut c_void, opener: *mut c_void);
     fn web_html_navigable_set_target_name(navigable: *mut c_void, name: usize);
-    fn web_html_navigable_is_closing(navigable: *mut c_void) -> bool;
     fn web_html_navigable_set_closing(navigable: *mut c_void, is_closing: bool);
     fn web_html_navigable_is_script_closable(navigable: *mut c_void) -> bool;
     fn web_html_navigable_is_familiar_with(navigable: *mut c_void, other: *mut c_void) -> bool;
@@ -191,7 +192,7 @@ impl CppNavigable {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-window
     // NB: The navigable must be local.
     pub(crate) fn active_window(&self) -> Option<CppWindow> {
-        let window = self.as_navigable_ref().as_local()?.active_window()?;
+        let window = self.as_local_navigable_ref().active_window()?;
         // SAFETY: The active document of the navigable keeps its WindowProxy alive, which keeps its [[Window]] alive.
         Some(unsafe { CppWindow::from_raw(window.as_ptr()) })
     }
@@ -209,6 +210,11 @@ impl CppNavigable {
     pub(crate) fn as_navigable_ref(&self) -> NavigableRef {
         // SAFETY: The cell keeps the navigable alive.
         unsafe { NavigableRef::from_cell(self.0.non_null()) }
+    }
+
+    // NB: The navigable must be local.
+    fn as_local_navigable_ref(&self) -> LocalNavigableRef {
+        self.as_navigable_ref().as_local().expect("the navigable is local")
     }
 
     pub(crate) fn is_in_a_destroyed_subtree(&self) -> bool {
@@ -346,8 +352,7 @@ impl CppNavigable {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
     // NB: The navigable must be local.
     pub(crate) fn is_closing(&self) -> bool {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_is_closing(self.0.as_ptr()) }
+        self.as_local_navigable_ref().is_closing()
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
@@ -385,6 +390,46 @@ impl CppNavigable {
         unsafe { web_html_navigable_stop_loading(self.0.as_ptr()) };
     }
 
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
+    // NB: The navigable must be local.
+    pub(crate) fn has_ongoing_navigation_with_id(&self) -> bool {
+        matches!(
+            self.as_local_navigable_ref().ongoing_navigation(),
+            Some(OngoingNavigation::NavigationId(_))
+        )
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
+    // NB: The navigable must be local.
+    pub(crate) fn inform_the_navigation_api_about_aborting_navigation(&self, vm: &Vm) {
+        // 1. If this algorithm is running on navigable's active window's relevant agent's event loop, then continue on to
+        //    the following steps. Otherwise, queue a global task on the navigation and traversal task source given
+        //    navigable's active window to run the following steps.
+        // NB: WebContent uses a single main-thread event loop, so the active window's relevant agent is always running on
+        //     the current event loop and we run the steps inline. Queuing here would defer the abort past the creation of
+        //     a new ongoing navigate event by a subsequent fire_a_push_replace_reload_navigate_event, causing the
+        //     deferred abort to cancel that newer event.
+
+        // AD-HOC: Not in the spec but subsequent steps will fail if the navigable doesn't have an active window.
+        let Some(active_window) = self.active_window() else {
+            return;
+        };
+
+        with_temporary_execution_context(active_window.realm(), || {
+            // 2. Let navigation be navigable's active window's navigation API.
+            let navigation = active_window.state().navigation(vm);
+
+            // 3. While navigation's ongoing navigate event is not null:
+            // NOTE: This is a loop, since abort the ongoing navigation can run JavaScript (e.g., via the navigateerror
+            //       event), which might start a new navigation. Since such a newly-started navigation will be superseded
+            //       by the completion of this navigation, it gets signaled to the navigation API as aborted.
+            while navigation.has_ongoing_navigate_event() {
+                // 1. Abort the ongoing navigation given navigation.
+                navigation.abort_the_ongoing_navigation(vm, None);
+            }
+        });
+    }
+
     /// Reports the opener browsing context of the active browsing context to the Hub process.
     // NB: The navigable must be local.
     pub(crate) fn report_opener_browsing_context(&self) {
@@ -406,6 +451,14 @@ impl CppNavigable {
         // SAFETY: The navigable is live.
         unsafe { web_html_local_navigable_reload(self.0.as_ptr()) };
     }
+}
+
+/// For LocalNavigable.cpp and Rust/src/html/navigable.rs.
+#[unsafe(no_mangle)]
+extern "C" fn web_html_inform_the_navigation_api_about_aborting_navigation(
+    navigable: &LentCppCell<cpp_class::LocalNavigable>,
+) {
+    CppNavigable::from_lent(navigable).inform_the_navigation_api_about_aborting_navigation(Vm::of_this_thread());
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#browsing-context

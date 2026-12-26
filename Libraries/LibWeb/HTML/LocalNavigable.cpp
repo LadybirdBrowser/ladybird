@@ -118,6 +118,9 @@ namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(LocalNavigable);
 
+// Defined in Bindings/Rust/src/html/navigable.rs.
+extern "C" void web_html_inform_the_navigation_api_about_aborting_navigation(LocalNavigable*);
+
 // AD-HOC: Stopping the network transport of an adopted body is an implementation hook for tearing down a network body
 //         when no spec consumer remains.
 static void stop_response_body_delivery(GC::Ptr<Fetch::Infrastructure::ResponseView> response)
@@ -293,6 +296,7 @@ void LocalNavigable::remove_from_all_local_navigables()
 void LocalNavigable::finalize()
 {
     destroy_compositor_context();
+    DOM::RustFFI::rust_html_finalize_local_navigable(&m_local_core);
     Base::finalize();
 }
 
@@ -338,57 +342,19 @@ bool LocalNavigable::is_script_closable()
         || as<LocalTraversableNavigable>(this)->session_history_entry_count() == 1;
 }
 
-// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
 bool LocalNavigable::delays_the_load_event_of_its_container() const
 {
-    // AD-HOC: A destroyed document leaves its navigable without an active document until the next one is activated
-    //         or the navigable itself goes away, which the specification has no state for. A document that does not
-    //         exist is not ready for post-load tasks.
-    auto document = active_document();
-    if (!document)
-        return true;
-
-    // - element's content navigable's active document is not ready for post-load tasks;
-    // AD-HOC: A document whose parser was aborted never becomes ready for post-load tasks, since only parsing to the
-    //         end makes it ready, so it would delay its container's load event forever. It stops delaying it instead.
-    if (!document->ready_for_post_load_tasks() && !document->active_parser_was_aborted())
-        return true;
-
-    // - element's content navigable's is delaying load events is true; or
-    if (is_delaying_load_events())
-        return true;
-
-    // - anything is delaying the load event of element's content navigable's active document.
-    if (document->anything_is_delaying_the_load_event())
-        return true;
-
-    return false;
+    return DOM::RustFFI::rust_html_navigable_delays_the_load_event_of_its_container(const_cast<LocalNavigable*>(this));
 }
 
 void LocalNavigable::set_delaying_load_events(bool value)
 {
-    m_is_delaying_load_events = value;
-
-    // The container document's load event waits on this flag where that document lives: through a delayer when the
-    // document is here, and through the replicated state when it is in another process.
-    if (!value) {
-        m_container_document_load_event_delayer.clear();
-    } else if (auto document = container_document()) {
-        m_container_document_load_event_delayer.emplace(*document);
-    } else {
-        VERIFY(parent() && !is<LocalNavigable>(*parent()));
-    }
-    report_state_to_remote_container();
+    DOM::RustFFI::rust_html_local_navigable_set_delaying_load_events(this, value);
 }
 
-// AD-HOC: The spec leaves "is delaying load events" alone when a superseded navigation is dropped; we clear it there so
-//         a dropped navigation does not delay the load event forever. The flag is the navigable's, though, so only
-//         clear it when no newer navigation is ongoing: that one set it as it started and clears it as it ends.
 void LocalNavigable::stop_delaying_load_events_for_navigation(Utf16String const& navigation_id)
 {
-    if (auto const* ongoing_navigation_id = m_ongoing_navigation.get_pointer<Utf16String>(); ongoing_navigation_id && *ongoing_navigation_id != navigation_id)
-        return;
-    set_delaying_load_events(false);
+    DOM::RustFFI::rust_html_local_navigable_stop_delaying_load_events_for_navigation(this, navigation_id.raw_identity());
 }
 
 RefPtr<SessionHistoryEntry> LocalNavigable::active_session_history_entry() const
@@ -743,7 +709,7 @@ void LocalNavigable::run_ui_descendant_unload_task(ChildNavigableDestruction chi
 
 void LocalNavigable::notify_navigation_observers_navigation_complete()
 {
-    if (!m_ongoing_navigation.has<Empty>())
+    if (!ongoing_navigation().has<Empty>())
         return;
 
     for (auto& navigation_observer : m_navigation_observers) {
@@ -972,7 +938,7 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .opener_navigable_id = browsing_context.opener_navigable_id(),
         .one_permitted_sandboxed_navigator_navigable_id = browsing_context.one_permitted_sandboxed_navigator_navigable_id(),
         .active_document_is_completely_loaded = active_document()->is_completely_loaded(),
-        .is_closing = m_closing,
+        .is_closing = is_closing(),
         .container = container_state(),
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
@@ -1026,7 +992,7 @@ void LocalNavigable::set_root_container_state(ReplicatedContainerState state)
 
 void LocalNavigable::set_closing(bool value)
 {
-    m_closing = value;
+    m_local_core.is_closing = value;
 
     // The navigable's replicated state carries its closing flag.
     report_hosted_state();
@@ -1037,7 +1003,7 @@ HostedNavigableState LocalNavigable::hosted_state() const
     VERIFY(active_document());
     return {
         .active_document_is_fully_active = active_document()->is_fully_active(),
-        .is_closing = m_closing,
+        .is_closing = is_closing(),
         .delays_the_load_event_of_its_container = delays_the_load_event_of_its_container(),
         .compositor_context_id = has_compositor_context() ? Optional<Web::CompositorContextId> { compositor_context().id() } : Optional<Web::CompositorContextId> {},
         .natural_size_of_active_document = m_natural_size_of_active_document,
@@ -1196,36 +1162,41 @@ Utf16String const& LocalNavigable::target_name() const
     return active_session_history_entry()->document_state()->navigable_target_name();
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#set-the-ongoing-navigation
-void LocalNavigable::set_ongoing_navigation(Variant<Empty, Traversal, Utf16String> ongoing_navigation)
+Variant<Empty, LocalNavigable::Traversal, Utf16String> LocalNavigable::ongoing_navigation() const
 {
-    // 1. If navigable's ongoing navigation is equal to newValue, then return.
-    if (m_ongoing_navigation == ongoing_navigation)
-        return;
-
-    // 2. Inform the navigation API about aborting navigation given navigable.
-    inform_the_navigation_api_about_aborting_navigation();
-
-    // 3. Set navigable's ongoing navigation to newValue.
-    set_ongoing_navigation_without_informing_navigation_api(move(ongoing_navigation));
+    auto ongoing_navigation = DOM::RustFFI::rust_html_local_navigable_ongoing_navigation(const_cast<LocalNavigable*>(this));
+    switch (ongoing_navigation.kind) {
+    case DOM::RustFFI::OngoingNavigationKind::Null:
+        return Empty {};
+    case DOM::RustFFI::OngoingNavigationKind::Traversal:
+        return Traversal::Tag;
+    case DOM::RustFFI::OngoingNavigationKind::NavigationId:
+        return Utf16String::from_raw(ongoing_navigation.navigation_id);
+    }
+    VERIFY_NOT_REACHED();
 }
 
-void LocalNavigable::set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> ongoing_navigation)
+static DOM::RustFFI::FfiOngoingNavigation ongoing_navigation_to_ffi(Variant<Empty, LocalNavigable::Traversal, Utf16String> const& ongoing_navigation)
 {
-    if (m_ongoing_navigation == ongoing_navigation)
-        return;
+    return ongoing_navigation.visit(
+        [](Empty) { return DOM::RustFFI::FfiOngoingNavigation { DOM::RustFFI::OngoingNavigationKind::Null, 0 }; },
+        [](LocalNavigable::Traversal) { return DOM::RustFFI::FfiOngoingNavigation { DOM::RustFFI::OngoingNavigationKind::Traversal, 0 }; },
+        [](Utf16String const& navigation_id) { return DOM::RustFFI::FfiOngoingNavigation { DOM::RustFFI::OngoingNavigationKind::NavigationId, navigation_id.raw_identity() }; });
+}
 
-    m_ongoing_navigation = ongoing_navigation;
+void LocalNavigable::set_ongoing_navigation(Variant<Empty, Traversal, Utf16String> const& ongoing_navigation)
+{
+    DOM::RustFFI::rust_html_local_navigable_set_the_ongoing_navigation(this, ongoing_navigation_to_ffi(ongoing_navigation));
+}
+
+void LocalNavigable::set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> const& ongoing_navigation)
+{
+    DOM::RustFFI::rust_html_local_navigable_set_ongoing_navigation_without_informing_navigation_api(this, ongoing_navigation_to_ffi(ongoing_navigation));
 }
 
 void LocalNavigable::stop_ongoing_navigation()
 {
-    auto stopped_navigation = m_ongoing_navigation;
-    set_ongoing_navigation(Empty {});
-    if (auto const* navigation_id = stopped_navigation.get_pointer<Utf16String>()) {
-        stop_delaying_load_events_for_navigation(*navigation_id);
-        page().client().navigation_stopped(id(), *navigation_id);
-    }
+    DOM::RustFFI::rust_html_local_navigable_stop_ongoing_navigation(this);
 }
 
 void LocalNavigable::clear_ongoing_history_traversal()
@@ -1234,7 +1205,7 @@ void LocalNavigable::clear_ongoing_history_traversal()
         return;
 
     // AD-HOC: Only clear the process-local traversal projection. A newer navigation can already own the navigable.
-    if (m_ongoing_navigation.has<Traversal>())
+    if (ongoing_navigation().has<Traversal>())
         set_ongoing_navigation_without_informing_navigation_api({});
 }
 
@@ -1849,7 +1820,8 @@ static bool check_if_unloading_is_canceled_without_a_prompt(LocalNavigable& navi
 //     runs those, then the unload check and the first steps of population it is asked for.
 bool LocalNavigable::is_superseded_by_newer_navigation(Utf16String const& navigation_id) const
 {
-    auto const* ongoing_navigation_id = m_ongoing_navigation.get_pointer<Utf16String>();
+    auto ongoing_navigation = this->ongoing_navigation();
+    auto const* ongoing_navigation_id = ongoing_navigation.get_pointer<Utf16String>();
     return ongoing_navigation_id && *ongoing_navigation_id != navigation_id
         && (has_navigation_parked_for_population(*ongoing_navigation_id) || m_queued_javascript_url_navigations.contains_slow(*ongoing_navigation_id));
 }
@@ -3459,46 +3431,9 @@ bool LocalNavigable::has_a_rendering_opportunity() const
     return page().client().has_rendering_opportunity();
 }
 
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-child-navigable-destruction
 void LocalNavigable::inform_the_navigation_api_about_child_navigable_destruction()
 {
-    // 1. Inform the navigation API about aborting navigation in navigable.
-    inform_the_navigation_api_about_aborting_navigation();
-
-    // FIXME: 2. Let navigation be navigable's active window's navigation API.
-
-    // FIXME: 3. Let traversalAPIMethodTrackers be a clone of navigation's upcoming traverse API method trackers.
-
-    // FIXME: 4. For each apiMethodTracker of traversalAPIMethodTrackers: reject the finished promise for apiMethodTracker with a new "AbortError" DOMException created in navigation's relevant realm.
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
-void LocalNavigable::inform_the_navigation_api_about_aborting_navigation()
-{
-    // 1. If this algorithm is running on navigable's active window's relevant agent's event loop, then continue on to the following steps.
-    //    Otherwise, queue a global task on the navigation and traversal task source given navigable's active window to run the following steps.
-    // NB: WebContent uses a single main-thread event loop, so the active window's relevant agent is always running on
-    //     the current event loop and we run the steps inline. Queuing here would defer the abort past the creation of
-    //     a new ongoing navigate event by a subsequent fire_a_push_replace_reload_navigate_event, causing the deferred
-    //     abort to cancel that newer event.
-
-    // AD-HOC: Not in the spec but subsequent steps will fail if the navigable doesn't have an active window.
-    if (!active_window())
-        return;
-
-    HTML::TemporaryExecutionContext execution_context { active_window()->relevant_settings_object() };
-
-    // 2. Let navigation be navigable's active window's navigation API.
-    auto navigation = active_window()->navigation();
-
-    // 3. While navigation's ongoing navigate event is not null:
-    // NOTE: This is a loop, since abort the ongoing navigation can run JavaScript (e.g., via the navigateerror event),
-    //       which might start a new navigation. Since such a newly-started navigation will be superseded by the
-    //       completion of this navigation, it gets signaled to the navigation API as aborted.
-    while (navigation->has_ongoing_navigate_event()) {
-        // 1. Abort the ongoing navigation given navigation.
-        navigation->abort_the_ongoing_navigation();
-    }
+    DOM::RustFFI::rust_html_local_navigable_inform_the_navigation_api_about_child_navigable_destruction(this);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#currently-focused-area-of-a-top-level-traversable
@@ -3693,7 +3628,7 @@ void LocalNavigable::stop_loading()
     //         is not a navigation ID, so a same-document navigate event is aborted too.
     //         See https://github.com/whatwg/html/pull/13321
     if (document->unload_counter() == 0) {
-        inform_the_navigation_api_about_aborting_navigation();
+        web_html_inform_the_navigation_api_about_aborting_navigation(this);
         if (ongoing_navigation().has<Utf16String>())
             stop_ongoing_navigation();
     }

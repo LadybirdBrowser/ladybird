@@ -296,19 +296,19 @@ void web_html_navigable_set_has_been_destroyed(HTML::Navigable* navigable)
     navigable->set_has_been_destroyed();
 }
 
-void web_html_local_navigable_stop_delaying_load_events(HTML::LocalNavigable* navigable)
+void web_html_local_navigable_report_state_to_remote_container(HTML::LocalNavigable* navigable)
 {
-    navigable->set_delaying_load_events(false);
+    navigable->report_state_to_remote_container();
+}
+
+void web_html_local_navigable_report_navigation_stopped(HTML::LocalNavigable* navigable, size_t raw_navigation_id)
+{
+    navigable->page().client().navigation_stopped(navigable->id(), Utf16String::from_raw(raw_navigation_id));
 }
 
 void web_html_local_navigable_reload(HTML::LocalNavigable* navigable)
 {
     navigable->reload();
-}
-
-void web_html_inform_the_navigation_api_about_child_navigable_destruction(HTML::LocalNavigable* navigable)
-{
-    navigable->inform_the_navigation_api_about_child_navigable_destruction();
 }
 
 HTML::Navigable* web_html_local_navigable_choose_a_navigable(HTML::LocalNavigable* navigable, size_t raw_name, bool no_opener, ActivateTab activate_tab)
@@ -333,9 +333,9 @@ void* web_html_remote_navigable_active_window_proxy(HTML::Navigable* navigable)
     return as<HTML::RemoteNavigable>(*navigable).active_window_proxy().ptr();
 }
 
-bool web_html_navigable_delays_the_load_event_of_its_container(HTML::Navigable* navigable)
+bool web_html_remote_navigable_delays_the_load_event_of_its_container(HTML::Navigable* navigable)
 {
-    return navigable->delays_the_load_event_of_its_container();
+    return as<HTML::RemoteNavigable>(*navigable).delays_the_load_event_of_its_container();
 }
 
 static_assert(to_underlying(NavigationHistoryBehavior::Auto) == to_underlying(Bindings::NavigationHistoryBehavior::Auto));

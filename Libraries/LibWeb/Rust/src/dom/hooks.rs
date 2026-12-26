@@ -55,7 +55,7 @@ use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
     KeyboardActivationStep,
 };
-use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
+use crate::html::navigable::{LocalNavigableRef, NavigableRef, RawLocalNavigableRef, UserNavigationInvolvement};
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
 use crate::stage::MainThread;
 
@@ -651,6 +651,8 @@ pub struct ElementStepHooks {
     pub finalize_canvas: extern "C" fn(canvas: RawNodeRef),
     /// See [`create_a_new_browsing_context_and_document`].
     pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
+    /// See [`inform_the_navigation_api_about_aborting_navigation`].
+    pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
 }
 
 /// The registered table, which C++ sets once, before any node exists, and never changes after that.
@@ -938,6 +940,16 @@ pub(crate) fn create_a_new_browsing_context_and_document(
         .create_a_new_browsing_context_and_document)(embedder);
     // SAFETY: The bindings give a live document.
     unsafe { NodeRef::from_cell(document.as_ref(), main_thread) }
+}
+
+/// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
+pub(crate) fn inform_the_navigation_api_about_aborting_navigation(
+    main_thread: &mut MainThread<'_>,
+    navigable: LocalNavigableRef,
+) {
+    (hooks(main_thread)
+        .element_steps
+        .inform_the_navigation_api_about_aborting_navigation)(navigable);
 }
 
 /// Registers the DOM's callbacks.

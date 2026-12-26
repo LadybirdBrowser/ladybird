@@ -23,7 +23,6 @@
 #include <LibGC/WeakHashSet.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/NavigablePresenter.h>
-#include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/ApplyHistoryStep.h>
@@ -129,7 +128,7 @@ public:
     void set_root_container_state(ReplicatedContainerState);
     void set_parent_compositor_context(Optional<Web::CompositorContextId>);
 
-    bool is_closing() const { return m_closing; }
+    bool is_closing() const { return m_local_core.is_closing; }
     void set_closing(bool value);
     void report_hosted_state();
     void report_opener_browsing_context();
@@ -142,7 +141,7 @@ public:
 
     void set_delaying_load_events(bool value);
     void stop_delaying_load_events_for_navigation(Utf16String const& navigation_id);
-    bool is_delaying_load_events() const { return m_is_delaying_load_events; }
+    bool is_delaying_load_events() const { return m_local_core.is_delaying_load_events; }
 
     RefPtr<SessionHistoryEntry> active_session_history_entry() const;
     void set_active_session_history_entry(RefPtr<SessionHistoryEntry>);
@@ -205,15 +204,13 @@ public:
     GC::Ptr<Navigable> find_a_navigable_by_target_name(Utf16View name);
     bool is_familiar_with(Navigable&);
 
-    void inform_the_navigation_api_about_aborting_navigation();
-
     enum class Traversal {
         Tag
     };
 
-    Variant<Empty, Traversal, Utf16String> ongoing_navigation() const { return m_ongoing_navigation; }
-    void set_ongoing_navigation(Variant<Empty, Traversal, Utf16String> ongoing_navigation);
-    void set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> ongoing_navigation);
+    Variant<Empty, Traversal, Utf16String> ongoing_navigation() const;
+    void set_ongoing_navigation(Variant<Empty, Traversal, Utf16String> const&);
+    void set_ongoing_navigation_without_informing_navigation_api(Variant<Empty, Traversal, Utf16String> const&);
     // Sets the ongoing navigation to null, and tells the UI process of a navigation ID that this stops.
     void stop_ongoing_navigation();
     void clear_ongoing_history_traversal();
@@ -494,16 +491,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
     RefPtr<SessionHistoryEntry> m_active_session_history_entry;
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
-    Variant<Empty, Traversal, Utf16String> m_ongoing_navigation;
-
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
-    bool m_closing { false };
-
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#delaying-load-events-mode
-    bool m_is_delaying_load_events { false };
-    Optional<DOM::DocumentLoadEventDelayer> m_container_document_load_event_delayer;
 
     NavigationObserver::NavigationObserversList m_navigation_observers;
 

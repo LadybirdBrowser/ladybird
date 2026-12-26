@@ -37,7 +37,6 @@ bool web_html_navigable_container_name_is(Navigable const&, FlatPtr name);
 void web_html_navigable_set_target_name(LocalNavigable&, FlatPtr name);
 Navigable* web_html_navigable_choose_a_navigable(LocalNavigable&, FlatPtr name, bool no_opener, bool popup, i32 const* width, i32 const* height, i32 const* screen_x, i32 const* screen_y, WindowType*);
 void web_html_remote_navigable_request_set_opener(RemoteNavigable&, Navigable const& opener);
-bool web_html_navigable_is_closing(LocalNavigable const&);
 void web_html_navigable_set_closing(LocalNavigable&, bool);
 bool web_html_navigable_is_script_closable(LocalNavigable&);
 bool web_html_navigable_is_familiar_with(LocalNavigable&, Navigable&);
@@ -136,11 +135,6 @@ void web_html_navigable_set_target_name(LocalNavigable& navigable, FlatPtr raw_n
     auto name = Utf16String::from_raw(raw_name);
     navigable.active_session_history_entry()->document_state()->set_navigable_target_name(name);
     navigable.page().client().page_did_set_navigable_target_name(navigable.id(), navigable.active_document()->id(), name);
-}
-
-bool web_html_navigable_is_closing(LocalNavigable const& navigable)
-{
-    return navigable.is_closing();
 }
 
 void web_html_navigable_set_closing(LocalNavigable& navigable, bool is_closing)

@@ -34,8 +34,10 @@ use super::window_proxy::WindowProxyCore;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
+use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
-use crate::dom::node_core::{DocumentMember, NodeMember};
+use crate::dom::node_core::{DocumentLoadingFlag, DocumentMember, NodeMember};
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::dom::prefix::OpaqueCxx;
 use crate::dom::trace::WrappableMember;
@@ -56,9 +58,10 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveNavigable,
     );
-    fn web_html_local_navigable_stop_delaying_load_events(navigable: RawLocalNavigableRef);
-    fn web_html_inform_the_navigation_api_about_child_navigable_destruction(navigable: RawLocalNavigableRef);
-    fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: RawLocalNavigableRef);
+    fn web_html_local_navigable_report_state_to_remote_container(navigable: RawLocalNavigableRef);
+    /// Tells the Hub process that the navigation of `navigable` with the ID `navigation_id`, the raw word of a string,
+    /// stopped.
+    fn web_html_local_navigable_report_navigation_stopped(navigable: RawLocalNavigableRef, navigation_id: usize);
     /// The first return value of applying the rules for choosing a navigable, or null. `name` is the raw word of a string.
     fn web_html_local_navigable_choose_a_navigable(
         navigable: RawLocalNavigableRef,
@@ -68,7 +71,8 @@ unsafe extern "C" {
     ) -> RawNullableNavigableRef;
     /// The active HTML::WindowProxy of `navigable`, which must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_window_proxy(navigable: RawNavigableRef) -> *mut c_void;
-    fn web_html_navigable_delays_the_load_event_of_its_container(navigable: RawNavigableRef) -> bool;
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_delays_the_load_event_of_its_container(navigable: RawNavigableRef) -> bool;
     /// Calls `receive` with the URL of the active document of `navigable`, which must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_url(
         navigable: RawNavigableRef,
@@ -328,12 +332,53 @@ pub struct NavigablePrefix {
     page: OpaqueCxx<u64, 1>,
 }
 
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OngoingNavigation {
+    NavigationId(Utf16String),
+    Traversal,
+}
+
+#[repr(transparent)]
+pub struct OngoingNavigationField(Cell<Option<Box<OngoingNavigation>>>);
+
+const _: () = assert!(size_of::<OngoingNavigationField>() == size_of::<*const c_void>());
+
+impl OngoingNavigationField {
+    fn get(&self) -> Option<OngoingNavigation> {
+        let ongoing_navigation = self.0.take();
+        let copy = ongoing_navigation.as_deref().cloned();
+        self.0.set(ongoing_navigation);
+        copy
+    }
+
+    fn set(&self, ongoing_navigation: Option<OngoingNavigation>) {
+        self.0.set(ongoing_navigation.map(Box::new));
+    }
+}
+
+#[repr(transparent)]
+pub struct LoadEventDelayerField(Cell<Option<Box<DocumentLoadEventDelayer>>>);
+
+const _: () = assert!(size_of::<LoadEventDelayerField>() == size_of::<*const c_void>());
+
 #[derive(Trace)]
 #[repr(C)]
 pub struct LocalNavigableCore {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     // AD-HOC: Held here rather than by the active session history entry.
     active_document: DocumentMember,
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
+    #[gc(untraced)]
+    ongoing_navigation: OngoingNavigationField,
+    #[gc(untraced)]
+    container_document_load_event_delayer: LoadEventDelayerField,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#delaying-load-events-mode
+    #[gc(untraced)]
+    is_delaying_load_events: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
+    #[gc(untraced)]
+    is_closing: Cell<bool>,
 }
 
 /// The start of every HTML::LocalNavigable.
@@ -574,9 +619,38 @@ impl NavigableRef {
         }
     }
 
+    /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#potentially-delays-the-load-event
     pub(super) fn delays_the_load_event_of_its_container(self) -> bool {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_delays_the_load_event_of_its_container(self) }
+        let Some(navigable) = self.as_local() else {
+            // SAFETY: The navigable is live, and another process hosts it.
+            return unsafe { web_html_remote_navigable_delays_the_load_event_of_its_container(self) };
+        };
+
+        // AD-HOC: A destroyed document leaves its navigable without an active document until the next one is activated
+        //         or the navigable itself goes away, which the specification has no state for. A document that does not
+        //         exist is not ready for post-load tasks.
+        let Some(document) = navigable.active_document() else {
+            return true;
+        };
+
+        // - element's content navigable's active document is not ready for post-load tasks;
+        // AD-HOC: A document whose parser was aborted never becomes ready for post-load tasks, since only parsing to the
+        //         end makes it ready, so it would delay its container's load event forever. It stops delaying it instead.
+        if !document.document_core().is_ready_for_post_load_tasks()
+            && !document
+                .document_core()
+                .has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted)
+        {
+            return true;
+        }
+
+        // - element's content navigable's is delaying load events is true; or
+        if navigable.local_core().is_delaying_load_events.get() {
+            return true;
+        }
+
+        // - anything is delaying the load event of element's content navigable's active document.
+        anything_is_delaying_the_load_event(document)
     }
 
     fn one_permitted_sandboxed_navigator(self) -> Option<NavigableRef> {
@@ -634,24 +708,91 @@ impl LocalNavigableRef {
             .into()
     }
 
-    /// Clears the "is delaying load events" flag of the navigable.
-    pub(super) fn stop_delaying_load_events(self) {
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-closing
+    pub fn is_closing(self) -> bool {
+        self.local_core().is_closing.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#delaying-load-events-mode
+    pub(super) fn set_delaying_load_events(self, is_delaying_load_events: bool) {
+        self.local_core().is_delaying_load_events.set(is_delaying_load_events);
+
+        // NB: The container document's load event waits on this flag where that document lives: through a delayer when the
+        //     document is here, and through the replicated state when it is in another process.
+        let delayer = if !is_delaying_load_events {
+            None
+        } else if let Some(document) = self.container_document() {
+            Some(Box::new(DocumentLoadEventDelayer::new(document)))
+        } else {
+            assert!(self.parent().is_some_and(|parent| parent.as_local().is_none()));
+            None
+        };
+        self.local_core().container_document_load_event_delayer.0.set(delayer);
         // SAFETY: The navigable is live.
-        unsafe { web_html_local_navigable_stop_delaying_load_events(self) };
+        unsafe { web_html_local_navigable_report_state_to_remote_container(self) };
+    }
+
+    // AD-HOC: The spec leaves "is delaying load events" alone when a superseded navigation is dropped; we clear it there
+    //         so a dropped navigation does not delay the load event forever. The flag is the navigable's, though, so only
+    //         clear it when no newer navigation is ongoing: that one set it as it started and clears it as it ends.
+    fn stop_delaying_load_events_for_navigation(self, navigation_id: &Utf16String) {
+        if let Some(OngoingNavigation::NavigationId(ongoing_navigation_id)) = self.ongoing_navigation()
+            && ongoing_navigation_id != *navigation_id
+        {
+            return;
+        }
+        self.set_delaying_load_events(false);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
+    pub fn ongoing_navigation(self) -> Option<OngoingNavigation> {
+        self.local_core().ongoing_navigation.get()
+    }
+
+    /// Can run script.
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#set-the-ongoing-navigation
+    fn set_the_ongoing_navigation(self, main_thread: &mut MainThread<'_>, new_value: Option<OngoingNavigation>) {
+        // 1. If navigable's ongoing navigation is equal to newValue, then return.
+        if self.ongoing_navigation() == new_value {
+            return;
+        }
+
+        // 2. Inform the navigation API about aborting navigation given navigable.
+        self.inform_the_navigation_api_about_aborting_navigation(main_thread);
+
+        // 3. Set navigable's ongoing navigation to newValue.
+        self.local_core().ongoing_navigation.set(new_value);
+    }
+
+    /// Can run script. Sets the ongoing navigation to null, and tells the Hub process of a navigation ID that this stops.
+    pub(super) fn stop_ongoing_navigation(self, main_thread: &mut MainThread<'_>) {
+        let stopped_navigation = self.ongoing_navigation();
+        self.set_the_ongoing_navigation(main_thread, None);
+        if let Some(OngoingNavigation::NavigationId(navigation_id)) = stopped_navigation {
+            self.stop_delaying_load_events_for_navigation(&navigation_id);
+            // SAFETY: The navigable is live, and the string lives for the call.
+            unsafe { web_html_local_navigable_report_navigation_stopped(self, navigation_id.raw_identity()) };
+        }
     }
 
     /// Can run script.
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-aborting-navigation
-    pub(super) fn inform_the_navigation_api_about_aborting_navigation(self, _: &mut MainThread<'_>) {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_inform_the_navigation_api_about_aborting_navigation(self) };
+    pub(super) fn inform_the_navigation_api_about_aborting_navigation(self, main_thread: &mut MainThread<'_>) {
+        hooks::inform_the_navigation_api_about_aborting_navigation(main_thread, self);
     }
 
     /// Can run script.
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#inform-the-navigation-api-about-child-navigable-destruction
-    pub(super) fn inform_the_navigation_api_about_child_navigable_destruction(self, _: &mut MainThread<'_>) {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_inform_the_navigation_api_about_child_navigable_destruction(self) };
+    pub(super) fn inform_the_navigation_api_about_child_navigable_destruction(self, main_thread: &mut MainThread<'_>) {
+        // 1. Inform the navigation API about aborting navigation in navigable.
+        self.inform_the_navigation_api_about_aborting_navigation(main_thread);
+
+        // FIXME: 2. Let navigation be navigable's active window's navigation API.
+
+        // FIXME: 3. Let traversalAPIMethodTrackers be a clone of navigation's upcoming traverse API method trackers.
+
+        // FIXME: 4. For each apiMethodTracker of traversalAPIMethodTrackers: reject the finished promise for
+        //           apiMethodTracker with a new "AbortError" DOMException created in navigation's relevant realm.
     }
 }
 
@@ -1007,6 +1148,151 @@ pub unsafe extern "C" fn rust_html_trace_navigable(core: &NavigableCore, visitor
 pub unsafe extern "C" fn rust_html_trace_local_navigable(core: &LocalNavigableCore, visitor: *mut GCVisitor) {
     // SAFETY: Guaranteed by the caller.
     core.trace(&mut unsafe { libgc_api::Visitor::from_raw(visitor) });
+}
+
+/// # Safety
+///
+/// `core` must be the core of a local navigable that is being finalized, on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_finalize_local_navigable(core: &LocalNavigableCore) {
+    core.ongoing_navigation.set(None);
+    core.container_document_load_event_delayer.0.set(None);
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OngoingNavigationKind {
+    Null,
+    Traversal,
+    NavigationId,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FfiOngoingNavigation {
+    kind: OngoingNavigationKind,
+    /// The raw word of a string, if `kind` is NavigationId.
+    navigation_id: usize,
+}
+
+impl FfiOngoingNavigation {
+    /// # Safety
+    ///
+    /// The navigation ID must be live if there is one.
+    unsafe fn to_ongoing_navigation(self) -> Option<OngoingNavigation> {
+        match self.kind {
+            OngoingNavigationKind::Null => None,
+            OngoingNavigationKind::Traversal => Some(OngoingNavigation::Traversal),
+            // SAFETY: Guaranteed by the caller.
+            OngoingNavigationKind::NavigationId => Some(OngoingNavigation::NavigationId(unsafe {
+                Utf16String::from_raw_borrowed(self.navigation_id)
+            })),
+        }
+    }
+}
+
+/// Lends the ongoing navigation until it is set.
+///
+/// # Safety
+///
+/// `navigable` must be a live HTML::LocalNavigable, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_ongoing_navigation(
+    navigable: RawLocalNavigableRef,
+) -> FfiOngoingNavigation {
+    let (kind, navigation_id) = match navigable.ongoing_navigation() {
+        None => (OngoingNavigationKind::Null, 0),
+        Some(OngoingNavigation::Traversal) => (OngoingNavigationKind::Traversal, 0),
+        Some(OngoingNavigation::NavigationId(navigation_id)) => {
+            (OngoingNavigationKind::NavigationId, navigation_id.raw_identity())
+        }
+    };
+    FfiOngoingNavigation { kind, navigation_id }
+}
+
+/// Can run script.
+///
+/// # Safety
+///
+/// As for [`rust_html_local_navigable_ongoing_navigation`], and `new_value` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_set_the_ongoing_navigation(
+    navigable: RawLocalNavigableRef,
+    new_value: FfiOngoingNavigation,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, new_value) = unsafe { (main_thread(), new_value.to_ongoing_navigation()) };
+    navigable.set_the_ongoing_navigation(&mut main_thread, new_value);
+}
+
+/// # Safety
+///
+/// As for [`rust_html_local_navigable_set_the_ongoing_navigation`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_set_ongoing_navigation_without_informing_navigation_api(
+    navigable: RawLocalNavigableRef,
+    new_value: FfiOngoingNavigation,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let new_value = unsafe { new_value.to_ongoing_navigation() };
+    navigable.local_core().ongoing_navigation.set(new_value);
+}
+
+/// Can run script.
+///
+/// # Safety
+///
+/// As for [`rust_html_local_navigable_ongoing_navigation`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_stop_ongoing_navigation(navigable: RawLocalNavigableRef) {
+    // SAFETY: Guaranteed by the caller.
+    navigable.stop_ongoing_navigation(&mut unsafe { main_thread() });
+}
+
+/// Can run script.
+///
+/// # Safety
+///
+/// As for [`rust_html_local_navigable_ongoing_navigation`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_inform_the_navigation_api_about_child_navigable_destruction(
+    navigable: RawLocalNavigableRef,
+) {
+    // SAFETY: Guaranteed by the caller.
+    navigable.inform_the_navigation_api_about_child_navigable_destruction(&mut unsafe { main_thread() });
+}
+
+/// # Safety
+///
+/// As for [`rust_html_local_navigable_ongoing_navigation`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_set_delaying_load_events(
+    navigable: RawLocalNavigableRef,
+    is_delaying_load_events: bool,
+) {
+    navigable.set_delaying_load_events(is_delaying_load_events);
+}
+
+/// # Safety
+///
+/// As for [`rust_html_local_navigable_ongoing_navigation`], and `navigation_id` must be the raw word of a live string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_local_navigable_stop_delaying_load_events_for_navigation(
+    navigable: RawLocalNavigableRef,
+    navigation_id: usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    navigable.stop_delaying_load_events_for_navigation(&unsafe { Utf16String::from_raw_borrowed(navigation_id) });
+}
+
+/// # Safety
+///
+/// `navigable` must be a live HTML::Navigable, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_delays_the_load_event_of_its_container(
+    navigable: RawNavigableRef,
+) -> bool {
+    navigable.delays_the_load_event_of_its_container()
 }
 
 /// # Safety

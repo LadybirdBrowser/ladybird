@@ -5523,8 +5523,6 @@ void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
-void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
-bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
 }
 
 // NB: The entry global object's associated Document. The entry global object is the global object of the entry
@@ -5565,16 +5563,6 @@ void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* do
 {
     if (WebDriver::BiDi::is_active())
         document->set_during_loading_navigation_id_for_webdriver_bidi(Utf16String::from_utf8(Crypto::generate_random_uuid()));
-}
-
-void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable* navigable)
-{
-    navigable->inform_the_navigation_api_about_aborting_navigation();
-}
-
-bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const* navigable)
-{
-    return navigable->ongoing_navigation().has<Utf16String>();
 }
 
 }
@@ -5773,11 +5761,6 @@ void web_html_local_navigable_for_each_child_navigable(HTML::LocalNavigable* nav
 {
     for (auto& child_navigable : navigable->child_navigables())
         receive(context, child_navigable.ptr());
-}
-
-void web_html_local_navigable_stop_ongoing_navigation(HTML::LocalNavigable* navigable)
-{
-    navigable->stop_ongoing_navigation();
 }
 
 void web_html_request_remote_document_abort(Node* document, HTML::Navigable* navigable)
