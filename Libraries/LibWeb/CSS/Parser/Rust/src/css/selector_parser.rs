@@ -475,6 +475,14 @@ impl<'a> SelectorParser<'a> {
                 }
                 break;
             }
+            // https://drafts.csswg.org/selectors-4/#pseudo-element-structure
+            // NB: A logical combination cannot use a combinator to leave these pseudo-elements.
+            if self
+                .compound_pseudo_element
+                .is_some_and(|element| element.kind.only_allows_logical_pseudo_classes())
+            {
+                return Err(());
+            }
             // https://drafts.csswg.org/selectors-4/#logical-combination
             // INTEROP: Chromium and Firefox require the arguments of :is(), :where() and :not() to be
             //          compound selectors inside :host() and ::slotted().
@@ -1212,18 +1220,7 @@ impl<'a> SelectorParser<'a> {
         }
 
         match pseudo_element.kind {
-            // INTEROP: Browsers only allow logical combinations of selectors that are themselves valid
-            //          in this position. :is() and :where() have forgiving lists.
-            PseudoElementType::Before
-            | PseudoElementType::After
-            | PseudoElementType::FirstLetter
-            | PseudoElementType::FirstLine
-            | PseudoElementType::Marker
-            | PseudoElementType::Backdrop
-            | PseudoElementType::Slotted
-            | PseudoElementType::Highlight
-            | PseudoElementType::Selection
-            | PseudoElementType::SpellingError => false,
+            kind if kind.only_allows_logical_pseudo_classes() => false,
             // INTEROP: Only user action pseudo-classes can directly follow these form control pseudo-elements.
             PseudoElementType::FileSelectorButton
             | PseudoElementType::Placeholder
