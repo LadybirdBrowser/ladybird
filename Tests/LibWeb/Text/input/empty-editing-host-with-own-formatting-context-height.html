@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    [data-name] { line-height: 24px; padding: 8px; }
+    [data-name] > div { height: 10px; }
+</style>
+<div contenteditable data-name="overflow: auto" style="overflow: auto"></div>
+<div contenteditable data-name="display: flow-root" style="display: flow-root"></div>
+<div contenteditable data-name="display: inline-block" style="display: inline-block; width: 50px"></div>
+<div style="display: flex"><div contenteditable data-name="flex item" style="flex: 1"></div></div>
+<div style="display: grid"><div contenteditable data-name="grid item"></div></div>
+<div contenteditable data-name="float" style="float: left"></div>
+<div contenteditable data-name="position: absolute" style="position: absolute"></div>
+<div contenteditable data-name="with a block child" style="overflow: auto"><div></div></div>
+<div data-name="not editable" style="overflow: auto"></div>
+<div contenteditable data-name="contain: size" style="contain: size"></div>
+<div contenteditable data-name="emptied" id="emptied" style="overflow: auto">text<br>text</div>
+<div contenteditable id="columns" style="columns: 2; line-height: 24px"><h2 style="column-span: all; margin: 0">Spanner</h2></div>
+<script>
+    test(() => {
+        document.body.offsetHeight;
+        document.getElementById("emptied").replaceChildren();
+        for (const element of document.querySelectorAll("[data-name]"))
+            println(`${element.dataset.name}: ${element.offsetHeight}`);
+        const columns = document.getElementById("columns");
+        println(`space above a spanner: ${columns.firstChild.getBoundingClientRect().top - columns.getBoundingClientRect().top}`);
+    });
+</script>

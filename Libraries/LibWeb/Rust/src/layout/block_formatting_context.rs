@@ -9350,6 +9350,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             )
         };
         self.last_in_flow_child_of_root.set(children_summary.last_in_flow_child);
+        let is_empty_editing_host = root_facts.is_editing_host()
+            && self.run.fragmentainer.is_none()
+            && !root_facts.node_has_size_containment()
+            && !children_summary.has_in_flow_content_edge()
+            && self.margin_state().collapsed_margin_at_block_end_of(&root_facts) == CssPixels::default();
         if let Some(lines) = children_summary.lines.take() {
             *self.root_lines.borrow_mut() = used_values::LineDataState::Building(Box::new(lines));
         }
@@ -9361,7 +9366,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let mut baselines = children_summary.baselines;
         // NB: The box that holds the editable text of a text input has no text in it before the input has a value. It
         //     has the baselines of the one empty line that text would make, which the input takes its own from.
-        if baselines.first.is_none() && root_facts.produces_line_box_fragment_when_empty() {
+        if baselines.first.is_none() && (root_facts.produces_line_box_fragment_when_empty() || is_empty_editing_host) {
             let style = self.style(self.run.box_);
             let line_height = style.line_height();
             let baseline = line_builder::LineBuilder::baseline_for_style(style, line_height)
@@ -10314,6 +10319,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.run.box_,
             self.last_in_flow_child_of_root.get(),
             honors_size_containment,
+            self.run.fragmentainer.is_none(),
             (!line_clamp_reached)
                 .then_some(self.lowest_floating_descendant_bottom_margin_edge.get())
                 .flatten(),
@@ -10508,12 +10514,14 @@ pub(crate) fn margins_can_collapse_through_box_itself(
 }
 
 // https://www.w3.org/TR/CSS22/visudet.html#root-height
+#[expect(clippy::too_many_arguments)]
 pub(crate) fn automatic_block_size_for_bfc_root(
     root_last_line: Option<inline_content::LineRecord>,
     pass: LayoutPass<'_>,
     root: Node,
     last_in_flow_child: Option<LastInFlowChild>,
     honors_size_containment: bool,
+    applies_editing_host_floor: bool,
     lowest_floating_descendant_bottom_margin_edge: Option<CssPixels>,
     trailing_collapsed_margin: Option<CssPixels>,
 ) -> CssPixels {
@@ -10561,8 +10569,13 @@ pub(crate) fn automatic_block_size_for_bfc_root(
             );
         } else {
             // Where margins collapse through every in-flow child, their collapsed margin starts at the top content edge.
-            bottom = trailing_collapsed_margin;
+            bottom = trailing_collapsed_margin.filter(|margin| *margin != CssPixels::default());
         }
+    }
+    // AD-HOC: An empty editing host is as tall as a line.
+    //         Relevant issue: https://github.com/w3c/editing/issues/70
+    if bottom.is_none() && facts.is_editing_host() && applies_editing_host_floor && !facts.node_has_size_containment() {
+        bottom = Some(facts.style().line_height());
     }
     // In addition, if the element has any floating descendants
     // whose bottom margin edge is below the element's bottom content edge,

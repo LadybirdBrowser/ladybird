@@ -3334,7 +3334,9 @@ pub(super) fn empty_root_needs_no_formatting_context_algorithm(
         // NB: A box that has the baselines of an empty line while it has no content takes them from the algorithm.
         FormattingContextType::Block => {
             let facts = NodeFacts::new(pass, box_);
-            !facts.display().is_math_inside() && !facts.produces_line_box_fragment_when_empty()
+            !facts.display().is_math_inside()
+                && !facts.produces_line_box_fragment_when_empty()
+                && !facts.is_editing_host()
         }
         FormattingContextType::Flex => {
             !float_flex_container_resolves_its_own_automatic_block_size(input)
@@ -3930,6 +3932,7 @@ fn is_empty_atomic_block_sized_in_parent_run(
         )
         && created_fc_type == Some(FormattingContextType::Block)
         && run.pass.first_child(child).is_invalid()
+        && !facts.is_editing_host()
 }
 
 fn is_empty_item_sized_in_parent_run(
