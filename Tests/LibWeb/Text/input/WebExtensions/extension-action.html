@@ -56,6 +56,9 @@
             await printState("with the icon of the manifest");
             await run("badge color");
             await printState("with a transparent badge");
+            await run("window values");
+            await printState("window overrides");
+            await run("reset window");
             await run("popup");
             println(`click with a popup: "${await internals.clickExtensionAction(id)}"`);
             // NB: The popup is open at once, and has the URL of its document once that loads.

@@ -287,6 +287,8 @@ mod tests {
                         function,
                         arguments: &[details],
                         tab_ids: &[7],
+                        model: &super::super::window_model::WindowModel::new(),
+                        current_window: None,
                     },
                 )
                 .unwrap()
@@ -324,6 +326,8 @@ mod tests {
                             function,
                             arguments: &[details],
                             tab_ids: &[7],
+                            model: &super::super::window_model::WindowModel::new(),
+                            current_window: None,
                         },
                     )
                     .unwrap()

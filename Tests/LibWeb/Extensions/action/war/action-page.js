@@ -208,6 +208,33 @@ const commands = {
         });
         return [`without a click: ${await request()}`];
     },
+    async "window values"(tabId) {
+        const { windowId } = await browser.tabs.get(tabId);
+        const action = browser.action;
+        const error = await describe(action.setTitle({ windowId, title: "Window" }));
+        if (error) return [error];
+        await action.setBadgeText({ windowId, text: "9" });
+        await action.setPopup({ windowId, popup: "war/action-page.html?window" });
+        const lines = [
+            `window title: ${await describe(action.getTitle({ windowId: browser.windows.WINDOW_ID_CURRENT }))}`,
+            `tab overrides window: ${await describe(action.getTitle({ tabId }))}`,
+            `global unchanged: ${await describe(action.getTitle({}))}`,
+            `both IDs: ${await describe(action.getBadgeText({ windowId, tabId }))}`,
+        ];
+        await action.setTitle({ tabId, title: null });
+        await action.setBadgeText({ tabId, text: null });
+        lines.push(`window badge in tab: ${await describe(action.getBadgeText({ tabId }))}`);
+        return lines;
+    },
+    async "reset window"(tabId) {
+        const windowId = browser.windows.WINDOW_ID_CURRENT;
+        const action = browser.action;
+        const error = await describe(action.setTitle({ windowId, title: null }));
+        if (error) return [error];
+        await action.setBadgeText({ windowId, text: null });
+        await action.setPopup({ windowId, popup: null });
+        return [`tab after clearing window: ${await describe(action.getTitle({ tabId }))}`];
+    },
     async popup(tabId) {
         const lines = [`popup: ${await describe(browser.action.getPopup({ tabId }))}`];
         await browser.action.setPopup({ popup: browser.runtime.getURL("war/action-page.html?popup"), tabId });
@@ -215,7 +242,7 @@ const commands = {
         lines.push(`global popup: ${await describe(browser.action.getPopup({}))}`);
         lines.push(`outside popup: ${await describe(browser.action.setPopup({ popup: "https://example.com/" }))}`);
         lines.push(`missing tab: ${await describe(browser.action.setPopup({ popup: "", tabId: 1e9 }))}`);
-        lines.push(`window: ${await describe(browser.action.getPopup({ windowId: 1 }))}`);
+        lines.push(`missing window: ${await describe(browser.action.getPopup({ windowId: 1e9 }))}`);
         return lines.map(line => line.replaceAll(location.origin, "<base>"));
     },
     async "no popup"(tabId) {

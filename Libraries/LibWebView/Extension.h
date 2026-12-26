@@ -467,7 +467,8 @@ public:
     void duplicate_tab_values(u64 source, u64 destination);
     void keep_session_values(u64 source, bool is_window);
     void release_session_values(u64 source, bool is_window, Optional<u64> destination);
-    void did_change_placement(FFI::FfiPlacementEvent const&);
+    // Returns whether the toolbar needs the new values of a tab that changed windows or became active.
+    bool did_change_placement(FFI::FfiPlacementEvent const&);
     bool has_side_panel_registration(u64 window_id, Optional<u64> tab_id) const;
     bool has_sidebar() const { return has_sidebar_action() || has_side_panel_permission(); }
     Optional<String> const& action_icon_url_path(Web::CSS::PreferredColorScheme) const;
@@ -480,7 +481,7 @@ public:
 
     // Runs the function of the action API that a page of the extension called, with its arguments as a JSON array. The
     // tabs are those that the extension sees.
-    ExtensionActionAnswer handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids);
+    ExtensionActionAnswer handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids, Optional<u64> current_window = {});
     // The name of the API of the extension's toolbar button, if it has one: action, browserAction or pageAction.
     Optional<String> action_namespace() const;
     // The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.

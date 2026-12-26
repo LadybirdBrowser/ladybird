@@ -33,12 +33,19 @@ rgba(0, 0, 255, 0.5): undefined, [0,0,255,128]
 transparent: undefined, [0,0,0,0]
 nope: error: The color is not a color, [0,0,0,0]
 with a transparent badge: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[0,0,0,0],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null}
+window title: "Window"
+tab overrides window: "Tab"
+global unchanged: "Global"
+both IDs: error: Only one of tabId and windowId can be specified.
+window badge in tab: "9"
+window overrides: {"title":"Window","badgeText":"9","badgeBackgroundColor":[0,0,0,0],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":"moz-extension://<uuid>/war/action-page.html?window"}
+tab after clearing window: "Global"
 popup: ""
 popup of the tab: "<base>/war/action-page.html?popup"
 global popup: ""
 outside popup: error: The popup is not a file of the extension
 missing tab: error: No tab with ID 1000000000
-window: error: windowId is not supported
+missing window: error: Invalid window ID: 1000000000
 click with a popup: ""
 popup opened: ?popup
 popup: ""

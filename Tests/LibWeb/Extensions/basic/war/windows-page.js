@@ -178,6 +178,11 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     own.tabs.add(other);
     const secondWindow = (await waitFor(is("tabs.onCreated", other))).tab.windowId;
     own.windows.add(secondWindow);
+    const action = browser.browserAction;
+    await action.setTitle({ windowId: firstWindow, title: "First" });
+    await action.setTitle({ windowId: secondWindow, title: "Second" });
+    await action.setBadgeText({ tabId: foreground, text: "Tab" });
+    report(`action before move: ${await action.getTitle({ tabId: foreground })}`);
     let after;
     const beforeMove = events.length;
     await sendReport({ window: second.window, tabs: [other, foreground], current: 1 });
@@ -189,6 +194,10 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     report(
         `detached: from the first window ${movedOut.oldWindowId === firstWindow}, position ${movedOut.oldPosition}; attached: to the second window ${movedIn.newWindowId === secondWindow}, position ${movedIn.newPosition}`
     );
+    report(
+        `action after move: ${await action.getTitle({ tabId: foreground })}, badge ${await action.getBadgeText({ tabId: foreground })}`
+    );
+    report(`action left behind: ${await action.getTitle({ tabId: tab.id })}`);
     const order = name =>
         events.findIndex(
             (each, index) => index >= beforeMove && each.name === name && each.details.tabId === foreground
@@ -262,6 +271,8 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     const removedFirst = await waitFor(is("tabs.onRemoved", other), after);
     await waitFor(is("tabs.onRemoved", foreground), after);
     await waitFor((name, details) => name === "windows.onRemoved" && details.windowId === secondWindow, after);
+    const closedTitle = await describe(action.getTitle({ windowId: secondWindow }));
+    report(`action in closed window: ${String(closedTitle).replace(secondWindow, "ID")}`);
     report(
         `window closed first: removed from its window ${removedFirst.windowId === secondWindow}, window closing ${removedFirst.isWindowClosing}`
     );

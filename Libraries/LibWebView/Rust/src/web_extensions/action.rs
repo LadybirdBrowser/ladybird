@@ -10,8 +10,8 @@
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
 //!
-//! Each value has a global default, which the manifest gives until the extension sets another, and may have a value
-//! for each tab, which a tab keeps until its next navigation to another document.
+//! Each value has a global default, which the manifest gives until the extension sets another. A window may
+//! override it, and each tab may override that until its next navigation to another document.
 //!
 //! Icons come as pixels: the page that calls setIcon() decodes the images of its paths itself, so that the Hub never
 //! decodes the images of an extension. The page also scales each image down to a size that the toolbar can use, and
@@ -29,9 +29,11 @@ use super::manifest::Manifest;
 use super::parse_url;
 use super::popup;
 use super::registry::Extension;
-use super::tabs::{bounded_title, details};
+use super::tabs::{Caller, bounded_title, details};
 use super::toolbar;
 use super::ui_text::{self, MAX_BADGE_LENGTH, MAX_TITLE_LENGTH};
+use super::window_model::WindowModel;
+use super::windows;
 
 /// The widest and the tallest icon that setIcon() takes, in pixels.
 // NB: The page scales the images that it sends to fit twice the toolbar's icons, which is less than this.
@@ -64,8 +66,7 @@ pub struct ActionIcon {
 
 static NEXT_ICON_SERIAL: AtomicU64 = AtomicU64::new(1);
 
-/// The values of the button for a tab, or its global defaults. A value that is not set is that of the global defaults,
-/// or that of the manifest.
+/// The values set for a tab, a window or the whole extension.
 #[derive(Clone, Debug, Default)]
 struct Values {
     title: Option<String>,
@@ -107,6 +108,8 @@ pub struct Request<'a> {
     pub function: &'a str,
     pub arguments: &'a [Value],
     pub tab_ids: &'a [u64],
+    pub model: &'a WindowModel,
+    pub current_window: Option<u64>,
 }
 
 /// What a request gives: the result of the call, and whether what the button shows may have changed.
@@ -139,20 +142,65 @@ pub struct ActionState {
     // NB: A page action shows for no tab until the extension shows it.
     manifest_enabled: bool,
     global: Values,
+    windows: HashMap<u64, Values>,
     tabs: HashMap<u64, Values>,
 }
 
-// The tab that the details name with tabId, if they name one. Values without one are the global defaults.
-fn tab_of(details: Option<&Map<String, Value>>, tab_ids: &[u64]) -> Result<Option<u64>, String> {
-    let Some(details) = details else {
-        return Ok(None);
-    };
-    if details.get("windowId").is_some_and(|window_id| !window_id.is_null()) {
-        return Err("windowId is not supported".to_owned());
+/// The most specific target named by the request, with the window to inherit from for a tab.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Target {
+    pub tab: Option<u64>,
+    pub window: Option<u64>,
+}
+
+impl Target {
+    pub(super) fn for_tab(tab: Option<u64>, model: &WindowModel) -> Self {
+        Self {
+            tab,
+            window: tab.and_then(|id| model.placement_of(id)).map(|place| place.window_id),
+        }
     }
-    match details.get("tabId") {
-        None | Some(Value::Null) => Ok(None),
-        Some(tab_id) => tab_id_of(tab_id, tab_ids).map(Some),
+}
+
+impl Request<'_> {
+    pub(super) fn target(&self, extension: &Extension, details: Option<&Map<String, Value>>) -> Result<Target, String> {
+        let Some(details) = details else {
+            return Ok(Target::default());
+        };
+        let tab = details.get("tabId").filter(|id| !id.is_null());
+        if let Some(window) = details.get("windowId").filter(|id| !id.is_null()) {
+            if tab.is_some() {
+                return Err("Only one of tabId and windowId can be specified.".to_owned());
+            }
+            if self.namespace == "pageAction" || matches!(self.function, "enable" | "disable") {
+                return Err(format!(
+                    "Incorrect argument types for {}.{}.",
+                    self.namespace, self.function
+                ));
+            }
+            let windows = self.model.windows_for(extension.private_browsing_allowed);
+            let caller = Caller {
+                tab: None,
+                window: self.current_window,
+            };
+            let window = windows::find_window(window, &[], &windows, caller)?;
+            return Ok(Target {
+                tab: None,
+                window: Some(window.id),
+            });
+        }
+        let tab = tab.map(|id| tab_id_of(id, self.tab_ids)).transpose()?;
+        Ok(Target::for_tab(tab, self.model))
+    }
+
+    // The target of enable(), disable() and isEnabled(), which take a tab ID or details.
+    fn target_argument(&self, extension: &Extension) -> Result<Target, String> {
+        match self.arguments {
+            [] | [Value::Null] => Ok(Target::default()),
+            [Value::Object(details)] => self.target(extension, Some(details)),
+            [id] => Ok(Target::for_tab(Some(tab_id_of(id, self.tab_ids)?), self.model)),
+            _ => Err("Wrong number of arguments".to_owned()),
+        }
     }
 }
 
@@ -171,16 +219,6 @@ fn optional_details(arguments: &[Value]) -> Result<Option<&Map<String, Value>>, 
     match arguments {
         [] | [Value::Null] => Ok(None),
         _ => details(arguments).map(Some),
-    }
-}
-
-// The tab of enable(), disable() and isEnabled(), which take its ID, or details that name it.
-fn tab_of_tab_id_argument(arguments: &[Value], tab_ids: &[u64]) -> Result<Option<u64>, String> {
-    match arguments {
-        [] | [Value::Null] => Ok(None),
-        [Value::Object(details)] => tab_of(Some(details), tab_ids),
-        [tab_id] => tab_id_of(tab_id, tab_ids).map(Some),
-        _ => Err("Wrong number of arguments".to_owned()),
     }
 }
 
@@ -306,6 +344,7 @@ impl ActionState {
             manifest_popup: popup::popup_url_path(extension).ok(),
             manifest_enabled: namespace != "pageAction",
             global: Values::default(),
+            windows: HashMap::new(),
             tabs: HashMap::new(),
         })
     }
@@ -315,18 +354,23 @@ impl ActionState {
         self.namespace
     }
 
-    fn values_mut(&mut self, tab_id: Option<u64>) -> &mut Values {
-        match tab_id {
-            Some(tab_id) => self.tabs.entry(tab_id).or_default(),
-            None => &mut self.global,
+    fn values_mut(&mut self, target: Target) -> &mut Values {
+        if let Some(tab) = target.tab {
+            self.tabs.entry(tab).or_default()
+        } else if let Some(window) = target.window {
+            self.windows.entry(window).or_default()
+        } else {
+            &mut self.global
         }
     }
 
-    // The value of the tab, or else the global default, if either is set.
-    fn value<T>(&self, tab_id: Option<u64>, get: impl Fn(&Values) -> Option<&T>) -> Option<&T> {
-        tab_id
-            .and_then(|tab_id| self.tabs.get(&tab_id))
+    // Resolve each property independently. A tab may have its own icon and use the badge of its current window.
+    fn value<T>(&self, target: Target, get: impl Fn(&Values) -> Option<&T>) -> Option<&T> {
+        target
+            .tab
+            .and_then(|id| self.tabs.get(&id))
             .and_then(&get)
+            .or_else(|| target.window.and_then(|id| self.windows.get(&id)).and_then(&get))
             .or_else(|| get(&self.global))
     }
 
@@ -347,34 +391,33 @@ impl ActionState {
         popup::popup_file_url_path(extension, path).map_err(|error| error.to_string())
     }
 
-    /// What the button shows for the tab, or for any tab without values of its own.
-    pub fn resolved(&self, tab_id: Option<u64>) -> Resolved<'_> {
+    /// What the button shows for a tab, a window or the whole extension.
+    pub(super) fn resolved(&self, target: Target) -> Resolved<'_> {
         Resolved {
             title: self
-                .value(tab_id, |values| values.title.as_ref())
+                .value(target, |values| values.title.as_ref())
                 .map_or(self.manifest_title.as_str(), String::as_str),
             badge_text: self
-                .value(tab_id, |values| values.badge_text.as_ref())
+                .value(target, |values| values.badge_text.as_ref())
                 .map_or("", String::as_str),
             badge_background_color: self
-                .value(tab_id, |values| values.badge_background_color.as_ref())
+                .value(target, |values| values.badge_background_color.as_ref())
                 .copied(),
-            badge_text_color: self.value(tab_id, |values| values.badge_text_color.as_ref()).copied(),
+            badge_text_color: self.value(target, |values| values.badge_text_color.as_ref()).copied(),
             enabled: self
-                .value(tab_id, |values| values.enabled.as_ref())
+                .value(target, |values| values.enabled.as_ref())
                 .copied()
                 .unwrap_or(self.manifest_enabled),
             popup_url_path: self
-                .value(tab_id, |values| values.popup.as_ref())
+                .value(target, |values| values.popup.as_ref())
                 .map_or(self.manifest_popup.as_deref(), Option::as_deref),
-            popup_is_set: self.value(tab_id, |values| values.popup.as_ref()).is_some(),
-            icon: self.value(tab_id, |values| values.icon.as_ref()).map(Rc::as_ref),
+            popup_is_set: self.value(target, |values| values.popup.as_ref()).is_some(),
+            icon: self.value(target, |values| values.icon.as_ref()).map(Rc::as_ref),
         }
     }
 
     /// The texts of the button for the tab, as the UI may show them. A title that shows as nothing is the manifest's.
-    pub fn shown(&self, tab_id: Option<u64>) -> Shown {
-        let resolved = self.resolved(tab_id);
+    pub fn shown(&self, resolved: &Resolved) -> Shown {
         let title = ui_text::sanitize_ui_text(resolved.title, MAX_TITLE_LENGTH);
         Shown {
             title: if title.is_empty() {
@@ -386,11 +429,26 @@ impl ActionState {
         }
     }
 
-    /// The tabs that have values of their own, in the order of their IDs.
-    pub fn tabs_with_values(&self) -> Vec<u64> {
+    /// The UI needs per-tab state for tabs that have overrides or inherit them from their window.
+    pub fn tabs_with_values(&self, model: &WindowModel) -> Vec<u64> {
         let mut tab_ids: Vec<u64> = self.tabs.keys().copied().collect();
+        if !self.windows.is_empty() {
+            for &(id, place) in model.placements() {
+                if self.windows.contains_key(&place.window_id) && !self.tabs.contains_key(&id) {
+                    tab_ids.push(id);
+                }
+            }
+        }
         tab_ids.sort_unstable();
         tab_ids
+    }
+
+    pub fn has_window_values(&self, window_id: u64) -> bool {
+        self.windows.contains_key(&window_id)
+    }
+
+    pub fn clear_window(&mut self, window_id: u64) {
+        self.windows.remove(&window_id);
     }
 
     /// Forgets the values of the tab, as it navigates to another document or closes. Returns whether it had any.
@@ -410,7 +468,7 @@ impl ActionState {
             namespace,
             function,
             arguments,
-            tab_ids,
+            ..
         } = request;
         if namespace != self.namespace {
             return Err(format!("The extension has no {namespace} API"));
@@ -436,8 +494,8 @@ impl ActionState {
         };
         match function {
             "getTitle" | "getBadgeText" | "getBadgeBackgroundColor" | "getBadgeTextColor" | "getPopup" => {
-                let tab_id = tab_of(optional_details(arguments)?, tab_ids)?;
-                let resolved = self.resolved(tab_id);
+                let target = request.target(extension, optional_details(arguments)?)?;
+                let resolved = self.resolved(target);
                 let result = match function {
                     "getTitle" => json!(resolved.title),
                     "getBadgeText" => json!(resolved.badge_text),
@@ -448,29 +506,29 @@ impl ActionState {
                 Ok(Outcome::unchanged(result))
             }
             "isEnabled" => {
-                let tab_id = tab_of_tab_id_argument(arguments, tab_ids)?;
-                Ok(Outcome::unchanged(json!(self.resolved(tab_id).enabled)))
+                let target = request.target_argument(extension)?;
+                Ok(Outcome::unchanged(json!(self.resolved(target).enabled)))
             }
             "enable" | "disable" => {
-                let tab_id = tab_of_tab_id_argument(arguments, tab_ids)?;
-                self.values_mut(tab_id).enabled = Some(function == "enable");
+                let target = request.target_argument(extension)?;
+                self.values_mut(target).enabled = Some(function == "enable");
                 Ok(Outcome::changed())
             }
             "setTitle" | "setBadgeText" | "setBadgeBackgroundColor" | "setBadgeTextColor" | "setPopup" | "setIcon" => {
                 let details = details(arguments)?;
-                let tab_id = tab_of(Some(details), tab_ids)?;
+                let target = request.target(extension, Some(details))?;
                 match function {
                     "setTitle" => {
                         let title = optional_value(details, "title", |value| string_of(value, "title"))?;
-                        self.values_mut(tab_id).title = title;
+                        self.values_mut(target).title = title;
                     }
                     "setBadgeText" => {
                         let text = optional_value(details, "text", |value| string_of(value, "text"))?;
-                        self.values_mut(tab_id).badge_text = text;
+                        self.values_mut(target).badge_text = text;
                     }
                     "setBadgeBackgroundColor" => {
                         let color = optional_value(details, "color", color_of)?;
-                        self.values_mut(tab_id).badge_background_color = color;
+                        self.values_mut(target).badge_background_color = color;
                     }
                     "setBadgeTextColor" => {
                         let color = optional_value(details, "color", color_of)?;
@@ -478,7 +536,7 @@ impl ActionState {
                         if color.is_some_and(|color| color[3] == 0) {
                             return Err("The color is not a color".to_owned());
                         }
-                        self.values_mut(tab_id).badge_text_color = color;
+                        self.values_mut(target).badge_text_color = color;
                     }
                     "setPopup" => {
                         let popup = optional_value(details, "popup", |value| {
@@ -489,11 +547,11 @@ impl ActionState {
                             }
                             self.popup_url_path_of(extension, path).map(Some)
                         })?;
-                        self.values_mut(tab_id).popup = popup;
+                        self.values_mut(target).popup = popup;
                     }
                     _ => {
                         let icon = icon_of_details(details)?;
-                        self.values_mut(tab_id).icon = icon.map(Rc::new);
+                        self.values_mut(target).icon = icon.map(Rc::new);
                     }
                 }
                 Ok(Outcome::changed())
@@ -528,6 +586,8 @@ mod tests {
                     function,
                     arguments: &arguments,
                     tab_ids: &[1, 2],
+                    model: &WindowModel::new(),
+                    current_window: None,
                 },
             )
             .map(|outcome| outcome.result)
@@ -570,7 +630,7 @@ mod tests {
             call(&mut state, &extension, "getTitle", json!([{ "tabId": 2 }])),
             Ok(json!("Global"))
         );
-        assert_eq!(state.tabs_with_values(), [1]);
+        assert_eq!(state.tabs_with_values(&WindowModel::new()), [1]);
         assert!(state.clear_tab(1));
         assert!(!state.clear_tab(1));
         assert_eq!(
@@ -582,7 +642,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_tabs_that_the_extension_does_not_see_and_windows() {
+    fn refuses_tabs_and_windows_that_the_extension_does_not_see() {
         let (extension, _directory) = load(MANIFEST);
         let mut state = ActionState::new(&extension).unwrap();
         assert_eq!(
@@ -596,7 +656,7 @@ mod tests {
         );
         assert_eq!(
             call(&mut state, &extension, "getBadgeText", json!([{ "windowId": 1 }])),
-            Err("windowId is not supported".to_owned())
+            Err("Invalid window ID: 1".to_owned())
         );
         assert_eq!(
             call(&mut state, &extension, "disable", json!([3])),
@@ -610,7 +670,7 @@ mod tests {
         let mut state = ActionState::new(&extension).unwrap();
         let get = |state: &mut ActionState| call(state, &extension, "getBadgeBackgroundColor", json!([{}]));
         assert_eq!(get(&mut state), Ok(json!([0, 0, 0, 0])));
-        assert_eq!(state.resolved(None).badge_background_color, None);
+        assert_eq!(state.resolved(Target::default()).badge_background_color, None);
         call(
             &mut state,
             &extension,
@@ -627,7 +687,10 @@ mod tests {
             json!([{ "color": [0, 0, 0, 0] }]),
         )
         .unwrap();
-        assert_eq!(state.resolved(None).badge_background_color, Some([0, 0, 0, 0]));
+        assert_eq!(
+            state.resolved(Target::default()).badge_background_color,
+            Some([0, 0, 0, 0])
+        );
         for color in [json!([1, 2, 3]), json!([1, 2, 3, 256]), json!("red"), json!({})] {
             assert_eq!(
                 call(
@@ -667,7 +730,12 @@ mod tests {
         assert_eq!(get(&mut state, 1), Ok(json!(format!("{base_url}other.html?a"))));
         call(&mut state, &extension, "setPopup", json!([{ "popup": "", "tabId": 2 }])).unwrap();
         assert_eq!(get(&mut state, 2), Ok(json!("")));
-        assert_eq!(state.resolved(Some(2)).popup_url_path, None);
+        assert_eq!(
+            state
+                .resolved(Target::for_tab(Some(2), &WindowModel::new()))
+                .popup_url_path,
+            None
+        );
         for popup in [
             format!("{base_url}other.html#b"),
             "/other.html#b".to_owned(),
@@ -739,9 +807,17 @@ mod tests {
             json!([{ "imageData": { "16": image(16), "48": image(48), "64": image(64) }, "tabId": 1 }]),
         )
         .unwrap();
-        let icon = state.resolved(Some(1)).icon.unwrap();
+        let icon = state
+            .resolved(Target::for_tab(Some(1), &WindowModel::new()))
+            .icon
+            .unwrap();
         assert_eq!((icon.width, icon.height, icon.rgba.len()), (48, 48, 48 * 48 * 4));
-        assert!(state.resolved(Some(2)).icon.is_none());
+        assert!(
+            state
+                .resolved(Target::for_tab(Some(2), &WindowModel::new()))
+                .icon
+                .is_none()
+        );
 
         let too_large = image(MAX_ICON_SIZE + 1);
         let wrong_length = json!({ "width": 2, "height": 2, "data": hex(&[0; 15]) });
@@ -764,7 +840,12 @@ mod tests {
             json!([{ "imageData": null, "tabId": 1 }]),
         )
         .unwrap();
-        assert!(state.resolved(Some(1)).icon.is_none());
+        assert!(
+            state
+                .resolved(Target::for_tab(Some(1), &WindowModel::new()))
+                .icon
+                .is_none()
+        );
     }
 
     #[test]
@@ -779,7 +860,7 @@ mod tests {
         )
         .unwrap();
         call(&mut state, &extension, "setTitle", json!([{ "title": "\u{200B}" }])).unwrap();
-        let shown = state.shown(None);
+        let shown = state.shown(&state.resolved(Target::default()));
         assert_eq!(shown.badge_text, "1234567…");
         assert_eq!(shown.title, "Title");
         assert_eq!(
@@ -804,7 +885,7 @@ mod tests {
             call(&mut state, &extension, "isShown", json!([{ "tabId": 1 }])),
             Ok(json!(true))
         );
-        assert!(!state.resolved(Some(2)).enabled);
+        assert!(!state.resolved(Target::for_tab(Some(2), &WindowModel::new())).enabled);
         assert_eq!(
             call(&mut state, &extension, "getTitle", json!([{ "tabId": 1 }])),
             Ok(json!("Page"))
@@ -818,6 +899,8 @@ mod tests {
                 function: "getTitle",
                 arguments: &[],
                 tab_ids: &[1],
+                model: &WindowModel::new(),
+                current_window: None,
             },
         );
         assert_eq!(

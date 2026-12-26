@@ -143,7 +143,7 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
         return Optional<String> {};
     }
     auto tab_ids = ExtensionTabs::tab_ids_of(extension);
-    auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids);
+    auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids, current_window);
     if (answer.is_error)
         return move(answer.value);
     if (answer.changed) {
@@ -235,7 +235,7 @@ void handle_request(Extension& extension, Optional<u64> current_window, bool use
     }
     auto tab_ids = ExtensionTabs::tab_ids_of(extension);
     auto states_before = shown_states(extension);
-    auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids);
+    auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids, current_window);
     if (answer.is_error)
         reply(move(answer.value), {});
     else
