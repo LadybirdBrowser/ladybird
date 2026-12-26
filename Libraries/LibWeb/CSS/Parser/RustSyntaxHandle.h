@@ -52,12 +52,7 @@ public:
             ValueParserFFI::rust_syntax_release(m_syntax);
     }
 
-    bool is_universal() const { return ValueParserFFI::rust_syntax_is_universal(m_syntax); }
     Utf16String serialize() const { return Utf16String::adopt_raw(ValueParserFFI::rust_syntax_serialize(m_syntax)); }
-    bool operator==(RustSyntaxHandle const& other) const
-    {
-        return m_syntax == other.m_syntax || ValueParserFFI::rust_syntax_equals(m_syntax, other.m_syntax);
-    }
 
     void const* data() const { return m_syntax; }
 

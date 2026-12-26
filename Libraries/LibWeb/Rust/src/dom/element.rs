@@ -83,6 +83,7 @@ use crate::css::style::arrivals::record_waiting_element_classes_changed;
 use crate::css::style::arrivals::web_css_record_element_id_changed;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::bridge::style_engine_record_identity;
+use crate::css::style::document_style::mark_style_attribute_dirty;
 use crate::css::style::engine_calls::park_element_random_base_values;
 use crate::css::style::engine_calls::unpark_element_random_base_values;
 use crate::css::style::index::StyleAtomID;
@@ -132,8 +133,6 @@ unsafe extern "C" {
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
 
     fn web_layout_restamp_table_spans(element: RawNodeRef);
-
-    fn web_dom_element_mark_style_attribute_dirty(element: RawNodeRef);
 
     fn web_dom_element_require_namespace_style_sheet(element: RawNodeRef);
 }
@@ -517,8 +516,7 @@ pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     if inserted_node.is_connected() {
         check_awaiting_style_attribute(main_thread, inserted_node);
         if core.style_attribute_is_dirty() {
-            // SAFETY: The element is live.
-            unsafe { web_dom_element_mark_style_attribute_dirty(inserted_node) };
+            mark_style_attribute_dirty(main_thread, inserted_node);
         }
         // NB: An HTMLElement is always in the HTML namespace.
         if !inserted_node.class_id().is_a(NodeClassId::HTMLElement) {

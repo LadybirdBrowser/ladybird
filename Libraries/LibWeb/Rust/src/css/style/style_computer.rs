@@ -17,6 +17,10 @@ use super::bridge::{
 };
 use super::computed_style_read::{display_is_none, has_animated_overlay, is_in_display_none_subtree};
 use super::custom_property_environments::environment_identity;
+use super::document_style::{
+    is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch,
+    note_animated_custom_properties_moved_in_stabilization_epoch,
+};
 use super::engine_calls::{
     EngineWrite, answer_pseudo_element_record_demand, element_custom_property_environments, queue,
     style_engine_answer_record_demand, with_engine,
@@ -25,7 +29,6 @@ use super::fast_hash::FastMap;
 use super::index::StyleAtomID;
 use super::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use super::pipeline::Record;
-use super::reaction_application::{is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch};
 use super::scope_sheets::layout_node_arena_host;
 use super::sheet_input;
 use super::style_nodes::node_for_style_node;
@@ -48,7 +51,7 @@ use crate::css::animated_overlay::{
 };
 use crate::css::animation::KeyframeStores;
 use crate::css::css_pixels::FfiCssPixelRect;
-use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore, retain_custom_property_registry};
+use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore};
 use crate::css::media_features::{FfiViewportSize, MediaFeatureEnvironment};
 use crate::css::property_metadata::property_id;
 use crate::css::style::effect_descriptions::PublishedEffect;
@@ -90,14 +93,6 @@ pub struct FfiTransitionStepFacts {
 }
 
 unsafe extern "C" {
-    fn web_css_custom_property_registry(document: &NodeCell) -> *const c_void;
-    fn web_css_custom_property_registration_generation(document: &NodeCell) -> u64;
-    fn web_css_style_stabilization_has_style_reactions(document: &NodeCell) -> bool;
-    /// Answers how many times the animated custom properties of the element `style_node` names moved in the epoch.
-    fn web_css_note_animated_custom_properties_moved_in_stabilization_epoch(
-        document: &NodeCell,
-        style_node: u32,
-    ) -> u64;
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
     fn web_css_transition_step_facts(document: &NodeCell) -> FfiTransitionStepFacts;
     fn web_css_request_frame_for_started_transitions(document: &NodeCell, needed_animated_style_update: bool);
@@ -130,9 +125,18 @@ fn with_style_computation_environment<R, F: FnOnce(&FfiStyleComputationEnvironme
 }
 
 pub(super) fn custom_property_registry(document: NodeRef) -> Arc<CustomPropertyRegistry> {
-    // SAFETY: The document is live, and holds its registry.
-    unsafe { retain_custom_property_registry(web_css_custom_property_registry(document.cell())) }
-        .expect("a document has a registry")
+    let style = document.document_core().style().ensure();
+    let registry = style.custom_property_registry.borrow();
+    registry.clone()
+}
+
+fn custom_property_registration_generation(document: NodeRef) -> u64 {
+    document
+        .document_core()
+        .style()
+        .ensure()
+        .custom_property_registration_generation
+        .get()
 }
 
 struct InheritableEnvironment {
@@ -381,8 +385,7 @@ pub(crate) fn inheritable_custom_property_environment(
     // What one built here hands down is kept by its identity, under the registrations it was made under, so that every
     // child inherits the same environment.
     let style_computer = &host.engine_memo().style_computer;
-    // SAFETY: The document is live.
-    let generation = unsafe { web_css_custom_property_registration_generation(document.cell()) };
+    let generation = custom_property_registration_generation(document);
     if style_computer
         .inheritable_custom_property_environments_generation
         .replace(generation)
@@ -462,9 +465,11 @@ pub(crate) fn note_custom_property_environments(
 /// The registrations decide what an environment hands down, and the engine resolves a child's environment over what
 /// its parent's hands down as the host last named it. Once the registrations change, name it again for every
 /// environment an element holds, so a child the engine styles from here on gets an environment the host can install.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_republish_element_custom_property_environments(document: EntryNode<'_>, read: &BegunRead) {
-    let (main_thread, document) = document.enter();
+pub(crate) fn republish_element_custom_property_environments(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    read: &BegunRead,
+) {
     let Some(host) = document.document_core().style_engine_host() else {
         return;
     };
@@ -476,7 +481,7 @@ pub extern "C" fn rust_css_republish_element_custom_property_environments(docume
             element,
             pseudo_element: None,
         };
-        let is_animation_overlay = element.custom_property_data_is_animation_overlay(&main_thread);
+        let is_animation_overlay = element.custom_property_data_is_animation_overlay(main_thread);
         note_custom_property_environments(document, host, read, &data, is_animation_overlay);
     }
 }
@@ -642,8 +647,7 @@ pub(super) fn make_room_for_transition_baselines(document: NodeRef, host: &Docum
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_record_first_pass_transition_baselines(host: &DocumentHost) {
+pub(super) fn record_first_pass_transition_baselines(host: &DocumentHost) {
     let style_computer = &host.engine_memo().style_computer;
     let first_pass = style_computer.first_pass_transition_baselines.take();
     if first_pass.baselines.is_empty() {
@@ -655,9 +659,7 @@ pub extern "C" fn rust_css_record_first_pass_transition_baselines(host: &Documen
     style_computer.transition_baselines_recorded.set(true);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_commit_transition_stabilization_epoch(document: EntryNode<'_>, host: &DocumentHost) {
-    let (_, document) = document.enter();
+pub(super) fn commit_transition_stabilization_epoch(document: NodeRef, host: &DocumentHost) {
     let style_computer = &host.engine_memo().style_computer;
     drop(style_computer.first_pass_transition_baselines.take());
     // SAFETY: The document is live, and nothing holds a reference to what it knows of animations.
@@ -725,10 +727,7 @@ impl AnimationSample {
             custom_property_data_is_animation_overlay: target.custom_property_data_is_animation_overlay(main_thread),
             inheritance_custom_property_data: inheritance_parent
                 .and_then(|parent| parent.custom_property_data(main_thread)),
-            // SAFETY: The document is live.
-            registration_generation: unsafe {
-                web_css_custom_property_registration_generation(target.element.document().cell())
-            },
+            registration_generation: custom_property_registration_generation(target.element.document()),
             element_box: row_of(main_thread, host, target.element, target.pseudo_element)
                 .unwrap_or(NodeSlotId::INVALID),
         }
@@ -977,9 +976,7 @@ fn animated_custom_properties_may_move(
         return true;
     }
     let style_node = target.element.style_node_id().map_or(0, StyleNodeID::raw);
-    // SAFETY: The document is live.
-    let changes =
-        unsafe { web_css_note_animated_custom_properties_moved_in_stabilization_epoch(document.cell(), style_node) };
+    let changes = note_animated_custom_properties_moved_in_stabilization_epoch(document, style_node);
     if changes <= ORDINARY_CHANGE_LIMIT {
         return true;
     }
@@ -1503,23 +1500,4 @@ pub(crate) fn publish_sampled_animation_overlays<'a>(
     with_style_computation_environment(document, |environment| {
         publish_sampled_animation_overlays_in_engine(host, read, &environment.color_scheme_input, &inputs)
     })
-}
-
-pub(crate) fn style_stabilization_has_style_reactions(document: NodeRef) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_css_style_stabilization_has_style_reactions(document.cell()) }
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    use super::*;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_custom_property_registry(_: &NodeCell) -> *const c_void {
-        std::ptr::null()
-    }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_custom_property_registration_generation(_: &NodeCell) -> u64 {
-        0
-    }
 }

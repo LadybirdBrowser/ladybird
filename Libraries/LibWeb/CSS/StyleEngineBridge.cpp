@@ -379,24 +379,9 @@ void StyleEngineFFI::web_css_fill_document_computation_inputs(DOM::Node const* d
     inputs->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
     inputs->font_environment_generation = web_css_font_computer_environment_generation(document.font_computer());
     inputs->preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme()));
-    inputs->custom_property_registry = reinterpret_cast<FfiHostHandle>(document.rust_custom_property_registry());
-    inputs->custom_property_registration_generation = document.custom_property_registration_generation();
     inputs->document_base_url = reinterpret_cast<FfiHostHandle>(document_base_url.bytes().data());
     inputs->document_base_url_length = document_base_url.bytes().size();
-    if (auto supported = document.supported_color_schemes(); supported.has_value()) {
-        inputs->has_document_supported_schemes = true;
-        for (auto const& scheme : *supported) {
-            auto preferred_scheme = preferred_color_scheme_from_string(scheme);
-            if (preferred_scheme == PreferredColorScheme::Auto)
-                continue;
-            auto code = static_cast<u8>(to_underlying(preferred_scheme));
-            auto supported_codes = Span<u8> { inputs->document_supported_scheme_codes };
-            if (supported_codes.trim(inputs->document_supported_scheme_count).contains_slow(code))
-                continue;
-            VERIFY(inputs->document_supported_scheme_count < supported_codes.size());
-            supported_codes[inputs->document_supported_scheme_count++] = code;
-        }
-    }
+    inputs->has_document_supported_schemes = style_engine_supported_color_scheme_codes(&document, &inputs->document_supported_scheme_codes, &inputs->document_supported_scheme_count);
 }
 
 static StyleEngine::StyleUpdateTimings style_update_timings(MonotonicTime submission_started_at, MonotonicTime bridge_started_at)

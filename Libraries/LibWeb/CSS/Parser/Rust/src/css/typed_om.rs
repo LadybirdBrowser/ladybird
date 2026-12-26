@@ -27,7 +27,7 @@ use crate::css::parser::arbitrary_substitution::SubstitutionFunctionsPresence;
 use crate::css::parser::arbitrary_substitution::collect_arbitrary_substitution_function_presence;
 use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::parser::query_parser::{parse_supports_condition_handle, supports_query_matches};
-use crate::css::parser::syntax::{SyntaxNode, rust_parse_syntax, rust_syntax_is_universal};
+use crate::css::parser::syntax::{SyntaxNode, rust_parse_syntax};
 use crate::css::parser::value_parser::{
     ParseContext, RandomFunctionIndex, component_values_from_source, is_css_wide_keyword,
     parse_entire_css_primitive_from_source, parse_standalone_property_value, round_to_nearest_integer,
@@ -1071,18 +1071,18 @@ impl RegisteredSyntax {
 
     pub fn is_universal(&self) -> bool {
         // SAFETY: The syntax tree is live.
-        rust_syntax_is_universal(unsafe { &*self.0.cast() })
+        unsafe { &*self.0.cast::<SyntaxNode>() }.is_universal()
     }
 
     pub fn as_ptr(&self) -> *const core::ffi::c_void {
         self.0
     }
 
-    /// Gives up the strong reference, which the caller hands over to C++.
-    pub fn into_raw(self) -> *const core::ffi::c_void {
+    pub fn into_arc(self) -> Arc<SyntaxNode> {
         let pointer = self.0;
         core::mem::forget(self);
-        pointer
+        // SAFETY: This owned one strong reference to the syntax tree, which the result takes.
+        unsafe { Arc::from_raw(pointer.cast()) }
     }
 }
 

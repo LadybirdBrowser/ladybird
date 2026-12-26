@@ -273,7 +273,6 @@ enum class TransitionBehavior : u8;
 enum class WritingMode : u8;
 
 struct ColorResolutionStyle;
-struct CustomPropertyRegistration;
 struct LogicalAliasMappingContext;
 struct RequiredInvalidationAfterStyleChange;
 struct StyleProperty;

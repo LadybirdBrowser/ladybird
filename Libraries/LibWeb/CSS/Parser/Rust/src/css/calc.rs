@@ -4851,16 +4851,23 @@ impl CalcNode {
     }
 }
 
-/// Structural equality of two calculated style values' trees.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_calc_equals(
+    first: &crate::css::style_value::StyleValueData,
+    second: &crate::css::style_value::StyleValueData,
+) -> bool {
+    calculated_values_equal(first, second)
+}
+
+/// Structural equality of two calculated style values' trees.
+pub fn calculated_values_equal(
     first: &crate::css::style_value::StyleValueData,
     second: &crate::css::style_value::StyleValueData,
 ) -> bool {
     use crate::css::style_value::StyleValueData;
     let tree_of = |data: &StyleValueData| {
         let StyleValueData::Calculated(calculated_payload) = data else {
-            unreachable!("rust_calc_equals requires calculated value data");
+            unreachable!("calculated_values_equal requires calculated value data");
         };
         let CalculatedPayload { rust_calculation, .. } = &**calculated_payload;
         rust_calculation.node_arc()

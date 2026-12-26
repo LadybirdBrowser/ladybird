@@ -57,6 +57,7 @@ pub(crate) use container_queries::ContainerUnitBases;
 mod computation_inputs;
 mod custom_property_cascade;
 pub(crate) mod custom_property_environments;
+pub(crate) mod document_style;
 pub mod dom_inputs;
 mod dom_reads;
 mod dom_tree_relations;

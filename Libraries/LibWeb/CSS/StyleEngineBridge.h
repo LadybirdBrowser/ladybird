@@ -43,7 +43,6 @@ void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID
 void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node, u8 facts);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 void style_engine_record_environment_change(DocumentHost const*, u8 changes);
-void style_engine_record_custom_property_registration_change(DocumentHost const*);
 void style_engine_flush(DocumentHost const*);
 void style_engine_end_deferred_geometry_transaction_flush(DocumentHost const*);
 void style_engine_record_derived_element_style_input(DocumentHost const*, StyleNodeID node, u8 reaction, u8 inherited_style_groups);
@@ -53,7 +52,6 @@ void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleN
 void style_engine_note_size_container_needs_evaluation_after_layout(DocumentHost const*, StyleNodeID node);
 void style_engine_record_size_container_query_dependents(DocumentHost const*, StyleNodeID container);
 void style_engine_evaluate_size_containers_needing_evaluation_after_layout(DocumentHost const*);
-u32 style_engine_connected_element_count(DocumentHost const*, BegunRead const*);
 bool style_engine_self_check_is_enabled(DocumentHost const*);
 bool style_engine_flown_update_awaits_self_check(DocumentHost const*);
 bool style_engine_pending_transaction_may_affect_layout_geometry(DocumentHost const*, BegunRead const*);
@@ -136,11 +134,6 @@ public:
     StyleAtomID intern_attribute_value(StyleAtomID name, Utf16String const& value)
     {
         return StyleAtomID { StyleEngineFFI::document_host_intern_attribute_value(host(), name.value(), Utf16FlyString { value }.raw_identity()) };
-    }
-    // Whether the document host knows that no selector and no attr() reads the attribute name `name`.
-    bool attribute_is_known_unread(StyleAtomID name) const
-    {
-        return StyleEngineFFI::document_host_attribute_is_known_unread(host(), name.value());
     }
 
     // What an element arrives with that the host knows nothing reads is withheld from the engine: whether a link is a

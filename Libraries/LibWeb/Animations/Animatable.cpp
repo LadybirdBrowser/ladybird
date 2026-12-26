@@ -86,7 +86,7 @@ bool Animatable::has_associated_animations() const
 void Animatable::associate_with_animation(AnimationRef const& animation)
 {
     auto& element = static_cast<DOM::Element&>(*this);
-    if (!RustFFI::animations_element_animations_associate(&ensure_animations(), &element.document().document_animations(), &animation.record(), element.document().is_in_style_stabilization_epoch()))
+    if (!RustFFI::animations_element_animations_associate(&ensure_animations(), &element.document().document_animations(), &animation.record(), CSS::StyleEngineFFI::style_engine_is_in_style_stabilization_epoch(&element.document())))
         return;
     // The style engine computes no record for an element whose animations compose its style.
     CSS::StyleEngineFFI::style_engine_record_element_facts(&element, CSS::StyleEngineFFI::ELEMENT_FACTS_ALL);
@@ -108,7 +108,7 @@ void Animatable::disassociate_with_animation(AnimationRef const& animation, Opti
 void Animatable::on_document_changed(DOM::Document& old_document, DOM::Document& new_document)
 {
     if (m_animations)
-        RustFFI::animations_element_animations_move_to_document(m_animations, &old_document.document_animations(), &new_document.document_animations(), new_document.is_in_style_stabilization_epoch());
+        RustFFI::animations_element_animations_move_to_document(m_animations, &old_document.document_animations(), &new_document.document_animations(), CSS::StyleEngineFFI::style_engine_is_in_style_stabilization_epoch(&new_document));
 }
 
 // The computation of an element's animation definitions matches them against the animations the element already has,
