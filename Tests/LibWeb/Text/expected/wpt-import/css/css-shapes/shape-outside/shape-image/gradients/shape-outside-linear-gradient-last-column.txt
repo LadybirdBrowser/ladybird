@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	A 1px wide opaque shape image excludes its single column
+Pass	An opaque run starting in the last column is part of the shape
+Pass	An opaque run starting in the last logical column is part of the shape in vertical writing mode

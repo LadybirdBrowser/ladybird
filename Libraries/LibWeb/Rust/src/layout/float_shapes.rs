@@ -9,7 +9,7 @@
 
 use crate::css::computed_value_views::LengthPercentageRef;
 use crate::css::css_enums::keyword;
-use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::css::style_value::StyleValueData;
 use crate::layout::geometry::{Frame, Sides};
 use crate::layout::style_values::StyleValues;
@@ -207,8 +207,15 @@ pub(crate) fn float_shape(
 ) -> Option<FloatShape> {
     let misc = style.misc_layout();
     let shape_outside = style_queries::handle_value(&misc.shape_outside)?;
+    let mut linear_gradient = None;
     let (shape, shape_box) = match shape_outside {
         StyleValueData::BasicShape { shape } => (Some(shape.as_ref()), keyword::MARGIN_BOX),
+        // https://drafts.csswg.org/css-shapes-1/#shapes-from-image
+        // FIXME: Shapes from other images.
+        StyleValueData::LinearGradient(_) => {
+            linear_gradient = Some(shape_outside);
+            (None, keyword::MARGIN_BOX)
+        }
         StyleValueData::Keyword { keyword } => match *keyword {
             keyword::MARGIN_BOX | keyword::BORDER_BOX | keyword::PADDING_BOX | keyword::CONTENT_BOX => (None, *keyword),
             _ => return None,
@@ -220,7 +227,6 @@ pub(crate) fn float_shape(
             },
             _ => return None,
         },
-        // FIXME: Shapes from images.
         _ => return None,
     };
 
@@ -287,17 +293,18 @@ pub(crate) fn float_shape(
 
     // NB: Other engines rasterize the shapes whose edges are not made of straight lines and ellipses, so these float
     //     areas cover the whole pixels they reach into.
-    let in_whole_pixels = shape.is_some_and(|shape| match shape.kind {
-        basic_shapes::basic_shape_kind::PATH | basic_shapes::basic_shape_kind::SHAPE => true,
-        basic_shapes::basic_shape_kind::POLYGON => shape
-            .v0
-            .optional_data()
-            .is_some_and(|radius| LengthPercentageRef::over(radius).to_px(CssPixels::default()) > CssPixels::default()),
-        _ => false,
-    });
-    let path = match shape {
-        Some(shape) => basic_shapes::basic_shape_device_path(shape, reference_box, 1.0).0,
-        None => {
+    let in_whole_pixels = linear_gradient.is_some()
+        || shape.is_some_and(|shape| match shape.kind {
+            basic_shapes::basic_shape_kind::PATH | basic_shapes::basic_shape_kind::SHAPE => true,
+            basic_shapes::basic_shape_kind::POLYGON => shape.v0.optional_data().is_some_and(|radius| {
+                LengthPercentageRef::over(radius).to_px(CssPixels::default()) > CssPixels::default()
+            }),
+            _ => false,
+        });
+    let path = match (shape, linear_gradient) {
+        (_, Some(gradient)) => linear_gradient_shape_path(style, gradient, reference_box, misc.shape_image_threshold),
+        (Some(shape), None) => basic_shapes::basic_shape_device_path(shape, reference_box, 1.0).0,
+        (None, None) => {
             // https://drafts.csswg.org/css-shapes-1/#shapes-from-box-values
             // The shape is the box, with the corners its border-radius gives it.
             let radii = border_radii(style, border_box);
@@ -350,6 +357,261 @@ pub(crate) fn float_shape(
         shape_margin,
         in_whole_pixels,
     ))
+}
+
+/// An interval of positions along a gradient line, with or without each of its ends.
+#[derive(Clone, Copy)]
+struct StopInterval {
+    low: f32,
+    includes_low: bool,
+    high: f32,
+    includes_high: bool,
+}
+
+impl StopInterval {
+    fn new(low: f32, includes_low: bool, high: f32, includes_high: bool) -> Self {
+        Self {
+            low,
+            includes_low,
+            high,
+            includes_high,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.high < self.low || (self.high == self.low && !(self.includes_low && self.includes_high))
+    }
+
+    fn contains(&self, position: f32) -> bool {
+        (position > self.low || (self.includes_low && position == self.low))
+            && (position < self.high || (self.includes_high && position == self.high))
+    }
+}
+
+/// The area of `reference_box` where the linear gradient `gradient`, sized to fill it, is more opaque than `threshold`,
+/// made of whole pixels.
+/// https://drafts.csswg.org/css-shapes-1/#shape-image-threshold-property
+fn linear_gradient_shape_path(
+    style: &StyleValues<'_>,
+    gradient: &StyleValueData,
+    reference_box: CssPixelRect,
+    threshold: f64,
+) -> Path {
+    use crate::painting::record::paint::gradient_resolution::{ResolvedGradientPaint, resolve_gradient_paint};
+    use libgfx_rust::FloatPoint;
+
+    let mut path = Path::new();
+    let width = reference_box.width.to_float().ceil().max(0.0) as usize;
+    let height = reference_box.height.to_float().ceil().max(0.0) as usize;
+    if width == 0 || height == 0 {
+        return path;
+    }
+    let ResolvedGradientPaint::Linear(data) = resolve_gradient_paint(
+        **style,
+        gradient,
+        CssPixelSize::new(reference_box.width, reference_box.height),
+    ) else {
+        return path;
+    };
+    let stops = &data.color_stops;
+    // NB: Stops far outside the gradient line can resolve to positions that are not finite.
+    if stops.positions.is_empty()
+        || stops.positions.iter().any(|position| !position.is_finite())
+        || !data.first_stop_position.is_finite()
+        || !data.repeat_length.is_finite()
+        || data.repeat_length <= 0.0
+    {
+        return path;
+    }
+    // https://drafts.csswg.org/css-shapes-1/#shape-image-threshold-property
+    // The shape is the pixels whose alpha is greater than the threshold.
+    let threshold = threshold.clamp(0.0, 1.0);
+    let alpha = |index: usize| f64::from(stops.colors[index].alpha()) / 255.0;
+    // OPTIMIZATION: The alpha is linear between stops, and a stop position is linear across each row of pixels, so the
+    //               runs of each row come from the intervals of stop positions where the alpha exceeds the threshold,
+    //               rather than from every pixel of the box.
+    // NB: A stop whose alpha exceeds the threshold is inside, and a point where the alpha crosses the threshold is not.
+    let mut intervals: Vec<StopInterval> = Vec::new();
+    let mut push_interval = |interval: StopInterval| {
+        if interval.is_empty() {
+            return;
+        }
+        match intervals.last_mut() {
+            Some(last)
+                if last.high > interval.low
+                    || (last.high == interval.low && (last.includes_high || interval.includes_low)) =>
+            {
+                if interval.high > last.high {
+                    last.high = interval.high;
+                    last.includes_high = interval.includes_high;
+                } else if interval.high == last.high {
+                    last.includes_high |= interval.includes_high;
+                }
+            }
+            _ => intervals.push(interval),
+        }
+    };
+    let last = stops.positions.len() - 1;
+    if alpha(0) > threshold {
+        push_interval(StopInterval::new(f32::NEG_INFINITY, false, stops.positions[0], true));
+    }
+    for index in 0..last {
+        let (start, end) = (stops.positions[index], stops.positions[index + 1]);
+        let (start_alpha, end_alpha) = (alpha(index), alpha(index + 1));
+        match (start_alpha > threshold, end_alpha > threshold) {
+            (true, true) => push_interval(StopInterval::new(start, true, end, true)),
+            (false, false) => {}
+            (start_inside, _) => {
+                let crossing = (f64::from(start)
+                    + f64::from(end - start) * (threshold - start_alpha) / (end_alpha - start_alpha))
+                    as f32;
+                if start_inside {
+                    push_interval(StopInterval::new(start, true, crossing, false));
+                } else {
+                    push_interval(StopInterval::new(crossing, false, end, true));
+                }
+            }
+        }
+    }
+    if alpha(last) > threshold {
+        push_interval(StopInterval::new(stops.positions[last], true, f32::INFINITY, false));
+    }
+    if stops.repeating {
+        // NB: A repeating gradient repeats its stops between 0 and 1. The start of a repetition is where the previous
+        //     one ends, and takes the color of the first stop.
+        intervals = intervals
+            .into_iter()
+            .filter_map(|interval| {
+                let clipped = StopInterval {
+                    low: interval.low.max(0.0),
+                    includes_low: interval.includes_low || interval.low < 0.0,
+                    high: interval.high.min(1.0),
+                    includes_high: interval.includes_high && interval.high < 1.0,
+                };
+                (!clipped.is_empty()).then_some(clipped)
+            })
+            .collect();
+    }
+
+    // NB: The gradient line runs through the center of the box, at the gradient's angle clockwise from upward.
+    let radians = f64::from(data.gradient_angle.to_radians());
+    let (direction_x, direction_y) = (ak::math::sin(radians) as f32, -ak::math::cos(radians) as f32);
+    let length =
+        (reference_box.height.to_float() * direction_y).abs() + (reference_box.width.to_float() * direction_x).abs();
+    if length <= 0.0 {
+        return path;
+    }
+    let (center_x, center_y) = (
+        reference_box.width.to_float() / 2.0,
+        reference_box.height.to_float() / 2.0,
+    );
+    // The stop position at the center of the pixel in `column` of a row is `slope * column + offset`.
+    let slope = direction_x / (length * data.repeat_length);
+    let row_offset = |row: usize| {
+        let x = 0.5 - center_x;
+        let y = row as f32 + 0.5 - center_y;
+        ((x * direction_x + y * direction_y) / length + 0.5 - data.first_stop_position) / data.repeat_length
+    };
+    let inside = |position: f32| intervals.iter().any(|interval| interval.contains(position));
+    let runs_in_row = |row: usize| {
+        // NB: A repeating gradient is the same a whole number of repetitions on, which keeps the stop positions small.
+        let offset = if stops.repeating {
+            row_offset(row).rem_euclid(1.0)
+        } else {
+            row_offset(row)
+        };
+        let mut runs: Vec<(usize, usize)> = Vec::new();
+        // NB: Across a row along which the stop position does not change, the row is inside or outside as a whole.
+        if slope.abs() * width as f32 <= f32::EPSILON {
+            let position = if stops.repeating {
+                offset.rem_euclid(1.0)
+            } else {
+                offset
+            };
+            if inside(position) {
+                runs.push((0, width));
+            }
+            return runs;
+        }
+        // The columns whose centers are at stop positions in `interval`, `shift` on.
+        let columns_between = |runs: &mut Vec<(usize, usize)>, interval: &StopInterval, shift: f32| {
+            let column_at = |position: f32| (position + shift - offset) / slope;
+            let ((from, includes_from), (to, includes_to)) = if slope > 0.0 {
+                (
+                    (column_at(interval.low), interval.includes_low),
+                    (column_at(interval.high), interval.includes_high),
+                )
+            } else {
+                (
+                    (column_at(interval.high), interval.includes_high),
+                    (column_at(interval.low), interval.includes_low),
+                )
+            };
+            let first = if includes_from { from.ceil() } else { from.floor() + 1.0 }.max(0.0);
+            let end = if includes_to { to.floor() + 1.0 } else { to.ceil() }.min(width as f32);
+            if end > first {
+                runs.push((first as usize, end as usize));
+            }
+        };
+        if stops.repeating {
+            let (start, end) = (offset, offset + slope * (width - 1) as f32);
+            let (start, end) = (start.min(end).floor(), start.max(end).floor());
+            if end - start > width as f32 {
+                // NB: Repetitions narrower than a pixel cover each column many times over, so the columns are sampled
+                //     then, which takes as long as listing the runs would.
+                for column in 0..width {
+                    if inside((offset + slope * column as f32).rem_euclid(1.0)) {
+                        runs.push((column, column + 1));
+                    }
+                }
+            } else {
+                for count in 0..=(end - start) as usize {
+                    let repetition = start + count as f32;
+                    for interval in &intervals {
+                        columns_between(&mut runs, interval, repetition);
+                    }
+                }
+            }
+        } else {
+            for interval in &intervals {
+                columns_between(&mut runs, interval, 0.0);
+            }
+        }
+        runs.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(runs.len());
+        for run in runs {
+            match merged.last_mut() {
+                Some(last) if last.1 >= run.0 => last.1 = last.1.max(run.1),
+                _ => merged.push(run),
+            }
+        }
+        merged
+    };
+    // NB: Rows of pixels with the same runs make one rectangle per run.
+    let (origin_x, origin_y) = (reference_box.x.to_float(), reference_box.y.to_float());
+    let mut add_band = |runs: &[(usize, usize)], top: usize, bottom: usize| {
+        for &(start, end) in runs {
+            let (left, right) = (origin_x + start as f32, origin_x + end as f32);
+            let (top, bottom) = (origin_y + top as f32, origin_y + bottom as f32);
+            path.move_to(FloatPoint { x: left, y: top });
+            path.line_to(FloatPoint { x: right, y: top });
+            path.line_to(FloatPoint { x: right, y: bottom });
+            path.line_to(FloatPoint { x: left, y: bottom });
+            path.close();
+        }
+    };
+    let mut band_runs = runs_in_row(0);
+    let mut band_top = 0;
+    for row in 1..height {
+        let runs = runs_in_row(row);
+        if runs != band_runs {
+            add_band(&band_runs, band_top, row);
+            band_runs = runs;
+            band_top = row;
+        }
+    }
+    add_band(&band_runs, band_top, height);
+    path
 }
 
 fn border_radii(style: &StyleValues<'_>, border_box: CssPixelRect) -> BorderRadii {
