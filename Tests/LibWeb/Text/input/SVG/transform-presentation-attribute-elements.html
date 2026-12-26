@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="root"></svg>
+<script>
+    test(() => {
+        const root = document.getElementById("root");
+        for (const name of [
+            "g", "rect", "defs", "symbol", "clipPath", "pattern", "linearGradient", "marker", "mask",
+            "filter", "feGaussianBlur", "stop", "desc", "metadata", "view", "animate", "set", "unknown",
+        ]) {
+            const element = document.createElementNS(root.namespaceURI, name);
+            element.setAttribute("transform", "scale(2)");
+            root.appendChild(element);
+            const transform = () => getComputedStyle(element).transform;
+            println(name + ": " + transform());
+            element.removeAttribute("transform");
+            println("removed: " + transform());
+        }
+
+        for (const [name, attribute] of [["pattern", "patternTransform"], ["linearGradient", "gradientTransform"]]) {
+            const element = document.createElementNS(root.namespaceURI, name);
+            root.appendChild(element);
+            element.setAttribute(attribute, "scale(3)");
+            println(attribute + ": " + element[attribute].baseVal.getItem(0).matrix.a);
+        }
+    });
+</script>
