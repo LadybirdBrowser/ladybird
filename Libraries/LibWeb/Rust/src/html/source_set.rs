@@ -410,8 +410,8 @@ fn width_in_css_pixels(width: i32) -> f64 {
 /// https://html.spec.whatwg.org/multipage/images.html#normalise-the-source-densities
 fn normalize_the_source_densities(sources: &mut ImageSources, source_size: Option<f64>) {
     // 1. Let source size be source set's source size.
-    // NB: A source size of zero gives no density.
-    let source_size = source_size.filter(|&source_size| source_size != 0.0);
+    // INTEROP: Chromium and WebKit use the default density for a negative zero dimension.
+    let source_size = source_size.filter(|source_size| !source_size.is_sign_negative());
 
     // 2. For each image source in source set:
     for image_source in sources.iter_mut() {
@@ -421,6 +421,8 @@ fn normalize_the_source_densities(sources: &mut ImageSources, source_size: Optio
             // 2. Otherwise, if the image source has a width descriptor, replace the width descriptor with a pixel
             //    density descriptor with a value of the width descriptor value divided by source size and a unit of x.
             (Descriptor::Width(width), Some(source_size)) => {
+                // NOTE: If the source size is 0, then the density would be infinity, which results in the
+                //       natural dimensions being 0 by 0.
                 Descriptor::PixelDensity(width_in_css_pixels(width) / source_size)
             }
             // 3. Otherwise, give the image source a pixel density descriptor of 1x.
