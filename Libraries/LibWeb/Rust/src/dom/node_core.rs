@@ -10,6 +10,7 @@
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use core::cell::Cell;
 use core::ffi::c_void;
+use core::mem::MaybeUninit;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
 use std::rc::Rc;
@@ -53,6 +54,7 @@ use crate::html::hover_link::HoverLinksField;
 use crate::html::navigable::WeakNavigableMember;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::HtmlParserMember;
+use crate::html::session_history_entry::SessionHistoryEntryField;
 use crate::html::the_end::EndStateField;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -89,6 +91,7 @@ pub struct OptionalSharedField<T>(Cell<Option<Rc<T>>>);
 
 pub type OptionalUrlField = OptionalSharedField<Url>;
 pub type OptionalOriginListField = OptionalSharedField<Vec<Origin>>;
+pub type OptionalBytesField = OptionalSharedField<Vec<u8>>;
 
 const _: () = assert!(size_of::<OptionalUrlField>() == 8);
 
@@ -116,11 +119,20 @@ pub struct SharedField<T>(Cell<Option<Rc<T>>>);
 
 pub type UrlField = SharedField<Url>;
 pub type OriginField = SharedField<Origin>;
+pub type BytesField = SharedField<Vec<u8>>;
 
 const _: () = assert!(size_of::<UrlField>() == 8 && size_of::<OriginField>() == 8);
 
+/// # Safety
+///
+/// The field that holds `bytes` must outlive the uses of the span, and not be set before them.
+pub(crate) unsafe fn lend_until_set(bytes: &Rc<Vec<u8>>) -> ak::Span<'static, u8> {
+    // SAFETY: Guaranteed by the caller.
+    ak::Span::new(unsafe { ak::slice_from_raw_parts(bytes.as_ptr(), bytes.len()) })
+}
+
 impl<T> SharedField<T> {
-    fn new(value: T) -> Self {
+    pub(crate) fn new(value: T) -> Self {
         Self(Cell::new(Some(Rc::new(value))))
     }
 
@@ -130,8 +142,71 @@ impl<T> SharedField<T> {
         value
     }
 
-    pub(super) fn set(&self, value: impl Into<Rc<T>>) {
+    pub(crate) fn set(&self, value: impl Into<Rc<T>>) {
         self.0.set(Some(value.into()));
+    }
+}
+
+/// A field that holds a reference to a value or null, laid out as C++'s RefPtr of the class that C++ sees the value as.
+#[repr(transparent)]
+pub struct RefPtrField<T>(Cell<Option<NonNull<T>>>);
+
+const _: () = assert!(size_of::<RefPtrField<u8>>() == 8);
+
+impl<T> RefPtrField<T> {
+    pub(crate) const fn null() -> Self {
+        Self(Cell::new(None))
+    }
+
+    pub(crate) fn new(value: Rc<T>) -> Self {
+        let field = Self::null();
+        field.set(Some(value));
+        field
+    }
+
+    pub(crate) fn get(&self) -> Option<Rc<T>> {
+        self.0.get().map(|value| {
+            // SAFETY: The field holds a reference to the value, which Rc::into_raw() or C++'s RefPtr put in it.
+            unsafe {
+                Rc::increment_strong_count(value.as_ptr());
+                Rc::from_raw(value.as_ptr())
+            }
+        })
+    }
+
+    pub(crate) fn set(&self, value: Option<Rc<T>>) {
+        let value = value.and_then(|value| NonNull::new(Rc::into_raw(value).cast_mut()));
+        if let Some(old_value) = self.0.replace(value) {
+            // SAFETY: The field held a reference to the value, which passes to this.
+            drop(unsafe { Rc::from_raw(old_value.as_ptr()) });
+        }
+    }
+}
+
+impl<T> Drop for RefPtrField<T> {
+    fn drop(&mut self) {
+        self.set(None);
+    }
+}
+
+/// A field that holds a value or none, laid out as C++'s AK::Optional<T>, which is what C++ sees it as.
+#[repr(C)]
+pub struct OptionalField<T> {
+    value: Cell<MaybeUninit<T>>,
+    has_value: Cell<bool>,
+}
+
+impl<T: Copy> OptionalField<T> {
+    pub(crate) const fn none() -> Self {
+        Self {
+            value: Cell::new(MaybeUninit::uninit()),
+            has_value: Cell::new(false),
+        }
+    }
+
+    pub(crate) fn get(&self) -> Option<T> {
+        // SAFETY: The field holds a value.
+        self.has_value.get().then(|| unsafe { self.value.get().assume_init() })
     }
 }
 
@@ -1117,6 +1192,9 @@ pub struct DocumentCore {
     #[gc(untraced = "the document holds the navigable weakly")]
     navigable_awaiting_activation: WeakNavigableMember,
     full_activity_epoch: Cell<u64>,
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
+    #[gc(untraced = "a session history entry holds no cells")]
+    pub(crate) latest_entry: SessionHistoryEntryField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -1130,7 +1208,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 744);
+const _: () = assert!(size_of::<DocumentCore>() == 752);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1257,6 +1335,7 @@ impl DocumentCore {
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
             full_activity_epoch: Cell::new(0),
+            latest_entry: SessionHistoryEntryField::null(),
         }
     }
 

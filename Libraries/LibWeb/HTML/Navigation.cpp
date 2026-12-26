@@ -40,21 +40,6 @@ void web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_n
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
 
-// Called by Bindings/Rust/src/html/session_history_entry.rs.
-void web_html_session_history_entry_ref(SessionHistoryEntry*);
-void web_html_session_history_entry_unref(SessionHistoryEntry*);
-FlatPtr web_html_session_history_entry_navigation_api_key(SessionHistoryEntry*);
-FlatPtr web_html_session_history_entry_navigation_api_id(SessionHistoryEntry*);
-URL::FFI::RustUrl web_html_session_history_entry_url(SessionHistoryEntry*);
-size_t web_html_session_history_entry_navigation_api_state(SessionHistoryEntry*, u8 const** data);
-void web_html_session_history_entry_set_navigation_api_state(SessionHistoryEntry*, ReadonlyBytes);
-size_t web_html_session_history_entry_classic_history_api_state(SessionHistoryEntry*, u8 const** data);
-bool web_html_session_history_entry_shares_directive_state_with(SessionHistoryEntry*, SessionHistoryEntry*);
-size_t web_html_session_history_entry_fragment_directive(SessionHistoryEntry*, u8 const** data);
-bool web_html_session_history_entry_document_is(SessionHistoryEntry*, DOM::Document*);
-bool web_html_session_history_entry_request_referrer_policy_hides_url(SessionHistoryEntry*);
-bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEntry*, DOM::Document*);
-
 // Called by Bindings/Rust/src/html/navigation.rs and Bindings/Rust/src/html/navigate_event.rs.
 bool web_html_navigation_must_be_a_replace(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
@@ -64,9 +49,8 @@ void web_html_navigation_request_traversal(void* navigation, DOM::Document*, Fla
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
 void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
 void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, URL::FFI::RustUrl const*, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push, SameDocumentNavigationKind kind);
-SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window*);
 bool web_html_navigation_navigable_is_top_level_traversable(Window*);
-void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*);
+void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*, ReadonlyBytes navigation_api_state);
 void web_html_navigation_restore_scroll_position_data(Window*);
 void web_html_navigation_reset_the_focus(Window*);
 }
@@ -194,82 +178,6 @@ HistoryHandlingBehavior to_history_handling_behavior(Bindings::NavigationHistory
     VERIFY_NOT_REACHED();
 }
 
-void web_html_session_history_entry_ref(SessionHistoryEntry* entry)
-{
-    entry->ref();
-}
-
-void web_html_session_history_entry_unref(SessionHistoryEntry* entry)
-{
-    entry->unref();
-}
-
-FlatPtr web_html_session_history_entry_navigation_api_key(SessionHistoryEntry* entry)
-{
-    return entry->navigation_api_key().raw_identity();
-}
-
-FlatPtr web_html_session_history_entry_navigation_api_id(SessionHistoryEntry* entry)
-{
-    return entry->navigation_api_id().raw_identity();
-}
-
-URL::FFI::RustUrl web_html_session_history_entry_url(SessionHistoryEntry* entry)
-{
-    return entry->url().to_rust();
-}
-
-size_t web_html_session_history_entry_navigation_api_state(SessionHistoryEntry* entry, u8 const** data)
-{
-    auto bytes = entry->navigation_api_state().data.bytes();
-    *data = bytes.data();
-    return bytes.size();
-}
-
-void web_html_session_history_entry_set_navigation_api_state(SessionHistoryEntry* entry, ReadonlyBytes state)
-{
-    entry->set_navigation_api_state(storage_serialization_record_from(state));
-}
-
-size_t web_html_session_history_entry_classic_history_api_state(SessionHistoryEntry* entry, u8 const** data)
-{
-    auto bytes = entry->classic_history_api_state().data.bytes();
-    *data = bytes.data();
-    return bytes.size();
-}
-
-bool web_html_session_history_entry_shares_directive_state_with(SessionHistoryEntry* entry, SessionHistoryEntry* other)
-{
-    return entry->directive_state().ptr() == other->directive_state().ptr();
-}
-
-size_t web_html_session_history_entry_fragment_directive(SessionHistoryEntry* entry, u8 const** data)
-{
-    auto const& fragment_directive = entry->directive_state()->value();
-    if (!fragment_directive.has_value())
-        return 0;
-    auto bytes = fragment_directive->bytes();
-    *data = bytes.data();
-    return bytes.size();
-}
-
-bool web_html_session_history_entry_document_is(SessionHistoryEntry* entry, DOM::Document* document)
-{
-    return entry->document_state()->document_id() == document->unique_id();
-}
-
-bool web_html_session_history_entry_request_referrer_policy_hides_url(SessionHistoryEntry* entry)
-{
-    auto policy = entry->document_state()->request_referrer_policy();
-    return policy == ReferrerPolicy::ReferrerPolicy::NoReferrer || policy == ReferrerPolicy::ReferrerPolicy::Origin;
-}
-
-bool web_html_session_history_entry_origin_is_same_origin_with(SessionHistoryEntry* entry, DOM::Document* document)
-{
-    auto origin = entry->document_state()->origin();
-    return origin.has_value() && origin->is_same_origin(document->origin());
-}
-
 bool web_html_navigation_must_be_a_replace(DOM::Document* document, URL::FFI::RustUrl const* url)
 {
     return navigation_must_be_a_replace(url_from_rust(url), *document);
@@ -355,23 +263,18 @@ void web_html_navigation_perform_url_and_history_update_steps(DOM::Document* doc
     perform_url_and_history_update_steps(*document, url_from_rust(url), move(serialized), is_push ? HistoryHandlingBehavior::Push : HistoryHandlingBehavior::Replace, kind);
 }
 
-SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window* window)
-{
-    return window->navigable()->active_session_history_entry().ptr();
-}
-
 bool web_html_navigation_navigable_is_top_level_traversable(Window* window)
 {
     return window->navigable()->is_top_level_traversable();
 }
 
-void web_html_navigation_report_navigation_api_state_update(DOM::Document* document, SessionHistoryEntry* entry)
+void web_html_navigation_report_navigation_api_state_update(DOM::Document* document, SessionHistoryEntry* entry, ReadonlyBytes navigation_api_state)
 {
     auto navigable = document->navigable();
     if (!navigable)
         return;
 
-    navigable->page().client().page_did_update_session_history_entry_navigation_api_state(navigable->id(), session_history_entry_identity(*entry), entry->navigation_api_state());
+    navigable->page().client().page_did_update_session_history_entry_navigation_api_state(navigable->id(), session_history_entry_identity(*entry), storage_serialization_record_from(navigation_api_state));
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#process-scroll-behavior

@@ -7,47 +7,70 @@
 #include <AK/CharacterTypes.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
-#include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/SameDocumentNavigationEntry.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 
+template<>
+inline constexpr bool AllocatedWithCustomAllocator<Web::HTML::SessionHistoryEntry> = true;
+
 namespace Web::HTML {
 
-static Utf16String generate_random_uuid_utf16()
+static_assert(sizeof(SessionHistoryEntry) == 80);
+static_assert(to_underlying(ScrollRestorationMode::Manual) == 1);
+
+NonnullRefPtr<SessionHistoryEntry> SessionHistoryEntry::create(NonnullRefPtr<DirectiveState> const& directive_state)
 {
-    auto uuid = Crypto::generate_random_uuid();
-    return Utf16String::from_ascii_without_validation(uuid.bytes());
+    auto const* entry = DOM::RustFFI::rust_html_session_history_entry_create(reinterpret_cast<DOM::RustFFI::DirectiveState const*>(directive_state.ptr()));
+    return adopt_ref(*reinterpret_cast<SessionHistoryEntry*>(const_cast<DOM::RustFFI::SessionHistoryEntry*>(entry)));
 }
 
-NonnullRefPtr<SessionHistoryEntry> SessionHistoryEntry::create(NonnullRefPtr<DirectiveState> directive_state)
+void SessionHistoryEntry::ref() const
 {
-    return adopt_ref(*new SessionHistoryEntry(move(directive_state)));
+    DOM::RustFFI::rust_html_session_history_entry_ref(&m_entry);
 }
 
-SessionHistoryEntry::~SessionHistoryEntry() = default;
-
-RefPtr<DocumentState> SessionHistoryEntry::document_state() const { return m_document_state; }
-void SessionHistoryEntry::set_document_state(RefPtr<DocumentState> document_state) { m_document_state = move(document_state); }
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-document
-UniqueNodeID SessionHistoryEntry::document_id() const
+void SessionHistoryEntry::unref() const
 {
-    // To get a session history entry's document, return its document state's document.
-    VERIFY(m_document_state);
-    auto id = m_document_state->document_id();
-    VERIFY(id.has_value());
-    return id.release_value();
+    DOM::RustFFI::rust_html_session_history_entry_unref(&m_entry);
 }
 
-SessionHistoryEntry::SessionHistoryEntry(NonnullRefPtr<DirectiveState> directive_state)
-    : m_classic_history_api_state(storage_serialization_record_for_null())
-    , m_navigation_api_state(storage_serialization_record_for_undefined())
-    , m_navigation_api_key(generate_random_uuid_utf16())
-    , m_navigation_api_id(generate_random_uuid_utf16())
-    , m_directive_state(move(directive_state))
+URL::URL SessionHistoryEntry::url() const
 {
+    URL::URL url;
+    url.set_from_rust(DOM::RustFFI::rust_html_session_history_entry_url(&m_entry));
+    return url;
+}
+
+void SessionHistoryEntry::set_url(URL::URL const& url)
+{
+    auto rust_url = url.to_rust();
+    DOM::RustFFI::rust_html_session_history_entry_set_url(&m_entry, &rust_url);
+}
+
+StorageSerializationRecord SessionHistoryEntry::classic_history_api_state() const
+{
+    ReadonlyBytes state;
+    DOM::RustFFI::rust_html_session_history_entry_classic_history_api_state(&m_entry, &state);
+    return StorageSerializationRecord { MUST(ByteBuffer::copy(state)) };
+}
+
+void SessionHistoryEntry::set_classic_history_api_state(StorageSerializationRecord const& state)
+{
+    DOM::RustFFI::rust_html_session_history_entry_set_classic_history_api_state(&m_entry, state.data.bytes());
+}
+
+StorageSerializationRecord SessionHistoryEntry::navigation_api_state() const
+{
+    ReadonlyBytes state;
+    DOM::RustFFI::rust_html_session_history_entry_navigation_api_state(&m_entry, &state);
+    return StorageSerializationRecord { MUST(ByteBuffer::copy(state)) };
+}
+
+void SessionHistoryEntry::set_navigation_api_state(StorageSerializationRecord const& state)
+{
+    DOM::RustFFI::rust_html_session_history_entry_set_navigation_api_state(&m_entry, state.data.bytes());
 }
 
 SessionHistoryDocumentStateDescriptor create_session_history_document_state_descriptor(DocumentState const& document_state)
@@ -158,7 +181,7 @@ SameDocumentNavigationEntry create_same_document_navigation_entry(SessionHistory
 void apply_session_history_entry_descriptor_from_ui_process(SessionHistoryEntry& entry, SessionHistoryEntryDescriptor& entry_descriptor, RefPtr<SessionHistoryEntry> const& active_entry)
 {
     entry.set_url(move(entry_descriptor.url));
-    entry.set_step(static_cast<int>(entry_descriptor.step));
+    entry.set_step(entry_descriptor.step);
     entry.set_classic_history_api_state(move(entry_descriptor.classic_history_api_state));
     entry.set_navigation_api_key(move(entry_descriptor.navigation_api_key));
     entry.set_navigation_api_id(move(entry_descriptor.navigation_api_id));

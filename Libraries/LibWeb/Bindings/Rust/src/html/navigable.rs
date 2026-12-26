@@ -7,6 +7,7 @@
 use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::{FastHasher, Utf16FlyString, Utf16String};
 use indexmap::IndexMap;
@@ -21,6 +22,7 @@ use libweb_rust::html::navigable::{
     LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation, SourceSnapshotParams, WindowType,
     allowed_by_sandboxing_to_navigate,
 };
+use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 use libweb_rust::html::web_view_hints::WebViewHints;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
@@ -186,6 +188,12 @@ impl CppNavigable {
     pub(crate) fn as_navigable_ref(&self) -> NavigableRef {
         // SAFETY: The cell keeps the navigable alive.
         unsafe { NavigableRef::from_cell(self.0.non_null()) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
+    // NB: The navigable must be local.
+    pub(crate) fn active_session_history_entry(&self) -> Option<Rc<SessionHistoryEntry>> {
+        self.as_local_navigable_ref().active_session_history_entry()
     }
 
     // NB: The navigable must be local.

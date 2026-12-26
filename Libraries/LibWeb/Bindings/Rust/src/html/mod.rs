@@ -387,9 +387,6 @@ pub(crate) mod script_interrupter;
 pub(crate) mod script_registry;
 #[cfg(not(test))]
 pub(crate) mod scripts;
-pub(crate) mod serialization_tag;
-#[cfg(not(test))]
-pub(crate) mod session_history_entry;
 #[cfg(not(test))]
 pub(crate) mod shared_resource_request;
 #[cfg(not(test))]

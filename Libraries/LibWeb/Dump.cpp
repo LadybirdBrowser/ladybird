@@ -33,9 +33,8 @@ extern "C" FlatPtr web_css_style_sheet_dump(void* sheet);
 static void dump_session_history_entry(StringBuilder& builder, HTML::SessionHistoryEntry const& session_history_entry)
 {
     builder.appendff("step=({}) url=({})", session_history_entry.step().get<int>(), session_history_entry.url());
-    if (session_history_entry.scroll_position_data().viewport_scroll_position.has_value()) {
-        auto const& viewport_scroll_position = *session_history_entry.scroll_position_data().viewport_scroll_position;
-        builder.appendff(" viewport-scroll=({}, {})", viewport_scroll_position.x(), viewport_scroll_position.y());
+    if (auto viewport_scroll_position = session_history_entry.scroll_position_data().viewport_scroll_position; viewport_scroll_position.has_value()) {
+        builder.appendff(" viewport-scroll=({}, {})", viewport_scroll_position->x(), viewport_scroll_position->y());
     }
     builder.append('\n');
 }

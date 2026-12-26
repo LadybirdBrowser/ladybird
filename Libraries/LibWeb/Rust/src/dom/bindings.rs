@@ -334,6 +334,7 @@ use crate::html::script;
 use crate::html::select;
 use crate::html::select_rendering;
 pub use crate::html::select_rendering::ShowPickerException;
+use crate::html::session_history_entry::SessionHistoryEntry;
 use crate::html::table;
 pub use crate::html::table::TableException;
 use crate::html::template;
@@ -2579,6 +2580,16 @@ pub fn set_document_internal_ancestor_origin_objects_list(cx: impl OnMainThread,
 /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
 pub fn set_document_about_base_url(cx: impl OnMainThread, this: &NodeCell, url: Option<Url>) {
     node(cx, this).document_core().about_base_url.set(url.map(Rc::new));
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
+pub fn document_latest_entry(cx: impl OnMainThread, this: &NodeCell) -> Option<Rc<SessionHistoryEntry>> {
+    node(cx, this).document_core().latest_entry.get()
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
+pub fn set_document_latest_entry(cx: impl OnMainThread, this: &NodeCell, entry: Rc<SessionHistoryEntry>) {
+    node(cx, this).document_core().latest_entry.set(Some(entry));
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set

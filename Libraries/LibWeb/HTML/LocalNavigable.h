@@ -464,12 +464,6 @@ private:
     void clear_parent_compositor_context();
     void destroy_compositor_context();
 
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-current-history-entry
-    RefPtr<SessionHistoryEntry> m_current_session_history_entry;
-
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
-    RefPtr<SessionHistoryEntry> m_active_session_history_entry;
-
     NavigationObserver::NavigationObserversList m_navigation_observers;
 
     MonotonicTime m_navigation_or_history_update_rate_limit_window_start { MonotonicTime::now_coarse() };

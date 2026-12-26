@@ -9,18 +9,21 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::url::ExcludeFragment;
+use libweb_rust::dom::node_directory::unique_id_of;
+use libweb_rust::html::session_history_entry::SessionHistoryEntry;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
-use crate::html::session_history_entry::SessionHistoryEntry;
+use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
 use crate::html::structured_serialize::structured_deserialize_for_storage;
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationhistoryentry
@@ -31,7 +34,7 @@ pub(crate) struct NavigationHistoryEntry {
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nhe-she
     #[gc(untraced = "a session history entry holds no cells")]
-    session_history_entry: SessionHistoryEntry,
+    session_history_entry: Rc<SessionHistoryEntry>,
 }
 
 impl Wrappable for NavigationHistoryEntry {
@@ -48,7 +51,7 @@ impl GetTheParent for NavigationHistoryEntry {
 
 impl NavigationHistoryEntry {
     /// A new NavigationHistoryEntry in the relevant realm of the Window, whose session history entry is the entry.
-    pub(crate) fn create(vm: &Vm, window: &CppWindow, session_history_entry: SessionHistoryEntry) -> Ref<Self> {
+    pub(crate) fn create(vm: &Vm, window: &CppWindow, session_history_entry: Rc<SessionHistoryEntry>) -> Ref<Self> {
         let entry = allocate(vm, |_| Self {
             event_target: CppEventTarget::new(),
             window: window.clone(),
@@ -62,7 +65,7 @@ impl NavigationHistoryEntry {
         &self.event_target
     }
 
-    pub(crate) fn session_history_entry(&self) -> &SessionHistoryEntry {
+    pub(crate) fn session_history_entry(&self) -> &Rc<SessionHistoryEntry> {
         &self.session_history_entry
     }
 
@@ -71,7 +74,7 @@ impl NavigationHistoryEntry {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-url
-    pub(crate) fn url(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<UsvString>> {
+    pub(crate) fn url(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<UsvString>> {
         // The url getter steps are:
         // 1. Let document be this's relevant global object's associated Document.
         let document = self.window.associated_document();
@@ -86,7 +89,13 @@ impl NavigationHistoryEntry {
 
         // 4. If she's document does not equal document, and she's document state's request referrer policy
         //    is "no-referrer" or "origin", then return null.
-        if !she.document_is(&document) && she.request_referrer_policy_is_no_referrer_or_origin() {
+        let document_state = she.document_state().expect("the entry has a document state");
+        if she.document_id() != Some(unique_id_of(on_main_thread(cx.vm()), document.cell()))
+            && matches!(
+                document_state.request_referrer_policy(),
+                ReferrerPolicy::NoReferrer | ReferrerPolicy::Origin
+            )
+        {
             return Ok(None);
         }
 
@@ -148,7 +157,7 @@ impl NavigationHistoryEntry {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-samedocument
-    pub(crate) fn same_document(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    pub(crate) fn same_document(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
         // The sameDocument getter steps are:
         // 1. Let document be this's relevant global object's associated Document.
         let document = self.window.associated_document();
@@ -159,7 +168,7 @@ impl NavigationHistoryEntry {
         }
 
         // 3. Return true if this's session history entry's document equals document, and false otherwise.
-        Ok(self.session_history_entry.document_is(&document))
+        Ok(self.session_history_entry.document_id() == Some(unique_id_of(on_main_thread(cx.vm()), document.cell())))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationhistoryentry-getstate

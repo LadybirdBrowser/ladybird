@@ -30,8 +30,7 @@ Window* web_html_history_document_window(DOM::Document*);
 bool web_html_history_navigation_or_history_update_is_blocked(DOM::Document*);
 void web_html_history_reload(DOM::Document*);
 void web_html_history_traverse_the_history_by_delta(DOM::Document*, i32 delta);
-bool web_html_history_scroll_restoration_is_auto(DOM::Document*);
-void web_html_history_set_scroll_restoration(DOM::Document*, bool is_auto);
+void web_html_history_report_scroll_restoration_mode_update(DOM::Document*, SessionHistoryEntry*);
 }
 
 static void* to_abi(History const* history)
@@ -86,18 +85,10 @@ void web_html_history_traverse_the_history_by_delta(DOM::Document* document, i32
     document->page().history_executor().traverse_the_history_by_delta(delta, *document);
 }
 
-bool web_html_history_scroll_restoration_is_auto(DOM::Document* document)
-{
-    return document->navigable()->active_session_history_entry()->scroll_restoration_mode() == ScrollRestorationMode::Auto;
-}
-
-void web_html_history_set_scroll_restoration(DOM::Document* document, bool is_auto)
+void web_html_history_report_scroll_restoration_mode_update(DOM::Document* document, SessionHistoryEntry* entry)
 {
     auto navigable = document->navigable();
-    auto active_session_history_entry = navigable->active_session_history_entry();
-    active_session_history_entry->set_scroll_restoration_mode(is_auto ? ScrollRestorationMode::Auto : ScrollRestorationMode::Manual);
-
-    navigable->page().client().page_did_update_session_history_entry_scroll_restoration_mode(navigable->id(), session_history_entry_identity(*active_session_history_entry), active_session_history_entry->scroll_restoration_mode());
+    navigable->page().client().page_did_update_session_history_entry_scroll_restoration_mode(navigable->id(), session_history_entry_identity(*entry), entry->scroll_restoration_mode());
 }
 
 }

@@ -10,9 +10,11 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
+use libweb_rust::html::session_history_entry::{ScrollRestorationMode, SessionHistoryEntry};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
@@ -34,8 +36,8 @@ unsafe extern "C" {
     fn web_html_history_navigation_or_history_update_is_blocked(document: *mut c_void) -> bool;
     fn web_html_history_reload(document: *mut c_void);
     fn web_html_history_traverse_the_history_by_delta(document: *mut c_void, delta: i32);
-    fn web_html_history_scroll_restoration_is_auto(document: *mut c_void) -> bool;
-    fn web_html_history_set_scroll_restoration(document: *mut c_void, is_auto: bool);
+    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
+    fn web_html_history_report_scroll_restoration_mode_update(document: *mut c_void, entry: *const SessionHistoryEntry);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#scrollrestoration
@@ -315,6 +317,13 @@ impl History {
         Ok(())
     }
 
+    fn active_session_history_entry(&self) -> Rc<SessionHistoryEntry> {
+        self.document
+            .navigable()
+            .and_then(|navigable| navigable.active_session_history_entry())
+            .expect("a fully active document's navigable has an active session history entry")
+    }
+
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-scroll-restoration
     pub(crate) fn scroll_restoration(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ScrollRestoration> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
@@ -326,11 +335,9 @@ impl History {
         }
 
         // 2. Return this's relevant global object's navigable's active session history entry's scroll restoration mode.
-        // SAFETY: The Document is live.
-        if unsafe { web_html_history_scroll_restoration_is_auto(self.document.as_ptr()) } {
-            Ok(ScrollRestoration::Auto)
-        } else {
-            Ok(ScrollRestoration::Manual)
+        match self.active_session_history_entry().scroll_restoration_mode() {
+            ScrollRestorationMode::Auto => Ok(ScrollRestoration::Auto),
+            ScrollRestorationMode::Manual => Ok(ScrollRestoration::Manual),
         }
     }
 
@@ -350,11 +357,17 @@ impl History {
 
         // 2. Set this's relevant global object's navigable's active session history entry's scroll restoration mode to
         //    the given value.
-        // SAFETY: The Document is live.
+        let active_session_history_entry = self.active_session_history_entry();
+        active_session_history_entry.set_scroll_restoration_mode(match scroll_restoration {
+            ScrollRestoration::Auto => ScrollRestorationMode::Auto,
+            ScrollRestoration::Manual => ScrollRestorationMode::Manual,
+        });
+
+        // SAFETY: The Document and the entry are live.
         unsafe {
-            web_html_history_set_scroll_restoration(
+            web_html_history_report_scroll_restoration_mode_update(
                 self.document.as_ptr(),
-                scroll_restoration == ScrollRestoration::Auto,
+                Rc::as_ptr(&active_session_history_entry),
             );
         }
 
