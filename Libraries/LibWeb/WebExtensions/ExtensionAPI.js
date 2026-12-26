@@ -140,10 +140,12 @@
     // Values cross to the Hub as JSON. A value that JSON cannot carry faithfully, such as a function, makes the
     // whole request fail, rather than arriving as something else. As in JSON, a property that is undefined is left
     // out, and an undefined item of an array becomes null.
-    function serialize(value) {
+    function serialize(value, requireFiniteNumbers = false) {
         const json = JSONStringify(value, (key, item) => {
             const type = typeof item;
             if (type === "function" || type === "symbol") throw new TypeErrorConstructor(`A ${type} cannot be sent`);
+            if (requireFiniteNumbers && type === "number" && !NumberIsFinite(item))
+                throw new TypeErrorConstructor("A non-finite number cannot be sent");
             return item;
         });
         return json === undefined ? "null" : json;
@@ -160,7 +162,12 @@
     }
 
     function request(namespaceName, functionName, args) {
-        return requestWithJSON(namespaceName, functionName, () => serialize(args));
+        // JSON turns NaN and infinities into null. For an optional argument like a tab ID that can silently
+        // change the target of an operation. Storage and session values, however, are themselves JSON data.
+        const carriesJSON =
+            call(StringPrototypeStartsWith, namespaceName, "storage.") ||
+            (namespaceName === "sessions" && (functionName === "setTabValue" || functionName === "setWindowValue"));
+        return requestWithJSON(namespaceName, functionName, () => serialize(args, !carriesJSON));
     }
 
     // Sends a request whose arguments the function serializes, or gives serialized already. The promise rejects with

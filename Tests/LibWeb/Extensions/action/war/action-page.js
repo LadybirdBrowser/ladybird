@@ -19,6 +19,10 @@ const commands = {
         }
         await browser.action.setTitle({ title: "Global" });
         await browser.action.setTitle({ title: "Tab", tabId });
+        lines.push(`invalid tab: ${await describe(browser.action.setTitle({ title: "Invalid", tabId: NaN }))}`);
+        lines.push(
+            `invalid window: ${await describe(browser.action.setTitle({ title: "Invalid", windowId: Infinity }))}`
+        );
         lines.push(`title of the tab: ${await describe(browser.action.getTitle({ tabId }))}`);
         lines.push(`global title: ${await describe(browser.action.getTitle({}))}`);
         await browser.action.setBadgeText({ text: "7", tabId });

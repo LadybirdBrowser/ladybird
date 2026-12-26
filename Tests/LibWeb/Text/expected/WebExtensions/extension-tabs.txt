@@ -1,6 +1,10 @@
 getCurrent: tab number, url hidden
 tab size matches the viewport: true
 active in the current window: true, true
+NaN tab ID rejected: true
+current tab unchanged: true
+infinite tab ID rejected: true
+infinite window ID rejected: true
 create: number, number, number
 loaded: ID first
 onCreated: seen
