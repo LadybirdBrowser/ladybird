@@ -815,7 +815,7 @@ ErrorOr<void> Application::connect_to_hub(Main::Arguments const& arguments)
     m_settings = adopt_own(*new WebView::Settings(WebView::Settings::create_from_json(state.settings_json)));
     create_session_store(state.data_directory, state.persists_sessions);
     create_history_store(state.data_directory, state.uses_sql_database);
-    m_bookmark_store = make<BookmarkStore>(BookmarkStore::create(LexicalPath::join(state.config_directory, "Bookmarks.json"sv).string(), *m_favicon_store));
+    m_bookmark_store = make<WebView::BookmarkStore>(WebView::BookmarkStore::create(LexicalPath::join(state.config_directory, "Bookmarks.json"sv).string(), *m_favicon_store));
 
     m_browser_options.disable_sandbox = state.sandbox_is_disabled ? WebView::DisableSandbox::Yes : WebView::DisableSandbox::No;
     WebView::CrashReport::set_sandbox_is_disabled(m_browser_options.disable_sandbox);
@@ -2611,19 +2611,19 @@ void Application::open_url_in_new_tab_from_notification(URL::URL const& url, Opt
     window->bring_to_front();
 }
 
-Vector<BookmarkItem::Bookmark> Application::bookmarks_for_all_tabs_in_active_window() const
+Vector<WebView::BookmarkItem::Bookmark> Application::bookmarks_for_all_tabs_in_active_window() const
 {
     auto* window = m_active_window;
     if (!window)
         return {};
 
     // Every tab gets a bookmark, so this walks the tabs directly: for_each_tab() skips the ones that haven't loaded.
-    Vector<BookmarkItem::Bookmark> bookmarks;
+    Vector<WebView::BookmarkItem::Bookmark> bookmarks;
     for (int i = 0; i < window->tab_count(); ++i) {
         auto& tab = *window->tab_at(i);
         if (tab.is_loaded()) {
             auto const& view = tab.view();
-            bookmarks.append(BookmarkItem::Bookmark {
+            bookmarks.append(WebView::BookmarkItem::Bookmark {
                 .url = view.url(),
                 .title = view.title().is_empty() ? Optional<String> {} : view.title().to_utf8(),
                 .favicon_hash = view.favicon_hash(),
@@ -2637,7 +2637,7 @@ Vector<BookmarkItem::Bookmark> Application::bookmarks_for_all_tabs_in_active_win
         auto url = tab.url();
         auto title = tab.title();
         auto has_title = !title.isEmpty() && title != qstring_from_ak_string(url.serialize());
-        bookmarks.append(BookmarkItem::Bookmark {
+        bookmarks.append(WebView::BookmarkItem::Bookmark {
             .url = url,
             .title = has_title ? ak_string_from_qstring(title) : Optional<String> {},
             .favicon_hash = {},
@@ -3510,7 +3510,7 @@ void Application::rebuild_bookmarks_menu() const
     }
 }
 
-void Application::show_bookmark_context_menu(Gfx::IntPoint content_position, Optional<BookmarkItem const&> item, Optional<String const&> target_folder_id, Optional<String const&> parent_folder_id)
+void Application::show_bookmark_context_menu(Gfx::IntPoint content_position, Optional<WebView::BookmarkItem const&> item, Optional<String const&> target_folder_id, Optional<String const&> parent_folder_id)
 {
     if (auto* active_tab = this->active_tab(); active_tab && m_active_window) {
         auto position = active_tab->view().mapToGlobal(QPoint { content_position.x(), content_position.y() });
@@ -3559,7 +3559,7 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
             target_folder_id = move(target_folder_id_text);
 
         promise->resolve(Application::BookmarkDialogResult {
-            .data = BookmarkItem::Bookmark {
+            .data = WebView::BookmarkItem::Bookmark {
                 .url = url.release_value(),
                 .title = move(title),
                 .favicon_hash = {},
@@ -3586,7 +3586,7 @@ NonnullRefPtr<Application::BookmarkPromise> Application::display_add_bookmark_di
     return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::AddBookmark, current_url, current_title, target_folder_id);
 }
 
-NonnullRefPtr<Application::BookmarkPromise> Application::display_edit_bookmark_dialog(BookmarkItem const& current_bookmark, Optional<String const&> parent_folder_id) const
+NonnullRefPtr<Application::BookmarkPromise> Application::display_edit_bookmark_dialog(WebView::BookmarkItem const& current_bookmark, Optional<String const&> parent_folder_id) const
 {
     return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::EditBookmark, current_bookmark.bookmark().url, current_bookmark.bookmark().title, parent_folder_id);
 }
@@ -3616,7 +3616,7 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
             target_folder_id = move(target_folder_id_text);
 
         promise->resolve(Application::BookmarkDialogResult {
-            .data = BookmarkItem::Folder {
+            .data = WebView::BookmarkItem::Folder {
                 .title = move(title),
                 .children = {},
             },
@@ -3633,7 +3633,7 @@ NonnullRefPtr<Application::BookmarkPromise> Application::display_add_bookmark_fo
     return display_add_or_edit_bookmark_folder_dialog(active_tab(), BookmarkDialog::Type::AddFolder, default_title, target_folder_id);
 }
 
-NonnullRefPtr<Application::BookmarkPromise> Application::display_edit_bookmark_folder_dialog(BookmarkItem const& current_folder, Optional<String const&> parent_folder_id) const
+NonnullRefPtr<Application::BookmarkPromise> Application::display_edit_bookmark_folder_dialog(WebView::BookmarkItem const& current_folder, Optional<String const&> parent_folder_id) const
 {
     return display_add_or_edit_bookmark_folder_dialog(active_tab(), BookmarkDialog::Type::EditFolder, current_folder.folder().title, parent_folder_id, current_folder.id);
 }

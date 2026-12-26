@@ -11,6 +11,7 @@ set(SOURCES
     AutocompleteRanker.cpp
     AutocompleteService.cpp
     BlobURLStore.cpp
+    BookmarkStore.cpp
     BrowsingSession.cpp
     CameraServerControlClient.cpp
     CanonicalBrowsingContext.cpp

@@ -23,7 +23,6 @@
 #include <LibWebView/BrowserProcess.h>
 #include <Tests/LibWebView/PageServer.h>
 #include <UI/Qt/Application.h>
-#include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>

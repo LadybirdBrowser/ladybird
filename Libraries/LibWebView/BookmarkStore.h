@@ -22,9 +22,7 @@
 #include <LibURL/URL.h>
 #include <LibWebView/Forward.h>
 
-namespace Ladybird {
-
-class BookmarkStore;
+namespace WebView {
 
 struct BookmarkItem {
     struct Bookmark {
@@ -77,7 +75,7 @@ struct BookmarkChange {
     bool url_changed { false };
 };
 
-class BookmarkStoreObserver {
+class WEBVIEW_API BookmarkStoreObserver {
 public:
     explicit BookmarkStoreObserver(BookmarkStore&);
     virtual ~BookmarkStoreObserver();
@@ -89,11 +87,11 @@ private:
     WeakPtr<BookmarkStore> m_bookmark_store;
 };
 
-class BookmarkStore : public Weakable<BookmarkStore> {
+class WEBVIEW_API BookmarkStore : public Weakable<BookmarkStore> {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    static BookmarkStore create(ByteString bookmarks_path, WebView::FaviconStore&);
+    static BookmarkStore create(ByteString bookmarks_path, FaviconStore&);
 
     Vector<BookmarkItem> const& root_items() const { return m_items; }
 
@@ -127,7 +125,7 @@ public:
     void remove_observer(Badge<BookmarkStoreObserver>, BookmarkStoreObserver&);
 
 private:
-    BookmarkStore(ByteString bookmarks_path, WebView::FaviconStore&);
+    BookmarkStore(ByteString bookmarks_path, FaviconStore&);
 
     Optional<BookmarkItem&> find_mutable_item_by_id(StringView id);
 
@@ -143,7 +141,7 @@ private:
     ByteString m_bookmarks_path;
     Vector<BookmarkItem> m_items;
 
-    WebView::FaviconStore& m_favicon_store;
+    FaviconStore& m_favicon_store;
     HashMap<String, ByteBuffer> m_favicons;
 
     Vector<BookmarkStoreObserver&> m_observers;

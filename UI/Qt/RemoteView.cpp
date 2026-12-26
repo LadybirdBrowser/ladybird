@@ -33,7 +33,7 @@ namespace Ladybird {
 static HashMap<u64, RemoteView*> s_views;
 
 RemoteView::RemoteView(QWidget& widget, Optional<u64> view_id, Hub::View::InitialState initial_state)
-    : BookmarkStoreObserver(Application::bookmark_store())
+    : WebView::BookmarkStoreObserver(Application::bookmark_store())
     , m_widget(widget)
     , m_is_private(initial_state.is_private)
     , m_device_pixel_ratio(initial_state.device_pixel_ratio)
