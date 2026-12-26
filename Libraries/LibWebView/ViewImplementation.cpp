@@ -7,6 +7,7 @@
 #include <AK/AllOf.h>
 #include <AK/AnyOf.h>
 #include <AK/Base64.h>
+#include <AK/CharacterTypes.h>
 #include <AK/Debug.h>
 #include <AK/Error.h>
 #include <AK/Find.h>
@@ -2119,7 +2120,7 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
     if (is_paste_shortcut(pending.event))
         pending.paste_shortcut_time = MonotonicTime::now();
     // A focused navigable another page hosts takes key events directly.
-    auto const* key = pending.event.get_pointer<Web::KeyEvent>();
+    auto* key = pending.event.get_pointer<Web::KeyEvent>();
     if (key)
         pending.endpoint = focused_navigable_host();
 
@@ -2134,6 +2135,15 @@ void ViewImplementation::enqueue_input_event(Web::InputEvent event)
         }
     } else if (key && key->type == Web::KeyEvent::Type::KeyDown && Application::has_extension_registry() && !Application::extension_registry().extensions().is_empty()) {
         pending.shortcut_document = extension_command_document(*this);
+
+        // Qt can supply text for an Alt shortcut. Let the page cancel the keydown, but don't
+        // insert the character into an editor before the command gets a chance to run.
+        // Leave Ctrl+Alt (AltGr) and non-ASCII text from alternate layouts alone.
+        using namespace Web::UIEvents;
+        if (key->should_insert_text && (key->modifiers & (Mod_Alt | Mod_Ctrl | Mod_Super)) == Mod_Alt
+            && is_ascii(key->code_point)
+            && ExtensionActions::dispatch_command(*this, ExtensionActions::command_shortcut(*key), ExtensionActions::CommandDispatch::CheckOnly))
+            key->should_insert_text = false;
     }
     send_queued_input_events();
 }

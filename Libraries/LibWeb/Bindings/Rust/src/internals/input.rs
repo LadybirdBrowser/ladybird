@@ -384,12 +384,13 @@ impl Internals {
         &self,
         cx: &BrandedCallContext<'_>,
         text: Utf16String,
+        modifiers: u16,
     ) -> WebIdlResult<()> {
         self.synchronize_compositor(cx)?;
         for code_point in code_points(&text) {
             let press = KeyInput {
                 should_insert_text: true,
-                ..KeyInput::press(key_code_of_character(code_point), 0, code_point)
+                ..KeyInput::press(key_code_of_character(code_point), modifiers.into(), code_point)
             };
             Self::send_key_through_the_ui_process(cx, press);
         }
