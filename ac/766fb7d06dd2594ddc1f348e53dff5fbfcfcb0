@@ -1,0 +1,19 @@
+Ladybird exposes a click listener on the element itself as Press,
+including a listener for an onclick attribute. This matches the
+click case in Gecko’s LocalAccessible::GetActionRule(), which asks
+nsCoreUtils::HasClickListener(). Blink’s AXNodeObject::IsClickable()
+and WebKit’s AccessibilityNodeObject::hasClickHandler() also count
+other mouse listeners. Ladybird limits this to click, the event its
+press action dispatches. The comparison is from source.
+
+Ladybird exposes an empty-alt image with its own click listener as
+an image with Press. Removing the listener drops the image unless
+another rule keeps it in the tree. Chrome 159.0.8154.108 exposed
+images with onclick or addEventListener(), and omitted plain and
+explicitly presentational images. In Blink’s source, AXNodeObject::
+ShouldIncludeBasedOnSemantics() checks for presentation before it
+calls IsClickable(). From source, Gecko exposes the image through
+nsAccessibilityService::ShouldCreateImgAccessible() and offers a
+click in LocalAccessible::GetActionRule(). WebKit’s source shows
+that AccessibilityRenderObject::computeIsIgnored() still ignores
+the image when all it has is an empty alt and a click listener.
