@@ -32,6 +32,16 @@
 
     const identities = browser.contextualIdentities;
     report(`contextualIdentities.query(): ${await settle(identities?.query({}))}`);
+    // Sidebery asks for both lists alongside the identities when it opens its sidebar.
+    for (const name of ["getSupportedColors", "getSupportedIcons"]) {
+        const choices = await identities?.[name]?.();
+        const fromCallback = await new Promise(resolve => {
+            if (chrome.contextualIdentities?.[name]) chrome.contextualIdentities[name](resolve);
+            else resolve();
+        });
+        report(`${name}(): ${JSON.stringify(choices)}, callback: ${JSON.stringify(fromCallback)}`);
+        report(`${name}(true): ${await settle(identities?.[name]?.(true))}`);
+    }
     report(`query by name: ${await settle(chrome.contextualIdentities?.query({ name: "work" }))}`);
     report(`get default store: ${await settle(identities?.get("firefox-default"))}`);
     report(`remove unknown container: ${await settle(identities?.remove("firefox-container-1"))}`);
