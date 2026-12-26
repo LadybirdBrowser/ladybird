@@ -1450,8 +1450,11 @@ void ViewImplementation::reload_for_webdriver_bidi(BypassCache bypass_cache, Utf
 
     // NB: BiDi reloads the active document, rather than retrying a stopped or failed navigation.
     m_last_stopped_navigation.clear();
-    if (!prepare_for_navigation())
+    if (!prepare_for_navigation()) {
+        if (auto* webdriver_bidi = WebDriverBiDi::the())
+            webdriver_bidi->reload_did_not_apply(traversable(), navigation_id);
         return;
+    }
     set_loading_state(true);
     traversable().reload(bypass_cache, move(navigation_id));
     update_navigation_action_state();
@@ -5486,8 +5489,9 @@ void ViewImplementation::finish_closing_browsing_context()
 
 void ViewImplementation::run_webdriver_user_prompt_handling(Function<void(Web::WebDriver::Response)> on_complete)
 {
-    // The page standing in for the crashed document cannot have a user prompt belonging to it.
-    if (m_crash_state.has_value()) {
+    // Neither a crashed nor a discarded document can have a user prompt. In the latter case the
+    // page is already closed and the navigation itself will create its replacement.
+    if (m_crash_state.has_value() || m_document_discarded) {
         on_complete(JsonValue {});
         return;
     }
