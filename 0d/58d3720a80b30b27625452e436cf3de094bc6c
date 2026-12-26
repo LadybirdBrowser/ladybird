@@ -1,0 +1,19 @@
+Ladybird leaves potentially trustworthy HTTP URLs on HTTP under
+upgrade-insecure-requests, including after a redirect. Firefox 162.0.2
+did the same for loopback URLs. Gecko’s MayBeSecureUpgraded() checks
+nsMixedContentBlocker::IsPotentiallyTrustworthyOrigin() before
+NS_ShouldSecureUpgrade() considers the policy.
+
+Chrome 159.0.8154.113 kept direct fetches to 127.0.0.1, [::1],
+localhost and sub.localhost on HTTP. Blink’s MixedContentChecker::
+UpgradeInsecureRequest() checks IsUrlPotentiallyTrustworthy(), but
+sets the redirect flag first. URLRequestJob::IsRedirectResponse()
+upgrades HTTP redirect targets without that check. We follow Gecko
+here, since a redirect doesn’t change how trustworthy the target
+URL is compared with a direct request.
+
+WebKit 26.5 tried TLS for all four hosts. Under the directive,
+ContentSecurityPolicy::upgradeInsecureRequestIfNeeded() instructs
+ResourceRequestBase::upgradeInsecureRequestIfNeeded() to upgrade
+localhost and IP addresses too. We follow the spec editor’s intent
+to leave loopback URLs on HTTP.
