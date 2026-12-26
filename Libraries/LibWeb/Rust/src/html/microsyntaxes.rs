@@ -187,12 +187,17 @@ const MAX_DIMENSION_VALUE: f64 = 17895700.0;
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
 pub(crate) fn parse_dimension_value(input: &[u16]) -> Option<Dimension> {
-    parse_dimension_value_and_unclamped_value(input).map(|(dimension, _)| dimension)
+    parse_dimension(input).map(|parsed| parsed.dimension)
+}
+
+struct ParsedDimension {
+    dimension: Dimension,
+    unclamped_value: f64,
+    has_asterisk_suffix: bool,
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
-/// NB: As parse_dimension_value(), also returning the value before a length is clamped.
-pub(crate) fn parse_dimension_value_and_unclamped_value<T: Copy + Into<u16>>(input: &[T]) -> Option<(Dimension, f64)> {
+fn parse_dimension<T: Copy + Into<u16>>(input: &[T]) -> Option<ParsedDimension> {
     let unit_at = |position: usize| input.get(position).map(|&unit| Into::<u16>::into(unit));
     // 1. Let input be the string being parsed.
     // 2. Let position be a position variable for input, initially pointing at the start of input.
@@ -222,7 +227,7 @@ pub(crate) fn parse_dimension_value_and_unclamped_value<T: Copy + Into<u16>>(inp
 
     // 6. If position is past the end of input, then return value as a length.
     let Some(unit) = unit_at(position) else {
-        return Some((Dimension::Length(value), unclamped_value));
+        return Some(current_dimension_value(value, unclamped_value, None));
     };
 
     // 7. If the code point at position within input is U+002E (.), then:
@@ -233,7 +238,7 @@ pub(crate) fn parse_dimension_value_and_unclamped_value<T: Copy + Into<u16>>(inp
         // 2. If position is past the end of input or the code point at position within input is not an ASCII digit,
         //    then return the current dimension value with value, input, and position.
         if !unit_at(position).is_some_and(is_ascii_digit) {
-            return Some((current_dimension_value(value, unit_at(position)), unclamped_value));
+            return Some(current_dimension_value(value, unclamped_value, unit_at(position)));
         }
 
         // 3. Let divisor have the value 1.
@@ -256,7 +261,7 @@ pub(crate) fn parse_dimension_value_and_unclamped_value<T: Copy + Into<u16>>(inp
 
             // 4. If position is past the end of input, then return value as a length.
             let Some(unit) = unit_at(position) else {
-                return Some((Dimension::Length(value), unclamped_value));
+                return Some(current_dimension_value(value, unclamped_value, None));
             };
 
             // 5. If the code point at position within input is not an ASCII digit, then break.
@@ -267,19 +272,24 @@ pub(crate) fn parse_dimension_value_and_unclamped_value<T: Copy + Into<u16>>(inp
     }
 
     // 8. Return the current dimension value with value, input, and position.
-    Some((current_dimension_value(value, unit_at(position)), unclamped_value))
+    Some(current_dimension_value(value, unclamped_value, unit_at(position)))
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#current-dimension-value
 /// NB: This takes the code unit at position, if position is not past the end of input.
-fn current_dimension_value(value: f64, unit_at_position: Option<u16>) -> Dimension {
+fn current_dimension_value(value: f64, unclamped_value: f64, unit_at_position: Option<u16>) -> ParsedDimension {
     // 1. If position is past the end of input, then return value as a length.
     // 2. If the code point at position within input is U+0025 (%), then return value as a percentage.
     // 3. Return value as a length.
-    if unit_at_position == Some(u16::from(b'%')) {
+    let dimension = if unit_at_position == Some(u16::from(b'%')) {
         Dimension::Percentage(value)
     } else {
         Dimension::Length(value)
+    };
+    ParsedDimension {
+        dimension,
+        unclamped_value,
+        has_asterisk_suffix: unit_at_position == Some(u16::from(b'*')),
     }
 }
 
@@ -948,25 +958,19 @@ pub unsafe extern "C" fn rust_html_parse_dimension_value(
     is_percentage: &mut bool,
     value: &mut f64,
     unclamped_value: &mut f64,
+    has_asterisk_suffix: &mut bool,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let result = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            parse_dimension_value_and_unclamped_value,
-            parse_dimension_value_and_unclamped_value,
-        )
-    };
-    let Some((dimension, unclamped)) = result else {
+    let result = unsafe { with_view(latin1, utf16, length, parse_dimension, parse_dimension) };
+    let Some(parsed) = result else {
         return false;
     };
-    (*is_percentage, *value) = match dimension {
+    (*is_percentage, *value) = match parsed.dimension {
         Dimension::Length(length) => (false, length),
         Dimension::Percentage(percentage) => (true, percentage),
     };
-    *unclamped_value = unclamped;
+    *unclamped_value = parsed.unclamped_value;
+    *has_asterisk_suffix = parsed.has_asterisk_suffix;
     true
 }
 

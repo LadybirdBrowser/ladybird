@@ -1,0 +1,12 @@
+12* x null -> 40px x 30px
+12* x 24 -> 32px x 24px
+Aspect ratio: auto 12 / 24
+null x  12.5* -> 40px x 30px
+12.* x null -> 40px x 30px
+12*px x null -> 40px x 30px
+12 * x null -> 12px x 9px
+12px* x null -> 12px x 9px
+12%* x null -> 24px x 18px
+12 x null -> 12px x 9px
+picture width: 12px
+video width: 12px

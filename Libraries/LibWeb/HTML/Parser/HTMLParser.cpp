@@ -454,12 +454,12 @@ static decltype(auto) with_view_code_units(Utf16View string, Callback callback)
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
 // NB: libweb_rust runs the algorithm, see Rust/src/html/microsyntaxes.rs.
-RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View input, double& unclamped_value)
+RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View input, double& unclamped_value, bool& has_asterisk_suffix)
 {
     bool is_percentage = false;
     double value = 0;
     auto parsed = with_view_code_units(input, [&](u8 const* latin1, u16 const* utf16, size_t length) {
-        return DOM::RustFFI::rust_html_parse_dimension_value(latin1, utf16, length, &is_percentage, &value, &unclamped_value);
+        return DOM::RustFFI::rust_html_parse_dimension_value(latin1, utf16, length, &is_percentage, &value, &unclamped_value, &has_asterisk_suffix);
     });
     if (!parsed)
         return nullptr;
