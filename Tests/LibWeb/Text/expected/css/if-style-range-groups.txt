@@ -1,0 +1,10 @@
+--x > 2 -> yes
+(--x > 2) -> yes
+(--x > 2) and (--y < 12px) -> yes
+(--x > 2) and (--y < 10px) -> no
+(--x > 4) or (--y < 12px) -> yes
+(--x: 3) or (--x < 0) -> yes
+(--x < 2) or (--x) -> yes
+not (--x < 2) -> yes
+not (--x > 2) -> no
+(1 < --x <= 3) and (10px <= --y < 12px) -> yes
