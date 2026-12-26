@@ -41,6 +41,14 @@
         await check("unknown duplicate property", "duplicate", id, { pinned: true });
         await check("extra duplicate argument", "duplicate", id, { active: false }, 1);
 
+        await check("missing move properties", "move", id);
+        await check("invalid move index", "move", id, { index: -2 });
+        await check("move with misspelled window", "move", id, { index: 0, window: 2 });
+        await check("extra move argument", "move", id, { index: 0 }, false);
+        await check("highlight with misspelled window", "highlight", { tabs: 0, window: 2 });
+        await check("extra highlight argument", "highlight", { tabs: 0 }, {});
+        await check("highlight with null callback", "highlight", { tabs: 0 }, null);
+
         await check("get with null callback", "get", id, null);
         await check("query with null callback", "query", {}, null);
         await check("extra getCurrent argument", "getCurrent", {});
