@@ -27,7 +27,7 @@ use crate::layout::fragment_tree::SizeHeld;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::client_rects::can_compute_client_rects_without_visual_context_update;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
-use crate::painting::paintable_geometry::{absolute_rect_or_default, fragment_count};
+use crate::painting::paintable_geometry::{fragment_count, page_rect_or_default};
 use crate::painting::style_queries::is_fixed_position;
 
 /// How the committed border box of a box holds for a read of its place in the viewport.
@@ -304,7 +304,7 @@ impl LayoutNodeArena {
             }
             // NB: A box with no area adds nothing to the scrollable overflow of the viewport.
             let reaches_far_enough = |witness: NodeSlotId| {
-                let rect = absolute_rect_or_default(self, witness);
+                let rect = page_rect_or_default(self, witness).on_page();
                 rect.bottom() >= block_end_of_scrolled_viewport
                     && rect.width > CssPixels::default()
                     && rect.height > CssPixels::default()

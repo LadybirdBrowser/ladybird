@@ -222,7 +222,7 @@ impl FfiRecordingInputs {
                 .then(|| self.caret_debug_rect.value.into()),
             caret: caret_target.map(|target| CaretPaint {
                 target,
-                rect: caret.rect.into(),
+                rect: crate::painting::space::PageRect::new(caret.rect.into()),
                 color: caret.color,
                 blink_cycle_start_time_ns: caret.blink_cycle_start_time_ns,
                 should_blink: caret.should_blink,

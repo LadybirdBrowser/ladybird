@@ -264,9 +264,12 @@ impl ShadowShapes {
     ) -> Option<Self> {
         let converter = recorder.converter;
         // https://drafts.csswg.org/css-borders-4/#border-shape-shadow-interaction
-        if let Some(border_shape) =
-            crate::painting::border_shape::BorderShape::for_paintable(recorder.source, paintable, &converter)
-        {
+        if let Some(border_shape) = crate::painting::border_shape::BorderShape::for_paintable(
+            recorder.source,
+            paintable,
+            recorder.space_inside(paintable),
+            &converter,
+        ) {
             let (outer, inner) = border_shape.into_shadow_paths();
             return Some(Self {
                 outer,

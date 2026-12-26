@@ -10,6 +10,7 @@ use crate::painting::record::trace::Observer;
 use crate::css::computed_value_types::SVG_PAINT_URL;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::paint_order;
+use crate::css::css_pixels::CssPixelRect;
 use crate::css::svg_paint::svg_paint_color;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::display_list::builder::PendingInlineClip;
@@ -20,8 +21,8 @@ use crate::painting::display_list::recorder::{
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::{FfiSvgGradientKind, FfiSvgGradientSpreadMethod};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
-use crate::painting::paintable_geometry::absolute_rect;
 use crate::painting::record::{PaintPhase, PaintRecorder};
+use crate::painting::space::Space;
 use crate::painting::svg_paint_resources::{
     PublishedSvgGradient, PublishedSvgPaintServer, PublishedSvgPattern, SvgPaintResourceKind,
 };
@@ -337,6 +338,7 @@ fn pattern_paint_style<O: Observer>(
             pattern_box_style,
             recorder.source,
             pattern_box,
+            Space::PAGE,
         );
         Some(
             crate::css::transform_functions::multiply_transform_functions(
@@ -502,10 +504,10 @@ fn svg_content_force_dark_role(source: &impl PaintRead, paintable: NodeSlotId) -
     let Some(root) = root else {
         return ForceDarkRole::Svg;
     };
-    let border_box = crate::painting::paintable_geometry::absolute_border_box_rect(source, root);
+    let border_box = crate::painting::paintable_geometry::page_border_box_rect(source, root);
     if crate::painting::force_dark::svg_root_size_allows_darkening(
-        border_box.width.to_float(),
-        border_box.height.to_float(),
+        border_box.width().to_float(),
+        border_box.height().to_float(),
     ) {
         ForceDarkRole::Svg
     } else {
@@ -862,13 +864,8 @@ fn paint_color_glyph_runs<O: Observer>(
     }
 }
 
-pub(crate) fn svg_image_unquantized_device_rect(
-    layout_arena: &impl PaintRead,
-    paintable: NodeSlotId,
-    pixel_ratio: f64,
-) -> FloatRect {
+fn unquantized_device_rect(css_rect: CssPixelRect, pixel_ratio: f64) -> FloatRect {
     let device_scale = pixel_ratio as f32;
-    let css_rect = absolute_rect(layout_arena, paintable);
     FloatRect::new(
         css_rect.x.to_float() * device_scale,
         css_rect.y.to_float() * device_scale,
@@ -947,8 +944,10 @@ pub(crate) fn paint_image_element<O: Observer>(
         return;
     }
 
-    let image_rect =
-        svg_image_unquantized_device_rect(recorder.source, paintable, recorder.inputs.device_pixels_per_css_pixel);
+    let image_rect = unquantized_device_rect(
+        recorder.content_box_rect(paintable),
+        recorder.inputs.device_pixels_per_css_pixel,
+    );
     let natural_size = match (image.natural.width, image.natural.height) {
         (Some(width), Some(height)) => (width.to_float(), height.to_float()),
         _ => (image_rect.width, image_rect.height),

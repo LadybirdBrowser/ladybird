@@ -66,7 +66,7 @@ pub(crate) fn unions(arena: &impl GeometryRead, inline_box: NodeSlotId) -> Optio
             border: rect,
         });
     }
-    let root_positions = fragmented_root.then(|| paintable_geometry::LineRootPositions::new(arena, root));
+    let root_positions = fragmented_root.then(|| paintable_geometry::LineRootPagePositions::new(arena, root));
     let origin = root_positions
         .as_ref()
         .map(|positions| positions.of_fragment(arena.committed_side_data(inline_box).containing_block_fragment));
@@ -80,11 +80,9 @@ pub(crate) fn unions(arena: &impl GeometryRead, inline_box: NodeSlotId) -> Optio
                 .as_ref()
                 .zip(origin)
                 .map_or_else(CssPixelPoint::default, |(positions, origin)| {
-                    let location = positions.of_line(side.lines(), piece.line_index as usize);
-                    CssPixelPoint {
-                        x: location.x - origin.x,
-                        y: location.y - origin.y,
-                    }
+                    positions
+                        .of_line(side.lines(), piece.line_index as usize)
+                        .offset_from(origin)
                 });
         let border_rect = CssPixelRect::from(piece.border_box_rect).translated_by(root_fragment_offset);
         if piece.is_geometry_only_placeholder {

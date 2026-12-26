@@ -47,12 +47,13 @@ pub(crate) fn paint_overlay<O: Observer>(recorder: &mut PaintRecorder<'_, O>, pa
         );
         let scroll_node_index = own_scroll_node_index;
         // The scrollbar is recorded thin, and the compositor presents it growing as it is hovered.
+        let space = recorder.space_inside(paintable);
         for direction in [ScrollDirection::Vertical, ScrollDirection::Horizontal] {
-            let Some(scrollbar) = chrome_geometry.compute_scrollbar_data(paintable, direction, false) else {
+            let Some(scrollbar) = chrome_geometry.compute_scrollbar_data(paintable, direction, false, space) else {
                 continue;
             };
             let expanded_gutter_rect = chrome_geometry
-                .compute_scrollbar_data(paintable, direction, true)
+                .compute_scrollbar_data(paintable, direction, true, space)
                 .map(|expanded| expanded.gutter_rect)
                 .unwrap_or_default();
             recorder.record_compositor_scrollbar(paintable, direction);
@@ -72,7 +73,8 @@ pub(crate) fn paint_overlay<O: Observer>(recorder: &mut PaintRecorder<'_, O>, pa
         }
     }
 
-    if let Some(mut css_rect) = chrome_geometry.absolute_resizer_rect(paintable) {
+    if let Some(resizer_rect) = chrome_geometry.page_resizer_rect(paintable) {
+        let mut css_rect = resizer_rect.in_space(recorder.space_inside(paintable));
         let bottom_left_resizer = is_chrome_mirrored(recorder.source, paintable);
         let padding = recorder.inputs.uncaptured.chrome_metrics.resize_gripper_padding;
         let two = CssPixels::from_integer(2);

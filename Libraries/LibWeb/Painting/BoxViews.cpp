@@ -257,15 +257,15 @@ CSSPixelRect visible_rect_in_containing_blocks(Layout::Node const& node, CSSPixe
     return visible;
 }
 
-CSSPixelPoint point_to_local(Layout::Node const& node, CSSPixelPoint point, Layout::RustFFI::ViewportSpace space)
+CSSPixelPoint point_to_page(Layout::Node const& node, CSSPixelPoint point, Layout::RustFFI::ViewportSpace space)
 {
     if (!has_committed_box(node))
         return {};
     auto mapping = viewport_mapping(node.document());
-    CSSPixelPoint local;
-    if (!Layout::RustFFI::render_state_point_to_local(node.document_host(), committed_row_slot(node), mapping, point, space, &local))
+    CSSPixelPoint page_point;
+    if (!Layout::RustFFI::render_state_point_to_page(node.document_host(), committed_row_slot(node), mapping, point, space, &page_point))
         return point;
-    return local;
+    return page_point;
 }
 
 Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)

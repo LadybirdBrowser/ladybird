@@ -48,12 +48,13 @@ WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
 // brought up to date, under its scroll offsets, as the host has them where the mapping is used. A document without a
 // committed viewport box maps nothing.
 WEB_API Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const&);
+// Maps a rect on the page, of what the box paints.
 WEB_API CSSPixelRect rect_to_viewport(Layout::Node const&, CSSPixelRect const&, Layout::RustFFI::ViewportSpace);
 // The part of a rect in the viewport that the content clips of the box's containing blocks leave.
 WEB_API CSSPixelRect visible_rect_in_containing_blocks(Layout::Node const&, CSSPixelRect const&, Layout::RustFFI::ViewportSpace);
-// The point mapped into the space the box is painted in, past any clips, or the point itself where the box's transforms
+// Where on the page the box paints what shows at the point, past any clips, or the point itself where the box's transforms
 // hide it.
-WEB_API CSSPixelPoint point_to_local(Layout::Node const&, CSSPixelPoint, Layout::RustFFI::ViewportSpace);
+WEB_API CSSPixelPoint point_to_page(Layout::Node const&, CSSPixelPoint, Layout::RustFFI::ViewportSpace);
 
 WEB_API Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const&);
 WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);

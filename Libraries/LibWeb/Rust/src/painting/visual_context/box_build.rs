@@ -11,6 +11,7 @@ use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::{PaintableRowsRead, PaintableRowsWrite};
+use crate::painting::space::{Space, SpacesOfBox};
 
 pub(crate) struct BoxBuildEnvironment<'a, Arena> {
     pub layout_arena: &'a Arena,
@@ -308,6 +309,10 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     let (facts, svg_filter_bounds) = super::build::BoxFacts::gather(
         layout_arena,
         slot,
+        SpacesOfBox {
+            around: Space::around(layout_arena, slot),
+            inside: Space::inside(layout_arena, slot),
+        },
         env.pixel_ratio,
         env.force_dark,
         layout_arena.default_scroll_shift_anchor(slot),
@@ -630,6 +635,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         let mut viewport_transform_data = super::build::compute_svg_viewport_transform_data(
             layout_arena,
             slot,
+            Space::inside(layout_arena, slot),
             svg_viewport_transform,
             env.pixel_ratio,
         );
@@ -642,6 +648,7 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     let backgrounds = crate::painting::record::paint::background_context::build_background_contexts(
         env,
         slot,
+        Space::inside(layout_arena, slot),
         own_state,
         state_for_descendants,
         assignment.own_scroll_node_index,

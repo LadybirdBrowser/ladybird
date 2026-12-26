@@ -21,6 +21,7 @@ use crate::painting::chrome_geometry::scroll_offset_bounds;
 use crate::painting::host::{FfiSnapAreaGeometry, FfiSnapAreaIdentity, FfiSnapAxes, FfiSnapContainerGeometry};
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
+use crate::painting::space::Space;
 use crate::painting::style_queries;
 use crate::painting::visual_context::node_values::compute_transform;
 use libcompositing_rust::display_list::commands::UniqueNodeId;
@@ -240,7 +241,7 @@ pub(crate) fn snap_container_geometry(
         return None;
     }
     let (minimum_scroll_offset, maximum_scroll_offset) = scroll_offset_bounds(arena, snap_container)?;
-    let scrollport = paintable_geometry::absolute_padding_box_rect(arena, snap_container);
+    let scrollport = paintable_geometry::page_padding_box_rect(arena, snap_container).on_page();
     Some(FfiSnapContainerGeometry {
         snapport: shrink_by_scroll_padding(scrollport, &style.misc_interaction().scroll_padding).into(),
         min_scroll_offset: minimum_scroll_offset.into(),
@@ -261,7 +262,7 @@ pub(crate) fn for_each_snap_area(
         return;
     };
     let snapport = shrink_by_scroll_padding(
-        paintable_geometry::absolute_padding_box_rect(arena, snap_container),
+        paintable_geometry::page_padding_box_rect(arena, snap_container).on_page(),
         &container_style.misc_interaction().scroll_padding,
     );
     let container_writing_mode = WritingModeFacts::of(container_style);
@@ -361,7 +362,7 @@ fn captured_snap_area_rect(
     let mut rect = map_rect_through_node_transform(
         arena,
         snap_area,
-        paintable_geometry::absolute_border_box_rect(arena, snap_area),
+        paintable_geometry::page_border_box_rect(arena, snap_area).on_page(),
     );
     let mut containing_block = arena.node_containing_block_if_live(snap_area);
     while let Some(block) = containing_block {
@@ -379,7 +380,7 @@ fn captured_snap_area_rect(
     None
 }
 
-/// `rect` mapped through the CSS transform of `node`, or as it is when `node` has none.
+/// `rect`, on the page, mapped through the CSS transform of `node`, or as it is when `node` has none.
 pub(crate) fn map_rect_through_node_transform(
     arena: &impl PaintRead,
     node: NodeSlotId,
@@ -388,7 +389,7 @@ pub(crate) fn map_rect_through_node_transform(
     if !arena.paintable_row_is_populated(node) {
         return rect;
     }
-    match compute_transform(arena, node, 1.0) {
+    match compute_transform(arena, node, Space::PAGE, 1.0) {
         Some((transform, _is_invertible)) => map_rect_through_css_transform(transform.matrix, transform.origin, rect),
         None => rect,
     }

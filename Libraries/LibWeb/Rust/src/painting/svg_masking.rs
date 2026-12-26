@@ -11,6 +11,7 @@ use crate::layout::svg_formatting_context::css_pixel_rect_of;
 use crate::painting::node_painting;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
+use crate::painting::space::PageRect;
 use crate::painting::style_queries;
 use libgfx_rust::matrix::multiply_affine;
 use libgfx_rust::{AffineTransform, FloatPoint, FloatRect, MaskKind, WindingRule};
@@ -26,17 +27,12 @@ pub(crate) fn first_child_paintable_of_kind(
     arena.paintable_row_is_populated(node).then_some(node)
 }
 
-/// The masking area of `mask_box`, the box of a mask that a mask layer of `target`, a CSS box, names, in absolute layout
-/// pixels.
-pub(crate) fn css_box_mask_area(
-    arena: &impl PaintRead,
-    target: NodeSlotId,
-    mask_box: NodeSlotId,
-) -> Option<CssPixelRect> {
+/// The masking area of `mask_box`, the box of a mask that a mask layer of `target`, a CSS box, names.
+pub(crate) fn css_box_mask_area(arena: &impl PaintRead, target: NodeSlotId, mask_box: NodeSlotId) -> Option<PageRect> {
     let area = paintable_geometry::committed_svg_mask_area_in_target_user_space(arena, mask_box)?;
     // A CSS box's user space has its origin at the top left of its border box.
-    let origin = paintable_geometry::absolute_border_box_rect(arena, target).location();
-    Some(css_pixel_rect_of(area).translated_by(origin))
+    let origin = paintable_geometry::page_border_box_rect(arena, target).location();
+    Some(origin.place(css_pixel_rect_of(area)))
 }
 
 /// The box of the mask that the mask layer at `index` of `target`, a CSS box with more than one mask layer, names.
@@ -259,9 +255,12 @@ fn clip_rule(style: ComputedValuesView<'_>) -> WindingRule {
     }
 }
 
+/// Whether the clip path of `target` leaves `point`, on the page.
 pub(crate) fn clip_path_contains_point(arena: &impl PaintRead, target: NodeSlotId, mut point: FloatPoint) -> bool {
     if style_queries::is_clipped_as_css_box(arena, target) {
-        let origin = paintable_geometry::absolute_border_box_rect(arena, target).location();
+        let origin = paintable_geometry::page_border_box_rect(arena, target)
+            .location()
+            .on_page();
         point.x -= origin.x.to_float();
         point.y -= origin.y.to_float();
     }

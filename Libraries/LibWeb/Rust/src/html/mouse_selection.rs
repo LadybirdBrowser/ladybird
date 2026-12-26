@@ -553,12 +553,12 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             .is_some_and(|host| host.read_rows(forced_read(), false, |rows| rows.paintable_row_is_populated(row)))
     }
 
-    /// The committed absolute rect of the box of `node`, if it has one.
+    /// The rect that layout placed the box of `node` at on the page, if it has one.
     fn committed_rect(&self, node: NodeRef) -> Option<CssPixelRect> {
         let row = self.bound_row(node)?;
         self.host()?.read_rows(forced_read(), false, |rows| {
             rows.paintable_row_is_populated(row)
-                .then(|| crate::painting::paintable_geometry::absolute_rect_or_default(rows, row))
+                .then(|| crate::painting::paintable_geometry::page_rect_or_default(rows, row).on_page())
         })
     }
 

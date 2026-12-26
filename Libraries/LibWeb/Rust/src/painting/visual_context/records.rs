@@ -8,6 +8,7 @@
 //! document's state, and the records the builder keeps per box.
 
 use super::{ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VisualContextTree, dirty, scroll_state};
+use crate::css::css_pixels::CssPixelPoint;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::host::FfiCompositorAnimationPublishOutcome;
 use crate::painting::visual_animation::VisualAnimation;
@@ -115,7 +116,15 @@ pub(crate) enum BackgroundPart {
     Cell(u32),
 }
 
-pub(crate) type BackgroundContexts = Vec<((BackgroundPart, u8, u8), ContextRef)>;
+/// What an image layer of a box is painted in, where that is not what the box itself is painted in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AttachedBackgroundContext {
+    pub(crate) context: ContextRef,
+    /// Where the origin of the space that the box paints in lies in the space of `context`.
+    pub(crate) origin_of_box_space: CssPixelPoint,
+}
+
+pub(crate) type BackgroundContexts = Vec<((BackgroundPart, u8, u8), AttachedBackgroundContext)>;
 
 // The nodes a box appended, by kind. Chain clips end at its own context. Descendant clips hold
 // the overflow clip and the separate branches used to paint attached backgrounds.
@@ -138,7 +147,12 @@ pub static EMPTY_BOX_VISUAL_CONTEXT_NODE_HANDLES: BoxVisualContextNodeHandles = 
 };
 
 impl BoxVisualContextNodeHandles {
-    pub(crate) fn background_context(&self, part: BackgroundPart, attachment: u8, clip_box: u8) -> Option<ContextRef> {
+    pub(crate) fn background_context(
+        &self,
+        part: BackgroundPart,
+        attachment: u8,
+        clip_box: u8,
+    ) -> Option<AttachedBackgroundContext> {
         self.backgrounds
             .binary_search_by_key(&(part, attachment, clip_box), |(key, _)| *key)
             .ok()

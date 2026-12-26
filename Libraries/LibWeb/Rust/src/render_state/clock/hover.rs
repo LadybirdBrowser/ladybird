@@ -1338,8 +1338,8 @@ impl Lane {
                 }
                 false => tree,
             };
-            let absolute_rects = std::cell::RefCell::default();
-            let source = PaintSource::over_rows(&frame.rows, &absolute_rects);
+            let page_rects = std::cell::RefCell::default();
+            let source = PaintSource::over_rows(&frame.rows, &page_rects);
             let offsets = self.scroll_offsets_on_screen(&source, &frame.visual_context, &plan);
             let callbacks =
                 FfiHitTestQueryCallbacks::sealed(plan.device_pixels_per_css_pixel, &offsets, plan.chrome_metrics);
@@ -1372,12 +1372,13 @@ impl Lane {
                     .navigable_container()
                     .filter(|facts| facts.has_composited_context)?;
                 let container = source.node(item.paintable)?.style_node?;
-                let origin = crate::painting::paintable_geometry::absolute_rect(&source, item.paintable);
+                let origin = crate::painting::paintable_geometry::page_rect(&source, item.paintable).location();
+                let position = hit.page_point.offset_from(origin);
                 nested = Some((
                     facts.composited_context_id,
                     FloatPoint {
-                        x: (hit.local_point.x - origin.x).to_float() * ratio,
-                        y: (hit.local_point.y - origin.y).to_float() * ratio,
+                        x: position.x.to_float() * ratio,
+                        y: position.y.to_float() * ratio,
                     },
                     container,
                 ));
@@ -1386,7 +1387,7 @@ impl Lane {
             if kind == NodeKind::ImageBox && frame.image_map_areas.has_areas(item.paintable) {
                 return None;
             }
-            let resolved = crate::painting::hit_test::resolve::resolve_hit(&source, &hit.item, hit.local_point);
+            let resolved = crate::painting::hit_test::resolve::resolve_hit(&source, &hit.item, hit.page_point);
             let (target, cursor_target) = if kind == NodeKind::Viewport {
                 plan.style.as_ref().map(|&(root, _)| (root, root))
             } else {
@@ -1549,13 +1550,14 @@ impl Lane {
             let (Some(facts), Some(container)) = (facts, arena.dom_node_style_node(paintable)) else {
                 return Ok(HoverTarget::Unchanged);
             };
-            let origin = crate::painting::paintable_geometry::absolute_rect(arena, paintable);
+            let origin = crate::painting::paintable_geometry::page_rect(arena, paintable).location();
+            let position = topmost.page_point.offset_from(origin);
             return Ok(HoverTarget::Nested {
                 container,
                 context: facts.composited_context_id,
                 position: FloatPoint {
-                    x: (topmost.local_point.x - origin.x).to_float() * pixel_ratio,
-                    y: (topmost.local_point.y - origin.y).to_float() * pixel_ratio,
+                    x: position.x.to_float() * pixel_ratio,
+                    y: position.y.to_float() * pixel_ratio,
                 },
             });
         }
@@ -1563,7 +1565,7 @@ impl Lane {
         if paintable_kind == NodeKind::ImageBox && arena.image_map_areas().has_areas(paintable) {
             return Err(HoverDeclined::Unmoved("an image map"));
         }
-        let resolved = crate::painting::hit_test::resolve::resolve_hit(arena, item, topmost.local_point);
+        let resolved = crate::painting::hit_test::resolve::resolve_hit(arena, item, topmost.page_point);
         let identity = if paintable_kind == NodeKind::Viewport {
             // The viewport stands for the document, and a hit that falls through to it hits the root element, the root
             // of the style updates the hover takes its own with. The cursor is the viewport's, as the host's is.

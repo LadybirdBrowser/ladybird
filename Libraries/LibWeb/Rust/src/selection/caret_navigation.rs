@@ -39,7 +39,7 @@ use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::kind_is_replaced_box;
 use crate::layout::query::inline_cursor::{LineEdge, OppositeRun, RunExtent};
 use crate::layout::script_entries::{
-    FfiCaretPosition, layout_script_forced_break_ends_empty_line, paintable_absolute_padding_box_rect,
+    FfiCaretPosition, layout_script_forced_break_ends_empty_line, page_padding_box_rect,
 };
 use crate::layout::shell_reads::layout_row_containing_block_if_live;
 use crate::painting::ffi::{
@@ -1279,7 +1279,7 @@ impl<'m> Navigator<'_, 'm> {
 
         // INTEROP: A page is the smaller of the editing host and viewport heights, less 12.5% (or on macOS, at least 40
         //          CSS pixels) of overlap. A page move walks lines until the next one would be farther away than that.
-        let padding_box_rect = paintable_absolute_padding_box_rect(self.host, editing_host_row);
+        let padding_box_rect = page_padding_box_rect(self.host, editing_host_row).on_page();
         let page_height = padding_box_rect.height.to_int().min(viewport_height);
         if page_height <= 0 {
             return None;

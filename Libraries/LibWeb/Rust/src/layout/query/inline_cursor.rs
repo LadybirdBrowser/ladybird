@@ -5,8 +5,8 @@
  */
 
 //! Caret positions on the lines layout produced: the line a position is on and its caret there. Geometry is in the
-//! pre-transform space of absolute rects; a caller maps it into the viewport through the context the line content is
-//! painted in.
+//! pre-transform space of the page; a caller maps it into the viewport through the context the line content is painted
+//! in.
 
 use crate::css::css_enums::{white_space_collapse, writing_mode};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
@@ -16,8 +16,9 @@ use crate::layout::node_data::{DomPaintFact, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_data::{FragmentRecord, SELECTION_STATE_START_AND_END};
-use crate::painting::paintable_geometry::{self, LineRootPositions};
+use crate::painting::paintable_geometry::{self, LineRootPagePositions};
 use crate::painting::paintable_rows::with_inline_pieces;
+use crate::painting::space::{PagePoint, PageRect};
 use crate::painting::text_fragment::{self, CaretMatch};
 use crate::painting::{node_painting, paint_order};
 
@@ -75,7 +76,7 @@ pub(crate) enum CaretPosition {
 }
 
 pub(crate) struct CaretRect {
-    pub(crate) rect: CssPixelRect,
+    pub(crate) rect: PageRect,
     /// The box whose caret color the caret takes.
     pub(crate) style_source: NodeSlotId,
     /// The line root whose line holds the caret, or the box at whose start it is.
@@ -251,7 +252,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
 
     /// The rect caret_rect() gives a downstream caret at the start offset of each of `lines`, which are lines with
     /// fragments of the DOM text whose layout node is `text`, in the order of their start offsets.
-    pub(crate) fn caret_rects_at_line_starts(&self, text: NodeSlotId, lines: &[TextLine]) -> Vec<Option<CssPixelRect>> {
+    pub(crate) fn caret_rects_at_line_starts(&self, text: NodeSlotId, lines: &[TextLine]) -> Vec<Option<PageRect>> {
         let arena = self.arena;
         let fragments = arena.text_fragments(text);
         // The fragment line_of() finds for each line's start offset: the first that holds the offset, or else the first
@@ -325,7 +326,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         if let Some(offsets) =
             text_fragment::compute_selection_offsets(arena, fragment, SELECTION_STATE_START_AND_END, offset, offset)
         {
-            let origin = text_fragment::absolute_rect(arena, fragment);
+            let origin = text_fragment::page_rect(arena, fragment).on_page();
             let caret_rect_in = |geometry: Option<&ClusterGeometry>| {
                 let mut rect = text_fragment::text_rect_for_offsets_in_geometry(fragment, origin, offsets, || geometry);
                 if let Some(coordinate) = geometry.and_then(|geometry| geometry.x_for_offset(offsets.start, downstream))
@@ -349,26 +350,28 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             };
         }
         CaretRect {
-            rect,
+            rect: PageRect::new(rect),
             style_source: fragment.style_source,
             owner: root,
             node: fragment.layout_node,
         }
     }
 
-    fn line_rect(&self, line: InlineLine, record: &LineRecord) -> CssPixelRect {
-        let position = LineRootPositions::new(self.arena, line.root).of_fragment(record.box_fragment);
-        CssPixelRect::from(record.rect).translated_by(position)
+    fn line_rect(&self, line: InlineLine, record: &LineRecord) -> PageRect {
+        LineRootPagePositions::new(self.arena, line.root)
+            .of_fragment(record.box_fragment)
+            .place(record.rect.into())
     }
 
     /// A caret as tall as the font of `style_source`, at the inline start of `area` and where layout puts text across a
     /// line of `line_height` from its block start, or across its block extent.
     fn caret_rect_at_inline_start(
         &self,
-        area: CssPixelRect,
+        area: PageRect,
         line_height: Option<CssPixels>,
         style_source: NodeSlotId,
-    ) -> Option<CssPixelRect> {
+    ) -> Option<PageRect> {
+        let area = area.on_page();
         let style = self.arena.node_style_if_live(style_source)?;
         let horizontal = style.writing_mode() == writing_mode::HORIZONTAL_TB;
         let line_height = line_height.unwrap_or(if horizontal { area.height } else { area.width });
@@ -378,7 +381,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         let leading_above = leading / 2;
         let one = CssPixels::from_integer(1);
         let at_end = style.inline_axis_is_reverse();
-        Some(if horizontal {
+        Some(PageRect::new(if horizontal {
             CssPixelRect {
                 x: if at_end { area.right() - one } else { area.x },
                 y: area.y + leading_above,
@@ -392,7 +395,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                 width: height,
                 height: one,
             }
-        })
+        }))
     }
 
     fn caret_rect_on_empty_line(&self, line: InlineLine) -> Option<CaretRect> {
@@ -421,9 +424,9 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             .fragments()
             .iter()
             .find(|fragment| fragment.layout_node == node && fragment.is_atomic_inline)?;
-        let fragment_rect = text_fragment::absolute_rect(arena, fragment);
-        let item_rect = paintable_geometry::absolute_border_box_rect(arena, node);
-        let mut rect = text_fragment::absolute_line_box_rect(arena, owner, fragment);
+        let fragment_rect = text_fragment::page_rect(arena, fragment).on_page();
+        let item_rect = paintable_geometry::page_border_box_rect(arena, node).on_page();
+        let mut rect = text_fragment::page_line_box_rect(arena, owner, fragment).on_page();
         // The line box is unpositioned; move its block-axis extent with the atomic box and its inline ancestors.
         rect.x += item_rect.x - fragment_rect.x + fragment.relpos_delta.x;
         rect.y += item_rect.y - fragment_rect.y + fragment.relpos_delta.y;
@@ -440,7 +443,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             rect.height = thickness;
         }
         Some(CaretRect {
-            rect,
+            rect: PageRect::new(rect),
             style_source: node,
             owner,
             node,
@@ -478,7 +481,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                 return None;
             }
         }
-        let area = paintable_geometry::absolute_rect(self.arena, node);
+        let area = paintable_geometry::page_rect(self.arena, node);
         let line_height = self.arena.node_style_if_live(node)?.line_height();
         Some(CaretRect {
             rect: self.caret_rect_at_inline_start(area, Some(line_height), node)?,
@@ -526,7 +529,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             return CssPixels::default();
         };
         let rect = self.line_rect(line, record);
-        let center = rect.center();
+        let center = rect.on_page().center();
         if record.writing_mode == writing_mode::HORIZONTAL_TB {
             center.y
         } else {
@@ -536,12 +539,12 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
 
     /// The inline coordinate of the caret at `position` on `line`, which a move to another line keeps.
     pub(crate) fn caret_inline_coordinate(&self, line: InlineLine, position: CaretPosition) -> Option<CssPixels> {
-        let caret = self.caret_rect(position)?;
-        let root = paintable_geometry::absolute_line_root_position(self.arena, line.root, line.index as usize);
+        let caret_rect = self.caret_rect(position)?.rect.on_page();
+        let root = paintable_geometry::page_line_root_position(self.arena, line.root, line.index as usize).on_page();
         let (coordinate, root_coordinate) = if self.line_is_horizontal(line) {
-            (caret.rect.x, root.x)
+            (caret_rect.x, root.x)
         } else {
-            (caret.rect.y, root.y)
+            (caret_rect.y, root.y)
         };
         // INTEROP: Vertical navigation takes the pixel-rounded leading edge of a one-pixel caret centered on the text
         //          boundary, which floors the coordinate in the line root.
@@ -558,7 +561,8 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             .arena
             .node_style_if_live(caret.style_source)
             .is_none_or(|style| style.writing_mode() == writing_mode::HORIZONTAL_TB);
-        Some(if horizontal { caret.rect.x } else { caret.rect.y })
+        let rect = caret.rect.on_page();
+        Some(if horizontal { rect.x } else { rect.y })
     }
 
     /// The fragments of `line` that `accepts` takes, in line order. The block ellipsis is left out, since it shows none
@@ -724,12 +728,15 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             (false, false) => (point.y, point.x),
             (false, true) => (point.y, -point.x),
         };
-        let positions = LineRootPositions::new(self.arena, root);
+        let positions = LineRootPagePositions::new(self.arena, root);
         let extents = side
             .lines()
             .iter()
             .map(|record| {
-                let rect = CssPixelRect::from(record.rect).translated_by(positions.of_fragment(record.box_fragment));
+                let rect = positions
+                    .of_fragment(record.box_fragment)
+                    .place(record.rect.into())
+                    .on_page();
                 let (inline_start, block_start) = logical(rect.location());
                 let (inline_end, block_end) = logical(CssPixelPoint::new(rect.right(), rect.bottom()));
                 LineExtent {
@@ -791,9 +798,10 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
     pub(crate) fn position_for_point(
         &self,
         root: NodeSlotId,
-        point: CssPixelPoint,
+        point: PagePoint,
         accepts: &dyn Fn(&FragmentRecord) -> bool,
     ) -> Option<CaretPosition> {
+        let point = point.on_page();
         let (extents, logical) = self.line_extents(root);
         let (inline, block) = logical(point);
         let side = self.arena.committed_side_data(root);
@@ -856,7 +864,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             if !arena.node(child).is_some_and(|row| row.is_floating()) || !arena.paintable_row_is_populated(child) {
                 return false;
             }
-            let rect = paintable_geometry::absolute_rect(arena, child);
+            let rect = paintable_geometry::page_rect(arena, child).on_page();
             let (inline_start, block_start) = logical(rect.location());
             let (inline_end, block_end) = logical(CssPixelPoint::new(rect.right(), rect.bottom()));
             inline_start.min(inline_end) <= inline
@@ -877,7 +885,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
     ) -> Option<CaretPosition> {
         let side = self.arena.committed_side_data(line.root);
         let record = side.lines().get(line.index as usize)?;
-        let rect = self.line_rect(line, record);
+        let rect = self.line_rect(line, record).on_page();
         let x = self.inline_coordinate_in_column_of(line, x);
         let point = match record.writing_mode {
             writing_mode::HORIZONTAL_TB => CssPixelPoint::new(x, rect.y),
@@ -933,7 +941,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         let mut next = None;
         let mut rightmost = None;
         for fragment in self.fragments_on_line(&side, line, accepts) {
-            let rect = text_fragment::absolute_rect(arena, fragment);
+            let rect = text_fragment::page_rect(arena, fragment).on_page();
             let start = inline_start(rect);
             if start <= x {
                 if chosen.is_none_or(|(_, previous)| start >= inline_start(previous)) {
@@ -992,7 +1000,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         } else {
             point_in_fragment.y = rect.y.max(point.y);
         }
-        let offset = text_fragment::index_in_node_for_point(arena, fragment, point_in_fragment);
+        let offset = text_fragment::index_in_node_for_point(arena, fragment, PagePoint::new(point_in_fragment));
         Some(self.text_position_in_fragment(fragment, offset))
     }
 
@@ -1023,7 +1031,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             (false, true) if point.x <= rect.x => Some(true),
             _ => None,
         };
-        let rect = paintable_geometry::absolute_border_box_rect(arena, node);
+        let rect = paintable_geometry::page_border_box_rect(arena, node).on_page();
         let (inline, inline_start, inline_end) = if horizontal {
             (point.x, rect.x, rect.right())
         } else {
@@ -1033,7 +1041,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         if crate::painting::style_queries::is_replaced_box(arena, node) {
             let side = self.arena.committed_side_data(line.root);
             let line_rect = self.line_rect(line, &side.lines()[line.index as usize]);
-            return beside(block_side(line_rect).unwrap_or(past_middle));
+            return beside(block_side(line_rect.on_page()).unwrap_or(past_middle));
         }
         if matches!(
             arena.node_kind_if_live(node),
@@ -1045,7 +1053,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             return beside(block_side(rect).unwrap_or(past_middle));
         }
         if node_painting::has_lines(arena, node)
-            && let Some(position) = self.position_for_point(node, point, accepts)
+            && let Some(position) = self.position_for_point(node, PagePoint::new(point), accepts)
         {
             return position;
         }
@@ -1077,7 +1085,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         let upwards = self.line_runs_upwards(line);
         let zero = CssPixels::from_raw(0);
         let line_left = |fragment: &&FragmentRecord| {
-            let rect = text_fragment::absolute_rect(arena, fragment);
+            let rect = text_fragment::page_rect(arena, fragment).on_page();
             if horizontal {
                 rect.x
             } else if upwards {
@@ -1087,7 +1095,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
             }
         };
         let line_right = |fragment: &&FragmentRecord| {
-            let rect = text_fragment::absolute_rect(arena, fragment);
+            let rect = text_fragment::page_rect(arena, fragment).on_page();
             if horizontal {
                 rect.right()
             } else if upwards {

@@ -317,7 +317,7 @@ pub(crate) fn float_shape(
                     border.left + padding.left,
                 ),
                 keyword::MARGIN_BOX => basic_shapes::margin_box_border_radii(
-                    border_box,
+                    border_box.size(),
                     radii,
                     [margin.top, margin.right, margin.bottom, margin.left],
                 ),

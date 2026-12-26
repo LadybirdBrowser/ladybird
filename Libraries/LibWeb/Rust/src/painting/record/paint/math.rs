@@ -12,7 +12,6 @@ use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::{DisplayListGlyph, FontResourceId};
 use crate::painting::display_list::recorder::GlyphRunForRecording;
 use crate::painting::force_dark::ForceDarkRole;
-use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use libgfx_rust::{Color, FloatPoint, GlyphRunOrientation};
 
@@ -54,7 +53,7 @@ pub(crate) fn paint_foreground<O: Observer>(
             .resolve(style.current_color()),
     );
     let paint_order = style.inherited_svg().paint_order;
-    let content_box = paintable_geometry::absolute_rect(recorder.source, paintable);
+    let content_box = recorder.content_box_rect(paintable);
     let converter = recorder.converter;
     for rule in &data.rules {
         let rect = rule.translated_by(content_box.location());

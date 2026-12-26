@@ -14,6 +14,7 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 use crate::painting::published_frame::PublishedRows;
 use crate::painting::record::change_ticks::{PaintChangeStamps, PaintGenerations, RowPaintChange};
+use crate::painting::space::PageRect;
 use crate::painting::stacking_context::entries::StackingContextEntryColumn;
 use crate::painting::visual_context::dirty::{RemovedBoxBlocks, VisualContextBoxDirtyKind, VisualContextUpdateScope};
 use crate::painting::visual_context::{
@@ -163,6 +164,7 @@ mod tests {
         use crate::css::css_pixels::{CssPixelRect, CssPixels};
         use crate::layout::node_data::NodeKind;
         use crate::painting::paintable_geometry;
+        use crate::painting::space::PageRect;
 
         let mut arena = LayoutNodeArena::new();
         let node = arena.allocate_for_test().slot;
@@ -176,13 +178,16 @@ mod tests {
         );
         give_inline_box_a_piece(&mut arena, node, rect);
         assert_eq!(
-            paintable_geometry::scrollable_overflow_rect(&arena.paintable_rows(), node),
+            paintable_geometry::page_scrollable_overflow_rect(&arena.paintable_rows(), node),
             None
         );
 
         arena.set_node_flag(node, NodeFlag::HasScrollOffset, true);
         let rows = arena.paintable_rows();
-        assert_eq!(paintable_geometry::scrollable_overflow_rect(&rows, node), Some(rect));
+        assert_eq!(
+            paintable_geometry::page_scrollable_overflow_rect(&rows, node),
+            Some(PageRect::new(rect))
+        );
         assert!(!paintable_geometry::has_scrollable_overflow(&rows, node));
     }
 }
@@ -320,7 +325,7 @@ pub(crate) struct PaintableRowStore {
     pub(crate) stacking_context_roots_flagged_for_resort: Vec<NodeSlotId>,
     pub(crate) stacking_contexts_whose_overlays_may_move: Vec<NodeSlotId>,
     line_roots_needing_fragment_ownership: Vec<NodeSlotId>,
-    absolute_rect_memo_epoch: u64,
+    page_rect_memo_epoch: u64,
     committed_fragment_links: CowColumn<CommittedFragmentLinkSlot, PAINTABLE_SLOTS_PER_CHUNK>,
     image_map_areas: crate::painting::image_map_areas::ImageMapAreaColumn,
     unique_node_ids: UniqueNodeIdColumn,
@@ -351,7 +356,7 @@ fn set_visual_context_node_handles(
 pub(crate) struct PaintableRows<Arena> {
     arena: Arena,
     /// The absolute rects this view computed, each valid for the geometry epoch of the arena it was computed at.
-    absolute_rects: RefCell<crate::painting::record::recorder_state::AbsoluteRectMemo>,
+    page_rects: RefCell<crate::painting::record::recorder_state::PageRectMemo>,
 }
 
 pub(crate) type PaintableRowsRef<'a> = PaintableRows<&'a LayoutNodeArena>;
@@ -361,7 +366,7 @@ impl Clone for PaintableRowsRef<'_> {
     fn clone(&self) -> Self {
         Self {
             arena: self.arena,
-            absolute_rects: RefCell::default(),
+            page_rects: RefCell::default(),
         }
     }
 }
@@ -511,18 +516,13 @@ impl<Arena> PaintableRows<Arena>
 where
     Arena: Deref<Target = LayoutNodeArena>,
 {
-    pub(crate) fn memoized_absolute_rect_of_view(
-        &self,
-        id: NodeSlotId,
-    ) -> Option<crate::css::css_pixels::CssPixelRect> {
-        self.absolute_rects
-            .borrow()
-            .get(id, self.arena.absolute_rect_memo_epoch())
+    pub(crate) fn memoized_page_rect_of_view(&self, id: NodeSlotId) -> Option<PageRect> {
+        self.page_rects.borrow().get(id, self.arena.page_rect_memo_epoch())
     }
 
-    pub(crate) fn memoize_absolute_rect_of_view(&self, id: NodeSlotId, rect: crate::css::css_pixels::CssPixelRect) {
-        let epoch = self.arena.absolute_rect_memo_epoch();
-        self.absolute_rects.borrow_mut().set(id, epoch, rect);
+    pub(crate) fn memoize_page_rect_of_view(&self, id: NodeSlotId, rect: PageRect) {
+        let epoch = self.arena.page_rect_memo_epoch();
+        self.page_rects.borrow_mut().set(id, epoch, rect);
     }
 }
 
@@ -764,7 +764,7 @@ impl LayoutNodeArena {
     pub(crate) fn paintable_rows(&self) -> PaintableRowsRef<'_> {
         PaintableRows {
             arena: self,
-            absolute_rects: RefCell::default(),
+            page_rects: RefCell::default(),
         }
     }
 
@@ -776,7 +776,7 @@ impl LayoutNodeArena {
         let paint_facts = self.publish_paint_facts();
         let store = &mut self.paintable_rows;
         PublishedRows {
-            geometry_epoch: store.absolute_rect_memo_epoch,
+            geometry_epoch: store.page_rect_memo_epoch,
             ink_overflow: store.ink_overflow.publish(),
             ink_overflow_stamp: store.ink_overflow_stamp,
             hit_test_items_stamp: store.hit_test_items_stamp,
@@ -811,7 +811,7 @@ impl LayoutNodeArena {
     pub(crate) fn paintable_rows_mut(&mut self) -> PaintableRowsMut<'_> {
         PaintableRows {
             arena: self,
-            absolute_rects: RefCell::default(),
+            page_rects: RefCell::default(),
         }
     }
 
@@ -827,12 +827,12 @@ impl LayoutNodeArena {
     }
 
     /// What the absolute rects memoized for the rows are valid for, which moves on with every write that moves a row.
-    pub(crate) fn absolute_rect_memo_epoch(&self) -> u64 {
-        self.paintable_rows.absolute_rect_memo_epoch
+    pub(crate) fn page_rect_memo_epoch(&self) -> u64 {
+        self.paintable_rows.page_rect_memo_epoch
     }
 
-    pub(crate) fn clear_absolute_rect_memo(&mut self) {
-        let epoch = &mut self.paintable_rows.absolute_rect_memo_epoch;
+    pub(crate) fn clear_page_rect_memo(&mut self) {
+        let epoch = &mut self.paintable_rows.page_rect_memo_epoch;
         *epoch = epoch.checked_add(1).expect("absolute rect memo epoch overflowed");
     }
 
@@ -885,7 +885,7 @@ impl LayoutNodeArena {
 
     fn reset_paintable_row(&mut self, id: NodeSlotId) {
         // A surviving box's absolute rect can depend on this row as its containing block.
-        self.clear_absolute_rect_memo();
+        self.clear_page_rect_memo();
         self.forget_ink_overflow_of_row_being_reset(id);
         self.note_hit_test_items_changed();
         let index = id.slot_index() as usize;

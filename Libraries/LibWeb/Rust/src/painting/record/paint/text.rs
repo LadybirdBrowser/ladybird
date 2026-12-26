@@ -22,6 +22,7 @@ use crate::painting::paintable_data::{FragmentRecord, SELECTION_STATE_START_AND_
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::inputs::CaretTarget;
 use crate::painting::selection::{HighlightPseudoElement, SearchTextHighlights, SelectionRange};
+use crate::painting::space::Space;
 use crate::painting::text_fragment::{self, SelectionOffsets};
 use libgfx_rust::path::Path;
 use libgfx_rust::{
@@ -697,6 +698,7 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
             let sets = crate::painting::record::paint::text_decoration::decoration_sets_for_span(
                 recorder.source,
                 block,
+                recorder.space_inside(block),
                 other,
             );
             paint_decorations(recorder, block, other, &sets, TextDecorationSet::lines_under_text);
@@ -710,8 +712,12 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
         stroked_highlights.insert(span.fragment_index);
     }
     for span in spans.iter().filter(|span| span.highlights.is_empty()) {
-        let mut sets =
-            crate::painting::record::paint::text_decoration::decoration_sets_for_span(recorder.source, block, span);
+        let mut sets = crate::painting::record::paint::text_decoration::decoration_sets_for_span(
+            recorder.source,
+            block,
+            recorder.space_inside(block),
+            span,
+        );
         // NB: The glyphs of a stroked fragment were painted above, with its underlines and overlines under them.
         let glyphs_were_painted = stroked_highlights.contains(&span.fragment_index);
         if glyphs_were_painted {
@@ -774,8 +780,12 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
         .filter(|span| !span.highlights.is_empty())
         .filter(|span| paints_current_search_text || current_search_text_overlay(span).is_none())
     {
-        let sets =
-            crate::painting::record::paint::text_decoration::decoration_sets_for_span(recorder.source, block, span);
+        let sets = crate::painting::record::paint::text_decoration::decoration_sets_for_span(
+            recorder.source,
+            block,
+            recorder.space_inside(block),
+            span,
+        );
         paint_text_fragment(recorder, block, span, &sets, true, true, None);
     }
 }
@@ -826,7 +836,7 @@ pub(crate) fn search_text_match_rects<O: Observer>(
         ] {
             for offsets in highlight_offsets_for_fragment(recorder, HighlightLayer::BuiltIn(highlight), fragment) {
                 for rect in text_fragment::rects_for_selection_offsets(source, fragment, offsets) {
-                    let rect = converter.rounded_device_rect(rect);
+                    let rect = converter.rounded_device_rect(rect.in_space(recorder.space_inside(block)));
                     if !rect.is_empty() {
                         rects.push((rect, ()));
                     }
@@ -957,8 +967,12 @@ pub(crate) fn paint_current_search_text_match<O: Observer>(
         }
     }
     for (block, span) in &matched_spans {
-        let sets =
-            crate::painting::record::paint::text_decoration::decoration_sets_for_span(recorder.source, *block, span);
+        let sets = crate::painting::record::paint::text_decoration::decoration_sets_for_span(
+            recorder.source,
+            *block,
+            recorder.space_inside(*block),
+            span,
+        );
         paint_text_fragment(recorder, *block, span, &sets, true, true, scale_transform);
     }
     recorder.recorder.set_ambient_inline_transform(unscaled_transform);
@@ -1034,7 +1048,11 @@ fn highlight_rects<O: Observer>(
         start: span.start_code_unit,
         end: span.end_code_unit,
     };
+    let space = recorder.space_inside(block);
     text_fragment::rects_for_selection_offsets(recorder.source, fragment, offsets)
+        .into_iter()
+        .map(|rect| rect.in_space(space))
+        .collect()
 }
 
 pub(crate) fn text_shadow_layers(style: ComputedValuesView<'_>) -> Vec<ShadowLayer> {
@@ -1112,7 +1130,8 @@ fn paint_text_shadow<O: Observer>(
 
     let converter = recorder.converter;
     let scale = recorder.inputs.device_pixels_per_css_pixel;
-    let fragment_absolute_rect = text_fragment::absolute_rect(recorder.source, fragment);
+    let fragment_absolute_rect =
+        text_fragment::page_rect(recorder.source, fragment).in_space(recorder.space_inside(block));
     let fragment_device_rect = converter.enclosing_device_rect(fragment_absolute_rect);
     let font_id = recorder.register_font(&run.font);
     let GlyphRunEmission {
@@ -1187,6 +1206,7 @@ fn paint_text_shadow<O: Observer>(
         recorder.source,
         block,
         span.fragment_index,
+        recorder.space_inside(block),
         span.start_code_unit..span.end_code_unit,
         None,
     );
@@ -1237,12 +1257,13 @@ fn paint_text_shadow<O: Observer>(
     let decoration_sets = crate::painting::record::paint::text_decoration::decoration_sets_for_span(
         recorder.source,
         block,
+        recorder.space_inside(block),
         &shadowed_span,
     );
     if decoration_sets.is_empty() && mark_shadows.is_none() {
         paint_glyph_shadows(recorder, &layers);
     } else {
-        let decoration_box = span_decoration_box(recorder.source, fragment, span);
+        let decoration_box = span_decoration_box(recorder.source, fragment, recorder.space_inside(block), span);
         for layer in &layers {
             paint_glyph_shadows(recorder, std::slice::from_ref(layer));
             paint_mark_shadows(recorder, std::slice::from_ref(layer));
@@ -1277,6 +1298,7 @@ fn paint_decoration_shadow<O: Observer>(
                 recorder,
                 block,
                 fragment_index,
+                recorder.space_inside(block),
                 decoration_box,
                 &set,
                 layer.rounded_offset,
@@ -1291,7 +1313,7 @@ fn paint_decoration_shadow<O: Observer>(
 
     let side = recorder.source.committed_side_data(block);
     let fragment = &side.fragments()[fragment_index as usize];
-    let fragment_rect = text_fragment::absolute_rect(recorder.source, fragment);
+    let fragment_rect = text_fragment::page_rect(recorder.source, fragment).in_space(recorder.space_inside(block));
     let mut ink_bounds = IntRect::default();
     for set in sets {
         let bounds =
@@ -1368,7 +1390,8 @@ fn paint_text_fragment<O: Observer>(
     let fragment = &side.fragments()[span.fragment_index as usize];
     if recorder.inputs.should_show_line_box_borders {
         let converter = recorder.converter;
-        let fragment_absolute_rect = text_fragment::absolute_rect(recorder.source, fragment);
+        let fragment_absolute_rect =
+            text_fragment::page_rect(recorder.source, fragment).in_space(recorder.space_inside(block));
         let fragment_absolute_device_rect = converter.enclosing_device_rect(fragment_absolute_rect);
         recorder.recorder.draw_rect(
             fragment_absolute_device_rect,
@@ -1401,7 +1424,8 @@ fn paint_text_fragment<O: Observer>(
     };
     let converter = recorder.converter;
     let scale = recorder.inputs.device_pixels_per_css_pixel;
-    let fragment_absolute_rect = text_fragment::absolute_rect(recorder.source, fragment);
+    let fragment_absolute_rect =
+        text_fragment::page_rect(recorder.source, fragment).in_space(recorder.space_inside(block));
     let fragment_device_rect = converter.enclosing_device_rect(fragment_absolute_rect);
     let font_id = recorder.register_font(&run.font);
     let GlyphRunEmission {
@@ -1483,7 +1507,7 @@ fn paint_text_fragment<O: Observer>(
             end: span.end_code_unit,
         };
         for range_rect in text_fragment::rects_for_selection_offsets(recorder.source, fragment, offsets) {
-            let span_rect = converter.rounded_device_rect(range_rect);
+            let span_rect = converter.rounded_device_rect(range_rect.in_space(recorder.space_inside(block)));
             // An ambient inline transform does not move inline clips.
             match inline_transform {
                 Some(transform) => recorder.recorder.record_with_inline_clips(
@@ -1517,6 +1541,7 @@ fn paint_emphasis_marks<O: Observer>(recorder: &mut PaintRecorder<'_, O>, block:
         recorder.source,
         block,
         span.fragment_index,
+        recorder.space_inside(block),
         span.start_code_unit..span.end_code_unit,
         (!span.highlights.is_empty()).then_some(Color(span.text_color)),
     ) else {
@@ -1547,12 +1572,13 @@ fn paint_decorations<O: Observer>(
 ) {
     let side = recorder.source.committed_side_data(block);
     let fragment = &side.fragments()[span.fragment_index as usize];
-    let decoration_box = span_decoration_box(recorder.source, fragment, span);
+    let decoration_box = span_decoration_box(recorder.source, fragment, recorder.space_inside(block), span);
     for set in decoration_sets.iter().filter_map(lines) {
         crate::painting::record::paint::text_decoration::paint_decoration_lines(
             recorder,
             block,
             span.fragment_index,
+            recorder.space_inside(block),
             decoration_box,
             &set,
             IntPoint::default(),
@@ -1562,8 +1588,13 @@ fn paint_decorations<O: Observer>(
 }
 
 /// The part of a fragment that the decorations of `span` run along: the whole fragment, or the span's range of it.
-fn span_decoration_box(source: &impl PaintRead, fragment: &FragmentRecord, span: &RenderSpan) -> CssPixelRect {
-    let mut decoration_box = text_fragment::absolute_rect(source, fragment);
+fn span_decoration_box(
+    source: &impl PaintRead,
+    fragment: &FragmentRecord,
+    space: Space,
+    span: &RenderSpan,
+) -> CssPixelRect {
+    let mut decoration_box = text_fragment::page_rect(source, fragment).in_space(space);
     if span.start_code_unit == 0 && span.end_code_unit == fragment.length_in_code_units() {
         return decoration_box;
     }
@@ -1571,7 +1602,7 @@ fn span_decoration_box(source: &impl PaintRead, fragment: &FragmentRecord, span:
         start: span.start_code_unit,
         end: span.end_code_unit,
     };
-    let range_rect = text_fragment::rect_for_selection_offsets(source, fragment, offsets);
+    let range_rect = text_fragment::rect_for_selection_offsets(source, fragment, offsets).in_space(space);
     // NB: The span of vertical text runs down the fragment.
     if fragment.writing_mode == crate::css::css_enums::writing_mode::HORIZONTAL_TB
         && !fragment.glyph_run.as_ref().is_some_and(|run| run.is_upright)
@@ -1604,7 +1635,7 @@ pub(crate) fn paint_cursor<O: Observer>(
     }
     let converter = recorder.converter;
     recorder.recorder.paint_caret(
-        converter.rounded_device_rect(caret.rect),
+        converter.rounded_device_rect(caret.rect.in_space(recorder.space_inside(block))),
         color,
         caret.blink_cycle_start_time_ns,
         caret.should_blink,

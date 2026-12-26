@@ -25,6 +25,7 @@ use crate::painting::node_painting;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::PaintableRowsWrite;
+use crate::painting::space::{PageRect, Space};
 use crate::painting::style_queries;
 use libgfx_rust::{
     AffineTransform, CompositingAndBlendingOperator, CornerRadii, FloatPoint, affine_to_matrix, perspective_matrix,
@@ -52,19 +53,20 @@ pub(crate) fn visual_viewport_transform_data(inputs: &FfiVisualContextTreeInputs
 pub(crate) struct CommittedTransformGeometry<'arena, Arena> {
     pub(crate) arena: &'arena Arena,
     pub(crate) node: NodeSlotId,
+    pub(crate) space: Space,
 }
 
 impl<Arena: PaintRead> TransformGeometry for CommittedTransformGeometry<'_, Arena> {
     fn content_box(&self) -> CssPixelRect {
-        paintable_geometry::absolute_rect(self.arena, self.node)
+        paintable_geometry::page_rect(self.arena, self.node).in_space(self.space)
     }
 
     fn border_box(&self) -> CssPixelRect {
-        paintable_geometry::absolute_border_box_rect(self.arena, self.node)
+        paintable_geometry::page_border_box_rect(self.arena, self.node).in_space(self.space)
     }
 
     fn scrollable_overflow_rect(&self) -> Option<CssPixelRect> {
-        paintable_geometry::scrollable_overflow_rect(self.arena, self.node)
+        paintable_geometry::page_scrollable_overflow_rect(self.arena, self.node).map(|rect| rect.in_space(self.space))
     }
 
     fn svg_geometry(&self) -> Option<crate::layout::svg_formatting_context::SvgGeometry> {
@@ -77,10 +79,11 @@ impl<Arena: PaintRead> TransformGeometry for CommittedTransformGeometry<'_, Aren
             return CssPixelRect::default();
         };
         match coord_box {
-            keyword::CONTENT_BOX | keyword::FILL_BOX => paintable_geometry::absolute_rect(self.arena, containing_block),
-            keyword::PADDING_BOX => paintable_geometry::absolute_padding_box_rect(self.arena, containing_block),
-            _ => paintable_geometry::absolute_border_box_rect(self.arena, containing_block),
+            keyword::CONTENT_BOX | keyword::FILL_BOX => paintable_geometry::page_rect(self.arena, containing_block),
+            keyword::PADDING_BOX => paintable_geometry::page_padding_box_rect(self.arena, containing_block),
+            _ => paintable_geometry::page_border_box_rect(self.arena, containing_block),
         }
+        .in_space(self.space)
     }
 
     fn svg_additional_element_transform(&self) -> Option<AffineTransform> {
@@ -96,6 +99,7 @@ pub(crate) fn transform_reference_box(
     style: ComputedValuesView<'_>,
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
 ) -> CssPixelRect {
     let is_svg = layout_arena.node_kind_if_live(slot).is_some_and(node_painting::is_svg);
     transform_reference_box_of(
@@ -104,6 +108,7 @@ pub(crate) fn transform_reference_box(
         &CommittedTransformGeometry {
             arena: layout_arena,
             node: slot,
+            space,
         },
     )
 }
@@ -120,7 +125,7 @@ pub(crate) fn transform_reference_box_size(
         || node_painting::is_fragmented_inline(layout_arena, slot)
         || paintable_geometry::fragment_count(layout_arena, slot) != 1
     {
-        return transform_reference_box(style, layout_arena, slot).size();
+        return transform_reference_box(style, layout_arena, slot, Space::PAGE).size();
     }
     // OPTIMIZATION: The size of a box in one fragment needs no walk up the containing blocks for its position.
     layout_arena.with_committed_fragment_link(slot, |link| {
@@ -137,10 +142,12 @@ pub(crate) fn transform_reference_box_size(
     })
 }
 
+/// The transform of the box in `node`, with its origin and bounds in `space`.
 // https://drafts.csswg.org/css-transforms-2/#ctm
 pub(crate) fn compute_transform(
     layout_arena: &impl PaintRead,
     node: NodeSlotId,
+    space: Space,
     pixel_ratio: f64,
 ) -> Option<(TransformData, bool)> {
     compute_transform_against(
@@ -149,6 +156,7 @@ pub(crate) fn compute_transform(
         &CommittedTransformGeometry {
             arena: layout_arena,
             node,
+            space,
         },
         pixel_ratio,
     )
@@ -223,6 +231,7 @@ pub(crate) fn compute_transform_against(
 pub(crate) fn compute_perspective_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     pixel_ratio: f64,
 ) -> Option<PerspectiveData> {
     let node = slot;
@@ -238,7 +247,7 @@ pub(crate) fn compute_perspective_data(
     // 2. Translate by the computed X and Y values of 'perspective-origin'
     // https://drafts.csswg.org/css-transforms-2/#perspective-origin-property
     // Percentages: refer to the size of the reference box
-    let reference_box = transform_reference_box(style, layout_arena, slot);
+    let reference_box = transform_reference_box(style, layout_arena, slot, space);
     let origin_x = transform_values
         .perspective_origin_x
         .length_percentage()
@@ -271,6 +280,7 @@ pub(crate) fn compute_perspective_data(
 pub(crate) fn compute_css_clip_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     pixel_ratio: f64,
 ) -> Option<ClipData> {
     let node = slot;
@@ -278,7 +288,7 @@ pub(crate) fn compute_css_clip_data(
     if !style.effects().clip_is_rect || !style.is_absolutely_positioned() {
         return None;
     }
-    let border_box = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+    let border_box = paintable_geometry::page_border_box_rect(layout_arena, slot).in_space(space);
     let [top_edge, right_edge, bottom_edge, left_edge] = &style.effects().clip_edges;
     let left = border_box.x + resolved_clip_edge_px(left_edge, CssPixels::from_raw(0));
     let top = border_box.y + resolved_clip_edge_px(top_edge, CssPixels::from_raw(0));
@@ -389,12 +399,12 @@ pub(crate) fn border_radii_data(
     if !has_noninitial_radii && !has_native_appearance {
         return BorderRadii::default();
     }
-    let border_box = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+    let border_box = paintable_geometry::page_border_box_rect(layout_arena, slot);
     let border_rect = CssPixelRect::new(
         CssPixels::from_raw(0),
         CssPixels::from_raw(0),
-        border_box.width,
-        border_box.height,
+        border_box.width(),
+        border_box.height(),
     );
     if !has_noninitial_radii {
         // NB: The native appearance of a devolvable widget has slightly rounded corners. Its computed border-radius
@@ -515,11 +525,7 @@ fn overflow_property_applies(layout_arena: &impl PaintRead, slot: NodeSlotId) ->
 }
 
 // https://drafts.csswg.org/css-overflow-4/#overflow-clip-edge
-fn overflow_clip_edge_rect(
-    style: ComputedValuesView<'_>,
-    layout_arena: &impl PaintRead,
-    slot: NodeSlotId,
-) -> CssPixelRect {
+fn overflow_clip_edge_rect(style: ComputedValuesView<'_>, layout_arena: &impl PaintRead, slot: NodeSlotId) -> PageRect {
     use crate::css::css_enums::background_box::{BORDER_BOX, CONTENT_BOX};
     let overflow_clip_margin = &style.misc_layout().overflow_clip_margin;
     // https://drafts.csswg.org/css-overflow-4/#overflow-clip-margin
@@ -539,9 +545,9 @@ fn overflow_clip_edge_rect(
         }
     };
     let overflow_clip_edge = match visual_box {
-        CONTENT_BOX => paintable_geometry::absolute_rect(layout_arena, slot),
-        BORDER_BOX => paintable_geometry::absolute_border_box_rect(layout_arena, slot),
-        _ => paintable_geometry::absolute_padding_box_rect(layout_arena, slot),
+        CONTENT_BOX => paintable_geometry::page_rect(layout_arena, slot),
+        BORDER_BOX => paintable_geometry::page_border_box_rect(layout_arena, slot),
+        _ => paintable_geometry::page_padding_box_rect(layout_arena, slot),
     };
     // '<length [0,∞]>'
     // The specified offset dictates how much the overflow clip edge is expanded from the specified box edge
@@ -603,16 +609,19 @@ pub(crate) fn set_svg_filter_bounds(
     layout_arena.note_paint_change(slot, crate::painting::record::change_ticks::RowPaintChange::DRAWING);
 }
 
-fn svg_filter_bounds(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<CssPixelRect> {
-    let bounds = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+fn svg_filter_bounds(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<PageRect> {
+    let bounds = paintable_geometry::page_border_box_rect(layout_arena, slot);
     if !bounds.is_empty() {
         return Some(bounds);
     }
-    paintable_geometry::committed_svg_geometry(layout_arena, slot)
-        .map(|geometry| crate::layout::svg_formatting_context::css_pixel_rect_of(geometry.viewport_user_rect))
+    paintable_geometry::committed_svg_geometry(layout_arena, slot).map(|geometry| {
+        PageRect::new(crate::layout::svg_formatting_context::css_pixel_rect_of(
+            geometry.viewport_user_rect,
+        ))
+    })
 }
 
-/// What a `<filter>` applied to the box in `slot` resolves its region and subregions against. An SVG element's own user
+/// What a `<filter>` applied to the box in `slot` resolves its region and subregions against, in `space`. An SVG element's own user
 /// space is the space it paints in, and its object bounding box comes from its geometry. Any other box has its user
 /// space start at its border box's top-left corner, one unit to a CSS pixel, with its border box as the viewport its
 /// percentages resolve against. Its object bounding box is its border box, grown to what overflows it unclipped (a
@@ -621,6 +630,7 @@ fn svg_filter_bounds(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<
 fn svg_filter_target(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     region: crate::painting::host::visual_context::FfiSvgFilterRegion,
 ) -> crate::painting::svg_filter::SvgFilterTarget {
     // NB: An outer <svg> element is a CSS box, whose effects apply above the transform its viewBox sets up.
@@ -636,7 +646,8 @@ fn svg_filter_target(
             user_space_viewport: (geometry.viewport_user_rect.width, geometry.viewport_user_rect.height),
         };
     }
-    let to_float_rect = |rect: crate::css::css_pixels::CssPixelRect| {
+    let to_float_rect = |rect: PageRect| {
+        let rect = rect.in_space(space);
         libgfx_rust::FloatRect::new(
             rect.x.to_float(),
             rect.y.to_float(),
@@ -644,7 +655,7 @@ fn svg_filter_target(
             rect.height.to_float(),
         )
     };
-    let border_box = to_float_rect(paintable_geometry::absolute_border_box_rect(layout_arena, slot));
+    let border_box = to_float_rect(paintable_geometry::page_border_box_rect(layout_arena, slot));
     let mut object_bounding_box = border_box;
     if !is_outer_svg_element {
         for_each_paint_overflow_rect(layout_arena, slot, OverflowPurpose::SvgFilter, |rect| {
@@ -668,7 +679,7 @@ enum OverflowPurpose {
     CssMask,
 }
 
-pub(crate) fn include_mask_overflow(layout_arena: &impl PaintRead, slot: NodeSlotId, area: &mut CssPixelRect) {
+pub(crate) fn include_mask_overflow(layout_arena: &impl PaintRead, slot: NodeSlotId, area: &mut PageRect) {
     for_each_paint_overflow_rect(layout_arena, slot, OverflowPurpose::CssMask, |rect| area.unite(rect));
 }
 
@@ -676,7 +687,7 @@ fn for_each_paint_overflow_rect(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
     purpose: OverflowPurpose,
-    mut grow: impl FnMut(CssPixelRect),
+    mut grow: impl FnMut(PageRect),
 ) {
     for rect in decoration_overflow_rects(layout_arena, slot, purpose) {
         grow(rect);
@@ -711,12 +722,12 @@ fn for_each_paint_overflow_rect(
                     grow(rect);
                 }
             }
-            let painted: Vec<CssPixelRect> = match layout_arena.node_kind_if_live(descendant) {
+            let painted: Vec<PageRect> = match layout_arena.node_kind_if_live(descendant) {
                 Some(kind)
                     if crate::layout::node_facts::kind_is_box(kind)
                         || kind == crate::layout::node_data::NodeKind::InlineNode =>
                 {
-                    paintable_geometry::absolute_border_box_rects_of_fragments(layout_arena, descendant)
+                    paintable_geometry::page_border_box_rects_of_fragments(layout_arena, descendant)
                         .into_iter()
                         .chain(decoration_overflow_rects(layout_arena, descendant, purpose))
                         .collect()
@@ -737,7 +748,7 @@ fn for_each_paint_overflow_rect(
 /// Where a box clips along one axis, as start and end coordinates, or `None` where it doesn't clip along it.
 type ClipExtent = Option<(CssPixels, CssPixels)>;
 
-/// The axes along which `node` clips what overflows it, as its padding box's extent along each: Only "overflow: clip"
+/// The axes along which `node` clips what overflows it, as its padding box's extent on the page along each: Only "overflow: clip"
 /// can clip one axis alone.
 fn overflow_clip_extents(layout_arena: &impl PaintRead, node: NodeSlotId) -> (ClipExtent, ClipExtent) {
     use crate::css::css_enums::overflow;
@@ -751,14 +762,14 @@ fn overflow_clip_extents(layout_arena: &impl PaintRead, node: NodeSlotId) -> (Cl
     if (!clips_x && !clips_y) || !overflow_property_applies(layout_arena, node) {
         return (None, None);
     }
-    let padding_box = paintable_geometry::absolute_padding_box_rect(layout_arena, node);
+    let padding_box = paintable_geometry::page_padding_box_rect(layout_arena, node).on_page();
     (
         clips_x.then_some((padding_box.x, padding_box.x + padding_box.width)),
         clips_y.then_some((padding_box.y, padding_box.y + padding_box.height)),
     )
 }
 
-/// `rect`, which `node` paints, as it lands in the space of `filtered`, the box it's under: moved by `node`'s own
+/// `rect`, which `node` paints, as it lands on the page where `filtered` paints it, the box it's under: moved by `node`'s own
 /// transform, and then cut by each containing block's clip and moved by its transform, up to and including the clip
 /// of `filtered`. `None` where a clip leaves nothing of it. A box that's positioned out of a clipping box's subtree
 /// (one whose containing block is above that box) isn't cut by it, since its containing block chain skips that box.
@@ -767,8 +778,9 @@ fn rect_in_filtered_box_space(
     filtered: NodeSlotId,
     filtered_ancestors: &[NodeSlotId],
     mut node: NodeSlotId,
-    mut rect: CssPixelRect,
-) -> Option<CssPixelRect> {
+    rect: PageRect,
+) -> Option<PageRect> {
+    let mut rect = rect.on_page();
     while node != filtered {
         rect = crate::painting::scroll_snap::map_rect_through_node_transform(layout_arena, node, rect);
         let block = layout_arena.node_containing_block_if_live(node)?;
@@ -776,7 +788,7 @@ fn rect_in_filtered_box_space(
         // ends at the first containing block that's an ancestor of the filtered box instead, since an inline box has
         // no clip or transform of its own to apply.
         if block != filtered && filtered_ancestors.contains(&block) {
-            return Some(rect);
+            return Some(PageRect::new(rect));
         }
         // An SVG viewport clips in its parent's space. Only in-flow content inherits the viewport transform.
         if let Some(transform) = super::build::svg_viewport_transform_of(layout_arena, block)
@@ -784,17 +796,19 @@ fn rect_in_filtered_box_space(
                 .node_style_if_live(node)
                 .is_some_and(|style| style.is_absolutely_positioned())
         {
-            let data = super::build::compute_svg_viewport_transform_data(layout_arena, block, transform, 1.0);
+            let data =
+                super::build::compute_svg_viewport_transform_data(layout_arena, block, Space::PAGE, transform, 1.0);
             rect = crate::painting::scroll_snap::map_rect_through_css_transform(data.matrix, data.origin, rect);
         }
-        rect = clipped_by_overflow(layout_arena, block, rect)?;
+        rect = clipped_by_overflow(layout_arena, block, PageRect::new(rect))?.on_page();
         node = block;
     }
-    Some(rect)
+    Some(PageRect::new(rect))
 }
 
 /// `rect` cut to the overflow clip of `block` along the axes it clips, or `None` where that leaves nothing.
-fn clipped_by_overflow(layout_arena: &impl PaintRead, block: NodeSlotId, rect: CssPixelRect) -> Option<CssPixelRect> {
+fn clipped_by_overflow(layout_arena: &impl PaintRead, block: NodeSlotId, rect: PageRect) -> Option<PageRect> {
+    let rect = rect.on_page();
     let (horizontal, vertical) = overflow_clip_extents(layout_arena, block);
     let (mut left, mut right) = (rect.x, rect.x + rect.width);
     let (mut top, mut bottom) = (rect.y, rect.y + rect.height);
@@ -806,22 +820,23 @@ fn clipped_by_overflow(layout_arena: &impl PaintRead, block: NodeSlotId, rect: C
         top = top.max(start);
         bottom = bottom.min(end);
     }
-    (right > left && bottom > top).then(|| CssPixelRect::new(left, top, right - left, bottom - top))
+    (right > left && bottom > top).then(|| PageRect::new(CssPixelRect::new(left, top, right - left, bottom - top)))
 }
 
 /// Where the text of the lines that `root` lays out sits, fragment by fragment, if it lays out any.
-fn line_text_rects(layout_arena: &impl PaintRead, root: NodeSlotId) -> Vec<CssPixelRect> {
+fn line_text_rects(layout_arena: &impl PaintRead, root: NodeSlotId) -> Vec<PageRect> {
     if !crate::painting::node_painting::has_lines(layout_arena, root) {
         return Vec::new();
     }
     let side = layout_arena.committed_side_data(root);
-    let positions = paintable_geometry::LineRootPositions::new(layout_arena, root);
+    let positions = paintable_geometry::LineRootPagePositions::new(layout_arena, root);
     side.fragments()
         .iter()
         .filter(|fragment| fragment.glyph_run.is_some())
         .map(|fragment| {
-            crate::painting::text_fragment::rect_in_containing_block(fragment)
-                .translated_by(positions.of_line(side.lines(), fragment.line_index as usize))
+            positions
+                .of_line(side.lines(), fragment.line_index as usize)
+                .place(crate::painting::text_fragment::rect_in_containing_block(fragment))
         })
         .collect()
 }
@@ -830,7 +845,7 @@ fn decoration_overflow_rects(
     layout_arena: &impl PaintRead,
     node: NodeSlotId,
     purpose: OverflowPurpose,
-) -> Vec<CssPixelRect> {
+) -> Vec<PageRect> {
     let Some(style) = layout_arena.node_style_if_live(node) else {
         return Vec::new();
     };
@@ -843,7 +858,8 @@ fn decoration_overflow_rects(
         return Vec::new();
     }
     let mut rects = Vec::new();
-    for border_box in paintable_geometry::absolute_border_box_rects_of_fragments(layout_arena, node) {
+    for border_box in paintable_geometry::page_border_box_rects_of_fragments(layout_arena, node) {
+        let border_box = border_box.on_page();
         if let Some(outline) = outline {
             let (rect, _) = crate::painting::record::paint::outline::outline_border_geometry(
                 outline.width,
@@ -851,7 +867,7 @@ fn decoration_overflow_rects(
                 border_box,
                 BorderRadii::default(),
             );
-            rects.push(rect);
+            rects.push(PageRect::new(rect));
         }
         for layer in shadows.iter().filter(|layer| !layer.is_inner()) {
             let geometry =
@@ -865,7 +881,7 @@ fn decoration_overflow_rects(
                 .inflated(reach, reach, reach, reach)
                 .translated(geometry.offset_x, geometry.offset_y);
             if rect.width > CssPixels::default() && rect.height > CssPixels::default() {
-                rects.push(rect);
+                rects.push(PageRect::new(rect));
             }
         }
     }
@@ -875,6 +891,7 @@ fn decoration_overflow_rects(
 fn published_svg_filter(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     kind: crate::painting::svg_paint_resources::SvgPaintResourceKind,
     style: ComputedValuesView<'_>,
     device_pixels_per_css_pixel: f64,
@@ -895,19 +912,19 @@ fn published_svg_filter(
     if layout_arena.paintable_row_is_populated(slot) {
         if kind == crate::painting::svg_paint_resources::SvgPaintResourceKind::Filter {
             builder.set_target(
-                svg_filter_target(layout_arena, slot, published.region),
+                svg_filter_target(layout_arena, slot, space, published.region),
                 style.image_rendering(),
             );
         } else {
             // FIXME: Resolve the filter region and subregions of a backdrop filter too, once it's settled what they're
             //        relative to there. Until then, an feImage draws over the box.
-            let absolute_rect = paintable_geometry::absolute_rect(layout_arena, slot);
+            let content_box = paintable_geometry::page_rect(layout_arena, slot).in_space(space);
             let scale = device_pixels_per_css_pixel as f32;
             let image_rect = libgfx_rust::enclosing_int_rect(libgfx_rust::FloatRect::new(
-                absolute_rect.x.to_float() * scale,
-                absolute_rect.y.to_float() * scale,
-                absolute_rect.width.to_float() * scale,
-                absolute_rect.height.to_float() * scale,
+                content_box.x.to_float() * scale,
+                content_box.y.to_float() * scale,
+                content_box.width.to_float() * scale,
+                content_box.height.to_float() * scale,
             ));
             builder.set_image_rect_without_target(image_rect.to_float(), style.image_rendering());
         }
@@ -919,13 +936,13 @@ fn published_svg_filter(
         failed: false,
         filter: builder.finish(),
         svg_filter_bounds: svg_filter_bounds(layout_arena, slot)
-            .map(crate::layout::used_values::FfiCssPixelRect::from)
+            .map(|bounds| crate::layout::used_values::FfiCssPixelRect::from(bounds.in_space(space)))
             .into(),
     }
 }
 
 /// A box's effects, and the bounds of the SVG filter it references. A filter can be referenced and still have no
-/// bounds (on a box with an empty border box, e.g.).
+/// bounds (on a box with an empty border box, e.g.). Both are in the space the box paints in.
 pub(crate) struct ResolvedEffects {
     pub(crate) effects: Option<EffectsData>,
     pub(crate) svg_filter_bounds: Option<crate::layout::used_values::FfiCssPixelRect>,
@@ -1008,10 +1025,11 @@ fn has_backdrop_filter_below_backdrop_root(arena: &impl PaintRead, root: NodeSlo
     found
 }
 
-/// Resolves a box's effects, or `None` for a box without style.
+/// Resolves a box's effects, which apply in `space`, or `None` for a box without style.
 pub(crate) fn resolve_effects_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     device_pixels_per_css_pixel: f64,
     force_dark: bool,
     establishes_stacking_context: bool,
@@ -1037,6 +1055,7 @@ pub(crate) fn resolve_effects_data(
         let resolved_svg_filter = published_svg_filter(
             layout_arena,
             slot,
+            space,
             crate::painting::svg_paint_resources::SvgPaintResourceKind::Filter,
             style,
             device_pixels_per_css_pixel,
@@ -1055,7 +1074,7 @@ pub(crate) fn resolve_effects_data(
         crate::painting::css_filter::serialize_non_url_filter(&effects_values.filter, device_pixels_per_css_pixel)
             .map(std::sync::Arc::new)
     };
-    let backdrop_filter = compute_backdrop_filter_data(layout_arena, slot, style, device_pixels_per_css_pixel);
+    let backdrop_filter = compute_backdrop_filter_data(layout_arena, slot, space, style, device_pixels_per_css_pixel);
     let isolation = stacking_context_needs_isolation(
         layout_arena,
         slot,
@@ -1096,6 +1115,7 @@ pub(crate) fn resolve_effects_data(
 fn compute_backdrop_filter_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     style: ComputedValuesView<'_>,
     device_pixels_per_css_pixel: f64,
 ) -> Option<super::BackdropFilterData> {
@@ -1109,7 +1129,8 @@ fn compute_backdrop_filter_data(
         return None;
     }
     let converter = DevicePixelConverter::new(device_pixels_per_css_pixel);
-    let region = converter.rounded_device_rect(paintable_geometry::absolute_border_box_rect(layout_arena, slot));
+    let region =
+        converter.rounded_device_rect(paintable_geometry::page_border_box_rect(layout_arena, slot).in_space(space));
     if region.is_empty() {
         return None;
     }
@@ -1117,6 +1138,7 @@ fn compute_backdrop_filter_data(
         let resolved_svg_filter = published_svg_filter(
             layout_arena,
             slot,
+            space,
             crate::painting::svg_paint_resources::SvgPaintResourceKind::BackdropFilter,
             style,
             device_pixels_per_css_pixel,
@@ -1155,11 +1177,12 @@ pub(super) struct MaskLayerPresenceEntry {
     pub kind: libgfx_rust::MaskKind,
 }
 
-/// The masks of the box at `slot`, outermost first. Gathering the facts of a box is the one place that asks: what
+/// The masks of the box at `slot`, outermost first, with their areas in `space`. Gathering the facts of a box is the one place that asks: what
 /// records the content of the masks and what hit tests the box read the answer from there.
 pub(super) fn mask_layer_presence(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     establishes_stacking_context: bool,
 ) -> Vec<MaskLayerPresenceEntry> {
     use super::MaskLayerOrigin;
@@ -1171,7 +1194,7 @@ pub(super) fn mask_layer_presence(
             .node_kind_if_live(slot)
             .is_some_and(node_painting::has_paintable)
     {
-        let mut area = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+        let mut area = paintable_geometry::page_border_box_rect(layout_arena, slot);
         // NB: mask-clip does not clip a mask layer that names a mask element, whose masking area can extend beyond
         //     the border box.
         if style_queries::is_multi_layer_mask_with_url(style.mask()) {
@@ -1192,12 +1215,14 @@ pub(super) fn mask_layer_presence(
                 paintable_geometry::committed_border(layout_arena, slot),
                 border::ALL_PIECE_EDGES,
             );
-            area.unite(border_image::nine_piece_image_area(
-                border_image::mask_border_values(style),
-                area,
-                border_widths,
-                border::ALL_PIECE_EDGES,
-            ));
+            area.unite(area.map(|area| {
+                border_image::nine_piece_image_area(
+                    border_image::mask_border_values(style),
+                    area,
+                    border_widths,
+                    border::ALL_PIECE_EDGES,
+                )
+            }));
         }
         if node_painting::is_fragmented_inline(layout_arena, slot) {
             crate::painting::client_rects::for_each_interrupting_block_rect(layout_arena, slot, |rect| {
@@ -1218,7 +1243,7 @@ pub(super) fn mask_layer_presence(
         }
         layers.push(MaskLayerPresenceEntry {
             origin: MaskLayerOrigin::CssMaskLayers,
-            area,
+            area: area.in_space(space),
             kind: libgfx_rust::MaskKind::Alpha,
         });
     }
@@ -1226,7 +1251,7 @@ pub(super) fn mask_layer_presence(
         .node_kind_if_live(slot)
         .is_some_and(node_painting::supports_svg_masking);
     let mask_area = if svg_target {
-        crate::painting::svg_masking::mask_area(layout_arena, slot)
+        crate::painting::svg_masking::mask_area(layout_arena, slot).map(PageRect::new)
     } else if let Some(style) = layout_arena.node_style_if_live(slot)
         && style_queries::mask_source_is_url(style.mask())
         && layout_arena.node_generated_for(slot) == 0
@@ -1239,14 +1264,18 @@ pub(super) fn mask_layer_presence(
         && !style.display().is_internal_table()
     {
         let area = crate::painting::svg_masking::mask_area(layout_arena, slot).unwrap_or_default();
-        Some(area.translated_by(paintable_geometry::absolute_border_box_rect(layout_arena, slot).location()))
+        Some(
+            paintable_geometry::page_border_box_rect(layout_arena, slot)
+                .location()
+                .place(area),
+        )
     } else {
         None
     };
     if let Some(area) = mask_area {
         layers.push(MaskLayerPresenceEntry {
             origin: MaskLayerOrigin::SvgMask,
-            area,
+            area: area.in_space(space),
             kind: crate::painting::svg_masking::mask_kind(layout_arena, slot),
         });
     }
@@ -1254,7 +1283,7 @@ pub(super) fn mask_layer_presence(
         if let Some(clip_area) = crate::painting::svg_masking::clip_area(layout_arena, slot) {
             layers.push(MaskLayerPresenceEntry {
                 origin: MaskLayerOrigin::SvgClip,
-                area: clip_area,
+                area: PageRect::new(clip_area).in_space(space),
                 kind: libgfx_rust::MaskKind::Alpha,
             });
         }
@@ -1263,10 +1292,10 @@ pub(super) fn mask_layer_presence(
         .is_some_and(|style| style_queries::clip_path_is_url(style.mask()))
         && let Some(clip_area) = crate::painting::svg_masking::css_box_clip_path_mask_area(layout_arena, slot)
     {
-        let border_box = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+        let border_box = paintable_geometry::page_border_box_rect(layout_arena, slot);
         layers.push(MaskLayerPresenceEntry {
             origin: MaskLayerOrigin::SvgClip,
-            area: clip_area.translated_by(border_box.location()),
+            area: border_box.location().place(clip_area).in_space(space),
             kind: libgfx_rust::MaskKind::Alpha,
         });
     }
@@ -1350,14 +1379,18 @@ fn used_overflow(
     (overflow_x, overflow_y)
 }
 
-/// The range of each axis that a box's overflow clip keeps, in absolute layout CSS pixels.
+/// The range of each axis that a box's overflow clip keeps, in CSS pixels.
 pub(crate) struct OverflowClipRanges {
     pub horizontal: Option<(CssPixels, CssPixels)>,
     pub vertical: Option<(CssPixels, CssPixels)>,
 }
 
-/// `None` when the box clips neither axis.
-pub(crate) fn overflow_clip_ranges(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<OverflowClipRanges> {
+/// The ranges in `space`, or `None` when the box clips neither axis.
+pub(crate) fn overflow_clip_ranges(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    space: Space,
+) -> Option<OverflowClipRanges> {
     use crate::css::css_enums::overflow;
     let style = layout_arena.node_style_if_live(slot)?;
     let (overflow_x, overflow_y) = used_overflow(layout_arena, slot, style);
@@ -1370,8 +1403,8 @@ pub(crate) fn overflow_clip_ranges(layout_arena: &impl PaintRead, slot: NodeSlot
         return None;
     }
 
-    let padding_box = paintable_geometry::absolute_padding_box_rect(layout_arena, slot);
-    let overflow_clip_edge = overflow_clip_edge_rect(style, layout_arena, slot);
+    let padding_box = paintable_geometry::page_padding_box_rect(layout_arena, slot).in_space(space);
+    let overflow_clip_edge = overflow_clip_edge_rect(style, layout_arena, slot).in_space(space);
     Some(OverflowClipRanges {
         horizontal: match overflow_x {
             overflow::VISIBLE => None,
@@ -1388,9 +1421,13 @@ pub(crate) fn overflow_clip_ranges(layout_arena: &impl PaintRead, slot: NodeSlot
 
 const OVERFLOW_CLIP_EXTENT_LIMIT: i32 = crate::css::css_pixels::MAX_INTEGER_VALUE / 2;
 
-/// The rect a box's overflow clips its content to, unbounded along an axis it does not clip.
-pub(crate) fn overflow_clip_rect(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<CssPixelRect> {
-    let ranges = overflow_clip_ranges(layout_arena, slot)?;
+/// The rect a box's overflow clips its content to, in `space`, unbounded along an axis it does not clip.
+pub(crate) fn overflow_clip_rect(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    space: Space,
+) -> Option<CssPixelRect> {
+    let ranges = overflow_clip_ranges(layout_arena, slot, space)?;
     // NB: An axis that is not clipped must extend into negative coordinates too, since content can be laid out above or
     //     to the left of the origin (e.g. inside a scroll container with flex-direction: column-reverse). Half the
     //     range on each side keeps the rect's size from saturating.
@@ -1415,8 +1452,8 @@ fn svg_marker_clip_rect(layout_arena: &impl PaintRead, slot: NodeSlotId, scale: 
         (offset.to_float(), viewport_size + size_adjustment.to_float())
     }
 
-    let ranges = overflow_clip_ranges(layout_arena, slot)?;
-    let content = paintable_geometry::absolute_rect(layout_arena, slot);
+    let ranges = overflow_clip_ranges(layout_arena, slot, Space::PAGE)?;
+    let content = paintable_geometry::page_rect(layout_arena, slot).on_page();
     let viewport = paintable_geometry::svg_marker_viewport(layout_arena, slot);
     let (x, width) = clip_axis(ranges.horizontal, content.x, content.width, viewport.width);
     let (y, height) = clip_axis(ranges.vertical, content.y, content.height, viewport.height);
@@ -1428,8 +1465,12 @@ fn svg_marker_clip_rect(layout_arena: &impl PaintRead, slot: NodeSlotId, scale: 
     ))
 }
 
-pub(crate) fn overflow_clip(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Option<(CssPixelRect, BorderRadii)> {
-    let clip_rect = overflow_clip_rect(layout_arena, slot)?;
+pub(crate) fn overflow_clip(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    space: Space,
+) -> Option<(CssPixelRect, BorderRadii)> {
+    let clip_rect = overflow_clip_rect(layout_arena, slot, space)?;
     let kind = layout_arena.node_kind_if_live(slot);
     let style = layout_arena.node_style_if_live(slot)?;
 
@@ -1457,13 +1498,18 @@ pub(crate) fn overflow_clip(layout_arena: &impl PaintRead, slot: NodeSlotId) -> 
     Some((clip_rect, radii))
 }
 
-pub(crate) fn compute_clip_data(layout_arena: &impl PaintRead, slot: NodeSlotId, pixel_ratio: f64) -> Option<ClipData> {
+pub(crate) fn compute_clip_data(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    space: Space,
+    pixel_ratio: f64,
+) -> Option<ClipData> {
     let converter = DevicePixelConverter::new(pixel_ratio);
     let (rect, radii) = if layout_arena.node_kind_if_live(slot) == Some(NodeKind::SVGMarkerBox) {
         let rect = svg_marker_clip_rect(layout_arena, slot, pixel_ratio as f32)?;
         (rect, BorderRadii::default())
     } else {
-        let (clip_rect, radii) = overflow_clip(layout_arena, slot)?;
+        let (clip_rect, radii) = overflow_clip(layout_arena, slot, space)?;
         (converter.rounded_device_rect(clip_rect).to_float(), radii)
     };
     Some(ClipData {

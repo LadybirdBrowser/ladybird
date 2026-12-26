@@ -13,7 +13,6 @@
 //! types say which reads painting depends on.
 
 use crate::css::computed_value_views::ComputedValuesView;
-use crate::css::css_pixels::CssPixelRect;
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::LayoutNodeArena;
 use crate::layout::fragment_tree::FragmentLink;
@@ -29,8 +28,9 @@ use crate::painting::paint_order_plan::PaintOrderInputs;
 use crate::painting::paintable_data::{CommittedSideData, PaintableData};
 use crate::painting::published_frame::{PublishedFrame, PublishedRows};
 use crate::painting::record::change_ticks::PaintChangeStamps;
-use crate::painting::record::recorder_state::AbsoluteRectMemo;
+use crate::painting::record::recorder_state::PageRectMemo;
 use crate::painting::replaced_paint_facts::ReplacedPaintFacts;
+use crate::painting::space::PageRect;
 use crate::painting::stacking_context::entries::StackingContextEntries;
 use crate::painting::svg_paint_resources::{
     PublishedSvgFilter, PublishedSvgPaintServer, SvgPaintResourceKind, published_filter_in, published_paint_server_in,
@@ -142,12 +142,12 @@ pub(crate) trait GeometryRead: Sized {
     fn hit_test_items_stamp(&self) -> u64;
     fn stored_ink_overflow(&self, id: NodeSlotId) -> crate::painting::ink_overflow::InkOverflow;
 
-    fn absolute_ink_overflow_rect(&self, id: NodeSlotId) -> Option<CssPixelRect> {
+    fn page_ink_overflow_rect(&self, id: NodeSlotId) -> Option<PageRect> {
         let ink = self.stored_ink_overflow(id);
         (!ink.unbounded).then(|| {
-            ink.rect.translated_by(
-                crate::painting::paintable_geometry::first_fragment_padding_box_rect(self, id).location(),
-            )
+            crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(self, id)
+                .location()
+                .place(ink.rect)
         })
     }
 
@@ -176,9 +176,9 @@ pub(crate) trait GeometryRead: Sized {
         link(self.node(id)?.parent())
     }
 
-    /// The absolute rect memoized for a box, if any.
-    fn memoized_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect>;
-    fn memoize_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect);
+    /// The page rect memoized for a box, if any.
+    fn memoized_page_rect(&self, id: NodeSlotId) -> Option<PageRect>;
+    fn memoize_page_rect(&self, id: NodeSlotId, rect: PageRect);
 
     /// The line root whose side data holds an inline box's pieces.
     fn inline_pieces_root(&self, inline_paintable: NodeSlotId) -> Option<NodeSlotId> {
@@ -417,56 +417,54 @@ impl AsRef<LayoutNodeArena> for LayoutNodeArena {
     }
 }
 
-/// Where a live read keeps the absolute rects it computed. A view of the rows keeps its own, each valid for the
+/// Where a live read keeps the page rects it computed. A view of the rows keeps its own, each valid for the
 /// geometry epoch of the arena it was computed at; the bare arena keeps none, as a shared borrow of it writes nothing.
-pub(crate) trait LiveAbsoluteRects {
-    fn memoized_live_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect>;
-    fn memoize_live_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect);
+pub(crate) trait LivePageRects {
+    fn memoized_live_page_rect(&self, id: NodeSlotId) -> Option<PageRect>;
+    fn memoize_live_page_rect(&self, id: NodeSlotId, rect: PageRect);
 }
 
-impl LiveAbsoluteRects for LayoutNodeArena {
-    fn memoized_live_absolute_rect(&self, _: NodeSlotId) -> Option<CssPixelRect> {
+impl LivePageRects for LayoutNodeArena {
+    fn memoized_live_page_rect(&self, _: NodeSlotId) -> Option<PageRect> {
         None
     }
 
-    fn memoize_live_absolute_rect(&self, _: NodeSlotId, _: CssPixelRect) {}
+    fn memoize_live_page_rect(&self, _: NodeSlotId, _: PageRect) {}
 }
 
-impl<Arena: Deref<Target = LayoutNodeArena>> LiveAbsoluteRects
-    for crate::painting::paintable_rows::PaintableRows<Arena>
-{
-    fn memoized_live_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect> {
-        self.memoized_absolute_rect_of_view(id)
+impl<Arena: Deref<Target = LayoutNodeArena>> LivePageRects for crate::painting::paintable_rows::PaintableRows<Arena> {
+    fn memoized_live_page_rect(&self, id: NodeSlotId) -> Option<PageRect> {
+        self.memoized_page_rect_of_view(id)
     }
 
-    fn memoize_live_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect) {
-        self.memoize_absolute_rect_of_view(id, rect);
-    }
-}
-
-impl<Reader: LiveAbsoluteRects + ?Sized> LiveAbsoluteRects for &Reader {
-    fn memoized_live_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect> {
-        (**self).memoized_live_absolute_rect(id)
-    }
-
-    fn memoize_live_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect) {
-        (**self).memoize_live_absolute_rect(id, rect);
+    fn memoize_live_page_rect(&self, id: NodeSlotId, rect: PageRect) {
+        self.memoize_page_rect_of_view(id, rect);
     }
 }
 
-impl<Reader: LiveAbsoluteRects + ?Sized> LiveAbsoluteRects for &mut Reader {
-    fn memoized_live_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect> {
-        (**self).memoized_live_absolute_rect(id)
+impl<Reader: LivePageRects + ?Sized> LivePageRects for &Reader {
+    fn memoized_live_page_rect(&self, id: NodeSlotId) -> Option<PageRect> {
+        (**self).memoized_live_page_rect(id)
     }
 
-    fn memoize_live_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect) {
-        (**self).memoize_live_absolute_rect(id, rect);
+    fn memoize_live_page_rect(&self, id: NodeSlotId, rect: PageRect) {
+        (**self).memoize_live_page_rect(id, rect);
+    }
+}
+
+impl<Reader: LivePageRects + ?Sized> LivePageRects for &mut Reader {
+    fn memoized_live_page_rect(&self, id: NodeSlotId) -> Option<PageRect> {
+        (**self).memoized_live_page_rect(id)
+    }
+
+    fn memoize_live_page_rect(&self, id: NodeSlotId, rect: PageRect) {
+        (**self).memoize_live_page_rect(id, rect);
     }
 }
 
 // The live arena, and every view that borrows it, answers each read with the arena's own method of
 // the same name.
-impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> GeometryRead for Live {
+impl<Live: AsRef<LayoutNodeArena> + LivePageRects> GeometryRead for Live {
     type Row<'a>
         = &'a NodeData
     where
@@ -509,16 +507,16 @@ impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> GeometryRead for Live {
         self.as_ref().committed_side_data(id)
     }
 
-    fn memoized_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect> {
-        self.memoized_live_absolute_rect(id)
+    fn memoized_page_rect(&self, id: NodeSlotId) -> Option<PageRect> {
+        self.memoized_live_page_rect(id)
     }
 
-    fn memoize_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect) {
-        self.memoize_live_absolute_rect(id, rect);
+    fn memoize_page_rect(&self, id: NodeSlotId, rect: PageRect) {
+        self.memoize_live_page_rect(id, rect);
     }
 }
 
-impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> PaintRead for Live {
+impl<Live: AsRef<LayoutNodeArena> + LivePageRects> PaintRead for Live {
     fn may_need_isolation_for_descendants(&self) -> bool {
         self.as_ref().may_have_blending_or_backdrop_filters()
     }
@@ -585,7 +583,7 @@ impl<Live: AsRef<LayoutNodeArena> + LiveAbsoluteRects> PaintRead for Live {
 
 /// What the display list recording reads a document through: [`PaintRead`] and nothing else. It
 /// has no `Deref` to the arena, so a read the trait does not name does not compile, and it reads
-/// everything from the frame the document published when the recording started. The absolute rects
+/// everything from the frame the document published when the recording started. The page rects
 /// it computes go to the recorder's own memo, stamped with the geometry epoch of the frame. The
 /// host reads the rows its document's render state published through one too, without a frame.
 #[derive(Clone, Copy)]
@@ -593,24 +591,24 @@ pub(crate) struct PaintSource<'a> {
     rows: &'a PublishedRows,
     /// The frame a recording reads, or none for the host reading published rows.
     frame: Option<&'a PublishedFrame>,
-    absolute_rects: &'a RefCell<AbsoluteRectMemo>,
+    page_rects: &'a RefCell<PageRectMemo>,
 }
 
 impl<'a> PaintSource<'a> {
-    pub(crate) fn new(frame: &'a PublishedFrame, absolute_rects: &'a RefCell<AbsoluteRectMemo>) -> Self {
+    pub(crate) fn new(frame: &'a PublishedFrame, page_rects: &'a RefCell<PageRectMemo>) -> Self {
         Self {
             rows: &frame.rows,
             frame: Some(frame),
-            absolute_rects,
+            page_rects,
         }
     }
 
     /// Reads `rows` alone, as the host reads the rows its document's render state published.
-    pub(crate) fn over_rows(rows: &'a PublishedRows, absolute_rects: &'a RefCell<AbsoluteRectMemo>) -> Self {
+    pub(crate) fn over_rows(rows: &'a PublishedRows, page_rects: &'a RefCell<PageRectMemo>) -> Self {
         Self {
             rows,
             frame: None,
-            absolute_rects,
+            page_rects,
         }
     }
 
@@ -688,14 +686,12 @@ impl GeometryRead for PaintSource<'_> {
         self.rows().committed_side_data(id)
     }
 
-    fn memoized_absolute_rect(&self, id: NodeSlotId) -> Option<CssPixelRect> {
-        self.absolute_rects.borrow().get(id, self.rows().geometry_epoch)
+    fn memoized_page_rect(&self, id: NodeSlotId) -> Option<PageRect> {
+        self.page_rects.borrow().get(id, self.rows().geometry_epoch)
     }
 
-    fn memoize_absolute_rect(&self, id: NodeSlotId, rect: CssPixelRect) {
-        self.absolute_rects
-            .borrow_mut()
-            .set(id, self.rows().geometry_epoch, rect);
+    fn memoize_page_rect(&self, id: NodeSlotId, rect: PageRect) {
+        self.page_rects.borrow_mut().set(id, self.rows().geometry_epoch, rect);
     }
 }
 

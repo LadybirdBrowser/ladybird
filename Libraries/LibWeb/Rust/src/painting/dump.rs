@@ -129,7 +129,10 @@ fn dump_fragment(
     out.extend_from_slice(b", length: ");
     push_usize(out, fragment.length_in_code_units());
     out.extend_from_slice(b", rect: ");
-    push_css_pixel_rect(&mut Utf8Sink(out), text_fragment::absolute_rect(layout_arena, fragment));
+    push_css_pixel_rect(
+        &mut Utf8Sink(out),
+        text_fragment::page_rect(layout_arena, fragment).on_page(),
+    );
     out.extend_from_slice(b" baseline: ");
     push_css_pixels(&mut Utf8Sink(out), fragment.baseline);
     out.push(b'\n');

@@ -824,8 +824,8 @@ fn move_cursor_by_page(main_thread: &mut MainThread<'_>, control: NodeRef, forwa
             return;
         };
         let page_height = layout_box
-            .absolute_padding_box_rect()
-            .height
+            .page_padding_box_rect()
+            .height()
             .to_int()
             .min(hooks::window_inner_height(main_thread, document));
         if page_height <= 0 {

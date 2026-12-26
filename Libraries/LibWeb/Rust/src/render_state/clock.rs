@@ -40,7 +40,7 @@ use crate::layout::tree_update_marks::{FfiLayoutTreeUpdateMark, layout_tree_upda
 use crate::layout::{ClockRound, ClockRoundDeclined, HostStyle, LayoutNodeArena};
 use crate::paint_stage::Presenting;
 use crate::painting::paint_passes::{ClockTickVisualContexts, VisualContextsNeedHost, prepare_for_clock_tick};
-use crate::painting::paintable_geometry::absolute_border_box_rect;
+use crate::painting::paintable_geometry::page_border_box_rect;
 use crate::painting::presentation::Presentation;
 use crate::painting::published_frame::{HeldFrame, PublishedFrame};
 use crate::painting::record::change_ticks::RowPaintChange;
@@ -1702,7 +1702,7 @@ impl Lane {
                 .filter_map(|element| {
                     let row = arena.bound_row(element);
                     rows.paintable_row_is_populated(row)
-                        .then(|| (element, absolute_border_box_rect(&rows, row)))
+                        .then(|| (element, page_border_box_rect(&rows, row).on_page()))
                 }),
         );
         self.presented_scroll_offsets.clear();

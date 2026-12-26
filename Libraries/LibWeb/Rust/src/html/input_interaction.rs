@@ -287,11 +287,11 @@ fn slider_fraction_at_position(
             thumb
                 .filter(|&thumb| rows.paintable_row_is_populated(thumb))
                 .map_or(CssPixels::default(), |thumb| {
-                    let thumb_rect = paintable_geometry::absolute_border_box_rect(rows, thumb);
+                    let thumb_rect = paintable_geometry::page_border_box_rect(rows, thumb);
                     if is_horizontal {
-                        thumb_rect.width
+                        thumb_rect.width()
                     } else {
-                        thumb_rect.height
+                        thumb_rect.height()
                     }
                 });
         let travel = track_length - thumb_length;

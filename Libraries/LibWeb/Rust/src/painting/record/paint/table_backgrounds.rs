@@ -45,7 +45,7 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
     let Some(style) = layout_arena.node_style_if_live(paintable) else {
         return;
     };
-    let part_rect = paintable_geometry::absolute_border_box_rect(layout_arena, paintable);
+    let part_rect = recorder.border_box_rect(paintable);
     let resolved = resolve_background_layers(
         recorder,
         paintable,
@@ -65,8 +65,9 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
         is_root_element: false,
         visible_device_rect: None,
     };
+    let space = recorder.space_inside(paintable);
     for cell in originating_cells(layout_arena, paintable) {
-        let cell_rect = paintable_geometry::absolute_border_box_rect(layout_arena, cell);
+        let cell_rect = paintable_geometry::page_border_box_rect(layout_arena, cell).in_space(space);
         let cell_device_rect = recorder.converter.rounded_device_rect(cell_rect);
         inputs.part = crate::painting::visual_context::BackgroundPart::Cell(cell.index);
         inputs.visible_device_rect = Some(cell_device_rect);

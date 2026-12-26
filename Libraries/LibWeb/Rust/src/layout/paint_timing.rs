@@ -467,7 +467,7 @@ fn answer_paint_timing_rows(
             || snapshot.any_row_may_be_contentful());
     let found = viewport.and_then(|viewport| {
         host.read_rows(read, true, |rows| {
-            let scrolling_area = crate::painting::paintable_geometry::scrollable_overflow_rect(rows, viewport)?;
+            let scrolling_area = crate::painting::paintable_geometry::page_scrollable_overflow_rect(rows, viewport)?;
             let is_visible = |row: NodeSlotId, kind: NodeKind| {
                 style_deciding_visibility(rows, row, kind)
                     .is_some_and(|style| style.visibility() == visibility::VISIBLE)
@@ -516,7 +516,7 @@ fn answer_paint_timing_rows(
         let mut check = PaintableCheck {
             host,
             read,
-            scrolling_area,
+            scrolling_area: scrolling_area.on_page(),
             scroll_offset,
             device_pixels_per_css_pixel,
             mapping: None,

@@ -19,6 +19,7 @@ use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::recorder::{PaintStyleOrColor, StrokePathParams};
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
+use crate::painting::space::{PageRect, Space};
 use libgfx_rust::path::Path;
 use libgfx_rust::{
     AffineTransform, CapStyle, Color, FloatPoint, FloatRect, IntPoint, IntRect, JoinStyle, LineStyle, ShouldAntiAlias,
@@ -243,7 +244,7 @@ pub(crate) fn composition_decoration_box(
     arena: &impl PaintRead,
     block: NodeSlotId,
     fragment: &crate::painting::paintable_data::FragmentRecord,
-) -> Option<CssPixelRect> {
+) -> Option<PageRect> {
     let row = arena.node(block)?;
     if !node_facts::has_flag(&row, NodeFlag::Anonymous)
         || !node_facts::anonymous_box_holds_composition(
@@ -253,19 +254,18 @@ pub(crate) fn composition_decoration_box(
     {
         return None;
     }
-    let cell = crate::painting::paintable_geometry::absolute_rect(arena, block);
     let width = fragment.block_length;
-    Some(CssPixelRect::new(
-        cell.x + (cell.width - width) / 2,
-        cell.y,
-        width,
-        cell.height,
-    ))
+    Some(
+        crate::painting::paintable_geometry::page_rect(arena, block)
+            .map(|cell| CssPixelRect::new(cell.x + (cell.width - width) / 2, cell.y, width, cell.height)),
+    )
 }
 
+/// The decorations of the text of `span`, in a fragment of `block` that is painted in `space`.
 pub(crate) fn decoration_sets_for_span(
     arena: &impl PaintRead,
     block: NodeSlotId,
+    space: Space,
     span: &crate::painting::record::paint::text::RenderSpan,
 ) -> Vec<TextDecorationSet> {
     let mut sets: Vec<TextDecorationSet> = Vec::new();
@@ -275,7 +275,7 @@ pub(crate) fn decoration_sets_for_span(
     let side = arena.committed_side_data(block);
     let fragment = &side.fragments()[span.fragment_index as usize];
     let text_parent = fragment.style_source;
-    let composition_box = composition_decoration_box(arena, block, fragment);
+    let composition_box = composition_decoration_box(arena, block, fragment).map(|rect| rect.in_space(space));
     // NB: The text's own decorations of a composition are painted once, with the start of its text.
     let paints_own_decorations = composition_box.is_none() || (span.fragment_index == 0 && span.start_code_unit == 0);
 
@@ -453,6 +453,7 @@ fn compute_skip_ink_segments<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     block: NodeSlotId,
     fragment_index: u32,
+    space: Space,
     span_start_x: i32,
     span_end_x: i32,
     band_top: i32,
@@ -471,7 +472,7 @@ fn compute_skip_ink_segments<O: Observer>(
     // The text blob is drawn at baseline_start on the canvas. Compute that same origin so we can convert between
     // device-pixel coordinates and blob-local coordinates.
     let scale = recorder.inputs.device_pixels_per_css_pixel;
-    let fragment_absolute_rect = crate::painting::text_fragment::absolute_rect(recorder.source, fragment);
+    let fragment_absolute_rect = crate::painting::text_fragment::page_rect(recorder.source, fragment).in_space(space);
     let blob_origin_x = fragment_absolute_rect.x.to_float() * scale as f32;
     let blob_origin_y = (fragment_absolute_rect.y.to_float() + fragment.baseline.to_float()) * scale as f32;
 
@@ -1074,12 +1075,14 @@ impl DecorationLayout {
     }
 }
 
-/// Paints the lines of `set` over the part of a fragment in `fragment_box`, moved by `shift` device pixels, as a text
+/// Paints the lines of `set` in `space`, over the part of a fragment in `fragment_box`, moved by `shift` device pixels, as a text
 /// shadow moves them.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_decoration_lines<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     block: NodeSlotId,
     fragment_index: u32,
+    space: Space,
     fragment_box: CssPixelRect,
     set: &TextDecorationSet,
     shift: IntPoint,
@@ -1087,7 +1090,7 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
 ) {
     let side = recorder.source.committed_side_data(block);
     let fragment = &side.fragments()[fragment_index as usize];
-    let fragment_rect = crate::painting::text_fragment::absolute_rect(recorder.source, fragment);
+    let fragment_rect = crate::painting::text_fragment::page_rect(recorder.source, fragment).in_space(space);
     let (fragment_rect, fragment_box) = match set.composition_box {
         Some(composition_box) => (composition_box, composition_box),
         None => (fragment_rect, fragment_box),
@@ -1124,6 +1127,7 @@ pub(crate) fn paint_decoration_lines<O: Observer>(
                 recorder,
                 block,
                 fragment_index,
+                space,
                 line_start_point.x,
                 line_end_point.x,
                 top_y,

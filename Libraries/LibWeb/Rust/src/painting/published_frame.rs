@@ -421,7 +421,7 @@ mod tests {
     use crate::layout::fragment_tree;
     use crate::layout::node_data::{NodeFlag, NodeKind};
     use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow, PaintSource};
-    use crate::painting::record::recorder_state::AbsoluteRectMemo;
+    use crate::painting::record::recorder_state::PageRectMemo;
     use std::cell::RefCell;
 
     #[test]
@@ -524,8 +524,8 @@ mod tests {
         arena.write_shape(slots[4]).set_generated_for(1);
 
         let frame = arena.freeze_frame();
-        let absolute_rects = RefCell::new(AbsoluteRectMemo::default());
-        let source = PaintSource::new(&frame, &absolute_rects);
+        let page_rects = RefCell::new(PageRectMemo::default());
+        let source = PaintSource::new(&frame, &page_rects);
         for &node in &slots {
             assert_eq!(source.slot_is_live(node), arena.slot_is_live(node));
             assert_eq!(source.node_kind_if_live(node), arena.node_kind_if_live(node));

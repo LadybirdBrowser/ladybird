@@ -14,7 +14,7 @@ use crate::css::css_pixels::CssPixels;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::css::style::fast_hash::FastMap;
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::display_list::commands::ContextRef;
+use crate::painting::space::{PagePoint, PageRect, PlacedContext};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,8 +42,8 @@ pub struct HitTestItem {
     pub hit_node: NodeSlotId,
     pub chrome_widget_kind: u8,
     pub text_fragment_index: Option<u32>,
-    pub rect: CssPixelRect,
-    pub context: ContextRef,
+    pub(crate) rect: PageRect,
+    pub(crate) context: PlacedContext,
     pub border_radii: BorderRadii,
     pub path: Option<Arc<crate::layout::fragment_tree::CommittedSvgPath>>,
     pub winding_rule: libgfx_rust::WindingRule,

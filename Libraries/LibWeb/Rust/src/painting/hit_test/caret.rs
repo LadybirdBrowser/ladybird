@@ -69,20 +69,20 @@ struct PointResolver<'a, A: PaintRead> {
 }
 
 impl<A: PaintRead> PointResolver<'_, A> {
-    /// The point in the space `node` lays out its descendants in.
-    fn point_in_descendants_space_of(&self, node: NodeSlotId) -> Option<CssPixelPoint> {
-        let context = self
-            .arena
-            .paintable_data(node)
-            .accumulated_visual_context_for_descendants;
+    fn point_on_page_in(&self, context: PlacedContext) -> Option<PagePoint> {
         self.mapping
-            .point_to_local(context, self.point, ViewportSpace::VisualViewport, ClipBehavior::Ignore)
-            .map(to_css_point)
+            .point_to_page(context, self.point, ViewportSpace::VisualViewport, ClipBehavior::Ignore)
+            .map(|point| PagePoint::new(to_css_point(point)))
+    }
+
+    /// The point on the page among the descendants of `node`.
+    fn point_on_page_among_descendants_of(&self, node: NodeSlotId) -> Option<PagePoint> {
+        self.point_on_page_in(PlacedContext::of_descendants_of(self.arena, node))
     }
 
     fn in_lines_of(&self, root: NodeSlotId) -> Option<FfiCaretAt> {
         let arena = self.arena;
-        let point = self.point_in_descendants_space_of(root)?;
+        let point = self.point_on_page_among_descendants_of(root)?;
         let produces_caret = |fragment: &FragmentRecord| arena.node_is_dom_backed(fragment.layout_node);
         let position = InlineCursor::new(arena).position_for_point(root, point, &produces_caret)?;
         Some(self.caret_at(root, position))
@@ -110,12 +110,8 @@ impl<A: PaintRead> PointResolver<'_, A> {
     // A point before the line of a replaced box in the block direction, or over its first half, is before it.
     fn beside_replaced_box(&self, node: NodeSlotId) -> Option<FfiCaretAt> {
         let arena = self.arena;
-        let context = arena.paintable_data(node).accumulated_visual_context;
-        let point = self
-            .mapping
-            .point_to_local(context, self.point, ViewportSpace::VisualViewport, ClipBehavior::Ignore)
-            .map(to_css_point)?;
-        let rect = paintable_geometry::absolute_rect(arena, node);
+        let point = self.point_on_page_in(PlacedContext::of_box(arena, node))?.on_page();
+        let rect = paintable_geometry::page_rect(arena, node).on_page();
         let style = arena.node_style_if_live(node)?;
         let horizontal = style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
         let (inline, inline_start, inline_size, block, block_start, block_end) = if horizontal {
@@ -137,7 +133,7 @@ impl<A: PaintRead> PointResolver<'_, A> {
     /// child whose editability differs from that of `node` takes it beside itself instead.
     fn in_block_child_of(&self, node: NodeSlotId) -> Option<FfiCaretAt> {
         let arena = self.arena;
-        let point = self.point_in_descendants_space_of(node)?;
+        let point = self.point_on_page_among_descendants_of(node)?.on_page();
         let style = arena.node_style_if_live(node)?;
         let horizontal = style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
         let block_axis_is_reverse = style.block_axis_is_reverse();
@@ -155,8 +151,12 @@ impl<A: PaintRead> PointResolver<'_, A> {
             }
         };
         let fragments_of = |child: NodeSlotId| {
-            (0..paintable_geometry::fragment_count(arena, child))
-                .map(move |index| (child, paintable_geometry::absolute_fragment_rect(arena, child, index)))
+            (0..paintable_geometry::fragment_count(arena, child)).map(move |index| {
+                (
+                    child,
+                    paintable_geometry::page_fragment_rect(arena, child, index).on_page(),
+                )
+            })
         };
         let children = || {
             arena.children(node).filter(|&child| {
@@ -224,7 +224,7 @@ impl<A: PaintRead> PointResolver<'_, A> {
             horizontal_gap * horizontal_gap + vertical_gap * vertical_gap
         };
         if candidates.is_empty() {
-            return self.in_nearest_positioned_child_of(node, point, &distance);
+            return self.in_nearest_positioned_child_of(node, PagePoint::new(point), &distance);
         }
         let &(child, rect) = if is_block_flow {
             candidates
@@ -263,7 +263,7 @@ impl<A: PaintRead> PointResolver<'_, A> {
     fn in_nearest_positioned_child_of(
         &self,
         node: NodeSlotId,
-        point: CssPixelPoint,
+        point: PagePoint,
         distance: &dyn Fn(&CssPixelRect) -> f64,
     ) -> Option<FfiCaretAt> {
         let arena = self.arena;
@@ -277,8 +277,8 @@ impl<A: PaintRead> PointResolver<'_, A> {
                         .is_some_and(crate::layout::node_facts::kind_is_svg_resource_box)
             })
             .min_by(|&a, &b| {
-                distance(&paintable_geometry::absolute_rect(arena, a))
-                    .total_cmp(&distance(&paintable_geometry::absolute_rect(arena, b)))
+                distance(&paintable_geometry::page_rect(arena, a).on_page())
+                    .total_cmp(&distance(&paintable_geometry::page_rect(arena, b).on_page()))
             })?;
         let produces_caret = |fragment: &FragmentRecord| arena.node_is_dom_backed(fragment.layout_node);
         let position = node_painting::has_lines(arena, child)

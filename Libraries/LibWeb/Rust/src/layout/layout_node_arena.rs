@@ -9445,16 +9445,16 @@ mod tests {
         let mut arena = LayoutNodeArena::new();
         let row = arena.allocate_for_test().slot;
         arena.populate_paintable_row(row);
-        let epoch = arena.absolute_rect_memo_epoch();
+        let epoch = arena.page_rect_memo_epoch();
         arena.clear_committed_box(row);
-        assert_ne!(arena.absolute_rect_memo_epoch(), epoch);
+        assert_ne!(arena.page_rect_memo_epoch(), epoch);
 
         arena.populate_paintable_row(row);
-        let epoch = arena.absolute_rect_memo_epoch();
+        let epoch = arena.page_rect_memo_epoch();
         arena
             .free_subtree(row)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
-        assert_ne!(arena.absolute_rect_memo_epoch(), epoch);
+        assert_ne!(arena.page_rect_memo_epoch(), epoch);
     }
 
     #[test]

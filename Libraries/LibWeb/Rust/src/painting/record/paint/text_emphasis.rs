@@ -20,6 +20,7 @@ use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::FragmentRecord;
 use crate::painting::record::paint::text::{GlyphRunEmission, emission_of_glyphs};
 use crate::painting::record::paint::text_decoration::composition_decoration_box;
+use crate::painting::space::Space;
 use crate::painting::text_fragment;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::text_layout::{GlyphBuffer, PlacedGlyph, ShapingLanguage, TextType};
@@ -39,12 +40,13 @@ pub(crate) struct EmphasisMarkRun {
 }
 
 impl EmphasisMarkRun {
-    /// The marks of the code units `offsets` of a fragment of `block`. A `highlight_color` takes the place of the
+    /// The marks of the code units `offsets` of a fragment of `block` that is painted in `space`. A `highlight_color` takes the place of the
     /// element's own color, where the marks have that.
     pub(crate) fn of(
         source: &impl PaintRead,
         block: NodeSlotId,
         fragment_index: u32,
+        space: Space,
         offsets: std::ops::Range<usize>,
         highlight_color: Option<Color>,
     ) -> Option<Self> {
@@ -63,7 +65,7 @@ impl EmphasisMarkRun {
         // https://drafts.csswg.org/css-writing-modes-4/#text-combine-layout
         // "For other text layout purposes, e.g. emphasis marks, text-decoration, spacing, etc. the resulting
         //  composition is treated as a single glyph representing the Object Replacement Character U+FFFC."
-        let composition_box = composition_decoration_box(source, block, fragment);
+        let composition_box = composition_decoration_box(source, block, fragment).map(|rect| rect.in_space(space));
         let writing_mode = if composition_box.is_some() {
             source
                 .node_style_if_live(source.node_parent_if_live(block)?)?
@@ -78,7 +80,7 @@ impl EmphasisMarkRun {
             Some(_) if fragment_index != 0 || offsets.start != 0 => return None,
             Some(composition_box) => (composition_box, vec![composition_box.height.to_float() / 2.0]),
             None => (
-                text_fragment::absolute_rect(source, fragment),
+                text_fragment::page_rect(source, fragment).in_space(space),
                 centers_of_marked_characters(source, fragment, run, offsets)?,
             ),
         };
@@ -108,7 +110,7 @@ impl EmphasisMarkRun {
         // https://drafts.csswg.org/css-text-decor-4/#text-emphasis-position-property
         // "If emphasis marks are applied to characters for which ruby is drawn in the same position as the emphasis
         //  mark, the emphasis marks are placed outside the ruby."
-        let ruby_reach = reach_of_ruby_annotations(source, block, fragment, rect, writing_mode, mark.is_over);
+        let ruby_reach = reach_of_ruby_annotations(source, block, fragment, space, rect, writing_mode, mark.is_over);
         // Where the origin of the mark at a center goes, in a run that starts at the baseline of the run below.
         let mut origin_of: Box<dyn FnMut(f32) -> (f32, f32)> = if marks_are_upright {
             let width: f32 = shape.glyphs().placed().map(|placed| placed.glyph.advance).sum();
@@ -176,7 +178,7 @@ impl EmphasisMarkRun {
         })
     }
 
-    /// The part of the page that the marks are drawn in.
+    /// The part of their space that the marks are drawn in.
     pub(crate) fn ink_rect(&self) -> CssPixelRect {
         text_fragment::rect_of_glyphs_at(self.bounding_box, self.baseline, self.writing_mode, self.rect)
     }
@@ -277,12 +279,13 @@ fn centers_of_marked_characters(
     }))
 }
 
-/// How far the annotations of the ruby around a fragment's text reach past the text's box `rect`, on its line-over or
-/// line-under side.
+/// How far the annotations of the ruby around a fragment's text reach past the text's box `rect` in `space`, on its
+/// line-over or line-under side.
 fn reach_of_ruby_annotations(
     source: &impl PaintRead,
     block: NodeSlotId,
     fragment: &FragmentRecord,
+    space: Space,
     rect: CssPixelRect,
     writing_mode: u8,
     over: bool,
@@ -320,7 +323,7 @@ fn reach_of_ruby_annotations(
         .map(|index| &side.fragments()[index as usize])
         .filter(|other| ruby_around(other.style_source).1)
         .map(|annotation| {
-            let annotation = text_fragment::absolute_rect(source, annotation);
+            let annotation = text_fragment::page_rect(source, annotation).in_space(space);
             match (writing_mode, over) {
                 (writing_mode::HORIZONTAL_TB, true) => rect.y - annotation.y,
                 (writing_mode::HORIZONTAL_TB, false) => annotation.bottom() - rect.bottom(),

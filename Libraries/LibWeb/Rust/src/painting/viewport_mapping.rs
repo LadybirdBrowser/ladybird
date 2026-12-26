@@ -10,10 +10,11 @@
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::paint_read::PaintRead;
+use crate::painting::space::{PageRect, PlacedContext, Space};
 use crate::painting::style_queries;
 use crate::painting::visual_context::{
-    ClipBehavior, ContextRef, IncludeVisualViewportTransform, SpatialNodeIndex, SpatialNodeTransforms,
-    VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms,
+    ClipBehavior, IncludeVisualViewportTransform, SpatialNodeIndex, SpatialNodeTransforms, VISUAL_VIEWPORT_NODE_INDEX,
+    VisualContextTree, WorldTransforms,
 };
 use crate::painting::visual_context::{basic_shapes, node_values};
 use crate::render_state::DocumentHost;
@@ -87,22 +88,21 @@ impl<'a> ViewportMapping<'a> {
         }
     }
 
-    /// Maps `rect`, in the space `node` is painted in, into the viewport.
+    /// Maps `rect`, of what `node` paints, into the viewport.
     pub(crate) fn rect_to_viewport(
         &self,
         arena: &impl PaintRead,
         node: NodeSlotId,
-        rect: CssPixelRect,
+        rect: PageRect,
         space: ViewportSpace,
     ) -> CssPixelRect {
         if self.transforms.is_none() {
-            return rect;
+            return rect.on_page();
         }
         if !arena.paintable_row_is_populated(node) {
             return CssPixelRect::default();
         }
-        let spatial = arena.paintable_data(node).accumulated_visual_context.spatial;
-        self.rect_in_space_to_viewport(spatial, rect, space)
+        self.rect_in_context_to_viewport(PlacedContext::of_box(arena, node), rect, space)
     }
 
     /// Maps `rect`, of the line content of `node` that the line root `root` lays out, into the viewport through the
@@ -113,31 +113,31 @@ impl<'a> ViewportMapping<'a> {
         arena: &impl PaintRead,
         root: NodeSlotId,
         node: NodeSlotId,
-        rect: CssPixelRect,
+        rect: PageRect,
         space: ViewportSpace,
     ) -> CssPixelRect {
         if self.transforms.is_none() {
-            return rect;
+            return rect.on_page();
         }
         let painter =
             crate::painting::fragment_ownership::nearest_self_painting_inline_box(arena, node).unwrap_or(root);
         if !arena.paintable_row_is_populated(painter) {
             return CssPixelRect::default();
         }
-        let context = arena.paintable_data(painter).accumulated_visual_context_for_descendants;
-        self.rect_in_space_to_viewport(context.spatial, rect, space)
+        self.rect_in_context_to_viewport(PlacedContext::of_descendants_of(arena, painter), rect, space)
     }
 
-    /// Maps `rect`, of the line content of `node` that the line root `root` lays out, into the space in which
-    /// `container` lays out its content, through the transforms, scroll offsets and sticky offsets between the two.
+    /// Maps `rect`, of the line content of `node` that the line root `root` lays out, to where it shows on the page
+    /// among the content that `container` lays out, through the transforms, scroll offsets and sticky offsets between the
+    /// two.
     pub(crate) fn line_content_rect_to_content_of(
         &self,
         arena: &impl PaintRead,
         root: NodeSlotId,
         node: NodeSlotId,
-        rect: CssPixelRect,
+        rect: PageRect,
         container: NodeSlotId,
-    ) -> CssPixelRect {
+    ) -> PageRect {
         let Some(transforms) = &self.transforms else {
             return rect;
         };
@@ -146,15 +146,9 @@ impl<'a> ViewportMapping<'a> {
         if !arena.paintable_row_is_populated(painter) || !arena.paintable_row_is_populated(container) {
             return rect;
         }
-        let from = arena
-            .paintable_data(painter)
-            .accumulated_visual_context_for_descendants
-            .spatial;
-        let to = arena
-            .paintable_data(container)
-            .accumulated_visual_context_for_descendants
-            .spatial;
-        if from == to {
+        let from = PlacedContext::of_descendants_of(arena, painter);
+        let to = PlacedContext::of_descendants_of(arena, container);
+        if from.context.spatial == to.context.spatial {
             return rect;
         }
         let to_viewport = |spatial| {
@@ -164,10 +158,11 @@ impl<'a> ViewportMapping<'a> {
         };
         // The container's content lies in its z=0 plane, so invert just that plane: A box inside that flattens the
         // container's 3D transform keeps no depth for a full inverse to map back.
-        let Some(from_viewport) = z0_plane_of(to_viewport(to)).inverse() else {
+        let Some(from_viewport) = z0_plane_of(to_viewport(to.context.spatial)).inverse() else {
             return rect;
         };
-        let to_container = from_viewport.multiplied(to_viewport(from));
+        let to_container = from_viewport.multiplied(to_viewport(from.context.spatial));
+        let rect = rect.in_space(from.space);
         let pixel_ratio = transforms.device_pixels_per_css_pixel;
         let mapped = libgfx_rust::map_rect_through_matrix(
             to_container,
@@ -180,16 +175,25 @@ impl<'a> ViewportMapping<'a> {
             MINIMUM_PROJECTION_W,
         );
         let inverse_pixel_ratio = 1.0 / pixel_ratio;
-        CssPixelRect {
+        to.space.rect_on_page(CssPixelRect {
             x: CssPixels::nearest_value_for_f32(mapped.x * inverse_pixel_ratio),
             y: CssPixels::nearest_value_for_f32(mapped.y * inverse_pixel_ratio),
             width: CssPixels::nearest_value_for_f32(mapped.width * inverse_pixel_ratio),
             height: CssPixels::nearest_value_for_f32(mapped.height * inverse_pixel_ratio),
-        }
+        })
+    }
+
+    fn rect_in_context_to_viewport(
+        &self,
+        context: PlacedContext,
+        rect: PageRect,
+        space: ViewportSpace,
+    ) -> CssPixelRect {
+        self.rect_in_space_to_viewport(context.context.spatial, rect.in_space(context.space), space)
     }
 
     /// Maps `rect`, in the local space of `spatial`, into the viewport.
-    pub(crate) fn rect_in_space_to_viewport(
+    fn rect_in_space_to_viewport(
         &self,
         spatial: SpatialNodeIndex,
         rect: CssPixelRect,
@@ -224,8 +228,9 @@ impl<'a> ViewportMapping<'a> {
         node: NodeSlotId,
         space: ViewportSpace,
     ) -> Option<CssPixelRect> {
-        let overflow_clip = node_values::overflow_clip_rect(arena, node);
-        let clip_path_bounds = basic_shapes::compute_basic_shape_clip_path_data(arena, node, 1.0)
+        let own_space = Space::inside(arena, node);
+        let overflow_clip = node_values::overflow_clip_rect(arena, node, own_space);
+        let clip_path_bounds = basic_shapes::compute_basic_shape_clip_path_data(arena, node, own_space, 1.0)
             .map(|(_, bounds, _)| {
                 CssPixelRect::new(
                     CssPixels::from_integer(bounds.x.into()),
@@ -240,15 +245,14 @@ impl<'a> ViewportMapping<'a> {
                     return None;
                 }
                 let area = crate::painting::svg_masking::css_box_clip_path_mask_area(arena, node)?;
-                Some(area.translated_by(
-                    crate::painting::paintable_geometry::absolute_border_box_rect(arena, node).location(),
-                ))
+                let border_box = crate::painting::paintable_geometry::page_border_box_rect(arena, node);
+                Some(area.translated_by(border_box.location().in_space(own_space)))
             });
         let clip = match (overflow_clip, clip_path_bounds) {
             (Some(overflow_clip), Some(clip_path_bounds)) => overflow_clip.intersected(clip_path_bounds),
             (overflow_clip, clip_path_bounds) => overflow_clip.or(clip_path_bounds)?,
         };
-        Some(self.rect_to_viewport(arena, node, clip, space))
+        Some(self.rect_to_viewport(arena, node, own_space.rect_on_page(clip), space))
     }
 
     /// `rect`, in the viewport, clipped by the content clip of every box on the containing block chain of `node` below
@@ -281,12 +285,12 @@ impl<'a> ViewportMapping<'a> {
         visible
     }
 
-    /// Maps `point`, in the viewport, into the local space of `context`, or gives none where a clip that
-    /// `clip_behavior` respects leaves it out or the context's transforms hide it. The point stays unrounded, so that a
-    /// space scaled down far, such as SVG user units under a small viewBox, keeps its precision.
-    pub(crate) fn point_to_local(
+    /// Maps `point`, in the viewport, to where on the page content of `context` lies that shows there, or gives none
+    /// where a clip that `clip_behavior` respects leaves it out or the context's transforms hide it. The point stays
+    /// unrounded, so that a space scaled down far, such as SVG user units under a small viewBox, keeps its precision.
+    pub(crate) fn point_to_page(
         &self,
-        context: ContextRef,
+        context: PlacedContext,
         point: CssPixelPoint,
         space: ViewportSpace,
         clip_behavior: ClipBehavior,
@@ -308,14 +312,14 @@ impl<'a> ViewportMapping<'a> {
         }
         let local = transforms.tree.transform_point_for_hit_test(
             transforms.world_transforms,
-            context,
+            context.context,
             screen_point,
             clip_behavior,
         )?;
-        Some(FloatPoint {
+        Some(context.space.float_point_on_page(FloatPoint {
             x: local.x / pixel_ratio,
             y: local.y / pixel_ratio,
-        })
+        }))
     }
 
     /// The matrix that takes the local space of `spatial` into the viewport, both in device pixels, or the identity for

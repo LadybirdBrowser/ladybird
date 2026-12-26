@@ -1431,7 +1431,7 @@ pub(crate) fn paint_box_borders_from_style<O: Observer>(
     facts: &BasePaintFacts,
 ) {
     let border = crate::painting::paintable_geometry::committed_border(recorder.source, paintable);
-    let border_box_rect = crate::painting::paintable_geometry::absolute_border_box_rect(recorder.source, paintable);
+    let border_box_rect = recorder.border_box_rect(paintable);
     let border_radii = recorder.border_radii(paintable);
     paint_borders_from_style(
         recorder,
@@ -1518,6 +1518,7 @@ pub(crate) fn paint_box_borders<O: Observer>(
     if let Some(border_shape) = crate::painting::border_shape::BorderShape::of(
         recorder.source,
         paintable,
+        recorder.space_inside(paintable),
         borders_data,
         converter.device_pixels_per_css_pixel(),
     ) {

@@ -24,6 +24,7 @@ use crate::html::focus::is_inert;
 use crate::painting::ffi::FfiBoxModelMetrics;
 use crate::painting::host::FfiCaretPaintKind;
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
+use crate::painting::space::PageRect;
 use crate::painting::text_fragment::{CaretMatch, caret_match, for_each_unelided_fragment_of_nodes};
 use crate::painting::viewport_mapping::{FfiViewportMapping, ResolvedViewportMapping, ViewportSpace};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
@@ -137,7 +138,7 @@ pub(crate) fn text_range_rects(
                 ViewportSpace::LayoutViewport,
             )
         } else {
-            rect
+            rect.on_page()
         };
 
         push_rect(rect_in_viewport_space);
@@ -163,21 +164,28 @@ fn caret_rect_without_width(
     caret: CaretRect,
     viewport_mapping: &crate::painting::viewport_mapping::ViewportMapping<'_>,
 ) -> CssPixelRect {
-    let mut rect = caret.rect;
     let is_vertical = arena
         .node_style_if_live(caret.style_source)
         .is_some_and(|style| style.writing_mode() != crate::css::css_enums::writing_mode::HORIZONTAL_TB);
-    if is_vertical {
-        rect.height = CssPixels::default();
-    } else {
-        rect.width = CssPixels::default();
-    }
+    let rect = caret.rect.map(|rect| {
+        if is_vertical {
+            CssPixelRect {
+                height: CssPixels::default(),
+                ..rect
+            }
+        } else {
+            CssPixelRect {
+                width: CssPixels::default(),
+                ..rect
+            }
+        }
+    });
     viewport_mapping.line_content_rect_to_viewport(arena, caret.owner, caret.node, rect, ViewportSpace::LayoutViewport)
 }
 
 /// Calls `push_source` with what the character geometry of the text node `primary` is computed from: for each of its
-/// layout nodes, a reference to its containing block's line content, and the raw document-absolute position of that
-/// block. The same line content at the same positions means the same geometry. Returns false when the geometry depends
+/// layout nodes, a reference to its containing block's line content, and the raw position of that block on the page.
+/// The same line content at the same positions means the same geometry. Returns false when the geometry depends
 /// on more than this: when a block is fragmented, or holds no line content.
 pub(crate) fn text_geometry_sources(
     arena: &PaintSource<'_>,
@@ -201,14 +209,14 @@ pub(crate) fn text_geometry_sources(
         if side_data.box_fragments().len() > 1 {
             return false;
         }
-        let position = crate::painting::paintable_geometry::absolute_line_root_position(arena, block, 0);
+        let position = crate::painting::paintable_geometry::page_line_root_position(arena, block, 0).on_page();
         push_source(content.clone(), position.x.raw_value(), position.y.raw_value());
     }
     true
 }
 
 /// Calls `push_position` with each DOM offset (in UTF-16 code units) of the text node `primary` that one of its
-/// horizontal fragments renders, along with the document-absolute x coordinate where that offset's character starts,
+/// horizontal fragments renders, along with the x coordinate on the page where that offset's character starts,
 /// read from the fragment's shaped glyph run. `is_fragment_end` marks the offset one past a fragment's last character,
 /// whose x is where that fragment's text ends.
 pub(crate) fn text_character_x_positions(
@@ -226,7 +234,7 @@ pub(crate) fn text_character_x_positions(
     });
 }
 
-/// The DOM offsets a line renders of a DOM text, and the document-absolute rect of the caret in front of the first.
+/// The DOM offsets a line renders of a DOM text, and the rect on the page of the caret in front of the first.
 pub(crate) struct VisualLine {
     pub(crate) start_offset: usize,
     pub(crate) end_offset: usize,
@@ -247,7 +255,7 @@ pub(crate) fn text_visual_lines(arena: &PaintSource<'_>, primary: NodeSlotId) ->
             Some(VisualLine {
                 start_offset: line.start_offset,
                 end_offset: line.end_offset,
-                start_caret_rect: caret_rect?,
+                start_caret_rect: caret_rect?.on_page(),
             })
         })
         .collect()
@@ -294,7 +302,7 @@ impl FfiCaretPosition {
     }
 }
 
-/// The caret layout gives a position, as the recorder paints it and in the layout viewport.
+/// The caret layout gives a position, on the page and in the layout viewport.
 #[repr(C)]
 pub struct FfiCaret {
     pub found: bool,
@@ -343,7 +351,7 @@ pub extern "C" fn layout_script_caret(
             owner: crate::painting::fragment_ownership::nearest_self_painting_inline_box(arena, caret.node)
                 .filter(|_| !at_start_of_box)
                 .unwrap_or(NodeSlotId::INVALID),
-            rect: caret.rect.into(),
+            rect: caret.rect.on_page().into(),
             viewport_rect: viewport_mapping
                 .mapping()
                 .line_content_rect_to_viewport(
@@ -366,16 +374,18 @@ pub extern "C" fn layout_script_paintable_absolute_rect(
     out: &mut FfiCssPixelRect,
 ) {
     *out = read_rows(host, |arena| {
-        crate::painting::paintable_geometry::absolute_rect_or_default(arena, slot).into()
+        crate::painting::paintable_geometry::page_rect_or_default(arena, slot)
+            .on_page()
+            .into()
     });
 }
 
-pub(crate) fn paintable_absolute_padding_box_rect(host: &DocumentHost, slot: NodeSlotId) -> CssPixelRect {
+pub(crate) fn page_padding_box_rect(host: &DocumentHost, slot: NodeSlotId) -> PageRect {
     read_rows(host, |rows| {
         if !rows.paintable_row_is_populated(slot) {
-            return CssPixelRect::default();
+            return PageRect::default();
         }
-        crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, slot)
+        crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(rows, slot)
     })
 }
 
@@ -390,7 +400,9 @@ pub extern "C" fn layout_script_paintable_absolute_border_box_rect(
         if !paintable_rows.paintable_row_is_populated(slot) {
             return FfiCssPixelRect::default();
         }
-        crate::painting::paintable_geometry::first_fragment_border_box_rect(paintable_rows, slot).into()
+        crate::painting::paintable_geometry::page_first_fragment_border_box_rect(paintable_rows, slot)
+            .on_page()
+            .into()
     });
 }
 
@@ -404,7 +416,9 @@ pub extern "C" fn layout_script_paintable_border_box_rect_of_fragments(
         if !arena.paintable_row_is_populated(slot) {
             return FfiCssPixelRect::default();
         }
-        crate::painting::client_rects::border_box_rect_of_fragments(arena, slot).into()
+        crate::painting::client_rects::border_box_rect_of_fragments(arena, slot)
+            .on_page()
+            .into()
     });
 }
 
@@ -473,15 +487,15 @@ pub(crate) fn auto_scroll_step(
         if !rows.paintable_row_is_populated(slot) {
             return None;
         }
-        let mut scrollport = crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, slot);
-
-        // The viewport's scrollport is already in viewport coordinates.
-        if rows.node_kind_if_live(slot) != Some(super::node_data::NodeKind::Viewport) {
-            scrollport =
-                viewport_mapping
-                    .mapping()
-                    .rect_to_viewport(rows, slot, scrollport, ViewportSpace::VisualViewport);
-        }
+        let scrollport = crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(rows, slot);
+        let scrollport = if rows.node_kind_if_live(slot) == Some(super::node_data::NodeKind::Viewport) {
+            // The viewport's scrollport is already in viewport coordinates.
+            scrollport.on_page()
+        } else {
+            viewport_mapping
+                .mapping()
+                .rect_to_viewport(rows, slot, scrollport, ViewportSpace::VisualViewport)
+        };
 
         // A scrollport smaller than a pixel has no point the mouse can be constrained to.
         let one = CssPixels::from_integer(1);
@@ -575,11 +589,11 @@ pub(crate) fn resized_size(
             && rows.paintable_row_is_populated(containing_block)
         {
             let reference_basis =
-                crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, containing_block);
+                crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(rows, containing_block);
             let (clamped_width, clamped_height) = crate::css::computed_values::clamp_size(
                 style.sizing(),
-                reference_basis.width.to_double(),
-                reference_basis.height.to_double(),
+                reference_basis.width().to_double(),
+                reference_basis.height().to_double(),
                 width.to_double(),
                 height.to_double(),
             );

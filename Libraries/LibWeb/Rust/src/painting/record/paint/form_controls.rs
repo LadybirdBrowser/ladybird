@@ -14,7 +14,6 @@ use crate::css::css_pixels::CssPixelRect;
 use crate::css::css_pixels::CssPixels;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::recorder::{FillPathParams, PaintStyleOrColor};
-use crate::painting::paintable_geometry::absolute_rect;
 use crate::painting::record::PaintRecorder;
 use libgfx_rust::{Color, FloatPoint, IntRect, ShouldAntiAlias, WindingRule};
 
@@ -139,7 +138,7 @@ pub(crate) fn paint_check_box_foreground<O: Observer>(recorder: &mut PaintRecord
     let canvas_color = system_colors.canvas;
 
     // Keep checkboxes painted as square, centered within the space they occupy.
-    let outer_rect = absolute_rect(recorder.source, paintable);
+    let outer_rect = recorder.content_box_rect(paintable);
     let checkbox_size = outer_rect.width.min(outer_rect.height);
     let checkbox_rect = centered_square_device_rect(recorder, outer_rect, checkbox_size);
     let checkbox_radius = checkbox_rect.width / 5;
@@ -267,7 +266,7 @@ pub(crate) fn paint_radio_button_foreground<O: Observer>(recorder: &mut PaintRec
     };
 
     // Keep radio buttons painted as circles, centered within the space they occupy.
-    let outer_rect = absolute_rect(recorder.source, paintable);
+    let outer_rect = recorder.content_box_rect(paintable);
     let radio_button_size = outer_rect.width.min(outer_rect.height);
 
     // This is based on a 1px outer border and 2px inner border when drawn at 13x13.

@@ -15,6 +15,7 @@ use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::PaintableRowsRead;
+use crate::painting::space::Space;
 use crate::painting::style_queries;
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
 
@@ -204,7 +205,7 @@ fn nearest_sticky_holding_containing_block(
 }
 
 /// The containing block that the sticky box in `slot` moves within, past any anonymous flow wrappers, and the region it
-/// moves in, in absolute coordinates, where the scroll container it sticks to is `scroller`. None while the row of that
+/// moves in, on the page, where the scroll container it sticks to is `scroller`. None while the row of that
 /// containing block has been replaced by a subtree relayout.
 pub(crate) fn sticky_containing_block_region(
     layout_arena: &impl PaintRead,
@@ -226,14 +227,14 @@ pub(crate) fn sticky_containing_block_region(
     // NB: The box moves within the content box of its containing block, less its own margins. For the scroll
     //     container itself, that is its scrollable overflow rectangle less its padding. This matches other engines.
     let containing_block_content_box = if containing_block == scroller {
-        let overflow_rect = paintable_geometry::scrollable_overflow_rect(layout_arena, containing_block)
-            .unwrap_or_else(|| paintable_geometry::absolute_padding_box_rect(layout_arena, containing_block));
+        let overflow_rect = paintable_geometry::page_scrollable_overflow_rect(layout_arena, containing_block)
+            .unwrap_or_else(|| paintable_geometry::page_padding_box_rect(layout_arena, containing_block));
         let padding = paintable_geometry::committed_padding(layout_arena, containing_block);
-        deflated(overflow_rect, padding)
+        deflated(overflow_rect.on_page(), padding)
     } else {
-        paintable_geometry::absolute_rect(layout_arena, containing_block)
+        paintable_geometry::page_rect(layout_arena, containing_block).on_page()
     };
-    let containing_block_width = paintable_geometry::absolute_rect(layout_arena, containing_block).width;
+    let containing_block_width = paintable_geometry::page_rect(layout_arena, containing_block).width();
     Some((
         containing_block,
         deflated(
@@ -285,7 +286,7 @@ pub(crate) fn compute_sticky_data(
         data.non_scrolling_scroll_container = scroll_container;
     }
 
-    let sticky_border_box_rect = paintable_geometry::absolute_border_box_rect(layout_arena, paintable);
+    let sticky_border_box_rect = paintable_geometry::page_border_box_rect(layout_arena, paintable);
     let Some((containing_block, containing_block_region)) =
         sticky_containing_block_region(layout_arena, paintable, scroller)
     else {
@@ -295,8 +296,10 @@ pub(crate) fn compute_sticky_data(
         data.containing_block_sticky =
             nearest_sticky_holding_containing_block(layout_arena, scroll_state, sticky_slot, containing_block);
     }
-    let scroller_rect = paintable_geometry::absolute_rect(layout_arena, scroller);
-    let containing_block_region = containing_block_region.translated(-scroller_rect.x, -scroller_rect.y);
+    let scroller_rect = paintable_geometry::page_rect(layout_arena, scroller);
+    let origin_of_scroller = scroller_rect.location();
+    let containing_block_region =
+        containing_block_region.translated(-origin_of_scroller.on_page().x, -origin_of_scroller.on_page().y);
 
     let scale = device_pixels_per_css_pixel as f32;
     let device_point = |point: CssPixelPoint| FloatPoint {
@@ -317,11 +320,13 @@ pub(crate) fn compute_sticky_data(
     let region_location = device_point(containing_block_region.location());
     let region_size = device_size(containing_block_region.size());
 
-    data.position_relative_to_scroller = device_point(CssPixelPoint::new(
-        sticky_border_box_rect.x - scroller_rect.x,
-        sticky_border_box_rect.y - scroller_rect.y,
-    ));
-    data.border_box_origin = device_point(sticky_border_box_rect.location());
+    data.position_relative_to_scroller =
+        device_point(sticky_border_box_rect.location().offset_from(origin_of_scroller));
+    data.border_box_origin = device_point(
+        sticky_border_box_rect
+            .location()
+            .in_space(Space::around(layout_arena, paintable)),
+    );
     data.border_box_size = device_size(sticky_border_box_rect.size());
     data.scrollport_size = device_size(scroller_rect.size());
     data.containing_block_region = FloatRect {
