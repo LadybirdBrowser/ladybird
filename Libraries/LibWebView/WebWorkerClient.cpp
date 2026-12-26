@@ -102,10 +102,8 @@ void WebWorkerClient::did_set_execution_ready_flag(Optional<URL::URL> creation_u
 
     // 2. Set inside settings's creation URL to response's URL.
     // NB: A worker's script is of the origin of the URL that was requested, wherever a redirect leads.
-    if (creation_url.has_value()) {
-        auto session = m_session.strong_ref();
-        (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, *creation_url);
-    }
+    if (creation_url.has_value())
+        rebind_named_blob_url_entry(*creation_url);
     if (auto requested_url = m_inside_settings->creation_url(); creation_url.has_value() && requested_url.has_value() && creation_url->origin().is_same_origin(requested_url->origin()))
         m_inside_settings->set_creation_url(creation_url.release_value());
 
@@ -128,6 +126,14 @@ void WebWorkerClient::did_fail_loading_worker_script()
 void WebWorkerClient::did_report_outside_settings_content_security_policy_violation(u64 policy_index, String effective_directive, URL::URL resource)
 {
     WorkerAgentManager::the().worker_did_report_outside_settings_content_security_policy_violation(m_agent_id, policy_index, move(effective_directive), move(resource));
+}
+
+void WebWorkerClient::rebind_named_blob_url_entry(URL::URL& url)
+{
+    auto session = m_session.strong_ref();
+    (void)rebind_blob_url_entry_named_by_process(session ? session->blob_url_store.ptr() : nullptr, url, [&](URL::Origin const& entry_origin) {
+        return m_inside_settings && Web::FileAPI::check_for_same_partition_blob_url_usage(entry_origin, m_inside_settings->origin());
+    });
 }
 
 void WebWorkerClient::remove_blob_url_entries()
@@ -546,6 +552,7 @@ void WebWorkerClient::did_request_service_worker_claim(IPC::Reply<bool> reply)
 
 void WebWorkerClient::did_request_service_worker_client_navigation(String client_id, URL::URL url, IPC::Reply<Optional<Web::ServiceWorker::ServiceWorkerJobError>, Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot>> reply)
 {
+    rebind_named_blob_url_entry(url);
     if (auto* registry = service_worker_registry_of_this_service_worker("did_request_service_worker_client_navigation"sv))
         registry->service_worker_did_request_client_navigation(m_agent_id, client_id, url, move(reply));
 }

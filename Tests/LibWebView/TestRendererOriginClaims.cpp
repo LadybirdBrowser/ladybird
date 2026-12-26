@@ -733,6 +733,19 @@ TEST_CASE(renderer_blob_url_entries_of_other_origins)
     store.remove_entries({ own_entry.url }, own_origin, WeakPtr<WebView::WebContentClient> {});
     VERIFY(store.resolve(own_entry.url, own_entry.token).has_value());
 
+    // A revoked entry that something else holds is only for the processes of its origin.
+    auto held_entry = add_entry(other_origin);
+    WebView::BlobURLHandle handle { store, held_entry.token };
+    store.remove_entries({ held_entry.url }, other_origin, WeakPtr<WebView::WebContentClient> {});
+    VERIFY(store.resolve(held_entry.url, held_entry.token).has_value());
+    auto held_url = blob_url_claiming_origin(held_entry.url.to_utf8(), held_entry.token, own_origin);
+    client.rebind_named_blob_url_entry(held_url);
+    VERIFY(!held_url.blob_url_entry().has_value());
+    auto own_url = blob_url_claiming_origin(own_entry.url.to_utf8(), own_entry.token, other_origin);
+    client.rebind_named_blob_url_entry(own_url);
+    VERIFY(own_url.blob_url_entry().has_value());
+    VERIFY(own_url.origin().is_same_origin(own_origin));
+
     outln("PASS: renderers cannot obtain or keep the blob URL entries of origins they do not host");
 }
 

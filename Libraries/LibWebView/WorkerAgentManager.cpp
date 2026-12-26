@@ -409,7 +409,13 @@ NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> WorkerAgentManager::set_
 void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::WorkerAgentStartRequest request, CanonicalEnvironmentSettingsObject const& outside_settings, bool owner_may_read_local_files, bool has_process_to_itself)
 {
     auto session = client.session();
-    (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, request.url);
+    // NB: Only a worker of the entry's own origin can fetch the script, so no other keeps the entry or learns its token.
+    Function<bool(URL::Origin const&)> const owner_may_have_entries_of = [&](URL::Origin const& entry_origin) {
+        return Web::FileAPI::check_for_same_partition_blob_url_usage(entry_origin, outside_settings.origin());
+    };
+    auto script_entry = rebind_blob_url_entry_named_by_process(session ? session->blob_url_store.ptr() : nullptr, request.url, owner_may_have_entries_of);
+    if (script_entry.has_value() && !owner_may_have_entries_of(script_entry->origin))
+        request.url.set_blob_url_entry({});
 
     auto inside_settings = set_up_a_worker_environment_settings_object(request, outside_settings);
     inside_settings->set_outside_settings_id(outside_settings.id());

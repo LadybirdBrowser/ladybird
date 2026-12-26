@@ -248,6 +248,16 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStor
     return entry;
 }
 
+Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry_named_by_process(BlobURLStore const* store, URL::URL& url, Function<bool(URL::Origin const&)> const& may_have_entries_of)
+{
+    if (auto token = held_token(url); token.has_value()) {
+        auto entry_origin = store ? store->origin_of_entry(*token) : Optional<URL::Origin> {};
+        if (!entry_origin.has_value() || !may_have_entries_of(*entry_origin))
+            url.set_blob_url_entry({});
+    }
+    return rebind_blob_url_entry(store, url);
+}
+
 BlobURLHandle::BlobURLHandle(BlobURLStore& store, URL::BlobURLEntry::Token token)
     : m_store(store.make_weak_ptr())
     , m_token(token)
