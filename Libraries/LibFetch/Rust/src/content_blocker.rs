@@ -5,6 +5,10 @@
  */
 
 use crate::rust_panic::abort_on_panic;
+use adblock::lists::FilterSet;
+use adblock::lists::ParseOptions;
+use adblock::lists::ParsedLine;
+use adblock::lists::parse_filter;
 use adblock::request::Request;
 use adblock::request::RequestError;
 use adblock::resources::MimeType;
@@ -534,6 +538,36 @@ fn redirect_resources() -> [Resource; 6] {
     ]
 }
 
+/// Whether the rule adds a policy to a page that has the page's violations reported somewhere. Filter lists can restrict
+/// what a page does, but can't have reports about it sent.
+fn adds_policy_with_reports(line: &str) -> bool {
+    // OPTIMIZATION: Few rules add a policy, and parsing every rule twice is expensive.
+    if !line.contains("csp") {
+        return false;
+    }
+    let Ok(ParsedLine::Network(filter)) = parse_filter(line, false, ParseOptions::default()) else {
+        return false;
+    };
+    filter.is_csp()
+        && filter.modifier_option.is_some_and(|policies| {
+            policies
+                .split([',', ';'])
+                .filter_map(|directive| directive.split_ascii_whitespace().next())
+                .any(|name| name.eq_ignore_ascii_case("report-uri") || name.eq_ignore_ascii_case("report-to"))
+        })
+}
+
+fn network_and_cosmetic_filters(rules: &str) -> FilterSet {
+    let mut allowed_rules = String::with_capacity(rules.len());
+    for line in rules.lines().filter(|line| !adds_policy_with_reports(line)) {
+        allowed_rules.push_str(line);
+        allowed_rules.push('\n');
+    }
+    let mut filter_set = FilterSet::new(false);
+    filter_set.add_filter_list(allowed_rules, ParseOptions::default());
+    filter_set
+}
+
 /// The compiled form of `rules`, which C++ frees with `rust_content_blocker_free_string`. Empty where the rules are not
 /// UTF-8.
 #[unsafe(no_mangle)]
@@ -556,8 +590,7 @@ pub extern "C" fn rust_content_blocker_compile(rules: ak::Span<'_, u8>) -> Conte
             return ContentBlockerString::default();
         };
 
-        let mut filter_set = adblock::lists::FilterSet::new(false);
-        filter_set.add_filter_list(rules.to_string(), adblock::lists::ParseOptions::default());
+        let filter_set = network_and_cosmetic_filters(rules);
         let serialized_engine = adblock::engine::Engine::new_with_filter_set(filter_set).serialize();
 
         let mut compiled_rules = Vec::with_capacity(serialized_engine_offset + serialized_engine.len());
@@ -788,7 +821,7 @@ pub unsafe extern "C" fn rust_content_blocker_free_string(data: *mut u8, length:
 
 #[cfg(test)]
 mod tests {
-    use super::{is_cosmetic_rule_allowed, redirect_resources};
+    use super::{adds_policy_with_reports, is_cosmetic_rule_allowed, redirect_resources};
     use adblock::engine::Engine;
     use adblock::lists::FilterSet;
     use adblock::request::Request;
@@ -817,6 +850,33 @@ mod tests {
             (r"a\", false),
         ] {
             assert_eq!(is_cosmetic_rule_allowed(selector, "color: red"), allowed, "{selector}");
+        }
+    }
+
+    #[test]
+    fn rules_cannot_add_policies_with_reports() {
+        for (rule, adds_reports) in [
+            ("||example.com^$csp=script-src 'none'", false),
+            ("||example.com^$csp=report-uri https://example.org/", true),
+            (
+                "||example.com^$csp=script-src 'none'; report-uri https://example.org/",
+                true,
+            ),
+            ("||example.com^$csp=script-src 'none';REPORT-TO group", true),
+            ("||example.com^$csp=script-src 'none';\treport-uri\t/reports", true),
+            (
+                "||example.com^$third-party,csp=img-src 'none'; report-to group,domain=example.net",
+                true,
+            ),
+            ("  ||example.com^$csp=report-uri /reports  ", true),
+            ("@@||example.com^$csp=report-uri /reports", true),
+            ("||example.com^$csp=script-src report-uri.example.org", false),
+            ("||example.com^$csp=script-src 'report-sample'", false),
+            ("||example.com/csp/report-uri^", false),
+            ("||example.com^$csp", false),
+            ("example.com###csp-report-uri", false),
+        ] {
+            assert_eq!(adds_policy_with_reports(rule), adds_reports, "{rule}");
         }
     }
 

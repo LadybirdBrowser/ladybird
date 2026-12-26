@@ -270,6 +270,21 @@ TEST_CASE(document_content_security_policies)
     EXPECT(blocker.csp_directives(target, target, Type::Script, "GET"sv).is_empty());
 }
 
+TEST_CASE(content_security_policies_cannot_have_reports_sent)
+{
+    using Type = ContentBlocker::ResourceType;
+    auto& blocker = make_blocker({
+        "||example.com^$csp=worker-src 'none'"_string,
+        "||example.com^$csp=report-uri https://example.org/"_string,
+        "||example.com^$csp=img-src 'none'; Report-URI https://example.org/"_string,
+        "||example.com^$csp=script-src 'none';report-to group"_string,
+        "||ads.example.com^"_string,
+    });
+    auto target = url("https://example.com/"sv);
+    EXPECT_EQ(blocker.csp_directives(target, target, Type::Document, "GET"sv), "worker-src 'none'"sv);
+    EXPECT(blocker.is_filtered(url("https://ads.example.com/"sv), target, Type::Script));
+}
+
 TEST_CASE(cosmetic_style_sheet)
 {
     Vector<String> rules = {
