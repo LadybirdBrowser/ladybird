@@ -74,6 +74,9 @@ WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&);
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();
 
+// The item and position to report to extensions, without favicons or children.
+WEBVIEW_API String bookmark_change_json(BookmarkChange const&);
+
 // An edit to one bookmark or folder, with its position in the UI for additions, removals and moves.
 WEBVIEW_API void bookmark_changed(String const& change_json);
 
@@ -85,6 +88,8 @@ WEBVIEW_API void history_title_changed(StringView url, StringView title);
 static constexpr size_t max_removed_history_urls = 100'000;
 // The UI removed the pages with the URLs from the history, or all of it, which fires history.onVisitRemoved.
 WEBVIEW_API void history_pages_removed(bool all_history, Vector<String> const& urls);
+
+void extension_did_unload(Extension const&);
 
 // Plays the part of the UI for tests. See changeHistoryForTesting in Internals.idl.
 String play_ui_for_testing(StringView action, StringView json);

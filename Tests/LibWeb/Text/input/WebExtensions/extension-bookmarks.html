@@ -9,8 +9,8 @@
                 { id: "b2", type: "bookmark", url: "https://two.example/path", title: "Second", dateAdded: 30, lastModified: 30 },
             ] },
         ];
-        println(`set: ${await internals.changeHistoryForTesting("bookmarks-set", JSON.stringify(items))}`);
         const own = JSON.parse(await internals.loadTestExtension("bookmarks"));
+        println(`set: ${await internals.changeHistoryForTesting("bookmarks-set", JSON.stringify({ extension: own.id, items }))}`);
         const messages = [];
         let waiter = null;
         addEventListener("message", event => {
