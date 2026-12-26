@@ -349,13 +349,8 @@ pub(super) fn parse<T: Unit, const SIMD: bool>(
             instructions.push(PathInstruction::ClosePath);
             continue;
         }
-        let mut implicit = false;
         loop {
             let Some(instruction) = cursor.instruction(command, absolute) else {
-                // LibWeb accepts a partial trailing pair in a moveto or lineto sequence.
-                if implicit && command == b'l' {
-                    break;
-                }
                 if allow_error_recovery {
                     break 'path;
                 }
@@ -370,7 +365,6 @@ pub(super) fn parse<T: Unit, const SIMD: bool>(
             if command == b'm' {
                 command = b'l';
             }
-            implicit = true;
         }
     }
     if instructions
