@@ -4,7 +4,9 @@ same API: true
 page: page
 separator ID: number
 duplicate: ID already exists: page
-no title: A menu item that is no separator needs a title
+no title: undefined
+probe tab: undefined
+probe bookmark: undefined
 update missing: error: Cannot find menu item with id missing
 getTargetElement: null
 without host access: Everywhere
@@ -39,7 +41,7 @@ onClicked: {"menuItemId":"page","viewType":"tab","editable":false,"frameId":0,"m
 item request: true
 same click: error: permissions.request may only be called from a user input handler
 browser action request: true
-show without title: error: A menu item that is no separator needs a title
+show without title: undefined
 reveal: undefined
 update: undefined
 without host access: Everywhere
