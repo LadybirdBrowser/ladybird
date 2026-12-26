@@ -298,7 +298,13 @@ ErrorOr<NonnullRefPtr<WebWorkerClient>> WorkerAgentManager::create_worker_client
 void WorkerAgentManager::start_worker(WebWorkerClient& client, Web::HTML::WorkerAgentStartRequest request, CanonicalEnvironmentSettingsObject const& outside_settings, bool has_cross_site_ancestor, bool owner_may_read_local_files, bool has_process_to_itself)
 {
     auto session = client.session();
-    (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, request.url);
+    // NB: Only a worker of the entry's own origin can fetch the script, so no other keeps the entry or learns its token.
+    Function<bool(URL::Origin const&)> const owner_may_have_entries_of = [&](URL::Origin const& entry_origin) {
+        return Web::FileAPI::check_for_same_partition_blob_url_usage(entry_origin, outside_settings.origin());
+    };
+    auto script_entry = rebind_blob_url_entry_named_by_process(session ? session->blob_url_store.ptr() : nullptr, request.url, owner_may_have_entries_of);
+    if (script_entry.has_value() && !owner_may_have_entries_of(script_entry->origin))
+        request.url.set_blob_url_entry({});
 
     // https://html.spec.whatwg.org/multipage/workers.html#set-up-a-worker-environment-settings-object
     // 3. Let origin be a unique opaque origin if worker global scope's url's scheme is "data"; otherwise outside
