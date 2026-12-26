@@ -85,6 +85,16 @@
             println(`query ${JSON.stringify(cookieStoreId)}: ${result}`);
         }
         const privateWindow = JSON.parse(await call(allowedPage, "windowOf", privateTab));
+        for (const [windowId, cookieStoreId] of [
+            [normalWindow, "firefox-default"],
+            [privateWindow, "firefox-private"],
+            [normalWindow, "firefox-private"],
+            [privateWindow, "firefox-default"],
+            [normalWindow, "unknown"],
+        ]) {
+            const result = await call(allowedPage, "createTab", { windowId, cookieStoreId });
+            println(`tab in ${windowId === normalWindow ? "normal" : "private"} with ${cookieStoreId}: ${result}`);
+        }
         println(
             `move to normal window: ${await call(allowedPage, "move", { tabId: privateTab, windowId: normalWindow })}`
         );
