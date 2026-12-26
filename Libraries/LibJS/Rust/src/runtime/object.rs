@@ -356,7 +356,8 @@ pub struct ObjectMethods {
     /// without running code. The empty value leaves the lookup to indexed storage and prototypes.
     pub get_own_index: Option<GetOwnIndex>,
     /// The first of the array indices in the range whose own property is the given object, or -1 if there is none, for
-    /// objects with get_own_index that can tell without reading each property. The empty value if they cannot.
+    /// objects with get_own_index that can tell without reading each property. The empty value if they cannot, or if
+    /// they do not have all of the indices, as the prototypes may have the others.
     pub index_of_object: Option<IndexOfObject>,
 }
 
