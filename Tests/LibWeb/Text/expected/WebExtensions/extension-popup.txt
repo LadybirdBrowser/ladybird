@@ -18,6 +18,11 @@ Requests for the web page: 0
 Shows: /popup/popup.html
 Entries in the session history of the popup: 2
 Closed by its script: null
+Rejected unknown window option: true
+Rejected tab ID: true
+Rejected extra options: true
+Rejected Date: true
+Popup after invalid calls: closed
 browserAction.openPopup(): opened
 Shows: /popup/popup.html
 browserAction.openPopup() again: opened
