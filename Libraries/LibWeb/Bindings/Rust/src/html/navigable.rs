@@ -104,6 +104,7 @@ unsafe extern "C" {
         navigable: *mut c_void,
         url: &RustUrl,
         new_document_origin: &FfiOrigin,
+        target_snapshot_params: &FfiTargetSnapshotParams,
         raw_navigation_id: usize,
     ) -> *mut c_void;
     fn web_html_pending_document_origin_is(pending_document: *mut c_void, origin: &FfiOrigin) -> bool;
@@ -711,15 +712,9 @@ impl CppNavigable {
             return;
         }
 
-        // 21. Set the ongoing navigation for navigable to navigationId.
-        dom_bindings::set_the_ongoing_navigation(
-            cx,
-            navigable,
-            Some(OngoingNavigation::NavigationId(navigation_id.clone())),
-        );
-
-        // 22. If url's scheme is "javascript":
-        if url.scheme() == "javascript" {
+        // NB: Tell the Hub before step 21 can dispatch navigateerror and change the target's sandbox.
+        let is_javascript_url = url.scheme() == "javascript";
+        if is_javascript_url {
             // SAFETY: The navigable is live, and the URL and the ID live for the call.
             unsafe {
                 web_html_local_navigable_request_navigation_start(
@@ -728,6 +723,26 @@ impl CppNavigable {
                     navigation_id.raw_identity(),
                     None,
                 );
+            }
+        }
+
+        // 21. Set the ongoing navigation for navigable to navigationId.
+        dom_bindings::set_the_ongoing_navigation(
+            cx,
+            navigable,
+            Some(OngoingNavigation::NavigationId(navigation_id.clone())),
+        );
+
+        // 22. If url's scheme is "javascript":
+        if is_javascript_url {
+            // AD-HOC: A navigateerror handler in step 21 can remove the target.
+            if navigable.has_been_destroyed() || !active_document.is_fully_active() {
+                navigable.stop_delaying_load_events_for_navigation(navigation_id);
+                // SAFETY: The navigable and the ID live for the call.
+                unsafe {
+                    web_html_local_navigable_navigation_population_failed(self.as_ptr(), navigation_id.raw_identity());
+                }
+                return;
             }
 
             // 1. Let request be a new request, with
@@ -746,6 +761,7 @@ impl CppNavigable {
                 request,
                 source_snapshot_params,
                 source_sandboxing_flags: prepared_navigation.source_sandboxing_flags,
+                target_snapshot_params,
                 history_handling,
                 initiator_origin: initiator_origin_snapshot.clone(),
                 user_involvement,
@@ -897,16 +913,31 @@ impl CppNavigable {
         initiator_origin_snapshot: Origin,
         source_snapshot_params: CppCell,
         source_sandboxing_flags: SandboxingFlagSet,
+        target_snapshot_params: FfiTargetSnapshotParams,
         user_involvement: UserNavigationInvolvement,
         csp_navigation_type: CspNavigationType,
         navigation_id: Utf16String,
     ) {
+        let navigable = self.as_local_navigable_ref();
+        let active_document = self
+            .active_document()
+            .expect("a navigable with an active window has an active document");
+
         // 21. Set the ongoing navigation for navigable to navigationId.
         dom_bindings::set_the_ongoing_navigation(
             on_main_thread(vm),
-            self.as_local_navigable_ref(),
+            navigable,
             Some(OngoingNavigation::NavigationId(navigation_id.clone())),
         );
+
+        // AD-HOC: A navigateerror handler in step 21 can remove the target.
+        if navigable.has_been_destroyed() || !active_document.is_fully_active() {
+            // SAFETY: The navigable and the ID live for the call.
+            unsafe {
+                web_html_local_navigable_navigation_population_failed(self.as_ptr(), navigation_id.raw_identity());
+            }
+            return;
+        }
 
         // 22. If url's scheme is "javascript":
         //     1. Let request be a new request, with
@@ -924,6 +955,7 @@ impl CppNavigable {
             request,
             source_snapshot_params,
             source_sandboxing_flags,
+            target_snapshot_params,
             history_handling,
             initiator_origin: initiator_origin_snapshot,
             user_involvement,
@@ -1304,6 +1336,8 @@ struct JavaScriptUrlNavigation {
     #[gc(untraced)]
     source_sandboxing_flags: SandboxingFlagSet,
     #[gc(untraced)]
+    target_snapshot_params: FfiTargetSnapshotParams,
+    #[gc(untraced)]
     history_handling: HistoryHandlingBehavior,
     #[gc(untraced)]
     initiator_origin: Origin,
@@ -1342,6 +1376,7 @@ impl JavaScriptUrlNavigation {
             request,
             source_snapshot_params: _source_snapshot_params,
             source_sandboxing_flags,
+            target_snapshot_params,
             history_handling,
             initiator_origin,
             user_involvement,
@@ -1381,6 +1416,8 @@ impl JavaScriptUrlNavigation {
             return;
         }
 
+        let target_document = active_document();
+
         // 3. Set the ongoing navigation for targetNavigable to null.
         // AD-HOC: As step 2 goes on for a navigation a later one superseded, the ongoing navigation can be that later one.
         let superseded = !local_navigable.is_ongoing_navigation(&navigation_id);
@@ -1389,7 +1426,17 @@ impl JavaScriptUrlNavigation {
         }
 
         // 4. If initiatorOrigin is not same origin-domain with targetNavigable's active document's origin, then return.
-        if !initiator_origin.is_same_origin_domain(&active_document().origin()) {
+        // AD-HOC: Aborting a navigation in step 3 can run a navigateerror handler that removes the iframe.
+        if !target_document.is_fully_active() || !initiator_origin.is_same_origin_domain(&target_document.origin()) {
+            finish_loading_without_navigation();
+            return;
+        }
+
+        // AD-HOC: The new document would inherit initiatorOrigin even though the target requires an opaque origin.
+        if target_snapshot_params
+            .sandboxing_flags
+            .contains(SandboxingFlagSet::SANDBOXED_ORIGIN)
+        {
             finish_loading_without_navigation();
             return;
         }
@@ -1406,7 +1453,8 @@ impl JavaScriptUrlNavigation {
                 target_navigable.as_ptr(),
             )
         };
-        if is_blocked {
+        // AD-HOC: The Trusted Types default policy can remove the iframe during the CSP check.
+        if is_blocked || !target_document.is_fully_active() {
             finish_loading_without_navigation();
             return;
         }
@@ -1426,6 +1474,7 @@ impl JavaScriptUrlNavigation {
                         target_navigable.as_ptr(),
                         &RustUrl::from_url(&url),
                         new_document_origin,
+                        &target_snapshot_params,
                         navigation_id.raw_identity(),
                     )
                 });
@@ -1770,6 +1819,7 @@ unsafe extern "C" fn web_html_local_navigable_navigate_to_a_javascript_url_from_
     initiator_origin: &FfiOrigin,
     source_snapshot_params: *mut c_void,
     source_sandboxing_flags: SandboxingFlagSet,
+    target_snapshot_params: &FfiTargetSnapshotParams,
     user_involvement: UserNavigationInvolvement,
     csp_navigation_type: CspNavigationType,
     navigation_id: usize,
@@ -1790,6 +1840,7 @@ unsafe extern "C" fn web_html_local_navigable_navigate_to_a_javascript_url_from_
         initiator_origin,
         source_snapshot_params,
         source_sandboxing_flags,
+        *target_snapshot_params,
         user_involvement,
         csp_navigation_type,
         navigation_id,

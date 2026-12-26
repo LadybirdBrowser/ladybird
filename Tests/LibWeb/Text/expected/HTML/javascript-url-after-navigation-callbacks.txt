@@ -1,0 +1,5 @@
+navigateerror (add sandbox): script ran: true
+navigateerror (remove sandbox): script ran: false
+navigateerror (remove iframe): script ran: false
+Default policy removed the iframe: true
+Script ran after removal: false
