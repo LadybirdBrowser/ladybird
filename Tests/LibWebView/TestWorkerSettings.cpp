@@ -6,10 +6,12 @@
 
 #include "HeadlessTest.h"
 #include "PageServer.h"
+#include <LibCore/AnonymousBuffer.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
@@ -158,6 +160,52 @@ TEST_CASE(data_url_worker_has_a_cross_site_ancestor)
 
     EXPECT_EQ(worker_has_cross_site_ancestor("http"sv), false);
     EXPECT_EQ(worker_has_cross_site_ancestor("data"sv), true);
+}
+
+TEST_CASE(worker_does_not_keep_a_blob_url_entry_of_another_origin)
+{
+    Test::HeadlessTestEnvironment environment { "TestWorkerSettings"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { respond_with_page };
+
+    auto view = Test::create_view();
+    Utf16String title;
+    view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return title == "loaded"sv; }));
+    view->on_title_change = nullptr;
+
+    auto& page = view->page();
+    auto& stub = static_cast<WebContentClientStub&>(page.client());
+    auto& store = *page.client().session().blob_url_store;
+    auto const& document = view->traversable().active_document();
+    auto environment_id = document.relevant_global_object().relevant_settings_object().id();
+
+    auto other_origin = URL::Parser::basic_parse("https://victim.example/"sv)->origin();
+    Web::HTML::WorkerAgentOwnerToken owner_token = 0;
+    for (auto const& origin : { document.origin(), other_origin }) {
+        auto body = "postMessage('running');"sv;
+        auto data = MUST(Core::AnonymousBuffer::create_with_size(body.length()));
+        body.bytes().copy_to(Bytes { data.data<u8>(), data.size() });
+        Web::FileAPI::SerializedBlobURLEntry blob_entry {
+            .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/javascript"_string, .data = move(data) },
+            .origin = origin,
+            .environment_policy_container = {},
+        };
+        auto entry = store.add_an_entry(move(blob_entry), origin, WeakPtr<WebView::WebContentClient> {});
+        auto worker_url = URL::Parser::basic_parse(entry.url.to_utf8()).release_value();
+        worker_url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::Blob { .token = entry.token, .object = nullptr }, .environment = { .origin = document.origin() } });
+
+        auto channel = MUST((IPC::create_channel<WebWorkerClientEndpoint, WebWorkerServerEndpoint>()));
+        stub.register_dedicated_worker(page.id(), worker_start_request(worker_url, Web::HTML::AgentType::DedicatedWorker, forged_window_settings(environment_id), ++owner_token), move(channel.first));
+        auto transport = MUST(channel.second.handle().create_transport());
+        auto start = receive_from_hub<Messages::WebWorkerServer::StartWorker>(*transport);
+
+        auto is_own_origin = origin == document.origin();
+        EXPECT_EQ(start->url().blob_url_entry().has_value(), is_own_origin);
+        store.remove_entries({ entry.url }, origin, WeakPtr<WebView::WebContentClient> {});
+        EXPECT_EQ(store.resolve(entry.url, entry.token).has_value(), is_own_origin);
+    }
 }
 
 // A worker, and a service worker job, takes the Hub's records of the environment that starts it, which its process

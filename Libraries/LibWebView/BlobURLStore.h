@@ -68,6 +68,10 @@ private:
 // NB: A renderer-supplied blob URL entry may have an incorrect origin.
 WEBVIEW_API Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry(BlobURLStore const*, URL::URL& url, String* content_script_precursor = nullptr);
 
+// Rebinds a URL that a process named. The token it names the entry by, which can be of a revoked entry, counts only where
+// `may_have_entries_of` says that the process may have the entries of the entry's origin.
+WEBVIEW_API Optional<Web::FileAPI::SerializedBlobURLEntry> rebind_blob_url_entry_named_by_process(BlobURLStore const*, URL::URL& url, Function<bool(URL::Origin const&)> const& may_have_entries_of);
+
 // Keeps a blob URL entry alive for as long as it is held.
 class WEBVIEW_API BlobURLHandle {
 public:

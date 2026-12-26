@@ -366,7 +366,7 @@ Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id,
 {
     if (document_url.has_value()) {
         auto session = Application::the().session_for_request_server_client(client_id);
-        (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, *document_url);
+        (void)rebind_blob_url_entry_named_by_process(session ? session->blob_url_store.ptr() : nullptr, *document_url, [](auto const&) { return false; });
     }
     if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id)) {
         if (document_url.has_value() && document_url->scheme() == "about"sv) {
