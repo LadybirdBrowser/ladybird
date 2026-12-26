@@ -245,7 +245,7 @@ const commands = {
         const error = await describe(action.setTitle({ windowId, title: "Window" }));
         if (error) return [error];
         await action.setBadgeText({ windowId, text: "9" });
-        await action.setPopup({ windowId, popup: "war/action-page.html?window" });
+        await action.setPopup({ windowId, popup: "/war/action-page.html?window" });
         const lines = [
             `window title: ${await describe(action.getTitle({ windowId: browser.windows.WINDOW_ID_CURRENT }))}`,
             `tab overrides window: ${await describe(action.getTitle({ tabId }))}`,
@@ -268,6 +268,8 @@ const commands = {
     },
     async popup(tabId) {
         const lines = [`popup: ${await describe(browser.action.getPopup({ tabId }))}`];
+        await browser.action.setPopup({ popup: "action-page.html?relative#test", tabId });
+        lines.push(`relative popup: ${await describe(browser.action.getPopup({ tabId }))}`);
         await browser.action.setPopup({ popup: browser.runtime.getURL("war/action-page.html?popup"), tabId });
         lines.push(`popup of the tab: ${await describe(browser.action.getPopup({ tabId }))}`);
         lines.push(`global popup: ${await describe(browser.action.getPopup({}))}`);
@@ -296,7 +298,7 @@ const commands = {
         const first = loaded(firstUrl);
         const tab = await browser.tabs.create({ url: firstUrl, active: false });
         await first;
-        await browser.action.setPopup({ popup: "war/action-page.html?other", tabId: tab.id });
+        await browser.action.setPopup({ popup: "?other", tabId: tab.id });
         const lines = [`other tab: ${await describe(browser.action.getPopup({ tabId: tab.id }))}`];
         const navigatedUrl = browser.runtime.getURL("war/action-page.html?navigated");
         const navigated = loaded(navigatedUrl);
