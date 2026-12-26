@@ -51,9 +51,8 @@ impl PictureFeedReader {
         let (messages, is_disconnected) = self.transport.take_incoming();
         self.is_disconnected |= is_disconnected;
         for message in messages {
-            let (bytes, attachments) = message.into_parts();
-            let frame_id = MessageHeader::read(bytes.as_ref()).unwrap().request_id;
-            match picture_feed_client::Endpoint::decode(bytes.as_ref(), attachments).unwrap() {
+            let frame_id = MessageHeader::read(message.bytes()).unwrap().request_id;
+            match picture_feed_client::Endpoint::decode(message).unwrap() {
                 picture_feed_client::Message::StreamStarted(started) => {
                     self.buffers = started
                         .buffers

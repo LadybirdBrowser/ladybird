@@ -5,6 +5,7 @@
  */
 
 use crate::attachment::Attachment;
+use crate::wire::MessageHeader;
 #[cfg(windows)]
 pub(crate) type PayloadBytes = Vec<u8>;
 
@@ -47,6 +48,18 @@ pub struct ReceivedMessage {
 impl ReceivedMessage {
     pub fn bytes(&self) -> &[u8] {
         self.bytes.as_ref()
+    }
+
+    /// Takes the payload out for whoever prepares the message, and leaves its header to be dispatched in its turn. Panics
+    /// if the message does not start with a header.
+    pub fn take_payload(&mut self) -> (PayloadBytes, Vec<Attachment>) {
+        let header = self.bytes()[..MessageHeader::SIZE].to_vec();
+        #[cfg(unix)]
+        let header = PayloadBytes::Inline(header);
+        (
+            std::mem::replace(&mut self.bytes, header),
+            std::mem::take(&mut self.attachments),
+        )
     }
 
     pub fn into_parts(self) -> (PayloadBytes, Vec<Attachment>) {

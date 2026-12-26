@@ -18,6 +18,7 @@ use std::os::fd::OwnedFd as OwnedDescriptor;
 
 use crate::attachment::Attachment;
 use crate::reply::ReplyTo;
+use crate::transport::ReceivedMessage;
 use crate::transport_handle::TransportHandle;
 
 pub use libipc_rust_macros::{Decode, Encode};
@@ -739,7 +740,7 @@ pub trait Endpoint: 'static {
     type Handler: ?Sized;
 
     /// Decodes a message of this endpoint, allowing unused bytes and attachments as C++ does.
-    fn decode(bytes: &[u8], attachments: Vec<Attachment>) -> Result<Self::Message, DecodeError>;
+    fn decode(message: ReceivedMessage) -> Result<Self::Message, DecodeError>;
 
     /// Answers with the encoded response of a synchronous message, unless its handler answers `reply_to` later, as that
     /// of an asynchronous request does.

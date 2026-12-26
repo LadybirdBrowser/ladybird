@@ -61,7 +61,7 @@ pub enum CallError {
 }
 
 /// Names an asynchronous request that was sent, for `Connection::cancel_call()`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CallId(pub u64);
 
 /// An asynchronous request that was not sent. Dropping this drops the callback without a call.
@@ -158,6 +158,13 @@ impl<Local: Endpoint, Peer: Endpoint> Connection<Local, Peer> {
             is_closed: false,
         };
         (connection, dispatcher)
+    }
+
+    /// Has `prepare` get each message on the IPC IO thread as it arrives, in order, before the dispatcher can. The thread
+    /// that dispatches calls this before it has dispatched anything. `prepare` runs while the IO thread holds a lock, so it
+    /// should only pass on what it gets, for which it may take the payload out of the message.
+    pub fn prepare_messages(&self, prepare: impl Fn(&mut ReceivedMessage) + Send + 'static) {
+        self.transport.set_message_preparer(Box::new(prepare));
     }
 
     /// How many messages are waiting to be sent, so a producer can slow down.
@@ -467,8 +474,7 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
                 }
                 continue;
             };
-            let outcome = self
-                .decode(message)
+            let outcome = Local::decode(message)
                 .map_err(DispatchError::from)
                 .and_then(|message| Local::handle(handler, message, self.reply_to(request_id)));
             match outcome {
@@ -554,6 +560,11 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         !taken_messages.is_empty()
     }
 
+    /// The header of the first message that `dispatch()` hands out without taking more of what arrives.
+    pub(crate) fn header_of_next_taken_message(&self) -> Option<MessageHeader> {
+        MessageHeader::read(lock(&self.connection.messages_taken_for_dispatch).front()?.bytes())
+    }
+
     /// Whether anything is left that no arrival is certain to get dispatched.
     pub(crate) fn has_more_to_dispatch(&mut self) -> bool {
         self.has_taken_messages()
@@ -621,13 +632,8 @@ impl<Local: Endpoint, Peer: Endpoint> Dispatcher<Local, Peer> {
         ReplyTo::new(poster, request_id)
     }
 
-    fn decode(&self, message: ReceivedMessage) -> Result<Local::Message, DecodeError> {
-        let (bytes, attachments) = message.into_parts();
-        Local::decode(bytes.as_ref(), attachments)
-    }
-
     fn decode_or_close(&mut self, message: ReceivedMessage) -> Result<Local::Message, ConnectionClosed> {
-        self.decode(message).map_err(|error| {
+        Local::decode(message).map_err(|error| {
             ak::warnln!("IPC: Closing a connection that sent a malformed message: {error:?}");
             self.connection
                 .close_over_peer_misbehavior(format!("Message does not decode: {error:?}"));
