@@ -4687,6 +4687,23 @@
         return [{ tabId: details.tabId ?? null, windowId: details.windowId ?? null, color }];
     }
 
+    // Check the target before normalizing a color or image data. Silently dropping a
+    // misspelt tabId or windowId would otherwise turn a per-tab or per-window change into a global one.
+    function actionDetails(namespaceName, name, keys, normalize = firstArgument, takesCallback = true) {
+        const method = `${namespaceName}.${name}`;
+        call(ArrayPrototypePush, keys, "tabId");
+        if (namespaceName !== "pageAction") call(ArrayPrototypePush, keys, "windowId");
+        return atMostArguments(
+            method,
+            1,
+            args => {
+                queryObject(args, method, keys, "details");
+                return normalize(args);
+            },
+            takesCallback
+        );
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
@@ -4694,16 +4711,25 @@
     function buildAction(namespaceName, isChrome) {
         const hubFunction = hubFunctions(namespaceName);
         const getter = name => hubFunction(name);
-        const setter = name => hubFunction(name, firstArgument, nothing);
+        const setter = name =>
+            hubFunction(name, atMostArguments(`${namespaceName}.${name}`, 1, firstArgument), nothing);
+        const propertySetter = (name, key, normalize, takesCallback = true) =>
+            hubFunction(
+                name,
+                actionDetails(namespaceName, name, [key], normalize, takesCallback),
+                nothing,
+                takesCallback
+            );
+        const iconArguments = actionDetails(namespaceName, "setIcon", ["path", "imageData"]);
         const action = {
             getTitle: getter("getTitle"),
-            setTitle: setter("setTitle"),
+            setTitle: propertySetter("setTitle", "title", firstArgument, isChrome || namespaceName !== "pageAction"),
             getPopup: getter("getPopup"),
-            setPopup: hubFunction("setPopup", firstArgument, nothing, isChrome || namespaceName !== "pageAction"),
+            setPopup: propertySetter("setPopup", "popup", firstArgument, isChrome || namespaceName !== "pageAction"),
             setIcon: promiseFunction(takesCallbacks, args =>
                 call(
                     PromisePrototypeThen,
-                    call(PromisePrototypeThen, setIconDetailsForHub(args[0]), details =>
+                    call(PromisePrototypeThen, setIconDetailsForHub(iconArguments(args)[0]), details =>
                         request(namespaceName, "setIcon", [details])
                     ),
                     nothing
@@ -4719,11 +4745,11 @@
             return action;
         }
         action.getBadgeText = getter("getBadgeText");
-        action.setBadgeText = setter("setBadgeText");
+        action.setBadgeText = propertySetter("setBadgeText", "text");
         action.getBadgeBackgroundColor = getter("getBadgeBackgroundColor");
-        action.setBadgeBackgroundColor = hubFunction("setBadgeBackgroundColor", badgeColorDetailsForHub, nothing);
+        action.setBadgeBackgroundColor = propertySetter("setBadgeBackgroundColor", "color", badgeColorDetailsForHub);
         action.getBadgeTextColor = getter("getBadgeTextColor");
-        action.setBadgeTextColor = hubFunction("setBadgeTextColor", badgeColorDetailsForHub, nothing, isChrome);
+        action.setBadgeTextColor = propertySetter("setBadgeTextColor", "color", badgeColorDetailsForHub, isChrome);
         action.enable = setter("enable");
         action.disable = setter("disable");
         action.isEnabled = getter("isEnabled");

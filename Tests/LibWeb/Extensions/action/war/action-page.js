@@ -8,6 +8,15 @@ const describe = async promise => {
     }
 };
 
+const rejected = async operation => {
+    try {
+        await operation();
+        return false;
+    } catch {
+        return true;
+    }
+};
+
 const commands = {
     async values(tabId) {
         const lines = [];
@@ -38,6 +47,33 @@ const commands = {
         lines.push(
             `enabled: ${await describe(browser.action.isEnabled(tabId))}, ${await describe(browser.action.isEnabled({}))}`
         );
+        return lines;
+    },
+    async "invalid changes"(tabId) {
+        const action = browser.action;
+        const lines = [];
+        await action.setTitle({ title: "Keep" });
+        await action.setBadgeText({ text: "123" });
+        await action.setPopup({ popup: "" });
+        // A misspelt tab ID must not change the default button for every tab.
+        for (const [name, properties] of [
+            ["setTitle", { title: "Changed" }],
+            ["setPopup", { popup: "action-page.html" }],
+            ["setBadgeText", { text: "456" }],
+            ["setBadgeBackgroundColor", { color: "red" }],
+            ["setBadgeTextColor", { color: "green" }],
+            ["setIcon", { path: "icon.png" }],
+        ]) {
+            const typo = await rejected(() => action[name]({ ...properties, tabID: tabId }));
+            const extra = await rejected(() => action[name](properties, { tabId }));
+            lines.push(`${name} rejected typo: ${typo}, extra argument: ${extra}`);
+        }
+        lines.push(
+            `unchanged: ${await action.getTitle({})}, ${await action.getBadgeText({})}, popup ${JSON.stringify(await action.getPopup({}))}`
+        );
+        lines.push(`invalid icon: ${await rejected(() => action.setIcon([]))}`);
+        lines.push(`extra tab to disable: ${await rejected(() => action.disable(tabId, tabId))}`);
+        lines.push(`extra tab to enable: ${await rejected(() => chrome.action.enable(tabId, tabId))}`);
         return lines;
     },
     async enable(tabId) {

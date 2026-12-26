@@ -52,6 +52,16 @@ options tabs: 1
 unexpected options argument: TypeError
 options page again in its tab: true
 options tabs: 1
+setTitle rejected typo: true, extra argument: true
+setPopup rejected typo: true, extra argument: true
+setBadgeText rejected typo: true, extra argument: true
+setBadgeBackgroundColor rejected typo: true, extra argument: true
+setBadgeTextColor rejected typo: true, extra argument: true
+setIcon rejected typo: true, extra argument: true
+unchanged: Keep, 123, popup ""
+invalid icon: true
+extra tab to disable: true
+extra tab to enable: true
 chrome.action: undefined, chrome.browserAction: undefined
 badge: undefined
 shown: false
