@@ -3689,14 +3689,30 @@
         }
         if (bootstrap.declarativeNetRequest) {
             const method = hubFunctions("declarativeNetRequest");
+            const getRules = name => {
+                const operation = `declarativeNetRequest.${name}`;
+                return method(
+                    name,
+                    atMostArguments(operation, 1, args => {
+                        if (args[0] == null) return [null];
+                        return [queryObject(args, operation, ["ruleIds"], "filter")];
+                    })
+                );
+            };
+            const updateRules = name =>
+                method(
+                    name,
+                    objectArgument(`declarativeNetRequest.${name}`, ["addRules", "removeRuleIds"], "options"),
+                    nothing
+                );
             // FIXME: Implement manifest rulesets, updateEnabledRulesets, getEnabledRulesets and updateStaticRules.
             // FIXME: Implement getMatchedRules, onRuleMatchedDebug, testMatchOutcome and setExtensionActionOptions.
             api.declarativeNetRequest = {
                 ...bootstrap.declarativeNetRequest,
-                getDynamicRules: method("getDynamicRules"),
-                getSessionRules: method("getSessionRules"),
-                updateDynamicRules: method("updateDynamicRules", firstArgument, nothing),
-                updateSessionRules: method("updateSessionRules", firstArgument, nothing),
+                getDynamicRules: getRules("getDynamicRules"),
+                getSessionRules: getRules("getSessionRules"),
+                updateDynamicRules: updateRules("updateDynamicRules"),
+                updateSessionRules: updateRules("updateSessionRules"),
             };
         }
         // NB: Only an extension with the webRequest permission has the webRequest API.
