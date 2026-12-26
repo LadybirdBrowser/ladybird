@@ -1,0 +1,9 @@
+Ladybird combines the shape of a shaped box shadow with its spread in
+the pixels of a layer, without any path operations. Chrome 159 supports
+border-shape, Safari 26.5 doesn’t, and Firefox 162 has it behind a pref
+that’s off. Blink uses Skia’s path operations for these shadows:
+PaintInsetBoxShadowForBorderShape() in BoxPainterBase resolves an
+SkOpBuilder with the inner path and its stroke. So, its cost grows with
+the overlaps of the path there. The shape is the same in both engines:
+It grows or shrinks by a miter-joined stroke that’s twice as wide as
+the spread distance.
