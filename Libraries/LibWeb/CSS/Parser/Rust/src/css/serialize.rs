@@ -887,7 +887,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             } = &**counter_style_payload;
             use crate::css::css_enums::symbols_type as symbols_type_enum;
             if !*is_symbols {
-                with_fly_string_units(name, |units| push_units_raw(sink, &units));
+                with_fly_string_units(name, |units| serialize_an_identifier(sink, &units));
                 return;
             }
             sink.push_ascii("symbols(");
