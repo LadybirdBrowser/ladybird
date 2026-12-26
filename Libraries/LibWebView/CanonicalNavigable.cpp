@@ -765,11 +765,12 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     //    active sandboxing flag set: navigationParams's final sandboxing flag set
     //    opener policy: navigationParams's cross-origin opener policy
     //    URL: creationURL
-    // NB: The Hub holds the policy container's embedder policy. The document's agent initializes the remaining fields.
+    // NB: The Hub holds the policy container's embedder policy and CSP-derived sandboxing flags.
     auto document = CanonicalDocument::create(initialization.document_id, initialization.creation_url, initialization.origin, browsing_context, window.release_nonnull(), initialization.sandboxing_flags, CanonicalDocument::IsInitialAboutBlank::No);
     document->set_navigable({}, this);
     document->set_opener_policy(initialization.opener_policy);
     document->set_embedder_policy(navigation_params.policy_container->embedder_policy);
+    document->set_csp_derived_sandboxing_flags(navigation_params.policy_container->csp_list.csp_derived_sandboxing_flags());
     document->set_permissions_policy(initialization.permissions_policy);
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin

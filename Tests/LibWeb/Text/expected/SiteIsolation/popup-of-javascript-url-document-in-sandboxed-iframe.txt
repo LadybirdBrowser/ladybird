@@ -1,0 +1,3 @@
+sandbox added after the first document: true
+sandbox removed after the first document: false
+first document sandboxed by its own policy: true

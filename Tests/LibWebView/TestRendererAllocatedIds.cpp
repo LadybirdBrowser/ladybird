@@ -346,14 +346,20 @@ TEST_CASE(javascript_url_in_iframe_sandboxed_from_its_origin_is_refused)
     auto& traversable = view->traversable();
     auto accepts_result_with = [&](Web::HTML::SandboxingFlagSet flags) {
         auto ids = fresh_child_frame_ids(*view);
+        VERIFY(report_child_frame(*view, ids));
+        auto& frame = *traversable.find(ids.frame_id);
         Web::HTML::ReplicatedContainerState container;
         container.element.iframe_sandboxing_flag_set = flags;
-        VERIFY(report_child_frame(*view, ids, move(container)));
-        auto& frame = *traversable.find(ids.frame_id);
+        stub_of(*view).did_change_navigable_container_state(view->page().id(), frame.id(), move(container));
         auto navigation_id = start_javascript_url(*view, frame);
+        auto navigation = frame.navigation_with_id(navigation_id);
+        VERIFY(navigation);
         stub_of(*view).did_change_navigable_container_state(view->page().id(), frame.id(), {});
         VERIFY(!has_flag(frame.container()->element.iframe_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedOrigin));
-        return finish_javascript_url(*view, frame, navigation_id, fresh_javascript_url_ids(*view));
+        auto accepted = finish_javascript_url(*view, frame, navigation_id, fresh_javascript_url_ids(*view));
+        if (accepted)
+            EXPECT_EQ(navigation->history_entry->document_state->populated_document->active_sandboxing_flag_set(), flags);
+        return accepted;
     };
 
     EXPECT(accepts_result_with({}));
