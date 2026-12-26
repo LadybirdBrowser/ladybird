@@ -1,0 +1,32 @@
+Ladybird paints each SVG text shadow behind the combined fill and
+stroke, with the opacity and dash pattern of the painted text.
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all painted
+the offset and blurred shadows on SVG text, and a shadow on a tspan
+covered just its own glyphs. All three shadowed the outline alone
+with “fill: none”, preserving the gaps in a dashed stroke.
+
+Firefox matched all four references. Gecko draws both parts in
+SVGTextDrawPathCallbacks::FillAndStrokeGeometry(). MakeFillPattern()
+and StrokeGeometry() apply the paint opacity to the shadow color.
+
+Blink calls PrepareTextShadow() on the first paint in paint order.
+Chrome shadowed just the fill when the text also had a stroke, and
+a half-transparent fill still cast an opaque shadow.
+
+In WebKit, SVGTextBoxPainter::paintTextWithShadows() draws with a
+ShadowApplier for each paint. WebKit reduced the shadow opacity for
+a translucent fill, but the stroke shadow covered part of the fill.
+
+Ladybird keeps fractional text shadow offsets when computing the
+bounds of the filtered text. Blink includes the offsets in the
+floating-point outsets in ShadowData::RectOutsets(). Gecko moves
+each rect in app units in nsLayoutUtils::GetTextShadowRectsUnion().
+WebKit moves a floating-point clip in ShadowApplier when painting
+a shadow separately from its text.
+
+Chrome 159.0.8154.113 and Firefox 151.0 painted a partial edge pixel
+on an SVG glyph shadow offset by 70.25px in either direction. Adding
+a transparent stroke changed the glyph smoothing in Firefox, but the
+edge pixel was still there. WebKit 26.5 drew a sharp edge at a whole
+pixel. Ladybird keeps the coverage of the fractional translation.
