@@ -1318,8 +1318,11 @@ RefPtr<WebContentPage> CanonicalTraversable::page_hosting(CanonicalNavigable con
 
     // NB: The traversable is the view's root navigable; the process hosting its documents is the view's client
     //     rather than a reporting client recorded in the tree.
-    if (&navigable == this)
-        return display_page();
+    if (&navigable == this) {
+        // An unloaded tab retains the closed page's identity until it needs another page.
+        if (auto page = display_page(); page && page->is_open())
+            return page;
+    }
     return {};
 }
 

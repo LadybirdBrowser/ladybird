@@ -3934,6 +3934,7 @@ pub enum FfiTabsActionKind {
     Create,
     Update,
     Remove,
+    Discard,
     Reload,
     DeliverMessage,
     DetectLanguage,
@@ -4465,6 +4466,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     action.window_key = *window_key;
                 }
             },
+            Ok(tabs::Action::Discard(tab_ids)) => {
+                action.kind = FfiTabsActionKind::Discard;
+                action.tab_ids = tab_ids.as_ptr();
+                action.tab_id_count = tab_ids.len();
+            }
             Ok(tabs::Action::Remove(tab_ids)) => {
                 action.kind = FfiTabsActionKind::Remove;
                 action.tab_ids = tab_ids.as_ptr();
