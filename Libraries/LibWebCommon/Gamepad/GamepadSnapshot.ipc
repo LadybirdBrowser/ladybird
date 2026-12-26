@@ -1,0 +1,72 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Gamepad/GamepadSnapshot.h>
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadInputDescriptor {
+    Optional<u32> canonical_index;
+    i16 logical_minimum;
+    i16 logical_maximum;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadDescription {
+    Web::Gamepad::GamepadHandle handle;
+    String id;
+    bool has_standard_mapping;
+    bool supports_dual_rumble;
+    bool supports_trigger_rumble;
+    Vector<Web::Gamepad::GamepadInputDescriptor> axes;
+    Vector<Web::Gamepad::GamepadInputDescriptor> buttons;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadState {
+    Web::Gamepad::GamepadHandle handle;
+    Vector<i16> axis_values;
+    Vector<i16> button_values;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadDualRumbleEffect {
+    u16 strong_magnitude;
+    u16 weak_magnitude;
+    u32 duration;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadTriggerRumbleEffect {
+    u16 left_trigger_magnitude;
+    u16 right_trigger_magnitude;
+    u32 duration;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadConnectedEvent {
+    Web::Gamepad::GamepadDescription description;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::GamepadDisconnectedEvent {
+    Web::Gamepad::GamepadHandle handle;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::ReceivedDualRumbleEffect {
+    u16 low_frequency_rumble;
+    u16 high_frequency_rumble;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::ReceivedTriggerRumbleEffect {
+    u16 left_rumble;
+    u16 right_rumble;
+}
+
+[ExistingCpp]
+struct Web::Gamepad::VirtualGamepad {
+    Web::Gamepad::GamepadHandle handle;
+    Vector<i32> buttons;
+    Vector<i32> axes;
+    Vector<i32> triggers;
+}

@@ -21,7 +21,6 @@ set(SOURCES
     FileSystem/FileSystemRequest.cpp
     Gamepad/GamepadInput.cpp
     Gamepad/GamepadSharedState.cpp
-    Gamepad/GamepadSnapshot.cpp
     Gamepad/GamepadStateBuffer.cpp
     HighResolutionTime/Clocks.cpp
     HTML/AutoplayPolicy.cpp
@@ -135,6 +134,7 @@ invoke_py_generator(
 
 compile_ipc(ContentSecurityPolicy/RemoteViolationDirective.ipc ContentSecurityPolicy/RemoteViolationDirectiveCodecs.h)
 compile_ipc(Fetch/Engine/NetworkActivity.ipc Fetch/Engine/NetworkActivityCodecs.h)
+compile_ipc(Gamepad/GamepadSnapshot.ipc Gamepad/GamepadSnapshotCodecs.h)
 compile_ipc(HTML/CORSSettingAttribute.ipc HTML/CORSSettingAttributeCodecs.h)
 compile_ipc(HTML/NavigationResponse.ipc HTML/NavigationResponseCodecs.h)
 compile_ipc(HTML/ResourceRequestSettings.ipc HTML/ResourceRequestSettingsCodecs.h)
