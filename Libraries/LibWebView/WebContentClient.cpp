@@ -38,6 +38,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
@@ -1108,6 +1109,10 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             tabs.vertical_tabs_enabled = action == "vertical-tabs"sv;
             Application::settings().set_tab_settings(tabs);
             answer(String {});
+            return;
+        }
+        if (action == "idle-time"sv) {
+            answer(ExtensionIdle::set_idle_time_for_testing(argument));
             return;
         }
         if (action.is_one_of("click-action"sv, "action-state"sv)) {

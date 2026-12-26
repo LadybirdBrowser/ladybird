@@ -488,6 +488,8 @@ interface Internals {
     Promise<DOMString> unloadExtension(DOMString id);
     // Loads the test extension again as if the user re-enabled it.
     Promise<DOMString> enableExtension(DOMString id);
+    // Simulates the desktop idle time for just this extension, leaving concurrent tests alone.
+    Promise<DOMString> setExtensionIdleTimeForTesting(DOMString id, unsigned long seconds);
     // Lets the extension with the ID run in private windows, or not, as the user would, which loads it again. Resolves
     // with the empty string once it loaded again, or with why it did not.
     Promise<DOMString> setExtensionPrivateBrowsingAllowed(DOMString id, boolean allowed);

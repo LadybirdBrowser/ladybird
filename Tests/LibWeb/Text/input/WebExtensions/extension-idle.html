@@ -1,0 +1,24 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("idle"));
+        const { nextMessage } = messageQueue();
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/page.html`;
+        document.body.appendChild(frame);
+        try {
+            await nextMessage(m => m.ready);
+            for (const seconds of [0, 14, 15, 59, 60, 1]) {
+                await internals.setExtensionIdleTimeForTesting(id, seconds);
+                frame.contentWindow.postMessage("query", "*");
+                const { result } = await nextMessage(m => m.result);
+                println(`${seconds}s: ${result.join(", ")}`);
+            }
+        } finally {
+            frame.remove();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

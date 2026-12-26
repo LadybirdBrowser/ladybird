@@ -24,6 +24,7 @@
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/SessionStore.h>
 #include <UI/Qt/StringUtils.h>
+#include <UI/Qt/SystemIdleTime.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WebUIPage.h>
@@ -383,6 +384,11 @@ void HubConnection::app_open_view_in_new_tab(u64 view_id, Optional<u64> source_v
 void HubConnection::window_request(WebView::WindowRequest request, IPC::Reply<Optional<String>, Optional<u64>> reply)
 {
     Application::the().do_window_request(request, move(reply));
+}
+
+void HubConnection::extension_idle_time(IPC::Reply<u64> reply)
+{
+    query_system_idle_seconds([reply = move(reply)](u64 seconds) { reply(seconds); });
 }
 
 void HubConnection::extension_history_search(WebView::ExtensionHistorySearch search, IPC::Reply<Vector<WebView::ExtensionHistoryPage>> reply)

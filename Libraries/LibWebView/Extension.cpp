@@ -21,6 +21,7 @@
 #include <LibWebView/BuildInformation.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -1586,6 +1587,7 @@ void Extension::fire_due_alarms()
 
 void Extension::did_unload(Badge<ExtensionRegistry>)
 {
+    ExtensionIdle::extension_did_unload(*this);
     if (m_alarm_timer)
         m_alarm_timer->stop();
     m_background_page = nullptr;

@@ -47,6 +47,7 @@
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
 #include <LibWebView/ExtensionIdentity.h>
+#include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -1891,6 +1892,11 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     //     what a private session does.
     if (client().is_private() == IsPrivate::Yes && namespace_name == "dns"sv) {
         reply("dns is not available in private browsing"_string, {});
+        return;
+    }
+
+    if (namespace_name == "idle"sv) {
+        ExtensionIdle::query_state(*extension, move(reply), arguments_json);
         return;
     }
 

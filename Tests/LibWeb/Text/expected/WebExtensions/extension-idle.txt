@@ -1,0 +1,6 @@
+0s: active, active
+14s: active, active
+15s: idle, active
+59s: idle, active
+60s: idle, idle
+1s: active, active
