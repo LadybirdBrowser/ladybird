@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; font: 10px/10px SerenitySans; }
+    .container { position: relative; width: 600px; height: 400px; transform: translate(0); }
+    .vertical { writing-mode: vertical-rl; }
+    .pane { position: absolute; }
+    @position-try --corner { left: 3px; top: 5px; }
+    .row { display: flex; gap: 3px; }
+    .fixed { position: fixed; right: 5px; bottom: 7px; width: 30%; }
+    .absolute { position: absolute; left: 10%; bottom: 0; }
+</style>
+<div id="root"></div>
+<script>
+    const panes = {
+        "at insets": "left: 10px; top: 20px; width: 200px",
+        "between insets": "left: 5%; right: 20%; top: 10%; bottom: 10%",
+        "at its static position": "width: 50%",
+        "shrink-to-fit": "right: 0; top: 0",
+        "as tall as a percentage": "left: 0; top: 0; width: 100px; height: 50%; overflow: auto",
+        "an anchor": "left: 40px; top: 30px; width: 120px; anchor-name: --pane",
+        "beside the anchor": "left: anchor(--pane right); top: anchor(--pane bottom); width: 150px",
+        "as wide as the anchor": "left: 0; top: 0; width: anchor-size(--pane width)",
+        "with a fallback": "left: 580px; top: 0; width: 100px; position-try-fallbacks: --corner",
+        "centered": "inset: 0; margin: auto; width: 250px; height: fit-content",
+    };
+
+    function makeContainer(className) {
+        const container = document.createElement("div");
+        container.className = `container ${className}`;
+        container.append("text before the panes");
+        for (const [name, style] of Object.entries(panes)) {
+            const pane = document.createElement("div");
+            pane.className = "pane";
+            pane.style = style;
+            pane.dataset.name = name;
+            for (let row = 0; row < 30; ++row) {
+                const line = document.createElement("div");
+                line.className = "row";
+                line.innerHTML = `<div>row ${row}</div><div>${"word ".repeat(1 + (row % 4))}</div>`;
+                pane.append(line);
+            }
+            pane.insertAdjacentHTML("beforeend", `<div class="fixed">fixed</div><div class="absolute">absolute</div>`);
+            container.append(pane);
+        }
+        return container;
+    }
+
+    function rectOf(element) {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return [x, y, width, height].map(value => Math.round(value * 100) / 100).join(" ");
+    }
+
+    function rectsIn(container) {
+        return Array.from(container.querySelectorAll("*"), rectOf).join("\n");
+    }
+
+    test(() => {
+        const root = document.getElementById("root");
+        for (const className of ["horizontal", "vertical"]) {
+            const container = makeContainer(className);
+            root.replaceChildren(container);
+            const rects = rectsIn(container);
+            println(`${className}:`);
+            for (const pane of container.querySelectorAll(".pane"))
+                println(`  ${pane.dataset.name}: ${rectOf(pane)}, fixed ${rectOf(pane.querySelector(".fixed"))}`);
+
+            const oneByOne = makeContainer(className);
+            const panesOneByOne = [...oneByOne.querySelectorAll(".pane")];
+            panesOneByOne.forEach(pane => pane.remove());
+            root.replaceChildren(oneByOne);
+            for (const pane of panesOneByOne) {
+                oneByOne.append(pane);
+                oneByOne.getBoundingClientRect();
+            }
+            println(`  same as laid out one by one: ${rectsIn(oneByOne) === rects}`);
+        }
+    });
+</script>

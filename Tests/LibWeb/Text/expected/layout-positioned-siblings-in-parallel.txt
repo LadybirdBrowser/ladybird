@@ -1,0 +1,24 @@
+horizontal:
+  at insets: 10 20 200 300, fixed 415 383 180 10
+  between insets: 30 40 450 320, fixed 415 383 180 10
+  at its static position: 0 10 300 300, fixed 415 383 180 10
+  shrink-to-fit: 451.17 0 148.83 300, fixed 415 383 180 10
+  as tall as a percentage: 0 0 100 200, fixed 415 383 180 10
+  an anchor: 40 30 120 370, fixed 415 383 180 10
+  beside the anchor: 160 400 150 300, fixed 415 383 180 10
+  as wide as the anchor: 0 0 120 370, fixed 415 383 180 10
+  with a fallback: 580 0 100 440, fixed 415 383 180 10
+  centered: 175 50 250 300, fixed 415 383 180 10
+  same as laid out one by one: true
+vertical:
+  at insets: 10 20 200 148.83, fixed 415 369.69 180 23.31
+  between insets: 30 40 450 320, fixed 415 369.69 180 23.31
+  at its static position: 290 0 300 148.83, fixed 415 369.69 180 23.31
+  shrink-to-fit: 300 0 300 148.83, fixed 415 369.69 180 23.31
+  as tall as a percentage: 0 0 100 200, fixed 415 369.69 180 23.31
+  an anchor: 40 30 120 148.83, fixed 415 369.69 180 23.31
+  beside the anchor: 160 178.83 150 148.83, fixed 415 369.69 180 23.31
+  as wide as the anchor: 0 0 120 148.83, fixed 415 369.69 180 23.31
+  with a fallback: 3 5 100 148.83, fixed 415 369.69 180 23.31
+  centered: 175 125.58 250 148.83, fixed 415 369.69 180 23.31
+  same as laid out one by one: true

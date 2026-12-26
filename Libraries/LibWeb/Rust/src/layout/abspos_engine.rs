@@ -219,6 +219,34 @@ pub(crate) struct AbsposEngine<'pass> {
     sees_scrolled_anchors: core::cell::Cell<bool>,
 }
 
+/// https://drafts.csswg.org/css-sizing-3/#definite
+/// "Additionally, the size of the containing block of an absolutely positioned element is always definite with respect
+///  to that element."
+const PERCENTAGE_BLOCK_INSETS_HAVE_DEFINITE_BASIS: bool = true;
+
+/// Pending children laid out before any of them was placed, with the inputs each was laid out with, in the order they
+/// are placed in.
+#[derive(Default)]
+pub(crate) struct PendingChildrenLaidOutAhead {
+    children: std::collections::VecDeque<(usize, Node, std::sync::Arc<abspos_inputs::AbsposLayoutInputs>)>,
+    runs: formatting_context::ChildRunsLaidOutAhead,
+}
+
+impl PendingChildrenLaidOutAhead {
+    /// The layout of `node`, if it was laid out ahead with the inputs `inputs`.
+    fn take(
+        &mut self,
+        run: &FormattingContextRun,
+        node: Node,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+    ) -> Option<formatting_context::ChildLayout> {
+        let (index, _, inputs_laid_out_with) = self.children.pop_front_if(|(_, child, _)| *child == node)?;
+        (*inputs_laid_out_with == *inputs)
+            .then(|| self.runs.take(run, index))
+            .flatten()
+    }
+}
+
 impl<'pass> AbsposEngine<'pass> {
     pub(crate) fn for_run(run: &FormattingContextRun<'pass>) -> Self {
         Self {
@@ -3469,30 +3497,24 @@ impl<'pass> AbsposEngine<'pass> {
         node: Node,
         inputs: abspos_inputs::AbsposLayoutInputs,
         default_scroll_shift: Option<abspos_inputs::DefaultScrollShift>,
+        laid_out_ahead: &mut PendingChildrenLaidOutAhead,
     ) -> CssPixels {
         assert!(!self.facts(node).is_svg_box());
-        let (available_space, constraints) = out_of_flow_root_space(&inputs);
-        let cells = used_values::cells_before_sizing(&self.pass, node, constraints);
         let inputs = std::sync::Arc::new(inputs);
-
-        let laid_out = formatting_context::layout_inside_child_with_input_cells(
-            run,
-            None,
-            None,
-            node,
-            LayoutInput::new(
-                available_space,
-                constraints,
-                ParticipationInParentFormattingContext::AbsolutelyPositioned(inputs.clone()),
-            ),
-            cells,
-            None,
-            false,
-            // https://drafts.csswg.org/css-sizing-3/#definite
-            // "Additionally, the size of the containing block of an absolutely positioned element is always definite
-            //  with respect to that element."
-            true,
-        );
+        let laid_out = laid_out_ahead.take(run, node, &inputs).unwrap_or_else(|| {
+            let (cells, input) = self.run_request(node, inputs.clone());
+            formatting_context::layout_inside_child_with_input_cells(
+                run,
+                None,
+                None,
+                node,
+                input,
+                cells,
+                None,
+                false,
+                PERCENTAGE_BLOCK_INSETS_HAVE_DEFINITE_BASIS,
+            )
+        });
         laid_out.report_percentage_block_size_dependency_of(run, node);
         let mut used_insets = laid_out
             .out_of_flow_root_used_insets()
@@ -3596,11 +3618,85 @@ impl<'pass> AbsposEngine<'pass> {
         used_offset.block_offset + metrics.content_block_size() + metrics.border_box_bottom(collapsed)
     }
 
-    /// Lays out and places `child`, and returns the block end of its border box in its containing block.
+    /// The cells and the input of the run that lays out `node` with the inputs `inputs`.
+    fn run_request(
+        &self,
+        node: Node,
+        inputs: std::sync::Arc<abspos_inputs::AbsposLayoutInputs>,
+    ) -> (used_values::RootInputCells, LayoutInput) {
+        let (available_space, constraints) = out_of_flow_root_space(&inputs);
+        (
+            used_values::cells_before_sizing(&self.pass, node, constraints),
+            LayoutInput::new(
+                available_space,
+                constraints,
+                ParticipationInParentFormattingContext::AbsolutelyPositioned(inputs),
+            ),
+        )
+    }
+
+    /// Lays out those of the pending children `children` on several threads that find no stored layout, if they have
+    /// enough to lay out, without placing them. Leaves out the ones whose layout may depend on where others are placed,
+    /// and those whose containing block lays out its contents in another frame than this engine's.
+    pub(crate) fn lay_out_pending_children_ahead(
+        &self,
+        run: &FormattingContextRun<'pass>,
+        children: &[abspos_inputs::PendingAbsposChild],
+    ) -> PendingChildrenLaidOutAhead {
+        let mut requests =
+            parallel_layout::fork_candidates(&self.pass, children.iter().copied().enumerate(), |(_, child)| {
+                child.child_box
+            })
+            .into_iter()
+            .filter(|(_, child)| {
+                let style = StyleValues::for_node(&self.pass, child.child_box);
+                formatting_context::frame_established_by(&self.pass, child.containing_block()) == self.pass.frame
+                    && style.anchor().position_try_fallbacks.length == 0
+                    && !super::node_facts::node_uses_anchor_positioning(self.pass.arena().data(child.child_box))
+                    && !super::node_facts::style_sizes_use_anchor_functions(*style)
+            })
+            .map(|(index, mut child)| {
+                let node = child.child_box;
+                let inputs = std::sync::Arc::new(self.pending_child_layout_inputs(&mut child).0);
+                let (cells, input) = self.run_request(node, inputs.clone());
+                (index, node, inputs, cells, input)
+            });
+        let mut laid_out_ahead = PendingChildrenLaidOutAhead::default();
+        while let Some((index, node, inputs, cells, input)) = requests.next() {
+            let planned = formatting_context::plan_child_run(
+                run,
+                node,
+                input,
+                cells,
+                PERCENTAGE_BLOCK_INSETS_HAVE_DEFINITE_BASIS,
+            );
+            if let formatting_context::PlannedChildRun::Job(job) = planned
+                && !job.reuses_stored_run()
+            {
+                let mut children = vec![(index, node, inputs)];
+                laid_out_ahead.runs = formatting_context::ChildRunsLaidOutAhead::lay_out_from_first_miss(
+                    run,
+                    (index, job),
+                    requests.map(|(index, node, inputs, cells, input)| {
+                        children.push((index, node, inputs));
+                        (index, node, cells, input)
+                    }),
+                    PERCENTAGE_BLOCK_INSETS_HAVE_DEFINITE_BASIS,
+                );
+                laid_out_ahead.children = children.into();
+                break;
+            }
+        }
+        laid_out_ahead
+    }
+
+    /// Places `child`, with its layout in `laid_out_ahead` or else laid out here, and returns the block end of its
+    /// border box in its containing block.
     pub(crate) fn layout_pending_child(
         &self,
         run: &FormattingContextRun<'pass>,
         mut child: abspos_inputs::PendingAbsposChild,
+        laid_out_ahead: &mut PendingChildrenLaidOutAhead,
     ) -> CssPixels {
         let child_box = child.child_box;
         let position_option = self.determine_position_fallback_styles(&child);
@@ -3608,7 +3704,7 @@ impl<'pass> AbsposEngine<'pass> {
             let run = run.with_pass(engine.pass);
             let (mut inputs, default_scroll_shift) = engine.pending_child_layout_inputs(&mut child);
             inputs.position_option = position_option.choice;
-            engine.layout_element(&run, child_box, inputs, Some(default_scroll_shift))
+            engine.layout_element(&run, child_box, inputs, Some(default_scroll_shift), laid_out_ahead)
         })
     }
 
@@ -4137,7 +4233,7 @@ impl<'pass> AbsposEngine<'pass> {
             .pass
             .committed_fragment_link(node)
             .and_then(|link| link.placement.default_scroll_shift());
-        self.layout_element(run, node, inputs, default_scroll_shift);
+        self.layout_element(run, node, inputs, default_scroll_shift, &mut Default::default());
     }
 
     fn compute_inset(
@@ -4240,8 +4336,9 @@ pub(crate) fn drain_abspos_with_placed_containing_blocks(
         if batch.is_empty() {
             break;
         }
+        let mut laid_out_ahead = formatting_context::lay_out_pending_abspos_children_ahead(&run, &batch);
         for entry in batch {
-            formatting_context::lay_out_pending_abspos_child(&run, entry);
+            formatting_context::lay_out_pending_abspos_child(&run, entry, &mut laid_out_ahead);
         }
     }
 }
