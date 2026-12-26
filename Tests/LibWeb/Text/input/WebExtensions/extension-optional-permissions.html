@@ -206,6 +206,16 @@
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
             show("hide after remove", await call({ call: "hide" }));
 
+            const notifications = { permissions: ["notifications"] };
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            show("grant notifications", await click({ call: "request", permissions: notifications }));
+            await nextMessage(message => message.event === "onAdded" && message.from === page.from);
+            show("notification level", await call({ call: "notificationLevel" }));
+            show("notification level by callback", await call({ call: "chromeNotificationLevel" }));
+            show("revoke notifications", await call({ call: "remove", permissions: notifications }));
+            await nextMessage(message => message.event === "onRemoved" && message.from === page.from);
+            show("notification level after revoke", await call({ call: "notificationLevel" }));
+
             show("remove", await call({ call: "remove", permissions: wanted }));
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);
             show("cookies API after remove", await call({ call: "cookies" }));
