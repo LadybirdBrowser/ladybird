@@ -15,7 +15,6 @@ set(SOURCES
     OpenGLContext.cpp
     PaintingSurface.cpp
     PresentableSurface.cpp
-    RenderClockConnection.cpp
     SkiaBackendContext.cpp
     SkiaPainter.cpp
     SkiaUtils.cpp
@@ -31,8 +30,6 @@ set(GENERATED_SOURCES
     CompositorPresentationServerEndpoint.h
     CompositorWebContentClientEndpoint.h
     CompositorWebContentServerEndpoint.h
-    RenderClockClientEndpoint.h
-    RenderClockServerEndpoint.h
 )
 
 import_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME compositor_core FEATURES allocator FFI_HEADER CompositorCoreRustFFI.h)

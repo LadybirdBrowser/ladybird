@@ -44,12 +44,6 @@ void ConnectionFromClient::connect_web_content(i32 web_content_connection_id, IP
     m_web_content_connections.set(web_content_connection_id, connection.release_value());
 }
 
-void ConnectionFromClient::connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client)
-{
-    if (auto connection = m_web_content_connections.get(web_content_connection_id); connection.has_value())
-        (*connection)->install_render_clock_channel(client);
-}
-
 void ConnectionFromClient::connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end)
 {
     if (auto connection = m_web_content_connections.get(web_content_connection_id); connection.has_value())

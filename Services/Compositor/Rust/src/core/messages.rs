@@ -32,9 +32,9 @@ use libcompositing_rust::display_list::replay::{
 };
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize, BindPresentation,
-    BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, CreateRemoteLayer,
-    CreateRemoteLayerResponse, DestroyRemoteLayer, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
-    SetDisplayMetadata, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays,
+    BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock,
+    CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer, SetContextPresentsFromCpuMemory,
+    SetContextScalesFramesToFit, SetDisplayMetadata, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays,
     SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
@@ -1377,7 +1377,7 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 }
 
-impl render_clock_server::Stub for MessagesFromWebContent<'_> {
+impl render_clock_server::Handler for MessagesFromWebContent<'_> {
     fn request_clock_tick(&mut self, message: RequestClockTick) -> Result<(), Misbehavior> {
         if !self.context_is_owned_by_sender(message.context_id)? {
             return Ok(());
@@ -1506,6 +1506,12 @@ pub struct MessagesFromControl<'a> {
 }
 
 impl compositor_control_server::Stub for MessagesFromControl<'_> {
+    fn connect_render_clock(&mut self, message: ConnectRenderClock) -> Result<(), Misbehavior> {
+        let client = WebContentClientId(message.web_content_connection_id as u64);
+        self.core.connect_render_clock(client, message.client);
+        Ok(())
+    }
+
     fn take_screenshot(
         &mut self,
         message: TakeScreenshot,

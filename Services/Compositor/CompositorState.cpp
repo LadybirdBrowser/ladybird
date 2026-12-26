@@ -173,13 +173,6 @@ IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_control(IPC:
     });
 }
 
-IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_render_clock(WebContentClientId client_id, IPC::RawMessage& message)
-{
-    return message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-        RustFFI::compositor_core_handle_render_clock_message(m_core, client_id.value(), raw_message, now_nanoseconds());
-    });
-}
-
 CompositorState::PresentedContext::PresentedContext(CompositorState const& state, ConnectionFromWebContent& web_content_client)
     : web_content_client(web_content_client)
     , page_painter_resources(state.m_skia_backend_context, raster_targets.fonts(), raster_targets.raster_cache(), &raster_targets.image_frames())
@@ -874,10 +867,6 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             auto buffer = IPC::adopt_encoded_message(bytes, attachments);
             if (auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id }))
                 (void)client->post_message(buffer); },
-        .post_message_to_render_clock_of_web_content = [](void* host, u64 client_id, ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments) {
-            auto buffer = IPC::adopt_encoded_message(bytes, attachments);
-            if (auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id }))
-                client->post_message_to_render_clock(buffer); },
         .post_message_to_presentation = [](void* host, u64 presentation_id, ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments) {
             auto buffer = IPC::adopt_encoded_message(bytes, attachments);
             if (auto* presentation = state_of(host).presentation_if_present(PresentationId { presentation_id }))
