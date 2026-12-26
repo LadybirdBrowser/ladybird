@@ -158,8 +158,9 @@ void FFI::hub_notify_webdriver_window_created(ReadonlyBytes handle)
     Application::the().WebView::Application::notify_webdriver_window_created(String::from_utf8_without_validation(handle));
 }
 
-void FFI::hub_send_extension_actions_and_shortcuts()
+void FFI::hub_ui_did_start()
 {
+    WebView::ExtensionTabs::ui_did_start();
     Application::the().extensions_did_change();
 }
 

@@ -1,0 +1,6 @@
+settled before first window: 0
+settled before UI ready: 0
+current window matches get and getAll: true
+saw onCreated: true
+current tabs: true
+populated tabs: true

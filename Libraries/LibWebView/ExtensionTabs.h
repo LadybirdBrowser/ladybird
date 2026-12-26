@@ -132,6 +132,8 @@ WEBVIEW_API bool window_did_report(WindowReport const&);
 using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
 using WindowRequestHandler = Function<void(WindowRequest const&, WindowRequestCallback)>;
 WEBVIEW_API void set_ui_window_request_handler(WindowRequestHandler);
+// The UI finished reporting its startup windows and tabs.
+WEBVIEW_API void ui_did_start();
 
 // Plays the part of the UI for the tests of the page in the view, which does the requests for the windows that it
 // reported. With "window-report", it reports a window as the UI would, from the JSON of
