@@ -1,0 +1,14 @@
+After a non-passive wheel listener is added or removed, Ladybird always
+records a new display list, even if the listener’s node has no box.
+Until that display list arrives, the compositor asks the page about each
+wheel step.
+
+From reading their source: Gecko always schedules a paint of the root
+frame too, once such a listener is added, in its
+ProcessApzAwareEventListenerAdd(). WebKit invalidates the style of the
+document element for each change, in its
+Document::invalidateEventListenerRegions(). Blink only updates targets
+that have a layout object, in its EventHandlerRegistry, in the function
+NotifyHandlersChanged(). When run, none of the three stopped a scroll in
+progress to wait for a busy page after a listener was added elsewhere on
+the page.
