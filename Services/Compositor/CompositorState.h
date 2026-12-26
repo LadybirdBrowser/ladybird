@@ -53,21 +53,11 @@ public:
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
 
     [[nodiscard]] bool describe_display_list_fonts(Web::CompositorContextId, ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&);
-    // The fonts and image frames that the display list of the next rasterization under the token draws, and the bitmap
+    // The fonts that the display list of the next rasterization under the token draws, and the bitmap
     // it is rasterized into, if it is not a snapshot. Answers false for a token in use, for more rasterizations than a
     // client can have in flight, or for resources that a rasterization does not stage.
-    bool stage_rasterization(WebContentClient&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&, Optional<Gfx::ShareableBitmap> target_bitmap);
-    void register_animated_image(WebContentClient&, Compositing::EncodedImageResource const&);
-
-    // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.
-    // Answers false for an image with pixels of another one.
-    [[nodiscard]] bool register_still_image(WebContentClient&, Compositing::EncodedImageResource const&);
-    void unregister_encoded_image(WebContentClient&, Compositing::ImageFrameResourceId);
+    bool stage_rasterization(WebContentClient&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&, Optional<Gfx::ShareableBitmap> target_bitmap);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
-
-    // The size of an image frame that the client registered, or none if it has not registered one under the id.
-    Optional<Gfx::IntSize> image_frame_size_for_capture(WebContentClientId, Compositing::ImageFrameResourceId) const;
-    Optional<Gfx::IntSize> read_image_frame_for_capture(WebContentClientId, Compositing::ImageFrameResourceId, Bytes pixels) const;
 
 private:
     CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
@@ -82,9 +72,8 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        PresentedContext(CompositorState const&, WebContentClient&);
+        PresentedContext(CompositorState const&, DrawnResources const& drawn_resources_of_page);
 
-        WebContentClient& web_content_client;
         ContextRasterTargets raster_targets;
         // What a painting of the page of the context draws with, and what a painting of the overlays over it does.
         DisplayListPainterResources page_painter_resources;
@@ -102,16 +91,14 @@ private:
     Compositing::RustFFI::FfiRasterPainter begin_painting(Web::CompositorContextId, Gfx::PaintingSurface&, RustFFI::TargetState const&, RustFFI::PaintingResources, bool allows_lcd_text, float gain_map_headroom);
     static void end_painting(void* painter);
     bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&, Function<void(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>)> const& take_shared_image);
-    bool take_registered_image_frames(Web::CompositorContextId, ReadonlySpan<u64> image_frame_ids);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
     bool context_holds_fonts(Web::CompositorContextId, ReadonlySpan<u64> font_ids);
     struct StagedRasterization;
     StagedRasterization* staged_rasterization(WebContentClientId, u64 token);
-    bool staged_rasterization_has_resources(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids);
-    bool begin_staged_rasterization(WebContentClientId, u64 token, Gfx::PaintingSurface* snapshot, Compositing::RustFFI::FfiRasterPainter&);
+    bool staged_rasterization_has_fonts(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids);
+    bool begin_staged_rasterization(WebContentClientId, u64 token, Gfx::PaintingSurface* snapshot, DrawnResources const&, Compositing::RustFFI::FfiRasterPainter&);
     void finish_staged_rasterization(WebContentClientId, u64 token);
     CanvasHost& canvas_host_of(WebContentClientId);
-    void report_image_frame_contents(Web::CompositorContextId, void* receiver, void (*receive)(void*, ReadonlySpan<RustFFI::FfiImageFrameContent>));
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
     Gfx::PaintingSurface const* wrap_d3d12_resource_as_surface(void* resource, Gfx::IntSize);
     void finish_gpu_work();
@@ -136,7 +123,6 @@ private:
         StagedRasterization() = default;
 
         DrawnFonts fonts;
-        DrawnImageFrames image_frames;
         DisplayListRasterCache raster_cache;
         Gfx::ShareableBitmap target_bitmap;
         RefPtr<Gfx::PaintingSurface> target_surface;
@@ -160,8 +146,6 @@ private:
 #ifdef USE_DIRECTX
     OwnPtr<Direct3DCompletionFence> m_gpu_completion_fence;
 #endif
-
-    RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
 
     // The logic of the compositor, which is Rust (compositor_core): the contexts, their scrolling and input, and when and
     // what of their frames is painted and presented. It is never entered while one of its own calls runs.

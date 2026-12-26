@@ -14,7 +14,7 @@ use crate::webgl::host::WebGLHost;
 use libcompositing_rust::display_list::canvas_2d::{Canvas2DTapeSummary, state_commands_of_canvas_2d_tape};
 use libcompositing_rust::display_list::canvas_2d_recorder::is_valid_canvas_2d_size;
 use libcompositing_rust::display_list::canvas_2d_replay::{Canvas2DPixelWrite, Canvas2DState};
-use libcompositing_rust::display_list::commands::CanvasId;
+use libcompositing_rust::display_list::commands::{CanvasId, ImageFrameResourceId};
 use libcompositing_rust::display_list::replay::{OpaqueSurface, OpaqueVideoFrame};
 use libcompositing_rust::ipc_types::Web_Bindings_PredefinedColorSpace;
 use libgfx_rust::{Color, IntSize};
@@ -93,7 +93,13 @@ impl ClientContexts {
         tape: Vec<u8>,
         summary: Canvas2DTapeSummary,
     ) {
-        let (resources, image_frame_sizes) = raster.keep_canvas_2d_resources(client, &summary);
+        let resources = raster.keep_canvas_2d_resources(client, &summary);
+        let image_frames = summary.image_frame_ids.iter().map(|&id| {
+            let frame = resources
+                .as_ref()
+                .and_then(|resources| resources.image_frame(ImageFrameResourceId(id)));
+            (id, frame.map_or(0, |frame| frame.size_in_bytes()))
+        });
         let canvases_read = summary
             .canvas_ids
             .iter()
@@ -102,7 +108,7 @@ impl ClientContexts {
             .collect();
         let segment = Segment {
             canvases_read,
-            image_frames: summary.image_frame_ids.iter().copied().zip(image_frame_sizes).collect(),
+            image_frames: image_frames.collect(),
             replaces_every_pixel: summary.replaces_every_pixel,
             size: tape.len(),
             commands: RecordedCommands {
@@ -335,7 +341,9 @@ impl Context {
         };
         let write_pixels = |write: Canvas2DPixelWrite<'_>| match write {
             Canvas2DPixelWrite::PutImageFrame(id, position) => {
-                raster.write_image_frame(client, draw_surface, id, position);
+                if let Some(frame) = resources.and_then(|resources| resources.image_frame(id)) {
+                    raster.write_image_frame(draw_surface, &frame, position);
+                }
             }
             Canvas2DPixelWrite::PutPixels {
                 pixels,

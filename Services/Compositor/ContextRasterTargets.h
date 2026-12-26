@@ -37,10 +37,8 @@ public:
     ContextRasterTargets() = default;
 
     DrawnFonts& fonts() { return m_fonts; }
-    DrawnImageFrames& image_frames() { return m_image_frames; }
     bool describe_display_list_fonts(ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&);
     void retain_only_fonts(ReadonlySpan<u64> font_ids, bool keep_described_fonts);
-    void retain_only_image_frames(ReadonlySpan<u64> image_frame_ids);
     DisplayListRasterCache& raster_cache() { return m_raster_cache; }
 
     // The fonts that the overlays draw with, apart from those of the page.
@@ -55,7 +53,6 @@ public:
 private:
     DrawnFonts m_fonts;
     HashTable<u64> m_described_font_ids;
-    DrawnImageFrames m_image_frames;
     DisplayListRasterCache m_raster_cache;
     DrawnFonts m_overlay_fonts;
     DisplayListRasterCache m_overlay_raster_cache;

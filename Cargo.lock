@@ -2006,6 +2006,7 @@ dependencies = [
  "ladybird_test_links",
  "libcore_rust",
  "libgfx_rust",
+ "libimagedecoderclient_rust",
  "libipc_rust",
  "rustc-demangle",
  "serde_json",

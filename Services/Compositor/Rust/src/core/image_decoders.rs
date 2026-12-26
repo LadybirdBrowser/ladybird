@@ -301,7 +301,7 @@ impl CompositorCore {
         now: MonotonicTime,
     ) {
         for context_id in self
-            .host
+            .raster
             .replace_pixels_of_image(client, id, Some(frame), forgets_images_of_old_pixels)
         {
             self.present_changed_live_content(context_id, now);

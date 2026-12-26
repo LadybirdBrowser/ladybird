@@ -7,13 +7,16 @@
 #pragma once
 
 #include <AK/HashMap.h>
+#include <AK/Noncopyable.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/Optional.h>
 #include <AK/Span.h>
 #include <AK/Vector.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
-#include <LibCompositing/DisplayList/RegisteredImageFrames.h>
-#include <LibCompositing/Forward.h>
+#include <LibCompositing/DisplayList/RegisteredTypefaces.h>
+#include <LibGfx/Font/Font.h>
 #include <LibGfx/Forward.h>
+#include <LibGfx/Size.h>
 
 namespace Compositor {
 
@@ -34,29 +37,29 @@ private:
     HashMap<u64, NonnullRefPtr<Gfx::Font const>> m_fonts_by_id;
 };
 
-// The registered image frames that a display list and its visual context tree, or a staged rasterization, draw.
-class DrawnImageFrames {
+// An image frame that a painting draws, which outlives the painting.
+struct DrawnImageFrame {
+    bool should_force_dark(bool as_fill = false) const;
+
+    Gfx::DecodedImageFrame const* frame { nullptr };
+    // The size of the image in its own pixels, which display lists name parts of it in. The frame may hold a reduction.
+    Gfx::IntSize natural_size;
+    // The `RegisteredImageFrame` of compositor_core.
+    void const* registered_image_frame { nullptr };
+};
+
+// The image frames that a painting draws, each under the id that its commands name it by. A pointer to them is the
+// `DrawnResources` of compositor_core itself.
+class DrawnResources {
+    AK_MAKE_NONCOPYABLE(DrawnResources);
+    AK_MAKE_NONMOVABLE(DrawnResources);
+
 public:
-    // Holds the image frame registered under each id that it holds none for, and answers whether it then holds one
-    // for every id. It takes none where one of them is missing.
-    [[nodiscard]] bool take_registered(ReadonlySpan<u64> image_frame_ids, Compositing::RegisteredImageFrames const&);
+    DrawnResources() = delete;
+    ~DrawnResources() = delete;
 
-    size_t size() const { return m_image_frames_by_id.size(); }
-    bool contains(Compositing::ImageFrameResourceId id) const { return m_image_frames_by_id.contains(id.value()); }
-    Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return *m_image_frames_by_id.get(id.value()).value(); }
-
-    template<typename Callback>
-    void for_each(Callback callback) const
-    {
-        for (auto const& [id, image_frame] : m_image_frames_by_id)
-            callback(Compositing::ImageFrameResourceId { id }, *image_frame);
-    }
-
-    // Returns the ids of the image frames that were removed.
-    Vector<u64> retain_only(ReadonlySpan<u64> image_frame_ids);
-
-private:
-    HashMap<u64, NonnullRefPtr<Compositing::RegisteredImageFrame>> m_image_frames_by_id;
+    // None for an image without pixels at the time, too.
+    Optional<DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const;
 };
 
 }

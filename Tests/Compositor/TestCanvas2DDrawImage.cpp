@@ -8,7 +8,6 @@
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaPainter.h>
-#include <LibCompositing/DisplayList/RegisteredImageFrames.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibTest/TestCase.h>
@@ -24,10 +23,10 @@ class Resources final : public Compositor::PainterResources {
 public:
     RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context() const override { return skia_backend_context_of_canvas; }
     Gfx::Font const* font(Compositing::FontResourceId) const override { return nullptr; }
-    Compositing::RegisteredImageFrame const* image_frame(Compositing::ImageFrameResourceId) const override { return registered_image_frame.ptr(); }
-    sk_sp<SkImage> image_of_image_frame(Compositing::RegisteredImageFrame const& image_frame, Compositing::ImageFrameResourceId) const override
+    Optional<Compositor::DrawnImageFrame> image_frame(Compositing::ImageFrameResourceId) const override { return drawn_image_frame; }
+    sk_sp<SkImage> image_of_image_frame(Gfx::DecodedImageFrame const& frame, Compositing::ImageFrameResourceId) const override
     {
-        return Compositor::image_of_canvas_image_frame(*image_frame.frame(), skia_backend_context_of_canvas);
+        return Compositor::image_of_canvas_image_frame(frame, skia_backend_context_of_canvas);
     }
     sk_sp<SkImage> image_of_canvas(Gfx::PaintingSurface const&) const override { return nullptr; }
     sk_sp<SkImage> image_of_video_frame(Media::VideoSinkHandle, LadybirdMediaRustVideoFrame const*, Gfx::IntSize& picture_size) const override
@@ -37,7 +36,7 @@ public:
     }
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context_of_canvas;
-    RefPtr<Compositing::RegisteredImageFrame> registered_image_frame;
+    Optional<Compositor::DrawnImageFrame> drawn_image_frame;
     sk_sp<SkImage> video_frame_image;
     Gfx::IntSize video_frame_picture_size;
 };
@@ -80,7 +79,7 @@ TEST_CASE(drawing_strips_of_one_image_reuses_its_gpu_texture)
     auto frame = MUST(Gfx::DecodedImageFrame::create(*source));
     Resources resources;
     resources.skia_backend_context_of_canvas = context;
-    resources.registered_image_frame = make_ref_counted<Compositing::RegisteredImageFrame>(frame);
+    resources.drawn_image_frame = Compositor::DrawnImageFrame { .frame = &frame, .natural_size = frame.size() };
     CanvasPainting painting(resources, { 2, 1 });
 
     Compositing::RustFFI::FfiImageSource image_frame {};
@@ -203,8 +202,7 @@ TEST_CASE(a_webgl_canvas_drawn_into_a_2d_canvas_is_read_before_its_next_frame)
         return;
     }
 
-    Compositing::RegisteredImageFrames image_frames;
-    Compositor::CanvasHost host(context, image_frames);
+    Compositor::CanvasHost host(context);
     Compositing::CanvasId const webgl_canvas { 1 };
     VERIFY(host.create_webgl_context(webgl_canvas, Compositing::WebGL::WebGLVersion::WebGL2, {}, { 1, 1 }));
 

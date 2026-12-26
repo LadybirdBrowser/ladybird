@@ -44,12 +44,12 @@ endpoint CompositorWebContentServer
     // A display list, a visual context tree, a canvas 2D stream and a staged rasterization draw the image frames
     // that are registered under the ids they name. An image frame registered under an id that names another one
     // takes its place.
-    register_image_frames(Vector<Compositing::DisplayListImageFrameResource> image_frames) =|
-    unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
+    [RustReceiver] register_image_frames(Vector<Compositing::DisplayListImageFrameResource> image_frames) =|
+    [RustReceiver] unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
     // An encoded image is registered like an image frame. The compositor has it decoded, over the channel to the image
     // decoder, while a display list draws it: a still image at the size its draws need, and the frames of an animated
     // image as their time comes.
-    register_encoded_images(Vector<Compositing::EncodedImageResource> images) =|
+    [RustReceiver] register_encoded_images(Vector<Compositing::EncodedImageResource> images) =|
     // Answers once the image is decoded, or cannot be. The reduction is for an image that no display list draws yet.
     [RustReceiver] decode_still_image(Compositing::ImageFrameResourceId image_id, u8 reduction_denominator) => async (bool is_decoded)
     // The size of the pixels the image has, which is empty for one that has none.
@@ -96,10 +96,10 @@ endpoint CompositorWebContentServer
     // The pixels come back as premultiplied BGRA8888 rows of the size answered, in sRGB.
     [RustReceiver, RustSender] get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect, Core::AnonymousBuffer pixels) => (Gfx::IntSize size, bool origin_clean)
 
-    // A display list is rasterized with the fonts and the registered image frames staged for it under a token that the
+    // A display list is rasterized with the image frames that are registered, and the fonts staged for it under a token that the
     // next rasterize_display_list, rasterize_display_list_without_reply or create_snapshot names. The first two rasterize
     // it into the target bitmap. The bitmap holds the raster for every message that comes after them.
-    stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Vector<Compositing::ImageFrameResourceId> image_frame_ids, Optional<Gfx::ShareableBitmap> target_bitmap) =|
+    stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription> fonts, Optional<Gfx::ShareableBitmap> target_bitmap) =|
     [RustReceiver, RustSender] rasterize_display_list(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) => (bool success)
     [RustReceiver, RustSender] rasterize_display_list_without_reply(u64 token, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) =|
     // The compositor rasterizes the display list into a snapshot of the size as this message arrives, and keeps it until

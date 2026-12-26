@@ -26,16 +26,6 @@ pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_image(frame: *con
     ImageVerdict::of(&unsafe { ImageFrameHandle::retain(frame) }).as_image
 }
 
-/// Whether force-dark inverts the image drawn as a fill.
-///
-/// # Safety
-/// `frame` must point to a live `Gfx::DecodedImageFrame`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_fill_image(frame: *const c_void) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    ImageVerdict::of(&unsafe { ImageFrameHandle::retain(frame) }).as_fill
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn ladybird_web_force_dark_canvas_is_already_dark(red: u8, green: u8, blue: u8) -> bool {
     crate::force_dark::canvas_is_already_dark(libgfx_rust::Color::from_rgb(red, green, blue))

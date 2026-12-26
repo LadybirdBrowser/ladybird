@@ -21,6 +21,7 @@ use crate::prepared_web_content::{
     PreparedVisualContextUpdate, PreparedWebContentMessage, Rasterization, RasterizationFailure,
 };
 use crate::raster_host::SharedMemory;
+use crate::resources::DrawnResources;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::webgl::host::{ContextOptions, MappedMemory};
 use crate::webgl::replay::ReplayError;
@@ -60,17 +61,17 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState,
     InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
     PrepareRemoteDescendantsForScreenshotResponse, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
-    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas,
-    ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds,
-    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
-    ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
+    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, RegisterEncodedImages,
+    RegisterImageFrames, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
     SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
     StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
     StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, SynchronizeForTesting,
     SynchronizeForTestingResponse, TakeInputTraceForTesting, TakeInputTraceForTestingResponse,
     TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread,
-    TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState,
-    UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
+    TakeWheelEventFromMainThreadResponse, UnregisterImageFrame, UpdateCanvas2dStream, UpdateDisplayList,
+    UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
     WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
     WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
     WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
@@ -80,16 +81,18 @@ use libcompositing_rust::ipc_types::render_clock_server::messages::{
     RequestClockTick, RequestWorkerDisplayTick, RequestWorkerDisplayTickResponse,
 };
 use libcompositing_rust::ipc_types::{
-    Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind, Compositing_WebGL_WebGLVersion,
-    Compositing_WheelEventAnswer as WheelEventAnswer, Compositing_WheelStepLetThrough as WheelStepLetThrough,
-    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, compositor_control_server,
-    compositor_presentation_server, compositor_web_content_server, render_clock_server,
+    Compositing_DisplayListImageFrameResource, Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind,
+    Compositing_WebGL_WebGLVersion, Compositing_WheelEventAnswer as WheelEventAnswer,
+    Compositing_WheelStepLetThrough as WheelStepLetThrough,
+    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, Gfx_DecodedImageFrame,
+    compositor_control_server, compositor_presentation_server, compositor_web_content_server, render_clock_server,
 };
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
     PinchEvent, ScrollRequest,
 };
 use libcore_rust::process::terminate_immediately;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{Color, FloatPoint, IntRect, IntSize};
 use libipc_rust::{DecodeError, DispatchError, EncodedMessage, EndpointMessage, Misbehavior};
 use std::io::Write;
@@ -356,7 +359,12 @@ impl MessagesFromWebContent<'_> {
             }
             Err(RasterizationFailure::Skip(reason)) => return not_rasterized(reason),
         };
-        if !raster.staged_rasterization_has_resources(client, token, &storage.summary().font_ids, &image_frame_ids) {
+        let resources = DrawnResources::default();
+        if !raster.staged_rasterization_has_fonts(client, token, &storage.summary().font_ids)
+            || !raster
+                .resources()
+                .take_registered_image_frames(&resources, self.client_id, &image_frame_ids)
+        {
             return not_rasterized("Display list draws resources that were not staged for it");
         }
         let time_ns = self.now.nanoseconds();
@@ -368,7 +376,7 @@ impl MessagesFromWebContent<'_> {
             let surface = raster.surface_shown_by_canvas(self.client_id, canvas_id)?;
             Some(surface)
         };
-        let success = raster.rasterize_staged(client, token, snapshot, |painter| {
+        let success = raster.rasterize_staged(client, token, snapshot, &resources, |painter| {
             let frame = ReplayFrame {
                 scroll_offsets: &scroll_offsets,
                 current_video_frame: &current_video_frame,
@@ -395,6 +403,12 @@ impl MessagesFromWebContent<'_> {
         });
         Ok(success)
     }
+}
+
+pub(super) fn receive_image_frame(frame: Gfx_DecodedImageFrame) -> Result<ImageFrameHandle, Misbehavior> {
+    ImageFrameHandle::receive(frame).ok_or(Misbehavior(
+        "WebContent sent an image frame that does not hold what it says",
+    ))
 }
 
 fn misbehavior(error: ReplayError) -> Misbehavior {
@@ -437,7 +451,8 @@ impl DisplayListUpdateReceiver for MessagesFromWebContent<'_> {
     }
 
     fn take_registered_image_frames(&self, context: CompositorContextId, frames: &[u64]) -> bool {
-        self.core.raster().take_registered_image_frames(context, frames)
+        let resources = self.core.raster().resources();
+        resources.take_registered_image_frames(&resources.page_of(context), self.client_id, frames)
     }
 
     fn install_display_list_update(
@@ -555,11 +570,12 @@ impl MessagesFromWebContent<'_> {
         if !self.context_is_owned_by_sender(context_id)? {
             return Ok(());
         }
-        if !self
-            .core
-            .raster()
-            .take_registered_image_frames(context_id, &update.image_frame_ids)
-        {
+        let resources = self.core.raster().resources();
+        if !resources.take_registered_image_frames(
+            &resources.page_of(context_id),
+            self.client_id,
+            &update.image_frame_ids,
+        ) {
             let _ = writeln!(
                 std::io::stderr(),
                 "Compositor: Dropping visual context tree update that draws image frames that are not registered"
@@ -611,6 +627,27 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     ) -> Result<(), Misbehavior> {
         self.core
             .bring_video_sink_up_to_date(self.client_id, message.video_sink_handle, reply);
+        Ok(())
+    }
+
+    fn register_image_frames(&mut self, message: RegisterImageFrames) -> Result<(), Misbehavior> {
+        for Compositing_DisplayListImageFrameResource { id, frame } in message.image_frames {
+            let frame = receive_image_frame(frame)?;
+            let resources = self.core.raster().resources();
+            resources.register_image_frame(self.client_id, id.0, frame.size(), Some(frame));
+        }
+        Ok(())
+    }
+
+    fn unregister_image_frame(&mut self, message: UnregisterImageFrame) -> Result<(), Misbehavior> {
+        self.core.unregister_image(self.client_id, message.image_frame_id.0);
+        Ok(())
+    }
+
+    fn register_encoded_images(&mut self, message: RegisterEncodedImages) -> Result<(), Misbehavior> {
+        for image in message.images {
+            self.core.register_encoded_image(self.client_id, image)?;
+        }
         Ok(())
     }
 
@@ -915,9 +952,9 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     }
 
     fn capture_image_frame(&mut self, message: CaptureImageFrame) -> Result<(), Misbehavior> {
-        let raster = self.core.raster();
-        if raster
-            .image_frame_size_for_capture(self.client_id, message.image_frame_id)
+        let resources = self.core.raster().resources();
+        if resources
+            .image_frame(self.client_id, message.image_frame_id.0)
             .is_none()
         {
             return Err(Misbehavior(
@@ -1585,9 +1622,7 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
     fn create_context(&mut self, message: CreateContext) -> Result<CreateContextResponse, Misbehavior> {
         let client = client_of_connection(message.web_content_connection_id);
         if self.core.display_list_chunk_stores.has_client(client) {
-            self.core
-                .host
-                .create_raster_targets_of_context(message.context_id, client);
+            self.core.raster().create_targets_of_context(message.context_id);
             self.core
                 .create_context(message.context_id, message.page_id, client, self.now);
         } else {
