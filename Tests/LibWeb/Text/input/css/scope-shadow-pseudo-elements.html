@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            ".host",
+            "::part(label)",
+            ".host::part(label):hover",
+            "::slotted(span)",
+            "slot::slotted(.label)",
+            ".host, ::part(label)",
+            ".host, ::slotted(*)",
+            ":is(.host, ::part(label))",
+        ]) {
+            for (const prelude of [`(${selector})`, `(.root) to (${selector})`]) {
+                const rule = `@scope ${prelude} { .child { color: red } }`;
+                sheet.replaceSync(rule);
+                const topLevel = sheet.cssRules.length;
+                sheet.replaceSync(`.outer { ${rule} }`);
+                println(`${prelude} => top level: ${topLevel}, nested: ${sheet.cssRules[0].cssRules.length}`);
+            }
+        }
+        sheet.replaceSync(".host::part(label) {} slot::slotted(span) {}");
+        println(`ordinary style rules: ${sheet.cssRules.length}`);
+    });
+</script>

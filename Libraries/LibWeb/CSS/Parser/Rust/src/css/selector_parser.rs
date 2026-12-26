@@ -910,7 +910,10 @@ impl<'a> SelectorParser<'a> {
                 selector.argument_selector_list =
                     self.parse_selector_list(values, selector_type, SelectorParsingMode::Standard)?;
                 if parameter_type == PseudoClassParameterType::SelectorList
-                    && selector.argument_selector_list.iter().any(contains_pseudo_element)
+                    && selector
+                        .argument_selector_list
+                        .iter()
+                        .any(CompiledSelector::contains_pseudo_element)
                 {
                     return Err(());
                 }
@@ -1346,15 +1349,6 @@ impl<'a> SelectorParser<'a> {
     }
 }
 
-fn contains_pseudo_element(selector: &CompiledSelector) -> bool {
-    selector.compound_selectors().iter().any(|compound| {
-        compound
-            .simple_selectors
-            .iter()
-            .any(|simple| matches!(simple, SimpleSelector::PseudoElement(_)))
-    })
-}
-
 fn normalize_pseudo_element_transitions<const COMPOUNDS: usize>(
     compounds: SmallVec<[CompoundSelector; COMPOUNDS]>,
 ) -> SmallVec<[CompoundSelector; COMPOUNDS]> {
@@ -1522,9 +1516,7 @@ impl ParsedSelectorTree {
     }
 
     pub(crate) fn contains_pseudo_element(&self) -> bool {
-        self.selectors
-            .iter()
-            .any(|selector| super::selector_tree::target_pseudo_element(selector).is_some())
+        self.selectors.iter().any(CompiledSelector::contains_pseudo_element)
     }
 
     pub fn is_empty(&self) -> bool {
