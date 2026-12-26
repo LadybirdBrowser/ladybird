@@ -134,7 +134,10 @@ void WindowControlButton::set_round(bool is_round)
 
 void WindowControlButton::paintEvent(QPaintEvent* event)
 {
+    auto const& chrome = Theme::chrome(*this);
     if (!m_is_round) {
+        if (chrome.tab_background.isValid())
+            QPainter(this).fillRect(rect(), chrome.tab_background);
         QToolButton::paintEvent(event);
         return;
     }
@@ -142,7 +145,6 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
     QRectF circle { static_cast<qreal>(width() - ROUND_BUTTON_SIZE), (height() - ROUND_BUTTON_SIZE) / 2.0, ROUND_BUTTON_SIZE, ROUND_BUTTON_SIZE };
-    auto const& chrome = Theme::chrome(*this);
     auto is_hovered = isDown() || underMouse();
     auto is_close_hovered = m_type == ControlButton::Close && is_hovered;
     painter.setPen(Qt::NoPen);
@@ -156,6 +158,8 @@ void WindowControlButton::paintEvent(QPaintEvent* event)
 
     auto inactive = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive;
     auto glyph_color = inactive ? chrome.muted : chrome.icon;
+    if (chrome.toolbar_text.isValid())
+        glyph_color = chrome.text; // The round button uses the address field's background.
     if (is_close_hovered)
         glyph_color = ChromeStyle::chrome_destructive_text();
 

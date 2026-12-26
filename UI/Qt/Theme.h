@@ -57,6 +57,7 @@ struct ChromeColors {
     QColor sidebar {};
     QColor toolbar_text {};
     QColor tab_text {};
+    QColor tab_background {};
     QColor tab_background_text {};
 };
 
