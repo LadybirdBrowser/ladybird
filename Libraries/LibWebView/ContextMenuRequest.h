@@ -67,6 +67,8 @@ struct ContextMenuRequest {
     // The image has pixels, which the page copies when asked to.
     bool image_can_be_copied { false };
     Optional<Web::MediaContextMenu> media;
+    Optional<String> overriding_extension;
+    bool hide_default_items { false };
     Vector<ExtensionMenu> extension_menus;
 };
 

@@ -46,6 +46,7 @@
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/CrashReportReviewWidget.h>
 #include <UI/Qt/FindInPageWidget.h>
+#include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/ReportReview.h>
 #include <UI/Qt/ScreenshotViewer.h>
@@ -3382,6 +3383,10 @@ QPoint WebContentView::map_point_to_global_position(Gfx::IntPoint position) cons
 
 void WebContentView::did_request_context_menu(WebView::ContextMenuRequest const& request)
 {
+    if (request.hide_default_items && request.extension_menus.is_empty()) {
+        HubConnection::the().async_view_hide_extension_menu(view_id(), request.id);
+        return;
+    }
     auto& menu = create_context_menu(*this, request);
     execute_context_menu_later(m_context_menu, menu, map_point_to_global_position(request.widget_position));
 }

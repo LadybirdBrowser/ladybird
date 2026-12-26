@@ -187,6 +187,11 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ("management", Rank::Sensitive, "Manage your other extensions"),
     ("menus", Rank::Other, "Add menu items"),
     (
+        "menus.overrideContext",
+        Rank::Other,
+        "Customize the menus of its own pages",
+    ),
+    (
         "nativeMessaging",
         Rank::Sensitive,
         "Exchange messages with other programs on your computer",

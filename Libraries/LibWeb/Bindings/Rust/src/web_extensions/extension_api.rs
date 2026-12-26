@@ -26,6 +26,7 @@ use crate::bindings::conversions::{BufferSource, to_usv_string, window_proxy_of_
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::current_settings_object;
+use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::realm_data::{realm_data, weak_map_in};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::web_native;
@@ -267,6 +268,17 @@ fn control_filter(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
             ErrorKind::RangeError,
             Utf16String::from_utf8("The data is too long"),
         );
+    }
+    Ok(Value::UNDEFINED)
+}
+
+fn override_context_menu(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let options = vm.argument(0).to_utf16_string(vm)?;
+    if let Some(realm) = vm.current_realm()
+        && let Some(window) = window_from_global_object(realm.global_object())
+        && let Some(document) = window.associated_document_if_any()
+    {
+        crate::page::pointers::override_context_menu(&document, options);
     }
     Ok(Value::UNDEFINED)
 }
@@ -690,6 +702,15 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
                 web_native!(compile_tab_url_filter),
                 2,
                 &PropertyKey::from_utf8("compileTabUrlFilter"),
+                Some(realm),
+                None,
+                None,
+            )));
+            arguments.push(Value::from_object(RawNativeFunction::create(
+                vm,
+                web_native!(override_context_menu),
+                1,
+                &PropertyKey::from_utf8("overrideContextMenu"),
                 Some(realm),
                 None,
                 None,

@@ -131,6 +131,8 @@ pub struct MenuContext<'a> {
     pub location: MenuLocation<'a>,
     /// The view containing the document. The browser's own tab, bookmark and button menus have none.
     pub view_type: Option<&'a str>,
+    /// The document that overrode its menu to point to a tab or bookmark.
+    pub original_view_url: Option<&'a str>,
     pub page_url: &'a str,
     /// The URL of the document in a frame that the menu is for, and the ID of the frame. The menu of the page itself
     /// has none, and frame ID 0.
@@ -196,6 +198,9 @@ impl MenuContext<'_> {
     fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess) {
         if let Some(view_type) = self.view_type {
             info.insert("viewType".to_owned(), json!(view_type));
+        }
+        if let Some(url) = self.original_view_url {
+            info.insert("frameUrl".to_owned(), json!(url));
         }
         if let MenuLocation::Bookmark(id) = self.location {
             info.insert("bookmarkId".to_owned(), json!(id));
@@ -614,6 +619,7 @@ impl ExtensionMenus {
         let contexts = context.contexts();
         // NB: As in other browsers, the patterns of documents match the document that the menu is for.
         let document_url = parse_url(context.frame_url.unwrap_or(context.page_url));
+        let original_view_url = context.original_view_url.and_then(parse_url);
         let target_urls: Vec<_> = [context.link_url, context.src_url]
             .into_iter()
             .flatten()
@@ -631,14 +637,20 @@ impl ExtensionMenus {
             if !item.view_types.is_empty() && !context.view_type.is_some_and(|name| item.view_types.contains(&name)) {
                 return false;
             }
-            // The bookmark menu has neither a document nor a target URL for matching patterns.
-            if matches!(context.location, MenuLocation::Bookmark(_)) {
-                return true;
+            // With viewTypes, documentUrlPatterns applies to the document that opened the menu,
+            // even if the extension chose the context of a tab or a bookmark.
+            let bookmark = matches!(context.location, MenuLocation::Bookmark(_));
+            if let Some(patterns) = &item.document_patterns {
+                if !item.view_types.is_empty() && context.original_view_url.is_some() {
+                    if !original_view_url.as_ref().is_some_and(|url| patterns.matches(url)) {
+                        return false;
+                    }
+                } else if !bookmark && !document_url.as_ref().is_some_and(|url| patterns.matches(url)) {
+                    return false;
+                }
             }
-            item.document_patterns
-                .as_ref()
-                .is_none_or(|patterns| document_url.as_ref().is_some_and(|url| patterns.matches(url)))
-                && item
+            bookmark
+                || item
                     .target_patterns
                     .as_ref()
                     .is_none_or(|patterns| target_urls.iter().any(|url| patterns.matches(url)))
@@ -787,6 +799,7 @@ mod tests {
     const PAGE: MenuContext = MenuContext {
         location: MenuLocation::Page,
         view_type: Some("tab"),
+        original_view_url: None,
         page_url: "https://a.example/",
         frame_url: None,
         frame_id: 0,

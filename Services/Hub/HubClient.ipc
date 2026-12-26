@@ -380,6 +380,8 @@ struct WebView::ContextMenuRequest {
     Optional<URL::URL> resource_url;
     bool image_can_be_copied;
     Optional<Web::MediaContextMenu> media;
+    Optional<String> overriding_extension;
+    bool hide_default_items;
     Vector<WebView::ExtensionMenu> extension_menus;
 }
 

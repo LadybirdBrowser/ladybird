@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Toolbar button menu test extension",
     "version": "1.0",
-    "permissions": ["menus"],
+    "permissions": ["menus", "menus.overrideContext"],
     "action": {
         "default_title": "Button menu"
     },

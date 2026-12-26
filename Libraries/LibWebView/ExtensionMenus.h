@@ -14,18 +14,18 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
-// The Hub's side of the menus API of extensions, also called contextMenus: which items of extensions a context menu of a
-// tab shows, and what a click on one of them does.
+// The Hub's side of the menus API of extensions, also called contextMenus. It determines the
+// extension items of a context menu and what a click on one of them does.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
 namespace WebView::ExtensionMenus {
 
 // The page is about to ask the view for a context menu for the document of the navigable, see menus_for().
-void page_will_request_context_menu(ViewImplementation&, WebContentPage const&, Web::HTML::CrossProcessId navigable_id, String link_text = {});
+void page_will_request_context_menu(ViewImplementation&, WebContentPage const&, Web::HTML::CrossProcessId navigable_id, String extension_options, String link_text = {});
 
 // The items of extensions that the context menu of the view shows, which the view keeps, with what the menu is for,
 // until the next menu opens. The page that last asked for a menu is the one that the menu is for. The selected text is
 // from the page that the request for it went to, and without that page extensions do not see it.
-Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&, Optional<String> const& selected_text, Optional<Web::PageId> selection_page);
+Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest&, Optional<String> const& selected_text, Optional<Web::PageId> selection_page);
 
 // The items for the menu of the tab itself or, given an extension ID, of its toolbar button.
 WEBVIEW_API Vector<ExtensionMenu> tab_menu_for(ViewImplementation&, Optional<StringView> button_of = {});

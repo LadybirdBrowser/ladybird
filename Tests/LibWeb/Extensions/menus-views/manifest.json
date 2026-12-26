@@ -2,7 +2,7 @@
     "manifest_version": 2,
     "name": "Menus in extension views",
     "version": "1",
-    "permissions": ["menus"],
+    "permissions": ["menus", "menus.overrideContext", "tabs", "bookmarks"],
     "browser_action": {},
     "sidebar_action": { "default_panel": "view.html?sidebar" },
     "web_accessible_resources": ["controller.html"]

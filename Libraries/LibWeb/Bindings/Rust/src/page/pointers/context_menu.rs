@@ -17,7 +17,8 @@ use libweb_rust::html::context_menu::{self, ContextMenuPosition};
 use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
 
 use super::contact::PointerInputOutcome;
-use super::{Pointers, dom_node, is_fully_active};
+use super::{Pointers, dom_node, is_fully_active, pointers_of_document};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::page::state::PageState;
@@ -34,6 +35,8 @@ pub(crate) struct ContextMenu {
     /// Where the menu opens in the layout viewport.
     pub(super) viewport_position: FfiCssPixelPoint,
     pub(super) is_opened_by_mouse: bool,
+    /// The raw word of the extension's menus.overrideContext() options, given to C++, or 0 for none.
+    pub(super) extension_options: usize,
 }
 
 /// Laid out as ContextMenuTarget in Page/Pointers.h.
@@ -61,6 +64,7 @@ impl ContextMenu {
             position: FfiCssPixelPoint::default(),
             viewport_position: FfiCssPixelPoint::default(),
             is_opened_by_mouse: false,
+            extension_options: 0,
         }
     }
 
@@ -91,7 +95,36 @@ impl ContextMenu {
     }
 }
 
+#[derive(Default)]
+pub(super) struct ContextMenuEvent {
+    options: Option<Utf16String>,
+}
+
+/// The last call by the extension document that is handling the event determines its menu.
+pub(crate) fn override_context_menu(document: &CppDocument, options: Utf16String) {
+    let document = DomNode::from(document.cell());
+    if let Some(pointers) = pointers_of_document(document)
+        && pointers.is_active_document(document)
+        && let Some(mut event) = pointers.context_menu_event.take()
+    {
+        event.options = Some(options);
+        pointers.context_menu_event.set(Some(event));
+    }
+}
+
 impl Pointers {
+    // Associate an override with just this dispatch, including when script handles another event
+    // recursively. Only a menu that actually opens gives the options to C++.
+    pub(super) fn dispatch_context_menu<T>(&self, dispatch: impl FnOnce() -> T) -> (T, Option<Utf16String>) {
+        let outer = self.context_menu_event.replace(Some(ContextMenuEvent::default()));
+        let result = dispatch();
+        let event = self
+            .context_menu_event
+            .replace(outer)
+            .expect("a contextmenu event is in progress");
+        (result, event.options)
+    }
+
     /// Selects what `menu` is about where the mouse opened it: the text of `link`, if there is one, or else the misspelled
     /// word or the text there. Runs script.
     pub(super) fn select_text_for_context_menu(
@@ -151,7 +184,9 @@ impl Pointers {
         let Some(document) = self.active_document.get() else {
             return;
         };
-        let Some(element) = context_menu::maybe_open_keyboard_context_menu(cx, document.cell(), modifiers) else {
+        let (element, options) = self
+            .dispatch_context_menu(|| context_menu::maybe_open_keyboard_context_menu(cx, document.cell(), modifiers));
+        let Some(element) = element else {
             return;
         };
         // SAFETY: The element is connected, so the document keeps it alive.
@@ -165,6 +200,7 @@ impl Pointers {
             document: document.as_ptr(),
             target: element.as_ptr(),
             viewport_position: context_menu::keyboard_context_menu_position(cx, document.cell(), element.cell()).into(),
+            extension_options: options.map_or(0, |json| json.into_raw()),
             ..ContextMenu::none()
         };
     }

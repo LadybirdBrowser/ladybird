@@ -26,6 +26,6 @@ enum class ExtensionMenuLocation {
 };
 
 // Include the extensions' items and keep them up to date while the menu is open.
-void add_extension_menus(QMenu&, RemoteView&, ExtensionMenuLocation, Vector<WebView::ExtensionMenu> const&, u64 request_id = 0);
+void add_extension_menus(QMenu&, RemoteView&, ExtensionMenuLocation, Vector<WebView::ExtensionMenu> const&, u64 request_id = 0, Optional<String> overriding_extension = {});
 
 }
