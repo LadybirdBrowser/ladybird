@@ -2079,6 +2079,14 @@
         return validated;
     }
 
+    function dnsArguments(args) {
+        const hostname = args[0];
+        const flags = args[1] ?? [];
+        const error = "dns.resolve() takes a hostname and a list of flags";
+        if (typeof hostname !== "string" || !ArrayIsArray(flags)) throw new TypeErrorConstructor(error);
+        return [hostname, checkedStrings(flags, error)];
+    }
+
     function identityArguments(args) {
         const details = args[0];
         if (args.length !== 1 || details === null || typeof details !== "object" || ArrayIsArray(details))
@@ -3692,7 +3700,12 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
         if (hasPermission("dns")) {
             api.dns = {
-                resolve: hubFunctions("dns")("resolve", args => [args[0], args[1] ?? []]),
+                resolve: hubFunctions("dns")(
+                    "resolve",
+                    atMostArguments("dns.resolve", 2, dnsArguments, false),
+                    null,
+                    isChrome
+                ),
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/search
