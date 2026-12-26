@@ -209,7 +209,7 @@ impl CSSStyleProperties {
         _: &BrandedCallContext<'_>,
         property: &CSSPropertyAccessor,
     ) -> WebIdlResult<Utf16String> {
-        Ok(self.declaration.get_by_id(property.property))
+        Ok(self.declaration.get_by_id(property.property, property.property_name))
     }
 
     pub(crate) fn set_property_value(

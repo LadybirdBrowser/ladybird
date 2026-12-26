@@ -367,6 +367,22 @@ impl RetainedStyleValue {
         ak::Utf16String::from_utf16(&sink.into_utf16())
     }
 
+    /// The text of a declaration read by a possibly prefixed property name.
+    pub fn serialize_for_property(&self, mode: u8, name: &ak::Utf16String) -> ak::Utf16String {
+        let StyleValueData::Shorthand(shorthand) = self.data() else {
+            return self.serialize(mode);
+        };
+        let mut sink = TextSink::new();
+        crate::css::serialize::serialize_shorthand(
+            &mut sink,
+            self.data(),
+            shorthand,
+            SerializationMode::from_ffi(mode),
+            Some(name),
+        );
+        ak::Utf16String::from_utf16(&sink.into_utf16())
+    }
+
     pub fn is_transformation(&self) -> bool {
         matches!(self.data(), StyleValueData::Transformation(_))
     }

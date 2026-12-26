@@ -50,7 +50,7 @@ impl ComputedDeclarations {
         self.declarations
             .property_value(on_main_thread(), self.element(), property_id, name)
             .map_or_else(Utf16String::default, |value| {
-                RetainedStyleValue::serialize(&value, SERIALIZATION_MODE_RESOLVED_VALUE)
+                RetainedStyleValue::serialize_for_property(&value, SERIALIZATION_MODE_RESOLVED_VALUE, name)
             })
     }
 }
@@ -246,7 +246,7 @@ impl DeclaredDeclarations {
         self.block
             .cssom_declaration(property_id, name)
             .map_or_else(Utf16String::default, |(value, _)| {
-                value.serialize(SERIALIZATION_MODE_NORMAL)
+                value.serialize_for_property(SERIALIZATION_MODE_NORMAL, name)
             })
     }
 }
@@ -395,7 +395,7 @@ impl CSSStyleDeclaration {
             return rule.native_rule().descriptor_property_value(*at_rule, &name);
         }
         let (_, property_id) = property_from_name(&name).expect("the bindings know the property");
-        self.get_by_id(CSSPropertyID(property_id))
+        self.supported_property_value(property_id, &name)
     }
 
     /// Sets the property or descriptor, whose name is one the bindings know.
@@ -403,9 +403,18 @@ impl CSSStyleDeclaration {
         self.set_property_impl(Utf16String::from_utf8(name), value, Utf16String::default())
     }
 
+    // NB: Legacy aliases can have different syntax from the standard property.
+    fn alias_name(name: &'static str) -> Utf16String {
+        if name.starts_with('-') {
+            Utf16String::from_utf8(name)
+        } else {
+            Utf16String::default()
+        }
+    }
+
     /// The value of the CSS property `property`, of a declaration that is a CSSStyleProperties.
-    pub(crate) fn get_by_id(&self, property: CSSPropertyID) -> Utf16String {
-        self.supported_property_value(property.0, &Utf16String::default())
+    pub(crate) fn get_by_id(&self, property: CSSPropertyID, name: &'static str) -> Utf16String {
+        self.supported_property_value(property.0, &Self::alias_name(name))
     }
 
     /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertyvalue
@@ -430,12 +439,7 @@ impl CSSStyleDeclaration {
             return Err(no_modification_allowed(COMPUTED_STYLE_MESSAGE));
         };
         // NB: Step 2 has nothing to do for a property that the caller names by its ID.
-        // NB: Legacy aliases can have different syntax from the standard property.
-        let name = if name.starts_with('-') {
-            Utf16String::from_utf8(name)
-        } else {
-            Utf16String::default()
-        };
+        let name = Self::alias_name(name);
         declared.set_supported_property(property.0, &name, &value, &Utf16String::default());
         Ok(())
     }
@@ -530,8 +534,8 @@ impl CSSStyleDeclaration {
             return Ok(rule.native_rule().descriptor_property_value(*at_rule, &property));
         }
         Ok(
-            property_from_name(&property).map_or_else(Utf16String::default, |(name, id)| {
-                self.supported_property_value(id, &name)
+            property_from_name(&property).map_or_else(Utf16String::default, |(_, id)| {
+                self.supported_property_value(id, &property)
             }),
         )
     }
@@ -583,7 +587,7 @@ impl CSSStyleDeclaration {
             // NB: The spec doesn't reject invalid property names, it just lets them pass through. Attempting to remove
             //     a non-existent property is a no-op.
             Self::Declared(declared) => Ok(property_from_name(&property)
-                .map_or_else(Utf16String::default, |(name, id)| declared.remove_property(id, &name))),
+                .map_or_else(Utf16String::default, |(_, id)| declared.remove_property(id, &property))),
         }
     }
 

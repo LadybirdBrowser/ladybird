@@ -1816,21 +1816,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 sink.push_ascii(")");
             }
         }
-        StyleValueData::Shorthand(shorthand_payload) => {
-            let ShorthandPayload {
-                shorthand_property,
-                sub_properties,
-                values,
-            } = &**shorthand_payload;
-            serialize_shorthand(
-                sink,
-                value,
-                *shorthand_property,
-                sub_properties.as_slice(),
-                values,
-                mode,
-            );
-        }
+        StyleValueData::Shorthand(shorthand) => serialize_shorthand(sink, value, shorthand, mode, None),
         StyleValueData::ColorFunction(color_function_payload) => {
             let ColorFunctionPayload {
                 color_base,
@@ -2851,17 +2837,19 @@ fn gap_decoration_values_equal(first: &[&StyleValueData], second: &[&StyleValueD
 }
 
 /// Serialize shorthand values directly from their native longhands.
-fn serialize_shorthand(
+pub(crate) fn serialize_shorthand(
     sink: &mut TextSink,
     whole_value: &StyleValueData,
-    shorthand_property: u16,
-    sub_properties: &[u16],
-    values: &crate::css::style_value::RetainedStyleValueDataList,
+    shorthand: &ShorthandPayload,
     mode: SerializationMode,
+    property_name: Option<&ak::Utf16String>,
 ) {
     use crate::css::property_metadata::{POSITIONAL_VALUE_LIST_SHORTHANDS, property_id, property_initial_value};
     use crate::css::style_compute::{expand_shorthands_with, value_is_css_wide_keyword};
 
+    let shorthand_property = shorthand.shorthand_property;
+    let sub_properties = shorthand.sub_properties.as_slice();
+    let values = &shorthand.values;
     // If all the longhands are the same CSS-wide keyword, just return that once.
     let mut built_in_keyword: Option<u16> = None;
     let mut all_same_keyword = true;
@@ -3168,6 +3156,7 @@ fn serialize_shorthand(
                 }
                 sink.push_sink(part);
             }
+            parts.len()
         };
         let mut horizontal = Vec::with_capacity(4);
         let mut vertical = Vec::with_capacity(4);
@@ -3179,13 +3168,21 @@ fn serialize_shorthand(
         let horizontal: [TextSink; 4] = horizontal.try_into().ok().unwrap();
         let vertical: [TextSink; 4] = vertical.try_into().ok().unwrap();
         let mut horizontal_sink = TextSink::new();
-        serialize_radius(&mut horizontal_sink, &horizontal);
+        let horizontal_count = serialize_radius(&mut horizontal_sink, &horizontal);
         let mut vertical_sink = TextSink::new();
         serialize_radius(&mut vertical_sink, &vertical);
         sink.push_sink(&horizontal_sink);
         if !horizontal_sink.content_equals(&vertical_sink) {
             sink.push_ascii(" / ");
             sink.push_sink(&vertical_sink);
+        } else if horizontal_count == 2
+            && property_name.is_some_and(|name| name.as_units().eq_ignore_ascii_case("-webkit-border-radius"))
+        {
+            // INTEROP: Two values in -webkit-border-radius would parse as the horizontal and
+            //          vertical radii of every corner. Like WebKit, repeat the first value so
+            //          alternating corners survive a round trip through the alias.
+            sink.push_ascii(" ");
+            sink.push_sink(&horizontal[0]);
         }
         return;
     }
