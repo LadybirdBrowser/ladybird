@@ -712,8 +712,12 @@ private:
 
     void initialize_page_options();
     void initialize_extensions(ProfileOwnership);
-    void did_load_extension(NonnullRefPtr<Extension> const&);
-    void load_installed_extension(StringView id, String const& error_title);
+    enum class ExtensionLoadEvent {
+        None,
+        Installed,
+    };
+    void did_load_extension(NonnullRefPtr<Extension> const&, ExtensionLoadEvent = ExtensionLoadEvent::None);
+    void load_installed_extension(StringView id, String const& error_title, ExtensionLoadEvent);
     ErrorOr<void, String> did_change_private_browsing_allowed(StringView id, ErrorOr<InstalledExtensionChange, String>);
     void clear_site_data_of_forgotten_extensions();
 

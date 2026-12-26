@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage, messages } = messageQueue();
+        const { uuid, id: observer } = JSON.parse(await internals.loadTestExtension("management"));
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/events.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+
+        const { id } = JSON.parse(await internals.loadTestExtension("history"));
+        const listed = async () => {
+            iframe.contentWindow.postMessage(id, "*");
+            return (await nextMessage(message => "listed" in message)).listed;
+        };
+        // Use the reply to getAll() to wait for all the events from the preceding change.
+        const info = await listed();
+        await internals.restartExtensionAsAtBrowserStart(id);
+        await listed();
+        const events = () => messages.filter(message => message.info?.id === id);
+        println(`events after restart: ${events().map(event => event.name)}`);
+        await internals.forgetExtensionAndLoadAgain(id);
+        await listed();
+        await internals.unloadExtension(id);
+        println(`gone from getAll: ${(await listed()) === null}`);
+        for (const event of events()) {
+            println(`${event.name}: ${event.info.name}, ${event.info.version}, ${event.info.permissions}, ${event.info.installType}`);
+            println(`same as getAll: ${JSON.stringify(event.info) === JSON.stringify(info)}`);
+        }
+        await internals.unloadExtension(observer);
+    });
+</script>
