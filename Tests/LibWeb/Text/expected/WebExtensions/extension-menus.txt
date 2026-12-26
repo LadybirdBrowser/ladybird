@@ -10,6 +10,15 @@ probe tab: undefined
 probe bookmark: undefined
 update missing: error: Cannot find menu item with id missing
 getTargetElement: null
+unknown context: TypeError
+numeric id: TypeError
+invalid callback: TypeError
+extra callback: TypeError
+update ID: TypeError
+unknown update key: TypeError
+extra update argument: TypeError
+array: TypeError
+omitted callback: undefined
 without host access: Everywhere
 link: Open %s
 onShown page: true, link: https://a.example/, IDs: link

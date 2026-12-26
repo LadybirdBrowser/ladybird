@@ -3659,17 +3659,30 @@
         // onClicked listener. Manifest V3 requires this even without a background page.
         const nonPersistent =
             bootstrap.manifest.manifest_version !== 2 || bootstrap.manifest.background?.persistent === false;
+        const updateKeys = [
+            "type",
+            "icons",
+            "title",
+            "checked",
+            "contexts",
+            "viewTypes",
+            "visible",
+            "onclick",
+            "parentId",
+            "documentUrlPatterns",
+            "targetUrlPatterns",
+            "enabled",
+        ];
+        const createKeys = [...updateKeys, "id", "command"];
         // A copy of the properties of an item without its onclick, which the page keeps itself, and with the ID that the
         // page chose for an item without one.
         const propertiesOf = (method, properties, onclickOf) => {
-            if (properties === null || typeof properties !== "object")
-                throw new TypeErrorConstructor("The properties are not an object");
-            const copy = {};
-            const keys = ObjectKeys(properties);
-            for (let i = 0; i < keys.length; ++i) {
-                if (keys[i] !== "onclick") copy[keys[i]] = properties[keys[i]];
-            }
-            const onclick = properties.onclick;
+            const keys = method === "create" ? createKeys : updateKeys;
+            const copy = {
+                __proto__: null,
+                ...queryObject([properties], `menus.${method}`, keys, `${method}Properties`),
+            };
+            const onclick = copy.onclick;
             if (onclick !== undefined && onclick !== null) {
                 if (typeof onclick !== "function") throw new TypeErrorConstructor("onclick is not a function");
                 if (nonPersistent)
@@ -3692,8 +3705,15 @@
             ACTION_MENU_TOP_LEVEL_LIMIT: 6,
             // NB: create() returns the ID of the item, and calls its callback once the Hub made the item.
             create(createProperties, callback) {
+                if (arguments.length > 2 || (callback != null && typeof callback !== "function"))
+                    throw new TypeErrorConstructor("Incorrect argument types for menus.create.");
                 let onclick;
                 const properties = propertiesOf("create", createProperties, value => (onclick = value));
+                // Extensions can refer to an automatically assigned numeric ID, but can only supply a string.
+                if (properties.id != null && typeof properties.id !== "string")
+                    throw new TypeErrorConstructor("The ID of a menu item must be a string");
+                if (properties.command != null && typeof properties.command !== "string")
+                    throw new TypeErrorConstructor("The command of a menu item must be a string");
                 let created;
                 if (properties.id === undefined || properties.id === null) {
                     if (nonPersistent)
@@ -3722,13 +3742,16 @@
                 );
                 return id;
             },
-            update: promiseFunction(takesCallbacks, args => {
-                let onclick;
-                const properties = propertiesOf("update", args[1], value => (onclick = value));
-                return call(PromisePrototypeThen, request("menus", "update", [args[0], properties]), () => {
-                    if (onclick !== undefined) setOnclick(args[0], onclick);
-                });
-            }),
+            update: promiseFunction(
+                takesCallbacks,
+                atMostArguments("menus.update", 2, args => {
+                    let onclick;
+                    const properties = propertiesOf("update", args[1], value => (onclick = value));
+                    return call(PromisePrototypeThen, request("menus", "update", [args[0], properties]), () => {
+                        if (onclick !== undefined) setOnclick(args[0], onclick);
+                    });
+                })
+            ),
             // NB: The Hub answers with the IDs of the items that it removed, the item and those under it.
             remove: menusFunction("remove", atMostArguments("menus.remove", 1, firstArgument), removed => {
                 for (let i = 0; i < removed.length; ++i) call(MapPrototypeDelete, menuItemOnclicks, removed[i]);
