@@ -1,0 +1,20 @@
+"20" => number: true true, range: 20 20
+"2e1" => number: true true, range: 20 20
+"2.e1" => number: true true, range: 20 20
+"2.e1x" => number: false false, range: 2 40
+".2e+2" => number: true true, range: 20 20
+"20." => number: false false, range: 2 40
+" 20" => number: false false, range: 2 40
+"20 " => number: false false, range: 2 40
+"+20" => number: false false, range: 2 40
+"20px" => number: false false, range: 2 40
+"20%" => number: false false, range: 2 40
+"20e+" => number: false false, range: 2 40
+"20.5.0" => number: false false, range: 2 40
+value="20" => step mismatch: true
+value="2.e1" => step mismatch: true
+value="2.e1x" => step mismatch: false
+value="20px" => step mismatch: false
+value=" 20" => step mismatch: false
+value="+20" => step mismatch: false
+value="20e" => step mismatch: false

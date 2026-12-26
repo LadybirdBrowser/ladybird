@@ -453,12 +453,23 @@ enum FractionDigits {
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-floating-point-number
 pub(crate) fn is_valid_floating_point_number<T: Copy + Into<u16>>(string: &[T]) -> bool {
+    matches_floating_point_number(string, FractionDigits::Required)
+}
+
+pub(crate) fn parse_numeric_input_attribute(input: &[u16]) -> Option<f64> {
+    if !matches_floating_point_number(input, FractionDigits::OptionalBeforeExponent) {
+        return None;
+    }
+    convert_floating_point_number(input)
+}
+
+fn matches_floating_point_number<T: Copy + Into<u16>>(string: &[T], fraction_digits: FractionDigits) -> bool {
     // 1. Optionally, a U+002D HYPHEN-MINUS character (-).
     let unsigned = match string {
         [first, rest @ ..] if (*first).into() == u16::from(b'-') => rest,
         _ => string,
     };
-    unsigned_floating_point_number_prefix(unsigned, FractionDigits::Required)
+    unsigned_floating_point_number_prefix(unsigned, fraction_digits)
         .is_some_and(|number| number.len() == unsigned.len())
 }
 
@@ -521,6 +532,14 @@ fn unsigned_floating_point_number_prefix<T: Copy + Into<u16>>(
     Some(&string[..position])
 }
 
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-floating-point-number
+pub(crate) fn parse_valid_floating_point_number<T: Copy + Into<u16>>(input: &[T]) -> Option<f64> {
+    if !is_valid_floating_point_number(input) {
+        return None;
+    }
+    convert_floating_point_number(input)
+}
+
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
 pub(crate) fn parse_floating_point_number<T: Copy + Into<u16>>(input: &[T]) -> Option<f64> {
     // 6. Skip ASCII whitespace within input given position.
@@ -534,14 +553,18 @@ pub(crate) fn parse_floating_point_number<T: Copy + Into<u16>>(input: &[T]) -> O
 
     // 7. If position is past the end of input, return an error.
     let first = (*input.get(position)?).into();
-    let negative = first == u16::from(b'-');
-    if negative || first == u16::from(b'+') {
+    let start = position;
+    if first == u16::from(b'-') || first == u16::from(b'+') {
         position += 1;
     }
 
     // NB: Collect the integer, fraction and exponent before converting. Performing the intermediate
     //     arithmetic in f64 would round once per digit and could underflow before scaling the value.
     let number = unsigned_floating_point_number_prefix(&input[position..], FractionDigits::OptionalBeforeExponent)?;
+    convert_floating_point_number(&input[start..position + number.len()])
+}
+
+fn convert_floating_point_number<T: Copy + Into<u16>>(number: &[T]) -> Option<f64> {
     let ascii: SmallVec<[u8; 32]> = number.iter().map(|&unit| Into::<u16>::into(unit) as u8).collect();
 
     // 15. Conversion: Let S be the set of finite IEEE 754 double-precision floating-point values except −0, but with
@@ -557,11 +580,7 @@ pub(crate) fn parse_floating_point_number<T: Copy + Into<u16>>(input: &[T]) -> O
     }
 
     // 18. Return rounded-value.
-    Some(if negative && rounded_value != 0.0 {
-        -rounded_value
-    } else {
-        rounded_value
-    })
+    Some(if rounded_value == 0.0 { 0.0 } else { rounded_value })
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-list-of-floating-point-numbers
