@@ -67,6 +67,9 @@
             println(
                 `fileSize: created ${created.data.argument.fileSize}, changed ${change.fileSize?.previous} -> ${change.fileSize?.current}, search ${item.fileSize}`
             );
+            const hasOwner = entry =>
+                entry.byExtensionId === own.id && entry.byExtensionName === "Downloads test extension";
+            println(`extension owner: created ${hasOwner(created.data.argument)}, search ${hasOwner(item)}`);
             return id;
         };
 
