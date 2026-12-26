@@ -9,6 +9,7 @@
 #include <LibTest/TestCase.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/WebContentPage.h>
 
 namespace {
 
@@ -33,8 +34,16 @@ public:
 constexpr auto TOP_PAGE = R"HTML(<!doctype html>
 <style>body { margin: 0 } html { height: 100% } iframe { border: 0; width: 400px; height: 400px }</style>
 <iframe src="/frame"></iframe>
+<input id="next" type="color" oninput="document.title = this.value">
 <script>
     onmessage = () => document.title = "ready";
+    let frameInput;
+    onclick = () => {
+        frameInput = document.querySelector("iframe").contentWindow.input;
+        document.querySelector("iframe").remove();
+        // The frame's document is destroyed in a task of its own.
+        setTimeout(() => next.showPicker(), 100);
+    };
 </script>)HTML"sv;
 
 constexpr auto FRAME = R"HTML(<!doctype html>
@@ -62,6 +71,37 @@ void click(WebView::ViewImplementation& view, Web::DevicePixelPoint position)
 
 }
 
+TEST_CASE(a_late_color_does_not_reach_the_next_picker)
+{
+    Test::HeadlessTestEnvironment environment { "TestColorPicker"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Test::PageServer server { [](StringView path) { return Test::PageResponse { .body = path == "/frame"sv ? FRAME : TOP_PAGE }; } };
+
+    for (auto view_already_passed_the_late_color_on : { false, true }) {
+        auto view = Test::create_view();
+        Vector<u64> pickers;
+        view->on_request_color_picker = [&](u64 picker_id, auto) { pickers.append(picker_id); };
+        view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+        VERIFY(Test::spin_until([&] { return view->title() == "ready"sv; }));
+        click(*view, { 200, 200 });
+        VERIFY(Test::spin_until([&] { return pickers.size() == 1; }));
+
+        click(*view, { 600, 500 });
+        VERIFY(Test::spin_until([&] { return pickers.size() == 2; }));
+        if (view_already_passed_the_late_color_on)
+            view->page().async_color_picker_update(1, Color(255, 0, 0), Web::HTML::ColorPickerUpdateState::Closed);
+        else
+            view->color_picker_update(pickers[0], Color(255, 0, 0), Web::HTML::ColorPickerUpdateState::Closed);
+        view->color_picker_update(pickers[1], Color(0, 0, 255), Web::HTML::ColorPickerUpdateState::Closed);
+        EXPECT(Test::spin_until([&] { return view->title() != "ready"sv; }));
+        EXPECT_EQ(view->title(), "#0000ff"sv);
+
+        view->run_javascript("document.title = `open: ${frameInput.matches(':open')}`"_string);
+        EXPECT(Test::spin_until([&] { return view->title().starts_with("open"sv); }));
+        EXPECT_EQ(view->title(), "open: false"sv);
+    }
+}
+
 TEST_CASE(a_color_picker_closes_with_its_frame_after_its_input_is_gone)
 {
     Test::HeadlessTestEnvironment environment { "TestColorPickerOfCollectedInput"sv };
@@ -70,7 +110,7 @@ TEST_CASE(a_color_picker_closes_with_its_frame_after_its_input_is_gone)
 
     auto view = Test::create_view();
     bool shows_picker = false;
-    view->on_request_color_picker = [&](auto) { shows_picker = true; };
+    view->on_request_color_picker = [&](u64, auto) { shows_picker = true; };
     view->on_withdraw_color_picker = [&] { shows_picker = false; };
     view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
     VERIFY(Test::spin_until([&] { return view->title() == "ready"sv; }));
