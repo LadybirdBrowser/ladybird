@@ -73,7 +73,9 @@ const run = async command => {
             case "hide":
                 return { result: [typeof browser.tabs.hide, typeof chrome.tabs.hide] };
             default:
-                return { result: await browser.permissions[command.call](command.permissions) };
+                return {
+                    result: await browser.permissions[command.call](command.permissions, ...(command.extra ?? [])),
+                };
         }
     } catch (error) {
         return { error: error.message };
