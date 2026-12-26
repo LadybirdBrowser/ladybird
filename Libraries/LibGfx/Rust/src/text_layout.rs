@@ -950,7 +950,7 @@ impl ShapedText {
 const MAX_SHAPE_CACHE_BYTES: usize = 8 * 1024 * 1024;
 /// How many parts the cache has, each behind a lock of its own, so that threads laying out text rarely wait for each
 /// other.
-const SHAPE_CACHE_SHARD_COUNT: usize = 16;
+const SHAPE_CACHE_SHARD_COUNT: usize = 32;
 const MAX_SHAPE_CACHE_BYTES_PER_SHARD: usize = MAX_SHAPE_CACHE_BYTES / SHAPE_CACHE_SHARD_COUNT;
 
 #[derive(Clone, Copy)]
