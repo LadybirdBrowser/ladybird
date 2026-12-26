@@ -3149,6 +3149,17 @@ pub(crate) unsafe fn drive_property_computation(
                             crate::css::parser::value_parser::open_text_emphasis_style(shape.data().clone())
                         })
                     }
+                    // INTEROP: Chromium and WebKit preserve an explicit filled keyword in declarations
+                    //          and omit it from the computed value when a shape is specified.
+                    StyleValueData::ValueList { values, .. } => {
+                        if let [fill, shape] = values.as_slice()
+                            && matches!(fill.data(), StyleValueData::Keyword { keyword: code } if *code == keyword::FILLED)
+                        {
+                            NativeValue::StyleValue(shape.clone().into_arc())
+                        } else {
+                            NativeValue::Unchanged
+                        }
+                    }
                     _ => NativeValue::Unchanged,
                 },
                 (_, prop::POSITION_AREA) => match compute_position_area(value_data) {

@@ -2183,9 +2183,8 @@ fn parse_text_emphasis_style_property(values: &[ComponentValue]) -> ParseOutcome
             _ => return ParseOutcome::Invalid,
         }
     }
-    // If a shape keyword is specified but neither filled nor open is specified, filled is assumed.
     let style = match (fill, shape) {
-        (None | Some(keyword::FILLED), Some(shape)) => StyleValueData::Keyword { keyword: shape },
+        (None, Some(shape)) => StyleValueData::Keyword { keyword: shape },
         (Some(fill), Some(shape)) => keyword_value_list(vec![fill, shape]),
         (Some(fill), None) => StyleValueData::Keyword { keyword: fill },
         (None, None) => return ParseOutcome::Invalid,
