@@ -207,11 +207,7 @@ pub fn array_append(
                 && set_iteration_is_unobservable(vm, current_realm(vm), iterator_method)
                 && rhs_set.set_size() <= (u32::MAX - lhs_size) as usize
             {
-                let mut index = lhs_size;
-                rhs_set.for_each_value(|value| {
-                    lhs_array.indexed_put(index, value, DEFAULT_ATTRIBUTES);
-                    index += 1;
-                });
+                rhs_set.for_each_value(|value| lhs_array.indexed_append(value, DEFAULT_ATTRIBUTES));
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
             if let Some(rhs_map) = rhs_map
@@ -220,11 +216,9 @@ pub fn array_append(
             {
                 // NB: Creating the entry arrays can trigger garbage collection, which does not modify maps.
                 let realm = current_realm(vm);
-                let mut index = lhs_size;
                 rhs_map.for_each_entry(|key, value| {
                     let entry = Array::create_from(vm, realm, &[key, value]);
-                    lhs_array.indexed_put(index, Value::from_object(entry), DEFAULT_ATTRIBUTES);
-                    index += 1;
+                    lhs_array.indexed_append(Value::from_object(entry), DEFAULT_ATTRIBUTES);
                 });
                 return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
             }
@@ -236,30 +230,26 @@ pub fn array_append(
             ));
         }
 
-        let mut index = u64::from(lhs_size);
         if let Some(iterator_record) = iterator_record {
             loop {
                 let iterator_value = asm_try!(vm, pc, iterator_step_value(vm, &iterator_record));
                 let Some(iterator_value) = iterator_value else {
                     break;
                 };
-                // NB: The index is truncated to the u32 that indexed_put() takes.
-                lhs_array.indexed_put(index as u32, iterator_value, DEFAULT_ATTRIBUTES);
-                index += 1;
+                lhs_array.indexed_append(iterator_value, DEFAULT_ATTRIBUTES);
             }
             return SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH);
         }
 
         let result = get_iterator_values(vm, rhs, |iterator_value| {
-            lhs_array.indexed_put(index as u32, iterator_value, DEFAULT_ATTRIBUTES);
-            index += 1;
+            lhs_array.indexed_append(iterator_value, DEFAULT_ATTRIBUTES);
             None
         });
         if result.is_error() {
             return handle_asm_exception(vm, pc, result.value());
         }
     } else {
-        lhs_array.indexed_put(lhs_size, rhs, DEFAULT_ATTRIBUTES);
+        lhs_array.indexed_append(rhs, DEFAULT_ATTRIBUTES);
     }
 
     SlowPathControl::continue_at(pc + op::ArrayAppend::LENGTH)
