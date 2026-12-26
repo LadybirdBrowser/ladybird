@@ -1455,6 +1455,7 @@ fn compile_eval(
     })?;
 
     let source_code = SourceCode::create_for_dynamic_code(source_url, &code);
+    source_code.set_has_muted_errors(vm.is_running_code_with_muted_errors());
     let executable = Executable::create_with_source_code(vm, executable, Some(&source_code));
     executable.set_name(Utf16FlyString::from_utf8("eval"));
 

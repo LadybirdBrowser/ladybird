@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        removeTestErrorHandler();
+
+        const server = httpTestServer();
+        const url = new URL(await server.createEcho("GET", "/script-with-muted-errors.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `
+                window.crossOrigin = {
+                    fail() { throw new RangeError("secret"); },
+                    throwValue(value) { throw value; },
+                    makeError() { return new RangeError("secret"); },
+                    call(callback) { callback(); },
+                    readNull() { null.secret; },
+                    parseJSON() { JSON.parse("secret"); },
+                    failInArrayCallback() { [1].forEach(() => { throw new RangeError("secret"); }); },
+                    failInEval() { (0, eval)('throw new RangeError("secret")'); },
+                    failInNamedEval() { (0, eval)('throw new RangeError("secret") //# sourceURL=secret.js'); },
+                    failInEvalCallback(method) { Array(2).fill('throw new RangeError("secret")')[method](eval); },
+                    failInBuiltInCallback(method) { ["secret", "secret"][method](JSON.parse); },
+                    passBadCallback(method) { [1, 2][method]("secret"); },
+                    makeFunction() { return new Function('throw new RangeError("secret")'); },
+                    makeNamedFunction() { return new Function('throw new RangeError("secret") //# sourceURL=secret.js'); },
+                    throwAfterFinally(value) { try { throw value; } finally { try { throw 0; } catch {} } },
+                    throwBeforeMicrotask(value) { queueMicrotask(() => { try { throw 0; } catch {} }); throw value; },
+                    report(value) { reportError(value); },
+                    startTimer() { setTimeout(() => { throw new RangeError("secret"); }); },
+                };
+            `,
+        }));
+        url.hostname = uniqueLocalhostHostname("muted-errors");
+        await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = url;
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.append(script);
+        });
+
+        const pageFail = () => { throw new RangeError("page"); };
+        const runInlineScript = text => {
+            const script = document.createElement("script");
+            script.textContent = text;
+            document.body.append(script);
+        };
+        const dispatchTo = listener => {
+            const target = new EventTarget();
+            target.addEventListener("test", listener);
+            target.dispatchEvent(new Event("test"));
+        };
+        window.pageFail = pageFail;
+
+        const cases = {
+            "timer": () => setTimeout(crossOrigin.fail),
+            "timer that the cross-origin script set": () => crossOrigin.startTimer(),
+            "microtask": () => queueMicrotask(crossOrigin.fail),
+            "requestAnimationFrame()": () => requestAnimationFrame(crossOrigin.fail),
+            "event listener": () => dispatchTo(crossOrigin.fail),
+            "event handler attribute": () => {
+                const element = document.createElement("p");
+                element.setAttribute("onclick", "crossOrigin.fail()");
+                element.click();
+            },
+            "inline script": () => runInlineScript("crossOrigin.fail()"),
+            "ResizeObserver": () => {
+                const observer = new ResizeObserver(() => {
+                    observer.disconnect();
+                    crossOrigin.fail();
+                });
+                observer.observe(document.body);
+            },
+            "primitive": () => setTimeout(() => crossOrigin.throwValue("secret")),
+            "timer, before a microtask": () => setTimeout(crossOrigin.throwBeforeMicrotask, 0, "secret"),
+            "requestAnimationFrame(), before a microtask": () => {
+                requestAnimationFrame(() => crossOrigin.throwBeforeMicrotask("secret"));
+            },
+            "message listener, before a microtask": () => {
+                const channel = new MessageChannel();
+                channel.port1.onmessage = () => {
+                    channel.port1.close();
+                    crossOrigin.throwBeforeMicrotask("secret");
+                };
+                channel.port2.postMessage("");
+            },
+            "requestAnimationFrame(), before a microtask of the page": () => requestAnimationFrame(() => {
+                queueMicrotask(() => { try { pageFail(); } catch {} });
+                crossOrigin.throwValue("secret");
+            }),
+            "error of the page, before a microtask": () => {
+                requestAnimationFrame(() => crossOrigin.throwBeforeMicrotask(new RangeError("page")));
+            },
+            "finally block that catches another exception": () => setTimeout(crossOrigin.throwAfterFinally, 0, "secret"),
+            "error of the page": () => setTimeout(() => crossOrigin.throwValue(new RangeError("page"))),
+            "property of null": () => setTimeout(crossOrigin.readNull),
+            "built-in function": () => setTimeout(crossOrigin.parseJSON),
+            "array callback": () => setTimeout(crossOrigin.failInArrayCallback),
+            "eval": () => setTimeout(crossOrigin.failInEval),
+            "eval with a sourceURL comment": () => setTimeout(crossOrigin.failInNamedEval),
+            "new Function": () => setTimeout(crossOrigin.makeFunction()),
+            "new Function with a sourceURL comment": () => setTimeout(crossOrigin.makeNamedFunction()),
+            "without stack traces": () => {
+                const limit = Error.stackTraceLimit;
+                Error.stackTraceLimit = 0;
+                setTimeout(crossOrigin.fail);
+                setTimeout(() => { Error.stackTraceLimit = limit; });
+            },
+            "reportError() by the cross-origin script": () => crossOrigin.report(crossOrigin.makeError()),
+            "reportError() by the page": () => reportError(crossOrigin.makeError()),
+
+            "page function that the cross-origin script calls": () => setTimeout(() => crossOrigin.call(pageFail)),
+            "page function in an inline script": () => runInlineScript("crossOrigin.call(pageFail)"),
+            "page listener, event dispatched by the cross-origin script": () => crossOrigin.call(() => dispatchTo(pageFail)),
+            "page throws the cross-origin script's error": () => setTimeout(() => { throw crossOrigin.makeError(); }),
+            "reportError() by the cross-origin script of the page's error": () => crossOrigin.report(new RangeError("page")),
+            "reportError() by the page of a primitive the cross-origin script threw": () => {
+                try {
+                    crossOrigin.throwValue("page");
+                } catch {}
+                reportError("page");
+            },
+        };
+
+        const arrayMethods = [
+            "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce",
+            "reduceRight", "some", "sort",
+        ];
+        for (const method of arrayMethods) {
+            cases[`${method}() with eval`] = () => setTimeout(crossOrigin.failInEvalCallback, 0, method);
+            cases[`${method}() with a built-in function`] = () => setTimeout(crossOrigin.failInBuiltInCallback, 0, method);
+            cases[`${method}() with something that is not a function`] = () => setTimeout(crossOrigin.passBadCallback, 0, method);
+        }
+
+        for (const [name, start] of Object.entries(cases)) {
+            const event = await new Promise(resolve => {
+                addEventListener("error", resolve, { once: true });
+                start();
+            });
+            // The global reports no exception while it dispatches an error event, so leave that dispatch first.
+            await new Promise(resolve => setTimeout(resolve));
+            const isMuted = event.message === "Script error." && event.error === null && event.filename === ""
+                && event.lineno === 0 && event.colno === 0;
+            println(`${name}: ${isMuted ? "muted" : `${event.error}`}`);
+        }
+    });
+</script>

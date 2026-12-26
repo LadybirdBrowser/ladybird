@@ -237,6 +237,9 @@ impl FunctionConstructor {
                     return vm.throw_completion_with_message(ErrorKind::SyntaxError, parser_error.to_string());
                 }
             };
+        if let Some(source_code) = function_data.source_code() {
+            source_code.set_has_muted_errors(vm.is_running_code_with_muted_errors());
+        }
 
         // 26. Let funcProto be ? GetPrototypeFromConstructor(newTarget, fallbackProto).
         let prototype = get_prototype_from_constructor(vm, new_target, fallback_prototype)?;

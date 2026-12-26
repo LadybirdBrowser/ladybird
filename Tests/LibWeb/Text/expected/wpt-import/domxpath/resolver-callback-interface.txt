@@ -2,15 +2,15 @@ Harness status: OK
 
 Found 10 tests
 
-6 Pass
-4 Fail
+8 Pass
+2 Fail
 Pass	callable resolver
 Pass	callable resolver: result is not cached
-Fail	callable resolver: abrupt completion from Call
+Pass	callable resolver: abrupt completion from Call
 Pass	callable resolver: no 'lookupNamespaceURI' lookups
 Pass	object resolver
 Pass	object resolver: this value and `prefix` argument
 Pass	object resolver: 'lookupNamespaceURI' is not cached
-Fail	object resolver: abrupt completion from Get
+Pass	object resolver: abrupt completion from Get
 Fail	object resolver: 'lookupNamespaceURI' is thruthy and not callable
 Fail	object resolver: 'lookupNamespaceURI' is falsy and not callable

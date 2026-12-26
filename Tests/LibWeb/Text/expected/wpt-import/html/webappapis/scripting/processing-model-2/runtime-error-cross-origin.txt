@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	window.onerror - runtime error in <script src=//www1...>
+Pass	window.onerror - runtime error in <script src=//www1...> (column)

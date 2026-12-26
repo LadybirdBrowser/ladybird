@@ -1,0 +1,71 @@
+timer: muted
+timer that the cross-origin script set: muted
+microtask: muted
+requestAnimationFrame(): muted
+event listener: muted
+event handler attribute: muted
+inline script: muted
+ResizeObserver: muted
+primitive: muted
+timer, before a microtask: muted
+requestAnimationFrame(), before a microtask: muted
+message listener, before a microtask: muted
+requestAnimationFrame(), before a microtask of the page: muted
+error of the page, before a microtask: muted
+finally block that catches another exception: muted
+error of the page: muted
+property of null: muted
+built-in function: muted
+array callback: muted
+eval: muted
+eval with a sourceURL comment: muted
+new Function: muted
+new Function with a sourceURL comment: muted
+without stack traces: muted
+reportError() by the cross-origin script: muted
+reportError() by the page: muted
+page function that the cross-origin script calls: RangeError: page
+page function in an inline script: RangeError: page
+page listener, event dispatched by the cross-origin script: RangeError: page
+page throws the cross-origin script's error: RangeError: secret
+reportError() by the cross-origin script of the page's error: RangeError: page
+reportError() by the page of a primitive the cross-origin script threw: page
+every() with eval: muted
+every() with a built-in function: muted
+every() with something that is not a function: muted
+filter() with eval: muted
+filter() with a built-in function: muted
+filter() with something that is not a function: muted
+find() with eval: muted
+find() with a built-in function: muted
+find() with something that is not a function: muted
+findIndex() with eval: muted
+findIndex() with a built-in function: muted
+findIndex() with something that is not a function: muted
+findLast() with eval: muted
+findLast() with a built-in function: muted
+findLast() with something that is not a function: muted
+findLastIndex() with eval: muted
+findLastIndex() with a built-in function: muted
+findLastIndex() with something that is not a function: muted
+flatMap() with eval: muted
+flatMap() with a built-in function: muted
+flatMap() with something that is not a function: muted
+forEach() with eval: muted
+forEach() with a built-in function: muted
+forEach() with something that is not a function: muted
+map() with eval: muted
+map() with a built-in function: muted
+map() with something that is not a function: muted
+reduce() with eval: muted
+reduce() with a built-in function: muted
+reduce() with something that is not a function: muted
+reduceRight() with eval: muted
+reduceRight() with a built-in function: muted
+reduceRight() with something that is not a function: muted
+some() with eval: muted
+some() with a built-in function: muted
+some() with something that is not a function: muted
+sort() with eval: muted
+sort() with a built-in function: muted
+sort() with something that is not a function: muted

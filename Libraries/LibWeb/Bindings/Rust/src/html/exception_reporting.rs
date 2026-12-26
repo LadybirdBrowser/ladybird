@@ -337,6 +337,24 @@ pub(crate) fn report_exception_at(
     );
 }
 
+/// Whether the code that the exception comes from has muted errors, or None if nothing tells what code that is. An
+/// exception comes from the code that threw it, or, if nothing threw it (see reportError()), the code that created it.
+fn code_of_exception_has_muted_errors(vm: &Vm, exception: Value) -> Option<bool> {
+    if let Some(throw_site) = vm.throw_site_of(exception) {
+        return Some(throw_site.code.has_muted_errors());
+    }
+    if !exception.is_object() {
+        return None;
+    }
+    exception
+        .as_object()
+        .error_data()?
+        .script_visible_traceback()
+        .iter()
+        .find_map(|frame| frame.cached_source_range.as_ref())
+        .map(|source_range| source_range.code.has_muted_errors())
+}
+
 /// Whether reporting an exception sets errorInfo[error] to null.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OmitError {
@@ -363,6 +381,9 @@ pub(crate) fn report_an_exception(
     // 1. Let notHandled be true.
     let mut not_handled = true;
 
+    // NB: Extracting the error information forgets where the exception was thrown.
+    let code_has_muted_errors = code_of_exception_has_muted_errors(vm, exception);
+
     // 2. Let errorInfo be the result of extracting error information from exception.
     // NB: An exception from a dedicated worker stays in the worker, so its Worker object's relevant global object
     //     reports it with the information the worker sent along with it.
@@ -385,10 +406,13 @@ pub(crate) fn report_an_exception(
     }
 
     let mut extension_parse_error = false;
+    let mut muted_errors = code_has_muted_errors;
     if let Some(script) = script {
         // NB: A parse error is created before its script runs, so take its location from the script.
         let state = javascript_state_of(script);
         if !state.parse_error().is_null() && state.parse_error().to_raw() == exception.to_raw() {
+            // NB: The frames of a parse error are those of the code that added the script.
+            muted_errors = None;
             error_info.filename = script_filename(script);
             if let Some((line, column)) = state.parse_error_position() {
                 extension_parse_error =
@@ -397,19 +421,22 @@ pub(crate) fn report_an_exception(
                 error_info.colno = column;
             }
         }
-        // SAFETY: The script is live.
-        let muted_errors = unsafe { web_html_script_has_muted_errors(script.as_ptr()) };
-
-        // 4. If script is a classic script and script's muted errors is true, then set errorInfo[error] to null,
-        //    errorInfo[message] to "Script error.", errorInfo[filename] to the empty string, errorInfo[lineno] to
-        //    0, and errorInfo[colno] to 0.
-        if muted_errors {
-            error_info.error = StoredValue::NULL;
-            error_info.message = Utf16String::from_utf8("Script error.");
-            error_info.filename = Utf16String::default();
-            error_info.lineno = 0;
-            error_info.colno = 0;
+        if muted_errors.is_none() {
+            // SAFETY: The script is live.
+            muted_errors = Some(unsafe { web_html_script_has_muted_errors(script.as_ptr()) });
         }
+    }
+
+    // 4. If script is a classic script and script's muted errors is true, then set errorInfo[error] to null,
+    //    errorInfo[message] to "Script error.", errorInfo[filename] to the empty string, errorInfo[lineno] to
+    //    0, and errorInfo[colno] to 0.
+    // NB: The script whose muted errors counts is the one that the exception comes from, if that is known.
+    if muted_errors == Some(true) {
+        error_info.error = StoredValue::NULL;
+        error_info.message = Utf16String::from_utf8("Script error.");
+        error_info.filename = Utf16String::default();
+        error_info.lineno = 0;
+        error_info.colno = 0;
     }
 
     // 5. If omitError is true, then set errorInfo[error] to null.
