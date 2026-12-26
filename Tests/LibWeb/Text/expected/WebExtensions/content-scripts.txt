@@ -19,6 +19,7 @@ frame that makes documents:
 SVG frame:
     start (loading, root: svg, doctype: undefined)
     page (contentScriptValue: undefined)
+    end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: number)
 frame with an about:srcdoc frame, which has one too:
     end (interactive, rgb(0, 128, 0), style sheets: 0, pageValue: undefined, contentScriptValue: number)
     page (contentScriptValue: undefined)
