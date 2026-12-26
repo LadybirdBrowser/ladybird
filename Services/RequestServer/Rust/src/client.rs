@@ -835,6 +835,9 @@ impl Client {
         easy.set_list(CURLOPT_RESOLVE, resolve_list);
         // SAFETY: The callback takes the body, which the fetch keeps where it is for as long as it has the handle.
         unsafe { easy.set_body_callback(on_aia_body_received, (&raw const *body).cast()) };
+        if let Some(certificate_path) = &server.options.certificate_path {
+            tls::trust_root_certificates_in(&easy, certificate_path);
+        }
         let result = tls::configure_tls_handshake(&easy);
         if result != CURLE_OK {
             ak::warnln!("RequestServer: AIA fetch failed to configure its TLS handshake: {result}");
