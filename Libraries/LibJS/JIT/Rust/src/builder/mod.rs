@@ -709,8 +709,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let mut function = Function::new(snapshot, 0, decoded_root, reads_argument_slots, work)?;
         function.start_walk();
         let arguments_base = function.layout.arguments_base();
+        let argument_slots = arguments_base..arguments_base + function.layout.number_of_arguments;
         let legacy_arguments = if executable.supports_legacy_arguments {
-            arguments_base..arguments_base + function.layout.number_of_arguments
+            argument_slots.clone()
         } else {
             0..0
         };
@@ -720,6 +721,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             has_run,
             decoded,
             graph: Graph {
+                argument_slots,
                 legacy_arguments,
                 heap_region_offset_mask: snapshot.runtime.heap_region_offset_mask,
                 heap_region_base: snapshot.runtime.heap_region_base,
@@ -1665,13 +1667,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
                 // NB: An empty value returns `undefined`, but a value that is
                 //     never empty needs no check for it.
-                let layout = self.function.layout;
-                let arguments = layout.arguments_base()..layout.arguments_base() + layout.number_of_arguments;
-                let value = if self.graph.is_known_non_empty(value, arguments, self.work) {
-                    value
-                } else {
-                    self.emit(Op::EmptyToUndefined, &[value], Some(Repr::Tagged))
-                };
+                let value = self.empty_to_undefined(value);
                 self.set_control(Op::Return, &[value]);
                 return Ok(Some(Flow::Ended));
             }
@@ -2144,13 +2140,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.release_slot_set(live);
         // NB: Like the interpreter's Yield and Await, an empty value yields
         //     `undefined`.
-        let layout = self.function.layout;
-        let arguments = layout.arguments_base()..layout.arguments_base() + layout.number_of_arguments;
-        let value = if self.graph.is_known_non_empty(value, arguments, self.work) {
-            value
-        } else {
-            self.emit(Op::EmptyToUndefined, &[value], Some(Repr::Tagged))
-        };
+        let value = self.empty_to_undefined(value);
         self.emit(Op::Suspend { continuation, kind }, &[], None);
         self.set_control(Op::Return, &[value]);
         Ok(Flow::Ended)

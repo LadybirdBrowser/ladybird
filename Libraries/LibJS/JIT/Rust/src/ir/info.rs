@@ -14,6 +14,7 @@ use super::ElementsKind;
 use super::Float64Function;
 use super::Locations;
 use super::Op;
+use crate::bytecode::OpCode;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::snapshot::CellId;
@@ -355,7 +356,7 @@ impl Op<'_> {
                     super::AccessorPart::Getter => I::TAGGED,
                     super::AccessorPart::Setter => I::TAGGED_2,
                 };
-                OpInfo::pure(inputs).with_properties(P::RUNS_ANYTHING)
+                OpInfo::pure(inputs).with_properties(P::RUNS_ANYTHING).never_empty()
             }
             Op::ArgumentCount => OpInfo::pure(I::NONE).with_properties(P::reading(Locations::FRAME)),
             Op::LoadFrameField { .. } => OpInfo::pure(I::NONE).with_properties(P::reading(Locations::FRAME)),
@@ -458,8 +459,8 @@ impl Op<'_> {
             // NB: Atomics.pause() is no synchronization point: the memory model
             //     gives it no events, so it writes no more than `HOST_TIME`.
             Op::SpinLoopHint => OpInfo::pure(I::NONE).with_properties(P::writing(Locations::HOST_TIME)),
-            Op::CheckNotHole => OpInfo::check(ExitKind::OutOfBounds, I::TAGGED),
-            Op::CheckInitialized => OpInfo::check(ExitKind::Uninitialized, I::TAGGED),
+            Op::CheckNotHole => OpInfo::check(ExitKind::OutOfBounds, I::TAGGED).never_empty(),
+            Op::CheckInitialized => OpInfo::check(ExitKind::Uninitialized, I::TAGGED).never_empty(),
             Op::CellAddress => OpInfo::pure(I::TAGGED),
             Op::AllocateObject { .. } => OpInfo::pure(I::NONE)
                 .with_properties(P {
@@ -503,8 +504,8 @@ impl Op<'_> {
                 .never_empty(),
             Op::CheckNoAlias => OpInfo::pure(I::TAGGED_2).exiting(ExitKind::Hoisted),
             Op::CheckIdentityComparable => OpInfo::check(ExitKind::BadType, I::TAGGED_2),
-            Op::CheckObject => OpInfo::check(ExitKind::NotObject, I::TAGGED),
-            Op::CheckObjectOrNull => OpInfo::check(ExitKind::BadType, I::TAGGED),
+            Op::CheckObject => OpInfo::check(ExitKind::NotObject, I::TAGGED).never_empty(),
+            Op::CheckObjectOrNull => OpInfo::check(ExitKind::BadType, I::TAGGED).never_empty(),
             Op::CheckClosure { .. } => OpInfo::check(ExitKind::BadCallTarget, I::TAGGED),
             Op::LoadFunctionEnvironment { .. } => OpInfo::pure(I::POINTER),
             Op::CheckValue { kind, .. } => OpInfo::check(*kind, I::TAGGED),
@@ -551,8 +552,11 @@ impl Op<'_> {
                 })
                 .exiting(ExitKind::SlowPath)
                 .never_empty(),
+            // NB: Only elements have holes: a named property always holds a value.
             Op::LoadNamed { holds_data, .. } => {
-                let info = OpInfo::pure(I::OBJECT).with_properties(P::reading(Locations::NAMED_SLOTS));
+                let info = OpInfo::pure(I::OBJECT)
+                    .with_properties(P::reading(Locations::NAMED_SLOTS))
+                    .never_empty();
                 if *holds_data {
                     info
                 } else {
@@ -590,17 +594,35 @@ impl Op<'_> {
                 ..OpInfo::pure(I::Exactly(condition.input_reprs()))
             },
             Op::CallSlowPath {
-                saves_registers: false, ..
-            } => OpInfo::pure(I::TAGGED_ANY).with_properties(P::RUNS_ANYTHING),
-            // NB: The slow path saves the registers it clobbers, so the node
-            //     is not a call for the register allocator.
-            Op::CallSlowPath { .. } => OpInfo::pure(I::TAGGED_ANY).with_properties(P {
-                reads: Locations::ALL,
-                writes: Locations::ALL,
-                runs_code: true,
-                allocates: true,
-                ..P::PURE
-            }),
+                saves_registers,
+                opcode,
+                ..
+            } => OpInfo {
+                // NB: These have a language value as their result.
+                never_empty: matches!(
+                    opcode,
+                    OpCode::Call
+                        | OpCode::CallConstruct
+                        | OpCode::GetById
+                        | OpCode::GetByValue
+                        | OpCode::GetLength
+                        | OpCode::GetGlobal
+                        | OpCode::Add
+                ),
+                ..OpInfo::pure(I::TAGGED_ANY).with_properties(if *saves_registers {
+                    // NB: The slow path saves the registers it clobbers, so the node
+                    //     is not a call for the register allocator.
+                    P {
+                        reads: Locations::ALL,
+                        writes: Locations::ALL,
+                        runs_code: true,
+                        allocates: true,
+                        ..P::PURE
+                    }
+                } else {
+                    P::RUNS_ANYTHING
+                })
+            },
             Op::UnboxInt32 | Op::UnboxDouble => OpInfo::pure(I::TAGGED),
             Op::Int32Abs | Op::Int32CountLeadingZeros | Op::Int32ToFloat64 => OpInfo::pure(I::INT32),
             Op::Int32Min | Op::Int32Max | Op::Uint32Min | Op::Uint32ShiftRight => OpInfo::pure(I::INT32_2),

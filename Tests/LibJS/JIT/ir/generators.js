@@ -23,7 +23,8 @@ jit.compile(counter);
 // CHECK-NEXT: Return (#undefined)
 // CHECK-NOT: Suspend
 // CHECK: Return (#undefined)
-// CHECK: StoreSlot l0 ([[VALUE:v[0-9]+]])
+// CHECK: StoreSlot l0 ([[COUNTER:v[0-9]+]])
+// CHECK-NEXT: [[VALUE:v[0-9]+]] = EmptyToUndefined ([[COUNTER]])
 // CHECK-NEXT: Suspend pc [[NEXT:[0-9]+]]
 // CHECK-NEXT: Return ([[VALUE]])
 // CHECK: [[CONTINUATION]] (pc [[NEXT]]) <- [[RESUME]]:
@@ -32,5 +33,7 @@ jit.compile(counter);
 // CHECK-NEXT: BranchBool
 // CHECK: osr entry at pc [[START]]: {{b[0-9]+}}
 // CHECK-NEXT: osr entry at pc [[NEXT]]: [[RESUME]]
+// CHECK-PASS: dead code elimination
+// CHECK-NOT: EmptyToUndefined
 
 console.log([...counter(3)].join());

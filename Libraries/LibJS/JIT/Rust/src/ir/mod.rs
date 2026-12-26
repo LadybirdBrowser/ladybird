@@ -2100,6 +2100,8 @@ pub struct Graph<'z> {
     /// every iteration of their loop runs, which exit with
     /// `ExitKind::Hoisted` instead of their own kind of exit.
     pub speculatively_hoisted: ZoneVec<'z, NodeId>,
+    /// The slots of the compiled function's arguments, which always hold values, never the empty value.
+    pub argument_slots: core::ops::Range<u32>,
     /// The argument slots of the compiled function that its legacy
     /// `arguments` shows. Empty for functions without legacy `arguments`.
     pub legacy_arguments: core::ops::Range<u32>,
@@ -2141,6 +2143,7 @@ impl<'z> Graph<'z> {
             slow_paths_initializing_frame: ZoneVec::new_in(zone),
             exit_sites: ZoneVec::new_in(zone),
             speculatively_hoisted: ZoneVec::new_in(zone),
+            argument_slots: 0..0,
             legacy_arguments: 0..0,
             legacy_arguments_guards: ZoneVec::new_in(zone),
             unwritten_slots: ak::ZoneBitSet::new_in(0, zone),
@@ -2177,6 +2180,7 @@ impl<'z> Graph<'z> {
             slow_paths_initializing_frame,
             exit_sites,
             speculatively_hoisted,
+            argument_slots,
             legacy_arguments,
             legacy_arguments_guards,
             unwritten_slots,
@@ -2241,6 +2245,7 @@ impl<'z> Graph<'z> {
             slow_paths_initializing_frame: list(slow_paths_initializing_frame),
             exit_sites: ZoneVec::from_slice_in(exit_sites, zone),
             speculatively_hoisted: list(speculatively_hoisted),
+            argument_slots: argument_slots.clone(),
             legacy_arguments: legacy_arguments.clone(),
             legacy_arguments_guards: ZoneVec::from_iter_in(
                 legacy_arguments_guards
@@ -2298,30 +2303,48 @@ impl<'z> Graph<'z> {
         &self.nodes[id.index()]
     }
 
-    /// Whether `node` never is the empty value. `arguments` are the slots
-    /// of the compiled function's arguments, which always hold values.
-    pub fn is_known_non_empty(&self, node: NodeId, arguments: core::ops::Range<u32>, work: &Zone) -> bool {
-        // NB: Only phis lead to other nodes, so only they are kept in `seen`.
+    /// Whether `node` never is the empty value, which it or a value it refines tells alone: never of a phi, whose
+    /// inputs may not be complete while the graph is built.
+    pub fn is_never_empty(&self, mut node: NodeId) -> bool {
+        loop {
+            let data = self.node(node);
+            if data.op.never_empty() || data.repr.is_some_and(|repr| repr != Repr::Tagged) {
+                return true;
+            }
+            match data.op {
+                Op::Constant(bits) => return bits != value::EMPTY,
+                Op::LoadSlot { slot } => return self.argument_slots.contains(&slot),
+                // NB: The slow path of a value that is empty is on the other edge of such a branch.
+                Op::Refine {
+                    condition: BranchCondition::TaggedEquals { equal },
+                    holds,
+                } if equal != holds && self.constant_value(data.inputs[1]) == Some(value::EMPTY) => return true,
+                _ => {}
+            }
+            let Some(index) = data.op.refined_input() else {
+                return false;
+            };
+            node = data.inputs[index];
+        }
+    }
+
+    /// Whether `node` never is the empty value, in a graph that is built: also of phis none of whose inputs is.
+    pub fn is_known_non_empty(&self, node: NodeId, work: &Zone) -> bool {
         let mut pending = ZoneVec::new_in(work);
+        // NB: Only phis lead to other nodes, so only they are kept in `seen`.
         let mut seen = ZoneVec::new_in(work);
         let mut next = Some(node);
         while let Some(node) = next.take().or_else(|| pending.pop()) {
-            if seen.contains(&node) {
+            if self.is_never_empty(node) {
                 continue;
             }
-            let data = self.node(node);
-            if data.repr.is_some_and(|repr| repr != Repr::Tagged) {
-                continue;
+            let node = self.unrefined(node);
+            if self.node(node).op != Op::Phi {
+                return false;
             }
-            match &data.op {
-                Op::Constant(bits) if *bits != value::EMPTY => {}
-                Op::LoadSlot { slot } if arguments.contains(&crate::bytecode::Operand::from_raw(*slot).raw()) => {}
-                Op::Phi => {
-                    seen.push(node);
-                    pending.extend(data.inputs.iter().copied());
-                }
-                op if op.never_empty() => {}
-                _ => return false,
+            if !seen.contains(&node) {
+                seen.push(node);
+                pending.extend(self.node(node).inputs.iter().copied());
             }
         }
         true
