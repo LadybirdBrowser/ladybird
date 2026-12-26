@@ -357,7 +357,9 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             return Answer::Error("The extension does not have the declarativeNetRequest permission".into());
         };
         let result = match function {
-            "updateEnabledRulesets" => rules.update_enabled_rulesets(extension, &arguments),
+            "updateEnabledRulesets" | "getDisabledRuleIds" | "updateStaticRules" => {
+                rules.handle_static(extension, function, &arguments)
+            }
             _ => rules.handle(function, &arguments),
         };
         return match result {
@@ -558,7 +560,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             | "updateSessionRules"
             | "updateDynamicRules"
             | "isRegexSupported"
-            | "updateEnabledRulesets",
+            | "updateEnabledRulesets"
+            | "getDisabledRuleIds"
+            | "updateStaticRules",
         ) => Some(MAX_ARGUMENTS_LENGTH),
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),

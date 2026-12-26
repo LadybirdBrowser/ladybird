@@ -25,7 +25,9 @@ use super::manifest::Permissions;
 use super::parse_url;
 use super::profile_files::{self, MissingDirectory};
 use super::web_request::{self, Header};
-use static_rules::{ENABLED_RULESET_LIMIT, RULESET_LIMIT, STATIC_RULE_LIMIT, StaticRuleset};
+use static_rules::{
+    DISABLED_RULE_LIMIT, DisabledRules, ENABLED_RULESET_LIMIT, RULESET_LIMIT, STATIC_RULE_LIMIT, StaticRuleset,
+};
 use transform::UrlTransform;
 
 const LIMIT: usize = 5000;
@@ -48,7 +50,7 @@ pub fn constants() -> Value {
         "GUARANTEED_MINIMUM_STATIC_RULES": STATIC_RULE_LIMIT,
         "MAX_NUMBER_OF_STATIC_RULESETS": RULESET_LIMIT,
         "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": ENABLED_RULESET_LIMIT,
-        "MAX_NUMBER_OF_DISABLED_STATIC_RULES": 5000,
+        "MAX_NUMBER_OF_DISABLED_STATIC_RULES": DISABLED_RULE_LIMIT,
     })
 }
 
@@ -803,6 +805,7 @@ pub struct Rules {
     dynamic: Vec<Rule>,
     session: Vec<Rule>,
     static_rulesets: Vec<StaticRuleset>,
+    disabled_static: DisabledRules,
     file: Option<PathBuf>,
     order: Vec<(Source, usize)>,
     observations: OnceCell<Observations>,
@@ -995,7 +998,18 @@ impl Rules {
         order.extend((0..self.session.len()).map(|i| (Source::Session, i)));
         order.extend((0..self.dynamic.len()).map(|i| (Source::Dynamic, i)));
         for (set, ruleset) in self.static_rulesets.iter().enumerate() {
-            order.extend((0..ruleset.rules.len()).map(|i| (Source::Static(set), i)));
+            let disabled: HashSet<_> = self
+                .disabled_static
+                .get(&ruleset.id)
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect();
+            for (i, rule) in ruleset.rules.iter().enumerate() {
+                if !disabled.contains(&rule.id) {
+                    order.push((Source::Static(set), i));
+                }
+            }
         }
         order.sort_unstable_by_key(|&(source, index)| {
             let rule = self.rule((source, index));
