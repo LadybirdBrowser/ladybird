@@ -1,0 +1,16 @@
+(.cont/**/ainer): parsed false, matches false
+(.container) to (.cont/**/ainer): parsed false, matches false
+(sec/*split*/tion): parsed false, matches false
+(.container) to (sec/*split*/tion): parsed false, matches false
+(:first-/**/child): parsed false, matches false
+(.container) to (:first-/**/child): parsed false, matches false
+(:is/**/(.container)): parsed false, matches false
+(.container) to (:is/**/(.container)): parsed false, matches false
+(.container, .x/**/y): parsed false, matches false
+(.container) to (.container, .x/**/y): parsed false, matches false
+(.container/**/:first-child): parsed true, matches true
+(.container) to (.container/**/:first-child): parsed true, matches true
+(section/**/.container): parsed true, matches true
+(.container) to (section/**/.container): parsed true, matches true
+(section/**/ > /**/span): parsed true, matches false
+(.container) to (section/**/ > /**/span): parsed true, matches true
