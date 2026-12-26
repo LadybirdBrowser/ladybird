@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        for (const [prefix, offset, suffix = ""] of [
+            ["<body>", 1023],
+            ["<body>", 1024],
+            ["<head>", 1800],
+            ["<head>", 4090],
+            ["<title>Title</title>", 1800],
+            ["<noscript>", 1800, "</noscript>"],
+            ["<template>", 1800, "</template>"],
+            ["<style>", 100, "</style>"],
+            ["<!--", 100, "-->"],
+        ]) {
+            const start = "<!DOCTYPE html>" + prefix;
+            const html = start.padEnd(offset, " ") + '<meta charset="windows-1251">' + suffix + '<body><span id="text">é</span>';
+            const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            const request = new XMLHttpRequest();
+            request.open("GET", url);
+            request.responseType = "document";
+            const loaded = new Promise(resolve => request.onload = resolve);
+            request.send();
+            await loaded;
+            const doc = request.response;
+            println(`${prefix} at ${offset}: ${doc.characterSet} ${doc.getElementById("text").textContent}`);
+            URL.revokeObjectURL(url);
+        }
+        done();
+    });
+</script>

@@ -1,0 +1,9 @@
+<body> at 1023: windows-1251 Г©
+<body> at 1024: UTF-8 é
+<head> at 1800: windows-1251 Г©
+<head> at 4090: windows-1251 Г©
+<title>Title</title> at 1800: windows-1251 Г©
+<noscript> at 1800: windows-1251 Г©
+<template> at 1800: UTF-8 é
+<style> at 100: UTF-8 é
+<!-- at 100: UTF-8 é
