@@ -230,7 +230,7 @@ struct Hub::DownloadState {
 struct Hub::ExtensionKeyword {
     u64 load_serial;
     String keyword;
-    String display_name;
+    String description;
     bool runs_in_private_windows;
 }
 
@@ -471,6 +471,7 @@ endpoint HubClient
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
     new_tab_page_override_changed(Optional<URL::URL> url) =|
+    extension_default_suggestion_changed(u64 load_serial, String description) =|
     extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts, Vector<Hub::ExtensionKeyword> keywords) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
     extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|

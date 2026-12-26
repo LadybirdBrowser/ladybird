@@ -19,7 +19,9 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     SuggestionProvider(Tab&, WebView::IsPrivate);
-    virtual ~SuggestionProvider() override = default;
+    virtual ~SuggestionProvider() override;
+
+    static void default_suggestion_changed(u64 load_serial, String const&);
 
     virtual void query(WebView::AutocompleteQueryID, String, size_t max_suggestions) override;
     virtual void cancel() override;
@@ -27,9 +29,16 @@ public:
     virtual void record_engagement(WebView::OmniboxEngagement) override;
 
 private:
+    struct ExtensionInput {
+        u64 load_serial;
+        WebView::AutocompleteQueryID query_id;
+        Vector<WebView::AutocompleteSuggestion> suggestions;
+    };
+    void end_extension_input();
+
     Tab& m_tab;
     WebView::IsPrivate m_is_private;
-    Optional<u64> m_keyword_owner;
+    Optional<ExtensionInput> m_extension_input;
     WebView::Autocomplete m_autocomplete;
 };
 

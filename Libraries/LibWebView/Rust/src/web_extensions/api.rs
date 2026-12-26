@@ -195,6 +195,8 @@ pub enum Answer {
     DetectLanguage(String),
     /// notifications: the browser manages notifications with the platform backend.
     Notification(String),
+    /// A description for the first row of the address bar, in plain text.
+    Omnibox(String),
     LaunchWebAuthFlow(String),
     /// permissions.request(): the browser asks the user for the permissions, as JSON, unless permissions::needs_prompt()
     /// says it need not, and the call resolves with whether they were granted.
@@ -515,6 +517,16 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         ("runtime", "setUninstallURL") if !context.is_content_script => {
             set_uninstall_url(context.uninstall_url, &arguments)
         }
+        ("omnibox", "setDefaultSuggestion") if !context.is_content_script => {
+            use super::ui_text::{MAX_TITLE_LENGTH, sanitize_ui_text};
+
+            match &arguments[..] {
+                [Value::String(description)] if !description.is_empty() => {
+                    Ok(Answer::Omnibox(sanitize_ui_text(description, MAX_TITLE_LENGTH)))
+                }
+                _ => Err("Expected a non-empty description".to_owned()),
+            }
+        }
         ("notifications", _) => {
             if context.is_content_script || !context.permissions.has("notifications") {
                 return Answer::Error("The extension does not have the notifications permission".to_owned());
@@ -622,6 +634,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("downloads", "cancel" | "pause" | "resume") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("omnibox", "setDefaultSuggestion") => Some(MAX_ACTION_ARGUMENTS_LENGTH),
         ("notifications", "create" | "update" | "clear") => Some(MAX_NOTIFICATION_ARGUMENTS_LENGTH),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         // The renderer sends at most PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH UTF-16 code units.

@@ -15,6 +15,7 @@
             frame.src = `moz-extension://${uuid}/page.html`;
             document.body.appendChild(frame);
             println(`Before Enter: ${(await nextMessage(m => m.initialTitle)).initialTitle}`);
+            println(`First row: ${await input("description", "books ")}`);
             for (const text of ["book", "books", "bookshelf lamp", "my books", "books\ttitle"]) {
                 println(`${JSON.stringify(text)} unclaimed: ${(await input("currentTab", text)) === ""}`);
             }
@@ -28,6 +29,7 @@
                     continue;
                 }
                 const { entered, title } = await nextMessage(m => m.entered);
+                if (disposition === "currentTab") println(`Updated row: ${await input("description", text)}`);
                 const { chrome } = await nextMessage(m => m.chrome);
                 println(`${JSON.stringify(entered)} in ${title}, same in chrome: ${JSON.stringify(entered) === JSON.stringify(chrome)}`);
             }

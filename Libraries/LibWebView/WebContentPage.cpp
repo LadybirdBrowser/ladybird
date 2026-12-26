@@ -53,6 +53,7 @@
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionIdle.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -2033,6 +2034,14 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::DetectLanguage:
         detect_extension_text_language(answer.value, move(reply));
         break;
+    case ExtensionAPIAnswer::Kind::Omnibox:
+        if (extension->omnibox_keyword().is_empty()) {
+            reply("The extension has no address bar keyword"_string, {});
+            break;
+        }
+        ExtensionOmnibox::set_default_suggestion(*extension, move(answer.value));
+        reply({}, "null"_string);
+        break;
     case ExtensionAPIAnswer::Kind::Notification:
         NotificationManager::the().handle_extension_request(*extension, id(), function_name, answer.value, move(reply));
         break;
@@ -2168,6 +2177,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, reply, answer.port_id);
         break;
     case ExtensionAPIAnswer::Kind::Notification:
+    case ExtensionAPIAnswer::Kind::Omnibox:
     case ExtensionAPIAnswer::Kind::Reload:
     case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
     case ExtensionAPIAnswer::Kind::ResolveHost:

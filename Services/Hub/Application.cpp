@@ -182,7 +182,7 @@ void Application::send_extension_shortcuts_to_ui()
             keywords.append({
                 .load_serial = extension->load_serial(),
                 .keyword = extension->omnibox_keyword(),
-                .display_name = extension->name(),
+                .description = extension->omnibox_description(),
                 .runs_in_private_windows = extension->may_run_in(WebView::IsPrivate::Yes),
             });
         }

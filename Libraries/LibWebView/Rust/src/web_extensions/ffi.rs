@@ -1590,6 +1590,7 @@ pub enum FfiAnswerKind {
     ResolveHost,
     DetectLanguage,
     Notification,
+    Omnibox,
     LaunchWebAuthFlow,
     RequestPermissions,
     RemovePermissions,
@@ -2413,6 +2414,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             api::Answer::Reload => (FfiAnswerKind::Reload, 0, String::new()),
             api::Answer::DetectLanguage(text) => (FfiAnswerKind::DetectLanguage, 0, text),
             api::Answer::Notification(json) => (FfiAnswerKind::Notification, 0, json),
+            api::Answer::Omnibox(text) => (FfiAnswerKind::Omnibox, 0, text),
             // NB: Each lookup that starts ends with a call of web_extensions_extension_dns_record().
             api::Answer::ResolveHost(_) if extension.pending_dns_lookups >= dns::MAX_PENDING_LOOKUPS => (
                 FfiAnswerKind::Error,
