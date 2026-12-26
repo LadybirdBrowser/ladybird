@@ -114,6 +114,7 @@ pub struct ExtensionDownloads {
     save_as_pending: bool,
     /// Whether the extension runs in private windows, and so may start downloads of the private session.
     pub private_browsing_allowed: bool,
+    pub has_cookies_permission: bool,
 }
 
 /// Why the name of a file that an extension gives is not one the Hub writes to, if it is not, else the name of the
@@ -199,12 +200,7 @@ fn is_reserved_device_name(component: &str) -> bool {
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/download
-fn download_request(
-    options: &Map<String, Value>,
-    active_downloads: usize,
-    save_as_pending: bool,
-    private_browsing_allowed: bool,
-) -> Result<DownloadRequest, String> {
+fn download_request(options: &Map<String, Value>, downloads: &ExtensionDownloads) -> Result<DownloadRequest, String> {
     let url = optional_string(options, "url")?.ok_or("The url is missing")?;
     if url.len() > MAX_URL_LENGTH {
         return Err("The URL is too long".to_owned());
@@ -227,14 +223,17 @@ fn download_request(
         Some(other) => return Err(format!("Invalid enumeration value \"{other}\" for conflictAction")),
     }
     let incognito = optional_bool(options, "incognito")?.unwrap_or(false);
-    if incognito && !private_browsing_allowed {
+    if incognito && !downloads.private_browsing_allowed {
         return Err("private browsing access not allowed".to_owned());
+    }
+    if let Some(store) = optional_string(options, "cookieStoreId")? {
+        cookies::check_store(store, incognito, downloads.has_cookies_permission)?;
     }
     match optional_string(options, "method")? {
         None | Some("GET") => {}
         Some(_) => return Err("method is not supported".to_owned()),
     }
-    for key in ["headers", "body", "cookieStoreId"] {
+    for key in ["headers", "body"] {
         if options.get(key).is_some_and(|value| !value.is_null()) {
             return Err(format!("{key} is not supported"));
         }
@@ -242,11 +241,11 @@ fn download_request(
     if optional_bool(options, "allowHttpErrors")? == Some(true) {
         return Err("allowHttpErrors is not supported".to_owned());
     }
-    if active_downloads >= MAX_ACTIVE_DOWNLOADS {
+    if downloads.active_count() >= MAX_ACTIVE_DOWNLOADS {
         return Err("Too many downloads are in progress".to_owned());
     }
     let save_as = optional_bool(options, "saveAs")?.unwrap_or(false);
-    if save_as && save_as_pending {
+    if save_as && downloads.save_as_pending {
         return Err("A save dialog is already open".to_owned());
     }
     Ok(DownloadRequest {
@@ -483,12 +482,7 @@ impl ExtensionDownloads {
     ) -> Result<Outcome, String> {
         match function {
             "download" => {
-                let request = download_request(
-                    details(arguments)?,
-                    self.active_count(),
-                    self.save_as_pending,
-                    self.private_browsing_allowed,
-                )?;
+                let request = download_request(details(arguments)?, self)?;
                 // NB: Only a call with saveAs opens a dialog, and only the end of that dialog clears this.
                 if request.save_as {
                     self.save_as_pending = true;
