@@ -1796,8 +1796,7 @@ RedirectHopPreparation prepare_redirect_hop(Infrastructure::FetchParams const& f
 
     // 18. Append locationURL to request’s URL list.
     request->url_list().append(location_url);
-    auto const& transport = internal_response->network_transport();
-    request->set_redirected_by_extension(transport.has_value() && transport->handle->request()->redirected_by_extension());
+    request->set_redirected_by_extension(internal_response->redirected_by_extension());
 
     // 19. Invoke set request’s referrer policy on redirect on request and internalResponse.
     ReferrerPolicy::set_request_referrer_policy_on_redirect(request, internal_response);
