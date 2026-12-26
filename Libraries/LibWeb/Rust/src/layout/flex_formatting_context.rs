@@ -2582,7 +2582,41 @@ impl<'pass> FlexFormattingContext<'pass> {
         sizing.measure_content_inline_sizes_ahead(measurements);
     }
 
+    /// Whether the flex base size or the automatic minimum size of an item of a column container is the block size of the
+    /// item's content.
+    fn main_size_needs_content_block_size(&self, index: usize) -> bool {
+        match self.used_flex_basis_for_item(index) {
+            UsedFlexBasis::Content => true,
+            UsedFlexBasis::Size { .. } => {
+                !self.is_legacy_webkit_box()
+                    && !self.has_main_min_size(index)
+                    && !self.flex_item_details[index].inputs.is_scroll_container
+                    && self.specified_size_suggestion(index).is_none()
+            }
+        }
+    }
+
+    fn lay_out_main_size_measurements_ahead(&self) {
+        if self.main_axis_is_horizontal() {
+            return;
+        }
+        self.lay_out_block_size_measurements_ahead(|index| {
+            self.main_size_needs_content_block_size(index)
+                .then(|| self.intrinsic_block_inline_size(index))
+        });
+    }
+
     fn lay_out_fit_content_cross_size_measurements_ahead(&self) {
+        self.lay_out_block_size_measurements_ahead(|index| {
+            if !self.hypothetical_cross_size_is_fit_content_block_size(index) {
+                return None;
+            }
+            self.flex_items[index].main_size.map(clamp_to_max_dimension_value)
+        });
+    }
+
+    /// Measures the content block sizes of items ahead, each at the inline size that `measured_inline_size` gives for it.
+    fn lay_out_block_size_measurements_ahead(&self, measured_inline_size: impl Fn(usize) -> Option<CssPixels>) {
         let candidates = self.fork_candidates();
         if candidates.is_empty() {
             return;
@@ -2591,12 +2625,10 @@ impl<'pass> FlexFormattingContext<'pass> {
         let constraints = self.item_containing_block_constraints();
         let shapes = candidates
             .into_iter()
-            .filter(|&index| self.hypothetical_cross_size_is_fit_content_block_size(index))
             .filter_map(|index| {
-                let inline_size = clamp_to_max_dimension_value(self.flex_items[index].main_size?);
                 sizing.max_content_block_size_run_shape(
                     sizing_context::SizedBox::new(self.flex_items[index].box_, &self.flex_item_details[index].cells),
-                    inline_size,
+                    measured_inline_size(index)?,
                     constraints,
                 )
             })
@@ -5025,6 +5057,7 @@ impl<'pass> FlexFormattingContext<'pass> {
 
         self.offer_runs_of_items_measured_in_their_main_axis();
         self.measure_content_inline_sizes_of_items_ahead();
+        self.lay_out_main_size_measurements_ahead();
 
         // 4. Determine the main size of the flex container
         // Determine the main size of the flex container using the rules of the formatting context in which it participates.
