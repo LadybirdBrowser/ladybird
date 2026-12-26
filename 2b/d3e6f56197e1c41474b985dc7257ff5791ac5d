@@ -1,0 +1,16 @@
+Ladybird resolves the intrinsic inline size from the block size
+through the aspect ratio before evaluating calc-size(). Blink uses
+InlineSizeFromAspectRatio() in length_utils.cc, Gecko computes the
+ratio-dependent size in nsIFrame::ComputeISizeValue(), and WebKit’s
+RenderBox uses inlineSizeFromAspectRatio() for the transfer.
+
+Chrome 159.0.8154.113 gave a square box with a height of 100px an
+intrinsic width of 100px and added the 5px in calc-size() once for
+min-content, max-content and fit-content. Firefox 162.0.2 and WebKit
+26.5 matched the plain keywords but rejected calc-size().
+
+The 5px probes also showed separate differences from Chrome. With
+an auto basis for min-height, Ladybird sometimes added 5px where
+Chrome added none. A flex item lost the adjustment to an auto width
+or intrinsic height, and a grid item lost it with fit-content. Those
+cases completed in both engines.
