@@ -51,6 +51,10 @@
     report(
         `chrome get({ a: undefined, x: 5 }): ${await describeOwn(chrome.storage.local.get(keys({ a: undefined, x: 5 })))}`
     );
+    const defaultObject = { toJSON: () => undefined };
+    report(
+        `chrome get with an object default: ${await describeOwn(chrome.storage.local.get(keys({ a: defaultObject })))}`
+    );
     for (const [method, argument] of [
         ["get", NaN],
         ["get", [key("b"), 2]],
