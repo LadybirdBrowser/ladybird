@@ -1114,8 +1114,9 @@ impl ArrayPrototype {
             && array.is_simple_packed_array()
             && u64::from(array.indexed_packed_elements_span_size()) == length
         {
-            for (index, value) in sorted_list.values().iter().enumerate() {
-                array.set_packed_indexed_element(index as u32, *value);
+            // SAFETY: Copying the values runs no code and collects no garbage.
+            unsafe {
+                array.change_indexed_packed_elements(|elements| elements.copy_from_slice(&sorted_list.values()));
             }
             return Ok(Value::from_object(object));
         }

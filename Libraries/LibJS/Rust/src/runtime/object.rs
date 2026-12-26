@@ -5652,9 +5652,10 @@ impl Object {
     /// The first `count` elements of the packed storage, at most as many as its span has, in a rooted list.
     pub fn indexed_packed_elements_prefix<'vm>(&self, vm: &'vm Vm, count: u32) -> MarkedVec<'vm, Value> {
         let count = count.min(self.indexed_packed_elements_span_size());
-        let elements = MarkedVec::with_capacity(vm, count as usize);
-        for index in 0..count {
-            elements.push(self.indexed_element(index));
+        let elements = MarkedVec::new(vm);
+        // SAFETY: Copying the elements runs no code.
+        unsafe {
+            self.with_indexed_packed_elements_from(0, |values| elements.extend_from_slice(&values[..count as usize]));
         }
         elements
     }
