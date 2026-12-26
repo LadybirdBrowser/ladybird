@@ -448,21 +448,21 @@ pub(crate) struct FcRunCacheEntry {
     key: LayoutRequest,
     validity: FcRunCacheValidity,
     pub(super) result: formatting_context::LayoutResult,
-    last_used_at_layout_commit: LastUse,
+    last_used_in_layout_pass: LastUse,
 }
 
 // NB: The run cache keeps an entry for most boxes, so this keeps each entry in the allocator's 384 byte size class.
 const _: () = assert!(size_of::<FcRunCacheEntry>() <= 368);
 
-/// The layout commit an entry was last used at, as its low 32 bits.
+/// The layout pass an entry was last used in, as its low 32 bits.
 ///
-/// OPTIMIZATION: An entry only asks how many commits ago it was used, which these bits tell while that is fewer than
-///               2^31 commits, and an entry unused for longer at worst looks recently used and stays a while longer.
+/// OPTIMIZATION: An entry only asks how many passes ago it was used, which these bits tell while that is fewer than
+///               2^31 passes, and an entry unused for longer at worst looks recently used and stays a while longer.
 struct LastUse(std::sync::atomic::AtomicU32);
 
 impl LastUse {
-    fn at(layout_commit_count: u64) -> Self {
-        Self(std::sync::atomic::AtomicU32::new(layout_commit_count as u32))
+    fn at(layout_pass_count: u64) -> Self {
+        Self(std::sync::atomic::AtomicU32::new(layout_pass_count as u32))
     }
 }
 
@@ -508,27 +508,27 @@ impl FcRunCacheEntry {
             || cells_at_probe(&self.result, probe).content_block_size == self.result.cells.content_block_size
     }
 
-    /// How many layout commits ago the entry was last used, at the commit `layout_commit_count`.
+    /// How many layout passes ago the entry was last used, in the pass `layout_pass_count`.
     ///
     /// NB: A render fork and its host share entries, so an entry may hold a stamp ahead of this count. That counts as
     ///     used just now.
-    fn layout_commits_since_used(&self, layout_commit_count: u64) -> u32 {
-        let age = (layout_commit_count as u32).wrapping_sub(self.last_used_stamp()) as i32;
+    fn layout_passes_since_used(&self, layout_pass_count: u64) -> u32 {
+        let age = (layout_pass_count as u32).wrapping_sub(self.last_used_stamp()) as i32;
         age.max(0) as u32
     }
 
     fn last_used_stamp(&self) -> u32 {
-        self.last_used_at_layout_commit
+        self.last_used_in_layout_pass
             .0
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn note_used_at_layout_commit(&self, layout_commit_count: u64) {
+    fn note_used_in_layout_pass(&self, layout_pass_count: u64) {
         // NB: Reused entries are read on many threads, so a write that changes nothing would still evict their line.
-        if self.last_used_stamp() != layout_commit_count as u32 {
-            self.last_used_at_layout_commit
+        if self.last_used_stamp() != layout_pass_count as u32 {
+            self.last_used_in_layout_pass
                 .0
-                .store(layout_commit_count as u32, std::sync::atomic::Ordering::Relaxed);
+                .store(layout_pass_count as u32, std::sync::atomic::Ordering::Relaxed);
         }
     }
 
@@ -536,16 +536,16 @@ impl FcRunCacheEntry {
         self.result.fragment.is_some()
     }
 
-    fn was_used_by_the_last_layout(&self, layout_commit_count: u64) -> bool {
-        self.layout_commits_since_used(layout_commit_count) <= 1
+    fn was_used_by_the_last_layout(&self, layout_pass_count: u64) -> bool {
+        self.layout_passes_since_used(layout_pass_count) <= 1
     }
 
     /// Whether the entry holds fragments and went unused for longer than an entry whose fragments the box did not
     /// commit survives.
-    fn holds_fragments_unused_too_long(&self, layout_commit_count: u64) -> bool {
+    fn holds_fragments_unused_too_long(&self, layout_pass_count: u64) -> bool {
         self.holds_fragments()
-            && u64::from(self.layout_commits_since_used(layout_commit_count))
-                > LAYOUT_COMMITS_AN_UNCOMMITTED_ENTRY_SURVIVES_UNUSED
+            && u64::from(self.layout_passes_since_used(layout_pass_count))
+                > LAYOUT_PASSES_AN_UNCOMMITTED_ENTRY_SURVIVES_UNUSED
     }
 
     fn answers_probe_for(&self, probe: &LayoutRequest) -> bool {
@@ -575,7 +575,7 @@ struct ChildListChanges {
 /// How many entries a box keeps beside its latest one and the one whose fragments it committed, the newest first.
 const EARLIER_ENTRIES_PER_BOX: usize = 3;
 
-const LAYOUT_COMMITS_AN_UNCOMMITTED_ENTRY_SURVIVES_UNUSED: u64 = 2;
+const LAYOUT_PASSES_AN_UNCOMMITTED_ENTRY_SURVIVES_UNUSED: u64 = 2;
 
 #[derive(Clone, Copy, Default)]
 struct StoredEntrySummary {
@@ -867,7 +867,7 @@ impl FcRunCacheStore {
         &mut self,
         mut keep: impl FnMut(u32, FcRunCacheValidity) -> bool,
         mut is_committed: impl FnMut(Node, &FcRunCacheEntry) -> bool,
-        layout_commit_count: u64,
+        layout_pass_count: u64,
     ) {
         let Self {
             slots,
@@ -890,17 +890,17 @@ impl FcRunCacheStore {
             } else if let Some(index) = earlier.iter().position(|earlier| {
                 // NB: An earlier entry was not committed when a later store moved it aside, so only a replay since
                 //     can have committed its fragments.
-                earlier.was_used_by_the_last_layout(layout_commit_count) && is_committed(earlier)
+                earlier.was_used_by_the_last_layout(layout_pass_count) && is_committed(earlier)
             }) {
                 entries.committed = Some(earlier.remove(index));
             } else {
                 entries.committed.take_if(|committed| !is_committed(committed));
             }
-            earlier.retain(|earlier| !earlier.holds_fragments_unused_too_long(layout_commit_count));
+            earlier.retain(|earlier| !earlier.holds_fragments_unused_too_long(layout_pass_count));
             if entries.committed.is_some() {
                 entries
                     .latest
-                    .take_if(|latest| latest.holds_fragments_unused_too_long(layout_commit_count));
+                    .take_if(|latest| latest.holds_fragments_unused_too_long(layout_pass_count));
             }
             if entries.latest.is_none() && !earlier.is_empty() {
                 entries.latest = Some(earlier.remove(0));
@@ -1010,7 +1010,7 @@ impl FcRunCacheAttempt {
                 |summary| summary.may_answer_probe(validity, false),
                 |entry| entry.validity == validity && entry.answers_probe_for(key),
             ) {
-                entry.note_used_at_layout_commit(pass.arena().layout_commit_count());
+                entry.note_used_in_layout_pass(pass.arena().layout_pass_count());
                 return Err(FcRunCacheHit { entry });
             }
             return Ok(Self::StoreResultOnly { validity });
@@ -1025,7 +1025,7 @@ impl FcRunCacheAttempt {
             if !store.entry_is_the_only_one_its_box_holds(box_.slot_index(), &entry) {
                 store.enqueue_for_sweep(box_.slot_index());
             }
-            entry.note_used_at_layout_commit(pass.arena().layout_commit_count());
+            entry.note_used_in_layout_pass(pass.arena().layout_pass_count());
             return Err(FcRunCacheHit { entry });
         }
         let structurally_damaged_entry = store.structurally_damaged_entry(box_, validity, key);
@@ -1113,7 +1113,7 @@ impl FcRunCacheAttempt {
                         key: key.clone(),
                         validity,
                         result,
-                        last_used_at_layout_commit: LastUse::at(pass.arena().layout_commit_count()),
+                        last_used_in_layout_pass: LastUse::at(pass.arena().layout_pass_count()),
                     },
                     |entry| entry.holds_committed_fragments(pass.arena(), box_),
                 ));
@@ -1132,7 +1132,7 @@ impl FcRunCacheAttempt {
             key: key.clone(),
             validity,
             result,
-            last_used_at_layout_commit: LastUse::at(pass.arena().layout_commit_count()),
+            last_used_in_layout_pass: LastUse::at(pass.arena().layout_pass_count()),
         };
         formatting_context::LayoutResultHandle::Stored(
             store().store(box_, entry, |entry| entry.holds_committed_fragments(pass.arena(), box_)),
@@ -1226,7 +1226,7 @@ mod tests {
         key: LayoutRequest,
         fragment_cache_epoch: u32,
         root: Option<fragment_tree::RunRootFragment>,
-        layout_commit_count: u64,
+        layout_pass_count: u64,
     ) -> FcRunCacheEntry {
         FcRunCacheEntry {
             key,
@@ -1249,7 +1249,7 @@ mod tests {
                 },
                 residue: None,
             },
-            last_used_at_layout_commit: LastUse::at(layout_commit_count),
+            last_used_in_layout_pass: LastUse::at(layout_pass_count),
         }
     }
 
@@ -1399,7 +1399,7 @@ mod tests {
         store
             .first_entry_where(0, |entry| entry.key == at(320))
             .unwrap()
-            .note_used_at_layout_commit(2);
+            .note_used_in_layout_pass(2);
         store.sweep_pending_entries(|_, _| true, mark_entries_of_key(at(320)), 3);
         assert_eq!(width_of_committed_entry(&store, 0), None);
         assert_eq!(widths_of_entries(&store, 0), widths(&[320]));
@@ -1423,7 +1423,7 @@ mod tests {
         store
             .first_entry_where(0, |entry| entry.key == at(300))
             .unwrap()
-            .note_used_at_layout_commit(1);
+            .note_used_in_layout_pass(1);
         store.sweep_pending_entries(|_, _| true, mark_entries_of_key(at(300)), 2);
         assert_eq!(
             width_of_committed_entry(&store, 0),
@@ -1462,7 +1462,7 @@ mod tests {
     }
 
     #[test]
-    fn entries_holding_fragments_the_box_never_committed_go_after_two_unused_layout_commits_beside_one_it_did() {
+    fn entries_holding_fragments_the_box_never_committed_go_after_two_unused_layout_passes_beside_one_it_did() {
         let mut store = FcRunCacheStore::for_test();
         let box_ = Node::new(0, 1);
         store.store(
@@ -1486,7 +1486,7 @@ mod tests {
         store
             .first_entry_where(0, |entry| entry.key == at(320))
             .unwrap()
-            .note_used_at_layout_commit(2);
+            .note_used_in_layout_pass(2);
         store.sweep_pending_entries(|_, _| true, mark_entries_of_key(at(280)), 3);
         store.sweep_pending_entries(|_, _| true, mark_entries_of_key(at(280)), 4);
         assert_eq!(widths_of_entries(&store, 0), widths(&[280, 320, 300]));
@@ -1508,8 +1508,8 @@ mod tests {
             entry(at(300), 1, Some(root_with_a_descendant()), 0),
             nothing_is_committed,
         );
-        for layout_commit_count in 1..5 {
-            store.sweep_pending_entries(|_, _| true, |_, _| false, layout_commit_count);
+        for layout_pass_count in 1..5 {
+            store.sweep_pending_entries(|_, _| true, |_, _| false, layout_pass_count);
         }
         assert_eq!(widths_of_entries(&store, 0), widths(&[300]));
     }

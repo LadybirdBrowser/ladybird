@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::partial_relayout::PlannedBoundary;
 use super::*;
 use rayon::prelude::*;
 use std::sync::LazyLock;
@@ -58,21 +59,26 @@ pub(super) fn may_fork_siblings(pass: &LayoutPass<'_>, first: Node) -> bool {
         && (!pass.next_sibling(first).is_invalid() || forces_forks(pass))
 }
 
+fn can_fork_runs(pass: &LayoutPass<'_>) -> bool {
+    pass.forks_runs()
+        && match FORK_SETTINGS.mode {
+            ForkMode::Sequential => false,
+            ForkMode::ReversedOnCallingThread => true,
+            ForkMode::OnStyleLayoutThreads => {
+                rayon::current_thread_index().is_some() || style_layout_pool(pass).is_some()
+            }
+        }
+}
+
 pub(crate) fn fork_candidates<T: Copy>(
     pass: &LayoutPass<'_>,
     items: impl IntoIterator<Item = T>,
     root_of: impl Fn(T) -> Node,
 ) -> Vec<T> {
-    let settings = &*FORK_SETTINGS;
-    let on_style_layout_thread = rayon::current_thread_index().is_some();
-    if matches!(settings.mode, ForkMode::Sequential)
-        || !pass.forks_runs()
-        || (matches!(settings.mode, ForkMode::OnStyleLayoutThreads)
-            && !on_style_layout_thread
-            && style_layout_pool(pass).is_none())
-    {
+    if !can_fork_runs(pass) {
         return Vec::new();
     }
+    let on_style_layout_thread = rayon::current_thread_index().is_some();
     let arena = pass.arena();
     let candidates: Vec<_> = items
         .into_iter()
@@ -108,6 +114,44 @@ pub(crate) fn fork_candidates<T: Copy>(
         }
     }
     Vec::new()
+}
+
+/// Whether the boundaries of a partial relayout have enough to lay out for a fork. Most boxes under a boundary are
+/// often clean, and layout reuses what it knows about them. Passing one by takes a small part of the time of laying one
+/// out.
+pub(super) fn boundaries_have_enough_work_to_fork(pass: &LayoutPass<'_>, boundaries: &[PlannedBoundary]) -> bool {
+    const CLEAN_BOXES_PER_DIRTY_BOX: usize = 16;
+    const ENOUGH_WORK: usize = MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS * CLEAN_BOXES_PER_DIRTY_BOX;
+
+    if !can_fork_runs(pass) {
+        return false;
+    }
+    if forces_forks(pass) {
+        return true;
+    }
+    if boundaries.len() < 2 {
+        return false;
+    }
+    let arena = pass.arena();
+    let mut work = 0;
+    for boundary in boundaries {
+        let root = boundary.root();
+        let mut current = Some(root);
+        while let Some(node) = current {
+            // NB: The ancestors of a dirty box are dirty up to the boundary, so there is none under a clean box.
+            current = if arena.node_needs_layout_update(node) {
+                work += CLEAN_BOXES_PER_DIRTY_BOX;
+                arena.next_node_in_layout_subtree_in_pre_order(root, node)
+            } else {
+                work += 1;
+                arena.next_node_after_layout_subtree_in_pre_order(root, node)
+            };
+            if work >= ENOUGH_WORK {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub(crate) fn lay_out_shapes_ahead(pass: &LayoutPass<'_>, shapes: Vec<formatting_context::ChildRunShape>) {

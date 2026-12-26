@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script src="work-test.js"></script>
+<style>
+    body { margin: 0 }
+    main { position: relative; width: 300px; height: 100px; overflow: auto }
+    section { position: absolute; top: 10px; left: 10px }
+    #flex { display: flex; left: 70px }
+    #grid { display: grid; left: 130px }
+    #flow { width: 40px; height: 50px; overflow: hidden; margin-left: 190px }
+    svg { display: block; width: 40px; height: 40px; margin-left: 240px }
+    div { width: 20px; height: 10px }
+</style>
+<main>
+    <section id="block"><div></div></section>
+    <section id="flex"><div></div></section>
+    <section id="grid"><div></div></section>
+    <article id="flow"><div></div></article>
+    <svg><rect width="20" height="10"/></svg>
+</main>
+<script>
+    internals.forceParallelLayout();
+    test(() => {
+        const main = document.querySelector("main");
+        const rect = main.querySelector("rect");
+        function resize(height) {
+            for (const [index, child] of main.querySelectorAll("div").entries())
+                child.style.height = height + 10 * index + "px";
+            rect.setAttribute("height", height / 2);
+        }
+
+        // Check the plan with tracing, then exercise the same boundaries without tracing so they can fork.
+        // Printing changes the tree outside of the boundaries, which takes a full layout, so do it at the end.
+        const work = layoutWork(() => resize(40));
+        const lines = [work.passes().join(" | ")];
+        for (const height of [120, 20, 140]) {
+            resize(height);
+            lines.push(Array.from(main.children, child => child.getBoundingClientRect().height).join(", "));
+            lines.push(
+                `Overflow: ${main.scrollHeight}, ${main.querySelector("article").scrollHeight}, SVG height: ${rect.getBBox().height}`
+            );
+        }
+        lines.forEach(println);
+    });
+</script>

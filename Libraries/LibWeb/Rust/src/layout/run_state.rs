@@ -239,6 +239,7 @@ impl LayoutScratch {
     /// Brings the run memos up to date with what the commit into `arena` did to their boxes, and sweeps the run cache.
     pub(crate) fn end_layout_pass(&mut self, arena: &mut LayoutNodeArena) {
         self.apply_memo_invalidations(arena);
+        arena.note_layout_pass_ended();
         arena.sweep_stale_fc_run_cache_entries(&mut self.fc_run_cache_store);
     }
 }

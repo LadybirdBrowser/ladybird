@@ -233,13 +233,6 @@ impl LayoutTrace {
     pub(super) fn hand_back_to(&self, record: &mut TraceRecord) {
         record.0 = self.state().take();
     }
-
-    pub(super) fn pass(&self, partial_root: Option<NodeSlotId>) -> Option<Scope<'_>> {
-        match partial_root {
-            Some(root) => self.scope("layout PARTIAL ", Some(root), String::new),
-            None => self.scope("layout FULL", None, String::new),
-        }
-    }
 }
 
 /// Where a pass view records the events of its runs: the pass's trace, or nowhere for the view of a run whose result is
@@ -254,6 +247,13 @@ impl<'a> LayoutTraceTarget<'a> {
 
     pub(super) fn recording_nothing() -> Self {
         Self(None)
+    }
+
+    pub(super) fn pass(self, partial_root: Option<NodeSlotId>) -> Option<Scope<'a>> {
+        match partial_root {
+            Some(root) => self.scope("layout PARTIAL ", Some(root), String::new),
+            None => self.scope("layout FULL", None, String::new),
+        }
     }
 
     /// How many lines the trace holds so far, where it records.
