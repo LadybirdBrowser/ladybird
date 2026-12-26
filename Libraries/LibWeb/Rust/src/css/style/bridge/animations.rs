@@ -5,7 +5,11 @@
  */
 
 use super::*;
+use crate::css::computed_values::StyleGroups;
+use crate::css::style::pipeline::Record;
 use crate::css::style_compute::{AnimationWorkingSet, FfiEffectiveColorSchemeInput};
+use smallvec::SmallVec;
+use std::sync::Arc;
 
 /// Publish already bound immutable selector inputs, after all host interning has finished.
 pub(crate) fn publish_style_rule(
@@ -86,6 +90,64 @@ pub(crate) fn assigns_pseudo_element_record(
     })
 }
 
+/// What composing the sampled animation overlay of one element over its record gave.
+struct OverlayComposition<'a> {
+    old_record: Arc<Record>,
+    working_set: &'a AnimationWorkingSet,
+    used_color_scheme: u8,
+    is_document_element: bool,
+    is_svg_graphics_element: bool,
+    groups: StyleGroups,
+    rebuilt_every_group: bool,
+    invalidation: FfiAnimationInvalidation,
+}
+
+impl OverlayComposition<'_> {
+    /// Whether composing the overlay of `working_set` over `old_record` gives the same.
+    fn applies_to(
+        &self,
+        old_record: &Arc<Record>,
+        working_set: &AnimationWorkingSet,
+        used_color_scheme: u8,
+        is_document_element: bool,
+        is_svg_graphics_element: bool,
+    ) -> bool {
+        Arc::ptr_eq(&self.old_record, old_record)
+            && Arc::ptr_eq(self.working_set.record(), working_set.record())
+            && self.working_set.display_before_box_type_transformation()
+                == working_set.display_before_box_type_transformation()
+            && self.used_color_scheme == used_color_scheme
+            && self.is_document_element == is_document_element
+            && self.is_svg_graphics_element == is_svg_graphics_element
+            && match (self.working_set.overlay(), working_set.overlay()) {
+                (Some(overlay), Some(other)) => overlay.shows_same_values_as(other),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+/// How many different compositions of a batch of elements are remembered.
+const RECENT_COMPOSITION_COUNT: usize = 4;
+
+/// The last different compositions of a batch of elements.
+///
+/// OPTIMIZATION: The items of a list often have the same style and start the same transitions together. Those that show
+///               the same values over the same record share one composition, and the memory of its groups.
+#[derive(Default)]
+struct RecentCompositions<'a>(SmallVec<[OverlayComposition<'a>; RECENT_COMPOSITION_COUNT]>);
+
+impl<'a> RecentCompositions<'a> {
+    /// Remembers `composition` in place of the oldest one, and answers it.
+    fn remember(&mut self, composition: OverlayComposition<'a>) -> &OverlayComposition<'a> {
+        if self.0.len() == RECENT_COMPOSITION_COUNT {
+            self.0.remove(0);
+        }
+        self.0.push(composition);
+        self.0.last().expect("a composition was just added")
+    }
+}
+
 /// Composes each element's sampled animation overlay over the record it installed, rebuilding only the groups the
 /// overlay writes (see `RetainedState::build_animation_overlay_payloads`), compares it with that record, and publishes
 /// it as the target's record, answering for each of `inputs` in order: every element in one call of the engine. An
@@ -98,9 +160,13 @@ pub(crate) fn publish_sampled_animation_overlays_in_engine(
     inputs: &[AnimationOverlayPublicationInput<'_>],
 ) -> Vec<AnimationOverlayPublication> {
     let mut publications: Vec<_> = with_engine(read, host, |engine| {
+        let mut recent = RecentCompositions::default();
         inputs
             .iter()
-            .map(|input| publish_sampled_animation_overlay(engine, input, color_scheme_input, None).unwrap_or_default())
+            .map(|input| {
+                publish_sampled_animation_overlay(engine, input, color_scheme_input, None, &mut recent)
+                    .unwrap_or_default()
+            })
             .collect()
     });
     for (input, publication) in inputs.iter().zip(&mut publications) {
@@ -115,7 +181,8 @@ pub(crate) fn publish_sampled_animation_overlays_in_engine(
                         input.working_set.overlay()?,
                     )
                 });
-                publish_sampled_animation_overlay(engine, input, color_scheme_input, font.as_ref())
+                let mut recent = RecentCompositions::default();
+                publish_sampled_animation_overlay(engine, input, color_scheme_input, font.as_ref(), &mut recent)
             })
             .unwrap_or_default();
         }
@@ -125,11 +192,12 @@ pub(crate) fn publish_sampled_animation_overlays_in_engine(
 
 /// [`publish_sampled_animation_overlays_in_engine`]'s call of `engine` for one element, which answers `Err` where it
 /// needs the animated font, `font`, it was not given.
-fn publish_sampled_animation_overlay(
+fn publish_sampled_animation_overlay<'a>(
     engine: &mut StyleEngine,
-    input: &AnimationOverlayPublicationInput<'_>,
+    input: &AnimationOverlayPublicationInput<'a>,
     color_scheme_input: &FfiEffectiveColorSchemeInput,
     font: Option<&crate::css::table_group_builder::FfiFontGroupBuildInputs>,
+    recent: &mut RecentCompositions<'a>,
 ) -> Result<AnimationOverlayPublication, crate::css::style::engine_sample::NeedsHostFont> {
     use crate::css::table_group_builder::group_index;
 
@@ -160,37 +228,65 @@ fn publish_sampled_animation_overlay(
         kind => (node, kind),
     };
     let working_set = input.working_set;
-    let longhands = crate::css::style::ViewLonghands::of_record(working_set.record());
     let overlay = working_set.overlay();
     let overlay_pointer = overlay.map_or(std::ptr::null(), std::ptr::from_ref);
-    let mut payloads = [std::ptr::null(); group_index::COUNT];
     let Some(old_record) = engine.computed_group_sets.host_record(input.style_record).cloned() else {
         return Ok(AnimationOverlayPublication::default());
     };
-    let old_view = crate::css::style::StyleRecordView::of_host_record(&old_record);
-    let rebuilt = engine.build_animation_overlay_payloads(
-        old_view,
-        longhands,
-        overlay,
-        working_set.used_color_scheme(color_scheme_input),
-        working_set.display_before_box_type_transformation(),
-        font,
-        &mut payloads,
-    )?;
-    // SAFETY: The rebuild wrote a live payload of each group.
-    let groups = &unsafe { crate::css::computed_values::StyleGroups::retained(&payloads, rebuilt.bits) };
-    // Compared before the publication, which may release the installed record: nothing else keeps a pseudo-element's.
-    let invalidation = engine.compare_animation_overlay(
-        old_view,
-        overlay_pointer,
-        groups,
-        input.is_document_element,
-        engine.is_svg_graphics_element(node),
-    );
+    let used_color_scheme = working_set.used_color_scheme(color_scheme_input);
+    let is_svg_graphics_element = engine.is_svg_graphics_element(node);
+    let known = recent.0.iter().position(|composition| {
+        composition.applies_to(
+            &old_record,
+            working_set,
+            used_color_scheme,
+            input.is_document_element,
+            is_svg_graphics_element,
+        )
+    });
+    let composition = match known {
+        Some(index) => &recent.0[index],
+        None => {
+            let old_view = crate::css::style::StyleRecordView::of_host_record(&old_record);
+            let mut payloads = [std::ptr::null(); group_index::COUNT];
+            let rebuilt = engine.build_animation_overlay_payloads(
+                old_view,
+                crate::css::style::ViewLonghands::of_record(working_set.record()),
+                overlay,
+                used_color_scheme,
+                working_set.display_before_box_type_transformation(),
+                font,
+                &mut payloads,
+            )?;
+            // SAFETY: The rebuild wrote a live payload of each group.
+            let groups = unsafe { StyleGroups::retained(&payloads, rebuilt.bits) };
+            crate::css::style::engine_sample::release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
+            // Compared before the publication, which may release the installed record: nothing else keeps a
+            // pseudo-element's.
+            let invalidation = engine.compare_animation_overlay(
+                old_view,
+                overlay_pointer,
+                &groups,
+                input.is_document_element,
+                is_svg_graphics_element,
+            );
+            recent.remember(OverlayComposition {
+                old_record,
+                working_set,
+                used_color_scheme,
+                is_document_element: input.is_document_element,
+                is_svg_graphics_element,
+                groups,
+                rebuilt_every_group: rebuilt.every_group,
+                invalidation,
+            })
+        }
+    };
+    let (rebuilt_every_group, invalidation) = (composition.rebuilt_every_group, composition.invalidation);
     let animation_overlay_identity = working_set.overlay_identity();
     let (animated_overlay, overlay_payloads) = match animation_overlay_identity {
         0 => (std::ptr::null(), None),
-        _ => (overlay_pointer, Some(groups)),
+        _ => (overlay_pointer, Some(&composition.groups)),
     };
     // NB: The engine assigns every pseudo-element it styles the record it installed, so a target it holds no
     //     assignment for has no style to compose over.
@@ -200,14 +296,16 @@ fn publish_sampled_animation_overlay(
         HostShared::new(animated_overlay),
         overlay_payloads,
     ) else {
-        crate::css::style::engine_sample::release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
         return Ok(AnimationOverlayPublication::default());
     };
-    crate::css::style::engine_sample::release_rebuilt_overlay_payloads(&payloads, rebuilt.groups);
+    // NB: Compositions read the root font, which this may have changed.
+    if input.is_document_element {
+        recent.0.clear();
+    }
     engine
         .retained
         .live_counters
-        .note_animated_sample(node, rebuilt.every_group);
+        .note_animated_sample(node, rebuilt_every_group);
     Ok(AnimationOverlayPublication {
         invalidation,
         record: engine
