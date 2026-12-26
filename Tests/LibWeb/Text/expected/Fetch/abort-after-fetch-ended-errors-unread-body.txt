@@ -1,0 +1,9 @@
+unread response: AbortError
+body of a response that died: AbortError
+cloned response: AbortError
+clone of a response: read 1000 characters
+response cloned after its fetch ended: AbortError
+clone made after the fetch ended: read 1000 characters
+closed promise of a reader that died: AbortError
+pipe that waits for its destination: AbortError
+read response: read 1000 characters

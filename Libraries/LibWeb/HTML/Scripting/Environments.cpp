@@ -114,6 +114,9 @@ void EnvironmentSettingsObject::visit_edges(Cell::Visitor& visitor)
             continue;
         if (controller && !controller->control_block().is_ongoing())
             continue;
+        // NB: The request is only done once the body of the response is read to its end, which script may never do.
+        if (controller && controller->has_nothing_to_stop())
+            continue;
         visitor.visit(fetch_record);
     }
 }

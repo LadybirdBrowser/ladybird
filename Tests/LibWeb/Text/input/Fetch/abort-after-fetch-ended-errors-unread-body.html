@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Aborting errors the body of a response that has not been read to its end, even if all of it has arrived.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = await server.createEcho("GET", "/abort-after-fetch-ended", {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "text/plain" },
+            body: "x".repeat(1000),
+        });
+
+        // NB: The timing of a fetch is reported once all of its body has arrived.
+        let fetchCount = 0;
+        const fetchHasEnded = async () => {
+            while (performance.getEntriesByName(url).length < fetchCount)
+                await new Promise(resolve => setTimeout(resolve, 5));
+            await new Promise(resolve => setTimeout(resolve, 20));
+        };
+
+        async function check(name, prepare) {
+            ++fetchCount;
+            const controller = new AbortController();
+            const read = await prepare(await fetch(url, { cache: "no-store", signal: controller.signal }));
+            await fetchHasEnded();
+            for (let i = 0; i < 10; ++i) {
+                await new Promise(resolve => setTimeout(resolve, 0));
+                internals.gc();
+            }
+            controller.abort();
+            const result = await read().then(
+                text => `read ${text.length} characters`,
+                error => error.name
+            );
+            println(`${name}: ${result}`);
+        }
+
+        const readAll = async stream => {
+            let text = "";
+            for await (const chunk of stream) text += new TextDecoder().decode(chunk);
+            return text;
+        };
+        await check("unread response", response => () => response.text());
+        await check("body of a response that died", response => {
+            const body = response.body;
+            return () => readAll(body);
+        });
+        await check("cloned response", response => {
+            response.clone();
+            return () => response.text();
+        });
+        await check("clone of a response", response => {
+            const clone = response.clone();
+            return () => clone.text();
+        });
+        await check("response cloned after its fetch ended", async response => {
+            await fetchHasEnded();
+            response.clone();
+            return () => response.text();
+        });
+        await check("clone made after the fetch ended", async response => {
+            await fetchHasEnded();
+            const clone = response.clone();
+            return () => clone.text();
+        });
+        await check("closed promise of a reader that died", response => {
+            const closed = response.body.getReader().closed;
+            return () => closed.then(() => "FAIL");
+        });
+        await check("pipe that waits for its destination", response => {
+            const promise = response.body.pipeTo(new WritableStream({}, { highWaterMark: 0 }));
+            return () => promise.then(() => "FAIL");
+        });
+        await check("read response", async response => {
+            const text = await response.text();
+            return async () => text;
+        });
+    });
+</script>

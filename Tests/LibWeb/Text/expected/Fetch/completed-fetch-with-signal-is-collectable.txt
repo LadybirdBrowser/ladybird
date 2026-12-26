@@ -1,0 +1,6 @@
+read response: collected 5 of 5
+unread response: collected 5 of 5
+unread response of a fetch without a signal: collected 5 of 5
+response without a body: collected 5 of 5
+response to a data URL: collected 5 of 5
+error of a failed fetch: collected 5 of 5

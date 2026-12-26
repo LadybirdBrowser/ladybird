@@ -30,6 +30,8 @@ void web_fetch_give_request_origin_of_wrapper_world(Infrastructure::Request&, UR
 // Defined in Bindings/Rust/src/fetch/fetch_method.rs.
 void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure::ResponseView&);
 Streams::ReadableStream* web_rust_fetch_method_create_body_stream(GC::Cell& fetch_call);
+void web_rust_fetch_method_did_end_fetch(GC::Cell& fetch_call);
+void web_rust_fetch_method_did_read_body_to_end(GC::Cell& fetch_call);
 }
 
 // AD-HOC: See WrapperWorld::origin() in Bindings/Rust/src/bindings/wrapper_world.rs.
@@ -63,6 +65,11 @@ Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::Environm
     });
     Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = process_response;
+    // NB: The fetch() call lets go of its signal once its fetch has ended. A fetch that takes the response of a service
+    //     worker can end before its body does.
+    fetch_algorithms_input.process_response_end_of_body = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *fetch_call }), [](auto& fetch_call, GC::Ref<Infrastructure::ResponseView>) {
+        web_rust_fetch_method_did_read_body_to_end(*fetch_call);
+    });
     // AD-HOC: Request holds its body's source and length, and requestObject its stream, which fetching reads. Its
     //         reader is acquired here, not when fetching reads the stream, so that script cannot lock the stream first.
     if (body)
@@ -70,7 +77,11 @@ Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::Environm
     auto create_body_stream = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *fetch_call }), [](auto& fetch_call) {
         return GC::Ref { *web_rust_fetch_method_create_body_stream(*fetch_call) };
     });
-    return Fetching::fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), create_body_stream).ptr();
+    auto controller = Fetching::fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), create_body_stream);
+    controller->set_fetch_ended_steps(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *fetch_call }), [](auto& fetch_call) {
+        web_rust_fetch_method_did_end_fetch(*fetch_call);
+    }));
+    return controller.ptr();
 }
 
 }

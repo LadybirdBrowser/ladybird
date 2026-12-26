@@ -35,6 +35,7 @@ bool web_fetch_controller_has_report_timing_steps(FetchController*);
 void web_fetch_controller_set_stop_steps(FetchController*, GC::Cell*, void (*steps)(GC::Cell*));
 void web_fetch_controller_report_timing(FetchController*, HTML::EnvironmentSettingsObject& global_settings_object);
 bool web_fetch_controller_response_arrived(FetchController const*);
+bool web_fetch_controller_did_read_body_to_end(FetchController*);
 u8 web_fetch_controller_progress(FetchController const*);
 void web_fetch_controller_retarget_for_sync_xhr(FetchController*);
 
@@ -63,6 +64,7 @@ void FetchController::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_report_timing_steps);
     if (m_awaited_end_of_body.has_value())
         visitor.visit(m_awaited_end_of_body->steps);
+    visitor.visit(m_fetch_ended_steps);
     visitor.visit(m_algorithms);
     visitor.visit(m_task_destination);
     visitor.visit(m_create_body_stream_steps);
@@ -180,6 +182,10 @@ void FetchController::did_end_fetch()
     VERIFY(m_started_fetch.has_value());
     if (auto* registry = m_registry.ptr())
         registry->release_fetch(m_started_fetch->fetch_id);
+
+    auto steps = exchange(m_fetch_ended_steps, nullptr);
+    if (steps && has_nothing_to_stop())
+        steps->function()();
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
@@ -355,6 +361,11 @@ bool web_fetch_controller_has_report_timing_steps(FetchController* controller)
 void web_fetch_controller_report_timing(FetchController* controller, HTML::EnvironmentSettingsObject& global_settings_object)
 {
     controller->report_timing(global_settings_object);
+}
+
+bool web_fetch_controller_did_read_body_to_end(FetchController* controller)
+{
+    return controller->did_read_body_to_end();
 }
 
 bool web_fetch_controller_response_arrived(FetchController const* controller)

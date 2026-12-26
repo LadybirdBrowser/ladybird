@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A signal can outlive the fetches it was given to by far, so it must let go of them once they are over.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const headers = { "Access-Control-Allow-Origin": "*", "Content-Type": "text/plain" };
+        const bodyURL = await server.createEcho("GET", "/completed-fetch-with-signal-body", {
+            status: 200,
+            headers,
+            body: "x".repeat(1000),
+        });
+        const noBodyURL = await server.createEcho("GET", "/completed-fetch-with-signal-no-body", {
+            status: 204,
+            headers,
+        });
+        const controller = new AbortController();
+
+        async function check(name, run) {
+            const weakRefs = [];
+            await (async () => {
+                for (let i = 0; i < 5; ++i) weakRefs.push(new WeakRef(await run()));
+            })();
+            await collectGarbageUntilCleared(weakRefs);
+            println(`${name}: collected ${weakRefs.filter(weakRef => weakRef.deref() === undefined).length} of 5`);
+        }
+
+        const init = { cache: "no-store", signal: controller.signal };
+        await check("read response", async () => {
+            const response = await fetch(bodyURL, init);
+            await response.text();
+            return response;
+        });
+        await check("unread response", () => fetch(bodyURL, init));
+        await check("unread response of a fetch without a signal", () => fetch(bodyURL, { cache: "no-store" }));
+        await check("response without a body", () => fetch(noBodyURL, init));
+        await check("response to a data URL", () => fetch("data:text/plain,hi", init));
+        await check("error of a failed fetch", () => fetch("data:invalid", init).catch(error => error));
+    });
+</script>
