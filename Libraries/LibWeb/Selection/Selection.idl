@@ -14,6 +14,7 @@ interface Selection {
     undefined removeRange(Range range);
     undefined removeAllRanges();
     undefined empty();
+    sequence<StaticRange> getComposedRanges(optional GetComposedRangesOptions options = {});
     undefined collapse(Node? node, optional unsigned long offset = 0);
     undefined setPosition(Node? node, optional unsigned long offset = 0);
     undefined collapseToStart();
@@ -25,6 +26,10 @@ interface Selection {
     [CEReactions] undefined deleteFromDocument();
     boolean containsNode(Node node, optional boolean allowPartialContainment = false);
     stringifier;
+};
+
+dictionary GetComposedRangesOptions {
+    sequence<ShadowRoot> shadowRoots = [];
 };
 
 // https://w3c.github.io/selection-api/#extensions-to-window-interface

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="outer-host"></div>
+<script>
+    test(() => {
+        const outerHost = document.getElementById("outer-host");
+        const outerRoot = outerHost.attachShadow({ mode: "open" });
+        outerRoot.innerHTML = "<p>before</p><div></div>";
+        const innerHost = outerRoot.querySelector("div");
+        const innerRoot = innerHost.attachShadow({ mode: "open" });
+        innerRoot.innerHTML = "some text";
+
+        const nodeNames = new Map([
+            [outerRoot, "outer root"],
+            [innerRoot.firstChild, "text in inner root"],
+        ]);
+        const printComposedRanges = (description, shadowRoots) => {
+            const ranges = getSelection().getComposedRanges({ shadowRoots });
+            const boundaryPoint = (node, offset) => `(${nodeNames.get(node) ?? node.nodeName}, ${offset})`;
+            println(`${description}: ${ranges.length} range(s)`);
+            for (const range of ranges) {
+                const start = boundaryPoint(range.startContainer, range.startOffset);
+                const end = boundaryPoint(range.endContainer, range.endOffset);
+                println(`  ${range.constructor.name} from ${start} to ${end}`);
+            }
+        };
+
+        getSelection().setBaseAndExtent(innerRoot.firstChild, 1, innerRoot.firstChild, 4);
+        printComposedRanges("No shadow roots", []);
+        printComposedRanges("Outer root", [outerRoot]);
+        printComposedRanges("Inner root", [innerRoot]);
+
+        innerHost.remove();
+        printComposedRanges("Host removed, no shadow roots", []);
+        printComposedRanges("Host removed, inner root", [innerRoot]);
+    });
+</script>

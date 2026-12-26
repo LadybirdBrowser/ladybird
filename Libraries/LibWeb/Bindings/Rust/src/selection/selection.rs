@@ -17,7 +17,7 @@ use core::ffi::c_void;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{MarkedVec, Trace};
 use libweb_rust::dom::bindings::RangeCell;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::selection::caret_navigation::SelectionAlteration;
@@ -35,6 +35,7 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::abstract_range::cell_of_range;
 use crate::dom::node_iterator::node_of_wrapper;
 use crate::dom::range::{Range, range_exception};
+use crate::dom::static_range::StaticRange;
 
 fn object_of_range(range: &RangeCell) -> Ref<Range> {
     // SAFETY: The range of a selection is a live Range.
@@ -80,6 +81,11 @@ fn into_webidl(result: SelectionResult) -> WebIdlResult<()> {
 
 /// A boundary point, https://dom.spec.whatwg.org/#concept-range-bp, whose node the range or the caller keeps alive.
 type BoundaryPoint<'a> = (&'a NodeCell, u32);
+
+/// The dictionary GetComposedRangesOptions of Selection/Selection.idl.
+pub(crate) struct GetComposedRangesOptions<'vm> {
+    pub(crate) shadow_roots: MarkedVec<'vm, CppInterface>,
+}
 
 // https://w3c.github.io/selection-api/#selection-interface
 #[derive(Trace)]
@@ -220,6 +226,28 @@ impl Selection {
         // The method must be an alias, and behave identically, to removeAllRanges().
         this.remove_all_ranges_steps();
         Ok(())
+    }
+
+    // https://w3c.github.io/selection-api/#dom-selection-getcomposedranges
+    pub(crate) fn get_composed_ranges<'vm>(
+        &self,
+        cx: &BrandedCallContext<'vm>,
+        options: GetComposedRangesOptions<'_>,
+    ) -> WebIdlResult<MarkedVec<'vm, Ref<StaticRange>>> {
+        let shadow_roots = options.shadow_roots.values();
+        // SAFETY: The options keep the shadow roots alive.
+        let shadow_roots: Vec<_> = shadow_roots
+            .iter()
+            .map(|shadow_root| unsafe { shadow_root.cell_ptr().cast::<NodeCell>().as_ref() })
+            .collect();
+
+        let ranges = MarkedVec::new(cx.vm());
+        // SAFETY: The selection and the shadow roots are live, and the StaticRange keeps the nodes before anything else
+        //         runs.
+        if let Some((start, end)) = unsafe { selection_core::composed_range_points(cx, &self.core, &shadow_roots) } {
+            ranges.push(StaticRange::create(cx.vm(), cx, start, end));
+        }
+        Ok(ranges)
     }
 
     fn collapse_steps(&self, node: Option<&NodeCell>, offset: u32) -> SelectionResult {

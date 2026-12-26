@@ -1,0 +1,18 @@
+Harness status: OK
+
+Found 12 tests
+
+9 Pass
+3 Fail
+Pass	getComposedRanges returns an empty sequence when there is no selection
+Pass	getComposedRanges should fail if argument is not a shadow root
+Pass	getComposedRanges returns a sequence with a static range when there is a forward-direction selection in the document tree
+Pass	getComposedRanges returns a sequence with a static range when there is a backward-direction selection in the document tree
+Pass	getComposedRanges returns a sequence with a static range pointing to a shadow tree when there is a selection in the shadow tree and the shadow tree is specified as an argument
+Pass	getComposedRanges returns a sequence with a static range pointing to the shadow host when there is a selection in a shadow tree and the shadow tree is not specified as an argument
+Fail	getComposedRanges a sequence with a static range pointing to the shadow host when there is a forward selection that crosses shadow boundaries and the shadow tree is not specified as an argument
+Fail	getComposedRanges a sequence with a static range that crosses shadow boundaries when there is a forward selection that crosses shadow boundaries and the shadow tree is specified as an argument
+Pass	getComposedRanges returns a sequence with a static range pointing to the outer shadow host when there is a selection in an inner shadow tree and no shadow tree is specified as an argument
+Pass	getComposedRanges returns a sequence with a static range pointing to the inner shadow tree when there is a selection in an inner shadow tree and the inner shadow tree is specified as an argument
+Pass	getComposedRanges returns a sequence with a static range pointing to the outer shadow tree when there is a selection in an inner shadow tree and the outer shadow tree is specified as an argument
+Fail	getComposedRanges returns a sequence with a static range without rescoping when there is a selection in an outer shadow tree and the inner shadow tree is specified as an argument
