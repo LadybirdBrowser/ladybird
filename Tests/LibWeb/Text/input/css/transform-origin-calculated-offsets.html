@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of [
+            "top 10px",
+            "top calc(10px)",
+            "bottom min(10px, 20px) 1px",
+            "calc(50% + 1px) left",
+            "calc(25%) right 0",
+            "calc(10px) top",
+            "right calc(50% + 1px) 2px",
+            "center min(10px, 20px)",
+            "top left",
+        ]) {
+            println(value + " -> " + CSS.supports("transform-origin", value));
+        }
+    });
+</script>
