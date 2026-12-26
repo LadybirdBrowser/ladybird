@@ -1002,6 +1002,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.clz(W32, dst, src);
     }
 
+    fn zero_extend32_with_high16(&mut self, dst: Gpr, src: Gpr, high: u16) {
+        self.assembler.mov(W32, dst, src);
+        self.assembler.movk(W64, dst, high, 48);
+    }
+
     fn byte_swap32(&mut self, dst: Gpr, src: Gpr) {
         self.assembler.rev(W32, dst, src);
     }

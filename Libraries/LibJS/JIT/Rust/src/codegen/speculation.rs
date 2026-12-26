@@ -21,8 +21,6 @@ use crate::ir::NodeId;
 use crate::ir::value;
 use core::cmp::Ordering;
 
-const BOOLEAN_SHIFTED: u64 = (value::BOOLEAN_TAG as u64) << 48;
-
 /// The condition of an int32 comparison.
 pub(super) fn int32_condition(comparison: Comparison) -> Condition {
     match comparison {
@@ -82,14 +80,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// `dst` = the tagged value of the int32 in `int32`.
     pub(super) fn emit_box_int32(&mut self, dst: Gpr, int32: Gpr) {
-        self.masm.move32(dst, int32);
-        self.masm.or64_imm(dst, dst, value::tagged(value::INT32_TAG));
+        self.masm.zero_extend32_with_high16(dst, int32, value::INT32_TAG);
     }
 
     /// `dst` = the tagged boolean of the 0 or 1 in `boolean`.
     pub(super) fn emit_box_bool(&mut self, dst: Gpr, boolean: Gpr) {
-        self.masm.move32(dst, boolean);
-        self.masm.or64_imm(dst, dst, BOOLEAN_SHIFTED);
+        self.masm.zero_extend32_with_high16(dst, boolean, value::BOOLEAN_TAG);
     }
 
     /// `dst` = the tagged value of the value of representation `repr` in

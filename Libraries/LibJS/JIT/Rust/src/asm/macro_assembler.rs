@@ -268,6 +268,11 @@ pub trait PortableMacroAssembler: Sized {
     /// Arithmetic (signed) right shift.
     fn sar32(&mut self, dst: Gpr, src: Gpr, amount: Gpr);
     fn sar32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8);
+    /// `dst` = the low 32 bits of `src`, with `high` in the high 16 bits and zeros between them.
+    fn zero_extend32_with_high16(&mut self, dst: Gpr, src: Gpr, high: u16) {
+        self.move32(dst, src);
+        self.or64_imm(dst, dst, u64::from(high) << 48);
+    }
     /// Reverses the order of the 4 low bytes of `src`, zero-extending.
     fn byte_swap32(&mut self, dst: Gpr, src: Gpr);
     /// Reverses the order of the 8 bytes of `src`.

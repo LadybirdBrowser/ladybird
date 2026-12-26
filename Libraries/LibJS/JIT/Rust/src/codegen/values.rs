@@ -122,11 +122,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG), target);
     }
 
-    fn box_int32(&mut self, dst: Gpr, integer: Gpr) {
-        self.masm.move32(dst, integer);
-        self.masm.or64_imm(dst, dst, value::tagged(value::INT32_TAG));
-    }
-
     /// Boxes a double the way `JS::Value(double)` does: as an int32 if it is
     /// one (but not -0), and with NaN canonicalized.
     pub(super) fn box_number(&mut self, dst: Gpr, number: Fpr) {
@@ -135,7 +130,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let nan = self.masm.new_label();
         let done = self.masm.new_label();
         self.masm.branch_convert_double_to_int32(scratch, number, not_int32);
-        self.box_int32(dst, scratch);
+        self.emit_box_int32(dst, scratch);
         self.masm.jump(done);
         self.masm.bind(not_int32);
         self.masm.branch_double(DoubleCondition::Unordered, number, number, nan);
