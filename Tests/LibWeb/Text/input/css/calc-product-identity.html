@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const style = document.createElement("div").style;
+        for (const [name, expression] of [
+            ["width", "1 * min(10%, 40px)"],
+            ["width", "min(10%, 40px) / 1"],
+            ["width", "(1px + 1%) * sibling-index() * 1"],
+            ["opacity", "1 * sibling-index()"],
+            ["opacity", "sign(10em - 2px) * 1"],
+            ["opacity", "sibling-index() * sibling-count() * 1"],
+            ["opacity", "sibling-index() * 2 / 2"],
+            ["opacity", "sibling-index() * 2"],
+            ["opacity", "1 / sibling-count()"],
+        ]) {
+            style.removeProperty(name);
+            style.setProperty(name, `calc(${expression})`);
+            println(`${expression} -> ${style.getPropertyValue(name)}`);
+        }
+    });
+</script>
