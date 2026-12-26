@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        for (const declaration of ["", "<meta charset=windows-1251>"]) {
+            const markup = declaration + "<span id=written>Ready</span>";
+            const prefix = "a".repeat(2048) + `<script>document.write("${markup}")<\/script>`;
+            const url = await server.createEcho("GET", "/parser-streams-document-write-" + declaration.length, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: btoa(prefix + '<meta charset="windows-1252"><p>\xc3\xa9</p>'),
+                body_encoding: "base64",
+            });
+
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            const token = crypto.randomUUID();
+            frame.src = `${url}?chunks=${prefix.length}&chunk_unblock_tokens=${token}`;
+            document.body.appendChild(frame);
+
+            // Deliver the response's declaration only after the script has inserted its markup.
+            const written = await waitForCondition(() => frame.contentDocument?.getElementById("written"));
+            println("Script ran: " + Boolean(written));
+            await fetch(new URL("/unblock/" + token, url));
+            await loaded;
+            const doc = frame.contentDocument;
+            println((declaration || "No inserted meta") + ": " + doc.characterSet + " " + doc.querySelector("p").textContent);
+            frame.remove();
+        }
+    });
+</script>

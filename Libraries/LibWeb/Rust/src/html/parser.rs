@@ -1189,6 +1189,7 @@ pub struct HtmlParser {
     script_nesting_level: Cell<usize>,
     /// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
     encoding_confidence: Cell<EncodingConfidence>,
+    has_inserted_input: Cell<bool>,
     /// Whether "the end" runs for the parser once it stops parsing.
     run_the_end_when_parsing_stops: Cell<bool>,
     /// The incremental document parser that feeds the parser the response body of its document, if one does.
@@ -1318,6 +1319,7 @@ impl HtmlParser {
             streaming_body_is_exhausted: Cell::new(false),
             script_nesting_level: Cell::new(0),
             encoding_confidence: Cell::new(encoding_confidence),
+            has_inserted_input: Cell::new(false),
             run_the_end_when_parsing_stops: Cell::new(false),
             #[cfg(not(test))]
             owner: Cell::new(None),
@@ -1401,7 +1403,7 @@ impl HtmlParser {
         // INTEROP: document.write() can insert all or part of a meta tag. Browsers keep the encoding
         //          selected from the response bytes even when the inserted markup declares another one.
         if !input.is_empty() {
-            self.encoding_confidence.set(EncodingConfidence::Certain);
+            self.has_inserted_input.set(true);
         }
         self.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
     }
@@ -1497,6 +1499,10 @@ impl HtmlParser {
     /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
     pub(crate) fn is_paused(&self) -> bool {
         self.parser_pause_flag.get()
+    }
+
+    pub(crate) fn can_change_encoding_from_meta(&self) -> bool {
+        self.encoding_confidence.get() == EncodingConfidence::Tentative && !self.has_inserted_input.get()
     }
 
     #[cfg(not(test))]
@@ -1982,7 +1988,7 @@ impl HtmlParser {
         }
 
         // NB: Both steps below require tentative confidence.
-        if self.encoding_confidence.get() != EncodingConfidence::Tentative {
+        if !self.can_change_encoding_from_meta() {
             return;
         }
 
