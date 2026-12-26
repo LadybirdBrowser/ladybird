@@ -383,21 +383,3 @@ pub unsafe extern "C" fn style_engine_declared_only_record(
     });
     record.map_or(std::ptr::null(), std::sync::Arc::into_raw)
 }
-
-/// The store of an environment the engine resolved, with one strong reference transferred to the
-/// caller, and the environment it was resolved over; null for an environment C++ published.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_borrow_engine_custom_property_environment(
-    host: &DocumentHost,
-    read: &crate::render_state::BegunRead,
-    identity: u64,
-    parent: &mut u64,
-) -> *const c_void {
-    with_engine(read, host, |engine| {
-        let Some((store, parent_identity)) = engine.custom_property_environments.engine_environment(identity) else {
-            return std::ptr::null();
-        };
-        *parent = parent_identity;
-        std::sync::Arc::into_raw(std::sync::Arc::clone(store)).cast()
-    })
-}

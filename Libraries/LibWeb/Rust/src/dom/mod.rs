@@ -7,6 +7,7 @@
 //! The DOM, whose node and element state this crate defines the layout of. C++ embeds the structures in its DOM
 //! objects, which include them from the generated header LibWeb/DOM/RustFFI.h.
 
+pub(crate) mod abstract_element;
 pub mod adopt;
 pub mod anchor_name_map;
 pub mod attr;
@@ -35,6 +36,7 @@ pub mod element_interface;
 pub mod element_kind_facts;
 pub mod element_objects;
 pub mod element_steps;
+pub(crate) mod element_style;
 pub mod element_tree_positions;
 pub mod element_visibility;
 pub mod entry_node;

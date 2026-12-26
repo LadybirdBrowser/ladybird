@@ -660,22 +660,6 @@ void Element::update_anchor_name_registry(CSS::ComputedValues const* old_compute
         document().record_partial_relayout_escape(PartialRelayoutEscapeReason::AnchorNamesUnregisteredByStyleChange);
 }
 
-RefPtr<CSS::CustomPropertyData const> Element::custom_property_environment_of_engine_record(Layout::BegunRead const& read, u64 identity, bool& installable) const
-{
-    auto& style_computer = document().style_computer();
-    RefPtr<CSS::CustomPropertyData const> inherited_data;
-    if (auto parent = DOM::AbstractElement { const_cast<Element&>(*this) }.element_to_inherit_style_from(); parent.has_value()) {
-        if (auto parent_data = parent->custom_property_data())
-            inherited_data = parent_data->inheritable(read, document());
-    }
-    installable = true;
-    if (identity == (inherited_data ? inherited_data->identity() : 0))
-        return inherited_data;
-    auto data = style_computer.engine_custom_property_environment(read, identity, inherited_data);
-    installable = data != nullptr;
-    return data;
-}
-
 // What the container conditions the style engine decided for the record read of the containers.
 void Element::record_engine_container_query_effects(Layout::BegunRead const& read)
 {
@@ -737,7 +721,7 @@ void Element::note_style_moved_for_animations()
 //     reads of the subtree beside its own element.
 void Element::note_subtree_style_moved()
 {
-    RustFFI::rust_dom_element_note_subtree_style_moved(this, document().style_computer().subtree_style_generation_for_move());
+    RustFFI::rust_dom_element_note_subtree_style_moved(this, CSS::StyleEngineFFI::rust_css_subtree_style_generation_for_move(document().style_computer().style_engine().host()));
 }
 
 void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::PseudoElement> pseudo_element, CSS::StyleEngineFFI::Record const* record)
@@ -792,36 +776,6 @@ void Element::clear_custom_highlight_styles()
         RustFFI::rust_dom_element_clear_custom_highlight_styles(this);
 }
 
-// The custom-property environment of a style record: what the element inherits, or its own custom declarations over
-// that.
-RefPtr<CSS::CustomPropertyData const> Element::style_custom_property_environment(Layout::BegunRead const& read, CSS::InstalledStyle const& style) const
-{
-    auto const identity = style.custom_property_environment();
-    bool installable = false;
-    auto data = custom_property_environment_of_engine_record(read, identity, installable);
-    if (installable)
-        return data;
-    // NB: Where the animations of the element's parent sample custom properties, the parent holds their composition
-    //     over the environment the style engine resolved the element's over. The element inherits the composition, and
-    //     its own declarations stand over it, as when the animations move the parent's environment.
-    // NB: An environment names the environment it was resolved over last, which a descendant holding the store can have
-    //     moved. So this also comes to the root, whose declarations stand over nothing.
-    auto parent = DOM::AbstractElement { const_cast<Element&>(*this) }.element_to_inherit_style_from();
-    auto& style_computer = document().style_computer();
-    auto& style_engine = style_computer.style_engine();
-    RefPtr<CSS::CustomPropertyData const> inherited_data;
-    if (parent.has_value()) {
-        if (auto parent_data = parent->custom_property_data())
-            inherited_data = parent_data->inheritable(read, document());
-        auto const parent_identity = parent->installed_style().custom_property_environment();
-        if (identity == CSS::StyleEngineFFI::style_engine_inheritable_custom_property_environment(style_engine.host(), &read, parent_identity))
-            return inherited_data;
-    }
-    auto declarations = style_computer.engine_custom_property_declarations_over(read, identity, inherited_data);
-    VERIFY(declarations);
-    return declarations;
-}
-
 CSS::RequiredInvalidationAfterStyleChange Element::compose_style_pseudo_element_records(Layout::BegunRead const& read, u16 composed, u16 transition_steps, Array<CSS::InstalledStyle, computed_pseudo_elements.size()> const& before_change_styles, u16 displayed_before)
 {
     auto& style_computer = document().style_computer();
@@ -870,20 +824,8 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
             RustFFI::rust_accessibility_invalidate(this);
     }
 
-    // The environment the record was published with: what the element inherits, or what the engine resolved its own
-    // custom declarations to over that, and those of the pseudo-elements over the element's.
-    if (has_flag(effects, CSS::MainEffects::CustomProperties)) {
-        auto current_environment = custom_property_data({});
-        if (current_environment && custom_property_data_is_animation_overlay({}))
-            current_environment = current_environment->parent();
-        auto const current_identity = current_environment ? current_environment->identity() : 0;
-        if (!old_style || current_identity != installed_style().custom_property_environment())
-            set_custom_property_data({}, style_custom_property_environment(read, installed_style()));
-        for (auto pseudo_element : computed_pseudo_elements) {
-            if (auto const& pseudo_style = installed_style(pseudo_element); pseudo_style)
-                install_engine_pseudo_element_custom_property_data(read, pseudo_element, pseudo_style.custom_property_environment());
-        }
-    }
+    if (has_flag(effects, CSS::MainEffects::CustomProperties))
+        RustFFI::rust_dom_element_install_custom_property_environments_of_records(this, &read, !!old_style);
 
     if (has_flag(effects, CSS::MainEffects::AnchorNames)) {
         auto old_values = style_computer.computed_style_record_view(old_style);
@@ -1843,25 +1785,6 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
         document().did_change_timeline_declarations();
 }
 
-// What C++ installs beside a pseudo-element it computes: its element's inheritable environment, or the one its own
-// custom declarations resolved to over that.
-void Element::install_engine_pseudo_element_custom_property_data(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element, u64 environment)
-{
-    auto& style_computer = document().style_computer();
-    auto element_data = custom_property_data({});
-    auto inherited = element_data ? element_data->inheritable(read, document()) : nullptr;
-    auto data = inherited;
-    if (style_computer.style_engine().is_engine_custom_property_environment(read, environment) && environment != (inherited ? inherited->identity() : 0)) {
-        data = style_computer.engine_custom_property_environment(read, environment, inherited);
-        // NB: Where the engine resolved the environment over another one than the pseudo-element inherits now, as a
-        //     store shared with an element under another parent names the one it was resolved over last, its
-        //     declarations stand over what the pseudo-element inherits, as for an element.
-        if (!data)
-            data = style_computer.engine_custom_property_declarations_over(read, environment, inherited);
-    }
-    set_custom_property_data(pseudo_element, move(data));
-}
-
 void Element::set_computed_style(Layout::BegunRead const& read, Optional<CSS::PseudoElement> pseudo_element_type, CSS::InstalledStyle style)
 {
     note_subtree_style_moved();
@@ -1971,125 +1894,28 @@ bool Element::supports_dimension_attributes() const
     return is<HTML::HTMLImageElement>(*this) || is<HTML::HTMLVideoElement>(*this) || is_html_iframe_element();
 }
 
-void Element::set_custom_property_data(Optional<CSS::PseudoElement> pseudo_element, RefPtr<CSS::CustomPropertyData const> data)
+static u8 pseudo_element_for_rust(Optional<CSS::PseudoElement> pseudo_element)
 {
-    Layout::ForcedReadScope read { document() };
-    // The element's animations keep sampling their values over whatever its style resolves to.
-    if (custom_property_data_is_animation_overlay(pseudo_element)) {
-        auto current = custom_property_data(pseudo_element);
-        if (current == data) {
-            install_custom_property_data(read, pseudo_element, move(data), CSS::IsAnimationOverlay::Yes);
-            return;
-        }
-        if (current->parent() == data)
-            return;
-        install_custom_property_data(read, pseudo_element, current->animation_overlay_laid_over(data), CSS::IsAnimationOverlay::Yes);
-        return;
-    }
-    install_custom_property_data(read, pseudo_element, move(data), CSS::IsAnimationOverlay::No);
+    return pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max();
 }
 
 void Element::replace_custom_property_data(Optional<CSS::PseudoElement> pseudo_element, RefPtr<CSS::CustomPropertyData const> data, CSS::IsAnimationOverlay is_animation_overlay)
 {
     Layout::ForcedReadScope read { document() };
-    install_custom_property_data(read, pseudo_element, move(data), is_animation_overlay);
-}
-
-// An element and its synthetic pseudo-elements hold the custom-property environment of their records. The style engine
-// keeps the ones lying over that; the element keeps no copy of its own. This is the only place they move.
-void Element::install_custom_property_data(Layout::BegunRead const& read, Optional<CSS::PseudoElement> pseudo_element, RefPtr<CSS::CustomPropertyData const> data, CSS::IsAnimationOverlay is_animation_overlay)
-{
-    VERIFY(data || is_animation_overlay == CSS::IsAnimationOverlay::No);
-    if (pseudo_element.has_value() && !CSS::is_known_pseudo_element_type(pseudo_element.value()))
-        return;
-
-    if (!pseudo_element.has_value() || is_synthetic_pseudo_element(pseudo_element.value())) {
-        auto style_node = style_node_id();
-        VERIFY(style_node != 0 || !data);
-        if (style_node == 0)
-            return;
-        // NB: What the record holds already lies over nothing.
-        if (is_animation_overlay == CSS::IsAnimationOverlay::No && data && data->identity() == installed_style(pseudo_element).custom_property_environment())
-            data = nullptr;
-        auto& style_engine = document().style_computer().style_engine();
-        if (!pseudo_element.has_value()) {
-            style_engine.set_element_custom_property_data(read, *this, data.ptr(), is_animation_overlay);
-            return;
-        }
-        if (data)
-            RustFFI::rust_dom_element_ensure_synthetic_pseudo_element(this, to_underlying(pseudo_element.value()));
-        // An animation overlay names the environment it lies over, which the engine resolves the pseudo-element's own
-        // custom properties over as the animated values replace theirs.
-        auto const* base = is_animation_overlay == CSS::IsAnimationOverlay::Yes ? data->parent().ptr() : nullptr;
-        auto note = [&](CSS::CustomPropertyData const& environment) {
-            if (!document().style_computer().custom_property_environment_needs_note(environment))
-                return;
-            auto inheritable = environment.inheritable(read, document());
-            CSS::StyleEngineFFI::style_engine_note_custom_property_environment(style_engine.host(), environment.identity(), environment.rust_store(),
-                inheritable ? inheritable->identity() : 0, inheritable ? inheritable->rust_store() : nullptr);
-        };
-        if (base)
-            note(*base);
-        if (is_animation_overlay == CSS::IsAnimationOverlay::Yes)
-            note(*data);
-        CSS::StyleEngineFFI::style_engine_set_pseudo_element_custom_property_data(style_engine.host(), style_node.value(), to_underlying(pseudo_element.value()), data.ptr(), data ? data->identity() : 0,
-            is_animation_overlay == CSS::IsAnimationOverlay::Yes, base ? base->identity() : 0);
-        return;
-    }
-
-    // FIXME: In the case that an originating element doesn't support a given element-reference pseudo-element
-    //        we will end up here, we can't create an element-reference pseudo-element on demand to store the
-    //        custom property data so we just ignore it.
-    //
-    //        The issue with this is it means the relevant custom properties aren't included in
-    //        getComputedStyle, which would be fixed if we stored CustomPropertyData on the computed style
-    //        instead of on the Element/PseudoElement directly. Chrome displays this same (presumably broken)
-    //        behavior whereas Firefox includes the properties in getComputedStyle.
-    if (auto referenced_element = this->referenced_element(pseudo_element.value()))
-        referenced_element->install_custom_property_data(read, {}, move(data), is_animation_overlay);
+    RustFFI::rust_dom_element_replace_custom_property_data(this, pseudo_element_for_rust(pseudo_element), read, data.ptr(), is_animation_overlay == CSS::IsAnimationOverlay::Yes);
 }
 
 RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS::PseudoElement> pseudo_element) const
 {
-    if (pseudo_element.has_value() && !CSS::is_known_pseudo_element_type(pseudo_element.value()))
+    auto const* data = RustFFI::rust_dom_element_custom_property_data(this, pseudo_element_for_rust(pseudo_element));
+    if (!data)
         return nullptr;
-
-    if (!pseudo_element.has_value() || is_synthetic_pseudo_element(pseudo_element.value())) {
-        auto style_node = style_node_id();
-        if (style_node == 0)
-            return nullptr;
-        auto const& style_engine = document().style_computer().style_engine();
-        auto const* lying_over = static_cast<CSS::CustomPropertyData const*>(pseudo_element.has_value()
-                ? CSS::StyleEngineFFI::style_engine_pseudo_element_custom_property_data(style_engine.host(), style_node.value(), to_underlying(pseudo_element.value()))
-                : CSS::StyleEngineFFI::style_engine_element_custom_property_data(style_engine.host(), style_node.value()));
-        if (lying_over)
-            return lying_over;
-        // NB: The identity of an environment is the address of its store, which the record holds a reference to.
-        return reinterpret_cast<CSS::CustomPropertyData const*>(static_cast<FlatPtr>(installed_style(pseudo_element).custom_property_environment()));
-    }
-
-    if (auto referenced_element = this->referenced_element(pseudo_element.value()))
-        return referenced_element->custom_property_data({});
-
-    return nullptr;
+    return CSS::CustomPropertyData::adopt(data);
 }
 
 bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElement> pseudo_element) const
 {
-    if (pseudo_element.has_value() && !CSS::is_known_pseudo_element_type(pseudo_element.value()))
-        return false;
-
-    if (!pseudo_element.has_value() || is_synthetic_pseudo_element(pseudo_element.value())) {
-        auto style_node = style_node_id();
-        if (style_node == 0)
-            return false;
-        return CSS::StyleEngineFFI::style_engine_custom_property_data_is_animation_overlay(document().style_computer().style_engine().host(), style_node.value(), pseudo_element.has_value() ? to_underlying(pseudo_element.value()) : NumericLimits<u8>::max());
-    }
-
-    if (auto referenced_element = this->referenced_element(pseudo_element.value()))
-        return referenced_element->custom_property_data_is_animation_overlay({});
-
-    return false;
+    return RustFFI::rust_dom_element_custom_property_data_is_animation_overlay(this, pseudo_element_for_rust(pseudo_element));
 }
 
 bool Element::after_pseudo_element_style_depends_on_list_item_counter() const

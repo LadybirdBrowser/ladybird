@@ -220,14 +220,13 @@ pub extern "C" fn rust_dom_element_synthetic_pseudo_elements(element: EntryNode<
 }
 
 /// The style of the synthetic pseudo-element `pseudo_element` of `element`, which it is given if it has none yet.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_ensure_synthetic_pseudo_element(
-    element: EntryNode<'_>,
+pub(super) fn ensure_synthetic_pseudo_element<'a>(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
     pseudo_element: u8,
-) -> NonNull<InstalledStyleField> {
+) -> &'a InstalledStyleField {
     assert!(pseudo_element < GENERATED_FOR_LAST_SYNTHETIC);
-    let (mut main_thread, element) = element.enter();
-    let elements = ensure_pseudo_elements(&mut main_thread, element);
+    let elements = ensure_pseudo_elements(main_thread, element);
     if elements.synthetic(pseudo_element).is_none() {
         element
             .element_core()
@@ -236,7 +235,20 @@ pub extern "C" fn rust_dom_element_ensure_synthetic_pseudo_element(
         elements.synthetic.borrow_mut().push((pseudo_element, Box::default()));
     }
     let synthetic = elements.synthetic(pseudo_element).expect("the pseudo-element was made");
-    NonNull::from(&synthetic.installed_style)
+    &synthetic.installed_style
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_ensure_synthetic_pseudo_element(
+    element: EntryNode<'_>,
+    pseudo_element: u8,
+) -> NonNull<InstalledStyleField> {
+    let (mut main_thread, element) = element.enter();
+    NonNull::from(ensure_synthetic_pseudo_element(
+        &mut main_thread,
+        element,
+        pseudo_element,
+    ))
 }
 
 /// The style of the pseudo-element `pseudo_element` of `element`, or null if it has no such pseudo-element.

@@ -378,8 +378,6 @@ style_boundary! {
 
     reads {
         connected_element_count() -> u32;
-        custom_property_environment_is_engine_made(identity: u64) -> bool =>
-            engine.custom_property_environments.is_engine_made(identity);
         pending_transaction_may_affect_layout_geometry() -> bool;
         defer_pending_transaction_for_geometry_read() -> ();
         begin_deferred_geometry_transaction_flush() -> bool;

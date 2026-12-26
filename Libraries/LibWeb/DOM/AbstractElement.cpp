@@ -117,11 +117,6 @@ RefPtr<CSS::CustomPropertyData const> AbstractElement::custom_property_data() co
     return m_element->custom_property_data(m_pseudo_element);
 }
 
-void AbstractElement::set_custom_property_data(RefPtr<CSS::CustomPropertyData const> data)
-{
-    m_element->set_custom_property_data(m_pseudo_element, move(data));
-}
-
 void AbstractElement::replace_custom_property_data(Badge<CSS::StyleComputer>, RefPtr<CSS::CustomPropertyData const> data, CSS::IsAnimationOverlay is_animation_overlay)
 {
     m_element->replace_custom_property_data(m_pseudo_element, move(data), is_animation_overlay);

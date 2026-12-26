@@ -100,29 +100,8 @@ public:
     };
     void publish_sampled_animation_overlays(Layout::BegunRead const& read, ReadonlySpan<SampledAnimationOverlay>, Span<StyleEngineFFI::FfiAnimationOverlayPublication> publications) const;
     [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
-    // A style installation swaps in the styles the render side noted the elements hold as it published them, so it
-    // tells the render side only of the elements whose styles the installation cleared before swapping theirs in.
-    void begin_style_installation();
-    void end_style_installation();
-    // The generation an element and its ancestors take as a style below them moves: one per installation, so that a
-    // walk up from an element stops at the first ancestor another element's walk reached, and a fresh one otherwise.
-    [[nodiscard]] u64 subtree_style_generation_for_move();
-    // Whether the render side is to be told of the custom-property environment `identity`, which it was not yet in this
-    // installation. Outside of one, it always is.
-    [[nodiscard]] bool custom_property_environment_needs_note(CustomPropertyData const&) const;
     void begin_style_record_view_epoch() const;
     void end_style_record_view_epoch() const;
-
-    void sweep_custom_property_environments() const;
-    // The environment the style engine resolved under `identity`, materialized over the data the
-    // element inherits, which must be the environment the engine resolved it over. Nothing when
-    // the identity is no engine environment or was resolved over another.
-    [[nodiscard]] RefPtr<CustomPropertyData const> engine_custom_property_environment(Layout::BegunRead const& read, u64 identity, RefPtr<CustomPropertyData const> const& inherited) const;
-    // What a child of an element holding `environment` inherits of it, under the registrations as they are now.
-    [[nodiscard]] RefPtr<CustomPropertyData const> inheritable_custom_property_environment(Layout::BegunRead const& read, CustomPropertyData const& environment) const;
-    // The custom properties the engine's environment `identity` declares of its own, over `inherited` rather than the
-    // environment the engine resolved them over. Nothing where `identity` is not an environment the engine resolved.
-    [[nodiscard]] RefPtr<CustomPropertyData const> engine_custom_property_declarations_over(Layout::BegunRead const& read, u64 identity, RefPtr<CustomPropertyData const> const& inherited) const;
 
     void collect_animations_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&) const;
     // One element's animations, refreshed over the record it holds as `collect_animations_into()` refreshes them.
@@ -220,15 +199,6 @@ private:
     mutable Optional<MediaEnvironmentSnapshot> m_style_update_media_environment;
     mutable Optional<Parser::ValueParserFFI::FfiMediaEnvironment> m_style_update_ffi_media_environment;
     u64 m_viewport_environment_version { 0 };
-    // What each environment built here hands down, by its identity, under the registrations of the generation below.
-    struct InheritableCustomPropertyEnvironment {
-        NonnullRefPtr<CustomPropertyData const> environment;
-        RefPtr<CustomPropertyData const> inheritable;
-        bool hands_down_itself { false };
-    };
-    mutable HashMap<u64, InheritableCustomPropertyEnvironment> m_inheritable_custom_property_environments;
-    mutable u64 m_inheritable_custom_property_environments_generation { 0 };
-
     // Whether the engine keeps a before-change style the current stabilization epoch recorded.
     mutable bool m_transition_baselines_recorded { false };
     // The before-change styles of the epoch's first pass in the order it named them, of which the first of a target is
@@ -242,10 +212,6 @@ private:
     mutable StyleEngine m_style_engine;
     mutable u64 m_style_change_generation { 0 };
     mutable u32 m_style_record_view_epoch_depth { 0 };
-    u32 m_style_installation_depth { 0 };
-    u64 m_subtree_style_generation { 0 };
-    u64 m_installation_subtree_style_generation { 0 };
-    mutable HashMap<u64, NonnullRefPtr<CustomPropertyData const>> m_custom_property_environments_noted_during_installation;
 };
 
 }

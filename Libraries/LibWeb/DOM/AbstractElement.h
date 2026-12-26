@@ -69,7 +69,6 @@ public:
     }
     CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
 
-    void set_custom_property_data(RefPtr<CSS::CustomPropertyData const>);
     void replace_custom_property_data(Badge<CSS::StyleComputer>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
     [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data() const;
     // Whether the environment `custom_property_data()` answers is the overlay of what this element's own animations

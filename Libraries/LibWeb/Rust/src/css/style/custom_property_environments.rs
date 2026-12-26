@@ -24,7 +24,7 @@ use crate::css::retained_fly_string::RetainedUtf16FlyString;
 
 /// The identity of the environment `store` is: its address. A store names one environment, and the catalogs keep it
 /// alive while they name it, so no other store takes its address while the identity is in use.
-pub(super) fn environment_identity(store: &Arc<CustomPropertyStore>) -> u64 {
+pub(crate) fn environment_identity(store: &Arc<CustomPropertyStore>) -> u64 {
     Arc::as_ptr(store) as usize as u64
 }
 
@@ -48,7 +48,7 @@ struct ResolvedOver {
 ///
 /// # Safety
 /// `store` must be null or a live raw `Arc` pointer to a `CustomPropertyStore`.
-pub(super) unsafe fn retained_store(store: *const c_void) -> Option<Arc<CustomPropertyStore>> {
+pub(crate) unsafe fn retained_store(store: *const c_void) -> Option<Arc<CustomPropertyStore>> {
     if store.is_null() {
         return None;
     }

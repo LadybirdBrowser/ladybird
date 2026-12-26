@@ -95,13 +95,6 @@ impl Utf16SliceExt for [u16] {
     }
 }
 
-#[repr(C)]
-pub struct FfiCustomPropertyStoreEntry {
-    pub name_raw: usize,
-    pub important: bool,
-    pub data: *const c_void,
-}
-
 #[derive(Clone)]
 pub(crate) struct CustomPropertyEntry {
     pub(crate) name: Utf16FlyString,
@@ -1043,6 +1036,45 @@ impl CustomPropertyStore {
             })
     }
 
+    /// For the values an element's animations sample, the store of the environment they lie over.
+    pub(crate) fn chain_parent(&self) -> Option<&Arc<Self>> {
+        self.environment_beneath_animations().or(self.parent.as_ref())
+    }
+
+    pub(crate) fn declarations_over(&self, parent: Option<Arc<Self>>) -> Arc<Self> {
+        Self::child(parent, self.declared_entries().into_vec())
+    }
+
+    /// What a child inherits of the store, over `inheritable_parent`, what it inherits of the store's parent.
+    pub(crate) fn inheritable_over(
+        self: &Arc<Self>,
+        inheritable_parent: Option<Arc<Self>>,
+        registry: &CustomPropertyRegistry,
+    ) -> Option<Arc<Self>> {
+        let mut inheritable_own_values = self.declared_entries().into_vec();
+        inheritable_own_values.extend(
+            self.own_values
+                .iter()
+                .filter(|(_, entry)| entry.declared.is_none())
+                .map(|(name_raw, entry)| (name_raw, entry.clone())),
+        );
+        inheritable_own_values.retain(|(_, entry)| registry.name_inherits(&entry.name));
+
+        // Filtering only non-inherited properties leaves the parent's environment unchanged.
+        // Preserve its identity instead of inserting an empty layer into the chain.
+        if inheritable_own_values.is_empty() {
+            return inheritable_parent;
+        }
+
+        if inheritable_own_values.len() == self.own_values.len()
+            && inheritable_parent.as_ref().map(Arc::as_ptr) == self.chain_parent().map(Arc::as_ptr)
+        {
+            return Some(self.clone());
+        }
+
+        Some(Self::child(inheritable_parent, inheritable_own_values))
+    }
+
     /// The entries the store declares itself, in declaration order.
     fn declared_entries(&self) -> SmallVec<[(usize, CustomPropertyEntry); 8]> {
         let mut declared: SmallVec<[(usize, CustomPropertyEntry); 8]> = self
@@ -1056,7 +1088,7 @@ impl CustomPropertyStore {
     }
 
     /// The values this animation overlay declares, laid over `base` in place of the environment beneath them.
-    fn laid_over(&self, base: Option<Arc<Self>>) -> Arc<Self> {
+    pub(crate) fn laid_over(&self, base: Option<Arc<Self>>) -> Arc<Self> {
         let declared = self.declared_entries().into_iter();
         if !self.follows_animated_font() {
             return Arc::new(Self::animation_overlay(declared, base));
@@ -5120,88 +5152,6 @@ pub(crate) unsafe fn retain_custom_property_registry(registry: *const c_void) ->
     }
 }
 
-/// Creates one Rust store node. Each entry transfers a leaked fly-string reference and a
-/// strong style value data handle. The structural and inheritance parents are other Arc raw
-/// pointers; they can differ when the C++ store has compacted its structural chain.
-///
-/// # Safety
-/// `entries` must point at `entry_count` valid entries. Both parent pointers must be null or
-/// pointers returned by this function that remain live for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_store_create(
-    entries: *const FfiCustomPropertyStoreEntry,
-    entry_count: usize,
-    declared_count: usize,
-    parent: *const c_void,
-    inheritance_parent: *const c_void,
-) -> *const c_void {
-    let entries = if entry_count == 0 {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(entries, entry_count) }
-    };
-    assert!(declared_count <= entries.len());
-    let parent = if parent.is_null() {
-        None
-    } else {
-        let parent = parent.cast::<CustomPropertyStore>();
-        unsafe { Arc::increment_strong_count(parent) };
-        Some(unsafe { Arc::from_raw(parent) })
-    };
-    let inheritance_parent = if inheritance_parent.is_null() {
-        None
-    } else {
-        let inheritance_parent = inheritance_parent.cast::<CustomPropertyStore>();
-        unsafe { Arc::increment_strong_count(inheritance_parent) };
-        Some(unsafe { Arc::from_raw(inheritance_parent) })
-    };
-    let entry_of = |entry: &FfiCustomPropertyStoreEntry| {
-        (
-            entry.name_raw,
-            CustomPropertyEntry {
-                name: unsafe { Utf16FlyString::from_raw_owned(entry.name_raw) },
-                value: unsafe { RetainedStyleValueData::from_retained_pointer(entry.data.cast()) },
-                important: entry.important,
-                declared: None,
-            },
-        )
-    };
-    let (declared, taken_in) = entries.split_at(declared_count);
-    let mut own_values = CustomPropertyEntriesBuilder::default();
-    own_values.declare(declared.iter().map(entry_of));
-    for (name_raw, entry) in taken_in.iter().map(entry_of) {
-        own_values.insert(name_raw, entry);
-    }
-    Arc::into_raw(Arc::new(CustomPropertyStore {
-        own_values: own_values.finished(),
-        ancestor_count: parent.as_ref().map_or(0, |parent| parent.ancestor_count + 1),
-        parent,
-        inheritance_parent,
-        animation_overlay_base: None,
-        overlay_kind: OverlayKind::None,
-    }))
-    .cast()
-}
-
-/// The values of `overlay`, an animation overlay an element holds, laid over `base`, the environment the element's style
-/// resolved to anew, with one reference to the store.
-///
-/// # Safety
-/// `base` must be null or a live store.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_store_lay_animation_overlay_over(
-    overlay: &CustomPropertyStore,
-    base: *const CustomPropertyStore,
-) -> *const CustomPropertyStore {
-    // SAFETY: Guaranteed by the caller: a store lives in an Arc.
-    let base = (!base.is_null()).then(|| unsafe {
-        Arc::increment_strong_count(base);
-        Arc::from_raw(base)
-    });
-    Arc::into_raw(overlay.laid_over(base))
-}
-
-/// Releases one store reference returned by `rust_custom_property_store_create`.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_custom_property_store_destroy(store: OwnedArc<CustomPropertyStore>) {
     drop(store);
@@ -5213,26 +5163,12 @@ pub extern "C" fn rust_custom_property_store_retain(store: ArcRef<'_, CustomProp
     let _ = Arc::into_raw(store.to_arc());
 }
 
-/// How many references to `store` there are.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_reference_count(store: ArcRef<'_, CustomPropertyStore>) -> usize {
-    // NB: The reference this takes is not one of those it counts.
-    Arc::strong_count(&store.to_arc()) - 1
-}
-
-/// How many stores `store` lies over, as its chain counts them.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_ancestor_count(store: &CustomPropertyStore) -> u8 {
-    store.ancestor_count
-}
-
 /// The store `store` lies over in its chain, or, for the values an element's animations sample,
 /// the store of the environment they lie over; borrowed, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_custom_property_store_chain_parent(store: &CustomPropertyStore) -> *const c_void {
     store
-        .environment_beneath_animations()
-        .or(store.parent.as_ref())
+        .chain_parent()
         .map_or(std::ptr::null(), |parent| Arc::as_ptr(parent).cast())
 }
 
@@ -5257,7 +5193,7 @@ pub extern "C" fn rust_custom_property_store_get(
 /// to `callback`, each name once with the value the nearest store holds.
 ///
 /// # Safety
-/// As for [`rust_custom_property_store_for_each_own_entry`].
+/// `callback` must not retain the value past the call without retaining it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_custom_property_store_for_each_entry(
     store: &CustomPropertyStore,
@@ -5276,25 +5212,6 @@ pub unsafe extern "C" fn rust_custom_property_store_for_each_entry(
     }
 }
 
-/// Hands every custom property `store` holds a value of itself to `callback`: the ones it
-/// declares in declaration order, then the ones it took in from the stores it lies over.
-///
-/// # Safety
-/// As for [`rust_custom_property_store_for_each_own_entry`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_store_for_each_own_value(
-    store: &CustomPropertyStore,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, usize, bool, *const c_void),
-) {
-    unsafe { rust_custom_property_store_for_each_own_entry(store, context, callback) };
-    for (name_raw, entry) in store.own_values.iter() {
-        if entry.declared.is_none() {
-            unsafe { callback(context, name_raw, entry.important, entry.value.pointer().cast()) };
-        }
-    }
-}
-
 /// How many custom properties `store` declares itself, for an animation overlay both those the animations sample and
 /// those that follow the font they set.
 #[unsafe(no_mangle)]
@@ -5303,29 +5220,4 @@ pub extern "C" fn rust_custom_property_store_declared_count(store: &CustomProper
         + store
             .sampled_beneath_animated_font()
             .map_or(0, |sampled| sampled.declared_count())
-}
-
-/// How many custom properties `store` holds a value of itself.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_own_count(store: &CustomPropertyStore) -> usize {
-    store.own_values.len()
-}
-
-/// Hands every custom property a store declares itself to `callback`, in declaration order, with
-/// the fly string it is named by and a borrowed value.
-///
-/// # Safety
-/// `callback` must not retain the value past the call without retaining it.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_store_for_each_own_entry(
-    store: &CustomPropertyStore,
-    context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, usize, bool, *const c_void),
-) {
-    for name_raw in store.declared_names() {
-        let entry = &store.own_values[&name_raw];
-        unsafe {
-            callback(context, name_raw, entry.important, entry.value.pointer().cast());
-        }
-    }
 }

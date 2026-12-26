@@ -168,7 +168,7 @@ static void prepare_for_style_engine_transaction(Layout::BegunRead const& read, 
 {
     document.build_registered_properties_cache_for_style_update();
     document.republish_custom_property_environments_for_style_update(read);
-    document.style_computer().sweep_custom_property_environments();
+    StyleEngineFFI::rust_css_sweep_custom_property_environments(document.style_computer().style_engine().host());
 }
 
 // Runs the next style update of this update_style() on the document's render state: the writes recorded since the last
@@ -295,8 +295,8 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
             return nullptr;
         return element.ptr();
     };
-    style_computer.begin_style_installation();
-    ScopeGuard end_style_installation = [&] { style_computer.end_style_installation(); };
+    StyleEngineFFI::rust_css_begin_style_installation(style_computer.style_engine().host());
+    ScopeGuard end_style_installation = [&] { StyleEngineFFI::rust_css_end_style_installation(style_computer.style_engine().host()); };
 
     ReadonlySpan<StyleSwap> all_swaps { swaps, swap_count };
     ReadonlySpan<u32> all_cleared_descendants { cleared_descendants, cleared_descendant_count };
@@ -1067,9 +1067,9 @@ static void install_engine_pseudo_element_style(Layout::BegunRead const& read, D
     // A pseudo-element that generates no box holds the environment its rules declare, if any rule styles it.
     auto environment = !!record ? InstalledStyle { answer.record.host_record }.custom_property_environment() : answer.custom_property_environment;
     if (!!record || environment != 0)
-        element.install_engine_pseudo_element_custom_property_data(read, pseudo_element, environment);
+        DOM::RustFFI::rust_dom_element_install_engine_pseudo_element_custom_property_data(&element, to_underlying(pseudo_element), &read, environment);
     else
-        element.set_custom_property_data(pseudo_element, nullptr);
+        DOM::RustFFI::rust_dom_element_clear_pseudo_element_custom_property_data(&element, to_underlying(pseudo_element), &read);
     if (!!record)
         element.document().style_computer().compose_installed_engine_record(read, target, {});
 }
@@ -1124,6 +1124,11 @@ bool StyleEngineFFI::web_css_container_query_style_awaits_layout(DOM::Node const
 void const* StyleEngineFFI::web_css_custom_property_registry(DOM::Node const* document)
 {
     return const_cast<DOM::Document&>(document->document()).rust_custom_property_registry();
+}
+
+u64 StyleEngineFFI::web_css_custom_property_registration_generation(DOM::Node const* document)
+{
+    return document->document().custom_property_registration_generation();
 }
 
 u64 StyleEngineFFI::web_css_style_change_generation(DOM::Node const* document)
