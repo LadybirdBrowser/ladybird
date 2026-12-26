@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const syntax of ["*", "<length>"]) {
+            function parse(declarations) {
+                sheet.replaceSync(`@property --test { syntax: "${syntax}"; inherits: false; ${declarations} }`);
+                const rule = sheet.cssRules[0];
+                return rule ? JSON.stringify(rule.initialValue) : "invalid";
+            }
+            for (const keyword of ["initial", "INHERIT", "unset", "revert", "revert-layer", "revert-rule"]) {
+                const wide = `initial-value: ${keyword}`;
+                const length = "initial-value: 2px";
+                println(`${syntax} ${keyword}: ${parse(wide)}, ${parse(length + "; " + wide)}, ${parse(wide + "; " + length)}`);
+            }
+            println(`${syntax} important: ${parse("initial-value: 2px; initial-value: initial !important")}`);
+            println(`${syntax} omitted: ${parse("")}`);
+        }
+    });
+</script>

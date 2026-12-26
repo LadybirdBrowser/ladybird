@@ -28,6 +28,7 @@ use crate::css::media_list::{MediaList, MediaListData};
 use crate::css::namespace_rule::NamespaceRuleData;
 use crate::css::parser::arbitrary_substitution::{
     ArbitrarySubstitutionFunction, arbitrary_substitution_function, arguments_are_valid, declaration_value_is_valid,
+    single_css_wide_keyword,
 };
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
@@ -1019,12 +1020,13 @@ fn parse_property_prelude(rule: &AtRule, declarations: &[Declaration], context: 
         let source = declaration.value.text();
         let declaration_values = declaration.value.component_values();
         if parse_descriptor(context, 2, name, &declaration_values, source.as_ref()).is_none() {
-            // NB: A var() reference matches the descriptor's <declaration-value>? grammar, so it replaces an earlier
-            //     initial value. It is not computationally independent, so it makes the rule invalid.
+            // NB: A CSS-wide keyword or a var() reference replaces any earlier initial value but makes the
+            //     registration invalid unless another initial-value descriptor overrides it.
             if equals_ascii_case_insensitive(name, b"initial-value")
                 && !declaration.important
                 && declaration_value_is_valid(&declaration_values)
-                && initial_value_contains_variable_reference(&declaration_values) == Some(true)
+                && (single_css_wide_keyword(&declaration_values).is_some()
+                    || initial_value_contains_variable_reference(&declaration_values) == Some(true))
             {
                 initial_value_is_invalid = true;
             }
