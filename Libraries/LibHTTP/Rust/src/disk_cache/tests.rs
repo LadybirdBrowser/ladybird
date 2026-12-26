@@ -47,6 +47,7 @@ fn headers(headers: &[(&str, &str)]) -> HeaderList {
 
 mod cache_index {
     use super::*;
+    use crate::disk_cache::index::MAXIMUM_LOADED_CACHE_KEY_COUNT;
 
     struct CacheIndexTestState {
         database: Database,
@@ -159,6 +160,64 @@ mod cache_index {
             now,
             false,
         )
+    }
+
+    #[test]
+    fn entries_that_are_no_longer_loaded_are_found_as_they_were() {
+        let mut state = create_cache_index("entries_that_are_no_longer_loaded_are_found_as_they_were");
+        let headers = headers(&[("Cache-Control", "max-age=60"), ("ETag", "v1")]);
+        let request_headers = HeaderList::new();
+        let numbered_key = |number: usize| {
+            let mut digest = CacheDigest::default();
+            digest.bytes[..8].copy_from_slice(&number.to_le_bytes());
+            digest
+        };
+        let count = 3 * MAXIMUM_LOADED_CACHE_KEY_COUNT;
+        let now = UnixDateTime::now();
+        for number in 0..count {
+            let sent_stored_authorization = number % 2 == 0;
+            state
+                .index
+                .create_entry(
+                    &numbered_key(number),
+                    &NO_VARY_KEY,
+                    &format!("https://example.com/{number}"),
+                    &request_headers,
+                    &headers,
+                    10,
+                    now,
+                    now,
+                    sent_stored_authorization,
+                )
+                .unwrap();
+            assert!(state.index.loaded_cache_key_count() <= MAXIMUM_LOADED_CACHE_KEY_COUNT);
+        }
+
+        for number in 0..count {
+            let entry = state.index.find_entry(&numbered_key(number), &request_headers).unwrap();
+            assert_eq!(entry.url, format!("https://example.com/{number}"));
+            assert_eq!(entry.response_headers.get(b"ETag"), Some(b"v1".to_vec()));
+            assert_eq!(entry.sent_authorization, number % 2 == 0);
+            if entry.sent_authorization {
+                assert!(!entry.is_of_an_earlier_session);
+            }
+        }
+
+        // Asking for entries that are not there does not make the index grow either.
+        for number in count..2 * count {
+            assert!(
+                state
+                    .index
+                    .find_entry(&numbered_key(number), &request_headers)
+                    .is_none()
+            );
+        }
+        assert!(state.index.loaded_cache_key_count() <= MAXIMUM_LOADED_CACHE_KEY_COUNT);
+
+        // Another session finds the same entries, as those of an earlier one.
+        let mut reloaded_index = state.reloaded_index();
+        let entry = reloaded_index.find_entry(&numbered_key(0), &request_headers).unwrap();
+        assert!(entry.is_of_an_earlier_session);
     }
 
     #[test]
