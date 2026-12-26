@@ -1,7 +1,7 @@
 {
     "name": "Ladybird Development",
     "id": "ladybird",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "description": "Enable development of Ladybird libraries and applications",
     "options": {
         "distro": {
