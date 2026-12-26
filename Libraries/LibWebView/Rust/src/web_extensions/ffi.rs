@@ -3380,6 +3380,7 @@ pub struct FfiTab {
     pub loading: bool,
     pub zoom: f64,
     pub default_zoom: f64,
+    pub last_accessed: i64,
     pub width: i32,
     pub height: i32,
     pub url: FfiBytes,
@@ -3426,6 +3427,7 @@ impl FfiTab {
             loading: self.loading,
             zoom: self.zoom,
             default_zoom: self.default_zoom,
+            last_accessed: self.last_accessed,
             width: self.width,
             height: self.height,
             url: &strings.url,
@@ -3468,6 +3470,7 @@ pub struct FfiWindowReport {
 #[derive(Default)]
 pub struct FfiPlacement {
     pub window_id: u64,
+    pub last_accessed: i64,
     pub index: u32,
     pub active: bool,
 }
@@ -3791,6 +3794,7 @@ pub extern "C" fn web_extensions_window_model_placement(
         };
         *placement = FfiPlacement {
             window_id: found.window_id,
+            last_accessed: model.last_accessed(tab_id).milliseconds_since_epoch(),
             index: found.index,
             active: found.active,
         };
