@@ -2034,10 +2034,27 @@
         });
     }
 
-    function permissionArguments(method, args) {
-        const details = args[0];
-        const categories = details?.data_collection;
-        if (categories == null) return firstArgument(args);
+    function permissionArguments(method) {
+        return objectArgument(
+            `permissions.${method}`,
+            ["permissions", "origins", "data_collection"],
+            "permissions",
+            details => {
+                const strings = (values, name) => {
+                    const error = `${name} must be an array of strings`;
+                    if (!ArrayIsArray(values)) throw new TypeErrorConstructor(error);
+                    return checkedStrings(values, error);
+                };
+                if (details.permissions != null) details.permissions = strings(details.permissions, "permissions");
+                if (details.origins != null) details.origins = strings(details.origins, "origins");
+                if (details.data_collection != null)
+                    details.data_collection = dataCollectionCategories(method, details.data_collection);
+                return details;
+            }
+        );
+    }
+
+    function dataCollectionCategories(method, categories) {
         const invalid = (path, reason) => {
             throw new ErrorConstructor(
                 `Type error for parameter permissions (Error processing data_collection${path}: ${reason}) for permissions.${method}.`
@@ -2059,7 +2076,7 @@
             }
             call(ArrayPrototypePush, validated, name);
         }
-        return [{ permissions: details.permissions, origins: details.origins, data_collection: validated }];
+        return validated;
     }
 
     function identityArguments(args) {
@@ -3534,12 +3551,13 @@
             onBoundsChanged: makeEvent().event,
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
+        const requestPermissions = permissionArguments("request");
         api.permissions = {
-            contains: permissionsFunction("contains", args => permissionArguments("contains", args)),
-            getAll: permissionsFunction("getAll", () => []),
+            contains: permissionsFunction("contains", permissionArguments("contains")),
+            getAll: permissionsFunction("getAll", atMostArguments("permissions.getAll", 0)),
             // NB: The Hub checks the activation too, as it knows of the input that it delivered.
             request: promiseFunction(takesCallbacks, args => {
-                const permissions = permissionArguments("request", args);
+                const permissions = requestPermissions(args);
                 if (!handlingClick && (userActivation === undefined || !call(userActivationIsActive, userActivation))) {
                     return new PromiseConstructor(() => {
                         throw new ErrorConstructor("permissions.request may only be called from a user input handler");
@@ -3548,7 +3566,7 @@
                 handlingClick = false;
                 return request("permissions", "request", permissions);
             }),
-            remove: permissionsFunction("remove", args => permissionArguments("remove", args)),
+            remove: permissionsFunction("remove", permissionArguments("remove")),
             onAdded: onPermissionsAdded.event,
             onRemoved: onPermissionsRemoved.event,
         };
