@@ -19,6 +19,7 @@ use crate::bytecode::encoding::Operand;
 use crate::bytecode::executable::{
     Executable, KeyedPropertyLookup, KeyedPropertyLookupCache, ObjectPropertyIteratorCacheData,
     ObjectPropertyIteratorFastPath, PropertyLookupCache, PropertyLookupCacheEntry, PropertyLookupCacheEntryType,
+    PropertyLookupCacheTier,
 };
 use crate::bytecode::feedback::keyed_feedback_bits;
 use crate::bytecode::op;
@@ -52,6 +53,7 @@ use crate::runtime::object::{
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
+use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::typed_array::{Kind, is_valid_integer_index, typed_array_of_object};
 
@@ -95,7 +97,35 @@ fn throw_type_error(vm: &Vm, pc: u32, error_type: ErrorType) -> SlowPathControl 
     throw_error(vm, pc, ErrorKind::TypeError, error_type, &[])
 }
 
+/// Remembers the handler of the first proxy with a `get` trap that a GetById saw in its cache, if that is empty, for the
+/// JIT compiler.
+#[cold]
+fn remember_proxy(vm: &Vm, instruction: &op::GetById, proxy: &ProxyObject) {
+    let executable = vm.current_executable();
+    let cache = executable.property_lookup_cache(instruction.cache as usize);
+    let is_empty = match cache.tier() {
+        PropertyLookupCacheTier::Empty => true,
+        // NB: The cache that sites past the last one share is never written, and has no entry.
+        PropertyLookupCacheTier::Monomorphic => cache
+            .first_entry()
+            .is_some_and(|entry| entry.entry_type == PropertyLookupCacheEntryType::Empty),
+        PropertyLookupCacheTier::Polymorphic | PropertyLookupCacheTier::Megamorphic => false,
+    };
+    if is_empty && ProxyObject::find_get_trap(proxy.handler()).is_some() {
+        cache.update(PropertyLookupCacheEntryType::GetThroughProxy, |entry| {
+            entry.shape = Some(ShapeKey::of(proxy.shape()));
+            entry.prototype = Some(proxy.handler());
+            entry.property_offset = instruction.property.index_in(executable.bytecode()) as u32;
+        });
+    }
+}
+
 pub fn get_by_id(vm: &Vm, pc: u32, instruction: &op::GetById, values: &mut op::GetByIdValues) -> SlowPathControl {
+    if values.base.is_object()
+        && let Some(proxy) = values.base.as_object().downcast::<ProxyObject>()
+    {
+        remember_proxy(vm, instruction, &proxy);
+    }
     values.dst = asm_try!(vm, pc, get_by_id_impl(vm, instruction, values.base));
     feedback::record_cache_value(vm, instruction.cache, values.dst);
     SlowPathControl::continue_at(pc + op::GetById::LENGTH)

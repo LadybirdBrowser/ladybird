@@ -1884,6 +1884,21 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::CheckTypedArray => self.emit_check_typed_array(node_id),
             Op::CheckArray => self.emit_check_array(node_id),
             Op::CheckDate => self.emit_check_date(node_id),
+            Op::LoadProxyHandler => {
+                let exit = self.exit_site(node_id);
+                let (proxy, output) = (self.input(node_id, 0), self.output(node_id));
+                let layout = self.runtime.layout;
+                let revoked = Address::new(proxy, layout.proxy_is_revoked as i32);
+                self.masm.branch_test8_memory(Condition::NonZero, &revoked, exit);
+                self.emit_load_compressed_cell(output, &Address::new(proxy, layout.proxy_handler as i32));
+                self.box_object(output);
+            }
+            Op::LoadProxyTarget => {
+                let (proxy, output) = (self.input(node_id, 0), self.output(node_id));
+                let target = Address::new(proxy, self.runtime.layout.proxy_target as i32);
+                self.emit_load_compressed_cell(output, &target);
+                self.box_object(output);
+            }
             Op::LoadDateValue => self.emit_load_date_value(node_id),
             Op::CheckPropertyAbsenceCacheable => {
                 let exit = self.exit_site(node_id);

@@ -219,6 +219,8 @@ names every op.
 | AddNamed | Adds a property to a fresh object and gives it the new shape. |
 | LoadAccessorFunction | The getter or setter of an accessor property. |
 | LoadDirectGetter | Reads a field after checking the getter and receiver class. Exits where the getter needs to run. After an exit at the access, `CallNativeAccessor` tries the same load with a native call as its fallback. |
+| LoadProxyHandler | The handler of a proxy as an object value. Exits if the proxy is revoked, which any code may do to it. |
+| LoadProxyTarget | The target of a proxy as an object value, which never changes. |
 | HasInPrototypeChain | Whether input 1 is on input 0's prototype chain (the loop of OrdinaryHasInstance and of `Object.prototype.isPrototypeOf`). |
 | LoadElementAt, StoreElementAt | An element of a known elements kind at an index in bounds, without checks; holes load as the empty value. Typed arrays load int32 or float64 and store int32 (integer kinds) or float64; their accesses take the `TypedArrayDataAddress` of the typed array in place of the object, and address their element at it plus the zero-extended index, scaled. They also take the address of the typed array as their last input, which no code reads: it keeps the typed array alive up to the access (see 3.5). |
 | LoadDataViewValue | A value of a known type in the bytes of a DataView, from a byte index in bounds back to its first byte, without checks, in the byte order of a flag input (big-endian where it is zero): its bytes are swapped where the order is not that of the target, behind a branch where the flag is not constant. Integers load as the int32 of their bits, floats as float64. It takes the `TypedArrayDataAddress` and the address of the DataView, like typed array element accesses. |

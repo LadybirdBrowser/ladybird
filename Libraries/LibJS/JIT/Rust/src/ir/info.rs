@@ -389,6 +389,11 @@ impl Op<'_> {
             Op::CheckArray => OpInfo::check(ExitKind::BadType, I::OBJECT),
             // NB: The class of an object never changes.
             Op::CheckDate => OpInfo::check(ExitKind::BadType, I::TAGGED),
+            // NB: Any code may revoke the proxy.
+            Op::LoadProxyHandler => OpInfo::pure(I::POINTER)
+                .with_properties(P::reading(Locations::ALL))
+                .exiting(ExitKind::UnexpectedValue),
+            Op::LoadProxyTarget => OpInfo::pure(I::POINTER),
             Op::LoadDateValue => OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::DATES)),
             Op::CheckPropertyAbsenceCacheable => OpInfo::check(ExitKind::BadShape, I::TAGGED),
             Op::CheckNonNegativeInt32 => OpInfo::check(ExitKind::Overflow, I::INT32),

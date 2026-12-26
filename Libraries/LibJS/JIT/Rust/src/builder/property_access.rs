@@ -549,10 +549,66 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let argument = src.map(|src| self.read(src)).transpose()?;
         let (object, function) = self.check_accessor_call(base, entries, part)?;
         assert!(function.is_none(), "all entries have the same checked function");
-        let result = self.emit_direct_accessor_call(target, object, argument, dst, inlined_frame_bytes);
+        let result =
+            self.emit_direct_accessor_call(target, object, argument.as_slice(), dst, inlined_frame_bytes, false);
         if part == AccessorPart::Getter {
             self.write(dst, result)?;
         }
+        Ok(true)
+    }
+
+    /// Builds `dst = base.property` for a cache that only saw proxies, as a direct call of the `get` trap that handlers
+    /// of one shape have or inherit: revoked proxies, those with other handlers and everything else exit. Returns
+    /// false, having built nothing, if it cannot speculate.
+    pub(super) fn try_build_proxy_get(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let get = self.snapshot[self.function.executable.property_caches]
+            .get(cache as usize)
+            .and_then(|cache| cache.proxy_get);
+        let Some(get) = get else {
+            return Ok(false);
+        };
+        let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::UnexpectedValue];
+        if get.trap.function.realm != self.runtime.realm || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
+            return Ok(false);
+        }
+        let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[base]) else {
+            return Ok(false);
+        };
+        let proxy = self.read(base)?;
+        let proxy = self.check_object(proxy);
+        let shape = ShapeCheck {
+            shape: get.shape,
+            dictionary_generation: None,
+        };
+        let proxy = self.check_shapes(proxy, &[shape]);
+        let address = self.cell_address(proxy);
+        let handler = self.emit_checked(Op::LoadProxyHandler, &[address], Some(Repr::Tagged));
+        let handler_shape = ShapeCheck {
+            shape: get.handler_shape,
+            dictionary_generation: get.handler_dictionary_generation,
+        };
+        let handler = self.check_shapes(handler, &[handler_shape]);
+        let trap_holder = match get.trap_holder {
+            None => handler,
+            Some((prototype, validity)) => {
+                self.check_prototype_chain(validity, true);
+                self.embed(prototype);
+                let prototype = self.boxed_object(prototype);
+                self.constant(prototype)
+            }
+        };
+        self.load_constant_named(trap_holder, get.trap_offset, get.trap.function.function);
+        let target = self.emit(Op::LoadProxyTarget, &[address], Some(Repr::Tagged));
+        self.embed(get.key_cell);
+        let key = self.constant(get.key);
+        let result =
+            self.emit_direct_accessor_call(get.trap, handler, &[target, key, proxy], dst, inlined_frame_bytes, true);
+        self.write(dst, result)?;
         Ok(true)
     }
 
@@ -1023,7 +1079,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             && let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[])
         {
             self.check_accessor(object, entries, AccessorPart::Getter);
-            let value = self.emit_direct_accessor_call(target, object, None, dst, inlined_frame_bytes);
+            let value = self.emit_direct_accessor_call(target, object, &[], dst, inlined_frame_bytes, false);
             self.write(dst, value)?;
             return Ok(Flow::Continue);
         }
@@ -1057,7 +1113,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.check_accessor(object, entries, AccessorPart::Setter);
             // NB: A setter's result goes where nothing reads it.
             let dst = Operand::from_raw(ACCUMULATOR_REGISTER);
-            self.emit_direct_accessor_call(target, object, Some(value), dst, inlined_frame_bytes);
+            self.emit_direct_accessor_call(target, object, &[value], dst, inlined_frame_bytes, false);
             return Ok(Flow::Continue);
         }
         self.build_put_by_id(instruction)

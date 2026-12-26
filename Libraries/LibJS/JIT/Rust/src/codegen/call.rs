@@ -150,7 +150,14 @@ pub(super) struct DeferredDirectCall<'a> {
     call: JsCall<'a>,
     not_returned: Label,
     returned: Label,
+    /// For the `get` trap of a proxy: where its result needs the full check
+    /// against the target, and where the code goes on with the result.
+    proxy_get: Option<[Label; 2]>,
 }
+
+/// What a call of the `get` trap of a proxy keeps in the operand record (see
+/// `Locals::record`): the proxy's target, and then also the trap's result.
+pub(super) const PROXY_GET_RECORD_BYTES: u32 = 16;
 
 /// The header of a new interpreter frame.
 struct FrameHeader {
@@ -869,6 +876,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.spare_call_operands = call.argument_operands;
             return result;
         };
+        let is_proxy_get = matches!(
+            self.graph.node(target_node).op,
+            Op::CallDirect { is_proxy_get: true, .. }
+        );
+        if is_proxy_get {
+            // NB: The trap may change its arguments, so they do not say what its target was.
+            let target = *call
+                .argument_operands
+                .first()
+                .ok_or(invalid("proxy trap without arguments"))?;
+            let kept_target = self.local_address(self.locals.record);
+            self.store_call_operand(&kept_target, target)?;
+        }
         self.emit_direct_call_frame(&mut call, target)?;
         if is_accessor_call && (call.input_registers.is_none() || call.dynamic_call.is_some() || call.slow.is_some()) {
             return Err(invalid("accessor call with a slow path"));
@@ -876,12 +896,86 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let not_returned = self.emit_direct_call_entry(&call, target, target_node)?;
         let returned = self.masm.new_label();
         self.masm.bind(returned);
+        let proxy_get = if is_proxy_get {
+            Some(self.emit_proxy_get_result_check(executable, pc, decoded.instruction)?)
+        } else {
+            None
+        };
         self.deferred_direct_calls.push(DeferredDirectCall {
             node: target_node,
             call,
             not_returned,
             returned,
+            proxy_get,
         });
+        Ok(())
+    }
+
+    /// After the `get` trap of a proxy for the `GetById` `instruction`
+    /// returned its result (in the return register) to the code, itself or
+    /// through the runtime: branches to the first of the labels it returns
+    /// if the proxy's target may not allow the result, and continues at the
+    /// second one, with the result in the return register.
+    ///
+    /// NB: This is part of the call's node. What leaves the code when it was
+    ///     invalidated comes after nodes, so no result goes unchecked.
+    fn emit_proxy_get_result_check(
+        &mut self,
+        executable: u32,
+        pc: u32,
+        instruction: Instruction,
+    ) -> Result<[Label; 2], CompileFailure> {
+        let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
+        let Instruction::GetById { property, .. } = instruction else {
+            return Err(invalid("proxy trap call of another instruction"));
+        };
+        let names = self.snapshot.executables[executable as usize].property_key_names;
+        let name = *self.snapshot[names]
+            .get(property.0 as usize)
+            .filter(|name| **name != 0)
+            .ok_or(invalid("proxy trap call for a property without a name"))?;
+        let [checked, unchecked] = [self.masm.new_label(), self.masm.new_label()];
+        let record = self.locals.record;
+        let arguments = M::ARGUMENT_GPRS;
+        self.masm.store64(&self.local_address(record + 8), M::RETURN_GPRS[0]);
+        self.masm.load64(arguments[0], &self.local_address(record));
+        self.masm.move_imm64(arguments[1], name);
+        self.masm.call_absolute(self.runtime.proxy_get_may_report_any_value);
+        self.masm
+            .branch64_imm(Condition::Equal, M::RETURN_GPRS[0], 0, unchecked);
+        self.masm.load64(M::RETURN_GPRS[0], &self.local_address(record + 8));
+        self.masm.bind(checked);
+        // NB: What the record keeps must not outlive the call on the stack, which the garbage collector scans
+        //     conservatively.
+        self.masm.move_imm64(M::RETURN_GPRS[1], 0);
+        self.masm.store64(&self.local_address(record), M::RETURN_GPRS[1]);
+        self.masm.store64(&self.local_address(record + 8), M::RETURN_GPRS[1]);
+        Ok([unchecked, checked])
+    }
+
+    /// Has the runtime check the result of the `get` trap of a proxy that
+    /// `call` called, which may run code and throw.
+    fn emit_full_proxy_get_result_check(
+        &mut self,
+        node: NodeId,
+        call: &JsCall,
+        [unchecked, checked]: [Label; 2],
+    ) -> Result<(), CompileFailure> {
+        self.masm.bind(unchecked);
+        if let Some(site) = &call.site {
+            self.emit_push_inlined_call_frames(site, &[]);
+        }
+        let record = self.locals.record;
+        let arguments = M::ARGUMENT_GPRS;
+        self.masm.load64(arguments[3], &self.local_address(record));
+        self.masm.load64(arguments[4], &self.local_address(record + 8));
+        self.emit_frame_runtime_call(self.runtime.check_proxy_get_result, call.pc);
+        self.branch_unless_continuing(call.next_pc, call.leave);
+        if let Some(site) = &call.site {
+            self.emit_pop_inlined_call_frames(site, Some(call.dst))?;
+        }
+        self.emit_load_call_result(node, call.dst, call.site.as_ref())?;
+        self.masm.jump(checked);
         Ok(())
     }
 
@@ -890,6 +984,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.annotate(super::CodeAnnotation::Deferred(deferred.node));
             self.emit_js_call_fallbacks(&deferred.call, Some((deferred.node, deferred.not_returned)))?;
             self.masm.jump(deferred.returned);
+            if let Some(labels) = deferred.proxy_get {
+                self.emit_full_proxy_get_result_check(deferred.node, &deferred.call, labels)?;
+            }
         }
         Ok(())
     }

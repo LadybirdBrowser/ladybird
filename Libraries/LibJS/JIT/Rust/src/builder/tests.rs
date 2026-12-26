@@ -1089,6 +1089,7 @@ pub(crate) mod property_access {
                 kind: cache.kind,
                 entries: snapshot.add(&cache.entries),
                 primitive_method: None,
+                proxy_get: None,
             })
             .collect::<Vec<_>>();
         snapshot.add(&caches)

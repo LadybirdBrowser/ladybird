@@ -718,12 +718,18 @@ define_ops! {
         /// `Generic` node.
         ///
         /// The callee it calls is the graph's `direct_call_targets[target]`.
+        ///
+        /// With `is_proxy_get`, the callee is the `get` trap of a proxy, whose
+        /// arguments are the proxy's target, the key and the receiver. The node
+        /// checks the trap's result against the target like the proxy's
+        /// \[\[Get]] does before anything can leave the code.
         CallDirect {
             executable: u32,
             pc: u32,
             inlined_frame_bytes: u32,
             stores_operands: bool,
             target: u32,
+            is_proxy_get: bool,
         },
         /// The `Call` instruction at `pc` of `executable`, like `Generic`, but
         /// calling the graph's `native_call_targets[target]` directly, in the
@@ -892,6 +898,12 @@ define_ops! {
         /// The `TypedArrayBase::Kind` of the typed array at the
         /// `Repr::Pointer` input 0, as a `Repr::Int32`, which never changes.
         LoadTypedArrayKind,
+        /// The handler of the proxy at the `Repr::Pointer` input 0, whose shape
+        /// is checked, as an object value. Exits if the proxy is revoked.
+        LoadProxyHandler,
+        /// The target of the proxy at the `Repr::Pointer` input 0, whose shape
+        /// is checked, as an object value, which never changes.
+        LoadProxyTarget,
         /// The `[[DateValue]]` of the Date object at the `Repr::Pointer` input
         /// 0, the address of what a `CheckDate` or a branch on
         /// `BranchCondition::Date` checked, as a `Repr::Float64`: a time

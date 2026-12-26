@@ -122,7 +122,8 @@ impl PropertyLookupCacheEntryData {
             PropertyLookupCacheEntryType::ChangeOwnProperty
             | PropertyLookupCacheEntryType::GetOwnProperty
             | PropertyLookupCacheEntryType::GetMissingProperty
-            | PropertyLookupCacheEntryType::MissingOwnProperty => same_shape,
+            | PropertyLookupCacheEntryType::MissingOwnProperty
+            | PropertyLookupCacheEntryType::GetThroughProxy => same_shape,
             PropertyLookupCacheEntryType::ChangePropertyInPrototypeChain
             | PropertyLookupCacheEntryType::GetPropertyInPrototypeChain => {
                 same_shape && self.prototype == other.prototype
@@ -572,7 +573,11 @@ impl PropertyLookupCache {
 
         if let Some(data) = self.monomorphic_data() {
             let old_entry = data.entry.get();
-            if old_entry.entry_type == PropertyLookupCacheEntryType::Empty {
+            // NB: An entry for proxies makes way for any other, so only monomorphic caches have one.
+            if matches!(
+                old_entry.entry_type,
+                PropertyLookupCacheEntryType::Empty | PropertyLookupCacheEntryType::GetThroughProxy
+            ) {
                 data.entry.set(new_entry);
                 return;
             }

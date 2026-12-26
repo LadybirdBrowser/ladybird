@@ -1065,6 +1065,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 inlined_frame_bytes,
                 stores_operands: false,
                 target: index,
+                is_proxy_get: false,
             };
             return self
                 .build_call_without_inlined_frames(instruction, op, &inputs)
@@ -1080,6 +1081,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             inlined_frame_bytes: 0,
             stores_operands: stores_operands && !inputs.is_empty(),
             target: index,
+            is_proxy_get: false,
         };
         self.build_generic_node_with_inputs(instruction, info, op, &inputs, None)
             .map(Some)
@@ -1111,29 +1113,32 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         index
     }
 
-    /// A `CallDirect` node for the accessor function `target`, which checks established that the property access being
-    /// built calls, with the object `receiver` as its `this` value and `argument` as a setter's argument. Its frame
-    /// state resumes after the instruction with the result in `dst`. It runs without the frames of
-    /// `inlined_frame_bytes` of the inlined calls it is in (see `accessor_inlined_frame_bytes()`).
+    /// A `CallDirect` node for the accessor function or (if `is_proxy_get`) proxy trap `target`, which checks established
+    /// that the property access being built calls, with the object `this` as its `this` value. Its frame state resumes
+    /// after the instruction with the result in `dst`. It runs without the frames of `inlined_frame_bytes` of the inlined
+    /// calls it is in (see `accessor_inlined_frame_bytes()`).
     pub(super) fn emit_direct_accessor_call(
         &mut self,
         target: crate::snapshot::DirectCallTarget,
-        receiver: NodeId,
-        argument: Option<NodeId>,
+        this: NodeId,
+        arguments: &[NodeId],
         dst: Operand,
         inlined_frame_bytes: u32,
+        is_proxy_get: bool,
     ) -> NodeId {
         let function = self.boxed_object(target.function.function);
         let function = self.constant(function);
-        let mut inputs = ZoneVec::with_capacity_in(3, self.work);
-        inputs.extend([function, receiver]);
-        inputs.extend(argument);
+        let mut inputs = ZoneVec::with_capacity_in(2 + arguments.len(), self.work);
+        inputs.extend([function, this]);
+        inputs.extend_from_slice(arguments);
+        let argument_count = u32::try_from(arguments.len()).expect("argument count fits in u32");
         let op = Op::CallDirect {
             executable: self.function.index,
             pc: self.function.pc,
             inlined_frame_bytes,
             stores_operands: false,
-            target: self.add_direct_call_target(target, u32::from(argument.is_some())),
+            target: self.add_direct_call_target(target, argument_count),
+            is_proxy_get,
         };
         let node = self.emit(op, &inputs, Some(Repr::Tagged));
         let frame_state = self.resume_after_frame_state(dst.raw());
