@@ -64,17 +64,24 @@ onconnect = event => {
 
 constexpr auto cross_origin_isolation_headers = "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n"sv;
 
-Test::PageResponse respond(StringView path, bool held_script_is_missing)
+enum class HeldScript {
+    BeforeHeaders,
+    BeforeLastByte,
+    Missing,
+};
+
+Test::PageResponse respond(StringView path, HeldScript held_script)
 {
     auto is_script = path.starts_with("/worker"sv) || path.starts_with("/isolated-worker"sv);
     auto is_isolated = path.starts_with("/isolated"sv);
     auto is_held = path == "/worker-held.js"sv;
     return {
-        .status = is_held && held_script_is_missing ? "404 Not Found"sv : "200 OK"sv,
+        .status = is_held && held_script == HeldScript::Missing ? "404 Not Found"sv : "200 OK"sv,
         .content_type = is_script ? "text/javascript"sv : "text/html"sv,
         .headers = is_isolated ? cross_origin_isolation_headers : ""sv,
         .body = is_script ? worker_script : page,
-        .hold = is_held,
+        .hold = is_held && held_script != HeldScript::BeforeLastByte,
+        .hold_last_byte = is_held && held_script == HeldScript::BeforeLastByte,
     };
 }
 
@@ -101,8 +108,7 @@ public:
 
     Test::PageServer& server() { return m_server; }
 
-    // Whether the server answers the requests for the held script that it gets from here on with an error.
-    void set_held_script_is_missing(bool is_missing) { m_held_script_is_missing = is_missing; }
+    void set_held_script(HeldScript response) { m_held_script = response; }
 
     Tab open(URL::URL const& url, WebView::IsPrivate is_private = WebView::IsPrivate::No)
     {
@@ -169,8 +175,8 @@ public:
 
 private:
     Core::AnonymousBuffer m_theme;
-    bool m_held_script_is_missing { false };
-    Test::PageServer m_server { [this](StringView path) { return respond(path, m_held_script_is_missing); } };
+    HeldScript m_held_script { HeldScript::BeforeHeaders };
+    Test::PageServer m_server { [this](StringView path) { return respond(path, m_held_script); } };
     HashMap<pid_t, Optional<int>> m_exit_statuses;
 };
 
@@ -410,8 +416,9 @@ static void process_without_a_page_for_a_worker_has_the_session_of_its_owner(Bro
     browser.wait_for_no_workers();
 }
 
-static void last_owner_leaves_while_the_script_is_fetched(Browser& browser)
+static void last_owner_leaves_while_the_script_is_fetched(Browser& browser, HeldScript hold)
 {
+    browser.set_held_script(hold);
     auto tab = browser.open(browser.server().url("127.0.0.1"sv, "/page?name=stays"sv));
     auto pid = tab->web_content_pid();
     tab->run_javascript(R"js(
@@ -421,6 +428,8 @@ static void last_owner_leaves_while_the_script_is_fetched(Browser& browser)
     )js"_string);
     Core::EventLoop::current().spin_until([&] { return browser.server().holds_a_response(); });
     EXPECT_EQ(worker_count(), 2u);
+    browser.set_held_script(HeldScript::BeforeHeaders);
+    browser.expect_worker_answers(*tab);
 
     tab->run_javascript("frame.remove();"_string);
     Core::EventLoop::current().spin_until([] { return worker_count() == 1; });
@@ -449,16 +458,21 @@ static void owner_connects_while_the_script_is_fetched(Browser& browser)
     browser.wait_for_no_workers();
 }
 
-static void script_fails_to_load_with_two_owners(Browser& browser)
+static void script_fails_to_load_with_two_owners(Browser& browser, HeldScript failure)
 {
     auto url = browser.server().url("127.0.0.1"sv, "/page?name=missing&script=/worker-held.js"sv);
-    browser.set_held_script_is_missing(true);
+    browser.set_held_script(failure);
     auto first_tab = browser.open_while_the_worker_script_is_held(url);
     auto second_tab = browser.open_while_the_worker_script_is_held(url);
     EXPECT_EQ(worker_count(), 1u);
 
-    browser.set_held_script_is_missing(false);
-    browser.server().send_held_responses();
+    browser.set_held_script(HeldScript::BeforeHeaders);
+    if (failure == HeldScript::BeforeLastByte) {
+        // The script is valid without its last newline, but a failed read must never run it.
+        browser.server().drop_held_responses();
+    } else {
+        browser.server().send_held_responses();
+    }
     Core::EventLoop::current().spin_until([&] { return first_tab->title() == "error"sv && second_tab->title() == "error"sv; });
 
     // The same constructor call starts another worker.
@@ -496,9 +510,11 @@ TEST_CASE(shared_worker_host)
     same_url_stays_apart_in_private_and_normal_sessions(browser);
     same_url_stays_apart_in_private_sessions_either_side_of_a_restart(browser);
     cross_site_pages_never_share_a_process(browser);
-    last_owner_leaves_while_the_script_is_fetched(browser);
+    last_owner_leaves_while_the_script_is_fetched(browser, HeldScript::BeforeHeaders);
+    last_owner_leaves_while_the_script_is_fetched(browser, HeldScript::BeforeLastByte);
     owner_connects_while_the_script_is_fetched(browser);
-    script_fails_to_load_with_two_owners(browser);
+    script_fails_to_load_with_two_owners(browser, HeldScript::Missing);
+    script_fails_to_load_with_two_owners(browser, HeldScript::BeforeLastByte);
     cross_origin_isolated_owner_gets_a_process_without_a_page_for_its_worker(browser);
     process_without_a_page_for_a_worker_has_the_session_of_its_owner(browser);
     extended_lifetime_ends_with_the_private_session(browser);

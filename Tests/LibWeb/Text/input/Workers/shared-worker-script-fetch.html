@@ -8,7 +8,9 @@
             status: 200,
             delay_ms: delay,
             headers: { "Content-Type": "text/javascript" },
+            // Put the connect handler beyond the first read from the response pipe.
             body: `const timeAtStart = performance.now();
+            ${" ".repeat(512 * 1024)}
             onconnect = event => event.ports[0].postMessage({ timeAtStart, timeOrigin: performance.timeOrigin, url: location.href });`,
         });
         const redirect = await server.createEcho("GET", "/shared-worker-script-fetch-redirect.js", {
