@@ -1,0 +1,20 @@
+Ladybird shares one directory across page uploads, Open File and
+Install Extension. Private windows inherit the profile’s directory
+until the first private choice. Install Extension always uses the
+normal profile. The comparisons below come from reading source.
+
+In Chrome, FileSelectHelper and BrowserSelectFileDialogController
+both use ProfileImpl::last_selected_directory() for page uploads
+and Open File. OffTheRecordProfileImpl::last_selected_directory()
+reads the normal profile’s choice until there’s a private one.
+DeveloperPrivateAPI keeps last_unpacked_directory_ separately for
+loading unpacked extensions.
+
+In Firefox, UploadLastDir::StoreLastUsedDirectory() stores upload
+paths by host. ContentPrefService2._get() checks private choices
+before reading the saved one. BrowserCommands.openFileWindow()
+uses gLastOpenDirectory, cached per-window. The add-on installer
+installAddonsFromFilePicker() leaves the starting directory unset.
+
+WebKit’s WebPageProxy::runOpenPanel() delegates the choice to the
+embedding application. MiniBrowser leaves it to AppKit.
