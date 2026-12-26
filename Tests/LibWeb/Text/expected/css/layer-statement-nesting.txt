@@ -1,0 +1,19 @@
+@media all with @layer alpha; -> blue
+@media all with @layer alpha, beta; -> blue
+@media all with @layer alpha {} -> green, CSSLayerBlockRule, blue
+@supports (display: block) with @layer alpha; -> blue
+@supports (display: block) with @layer alpha, beta; -> blue
+@supports (display: block) with @layer alpha {} -> green, CSSLayerBlockRule, blue
+@container (width > 0px) with @layer alpha; -> blue
+@container (width > 0px) with @layer alpha, beta; -> blue
+@container (width > 0px) with @layer alpha {} -> green, CSSLayerBlockRule, blue
+@starting-style with @layer alpha; -> blue
+@starting-style with @layer alpha, beta; -> blue
+@starting-style with @layer alpha {} -> green, CSSLayerBlockRule, blue
+@layer outer with @layer alpha; -> blue
+@layer outer with @layer alpha, beta; -> blue
+@layer outer with @layer alpha {} -> green, CSSLayerBlockRule, blue
+@scope with @layer alpha; -> green, CSSLayerStatementRule, blue
+@scope with @layer alpha, beta; -> green, CSSLayerStatementRule, blue
+@scope with @layer alpha {} -> green, CSSLayerBlockRule, blue
+outside: CSSLayerStatementRule, red
