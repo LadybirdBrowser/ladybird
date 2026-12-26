@@ -378,8 +378,9 @@ void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type
         return;
     }
 
+    m_pending_script_controller = move(active_service_worker);
     auto body = move(script_response->body);
-    read_script_body(move(body), [weak_this = make_weak_ptr<ConnectionFromClient>(), implicit_port = move(implicit_port), outside_settings = move(outside_settings), credentials, is_shared, origin = move(origin), environment_id = move(environment_id), has_process_to_itself, unsafe_worker_creation_time, active_service_worker = move(active_service_worker), response = script_response.release_value()](Optional<Core::ImmutableBytes> bytes) mutable {
+    read_script_body(move(body), [weak_this = make_weak_ptr<ConnectionFromClient>(), implicit_port = move(implicit_port), outside_settings = move(outside_settings), credentials, is_shared, origin = move(origin), environment_id = move(environment_id), has_process_to_itself, unsafe_worker_creation_time, response = script_response.release_value()](Optional<Core::ImmutableBytes> bytes) mutable {
         auto self = weak_this.strong_ref();
         if (!self || !self->m_page_host || self->m_was_told_to_close || self->m_lost_browser_connection)
             return;
@@ -395,7 +396,7 @@ void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type
             .header_list = move(response.header_list),
             .body = bytes.release_value(),
         };
-        self->m_worker_host->run(self->page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself, unsafe_worker_creation_time, move(active_service_worker), move(main_script));
+        self->m_worker_host->run(self->page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself, unsafe_worker_creation_time, exchange(self->m_pending_script_controller, {}), move(main_script));
     });
 }
 
@@ -558,6 +559,11 @@ void ConnectionFromClient::service_worker_message_to_client(Web::HTML::Environme
 
 void ConnectionFromClient::service_worker_controller_changed(Web::HTML::EnvironmentId client_id, Web::ServiceWorker::ServiceWorkerDescriptor controller)
 {
+    // NB: The shared worker has no settings object until the main script body arrives.
+    if (m_worker_host && !m_worker_host->global_scope()) {
+        m_pending_script_controller = move(controller);
+        return;
+    }
     Web::ServiceWorker::service_worker_controller_changed(client_id, move(controller));
 }
 
