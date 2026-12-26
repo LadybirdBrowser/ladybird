@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const source = `<root xmlns="https://example.test/?a=1&amp;b=2" xmlns:p="urn:one&amp;amp;two"><context/></root>`;
+        const doc = new DOMParser().parseFromString(source, "application/xml");
+        const context = doc.documentElement.firstChild;
+        context.innerHTML = "<a/><p:b/>";
+        println(context.firstChild.namespaceURI);
+        println(context.lastChild.namespaceURI);
+    });
+</script>
