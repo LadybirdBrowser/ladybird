@@ -344,6 +344,13 @@ addEventListener("message", async event => {
     report(`create from no tab: ${await placed({ openerTabId: -5 })}`);
     report(`create in no window: ${await placed({ windowId: 999999 })}`);
     report(`create with invalid mute state: ${await placed({ muted: 1 })}`);
+    report(`create with title: ${await placed({ title: "Not discarded" })}`);
+    report(`create with invalid title: ${await placed({ title: 12 })}`);
+    report(`invalid discarded: ${await placed({ discarded: "yes" })}`);
+    report(`discarded new tab: ${await placed({ discarded: true, url: null })}`);
+    report(`discarded about:blank: ${await placed({ discarded: true })}`);
+    report(`discarded active: ${await placed({ discarded: true, url: first, active: true })}`);
+    report(`discarded pinned: ${await placed({ discarded: true, url: first, pinned: true })}`);
     report(`create without cookies permission: ${await placed({ cookieStoreId: "firefox-default" })}`);
     report(`create pinned: ${await placed({ pinned: true })}`);
     report(`create at an index: ${await placed({ index: 0 })}`);

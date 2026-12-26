@@ -74,6 +74,13 @@ create in the window: in the window: false, pinned: false
 create from no tab: error: -5 is not a tab ID
 create in no window: error: Invalid window ID: 999999
 create with invalid mute state: error: muted is not a boolean
+create with title: error: Title may only be set for discarded tabs.
+create with invalid title: error: title is not a string
+invalid discarded: error: discarded is not a boolean
+discarded new tab: error: Cannot create a discarded new tab or "about" urls.
+discarded about:blank: error: Cannot create a discarded new tab or "about" urls.
+discarded active: error: Active tabs cannot be created and discarded.
+discarded pinned: error: Pinned tabs cannot be created and discarded.
 create without cookies permission: error: No permission for cookieStoreId: firefox-default
 create pinned: in the window: false, pinned: false
 create at an index: in the window: false, pinned: false
