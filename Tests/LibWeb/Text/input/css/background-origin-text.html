@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const property of ["background-origin", "-webkit-background-origin", "background-clip"]) {
+            for (const value of ["text", "padding-box, text", "border-box"]) {
+                println(`${property}: ${value} -> ${CSS.supports(property, value)}`);
+            }
+        }
+
+        for (const value of [
+            "text",
+            "text padding-box",
+            "text text",
+            "text content-box",
+            "content-box text",
+            "border-box padding-box",
+            "text left / auto border-box",
+            "text, content-box",
+        ]) {
+            target.style.cssText = "";
+            target.style.background = value;
+            const style = getComputedStyle(target);
+            println(`${value} -> ${style.backgroundOrigin} / ${style.backgroundClip}`);
+        }
+    });
+</script>
