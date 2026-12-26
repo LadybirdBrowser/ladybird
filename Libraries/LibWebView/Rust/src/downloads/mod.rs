@@ -688,6 +688,7 @@ impl Downloads {
         }
         download.redirected_url = Some(url);
         self.stop_request(id, 0);
+        self.did_update(id);
         self.request_whole_file(id);
     }
 

@@ -1,5 +1,7 @@
+before response headers: true
 original: true, final: true
-change: true to true
+first redirect: true to true
+second redirect: true to true
 direct: true
 original filter: <token>-first.txt
 final filter: <token>-first.txt

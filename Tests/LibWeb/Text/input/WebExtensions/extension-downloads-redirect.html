@@ -5,27 +5,37 @@
 <script>
     promiseTest(async () => {
         const { call, ended, nextMessage, token, search } = await loadDownloadsExtension();
-        const echo = (name, location) => httpTestServer().createEcho("GET", `/${token}/${name}`, {
+        const server = httpTestServer();
+        const hold = uniqueID();
+        const echo = (name, location, wait_for_unblock) => server.createEcho("GET", `/${token}/${name}`, {
             status: location ? 302 : 200,
             headers: location ? { Location: location } : { "Content-Type": "text/plain" },
             body: "download",
+            wait_for_unblock,
         });
-        const last = await echo("z-Destination");
+        const last = await echo("z-Destination", null, hold);
         const middle = await echo("middle", last);
         const first = await echo("a-Original", middle);
         const direct = await echo("direct");
         const id = await call("download", { url: first, filename: `${token}-first.txt` });
-        const { argument } = await ended(id);
+        await server.waitForRequest(last);
+        const [pending] = await call("search", { id });
+        println(`before response headers: ${pending.finalUrl === last}`);
+        await fetch(`${server.baseURL}/unblock/${hold}`);
+        await ended(id);
         const second = await call("download", { url: direct, filename: `${token}-second.txt` });
         await ended(second);
 
         const [item] = await call("search", { id });
         println(`original: ${item.url === first}, final: ${item.finalUrl === last}`);
-        if (item.finalUrl === last) {
-            const changed = argument.finalUrl ?? (await nextMessage(message =>
+        if (pending.finalUrl === last) {
+            const change = async () => (await nextMessage(message =>
                 message.event === "onChanged" && message.argument.id === id && message.argument.finalUrl
             )).argument.finalUrl;
-            println(`change: ${changed.previous === first} to ${changed.current === last}`);
+            const start = await change();
+            const end = await change();
+            println(`first redirect: ${start.previous === first} to ${start.current === middle}`);
+            println(`second redirect: ${end.previous === middle} to ${end.current === last}`);
         }
         const created = await nextMessage(message => message.event === "onCreated" && message.argument.id === second);
         println(`direct: ${created.argument.url === direct && created.argument.finalUrl === direct}`);
