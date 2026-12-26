@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const part of [
+            "slider-thumb",
+            "slider-runnable-track",
+            "progress-bar",
+            "progress-value",
+            "meter-bar",
+            "color-swatch",
+            "color-swatch-wrapper",
+            "search-cancel-button",
+        ]) {
+            for (const suffix of [":hover", ":disabled", ".active", ":not(:empty)", ":is(.active, :hover)"]) {
+                const selector = `::-webkit-${part}${suffix}`;
+                sheet.replaceSync(`${selector} {}`);
+                const supported = CSS.supports(`selector(${selector})`);
+                println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+            }
+        }
+    });
+</script>
