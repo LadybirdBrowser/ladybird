@@ -1,0 +1,12 @@
+Ladybird removes one record before each cleanup callback. A callback
+can unregister pending records, and an exception stops the walk. V8
+calls JSFinalizationRegistry::PopClearedCell() in Cleanup(). The
+cleanup loop in SpiderMonkey skips unregistered records and clears
+each remaining one in FinalizationQueueObject::cleanupQueuedRecords().
+In JavaScriptCore, JSFinalizationRegistry::runFinalizationCleanup()
+gets one value at a time from takeDeadHoldingsValue().
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 skipped the
+record unregistered during cleanup. After the exception, all three
+delivered the remaining value and the one registered by the callback.
+The order varied. Ladybird keeps registration order.
