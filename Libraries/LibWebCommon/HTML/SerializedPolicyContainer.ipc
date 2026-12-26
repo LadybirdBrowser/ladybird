@@ -1,0 +1,13 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/SerializedPolicyContainer.h>
+
+[ExistingCpp]
+struct Web::HTML::SerializedPolicyContainer {
+    Vector<Web::ContentSecurityPolicy::SerializedPolicy> csp_list;
+    Web::HTML::EmbedderPolicy embedder_policy;
+    Web::ReferrerPolicy::ReferrerPolicy referrer_policy;
+    bool force_load_at_top;
+    Web::UpgradeInsecureRequests::InsecureRequestsPolicy insecure_requests_policy;
+    Web::UpgradeInsecureRequests::UpgradeInsecureNavigationsSet upgrade_insecure_navigations_set;
+}

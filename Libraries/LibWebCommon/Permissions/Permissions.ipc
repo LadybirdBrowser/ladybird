@@ -1,0 +1,21 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Permissions/Permissions.h>
+
+[ExistingCpp]
+struct Web::Permissions::PermissionSnapshotEntry {
+    URL::Origin top_level_origin;
+    Web::Permissions::PermissionName name;
+    Web::Permissions::EffectiveState state;
+}
+
+[ExistingCpp]
+struct Web::Permissions::PermissionSnapshot {
+    u64 revision;
+    Vector<URL::Origin> origins;
+    Vector<Web::Permissions::PermissionSnapshotEntry> entries;
+    Web::Permissions::EffectiveState camera_default;
+    Web::Permissions::EffectiveState geolocation_default;
+    Web::Permissions::EffectiveState microphone_default;
+    Web::Permissions::EffectiveState notifications_default;
+}

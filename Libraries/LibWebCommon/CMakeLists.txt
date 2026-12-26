@@ -2,11 +2,9 @@ set(SOURCES
     Clipboard/SystemClipboard.cpp
     ContentSecurityPolicy/Directives/Directive.cpp
     ContentSecurityPolicy/Directives/Names.cpp
-    ContentSecurityPolicy/Directives/SerializedDirective.cpp
     ContentSecurityPolicy/Policy.cpp
     ContentSecurityPolicy/PolicyList.cpp
     ContentSecurityPolicy/RemoteViolationDirective.cpp
-    ContentSecurityPolicy/SerializedPolicy.cpp
     CSS/PreferredColorScheme.cpp
     CSS/StyleSheetIdentifier.cpp
     CSS/SystemColor.cpp
@@ -53,7 +51,6 @@ set(SOURCES
     HTML/SelectedFile.cpp
     HTML/SelectItem.cpp
     HTML/SerializationRecords.cpp
-    HTML/SerializedPolicyContainer.cpp
     HTML/SessionHistoryEntryDescriptor.cpp
     HTML/SessionHistoryEntryIdentity.cpp
     HTML/URLLength.cpp
@@ -126,7 +123,9 @@ invoke_py_generator(
 )
 
 compile_ipc(Clipboard/SystemClipboard.ipc Clipboard/SystemClipboardCodecs.h)
+compile_ipc(ContentSecurityPolicy/Directives/SerializedDirective.ipc ContentSecurityPolicy/Directives/SerializedDirectiveCodecs.h)
 compile_ipc(ContentSecurityPolicy/RemoteViolationDirective.ipc ContentSecurityPolicy/RemoteViolationDirectiveCodecs.h)
+compile_ipc(ContentSecurityPolicy/SerializedPolicy.ipc ContentSecurityPolicy/SerializedPolicyCodecs.h)
 compile_ipc(Fetch/Engine/NetworkActivity.ipc Fetch/Engine/NetworkActivityCodecs.h)
 compile_ipc(Gamepad/GamepadSnapshot.ipc Gamepad/GamepadSnapshotCodecs.h)
 compile_ipc(HTML/CORSSettingAttribute.ipc HTML/CORSSettingAttributeCodecs.h)
@@ -134,6 +133,7 @@ compile_ipc(HTML/FileFilter.ipc HTML/FileFilterCodecs.h)
 compile_ipc(HTML/NavigationResponse.ipc HTML/NavigationResponseCodecs.h)
 compile_ipc(HTML/ResourceRequestSettings.ipc HTML/ResourceRequestSettingsCodecs.h)
 compile_ipc(HTML/SelectItem.ipc HTML/SelectItemCodecs.h)
+compile_ipc(HTML/SerializedPolicyContainer.ipc HTML/SerializedPolicyContainerCodecs.h)
 compile_ipc(HTML/WebViewHints.ipc HTML/WebViewHintsCodecs.h)
 compile_ipc(MixedContent/ProhibitsMixedSecurityContexts.ipc MixedContent/ProhibitsMixedSecurityContextsCodecs.h)
 compile_ipc(NotificationsAPI/NotificationData.ipc NotificationsAPI/NotificationDataCodecs.h)
@@ -147,12 +147,15 @@ compile_ipc(Page/TextEditingCommand.ipc Page/TextEditingCommandCodecs.h)
 compile_ipc(Page/TextReplacement.ipc Page/TextReplacementCodecs.h)
 compile_ipc(Page/Translation.ipc Page/TranslationCodecs.h)
 compile_ipc(Page/WritingSuggestion.ipc Page/WritingSuggestionCodecs.h)
+compile_ipc(Permissions/Permissions.ipc Permissions/PermissionsCodecs.h)
+compile_ipc(PermissionsPolicy/PermissionsPolicy.ipc PermissionsPolicy/PermissionsPolicyCodecs.h)
 compile_ipc(PixelUnits.ipc PixelUnitsCodecs.h)
 compile_ipc(ServiceWorker/CacheStorageTypes.ipc ServiceWorker/CacheStorageTypesCodecs.h)
 compile_ipc(ServiceWorker/ServiceWorkerTypes.ipc ServiceWorker/ServiceWorkerTypesCodecs.h)
 compile_ipc(UIEvents/KeyCode.ipc UIEvents/KeyCodeCodecs.h)
 compile_ipc(UIEvents/MouseButton.ipc UIEvents/MouseButtonCodecs.h)
 compile_ipc(UpgradeInsecureRequests/InsecureRequestsPolicy.ipc UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h)
+compile_ipc(WebAuthentication/AuthenticatorMessages.ipc WebAuthentication/AuthenticatorMessagesCodecs.h)
 compile_ipc(WebView/AccessibilityNodeData.ipc WebView/AccessibilityNodeDataCodecs.h)
 compile_ipc(WebView/Attribute.ipc WebView/AttributeCodecs.h)
 compile_ipc(WebView/BrowsingBehavior.ipc WebView/BrowsingBehaviorCodecs.h)

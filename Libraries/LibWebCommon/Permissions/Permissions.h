@@ -10,7 +10,6 @@
 #include <AK/Optional.h>
 #include <AK/StringView.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Export.h>
 
@@ -74,18 +73,4 @@ struct WEBCOMMON_API PermissionSnapshot {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Permissions::PermissionSnapshotEntry const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Permissions::PermissionSnapshotEntry> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Permissions::PermissionSnapshot const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Permissions::PermissionSnapshot> decode(Decoder&);
-
-}
+#include <LibWebCommon/Permissions/PermissionsCodecs.h>

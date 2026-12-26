@@ -9,8 +9,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy::Directives {
 
@@ -21,12 +19,4 @@ struct SerializedDirective {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::ContentSecurityPolicy::Directives::SerializedDirective const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::ContentSecurityPolicy::Directives::SerializedDirective> decode(Decoder&);
-
-}
+#include <LibWebCommon/ContentSecurityPolicy/Directives/SerializedDirectiveCodecs.h>

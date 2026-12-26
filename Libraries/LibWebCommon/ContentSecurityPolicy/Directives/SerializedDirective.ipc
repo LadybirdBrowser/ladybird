@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/ContentSecurityPolicy/Directives/SerializedDirective.h>
+
+[ExistingCpp]
+struct Web::ContentSecurityPolicy::Directives::SerializedDirective {
+    Utf16FlyString name;
+    Vector<Utf16String> value;
+}

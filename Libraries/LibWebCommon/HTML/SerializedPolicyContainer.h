@@ -8,7 +8,6 @@
 
 #include <AK/kmalloc.h>
 #include <LibWebCommon/ContentSecurityPolicy/SerializedPolicy.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicy.h>
@@ -28,12 +27,4 @@ struct SerializedPolicyContainer {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SerializedPolicyContainer const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SerializedPolicyContainer> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/SerializedPolicyContainerCodecs.h>
