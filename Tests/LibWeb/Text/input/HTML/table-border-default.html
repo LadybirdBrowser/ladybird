@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<table border>
+    <tr><th>Heading</th><td>Cell</td></tr>
+</table>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        const styles = [table, ...table.rows[0].cells].map(element => getComputedStyle(element));
+        const report = () => println(JSON.stringify([
+            table.getAttribute("border"),
+            ...styles.map(style => [style.borderTopWidth, style.borderTopStyle]),
+        ]));
+
+        report();
+        for (const value of ["0", "invalid", " ", "-2", "-0", "3", "2px", "0%", ""]) {
+            table.setAttribute("border", value);
+            report();
+        }
+        table.removeAttribute("border");
+        report();
+    });
+</script>

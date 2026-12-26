@@ -818,11 +818,10 @@ fn legacy_text_align_hint(element: Element<'_>, hints: &mut PresentationalHints,
     }
 }
 
-/// The border of a table, which its border attribute gives, or zero.
-fn table_border(table: Element<'_>) -> u32 {
-    attribute(table, ak::fly_string_raw!("border"))
-        .and_then(|border| parse_non_negative_integer(&code_units(border.units())))
-        .unwrap_or(0)
+// INTEROP: In all three major browsers the presence of the border attribute
+//          implies a one-pixel border if its value does not parse.
+fn parse_table_border(value: Utf16StringUnits<'_>) -> u32 {
+    parse_non_negative_integer_units(value).unwrap_or(1)
 }
 
 pub(crate) const TABLE: ElementSteps = ElementSteps {
@@ -889,7 +888,7 @@ fn table_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
                 }
             }
             ak::fly_string_raw!("border") => {
-                let border = parse_non_negative_integer(&code_units(value)).unwrap_or(0);
+                let border = parse_table_border(value);
                 if border != 0 {
                     let width = px_value(f64::from(border));
                     for (style_property, width_property) in [
@@ -1045,7 +1044,7 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
         }
     }
 
-    if table_border(table) == 0 {
+    if attribute(table, ak::fly_string_raw!("border")).is_none_or(|border| parse_table_border(border.units()) == 0) {
         return;
     }
     // INTEROP: Like other browsers, a bordered table's cells inherit their border colour, which the table's sections
