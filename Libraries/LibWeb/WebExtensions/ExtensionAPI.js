@@ -61,6 +61,7 @@
     const ObjectGetPrototypeOf = Object.getPrototypeOf;
     const ObjectFreeze = Object.freeze;
     const ObjectKeys = Object.keys;
+    const ObjectPrototypeToString = Object.prototype.toString;
     const PromiseConstructor = Promise;
     const PromisePrototypeThen = Promise.prototype.then;
     const RegExpConstructor = RegExp;
@@ -1828,9 +1829,25 @@
         return [target || null, args[1], null];
     }
 
+    function isPlainObject(value) {
+        return (
+            value !== null && typeof value === "object" && call(ObjectPrototypeToString, value) === "[object Object]"
+        );
+    }
+
+    function checkedStrings(values, item) {
+        const strings = [];
+        for (let i = 0, count = values.length; i < count; ++i) {
+            const value = values[i];
+            if (typeof value !== "string") throw new TypeErrorConstructor(`A ${item} must be a string`);
+            call(ArrayPrototypePush, strings, value);
+        }
+        return strings;
+    }
+
     function queryObject(args, method, keys, parameter = "queryInfo") {
         const query = args[0];
-        if (args.length !== 1 || query === null || typeof query !== "object" || ArrayIsArray(query))
+        if (args.length !== 1 || !isPlainObject(query))
             throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
         checkPropertyNames(query, keys, parameter, method);
         return query;
@@ -2101,6 +2118,15 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting() {
         const scriptingFunction = hubFunctions("scripting");
+        // An omitted filter selects all scripts, so reject misspelled properties before unregistering anything.
+        const scriptFilter = method =>
+            atMostArguments(method, 1, args => {
+                if (args[0] == null) return [null];
+                const { ids } = queryObject(args, method, ["ids"], "filter");
+                if (ids == null) return [null];
+                if (!ArrayIsArray(ids)) throw new TypeErrorConstructor("ids is not an array");
+                return [{ ids: checkedStrings(ids, "script ID") }];
+            });
         return {
             executeScript: promiseFunction(takesCallbacks, args => {
                 // NB: The request goes to the Hub as the function is called, as a listener of webNavigation.onCommitted
@@ -2116,9 +2142,16 @@
             insertCSS: scriptingFunction("insertCSS", firstArgument, nothing),
             removeCSS: scriptingFunction("removeCSS", firstArgument, nothing),
             registerContentScripts: scriptingFunction("registerContentScripts", firstArgument, nothing),
-            getRegisteredContentScripts: scriptingFunction("getRegisteredContentScripts"),
+            getRegisteredContentScripts: scriptingFunction(
+                "getRegisteredContentScripts",
+                scriptFilter("scripting.getRegisteredContentScripts")
+            ),
             updateContentScripts: scriptingFunction("updateContentScripts", firstArgument, nothing),
-            unregisterContentScripts: scriptingFunction("unregisterContentScripts", firstArgument, nothing),
+            unregisterContentScripts: scriptingFunction(
+                "unregisterContentScripts",
+                scriptFilter("scripting.unregisterContentScripts"),
+                nothing
+            ),
         };
     }
 
@@ -2127,15 +2160,7 @@
         const keys = args[0];
         if (keys == null && method !== "remove") return [null];
         if (typeof keys === "string") return [keys];
-        if (ArrayIsArray(keys)) {
-            const names = [];
-            for (let i = 0, count = keys.length; i < count; ++i) {
-                const key = keys[i];
-                if (typeof key !== "string") throw new TypeErrorConstructor("A storage key must be a string");
-                call(ArrayPrototypePush, names, key);
-            }
-            return [names];
-        }
+        if (ArrayIsArray(keys)) return [checkedStrings(keys, "storage key")];
         // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
         if (method === "get" && keys !== null && typeof keys === "object") return [ObjectKeys(keys), keys];
         throw new TypeErrorConstructor(`Incorrect argument types for storage.StorageArea.${method}.`);

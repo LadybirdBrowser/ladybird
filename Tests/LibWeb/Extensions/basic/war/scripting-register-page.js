@@ -55,6 +55,22 @@ addEventListener("message", async event => {
     lines.push(
         `unregister of none: ${await describe(browser.scripting.unregisterContentScripts({ ids: [`${scriptId}-6`] }))}`
     );
+    for (const [description, method, ...args] of [
+        ["unknown key", "getRegisteredContentScripts", { id: scriptId }],
+        ["invalid ID", "unregisterContentScripts", { ids: [42] }],
+        ["unknown key", "unregisterContentScripts", { id: scriptId }],
+        ["Map", "unregisterContentScripts", new Map([["ids", [scriptId]]])],
+        ["extra argument", "unregisterContentScripts", null, { ids: [scriptId] }],
+    ]) {
+        try {
+            await browser.scripting[method](...args);
+        } catch (error) {
+            lines.push(`${method} with ${description}: ${error.name}`);
+        }
+    }
+    await browser.scripting.unregisterContentScripts({ ids: [] });
+    const stillRegistered = await browser.scripting.getRegisteredContentScripts({ ids: [scriptId] });
+    lines.push(`after bad and empty filters: ${stillRegistered.length}`);
     lines.push(`unregister: ${await describe(browser.scripting.unregisterContentScripts({ ids: [scriptId] }))}`);
     lines.push(
         `get after unregister: ${await describe(browser.scripting.getRegisteredContentScripts({ ids: [scriptId] }))}`
