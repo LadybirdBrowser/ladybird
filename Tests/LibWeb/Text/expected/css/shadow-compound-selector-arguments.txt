@@ -1,0 +1,10 @@
+:host( .active ): 1 rules, supported true
+:host(div::before): 0 rules, supported false
+:host(:is(::before)): 1 rules, supported false
+:host(:where(div, ::after)): 1 rules, supported false
+:host(.a .b): 0 rules, supported false
+::slotted( .active ): 1 rules, supported true
+::slotted(div::before): 0 rules, supported false
+::slotted(:is(::before)): 1 rules, supported false
+::slotted(:where(div, ::after)): 1 rules, supported false
+::slotted(.a .b): 0 rules, supported false
