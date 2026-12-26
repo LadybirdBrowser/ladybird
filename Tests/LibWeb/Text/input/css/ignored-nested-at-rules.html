@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<style id="rules"></style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rules = document.getElementById("rules");
+        const target = document.getElementById("target");
+        for (const item of [
+            "@unknown {}",
+            "@unknown value;",
+            "@-vendor-example { color: red }",
+            "@font-face {}",
+            "@keyframes name {}",
+            "@layer name;",
+            "@supports invalid {}",
+            "@scope (:) {}",
+            "@container none {}",
+            "@media all {}",
+            "@supports (display: block) {}",
+        ]) {
+            rules.textContent = `#target { color: green; ${item} color: blue; }`;
+            const rule = rules.sheet.cssRules[0];
+            println(`${item}: ${rule.style.color}, ${rule.cssRules.length} nested, ${getComputedStyle(target).color}`);
+        }
+
+        rules.textContent = "#target { & span {} margin: 2px; @unknown {} color: blue; }";
+        const rule = rules.sheet.cssRules[0];
+        println(`${rule.cssRules.length} nested, ${rule.cssRules[1].style.margin}, ${rule.cssRules[1].style.color}`);
+    });
+</script>
