@@ -70,6 +70,16 @@ const run = async command => {
                 return { result: await getPermissionLevel() };
             case "chromeNotificationLevel":
                 return { result: await new Promise(resolve => chrome.notifications.getPermissionLevel(resolve)) };
+            case "hideCurrent": {
+                const { id } = await browser.tabs.getCurrent();
+                const hidden = await browser.tabs.hide([id]);
+                await browser.tabs.show(id);
+                return { result: hidden };
+            }
+            case "hideMissing":
+                return { result: await browser.tabs.hide(999999) };
+            case "showMissing":
+                return { result: await chrome.tabs.show([999999]) };
             case "hide":
                 return { result: [typeof browser.tabs.hide, typeof chrome.tabs.hide] };
             default:
