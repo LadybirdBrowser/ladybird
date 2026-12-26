@@ -1230,9 +1230,14 @@ impl<'a> SelectorParser<'a> {
                 _ => false,
             },
             // https://drafts.csswg.org/css-pseudo-4/#element-like
-            // INTEROP: Reject selectors that depend on the part's position in the shadow tree.
+            // INTEROP: Reject selectors that depend on the position of the element in the shadow tree.
             // NB: Ladybird supports testing a part's children with :empty and :has().
-            PseudoElementType::Part => !matches!(
+            PseudoElementType::DetailsContent
+                if matches!(pseudo_class, Some(PseudoClassType::Empty | PseudoClassType::Has)) =>
+            {
+                false
+            }
+            PseudoElementType::DetailsContent | PseudoElementType::Part => !matches!(
                 pseudo_class,
                 None | Some(
                     PseudoClassType::Root
