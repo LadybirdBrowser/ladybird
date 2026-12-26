@@ -1,0 +1,11 @@
+h1: center
+h6: justify
+"LEFT": left
+"Middle": center
+" center ": center
+"end": end
+"initial": start
+"just\\69 fy": justify
+"absmiddle": right
+"var(--missing, center)": right
+removed: right
