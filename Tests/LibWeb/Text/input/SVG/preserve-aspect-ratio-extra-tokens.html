@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of ["xMinYMin slice", "xMinYMin slice extra", "xMaxYMax meet slice", "none meet extra"]) {
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("preserveAspectRatio", value);
+            const { align, meetOrSlice } = svg.preserveAspectRatio.baseVal;
+            println(`${value}: ${align} ${meetOrSlice}`);
+        }
+    });
+</script>
