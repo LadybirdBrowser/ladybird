@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0 }
+    svg { display: block }
+    rect { transform-box: fill-box; transform-origin: center }
+</style>
+<svg width="300" height="200">
+    <g id="group">
+        <rect id="target" x="30" y="30" width="40" height="20" transform="translate(15 5)"/>
+    </g>
+    <defs><rect id="source" width="10" height="10"/></defs>
+    <g id="instances"><use href="#source" x="10" y="20" transform="scale(2)"/></g>
+</svg>
+<script>
+    test(() => {
+        function check(id) {
+            const box = document.getElementById(id).getBBox();
+            const hit = document.elementFromPoint(box.x + 1, box.y + 1);
+            println(`${box.x},${box.y} ${box.width}x${box.height} hit ${hit.localName}`);
+        }
+
+        const target = document.getElementById("target");
+        check("group");
+        target.style.transform = "translate(50%, 25%)";
+        check("group");
+        target.style.transform = "scale(2)";
+        check("group");
+        target.style.transform = "translate(100px, 50px) scale(2)";
+        check("group");
+        check("instances");
+    });
+</script>

@@ -24,7 +24,7 @@ fn resolved_translate_axis_px(px: f32, percentage: &ComputedStyleValueHandle, re
     CssPixels::nearest_value_for(reference.to_double() * length_percentage.as_fraction()).to_float()
 }
 
-fn resolved_transform_to_matrix(
+pub(crate) fn resolved_transform_to_matrix(
     entry: &ComputedResolvedTransform,
     reference_width: CssPixels,
     reference_height: CssPixels,
