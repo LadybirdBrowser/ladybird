@@ -1,0 +1,18 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        const result = new Promise(resolve => {
+            addEventListener("message", event => {
+                if (event.source === frame.contentWindow) resolve(event.data);
+            });
+        });
+        frame.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/shared-worker-page.html";
+        document.body.append(frame);
+        const [allowed, cancelled] = await result;
+        println(`Allowed shared worker: ${allowed}`);
+        println(`Cancelled shared worker: ${cancelled}`);
+        frame.remove();
+    });
+</script>
