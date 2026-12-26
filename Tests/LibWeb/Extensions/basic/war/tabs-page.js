@@ -269,6 +269,8 @@ addEventListener("message", async event => {
         `discard active: ${await describe(browser.tabs.discard([copy.id]))}, discarded: ${(await browser.tabs.get(copy.id)).discarded}, warmup: ${await describe(browser.tabs.warmup(copy.id))}`
     );
     report(`language of second page: ${await browser.tabs.detectLanguage(tab.id)}`);
+    await browser.tabs.executeScript(tab.id, { code: 'document.documentElement.lang = "fr"' });
+    report(`declared language without body text: ${await browser.tabs.detectLanguage(tab.id)}`);
     report(`language after going back: ${await browser.tabs.detectLanguage(copy.id)}`);
 
     // Replacing the second entry should leave the first one reachable with a single Back.

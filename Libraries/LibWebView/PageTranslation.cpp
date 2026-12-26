@@ -246,7 +246,7 @@ void PageTranslation::request_language(Function<void(Optional<String>)> on_compl
         return on_complete(m_page_language);
 
     m_view.page().async_request_translation_language_sample(m_view.m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Web::TranslationLanguageSample> reply) mutable {
-        if (reply.is_error() || reply.value().text.is_empty())
+        if (reply.is_error())
             return on_complete({});
         detect_language(reply.release_value(), move(on_complete));
     }));
