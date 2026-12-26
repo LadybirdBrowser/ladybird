@@ -33,6 +33,10 @@ impl EncodingDeclarationPrescan {
         }
     }
 
+    pub fn can_start_parsing(&self) -> bool {
+        self.scanner.can_start_parsing()
+    }
+
     /// Scans the document bytes that arrived since the last call.
     pub fn scan(&mut self, input: &[u8], input_complete: bool) -> EncodingDeclarationScanResult {
         let mut encoding = None;

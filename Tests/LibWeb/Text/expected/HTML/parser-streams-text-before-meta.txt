@@ -1,0 +1,2 @@
+Text before the declaration: true
+After the declaration: windows-1252, Ã©Ã©
