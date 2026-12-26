@@ -1,0 +1,20 @@
+grid-row: 2 / 2 -> 2 / 2, computed 2 / 2, reparsed end 2
+grid-row: -1 / -1 -> -1 / -1, computed -1 / -1, reparsed end -1
+grid-row: 2 item / item 2 -> 2 item / 2 item, computed 2 item / 2 item, reparsed end 2 item
+grid-row: span 2 / span 2 -> span 2 / span 2, computed span 2 / span 2, reparsed end span 2
+grid-row: span item / span item -> span item / span item, computed span item / span item, reparsed end span item
+grid-row: calc(2) / calc(2) -> calc(2) / calc(2), computed 2 / 2, reparsed end calc(2)
+grid-row: item / item -> item, computed item, reparsed end item
+grid-row: item / auto -> item / auto, computed item / auto, reparsed end auto
+grid-row: span 2 / auto -> span 2, computed span 2, reparsed end auto
+grid-row: auto / auto -> auto, computed auto, reparsed end auto
+grid-column: 2 / 2 -> 2 / 2, computed 2 / 2, reparsed end 2
+grid-column: -1 / -1 -> -1 / -1, computed -1 / -1, reparsed end -1
+grid-column: 2 item / item 2 -> 2 item / 2 item, computed 2 item / 2 item, reparsed end 2 item
+grid-column: span 2 / span 2 -> span 2 / span 2, computed span 2 / span 2, reparsed end span 2
+grid-column: span item / span item -> span item / span item, computed span item / span item, reparsed end span item
+grid-column: calc(2) / calc(2) -> calc(2) / calc(2), computed 2 / 2, reparsed end calc(2)
+grid-column: item / item -> item, computed item, reparsed end item
+grid-column: item / auto -> item / auto, computed item / auto, reparsed end auto
+grid-column: span 2 / auto -> span 2, computed span 2, reparsed end auto
+grid-column: auto / auto -> auto, computed auto, reparsed end auto
