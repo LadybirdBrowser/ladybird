@@ -119,7 +119,7 @@ pub struct FfiValueParsingContext<'a> {
     pub value: u16,
     /// DescriptorID when `kind` is Descriptor.
     pub secondary_value: u16,
-    /// Function name when `kind` is Function.
+    /// Function name, or the original property name when parsing a declaration.
     pub name: FfiUtf16View<'a>,
 }
 
@@ -709,6 +709,35 @@ fn parse_frequency_percentage_value(
         .or_else(|| parse_percentage_value(value, accepted_percentage_range))
 }
 
+// INTEROP: In -webkit-perspective and the perspective() function of -webkit-transform,
+// Chromium, Firefox and WebKit interpret non-negative numbers as pixel lengths.
+pub(super) fn parse_legacy_perspective_length(
+    context: &ParseContext,
+    value: &ComponentValue,
+) -> Option<StyleValueData> {
+    let (value, _) = number_token(value)?;
+    if value < 0.0 {
+        return None;
+    }
+    let declaration = context.value_contexts.as_slice().last()?;
+    if declaration.kind != FfiValueParsingContextKind::Property {
+        return None;
+    }
+    let alias: &[u8] = match declaration.value {
+        property_id::PERSPECTIVE => b"-webkit-perspective",
+        property_id::TRANSFORM => b"-webkit-transform",
+        _ => return None,
+    };
+    let matches = match declaration.name.units()? {
+        TokenizerInput::Latin1(name) => name.eq_ignore_ascii_case(alias),
+        TokenizerInput::Utf16(name) => equals_ascii_case_insensitive(name, alias),
+    };
+    matches.then_some(StyleValueData::Length {
+        value,
+        unit: px_length_unit(),
+    })
+}
+
 pub(crate) fn parse_length_value(
     context: &ParseContext,
     property: u16,
@@ -716,6 +745,11 @@ pub(crate) fn parse_length_value(
     accepted_range: NumericRange,
 ) -> Option<StyleValueData> {
     parse_dimension_value(value, VALUE_TYPE_LENGTH, accepted_range).or_else(|| {
+        if property == property_id::PERSPECTIVE
+            && let Some(length) = parse_legacy_perspective_length(context, value)
+        {
+            return Some(length);
+        }
         let (value, _) = number_token(value)?;
         let allows_unitless = value == 0.0
             || context.is_svg_presentation_attribute
@@ -6981,6 +7015,7 @@ pub fn parse_attribute_as_css_value(
         in_quirks_mode,
         is_svg_presentation_attribute,
         property_id,
+        FfiUtf16View::default(),
         TokenizerInput::Utf16(source),
     )
 }
@@ -6991,6 +7026,7 @@ pub(crate) fn parse_standalone_property_value(
     in_quirks_mode: bool,
     is_svg_presentation_attribute: bool,
     property_id: u16,
+    property_name: FfiUtf16View<'_>,
     source: TokenizerInput<'_>,
 ) -> Option<StyleValueArc> {
     if source.is_empty() {
@@ -7000,7 +7036,7 @@ pub(crate) fn parse_standalone_property_value(
         kind: FfiValueParsingContextKind::Property,
         value: property_id,
         secondary_value: 0,
-        name: FfiUtf16View::default(),
+        name: property_name,
     }];
     let random_function_index = RandomFunctionIndex::new(0);
     let context = ParseContext {

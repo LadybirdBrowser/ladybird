@@ -112,8 +112,13 @@ impl DeclaredDeclarations {
             .is_some_and(|element| inline_style::in_quirks_mode(on_main_thread(), element))
     }
 
-    pub(crate) fn parse_value(&self, property_id: u16, text: &Utf16String) -> Option<RetainedStyleValue> {
-        libweb_rust::typed_om::parse_declaration_value(property_id, text, self.in_quirks_mode())
+    pub(crate) fn parse_value(
+        &self,
+        property_id: u16,
+        name: &Utf16String,
+        text: &Utf16String,
+    ) -> Option<RetainedStyleValue> {
+        libweb_rust::typed_om::parse_declaration_value(property_id, name, text, self.in_quirks_mode())
     }
 
     /// Runs the change between the steps that LibWeb runs before the declarations change and after they changed.
@@ -174,7 +179,7 @@ impl DeclaredDeclarations {
         // 2. If property is not a custom property, follow these substeps:
         //    1. Let property be property converted to ASCII lowercase.
         //    2. If property is not a case-sensitive match for a supported CSS property, then return.
-        let Some((name, property_id)) = property_from_name(property) else {
+        let Some((_, property_id)) = property_from_name(property) else {
             return;
         };
 
@@ -186,7 +191,7 @@ impl DeclaredDeclarations {
         {
             return;
         }
-        self.set_supported_property(property_id, &name, &value, priority);
+        self.set_supported_property(property_id, property, &value, priority);
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
@@ -212,7 +217,7 @@ impl DeclaredDeclarations {
 
         // 5. Let component value list be the result of parsing value for property property.
         // 6. If component value list is null, then return.
-        let Some(component_value_list) = self.parse_value(property_id, value) else {
+        let Some(component_value_list) = self.parse_value(property_id, name, value) else {
             return;
         };
 
@@ -410,13 +415,24 @@ impl CSSStyleDeclaration {
     }
 
     /// Sets the CSS property `property`, of a declaration that is a CSSStyleProperties.
-    pub(crate) fn set_by_id(&self, property: CSSPropertyID, value: Utf16String) -> WebIdlResult<()> {
+    pub(crate) fn set_by_id(
+        &self,
+        property: CSSPropertyID,
+        name: &'static str,
+        value: Utf16String,
+    ) -> WebIdlResult<()> {
         // 1. If the computed flag is set, then throw a NoModificationAllowedError exception.
         let Some(declared) = self.declared() else {
             return Err(no_modification_allowed(COMPUTED_STYLE_MESSAGE));
         };
         // NB: Step 2 has nothing to do for a property that the caller names by its ID.
-        declared.set_supported_property(property.0, &Utf16String::default(), &value, &Utf16String::default());
+        // NB: Legacy aliases can have different syntax from the standard property.
+        let name = if name.starts_with('-') {
+            Utf16String::from_utf8(name)
+        } else {
+            Utf16String::default()
+        };
+        declared.set_supported_property(property.0, &name, &value, &Utf16String::default());
         Ok(())
     }
 
