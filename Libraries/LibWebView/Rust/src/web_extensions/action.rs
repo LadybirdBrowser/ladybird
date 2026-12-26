@@ -141,9 +141,37 @@ pub struct ActionState {
     manifest_popup: Option<String>,
     // NB: A page action shows for no tab until the extension shows it.
     manifest_enabled: bool,
-    global: Values,
-    windows: HashMap<u64, Values>,
-    tabs: HashMap<u64, Values>,
+    overrides: Overrides<Values>,
+}
+
+/// Toolbar and sidebar actions both inherit individual properties from the tab's window and the global defaults.
+#[derive(Default)]
+pub(super) struct Overrides<V> {
+    global: V,
+    pub(super) windows: HashMap<u64, V>,
+    pub(super) tabs: HashMap<u64, V>,
+}
+
+impl<V: Default> Overrides<V> {
+    pub(super) fn values_mut(&mut self, target: Target) -> &mut V {
+        if let Some(tab) = target.tab {
+            self.tabs.entry(tab).or_default()
+        } else if let Some(window) = target.window {
+            self.windows.entry(window).or_default()
+        } else {
+            &mut self.global
+        }
+    }
+
+    // Resolve each property independently. A tab may have its own icon and use the badge of its current window.
+    pub(super) fn value<T>(&self, target: Target, get: impl Fn(&V) -> Option<&T>) -> Option<&T> {
+        target
+            .tab
+            .and_then(|id| self.tabs.get(&id))
+            .and_then(&get)
+            .or_else(|| target.window.and_then(|id| self.windows.get(&id)).and_then(&get))
+            .or_else(|| get(&self.global))
+    }
 }
 
 /// The most specific target named by the request, with the window to inherit from for a tab.
@@ -189,7 +217,16 @@ impl Request<'_> {
                 window: Some(window.id),
             });
         }
-        let tab = tab.map(|id| tab_id_of(id, self.tab_ids)).transpose()?;
+        let tab = tab
+            .map(|id| {
+                let result = tab_id_of(id, self.tab_ids);
+                if self.namespace == "sidebarAction" {
+                    result.map_err(|_| format!("Invalid tab ID: {id}"))
+                } else {
+                    result
+                }
+            })
+            .transpose()?;
         Ok(Target::for_tab(tab, self.model))
     }
 
@@ -343,35 +380,13 @@ impl ActionState {
             manifest_title: toolbar::action_title(&extension.manifest, extension.display_name()),
             manifest_popup: popup::popup_url_path(extension).ok(),
             manifest_enabled: namespace != "pageAction",
-            global: Values::default(),
-            windows: HashMap::new(),
-            tabs: HashMap::new(),
+            overrides: Overrides::default(),
         })
     }
 
     /// The name of the API of the button.
     pub fn namespace(&self) -> &'static str {
         self.namespace
-    }
-
-    fn values_mut(&mut self, target: Target) -> &mut Values {
-        if let Some(tab) = target.tab {
-            self.tabs.entry(tab).or_default()
-        } else if let Some(window) = target.window {
-            self.windows.entry(window).or_default()
-        } else {
-            &mut self.global
-        }
-    }
-
-    // Resolve each property independently. A tab may have its own icon and use the badge of its current window.
-    fn value<T>(&self, target: Target, get: impl Fn(&Values) -> Option<&T>) -> Option<&T> {
-        target
-            .tab
-            .and_then(|id| self.tabs.get(&id))
-            .and_then(&get)
-            .or_else(|| target.window.and_then(|id| self.windows.get(&id)).and_then(&get))
-            .or_else(|| get(&self.global))
     }
 
     // INTEROP: The popup that the extension sets is a URL relative to the extension's base URL, so that one of the
@@ -395,24 +410,35 @@ impl ActionState {
     pub(super) fn resolved(&self, target: Target) -> Resolved<'_> {
         Resolved {
             title: self
+                .overrides
                 .value(target, |values| values.title.as_ref())
                 .map_or(self.manifest_title.as_str(), String::as_str),
             badge_text: self
+                .overrides
                 .value(target, |values| values.badge_text.as_ref())
                 .map_or("", String::as_str),
             badge_background_color: self
+                .overrides
                 .value(target, |values| values.badge_background_color.as_ref())
                 .copied(),
-            badge_text_color: self.value(target, |values| values.badge_text_color.as_ref()).copied(),
+            badge_text_color: self
+                .overrides
+                .value(target, |values| values.badge_text_color.as_ref())
+                .copied(),
             enabled: self
+                .overrides
                 .value(target, |values| values.enabled.as_ref())
                 .copied()
                 .unwrap_or(self.manifest_enabled),
             popup_url_path: self
+                .overrides
                 .value(target, |values| values.popup.as_ref())
                 .map_or(self.manifest_popup.as_deref(), Option::as_deref),
-            popup_is_set: self.value(target, |values| values.popup.as_ref()).is_some(),
-            icon: self.value(target, |values| values.icon.as_ref()).map(Rc::as_ref),
+            popup_is_set: self.overrides.value(target, |values| values.popup.as_ref()).is_some(),
+            icon: self
+                .overrides
+                .value(target, |values| values.icon.as_ref())
+                .map(Rc::as_ref),
         }
     }
 
@@ -431,10 +457,10 @@ impl ActionState {
 
     /// The UI needs per-tab state for tabs that have overrides or inherit them from their window.
     pub fn tabs_with_values(&self, model: &WindowModel) -> Vec<u64> {
-        let mut tab_ids: Vec<u64> = self.tabs.keys().copied().collect();
-        if !self.windows.is_empty() {
+        let mut tab_ids: Vec<u64> = self.overrides.tabs.keys().copied().collect();
+        if !self.overrides.windows.is_empty() {
             for &(id, place) in model.placements() {
-                if self.windows.contains_key(&place.window_id) && !self.tabs.contains_key(&id) {
+                if self.overrides.windows.contains_key(&place.window_id) && !self.overrides.tabs.contains_key(&id) {
                     tab_ids.push(id);
                 }
             }
@@ -444,16 +470,16 @@ impl ActionState {
     }
 
     pub fn has_window_values(&self, window_id: u64) -> bool {
-        self.windows.contains_key(&window_id)
+        self.overrides.windows.contains_key(&window_id)
     }
 
     pub fn clear_window(&mut self, window_id: u64) {
-        self.windows.remove(&window_id);
+        self.overrides.windows.remove(&window_id);
     }
 
     /// Forgets the values of the tab, as it navigates to another document or closes. Returns whether it had any.
     pub fn clear_tab(&mut self, tab_id: u64) -> bool {
-        self.tabs.remove(&tab_id).is_some()
+        self.overrides.tabs.remove(&tab_id).is_some()
     }
 
     fn popup_url(&self, popup_url_path: Option<&str>) -> String {
@@ -511,7 +537,7 @@ impl ActionState {
             }
             "enable" | "disable" => {
                 let target = request.target_argument(extension)?;
-                self.values_mut(target).enabled = Some(function == "enable");
+                self.overrides.values_mut(target).enabled = Some(function == "enable");
                 Ok(Outcome::changed())
             }
             "setTitle" | "setBadgeText" | "setBadgeBackgroundColor" | "setBadgeTextColor" | "setPopup" | "setIcon" => {
@@ -520,15 +546,15 @@ impl ActionState {
                 match function {
                     "setTitle" => {
                         let title = optional_value(details, "title", |value| string_of(value, "title"))?;
-                        self.values_mut(target).title = title;
+                        self.overrides.values_mut(target).title = title;
                     }
                     "setBadgeText" => {
                         let text = optional_value(details, "text", |value| string_of(value, "text"))?;
-                        self.values_mut(target).badge_text = text;
+                        self.overrides.values_mut(target).badge_text = text;
                     }
                     "setBadgeBackgroundColor" => {
                         let color = optional_value(details, "color", color_of)?;
-                        self.values_mut(target).badge_background_color = color;
+                        self.overrides.values_mut(target).badge_background_color = color;
                     }
                     "setBadgeTextColor" => {
                         let color = optional_value(details, "color", color_of)?;
@@ -536,7 +562,7 @@ impl ActionState {
                         if color.is_some_and(|color| color[3] == 0) {
                             return Err("The color is not a color".to_owned());
                         }
-                        self.values_mut(target).badge_text_color = color;
+                        self.overrides.values_mut(target).badge_text_color = color;
                     }
                     "setPopup" => {
                         let popup = optional_value(details, "popup", |value| {
@@ -547,11 +573,11 @@ impl ActionState {
                             }
                             self.popup_url_path_of(extension, path).map(Some)
                         })?;
-                        self.values_mut(target).popup = popup;
+                        self.overrides.values_mut(target).popup = popup;
                     }
                     _ => {
                         let icon = icon_of_details(details)?;
-                        self.values_mut(target).icon = icon.map(Rc::new);
+                        self.overrides.values_mut(target).icon = icon.map(Rc::new);
                     }
                 }
                 Ok(Outcome::changed())

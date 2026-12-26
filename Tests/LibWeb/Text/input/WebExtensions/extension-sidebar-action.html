@@ -28,6 +28,7 @@
             const values = await run("values");
             if (!Array.isArray(values)) throw new Error(`Unexpected sidebar values: ${JSON.stringify(values)}`);
             await run("invalid");
+            await run("window");
             await run("open", true);
             await loaded();
             await run("override");
@@ -37,6 +38,7 @@
             await report({ window: key, tabs, current: 0 });
             await loaded();
             await run("toggle", true);
+            await run("clear window");
             await run("open", true);
             await loaded();
             await run("close", true);
