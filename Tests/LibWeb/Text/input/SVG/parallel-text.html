@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../../Ref/data/fonts/Ahem.ttf");
+    }
+    body { margin: 0 }
+    svg { display: block; font: 10px Ahem }
+</style>
+<svg width="200" height="100">
+    <g id="labels"></g>
+    <text x="20" y="70">A<tspan id="span">B</tspan></text>
+    <rect id="marker" transform="translate(90 12)" width="30" height="10"/>
+</svg>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const labels = document.getElementById("labels");
+        labels.innerHTML = Array.from({ length: 160 }, (_, i) =>
+            `<text id="label${i}" x="50%" y="20" text-anchor="middle" transform="translate(5 0)">AB</text>`).join("");
+        const last = labels.lastElementChild;
+        const span = document.getElementById("span");
+        const marker = document.getElementById("marker");
+
+        function check() {
+            const x = last.getStartPositionOfChar(0).x;
+            const hit = document.elementFromPoint(x + 7, 16);
+            println(`Start ${x}, width ${labels.getBBox().width}, span ${span.getStartPositionOfChar(0).x}, hit ${hit.id}`);
+        }
+
+        check();
+        marker.setAttribute("transform", "translate(10 40)");
+        last.append("CD");
+        check();
+        span.previousSibling.data = "AAA";
+        labels.ownerSVGElement.setAttribute("width", "300");
+        check();
+        last.innerHTML = "A<tspan>B</tspan>";
+        check();
+    });
+</script>

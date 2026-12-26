@@ -1339,6 +1339,55 @@ fn process_svg_text_white_space(sources: &[(&[u16], u8)]) -> Vec<Vec<u16>> {
     processed
 }
 
+/// Independent shapes and text elements share the viewport, but never a text cursor or a fragment builder.
+#[derive(Clone, Copy)]
+struct ShapeViewport {
+    root: Node,
+    containing_block: Node,
+    size: SvgShapeGeometry,
+    user_rect: FloatRect,
+    is_committed_viewport: bool,
+}
+
+impl ShapeViewport {
+    fn layout_batch(
+        self,
+        pass: LayoutPass<'_>,
+        shapes: &[Node],
+    ) -> (Vec<fragment_tree::PendingLink>, Option<Box<run_state::RunResidue>>) {
+        let builder = fragment_tree::RunFragmentBuilder::new(&pass, self.root, Some(self.containing_block));
+        RunState::with_root_building_fragments(
+            pass,
+            self.root,
+            self.containing_block,
+            None,
+            Some(builder),
+            |state, pass| {
+                let run = FormattingContextRun::new(
+                    state,
+                    self.root,
+                    pass,
+                    formatting_context::RunMode::Commit { devtools: false },
+                    false,
+                    None,
+                );
+                let mut context = SvgFormattingContext::new(&run);
+                context.viewport_width = self.size.viewport_width;
+                context.viewport_height = self.size.viewport_height;
+                context.viewport_user_rect = self.user_rect;
+                context.viewport_is_committed_viewport = self.is_committed_viewport;
+                for &shape in shapes {
+                    context.layout_graphics_element(&run, shape, context.svg_attributes(shape));
+                }
+                let contents = state.fragments().unwrap().take_run_contents(&pass);
+                debug_assert!(contents.payloads_past_run.is_empty());
+                debug_assert_eq!(contents.scoped_descendants.len(), shapes.len());
+                (contents.scoped_descendants, state.take_residue())
+            },
+        )
+    }
+}
+
 pub(super) struct SvgFormattingContext<'pass> {
     run: FormattingContextRun<'pass>,
     available_space: Option<AvailableSpace>,
@@ -1349,6 +1398,7 @@ pub(super) struct SvgFormattingContext<'pass> {
     /// Whether this context's box is an <svg> viewport whose view box and size are the ones it was
     /// last committed with, so that a shape below it resolves against the viewport it did then.
     viewport_is_committed_viewport: bool,
+    shapes_laid_out_ahead: std::vec::IntoIter<fragment_tree::PendingLink>,
     /// Whether percentage block insets of the children of the run's root have a definite basis. The context of the root
     /// sets it once the root is definite. A nested context takes it from the context that creates it.
     percentage_block_insets_of_run_root_children_have_definite_basis: bool,
@@ -1407,6 +1457,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             viewport_height: CssPixels::default(),
             viewport_user_rect: FloatRect::default(),
             viewport_is_committed_viewport: false,
+            shapes_laid_out_ahead: Default::default(),
             percentage_block_insets_of_run_root_children_have_definite_basis,
             current_text_position: FfiFloatPoint::default(),
             text_anchor_shift: 0.0,
@@ -3695,6 +3746,108 @@ impl<'pass> SvgFormattingContext<'pass> {
             .find(|&child| self.node_kind(child) == kind)
     }
 
+    /// Collect shapes and simple text elements across groups in layout order. A <text>
+    /// starts its own cursor. Keep nested text and resources on the ordinary path so
+    /// each item produces exactly one link and never places a descendant box.
+    /// Each worker writes only its shapes' placement rows. The caller attaches their
+    /// links and accumulates the transformed bounds of each group in tree order.
+    fn lay_out_shapes_ahead(&mut self) {
+        use crate::painting::paint_read::PaintRead;
+
+        let pass = &self.run.pass;
+        let root = self.run.box_;
+        let Some(fragments) = self.run.fragments else { return };
+        let forced = parallel_layout::forces_forks(pass);
+        let threshold = parallel_layout::MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS;
+        if root != self.run.state.root()
+            || self.node_kind(root) != NodeKind::SVGSVGBox
+            || self.run.fragmentainer.is_some()
+            || pass.lays_out_with_position_option()
+            || (!forced && pass.arena().slot_capacity() < threshold)
+            || !parallel_layout::can_fork_runs(pass)
+            || (!forced && parallel_layout::boxes_in_subtree_up_to(pass.arena(), root, threshold) < threshold)
+        {
+            return;
+        }
+        let reuses_clean_shapes = !forced && self.viewport_is_committed_viewport;
+        let mut shapes = Vec::new();
+        pass.arena()
+            .for_each_node_in_layout_subtree_in_pre_order_with_pruning(root, |node| {
+                if node == root {
+                    return true;
+                }
+                // NB: Reusing a shape takes less time than handing it to a worker, and nothing under a clean group is
+                //     dirty.
+                if reuses_clean_shapes && !pass.arena().node_needs_layout_update(node) {
+                    return false;
+                }
+                match self.node_kind(node) {
+                    NodeKind::SVGGraphicsBox => return !self.svg_attributes(node).is_fit_to_view_box,
+                    NodeKind::SVGGeometryBox if self.first_child(node).is_invalid() => {}
+                    NodeKind::SVGTextBox
+                        if self.svg_attributes(node).is_text_element
+                            && pass
+                                .children(node)
+                                .all(|child| node_facts::kind_is_text(self.node_kind(child))) => {}
+                    _ => return false,
+                }
+                // A transform can establish a containing block, but these leaves have no
+                // descendant boxes that could use it.
+                if !NodeFacts::new(pass, node).is_anchor_candidate()
+                    && !fragments.any_pending_abspos_contained_by(node)
+                    && self.run.in_flow_containing_block(node) == root
+                {
+                    shapes.push(node);
+                }
+                false
+            });
+        let cost_of = |shape: Node| match self.node_kind(shape) {
+            // Shaping a short label costs several times as much as placing a simple shape.
+            NodeKind::SVGTextBox => 4,
+            _ => 1,
+        };
+        const MINIMUM_COST_OF_FORKED_SHAPES: usize = 512;
+        if shapes.is_empty()
+            || (!forced && shapes.iter().map(|&shape| cost_of(shape)).sum::<usize>() < MINIMUM_COST_OF_FORKED_SHAPES)
+        {
+            return;
+        }
+
+        let viewport = ShapeViewport {
+            root,
+            containing_block: pass.in_flow_containing_block(root),
+            size: self.shape_geometry(),
+            user_rect: self.viewport_user_rect,
+            is_committed_viewport: self.viewport_is_committed_viewport,
+        };
+        // Keep runs of consecutive labels from concentrating that work on one worker.
+        let mut jobs = Vec::new();
+        let mut start = 0;
+        let mut cost = 0;
+        for (index, &shape) in shapes.iter().enumerate() {
+            cost += cost_of(shape);
+            if forced || cost >= 32 || index + 1 == shapes.len() {
+                jobs.push(&shapes[start..=index]);
+                start = index + 1;
+                cost = 0;
+            }
+        }
+        let Ok(batches) = parallel_layout::lay_out_in_parallel(
+            pass,
+            jobs,
+            |_| root,
+            |pass, batch| viewport.layout_batch(pass, batch),
+        ) else {
+            return;
+        };
+        let mut links = Vec::with_capacity(shapes.len());
+        for (batch, residue) in batches {
+            pass.receive_residue(residue);
+            links.extend(batch);
+        }
+        self.shapes_laid_out_ahead = links.into_iter();
+    }
+
     /// Lays out the contents of this context's box, which is laid out in `cells`.
     fn lay_out_contents(
         &mut self,
@@ -3835,6 +3988,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             .containing_block_constraints
             .quirks_mode_percentage_basis_block_size;
 
+        self.lay_out_shapes_ahead();
         let mut children_bounding_box = FloatRect::default();
         for child in self.run.pass.children(self.run.box_) {
             if self.node_kind(child) == NodeKind::SVGMaskBox
@@ -3851,6 +4005,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 );
             }
         }
+        debug_assert!(self.shapes_laid_out_ahead.as_slice().is_empty());
         // The run's root is an <svg> that its own formatting context does not place, and its bounding box is the union
         // of its children's in its own user units.
         if self.run.box_ == run.box_ {
@@ -3985,6 +4140,21 @@ impl<'pass> SvgFormattingContext<'pass> {
         graphics_box: Node,
         attributes: &SvgAttributeFacts,
     ) -> SvgGeometry {
+        if self
+            .shapes_laid_out_ahead
+            .as_slice()
+            .first()
+            .is_some_and(|link| link.fragment().node == graphics_box)
+        {
+            let link = self.shapes_laid_out_ahead.next().unwrap();
+            let geometry = link.fragment().svg().unwrap().geometry;
+            self.run
+                .fragments
+                .unwrap()
+                .attach_link_of_reused_box(&self.run.pass, link);
+            self.last_text_subtree_cells = None;
+            return geometry;
+        }
         if let Some(geometry) = self.place_unchanged_committed_shape(graphics_box, attributes) {
             return geometry;
         }

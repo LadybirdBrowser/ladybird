@@ -833,6 +833,10 @@ impl PendingLink {
         }
     }
 
+    pub(super) fn fragment(&self) -> &Fragment {
+        &self.fragment
+    }
+
     pub(crate) fn placement(&self) -> &LinkPlacement {
         &self.placement
     }
