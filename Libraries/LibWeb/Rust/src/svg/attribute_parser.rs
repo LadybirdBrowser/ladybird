@@ -5,7 +5,8 @@
  */
 
 use super::parser::{Input, Parser};
-use crate::dom::strings::units_equal_ascii;
+use crate::css::calc::ANGLE_UNIT_NAMES;
+use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use libgfx_rust::{AffineTransform, multiply_affine};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -432,6 +433,35 @@ fn units_input(input: ak::Utf16StringUnits<'_>) -> Input<'_> {
         ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Input::Latin1(units),
         ak::Utf16StringUnits::Utf16(units) => Input::Utf16(units),
     }
+}
+
+/// The number and optional angle unit of a marker's orientation.
+/// https://svgwg.org/svg2-draft/painting.html#OrientAttribute
+pub fn parse_svg_angle(input: ak::Utf16StringUnits<'_>) -> Option<(f64, Option<u8>)> {
+    // INTEROP: Chromium and Firefox parse the literal number and unit without CSS comments or escapes.
+    let mut parser = Parser::new(units_input(input));
+    parser.parse_whitespace();
+    // NB: Painting reduces whole turns before rounding the angle to float precision.
+    let value = parser.parse_number_as_f64().ok()?;
+    if !(value as f32).is_finite() {
+        return None;
+    }
+    let suffix = token(&mut parser);
+    parser.parse_whitespace();
+    if !parser.done() {
+        return None;
+    }
+    let unit = if suffix.is_empty() {
+        None
+    } else {
+        Some(ANGLE_UNIT_NAMES.iter().position(|name| {
+            equals_ignoring_ascii_case(
+                ak::Utf16StringUnits::Utf16(&suffix),
+                ak::Utf16StringUnits::Ascii(name.as_bytes()),
+            )
+        })? as u8)
+    };
+    Some((value, unit))
 }
 
 /// The indices of the alignment and of the meet-or-slice keywords of a ‘preserveAspectRatio’ value, as SVG parses it.
