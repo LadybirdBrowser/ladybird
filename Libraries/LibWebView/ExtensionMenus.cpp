@@ -24,7 +24,7 @@
 namespace WebView::ExtensionMenus {
 
 struct ShownItem {
-    String extension_id;
+    u64 extension_load_serial;
     String item_id_json;
 };
 
@@ -128,7 +128,7 @@ static ExtensionMenu make_menu(ShownMenu& shown, Extension const& extension, Str
         }
         auto id = s_next_item_id++;
         ids.set(item_id_json, id);
-        shown.items.set(id, { .extension_id = extension.id(), .item_id_json = move(item_id_json) });
+        shown.items.set(id, { .extension_load_serial = extension.load_serial(), .item_id_json = move(item_id_json) });
         menu.items.append({
             .id = id,
             .parent_id = parent_id,
@@ -267,10 +267,10 @@ Vector<ExtensionMenu> button_menu_for(ViewImplementation& view, StringView exten
     return build(view, context.serialized(), 0, extension_id);
 }
 
-static RefPtr<Extension> loaded_extension(StringView extension_id)
+static RefPtr<Extension> loaded_extension(u64 load_serial)
 {
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (extension->id() == extension_id && extension->is_loaded())
+        if (extension->load_serial() == load_serial && extension->is_loaded())
             return extension;
     }
     return {};
@@ -302,7 +302,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     auto item = shown.has_value() ? shown->items.get(item_id) : Optional<ShownItem const&> {};
     if (!item.has_value())
         return "The menu has no such item"_string;
-    auto extension = loaded_extension(item->extension_id);
+    auto extension = loaded_extension(item->extension_load_serial);
     // NB: The user may have let the extension out of private windows since the menu was made.
     if (!extension || !extension->may_run_in(view.is_private()))
         return "The extension of the item is gone"_string;
