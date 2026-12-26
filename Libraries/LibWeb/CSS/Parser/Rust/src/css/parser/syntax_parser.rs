@@ -56,8 +56,7 @@ use crate::css::selector_parser::{
     RustParsedSelectorList, SelectorType, StyleNestingParent, parse_selector_list_from_component_values,
     parse_selector_list_of_rows,
 };
-use crate::css::serialize::TextSink;
-use crate::css::serialize::serialize_component_values_to_utf16;
+use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, serialize_component_values_to_utf16};
 use crate::css::static_data::{StaticArc, StaticSlice, UserAgentStyleSheetKind, preparsed_ua_stylesheets};
 use crate::css::style_compute::value_is_computationally_independent;
 use crate::css::style_rule::StyleRule;
@@ -306,25 +305,21 @@ fn parse_single_name(values: &[ComponentValue], validate: impl Fn(&[u16]) -> boo
 // <layer-name> = <ident> [ '.' <ident> ]*
 // INTEROP: Chromium, Firefox and WebKit allow CSS-wide keywords in layer names despite the spec reserving them.
 fn parse_layer_name(values: &[ComponentValue], allow_blank: bool) -> Option<ParserString> {
-    let mut position = 0;
-    while values.get(position).is_some_and(ComponentValue::is_whitespace) {
-        position += 1;
-    }
-    if position == values.len() && allow_blank {
+    let values = trim_whitespace(values);
+    if values.is_empty() && allow_blank {
         return Some(Vec::new().into_boxed_slice().into());
     }
-    let mut name = values.get(position)?.ident()?.to_vec();
-    position += 1;
-    while values.get(position).is_some_and(|value| value.is_delim(b'.')) {
-        let part = values.get(position + 1)?.ident()?;
-        name.push(u16::from(b'.'));
-        name.extend_from_slice(part);
-        position += 2;
+    let mut name = TextSink::new();
+    for part in values.split(|value| value.is_delim(b'.')) {
+        let [identifier] = part else {
+            return None;
+        };
+        if !name.is_empty() {
+            name.push_ascii(".");
+        }
+        serialize_an_identifier(&mut name, &StringUnits::Utf16(identifier.ident()?));
     }
-    while values.get(position).is_some_and(ComponentValue::is_whitespace) {
-        position += 1;
-    }
-    (position == values.len()).then(|| name.into_boxed_slice().into())
+    Some(name.into_utf16().into_boxed_slice().into())
 }
 
 fn parse_layer_prelude(values: &[ComponentValue], has_block: bool) -> ParsedRulePrelude {

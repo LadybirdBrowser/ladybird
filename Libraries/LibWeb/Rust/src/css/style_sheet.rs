@@ -921,14 +921,13 @@ pub(super) fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>
         sheet.visit_layer_names(&mut traversal_prefix, &mut |name| {
             prefix.clear();
             let mut parent = 0;
-            // NB: An escaped dot in a layer name may leave a part of it empty. Such a name stays whole, so that the rules
-            //     in the layer find it.
-            let is_separator = |unit: &u16| *unit == u16::from(b'.');
-            let is_whole = name.split(is_separator).any(<[u16]>::is_empty);
-            for part in name
-                .split(|unit| !is_whole && is_separator(unit))
-                .filter(|part| !part.is_empty())
-            {
+            // NB: An escaped period belongs to the identifier, so it does not introduce a nested layer.
+            let mut escaped = false;
+            for part in name.split(|&unit| {
+                let is_separator = !escaped && unit == u16::from(b'.');
+                escaped = !escaped && unit == u16::from(b'\\');
+                is_separator
+            }) {
                 if !prefix.is_empty() {
                     prefix.push(u16::from(b'.'));
                 }
