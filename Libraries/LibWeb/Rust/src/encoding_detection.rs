@@ -230,13 +230,13 @@ pub fn prescan_for_utf16_xml_declaration(input: &[u8]) -> Option<&'static str> {
     // * A sequence of bytes starting with: 0x3C, 0x0, 0x3F, 0x0, 0x78, 0x0 (case-sensitive UTF-16 little-endian '<?x')
     //       Return UTF-16LE.
     if input.starts_with(&[0x3C, 0x0, 0x3F, 0x0, 0x78, 0x0]) {
-        return Some("utf-16le");
+        return Some("UTF-16LE");
     }
 
     // * A sequence of bytes starting with: 0x0, 0x3C, 0x0, 0x3F, 0x0, 0x78 (case-sensitive UTF-16 big-endian '<?x')
     //       Return UTF-16BE.
     if input.starts_with(&[0x0, 0x3C, 0x0, 0x3F, 0x0, 0x78]) {
-        return Some("utf-16be");
+        return Some("UTF-16BE");
     }
 
     // NOTE: For historical reasons, the prefix is two bytes longer than in Appendix F of XML and the encoding name is
