@@ -8,9 +8,11 @@
 //! that logic before it returns.
 
 use crate::cpp_object::{CppObject, FfiCppObject};
+use crate::hosted_connection::HostedConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::ipc_types::{render_clock_client, render_clock_server};
 use libgfx_rust::IntRect;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::RawAttachment;
@@ -186,8 +188,6 @@ pub struct FfiCompositorCoreHost {
     pub host: *mut c_void,
     pub post_message_to_web_content:
         unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
-    pub post_message_to_render_clock_of_web_content:
-        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
     pub post_message_to_presentation:
         unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
     /// Arguments: the number of the timer, and the delay in nanoseconds. Setting a timer again replaces its delay, and
@@ -234,7 +234,12 @@ pub struct Host {
     ffi: FfiCompositorCoreHost,
     display_tick_requests: RefCell<Vec<CompositorContextId>>,
     timer_numbers: RefCell<TimerNumbers>,
+    render_clocks: RefCell<HashMap<WebContentClientId, Rc<RenderClockConnection>>>,
 }
+
+/// The end of the render clock channel of a WebContent process, which delivers display ticks to the render clock thread of the
+/// process without passing through its main thread.
+type RenderClockConnection = HostedConnection<render_clock_server::Endpoint, render_clock_client::Endpoint>;
 
 impl Host {
     /// # Safety
@@ -245,6 +250,7 @@ impl Host {
             ffi,
             display_tick_requests: RefCell::new(Vec::new()),
             timer_numbers: RefCell::default(),
+            render_clocks: RefCell::default(),
         }
     }
 
@@ -270,12 +276,26 @@ impl Host {
     }
 
     /// A client without a render clock channel hears nothing.
-    pub fn post_to_render_clock_of_web_content<M: EndpointMessage>(&self, client_id: WebContentClientId, message: M) {
-        self.post(
-            self.ffi.post_message_to_render_clock_of_web_content,
-            client_id.0,
-            message,
-        );
+    pub fn post_to_render_clock_of_web_content<M: EndpointMessage<Endpoint = render_clock_client::Endpoint>>(
+        &self,
+        client_id: WebContentClientId,
+        message: M,
+    ) {
+        if let Some(render_clock) = self.render_clocks.borrow().get(&client_id) {
+            render_clock.post(message);
+        }
+    }
+
+    pub fn set_render_clock_of_web_content(
+        &self,
+        client_id: WebContentClientId,
+        connection: Rc<RenderClockConnection>,
+    ) {
+        self.render_clocks.borrow_mut().insert(client_id, connection);
+    }
+
+    pub fn forget_render_clock_of_web_content(&self, client_id: WebContentClientId) {
+        self.render_clocks.borrow_mut().remove(&client_id);
     }
 
     /// A message for a presentation that is gone is dropped.

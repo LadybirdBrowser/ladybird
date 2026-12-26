@@ -1115,7 +1115,6 @@ mod tests {
                 Host::new(FfiCompositorCoreHost {
                     host: Rc::as_ptr(&recorded_updates).cast_mut().cast(),
                     post_message_to_web_content: record_completions,
-                    post_message_to_render_clock_of_web_content: record_completions,
                     post_message_to_presentation: record_completions,
                     set_timer,
                     cancel_timer,

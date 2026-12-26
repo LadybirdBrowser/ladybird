@@ -18,7 +18,6 @@
 class CompositorPresentationServerEndpoint;
 class CompositorWebContentServerEndpoint;
 class FontClientEndpoint;
-class RenderClockServerEndpoint;
 class VideoPresentationClientEndpoint;
 
 namespace Compositor {
@@ -37,7 +36,6 @@ private:
 
     virtual void set_font_service(IPC::ChannelEnd<FontClientEndpoint>, IPC::File catalog, u64 catalog_size, u64 generation) override;
     virtual void connect_web_content(i32 web_content_connection_id, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client) override;
-    virtual void connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client) override;
     virtual void connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint>) override;
     virtual Messages::CompositorControlServer::CreatePresentationConnectionResponse create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) override;
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;

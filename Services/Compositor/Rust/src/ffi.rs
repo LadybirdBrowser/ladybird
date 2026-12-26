@@ -22,7 +22,7 @@ use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
-    compositor_web_content_server, render_clock_server,
+    compositor_web_content_server,
 };
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
@@ -262,33 +262,6 @@ pub unsafe extern "C" fn compositor_core_handle_web_content_message(
     core.finish_message(time(now_nanoseconds));
 }
 
-/// Takes a message of the RenderClockServer endpoint that is marked [RustReceiver], from the render clock channel of a
-/// WebContent process.
-///
-/// # Safety
-///
-/// `message` must be one `IPC::RawMessage::hand_to_rust()` made.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_handle_render_clock_message(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    message: RawMessage<'_>,
-    now_nanoseconds: i64,
-) {
-    let mut stub = MessagesFromWebContent {
-        core,
-        client_id: WebContentClientId(web_content_client_id),
-        now: time(now_nanoseconds),
-    };
-    // SAFETY: The caller hands over a message of that endpoint.
-    unsafe {
-        message.hand_to(|bytes, attachments, reply_to| {
-            render_clock_server::dispatch(&mut stub, bytes, attachments, reply_to)
-        });
-    };
-    core.finish_message(time(now_nanoseconds));
-}
-
 /// Takes a message of the CompositorPresentationServer endpoint that is marked [RustReceiver].
 ///
 /// # Safety
@@ -378,6 +351,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.forget_snapshots_of_client(client);
     core.forget_video_sinks_of_client(client);
     core.fail_screenshots_of_client(client);
+    core.forget_render_clock_of_client(client);
 }
 
 /// Takes over the presentation-client end of the video presentation channel of the client.

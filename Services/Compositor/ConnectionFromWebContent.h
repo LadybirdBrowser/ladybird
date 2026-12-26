@@ -12,7 +12,6 @@
 #include <Compositor/CompositorState.h>
 #include <Compositor/CompositorWebContentClientEndpoint.h>
 #include <Compositor/CompositorWebContentServerEndpoint.h>
-#include <Compositor/RenderClockConnection.h>
 #include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/DisplayList/RegisteredImageFrames.h>
@@ -23,7 +22,6 @@
 #include <LibIPC/ConnectionFromClient.h>
 
 class ImageDecoderClientEndpoint;
-class RenderClockServerEndpoint;
 
 namespace Compositor {
 
@@ -36,12 +34,8 @@ public:
     void notify_compositor_lost();
     void set_on_death(Function<void(ConnectionFromWebContent&)> handler) { m_on_death = move(handler); }
 
-    // The Browser makes this channel and hands each end to the process it belongs to.
-    void install_render_clock_channel(IPC::ChannelEnd<RenderClockServerEndpoint> const&);
-
     WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
     void resume_after_preparing_message() { resume_handling_messages(); }
-    void post_message_to_render_clock(IPC::MessageBuffer&);
     CanvasHost& canvas_host() { return m_canvas_host; }
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
@@ -75,8 +69,6 @@ private:
     CanvasHost m_canvas_host;
 
     Function<void(ConnectionFromWebContent&)> m_on_death;
-
-    RefPtr<RenderClockConnection> m_render_clock_connection;
 };
 
 }

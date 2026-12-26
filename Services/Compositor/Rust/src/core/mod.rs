@@ -10,6 +10,7 @@ pub mod animated_image;
 mod animated_images;
 mod canvas_captures;
 mod canvas_stillness;
+mod connections;
 mod drag_images;
 pub mod image_decoders;
 mod input;
