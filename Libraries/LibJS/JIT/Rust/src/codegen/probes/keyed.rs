@@ -447,15 +447,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             MegamorphicKey::Keyed { key },
             lookup_cache,
         )?;
-        let missing = self.masm.new_label();
+        let (own, missing) = (self.masm.new_label(), self.masm.new_label());
+        let entry_type = Address::new(entry, layout.property_lookup_cache_entry_type as i32);
         self.masm.branch32_memory_imm(
             Condition::Equal,
-            &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
+            &entry_type,
+            layout.property_lookup_cache_entry_type_get_own_property as i32,
+            own,
+        );
+        self.masm.branch32_memory_imm(
+            Condition::Equal,
+            &entry_type,
             layout.property_lookup_cache_entry_type_get_missing_property as i32,
             missing,
         );
         // Properties found in a prototype need its chain to be unchanged.
-        let own = self.masm.new_label();
         let prototype = Address::new(entry, layout.property_lookup_cache_entry_prototype as i32);
         self.masm.branch64_memory_imm(Condition::Equal, &prototype, 0, own);
         let validity = Address::new(

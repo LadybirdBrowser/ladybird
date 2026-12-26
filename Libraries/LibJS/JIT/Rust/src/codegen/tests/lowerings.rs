@@ -2954,7 +2954,7 @@ impl FakeCachedObject {
         fake.object[7] = fake.properties[1..].as_ptr() as u64;
         fake.shape[10] = 5 << 32;
         fake.caches[1] = fake.entry.as_ptr() as u64 | 1;
-        fake.set_entry(2, 1, true);
+        fake.set_entry(3, 1, true);
         fake
     }
 
@@ -3093,7 +3093,7 @@ fn compiled_get_by_id_follows_changes_to_the_cache_word() {
     fake.caches[1] = 0;
     assert_eq!(get(&fake), MARKER);
     let mut replacement = fake.entry.clone();
-    replacement[0] = 2; // Own property at offset 0.
+    replacement[0] = 3; // Own property at offset 0.
     fake.caches[1] = replacement.as_ptr() as u64;
     assert_eq!(get(&fake), value::int32(10));
 }
@@ -3105,18 +3105,18 @@ fn get_by_id_through_property_caches() {
     assert_eq!(fake.get(fake.value()), value::int32(11));
     assert_eq!(fake.get_length(), value::int32(11));
     // Accessors are called by the slow path.
-    fake.set_entry(2, 2, false);
+    fake.set_entry(3, 2, false);
     assert_eq!(fake.get(fake.value()), MARKER);
     assert_eq!(fake.get_length(), MARKER);
     // Missing properties are undefined. Other shapes and generations go to
     // the probe, and to the slow path if it misses.
     fake.set_entry(6, 0, false);
     assert_eq!(fake.get(fake.value()), value::UNDEFINED);
-    fake.set_entry(2, 0, false);
+    fake.set_entry(3, 0, false);
     fake.entry[3] = 8;
     assert_eq!(fake.get(fake.value()), MARKER);
     assert_eq!(fake.get_length(), MARKER);
-    fake.set_entry(2, 0, false);
+    fake.set_entry(3, 0, false);
     fake.shape[10] = 6 << 32;
     assert_eq!(fake.get(fake.value()), MARKER);
     fake.object[0] = 1;
@@ -3953,7 +3953,7 @@ fn get_by_id_through_megamorphic_property_caches() {
         let mut data = vec![0u64; ENTRY_WORDS * (1 + 2 * 16)];
         let entry_at = |data: &mut Vec<u64>, index: usize, offset: u32| {
             let entry = &mut data[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
-            entry[0] = 2 | u64::from(offset) << 32;
+            entry[0] = 3 | u64::from(offset) << 32;
             entry[1] = 5;
             entry[3] = shape;
         };
@@ -5331,7 +5331,7 @@ fn get_by_value_through_megamorphic_property_caches() {
         let primary = 1 + primary_index;
         let secondary = 1 + 16 + secondary_index;
         let entry = &mut data[secondary * ENTRY_WORDS..(secondary + 1) * ENTRY_WORDS];
-        entry[0] = 2 | 1 << 32;
+        entry[0] = 3 | 1 << 32;
         entry[1] = 5;
         entry[3] = shape;
         entry[6] = key;
@@ -5462,7 +5462,7 @@ fn get_by_id_of_strings_through_megamorphic_property_caches() {
     let mut data = vec![0u64; ENTRY_WORDS * (1 + 2 * 16)];
     let primary = 1 + megamorphic_indices(shape, 0).0;
     data[3] = 8;
-    data[primary * ENTRY_WORDS] = 2 | 1 << 32;
+    data[primary * ENTRY_WORDS] = 3 | 1 << 32;
     data[primary * ENTRY_WORDS + 1] = 5;
     data[primary * ENTRY_WORDS + 3] = shape;
     string_prototype.caches[1] = data.as_ptr() as u64 | 2;
@@ -5571,6 +5571,7 @@ fn keyed_accesses_of_missing_and_added_properties_through_property_caches() {
 fn put_by_id_through_property_caches() {
     let accessor = u64::from(0xFFFC_u16) << 48 | 0x1000;
     let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11), accessor]);
+    fake.set_entry(2, 1, true);
     assert_eq!(fake.put(fake.value(), value::NULL), 0);
     assert_eq!(fake.properties[2], value::NULL);
     // Entries that do not write data properties, accessors, prototypes,
