@@ -487,6 +487,8 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
     if (contrast_ratio(colors.sidebar_active_tab, colors.sidebar) < 1.25f)
         colors.active_tab_edge = ChromeStyle::mix(colors.sidebar_active_tab, colors.tab_text, 0.5);
     colors.tab_background_text = readable(color("tab_background_text"sv, colors.toolbar_text), colors.strip);
+    if (contrast_ratio(colors.tab_background_text, colors.sidebar) < 4.5f)
+        colors.tab_background = colors.strip;
     colors.icon = readable(color("icons"sv, colors.toolbar_text), colors.toolbar, 3.0f);
     colors.disabled = readable(colors.disabled, colors.toolbar, 2.0f);
     colors.text = readable(color("toolbar_field_text"sv, colors.text), colors.field);

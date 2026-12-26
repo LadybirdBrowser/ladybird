@@ -628,6 +628,8 @@ private:
         auto radius = is_horizontal_new_tab_button ? HORIZONTAL_NEW_TAB_BUTTON_RADIUS : (expanded ? VERTICAL_TAB_RADIUS : COLLAPSED_VERTICAL_TAB_RADIUS);
         QPainterPath tab_path;
         tab_path.addRoundedRect(shape_rect, radius, radius);
+        if (auto background = Theme::chrome(*this).tab_background; background.isValid())
+            painter.fillPath(tab_path, background);
         // NB: Hovered and pressed, the button looks like the toolbar's buttons, though in the shape of a tab.
         auto hovered = underMouse() && rect().contains(mapFromGlobal(QCursor::pos()));
         if (auto colors = ChromeStyle::control_frame_colors(*this); colors.has_value()) {
@@ -682,6 +684,14 @@ private:
         initStyleOption(&option);
 
         QStylePainter painter(this);
+        if (auto background = Theme::chrome(*this).tab_background; background.isValid()) {
+            painter.save();
+            painter.setRenderHint(QPainter::Antialiasing, true);
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(background);
+            painter.drawRoundedRect(rect(), ChromeStyle::CONTROL_FRAME_RADIUS, ChromeStyle::CONTROL_FRAME_RADIUS);
+            painter.restore();
+        }
         ChromeStyle::paint_control_frame(painter, *this);
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
     }
@@ -1294,13 +1304,12 @@ void TabBar::paintEvent(QPaintEvent*)
     }
 
     if (!is_vertical) {
-        // NB: The hovered tabs are filled before any tab is painted, so a selected tab's foot is drawn over the hovered
-        //     tab beside it.
-        auto paint_hover_shape = [&](int index) {
+        // Fill the backgrounds before painting the tabs so the selected tab's feet overlap its neighbors.
+        auto paint_background = [&](int index) {
             if (index < 0 || index >= count() || index == dragged_index)
                 return;
             auto hover_progress = hover_progress_of(index);
-            if (hover_progress <= 0.0 || selection_of(index) >= 1.0)
+            if ((hover_progress <= 0.0 && !chrome.tab_background.isValid()) || selection_of(index) >= 1.0)
                 return;
             auto tab_rect = shifted_tab_rect(index);
             if (!tab_rect.isValid() || tab_rect.right() < 0 || tab_rect.left() > width())
@@ -1308,13 +1317,20 @@ void TabBar::paintEvent(QPaintEvent*)
             auto body_rect = horizontal_selected_tab_body_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
             if (body_rect.width() < 2 * HORIZONTAL_SELECTED_TAB_RADIUS)
                 return;
-            painter.setBrush(horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
-            painter.setPen(Qt::NoPen);
-            painter.drawPath(horizontal_hovered_tab_path(body_rect));
+            auto path = horizontal_hovered_tab_path(body_rect);
+            if (chrome.tab_background.isValid())
+                painter.fillPath(path, chrome.tab_background);
+            if (hover_progress > 0.0)
+                painter.fillPath(path, horizontal_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
         };
-        paint_hover_shape(m_hover_animation_tab_index);
-        if (m_hovered_tab_index != m_hover_animation_tab_index)
-            paint_hover_shape(m_hovered_tab_index);
+        if (chrome.tab_background.isValid()) {
+            for (int index = 0; index < count(); ++index)
+                paint_background(index);
+        } else {
+            paint_background(m_hover_animation_tab_index);
+            if (m_hovered_tab_index != m_hover_animation_tab_index)
+                paint_background(m_hovered_tab_index);
+        }
     }
 
     auto previously_selected_index = m_previously_selected_tab && m_tab_widget ? m_tab_widget->index_of(m_previously_selected_tab) : -1;
@@ -1392,6 +1408,8 @@ void TabBar::paintEvent(QPaintEvent*)
         }
 
         // NB: The hovered horizontal tabs were filled before any tab was painted.
+        if (selection < 1.0 && is_vertical && chrome.tab_background.isValid())
+            painter.fillPath(tab_path, chrome.tab_background);
         if (selection < 1.0 && is_hovered && is_vertical) {
             painter.setBrush(vertical_tab_hover_surface(Theme::chrome_palette(*this), hover_progress));
             painter.setPen(Qt::NoPen);
@@ -1727,7 +1745,7 @@ bool TabBar::eventFilter(QObject* watched, QEvent* event)
     //     bar, so the indicators keep their tab hovered like the buttons do.
     auto hovered_tab_for_button = [this](QObject* button) {
         for (int index = 0; index < count(); ++index) {
-            if (tab_audio_button(index) == button || tab_close_button(index) == button || microphone_indicator(index) == button || camera_indicator(index) == button)
+            if (tab_has_button(index, *button))
                 return index;
         }
         return -1;
@@ -2776,6 +2794,11 @@ TabBarButton* TabBar::tab_audio_button(int index) const
 void TabBar::set_tab_audio_button(int index, TabBarButton* button)
 {
     set_tab_button(index, &TabButtons::audio, button);
+}
+
+bool TabBar::tab_has_button(int index, QObject const& button) const
+{
+    return tab_audio_button(index) == &button || tab_close_button(index) == &button || microphone_indicator(index) == &button || camera_indicator(index) == &button;
 }
 
 void TabBar::set_tab_button(int index, TabBarButton* TabButtons::* member, TabBarButton* button)
@@ -6158,6 +6181,15 @@ bool TabBarButton::event(QEvent* event)
     return QPushButton::event(event);
 }
 
+static bool uses_selected_tab_surface(QWidget const& button, TabBarButton::Placement placement)
+{
+    // The badges in the collapsed sidebar have their own active-tab-colored background.
+    if (placement == TabBarButton::Placement::RailBadge)
+        return true;
+    auto* bar = qobject_cast<TabBar const*>(button.parentWidget());
+    return bar && bar->currentIndex() >= 0 && bar->tab_has_button(bar->currentIndex(), button);
+}
+
 void TabBarButton::paintEvent(QPaintEvent*)
 {
     QStyleOptionButton option;
@@ -6169,6 +6201,9 @@ void TabBarButton::paintEvent(QPaintEvent*)
     auto icon_mode = isEnabled() ? QIcon::Normal : QIcon::Disabled;
     if (takes_icon_color && isEnabled() && ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Active)
         icon_mode = QIcon::Active;
+    auto themed = Theme::chrome(*this).tab_text.isValid();
+    if (themed && isEnabled() && uses_selected_tab_surface(*this, m_placement))
+        icon_mode = QIcon::Selected;
 
     // NB: The style would draw the icon into a whole number of logical pixels. Where that isn't a whole number of device
     //     pixels, 14 px at 1.25x for one, the picture is resampled to fit and comes out blurry, so it is drawn here.
@@ -6180,7 +6215,7 @@ void TabBarButton::paintEvent(QPaintEvent*)
     // NB: The icon is dimmed as a whole, rather than drawn in a lighter color, so that it steps back as far on every
     //     surface it sits on.
     auto is_hovered = isDown() || (underMouse() && rect().contains(mapFromGlobal(QCursor::pos())));
-    auto is_quiet = m_placement != Placement::RailBadge && m_role == Role::Close && !m_tab_emphasized && !is_hovered && isEnabled() && !Theme::has_increased_contrast();
+    auto is_quiet = m_placement != Placement::RailBadge && m_role == Role::Close && !m_tab_emphasized && !is_hovered && isEnabled() && !Theme::has_increased_contrast() && !themed;
     auto quiet_opacity = Theme::is_dark(*this) ? QUIET_TAB_CLOSE_BUTTON_OPACITY_DARK : QUIET_TAB_CLOSE_BUTTON_OPACITY_LIGHT;
 
     QStylePainter painter(this);
@@ -6266,7 +6301,10 @@ void TabCaptureIndicator::paintEvent(QPaintEvent*)
     auto const& chrome = Theme::chrome(*this);
     auto takes_icon_color = m_placement != TabBarButton::Placement::Tab && ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Active;
     QRect glyph_rect { (width() - glyph_size) / 2, (height() - glyph_size) / 2, glyph_size, glyph_size };
-    create_chrome_icon(m_icon, takes_icon_color ? chrome.icon : chrome.muted).paint(&painter, glyph_rect);
+    auto ink = takes_icon_color ? chrome.icon : chrome.muted;
+    if (chrome.tab_text.isValid())
+        ink = uses_selected_tab_surface(*this, m_placement) ? chrome.tab_text : chrome.tab_background_text;
+    create_chrome_icon(m_icon, ink).paint(&painter, glyph_rect);
 }
 
 }

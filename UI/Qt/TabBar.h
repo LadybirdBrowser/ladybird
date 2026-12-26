@@ -117,6 +117,7 @@ public:
     void set_tab_close_button(int index, TabBarButton*);
     TabBarButton* tab_audio_button(int index) const;
     void set_tab_audio_button(int index, TabBarButton*);
+    bool tab_has_button(int index, QObject const&) const;
 
     void update_loading_ring_animation();
     void update_capture_indicators();
