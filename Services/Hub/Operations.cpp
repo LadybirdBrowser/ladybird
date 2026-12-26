@@ -31,6 +31,7 @@
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/ReportSubmission.h>
 #include <LibWebView/Settings.h>
@@ -272,16 +273,30 @@ bool hub_web_ui_consume_user_activation(u64 web_ui_id)
 
 static Requests::Request* start_request(u64 id, RequestOptions options, URL::URL const& url, HTTP::HeaderList const& headers, ReadonlyBytes body, WebView::IsPrivate is_private)
 {
-    auto client = WebView::Application::request_server_client(is_private);
-    if (client.is_error())
+    // Only a request that's bound to the site it's for has cookies and HTTP credentials.
+    Optional<HTTP::NetworkIsolationKey> key;
+    if (options.include_credentials)
+        key = WebView::first_party_network_isolation_key(url);
+    RefPtr<WebView::PartitionedRequestServerClient> partitioned_client;
+    RefPtr<Requests::RequestClient> client;
+    if (key.has_value()) {
+        WebView::NavigationRequestSites sites { .top_level_site = key->top_level_site, .frame_site = key->frame_site };
+        if (auto result = WebView::PartitionedRequestServerClient::connect(*WebView::Application::session_for_new_view(is_private), move(sites), {}); !result.is_error()) {
+            partitioned_client = result.release_value();
+            client = partitioned_client->client();
+        }
+    } else if (auto result = WebView::Application::request_server_client(is_private); !result.is_error()) {
+        client = result.release_value();
+    }
+    if (!client)
         return nullptr;
     auto cache_mode = options.no_store ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
     auto credentials = options.include_credentials ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
-    auto request = client.value()->start_request(ByteString(options.method), url, HTTP::Cookie::SameSiteContext::same_site(), headers, body, cache_mode, credentials);
+    auto request = client->start_request(ByteString(options.method), url, HTTP::Cookie::SameSiteContext::same_site(), headers, body, cache_mode, credentials, Requests::RequestClient::TransferLease::No, {}, Requests::RequestClient::CacheMissNotification::No, 0, move(key));
     if (!request)
         return nullptr;
     request->set_buffered_request_finished_callback(
-        [id, request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
+        [id, partitioned_client, request = request.ptr(), header = StringView(options.response_header)](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> const& network_error,
             HTTP::HeaderList const& headers, Optional<u32> code, Optional<String> const&, Requests::CacheState, Core::ImmutableBytes payload) {
             if (auto* ui = ConnectionFromUI::the()) {
                 auto value = headers.get(header);

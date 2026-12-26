@@ -4,11 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/Site.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
 
 namespace WebView {
+
+Optional<HTTP::NetworkIsolationKey> first_party_network_isolation_key(URL::URL const& url)
+{
+    auto site = URL::Site::serialize_for_partitioning(url.origin());
+    if (!site.has_value())
+        return {};
+    return HTTP::NetworkIsolationKey { .top_level_site = *site, .frame_site = site };
+}
 
 ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>> PartitionedRequestServerClient::connect(BrowsingSession& session, Optional<NavigationRequestSites> sites, Optional<u64> performance_owner, Optional<NavigationFrame> frame)
 {
