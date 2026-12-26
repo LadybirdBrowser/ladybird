@@ -1,3 +1,4 @@
+transitions: {"LINK":"link","TYPED":"typed","AUTO_BOOKMARK":"auto_bookmark","AUTO_SUBFRAME":"auto_subframe","MANUAL_SUBFRAME":"manual_subframe","GENERATED":"generated","AUTO_TOPLEVEL":"auto_toplevel","FORM_SUBMIT":"form_submit","RELOAD":"reload","KEYWORD":"keyword","KEYWORD_GENERATED":"keyword_generated"}
 addUrl: undefined, title="First", visits=1, typed=1, at=5000
 addUrl: undefined, title="First", visits=2, typed=1, at=6000
 addUrl: undefined, title="Second", visits=3, typed=1, at=7000

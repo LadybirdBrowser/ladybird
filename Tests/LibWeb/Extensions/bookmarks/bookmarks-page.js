@@ -14,4 +14,12 @@ addEventListener("message", async event => {
         parent.postMessage({ id, error: error.message }, "*");
     }
 });
-parent.postMessage({ ready: true, events: events.every(name => browser.bookmarks[name]) }, "*");
+parent.postMessage(
+    {
+        ready: true,
+        events: events.every(name => browser.bookmarks[name]),
+        types: browser.bookmarks.BookmarkTreeNodeType,
+        unmodifiable: chrome.bookmarks.BookmarkTreeNodeUnmodifiable,
+    },
+    "*"
+);
