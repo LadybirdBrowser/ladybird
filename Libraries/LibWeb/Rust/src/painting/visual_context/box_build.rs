@@ -42,7 +42,7 @@ impl PaintableVisualContextAssignment {
             slot,
             own_scroll_node_index: data.own_scroll_node_index,
             node_identity: data.node_identity,
-            has_accumulated_visual_context: data.has_accumulated_visual_context,
+            has_accumulated_visual_context: data.has_flag(PaintableFlag::HasAccumulatedVisualContext),
             accumulated_visual_context: data.accumulated_visual_context,
             accumulated_visual_context_for_descendants: data.accumulated_visual_context_for_descendants,
             has_non_invertible_css_transform: data.has_flag(PaintableFlag::HasNonInvertibleCssTransform),
@@ -82,10 +82,8 @@ impl PaintableVisualContextAssignment {
         let establishes_stacking_context = self.record.stacking_context.establishes_stacking_context;
         {
             let mut data = layout_arena.paintable_data_mut(self.slot);
-            data.establishes_stacking_context = self.record.stacking_context.establishes_stacking_context;
             data.own_scroll_node_index = self.own_scroll_node_index;
             data.node_identity = self.node_identity;
-            data.has_accumulated_visual_context = self.has_accumulated_visual_context;
             data.accumulated_visual_context = self.accumulated_visual_context;
             data.accumulated_visual_context_for_descendants = self.accumulated_visual_context_for_descendants;
             data.set_flag(
@@ -93,6 +91,11 @@ impl PaintableVisualContextAssignment {
                 self.has_non_invertible_css_transform,
             );
             data.set_flag(PaintableFlag::HasSvgClipMask, self.has_svg_clip_mask);
+            data.set_flag(PaintableFlag::EstablishesStackingContext, establishes_stacking_context);
+            data.set_flag(
+                PaintableFlag::HasAccumulatedVisualContext,
+                self.has_accumulated_visual_context,
+            );
             data.set_flag(PaintableFlag::ScrollContainer, is_scroll_container);
         }
         layout_arena.set_paintable_visual_context_record(self.slot, self.record, self.node_handles);

@@ -70,7 +70,7 @@ impl FragmentOwnershipFilter {
 // instead of the containing block: it forms a group that content must be
 // recorded inside.
 fn paints_own_foreground<'a>(arena: &impl PaintRead, id: NodeSlotId, row: impl PaintRow<'a>) -> bool {
-    arena.paintable_data(id).establishes_stacking_context || row.is_positioned()
+    arena.paintable_data(id).establishes_stacking_context() || row.is_positioned()
 }
 
 pub(crate) fn is_self_painting_inline(arena: &impl PaintRead, id: NodeSlotId) -> bool {

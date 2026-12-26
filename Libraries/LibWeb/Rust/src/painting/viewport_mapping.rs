@@ -7,9 +7,8 @@
 //! Maps CSS-pixel geometry between the spaces of a document's boxes and its viewport through the world transforms replay
 //! draws with, so that what script measures and hit testing finds is where the content is drawn.
 
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint, FfiCssPixelRect};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::node_data::NodeSlotId;
-use crate::painting::hit_test::to_css_point;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::style_queries;
 use crate::painting::visual_context::{
@@ -556,42 +555,6 @@ pub unsafe extern "C" fn render_state_viewport_mapping<'a>(
         return;
     };
     *out = viewport_mapping_through(host, tree, None, device_pixels_per_css_pixel);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn viewport_mapping_rect_in_space_to_viewport(
-    mapping: FfiViewportMapping<'_>,
-    spatial: SpatialNodeIndex,
-    rect: FfiCssPixelRect,
-    space: ViewportSpace,
-    out: &mut FfiCssPixelRect,
-) {
-    *out = mapping
-        .resolve()
-        .mapping()
-        .rect_in_space_to_viewport(spatial, rect.into(), space)
-        .into();
-}
-
-/// Gives false where [`ViewportMapping::point_to_local`] gives none. Clips are ignored: C++ maps points over a box it hit
-/// or captured, and the corners of a rect it clipped already.
-#[unsafe(no_mangle)]
-pub extern "C" fn viewport_mapping_point_to_local(
-    mapping: FfiViewportMapping<'_>,
-    context: ContextRef,
-    point: FfiCssPixelPoint,
-    space: ViewportSpace,
-    out: &mut FfiCssPixelPoint,
-) -> bool {
-    let Some(local) = mapping
-        .resolve()
-        .mapping()
-        .point_to_local(context, point.into(), space, ClipBehavior::Ignore)
-    else {
-        return false;
-    };
-    *out = to_css_point(local).into();
-    true
 }
 
 #[cfg(test)]

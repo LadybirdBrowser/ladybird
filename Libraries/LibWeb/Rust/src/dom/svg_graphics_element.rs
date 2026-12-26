@@ -20,6 +20,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeKind;
 pub use crate::layout::svg_formatting_context::FfiSvgTextCharacterCell;
 use crate::painting::paint_read::GeometryRead as _;
+use crate::painting::paintable_data::PaintableFlag;
 use crate::painting::paintable_geometry::{
     absolute_rect_or_default, committed_svg_geometry, committed_svg_text_character_cells,
     committed_svg_viewport_transform,
@@ -214,7 +215,7 @@ fn screen_ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Affi
             return None;
         }
         let data = rows.paintable_data(slot);
-        if !data.has_accumulated_visual_context {
+        if !data.has_flag(PaintableFlag::HasAccumulatedVisualContext) {
             return None;
         }
         let visual_context = if committed_svg_viewport_transform(rows, slot).is_some() {

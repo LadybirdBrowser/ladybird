@@ -74,7 +74,7 @@ impl PaintScope {
             return false;
         }
         self.kind != PaintScopeKind::PaintedAsStackingContext
-            || !arena.paintable_data(self.owner).establishes_stacking_context
+            || !arena.paintable_data(self.owner).establishes_stacking_context()
             || self.owner_contains_the_boxes_hoisted_to_its_stacking_context(arena)
     }
 
@@ -108,7 +108,7 @@ fn contains_the_few_boxes_hoisted_to_its_stacking_context(arena: &impl PaintRead
             {
                 return false;
             }
-            if arena.paintable_data(hoisted).establishes_stacking_context {
+            if arena.paintable_data(hoisted).establishes_stacking_context() {
                 contexts_to_walk.push(hoisted);
             }
         }
@@ -182,7 +182,7 @@ fn containing_blocks_inside_stacking_context(
     let is_inside = |block: NodeSlotId| {
         !block.is_invalid()
             && arena.paintable_row_is_populated(block)
-            && !arena.paintable_data(block).establishes_stacking_context
+            && !arena.paintable_data(block).establishes_stacking_context()
     };
     std::iter::successors(Some(arena.paintable_data(node).containing_block), move |&block| {
         is_inside(block).then(|| arena.paintable_data(block).containing_block)
@@ -207,7 +207,7 @@ fn enclosing_stacking_context(
         let Some(parent) = paint_order::paint_parent(arena, box_on_walk) else {
             break None;
         };
-        if arena.paintable_data(parent).establishes_stacking_context {
+        if arena.paintable_data(parent).establishes_stacking_context() {
             break Some(parent);
         }
         box_on_walk = parent;
@@ -415,7 +415,7 @@ impl PaintOrderInputs {
             && is_an_atomic_inline_fragment_of(arena, row, containing_block);
         use PaintOrderFlag::*;
         let decisions = [
-            (EstablishesContext, paintable.establishes_stacking_context),
+            (EstablishesContext, paintable.establishes_stacking_context()),
             (Positioned, node.is_some_and(PaintRow::is_positioned)),
             (Floating, node.is_some_and(PaintRow::is_floating)),
             (Inline, display.is_inline_outside()),

@@ -10,7 +10,7 @@ use crate::layout::used_values;
 use crate::painting::display_list::commands::{ContextRef, SpatialNodeIndex};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(u32)]
+#[repr(u16)]
 pub enum PaintableFlag {
     HasNonInvertibleCssTransform = 1 << 0,
     HorizontalScrollbarHidden = 1 << 1,
@@ -20,6 +20,8 @@ pub enum PaintableFlag {
     HasSvgClipMask = 1 << 5,
     ScrollContainer = 1 << 6,
     OverlayPaintedAfterHoistedBoxes = 1 << 7,
+    EstablishesStackingContext = 1 << 8,
+    HasAccumulatedVisualContext = 1 << 9,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,16 +52,11 @@ pub struct FfiOverflowData {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[repr(C)]
-// OPTIMIZATION: The one-byte fields sit together ahead of the four-byte ones, so a row is 48 bytes and not 64. The C++
-//               side reads the fields by name from the generated header.
 pub struct PaintableData {
     pub containing_block: NodeSlotId,
     pub selection_state: u8,
     pub slot_generation: u8,
-    pub establishes_stacking_context: bool,
-    pub has_accumulated_visual_context: bool,
-    pub flags: u32,
+    pub flags: u16,
     pub own_scroll_node_index: SpatialNodeIndex,
     pub node_identity: i64,
     pub accumulated_visual_context: ContextRef,
@@ -75,10 +72,8 @@ impl Default for PaintableData {
             selection_state: 0,
             slot_generation: 0,
             flags: 0,
-            establishes_stacking_context: false,
             own_scroll_node_index: SpatialNodeIndex::default(),
             node_identity: 0,
-            has_accumulated_visual_context: false,
             accumulated_visual_context: ContextRef::default(),
             accumulated_visual_context_for_descendants: ContextRef::default(),
         }
@@ -87,14 +82,18 @@ impl Default for PaintableData {
 
 impl PaintableData {
     pub fn has_flag(&self, flag: PaintableFlag) -> bool {
-        self.flags & flag as u32 != 0
+        self.flags & flag as u16 != 0
+    }
+
+    pub fn establishes_stacking_context(&self) -> bool {
+        self.has_flag(PaintableFlag::EstablishesStackingContext)
     }
 
     pub fn set_flag(&mut self, flag: PaintableFlag, value: bool) {
         if value {
-            self.flags |= flag as u32;
+            self.flags |= flag as u16;
         } else {
-            self.flags &= !(flag as u32);
+            self.flags &= !(flag as u16);
         }
     }
 }

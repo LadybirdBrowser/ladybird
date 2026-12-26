@@ -122,7 +122,7 @@ fn visit(lines: &mut Vec<DumpLine>, arena: &LayoutNodeArena, root: NodeSlotId, d
             && arena
                 .paintable_rows()
                 .paintable_data(descendant)
-                .establishes_stacking_context
+                .establishes_stacking_context()
         {
             visit(lines, arena, descendant, depth + 1);
         }

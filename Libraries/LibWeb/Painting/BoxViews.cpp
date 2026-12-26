@@ -45,14 +45,6 @@ Compositing::RustFFI::NodeSlotId viewport_row_slot(Layout::BegunRead const& read
     return Layout::Node::slot_id(document.unsafe_layout_node(read));
 }
 
-static Optional<Layout::RustFFI::PaintableData> committed_row(Layout::Node const& node)
-{
-    Layout::RustFFI::PaintableData row;
-    if (!Layout::RustFFI::render_state_paintable_row(node.document_host(), committed_row_slot(node), &row))
-        return {};
-    return row;
-}
-
 bool has_committed_box(Layout::Node const& node)
 {
     return Layout::RustFFI::render_state_has_paintable_row(node.document_host(), committed_row_slot(node));
@@ -139,8 +131,7 @@ bool is_visible(Layout::Node const& node)
 
 bool has_stacking_context(Layout::Node const& node)
 {
-    auto row = committed_row(node);
-    return row.has_value() && row->establishes_stacking_context;
+    return Layout::RustFFI::render_state_row_has_stacking_context(node.document_host(), committed_row_slot(node));
 }
 
 CSS::Display display(Layout::Node const& node)
@@ -153,12 +144,6 @@ CSS::Display display(Layout::Node const& node)
 bool is_navigable_container_viewport_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;
-}
-
-static Compositing::ContextRef accumulated_visual_context(Layout::Node const& node)
-{
-    auto row = committed_row(node);
-    return row.has_value() ? row->accumulated_visual_context : Compositing::ContextRef {};
 }
 
 Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const& node)
@@ -254,16 +239,13 @@ Layout::RustFFI::FfiViewportMapping viewport_mapping(DOM::Document const& docume
     return mapping;
 }
 
-// NB: Making a viewport mapping brings the document's visual context tree up to date, which can compact it and move a
-//     box's visual context to other nodes. The functions below read a box's visual context only once they have the
-//     mapping.
 CSSPixelRect rect_to_viewport(Layout::Node const& node, CSSPixelRect const& rect, Layout::RustFFI::ViewportSpace space)
 {
     if (!has_committed_box(node))
         return {};
     auto mapping = viewport_mapping(node.document());
     CSSPixelRect result;
-    Layout::RustFFI::viewport_mapping_rect_in_space_to_viewport(mapping, accumulated_visual_context(node).spatial, rect, space, &result);
+    Layout::RustFFI::render_state_rect_to_viewport(node.document_host(), committed_row_slot(node), mapping, rect, space, &result);
     return result;
 }
 
@@ -281,7 +263,7 @@ CSSPixelPoint point_to_local(Layout::Node const& node, CSSPixelPoint point, Layo
         return {};
     auto mapping = viewport_mapping(node.document());
     CSSPixelPoint local;
-    if (!Layout::RustFFI::viewport_mapping_point_to_local(mapping, accumulated_visual_context(node), point, space, &local))
+    if (!Layout::RustFFI::render_state_point_to_local(node.document_host(), committed_row_slot(node), mapping, point, space, &local))
         return point;
     return local;
 }
