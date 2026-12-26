@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/ForeignCallbackContext.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 
@@ -62,6 +63,8 @@ FfiThreadSafeMessagePoster ThreadSafeMessagePoster::to_ffi_with_one_reference()
     return {
         .poster_with_one_reference = this,
         .try_post = try_post_bytes_and_raw_attachments,
+        .set_cancellation_callback = [](void* poster, u64 request_id, void* context, void (*run)(void*), void (*destroy_context)(void*)) { static_cast<ThreadSafeMessagePoster*>(poster)->set_cancellation_callback(request_id, [context = Core::ForeignCallbackContext { context, destroy_context }, run] { run(context.context()); }); },
+        .forget_cancellation_callback = [](void* poster, u64 request_id) { (void)static_cast<ThreadSafeMessagePoster*>(poster)->take_cancellation_callback(request_id); },
         .ref = [](void* poster) { static_cast<ThreadSafeMessagePoster*>(poster)->ref(); },
         .unref = [](void* poster) { static_cast<ThreadSafeMessagePoster*>(poster)->unref(); },
     };

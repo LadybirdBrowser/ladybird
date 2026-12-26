@@ -21,10 +21,12 @@ namespace IPC {
 struct FfiThreadSafeMessagePoster {
     void* poster_with_one_reference;
     bool (*try_post)(void* poster, ReadonlyBytes, ReadonlySpan<RawAttachment>);
+    void (*set_cancellation_callback)(void* poster, u64 request_id, void* context, void (*run)(void* context), void (*destroy_context)(void* context));
+    void (*forget_cancellation_callback)(void* poster, u64 request_id);
     void (*ref)(void* poster);
     void (*unref)(void* poster);
 };
-static_assert(sizeof(FfiThreadSafeMessagePoster) == 4 * sizeof(void*), "FfiThreadSafeMessagePoster of libipc_rust is written to match this by hand");
+static_assert(sizeof(FfiThreadSafeMessagePoster) == 6 * sizeof(void*), "FfiThreadSafeMessagePoster of libipc_rust is written to match this by hand");
 
 class ThreadSafeMessagePoster final : public AtomicRefCounted<ThreadSafeMessagePoster> {
 public:
