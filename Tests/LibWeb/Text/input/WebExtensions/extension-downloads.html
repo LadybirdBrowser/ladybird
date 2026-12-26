@@ -117,6 +117,18 @@
         println(`under 15: ${await search({ query: [token], totalBytesLess: 15 })}`);
         println(`between 10 and 15: "${await search({ query: [token], totalBytesGreater: 10, totalBytesLess: 15 })}"`);
         println(`bad size: ${await search({ fileSize: "10" })}`);
+        const [{ startTime, endTime }] = await call(page, "search", { id: first });
+        const start = Date.parse(startTime);
+        const end = Date.parse(endTime);
+        println(`exact times: ${await search({ id: first, startTime, endTime })}`);
+        println(`other start: "${await search({ id: first, startTime: new Date(start + 1).toISOString() })}"`);
+        println(`started at: ${await search({ id: first, startedBefore: start, startedAfter: new Date(start) })}`);
+        println(`started before: "${await search({ id: first, startedBefore: String(start - 1) })}"`);
+        println(`started after: "${await search({ id: first, startedAfter: new Date(start + 1).toISOString() })}"`);
+        println(`ended between: ${await search({ id: first, endedAfter: end - 1, endedBefore: end + 1 })}`);
+        println(`ended before: "${await search({ id: first, endedBefore: endTime })}"`);
+        println(`ended after: "${await search({ id: first, endedAfter: endTime })}"`);
+        println(`erase invalid time: ${await call(page, "erase", { id: first, startedAfter: "invalid" })}`);
         println(`search non-finite limit: ${await search({ limit: Infinity })}`);
         println(`erase non-finite size: ${await call(page, "erase", { id: first, totalBytes: NaN })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
@@ -139,6 +151,7 @@
         println(`search in progress: ${(await call(page, "search", { id: held })).map(item => `${item.state}, exists ${item.exists}`)}`);
         println(`unknown size: ${await search({ id: held, fileSize: -1 })}`);
         println(`unknown total below 100: "${await search({ id: held, totalBytesLess: 100 })}"`);
+        println(`no end time: "${await search({ id: held, endedAfter: 0 })}"`);
         const cannotPause = await call(page, "pause", held);
         println(`pause before headers: ${cannotPause?.replace(String(held), "<id>")}`);
         await call(page, "cancel", held);

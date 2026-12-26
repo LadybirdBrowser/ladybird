@@ -1957,9 +1957,9 @@
         throw new ErrorConstructor("Missing activeTab permission");
     }
 
-    // The time of a date of the history API in milliseconds since the epoch. Pass invalid dates
+    // The time of a date in a history or download query in milliseconds since the epoch. Pass invalid dates
     // through as "invalid" so the Hub can name the offending argument in its error.
-    function historyTime(value) {
+    function queryTime(value) {
         if (value == null) return null;
         if (typeof value === "number") return NumberIsInteger(value) && value >= 0 ? value : "invalid";
         if (typeof value === "string") {
@@ -1982,7 +1982,7 @@
         const { text, startTime, endTime, maxResults } = query;
         if (maxResults != null && !NumberIsInteger(maxResults))
             throw new TypeErrorConstructor("maxResults must be an integer of at least 1");
-        return { text, startTime: historyTime(startTime), endTime: historyTime(endTime), maxResults };
+        return { text, startTime: queryTime(startTime), endTime: queryTime(endTime), maxResults };
     }
 
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
@@ -2140,6 +2140,9 @@
             const value = query[keys[i]];
             if (typeof value === "number" && !NumberIsFinite(value))
                 throw new TypeErrorConstructor(`The ${keys[i]} is not a number`);
+        }
+        for (const key of ["startedBefore", "startedAfter", "endedBefore", "endedAfter"]) {
+            if (query[key] != null) query[key] = queryTime(query[key]);
         }
         return query;
     }

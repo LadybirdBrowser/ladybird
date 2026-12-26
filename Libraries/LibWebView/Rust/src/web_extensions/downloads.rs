@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
+use super::api::time_of;
 use super::tabs::{details, optional_bool, optional_string, optional_strings};
 use super::{cookies, parse_url};
 
@@ -88,8 +89,9 @@ pub struct Item {
     pub error: Option<String>,
     pub bytes_received: u64,
     pub total_bytes: Option<u64>,
-    pub start_time: String,
-    pub end_time: Option<String>,
+    /// Milliseconds since the epoch, serialized to ISO 8601 at the API boundary.
+    pub start_time: i64,
+    pub end_time: Option<i64>,
     /// The ID of the private session that the download is one of, if it is private.
     pub private_session: Option<u64>,
 }
@@ -332,6 +334,12 @@ struct Query<'a> {
     filename: Option<&'a str>,
     cookie_store_id: Option<&'a str>,
     state: Option<State>,
+    start_time: Option<&'a str>,
+    end_time: Option<&'a str>,
+    started_before: Option<i64>,
+    started_after: Option<i64>,
+    ended_before: Option<i64>,
+    ended_after: Option<i64>,
     paused: Option<bool>,
     bytes_received: Option<f64>,
     file_size: Option<f64>,
@@ -345,6 +353,7 @@ struct Query<'a> {
 fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     for (key, value) in details {
         let supported = match key.as_str() {
+            "startTime" | "endTime" | "startedBefore" | "startedAfter" | "endedBefore" | "endedAfter" => true,
             "bytesReceived" | "fileSize" | "totalBytes" | "totalBytesGreater" | "totalBytesLess" => true,
             "id" | "url" | "filename" | "cookieStoreId" | "state" | "paused" | "exists" | "limit" | "query"
             | "orderBy" => true,
@@ -399,6 +408,12 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         total_bytes: size("totalBytes")?,
         total_bytes_greater: size("totalBytesGreater")?,
         total_bytes_less: size("totalBytesLess")?,
+        start_time: text("startTime")?,
+        end_time: text("endTime")?,
+        started_before: time_of(details.get("startedBefore"), "startedBefore")?,
+        started_after: time_of(details.get("startedAfter"), "startedAfter")?,
+        ended_before: time_of(details.get("endedBefore"), "endedBefore")?,
+        ended_after: time_of(details.get("endedAfter"), "endedAfter")?,
         paused: optional_bool(details, "paused")?,
         exists: optional_bool(details, "exists")?,
         // A limit of zero asks for all matching downloads.
@@ -409,6 +424,23 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
 }
 
 impl Query<'_> {
+    fn matches_time(&self, item: &Item) -> bool {
+        // Firefox includes the start-time bounds. For the end-time filters, which Firefox does not
+        // implement, follow Chromium and exclude the bounds and downloads that have yet to end.
+        self.started_before.is_none_or(|before| item.start_time <= before)
+            && self.started_after.is_none_or(|after| item.start_time >= after)
+            && self
+                .ended_before
+                .is_none_or(|before| item.end_time.is_some_and(|end| end < before))
+            && self
+                .ended_after
+                .is_none_or(|after| item.end_time.is_some_and(|end| end > after))
+            && self.start_time.is_none_or(|time| iso_time(item.start_time) == time)
+            && self
+                .end_time
+                .is_none_or(|time| item.end_time.is_some_and(|end| iso_time(end) == time))
+    }
+
     fn matches_size(&self, item: &Item) -> bool {
         // Unknown sizes are -1 for exact matches, but never satisfy either bound.
         let size = |bytes: Option<u64>| bytes.map_or(-1.0, |bytes| bytes as f64);
@@ -513,6 +545,7 @@ impl ExtensionDownloads {
                 || query.state.is_some_and(|state| state != item.state)
                 || query.paused.is_some_and(|paused| paused != item.paused)
                 || !query.matches_size(item)
+                || !query.matches_time(item)
             {
                 continue;
             }
@@ -612,7 +645,7 @@ impl ExtensionDownloads {
             error: None,
             bytes_received: 0,
             total_bytes,
-            start_time: iso_time(now_ms),
+            start_time: now_ms as i64,
             end_time: None,
             private_session,
         };
@@ -651,8 +684,14 @@ impl ExtensionDownloads {
             size_json(item.file_size()),
             size_json(state.file_size(bytes_received)),
         );
-        let end_time = (state != State::InProgress).then(|| item.end_time.clone().unwrap_or_else(|| iso_time(now_ms)));
-        change("endTime", json!(item.end_time), json!(end_time));
+        let end_time = (state != State::InProgress).then(|| item.end_time.unwrap_or(now_ms as i64));
+        if item.end_time != end_time {
+            change(
+                "endTime",
+                json!(item.end_time.map(iso_time)),
+                json!(end_time.map(iso_time)),
+            );
+        }
         if state == State::Complete && item.state != State::Complete {
             change("exists", json!(false), json!(true));
         }
@@ -730,7 +769,7 @@ impl Item {
             "cookieStoreId": self.cookie_store_id(),
             "danger": "safe",
             "mime": "",
-            "startTime": self.start_time,
+            "startTime": iso_time(self.start_time),
             "state": self.state.name(),
             "paused": self.paused,
             "canResume": self.paused,
@@ -739,8 +778,8 @@ impl Item {
             "fileSize": size_json(self.file_size()),
             "exists": exists,
         });
-        if let Some(end_time) = &self.end_time {
-            object["endTime"] = json!(end_time);
+        if let Some(end_time) = self.end_time {
+            object["endTime"] = json!(iso_time(end_time));
         }
         if let Some(error) = &self.error {
             object["error"] = json!(error);
@@ -750,8 +789,7 @@ impl Item {
 }
 
 /// The time, as milliseconds since the epoch, in the ISO 8601 form that the API gives, in UTC.
-fn iso_time(ms: f64) -> String {
-    let ms = if ms.is_finite() && ms > 0.0 { ms as i64 } else { 0 };
+fn iso_time(ms: i64) -> String {
     let (days, ms_of_day) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
     // https://howardhinnant.github.io/date_algorithms.html#civil_from_days
     let z = days + 719_468;
