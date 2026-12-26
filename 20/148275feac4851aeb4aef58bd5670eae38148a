@@ -1,0 +1,12 @@
+When a sheet goes away with the last font that was loading, Ladybird
+resolves document.fonts.ready from a font loading task, after the sheet
+is gone. The other engines never resolve it in the middle of a removal
+either. Blink posts a task, in HandlePendingEventsAndPromisesSoon() of
+its FontFaceSet. WebKit’s FontFaceSet queues a font loading task, in
+completedLoading(). In Gecko, FontFaceSetImpl’s CheckLoadingFinished()
+dispatches OnLoadingFinished(), which does nothing if another font has
+started loading by then.
+
+The test’s eleven ways of taking a sheet away gave the same results in
+Firefox 151.0 and WebKit 26.5 as in Ladybird. In Chrome 159.0.8154.113,
+the promise was still pending 1.5 seconds later, in every case.
