@@ -191,7 +191,12 @@ pub fn handle(
     match (function, controllable) {
         ("get", _) => Ok(json!({
             "value": value(namespace, name).ok_or("The settings of the browser are not known")?,
-            "levelOfControl": level_of_control(extension_id, namespace, name),
+            // Private windows inherit the value, but extensions can't set a private override.
+            "levelOfControl": if details.get("incognito") == Some(&Value::Bool(true)) {
+                "not_controllable"
+            } else {
+                level_of_control(extension_id, namespace, name)
+            },
         })),
         // NB: The other browser resolves with false for a setting that no extension may control.
         ("set" | "clear", None) => Ok(json!(false)),
