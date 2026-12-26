@@ -278,9 +278,8 @@ fn closed_tab(tab: &Value, active: bool, model: &WindowModel, sees_url: &impl Fn
         json!(tab.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
     );
     result.insert("incognito".to_owned(), json!(false));
-    if let Some(view) = tab.get("sourceView").and_then(Value::as_u64)
-        && let Some(time) = model.closed_last_accessed(view)
-    {
+    let source = tab.get("sourceView").and_then(Value::as_u64);
+    if let Some(time) = source.and_then(|view| model.closed_last_accessed(view)) {
         result.insert("lastAccessed".to_owned(), json!(time.milliseconds_since_epoch()));
     }
     if let Some(url) = tab.get("url").and_then(Value::as_str)
@@ -293,6 +292,9 @@ fn closed_tab(tab: &Value, active: bool, model: &WindowModel, sees_url: &impl Fn
             .filter(|title| !title.is_empty())
             .unwrap_or(url);
         result.insert("title".to_owned(), json!(tabs::bounded_title(title)));
+        if let Some(icon) = source.and_then(|view| model.closed_tab_icon(view, url)) {
+            result.insert("favIconUrl".to_owned(), json!(icon));
+        }
     }
     result
 }

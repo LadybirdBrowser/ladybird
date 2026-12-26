@@ -44,6 +44,34 @@
             if (answer !== "") println(`close: ${answer}`);
             await nextMessage(message => message.changed);
         };
+        const server = httpTestServer();
+        const icon = await server.createEcho("GET", `/${uniqueID()}.svg`, {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
+        });
+        const page = new URL(
+            await server.createEcho("GET", `/${uniqueID()}.html`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><link rel="icon" href="${icon}"><title>Website</title>`,
+            })
+        );
+        page.hostname = "sessions.localhost";
+        const { result: website } = await call("tabs.create", { active: false, url: page.href });
+        await nextMessage(message => message.tabId === website.id && message.icon === icon);
+        const source = JSON.stringify({ source: website.id });
+        await internals.changeHistoryForTesting("sessions-keep-values", source);
+        await call("tabs.remove", website.id);
+        const closedIcon = async url => {
+            await close(url, 950, windowKey, website.id);
+            return (await call("getRecentlyClosed", { maxResults: 1 })).result[0].tab.favIconUrl;
+        };
+        println(`closed tab icon: ${(await closedIcon(page.href)) === icon}`);
+        println(`different page: ${await closedIcon("https://different.seen.sessions.test/")}`);
+        await internals.changeHistoryForTesting("sessions-release-values", source);
+        println(`released icon: ${await closedIcon(page.href)}`);
+
         for (let i = 0; i < 26; ++i) await close(`https://t${token}.seen.sessions.test/${i}`, 1000 + i);
         await close(`https://t${token}.hidden.test/page`, 2000);
 

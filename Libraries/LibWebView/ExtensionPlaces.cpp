@@ -20,9 +20,9 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
+#include <LibWebView/StringFFI.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
-#include <RustFFI.h>
 
 namespace WebView::ExtensionPlaces {
 
@@ -400,8 +400,16 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
 
 void keep_session_values(u64 source, bool is_window)
 {
-    if (!is_window)
-        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source);
+    if (!is_window) {
+        String page_url;
+        ByteString icon_url;
+        if (auto view = ViewImplementation::find_view_by_id(source); view.has_value() && view->is_private() == IsPrivate::No) {
+            icon_url = view->favicon_url_for_extensions();
+            if (!icon_url.is_empty())
+                page_url = view->url().serialize();
+        }
+        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source, ffi_bytes(page_url), ffi_bytes(icon_url));
+    }
     for (auto const& extension : Application::extension_registry().extensions())
         extension->keep_session_values(source, is_window);
 }

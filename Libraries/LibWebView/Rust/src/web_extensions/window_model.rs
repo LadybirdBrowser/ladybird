@@ -203,6 +203,9 @@ pub struct WindowModel {
     inactive_since: HashMap<u64, UnixDateTime>,
     /// The time a tab was last used, for the lifetime of the UI's saved session values.
     closed_last_accessed: HashMap<u64, UnixDateTime>,
+    /// The page and icon URLs at the same time. A data URL can be large, so limit their total size.
+    closed_icons: HashMap<u64, (String, String)>,
+    closed_icon_bytes: usize,
     /// The openers that extensions named for tabs, independent of the opener of a browsing context.
     openers: HashMap<u64, u64>,
     /// Opener changes caused by tab placement or lifetime, rather than an explicit tabs.update().
@@ -577,13 +580,32 @@ impl WindowModel {
             .unwrap_or_else(UnixDateTime::now)
     }
 
-    pub fn keep_closed_tab(&mut self, tab_id: u64) {
+    pub fn keep_closed_tab(&mut self, tab_id: u64, page: &[u8], icon: &[u8]) {
+        self.release_closed_tab(tab_id);
         let last_accessed = self.last_accessed(tab_id);
         self.closed_last_accessed.insert(tab_id, last_accessed);
+
+        const MAX_CLOSED_ICON_BYTES: usize = 4 * 1024 * 1024;
+        if !icon.is_empty()
+            && page.len() + icon.len() <= MAX_CLOSED_ICON_BYTES - self.closed_icon_bytes
+            && let (Ok(page), Ok(icon)) = (str::from_utf8(page), str::from_utf8(icon))
+        {
+            self.closed_icon_bytes += page.len() + icon.len();
+            self.closed_icons.insert(tab_id, (page.to_owned(), icon.to_owned()));
+        }
     }
 
     pub fn release_closed_tab(&mut self, tab_id: u64) {
         self.closed_last_accessed.remove(&tab_id);
+        if let Some((page, icon)) = self.closed_icons.remove(&tab_id) {
+            self.closed_icon_bytes -= page.len() + icon.len();
+        }
+    }
+
+    pub fn closed_tab_icon(&self, tab_id: u64, url: &str) -> Option<&str> {
+        // A navigation can race the UI saving the tab. Only show the icon for the saved URL.
+        let (page, icon) = self.closed_icons.get(&tab_id)?;
+        (page == url).then_some(icon)
     }
 
     pub fn closed_last_accessed(&self, tab_id: u64) -> Option<UnixDateTime> {

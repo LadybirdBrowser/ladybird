@@ -1,3 +1,6 @@
+closed tab icon: true
+different page: undefined
+released icon: undefined
 count: 25
 source window: true
 hidden: false
