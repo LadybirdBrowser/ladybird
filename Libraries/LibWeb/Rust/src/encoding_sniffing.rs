@@ -118,7 +118,9 @@ pub fn sniff_encoding_after_prescan(input: &[u8], document: &DocumentFacts<'_>) 
         && parent_encoding != "UTF-16BE"
         && parent_encoding != "UTF-16LE"
     {
-        return SniffedEncoding::tentative(parent_encoding);
+        // INTEROP: After the prescan, a late declaration in the body doesn't override the encoding
+        //          inherited from a same-origin parent.
+        return SniffedEncoding::certain(parent_encoding);
     }
 
     // 7. Otherwise, if the user agent has information on the likely encoding for this page, e.g. based on the encoding
