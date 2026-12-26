@@ -72,9 +72,27 @@
         println(`other extension in duplicate: ${JSON.stringify(await otherExtension("getTabValue", copy.id, ""))}`);
         await call("setTabValue", copy.id, "", 456);
         println(`original: ${await call("getTabValue", tab.id, "")}`);
+
+        // Stand in for the UI, which keeps the values while a tab is on the recently closed list.
+        const change = async (action, source, destination) => {
+            const error = await internals.changeHistoryForTesting(action, JSON.stringify({ source, destination }));
+            if (error) throw new Error(error);
+        };
+        await change("sessions-keep-tab", tab.id);
         await call("tabs.remove", tab.id);
         println(`closed tab: ${await rejected("getTabValue", tab.id, "")}`);
         println(`after closing original: ${await call("getTabValue", copy.id, "")}`);
+
+        const reopened = await call("tabs.create", { active: false, url: "about:blank" });
+        await change("sessions-release-tab", tab.id, reopened.id);
+        println(`reopened: ${await otherPage("getTabValue", reopened.id, "")}`);
+        println(`other extension after reopening: ${JSON.stringify(await otherExtension("getTabValue", reopened.id, ""))}`);
+
+        await change("sessions-keep-tab", reopened.id);
+        await call("tabs.remove", reopened.id);
+        await change("sessions-release-tab", reopened.id);
+        await change("sessions-release-tab", reopened.id, copy.id);
+        println(`after forgetting: ${await call("getTabValue", copy.id, "")}`);
         await call("tabs.remove", copy.id);
     });
 </script>

@@ -18,6 +18,7 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView::ExtensionPlaces {
@@ -273,6 +274,20 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
         done(IPC::ReplyError::PeerDisconnected);
 }
 
+void keep_tab_values(u64 source)
+{
+    for (auto const& extension : Application::extension_registry().extensions())
+        extension->keep_tab_values(source);
+}
+
+void release_tab_values(u64 source, Optional<u64> destination)
+{
+    if (destination.has_value() && !ViewImplementation::find_view_by_id(*destination).has_value())
+        destination.clear();
+    for (auto const& extension : Application::extension_registry().extensions())
+        extension->release_tab_values(source, destination);
+}
+
 static void fire_sessions_changed(Extension const& extension)
 {
     WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
@@ -333,6 +348,16 @@ String play_ui_for_testing(StringView action, StringView json)
         if (!extension || !items.has_value())
             return "Expected an extension and its bookmarks"_string;
         s_test_bookmarks->set(extension->load_serial(), make<TestBookmarks>(*items));
+        return {};
+    }
+    if (action.is_one_of("sessions-keep-tab"sv, "sessions-release-tab"sv)) {
+        auto source = object.get_u64("source"sv);
+        if (!source.has_value())
+            return "Invalid source tab"_string;
+        if (action == "sessions-keep-tab"sv)
+            keep_tab_values(*source);
+        else
+            release_tab_values(*source, object.get_u64("destination"sv));
         return {};
     }
     auto url = URL::Parser::basic_parse(object.get_string("url"sv).value_or({}));

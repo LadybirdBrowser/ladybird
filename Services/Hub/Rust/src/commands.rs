@@ -561,6 +561,8 @@ impl Handler for Rc<Service> {
         history_page_visited => HistoryPageVisited,
         history_pages_removed => HistoryPagesRemoved,
         closed_tabs_changed => ClosedTabsChanged,
+        extension_keep_tab_values => ExtensionKeepTabValues,
+        extension_release_tab_values => ExtensionReleaseTabValues,
         update_settings => UpdateSettings,
         set_private_force_dark_for_host => SetPrivateForceDarkForHost,
         destroy_view => DestroyView,

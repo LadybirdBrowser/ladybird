@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The sessions API. The Hub keeps values for live tabs and windows for each extension.
+//! The sessions API. The Hub keeps each extension's values for tabs and windows.
 //! The UI keeps the tabs that were closed outside private windows, so the Hub checks
 //! a call here, asks the UI, and builds the answer here from what the UI gave.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions
@@ -21,12 +21,13 @@ use super::windows;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(super) enum Target {
     Tab(u64),
+    // A closed tab has no API ID. The UI holds its previous view ID until the entry is reopened or discarded.
+    ClosedTab(u64),
     Window(u64),
 }
 
-/// The JSON values that an extension has set on live tabs and windows. Keep the same total byte limit as
-/// storage.session, independently of what the extension keeps there.
-/// FIXME: Restore these values with the tabs and windows they belong to when restoring a session.
+/// Charge both open and recently closed tabs to the same quota, independent of storage.session.
+/// FIXME: Persist values across restarts.
 #[derive(Debug, Default)]
 pub(super) struct Values {
     items: HashMap<Target, HashMap<String, String>>,
@@ -43,6 +44,13 @@ impl Values {
         if self.bytes + bytes <= SESSION_QUOTA_BYTES {
             self.items.insert(Target::Tab(destination), items.clone());
             self.bytes += bytes;
+        }
+    }
+
+    pub(super) fn transfer(&mut self, from: Target, to: Target) {
+        if let Some(items) = self.items.remove(&from) {
+            self.forget(to);
+            self.items.insert(to, items);
         }
     }
 

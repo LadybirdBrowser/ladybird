@@ -68,6 +68,9 @@ WEBVIEW_API String bookmark_change_json(BookmarkChange const&);
 
 // An edit to one bookmark or folder, with its position in the UI for additions, removals and moves.
 WEBVIEW_API void bookmark_changed(String const& change_json);
+// The UI can keep a discarded tab's extension values until it loads or closes.
+WEBVIEW_API void keep_tab_values(u64 source);
+WEBVIEW_API void release_tab_values(u64 source, Optional<u64> destination);
 
 // The UI recorded a visit of the page, which fires history.onVisited.
 WEBVIEW_API void history_page_visited(ExtensionHistoryPage const&);

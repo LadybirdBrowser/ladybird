@@ -19,3 +19,6 @@ other extension in duplicate: {"value":"other"}
 original: 123
 closed tab: true
 after closing original: 456
+reopened: 123
+other extension after reopening: {"value":"other"}
+after forgetting: 456
