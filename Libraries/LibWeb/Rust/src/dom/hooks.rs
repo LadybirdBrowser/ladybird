@@ -649,6 +649,8 @@ pub struct ElementStepHooks {
     pub canvas_dimensions_changed: extern "C" fn(canvas: RawNodeRef),
     /// See [`finalize_canvas`].
     pub finalize_canvas: extern "C" fn(canvas: RawNodeRef),
+    /// See [`create_a_new_browsing_context_and_document`].
+    pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
 }
 
 /// The registered table, which C++ sets once, before any node exists, and never changes after that.
@@ -922,6 +924,20 @@ pub(crate) fn finalize_canvas(canvas: NodeRef) {
     // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
     let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
     (hooks.element_steps.finalize_canvas)(canvas);
+}
+
+/// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
+/// top-level browsing context, see Bindings/Rust/src/html/browsing_context.rs. Returns the document, which keeps the
+/// browsing context.
+pub(crate) fn create_a_new_browsing_context_and_document(
+    main_thread: &mut MainThread<'_>,
+    embedder: NodeRef,
+) -> NodeRef {
+    let document = (hooks(main_thread)
+        .element_steps
+        .create_a_new_browsing_context_and_document)(embedder);
+    // SAFETY: The bindings give a live document.
+    unsafe { NodeRef::from_cell(document.as_ref(), main_thread) }
 }
 
 /// Registers the DOM's callbacks.

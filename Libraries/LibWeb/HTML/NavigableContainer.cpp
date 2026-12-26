@@ -15,7 +15,6 @@
 #include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -420,12 +419,6 @@ void web_html_navigable_container_perform_url_and_history_update_steps(Node* con
     // NB: A newly inserted element's content navigable was created in this process.
     auto& content_navigable = as<HTML::LocalNavigable>(*HTML::content_navigable(as<HTML::NavigableContainer>(*container)));
     perform_url_and_history_update_steps(*content_navigable.active_document(), url, {}, HTML::HistoryHandlingBehavior::Replace, SameDocumentNavigationKind::URLAndHistoryUpdateOfCreation);
-}
-
-Node* web_html_create_a_new_browsing_context_and_document(Node* embedder)
-{
-    auto& document = embedder->document();
-    return HTML::BrowsingContext::create_a_new_browsing_context_and_document(document.page(), document, as<Element>(*embedder)).document.ptr();
 }
 
 HTML::LocalNavigable* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target_name, HTML::LocalNavigable* parent)

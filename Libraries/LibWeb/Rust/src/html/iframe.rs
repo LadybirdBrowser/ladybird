@@ -516,12 +516,17 @@ pub extern "C" fn rust_html_iframe_element_stop_lazy_loading(iframe: EntryNode<'
     stop_lazy_loading(&mut main_thread, iframe);
 }
 
+/// https://html.spec.whatwg.org/multipage/browsers.html#iframe-sandboxing-flag-set
+pub(super) fn iframe_sandboxing_flag_set(iframe: NodeRef) -> SandboxingFlagSet {
+    iframe_core(&iframe).iframe_sandboxing_flag_set.get()
+}
+
 /// The HTML::SandboxingFlagSet of `iframe`.
 /// https://html.spec.whatwg.org/multipage/browsers.html#iframe-sandboxing-flag-set
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_iframe_element_sandboxing_flag_set(iframe: EntryNode<'_>) -> u32 {
     let (_, iframe) = iframe.enter();
-    iframe_core(&iframe).iframe_sandboxing_flag_set.get().bits()
+    iframe_sandboxing_flag_set(iframe).bits()
 }
 
 /// https://fullscreen.spec.whatwg.org/#iframe-fullscreen-flag

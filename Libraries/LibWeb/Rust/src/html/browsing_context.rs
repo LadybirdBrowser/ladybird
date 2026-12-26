@@ -15,6 +15,7 @@ use libgc_api::Trace;
 use libgc_api::capi::GCVisitor;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
+use super::iframe::{iframe_sandboxing_flag_set, is_iframe};
 use super::navigable::{NavigableRef, RawNullableNavigableRef};
 use super::navigable_container::node_navigable;
 use super::window_proxy::WindowProxyMember;
@@ -111,9 +112,16 @@ impl BrowsingContextRef {
         unsafe { &self.0.cast::<BrowsingContextPrefix>().as_ref().core }
     }
 
-    /// The HTML::WindowProxy of the browsing context, that of the main world, or none until its first realm is created.
+    /// The HTML::WindowProxy of the browsing context, that of the main world, or none until it is set up.
     pub fn window_proxy(self) -> Option<NonNull<c_void>> {
         self.core().window_proxy.get()
+    }
+
+    /// # Safety
+    ///
+    /// `window_proxy` must be a live HTML::WindowProxy.
+    pub unsafe fn set_window_proxy(self, window_proxy: NonNull<c_void>) {
+        self.core().window_proxy.set(Some(window_proxy));
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#active-document
@@ -162,6 +170,16 @@ impl BrowsingContextRef {
         self.core().is_popup.set(is_popup);
     }
 
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#is-auxiliary
+    pub fn set_is_auxiliary(self, is_auxiliary: bool) {
+        self.core().is_auxiliary.set(is_auxiliary);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsers.html#popup-sandboxing-flag-set
+    pub fn set_popup_sandboxing_flag_set(self, popup_sandboxing_flag_set: SandboxingFlagSet) {
+        self.core().popup_sandboxing_flag_set.set(popup_sandboxing_flag_set);
+    }
+
     /// The node navigable of the active document of the one permitted sandboxed navigator.
     /// https://html.spec.whatwg.org/multipage/browsers.html#one-permitted-sandboxed-navigator
     pub(super) fn one_permitted_sandboxed_navigator_navigable(self) -> Option<NavigableRef> {
@@ -191,6 +209,30 @@ impl BrowsingContextRef {
         // NB: This is null if another process hosts navigable's document.
         navigable.as_local()?.active_browsing_context()
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/browsers.html#determining-the-creation-sandboxing-flags
+pub(crate) fn determine_the_creation_sandboxing_flags(
+    browsing_context: BrowsingContextRef,
+    embedder: Option<NodeRef>,
+) -> SandboxingFlagSet {
+    // To determine the creation sandboxing flags for browsing context (a browsing context), given embedder (null or an
+    // element), return the union of the flags that are present in the following sandboxing flag sets:
+    let mut sandboxing_flags = SandboxingFlagSet::default();
+    match embedder {
+        // - If embedder is null, then the flags set on browsing context's popup sandboxing flag set.
+        None => sandboxing_flags |= browsing_context.core().popup_sandboxing_flag_set.get(),
+        Some(embedder) => {
+            // - If embedder is an element, then the flags set on embedder's iframe sandboxing flag set.
+            if is_iframe(embedder) {
+                sandboxing_flags |= iframe_sandboxing_flag_set(embedder);
+            }
+
+            // - If embedder is an element, then the flags set on embedder's node document's active sandboxing flag set.
+            sandboxing_flags |= embedder.document_core().active_sandboxing_flag_set();
+        }
+    }
+    sandboxing_flags
 }
 
 /// # Safety

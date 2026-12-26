@@ -46,8 +46,6 @@ public:
     //     that asked for it, and move it to the realm that its [[Window]] has in the world.
     void set_active_window(GC::Ref<HTML::Window>);
 
-    void set_window_proxy(GC::Ptr<WindowProxy>);
-
     HTML::Window* active_window();
     HTML::Window const* active_window() const;
 
@@ -67,7 +65,6 @@ public:
 
     Optional<CrossProcessId> opener_navigable_id() const;
     GC::Ptr<Navigable> opener_navigable() const;
-    void set_opener_browsing_context(GC::Ptr<BrowsingContext>);
     void set_opener_browsing_context(Navigable&);
     void set_is_auxiliary(bool is_auxiliary) { m_core.is_auxiliary = is_auxiliary; }
 
@@ -88,7 +85,6 @@ private:
     Optional<u64> m_browsing_context_group_id;
 };
 
-SandboxingFlagSet determine_the_creation_sandboxing_flags(BrowsingContext const&, GC::Ptr<DOM::Element> embedder);
 SandboxingFlagSet determine_the_creation_sandboxing_flags(BrowsingContext const&, Navigable const&);
 
 }

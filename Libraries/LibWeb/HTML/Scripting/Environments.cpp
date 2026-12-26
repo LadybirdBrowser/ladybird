@@ -53,6 +53,9 @@ bool web_html_is_secure_context(EnvironmentSettingsObject const&);
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
 bool web_html_is_scripting_disabled(EnvironmentSettingsObject&);
 bool web_html_is_secure_context_given_top_level(URL::FFI::RustUrl const& top_level_creation_url, URL::FFI::FfiOrigin const* top_level_origin);
+
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/browsing_context.rs.
+void web_html_environment_settings_object_copy_active_service_worker(EnvironmentSettingsObject&, EnvironmentSettingsObject const& source);
 }
 
 static EnvironmentSettingsObjectAddress allocate_an_address()
@@ -421,6 +424,11 @@ EnvironmentSettingsObject& entry_settings_object()
 bool is_secure_context(EnvironmentSettingsObject const& environment)
 {
     return web_html_is_secure_context(environment);
+}
+
+void web_html_environment_settings_object_copy_active_service_worker(EnvironmentSettingsObject& settings_object, EnvironmentSettingsObject const& source)
+{
+    settings_object.active_service_worker = source.active_service_worker;
 }
 
 // NB: LibWebCommon runs these steps, which the Hub process also needs.

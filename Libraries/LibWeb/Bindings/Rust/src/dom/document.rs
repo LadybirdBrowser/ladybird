@@ -43,7 +43,9 @@ use libweb_rust::dom::node_core::{
 };
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
+use libweb_rust::html::browsing_context::BrowsingContextRef;
 use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
+use libweb_rust::html::environments::CrossOriginIsolationMode;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
 use libweb_rust::web_animations::TimelineRecordRef;
 use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
@@ -93,7 +95,7 @@ use crate::html::before_unload_event::create_before_unload_event_for_create_even
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::drag_event::DragEvent;
-use crate::html::environments::realm_of_cell;
+use crate::html::environments::create_a_new_javascript_realm;
 use crate::html::exports::create_storage_event_for_create_event;
 use crate::html::hash_change_event::create_hash_change_event_for_create_event;
 use crate::html::history::History;
@@ -112,7 +114,7 @@ use crate::html::sanitizer_configuration::{
 };
 use crate::html::storage::{Storage, StorageType};
 use crate::html::visibility_state::VisibilityState;
-use crate::html::window::{set_associated_document, window_open_steps};
+use crate::html::window::{create_window, set_associated_document, window_open_steps};
 use crate::navigation_timing::performance_navigation_timing::{
     NavigationTimingType, PerformanceNavigationTiming, create_the_navigation_timing_entry,
 };
@@ -171,11 +173,7 @@ unsafe extern "C" {
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
     /// A new Document whose relevant global object is `window`.
-    fn web_dom_document_create_for_navigation(
-        navigation_params: *mut c_void,
-        window: *mut c_void,
-        is_html_document: bool,
-    ) -> *mut c_void;
+    fn web_dom_document_create_in_window(window: *mut c_void, is_html_document: bool) -> *mut c_void;
     /// Sets the members of the Document that create_and_initialize() does not set itself.
     fn web_dom_document_initialize_from_navigation_params(document: *mut c_void, navigation_params: *mut c_void);
     fn web_extensions_document_was_created(document: *mut c_void, navigation_params: *mut c_void);
@@ -499,8 +497,32 @@ impl CppDocument {
         unsafe { self.embedder_cell(DocumentCell::AncestorOriginsList) }
     }
 
+    /// A new Document whose relevant global object is `window`.
+    pub(crate) fn create_in_window(window: &CppWindow, is_html_document: bool) -> Self {
+        // SAFETY: The window is live, and LibWeb returns a live Document.
+        unsafe { Self::from_raw(web_dom_document_create_in_window(window.as_ptr(), is_html_document)) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
+    pub(crate) fn set_ancestor_origins_list(&self, list: Ref<DOMStringList>) {
+        // SAFETY: The cell is that of a DOMStringList.
+        unsafe { self.set_embedder_cell(DocumentCell::AncestorOriginsList, list) };
+    }
+
+    /// https://dom.spec.whatwg.org/#document-custom-element-registry
+    pub(crate) fn set_custom_element_registry(&self, registry: Ref<CustomElementRegistry>) {
+        // SAFETY: The registry is live, and a Document is only used on the main thread.
+        unsafe {
+            dom_bindings::set_custom_element_registry_of_document(
+                OnMainThreadByContract::new(),
+                self.cell(),
+                RawCustomElementRegistry::from_raw(cell_into_abi(registry)),
+            );
+        }
+    }
+
     /// https://html.spec.whatwg.org/multipage/dom.html#ancestor-origins-list-creation-steps
-    fn ancestor_origins_list_creation_steps(&self, vm: &Vm) -> Ref<DOMStringList> {
+    pub(crate) fn ancestor_origins_list_creation_steps(&self, vm: &Vm) -> Ref<DOMStringList> {
         // 1. Let ancestorOrigins be document's internal ancestor origin objects list.
         // SAFETY: A Document is only used on the main thread.
         let ancestor_origins = dom_bindings::document_internal_ancestor_origin_objects_list(
@@ -2459,6 +2481,8 @@ pub struct DocumentInitializationAbi<'a> {
     fetch_timing_info: *mut c_void,
     /// Its content type is a string that LibWeb hands over.
     body_info: ResponseBodyInfoAbi,
+    /// Null if the document reuses a window.
+    cross_origin_isolation_mode_of_new_window: Option<&'a CrossOriginIsolationMode>,
     sandboxing_flags: SandboxingFlagSet,
     redirect_count: u16,
     navigation_timing_type: u8,
@@ -2476,6 +2500,7 @@ unsafe fn create_and_initialize(
     is_html_document: bool,
     content_type: Utf16FlyString,
     navigation_params: &CppNavigationParams,
+    browsing_context: Option<BrowsingContextRef>,
     window_to_reuse: Option<CppWindow>,
     initialization: DocumentInitializationAbi<'_>,
 ) -> CppDocument {
@@ -2539,11 +2564,24 @@ unsafe fn create_and_initialize(
         //    customizations:
         //    - For the global object, create a new Window object.
         //    - For the global this binding, use browsingContext's WindowProxy object.
-        let realm_execution_context = navigation_params.create_window_realm();
+        let window_proxy = browsing_context
+            .and_then(BrowsingContextRef::window_proxy)
+            .expect("the navigation obtained a browsing context, which has a WindowProxy");
+        let cross_origin_isolation_mode = *initialization
+            .cross_origin_isolation_mode_of_new_window
+            .expect("the document has a new window");
+        // SAFETY: The new Window is live, and the browsing context keeps its WindowProxy alive.
+        let realm_execution_context = unsafe {
+            create_a_new_javascript_realm(
+                vm,
+                cross_origin_isolation_mode == CrossOriginIsolationMode::None,
+                create_window(),
+                Some(window_proxy),
+            )
+        };
 
         // 6. Set window to the global object of realmExecutionContext's Realm component.
-        // SAFETY: The cell is a live RealmExecutionContext.
-        let window = window_from_global_object(unsafe { realm_of_cell(realm_execution_context) }.global_object())
+        let window = window_from_global_object(realm_execution_context.realm().global_object())
             .expect("the global object of the realm is a Window");
 
         // 7. Let topLevelCreationURL be creationURL.
@@ -2556,8 +2594,10 @@ unsafe fn create_and_initialize(
 
         // 10. Set up a window environment settings object with creationURL, realmExecutionContext, navigationParams's
         //     reserved environment, topLevelCreationURL, and topLevelOrigin.
-        // SAFETY: create_window_realm() returned the cell.
-        unsafe { navigation_params.set_up_a_window_environment_settings_object(realm_execution_context) };
+        // SAFETY: The realm execution context is that of the new Window.
+        unsafe {
+            navigation_params.set_up_a_window_environment_settings_object(realm_execution_context.as_non_null().cast());
+        };
         window
     };
     let settings = window.relevant_settings_object();
@@ -2617,14 +2657,7 @@ unsafe fn create_and_initialize(
     //     about base URL: navigationParams's about base URL
     //     allow declarative shadow roots: true
     //     custom element registry: A new CustomElementRegistry object.
-    // SAFETY: The navigation params and the window are live, and LibWeb returns a live Document.
-    let document = unsafe {
-        CppDocument::from_raw(web_dom_document_create_for_navigation(
-            navigation_params.as_ptr(),
-            window.as_ptr(),
-            is_html_document,
-        ))
-    };
+    let document = CppDocument::create_in_window(&window, is_html_document);
     let main_thread = on_main_thread(vm);
     dom_bindings::set_document_content_type(main_thread, document.cell(), content_type);
     // SAFETY: Guaranteed by the caller.
@@ -2663,15 +2696,7 @@ unsafe fn create_and_initialize(
         DocumentLoadingFlag::AllowDeclarativeShadowRoots,
         true,
     );
-    let registry = CustomElementRegistry::create(vm, Some(document.clone()), false);
-    // SAFETY: The registry is live.
-    unsafe {
-        dom_bindings::set_custom_element_registry_of_document(
-            main_thread,
-            document.cell(),
-            RawCustomElementRegistry::from_raw(cell_into_abi(registry)),
-        );
-    }
+    document.set_custom_element_registry(CustomElementRegistry::create(vm, Some(document.clone()), false));
 
     // AD-HOC: Pull out the Last-Modified header for use in the lastModified property.
     // rfc9110, 8.8.2: The Last-Modified header field must be in GMT time zone.
@@ -2715,13 +2740,7 @@ unsafe fn create_and_initialize(
 
     // 18. Set document's ancestor origins list to the result of running the ancestor origins list creation steps given
     //     document.
-    // SAFETY: The cell is that of a DOMStringList.
-    unsafe {
-        document.set_embedder_cell(
-            DocumentCell::AncestorOriginsList,
-            document.ancestor_origins_list_creation_steps(vm),
-        );
-    }
+    document.set_ancestor_origins_list(document.ancestor_origins_list_creation_steps(vm));
 
     // 19. Run CSP initialization for a Document given document.
     // NB: No directive has an initialization algorithm that does anything for a Document. The sandbox directive sets
@@ -2831,6 +2850,7 @@ unsafe fn create_and_initialize(
 #[unsafe(no_mangle)]
 unsafe extern "C" fn web_dom_document_create_and_initialize(
     navigation_params: &LentCppCell<cpp_class::NavigationParams>,
+    browsing_context: Option<BrowsingContextRef>,
     window_to_reuse: Option<&LentCppCell<cpp_class::Window>>,
     is_html_document: bool,
     content_type: LentUtf16FlyString<'_>,
@@ -2843,6 +2863,7 @@ unsafe extern "C" fn web_dom_document_create_and_initialize(
             is_html_document,
             content_type.to_utf16_fly_string(),
             &CppNavigationParams::from_lent(navigation_params),
+            browsing_context,
             window_to_reuse.map(CppWindow::from_lent),
             initialization,
         )

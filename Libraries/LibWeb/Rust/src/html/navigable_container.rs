@@ -36,6 +36,7 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -53,9 +54,6 @@ unsafe extern "C" {
     /// Performs the URL and history update steps given the active document of the content navigable of `container` and
     /// `url`, a URL::FFI::RustUrl, for the creation of the navigable.
     fn web_html_navigable_container_perform_url_and_history_update_steps(container: RawNodeRef, url: *const c_void);
-    /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
-    /// top-level browsing context, and returns the document, which keeps the browsing context.
-    fn web_html_create_a_new_browsing_context_and_document(embedder: RawNodeRef) -> RawNodeRef;
     /// Returns a new navigable, initialized given a new document state and `parent`. `target_name` is the raw
     /// word of the navigable target name, or 0 for null.
     fn web_html_create_and_initialize_a_child_navigable(
@@ -217,8 +215,7 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
 
     // 3. Let browsingContext and document be the result of creating a new browsing context and document given element's
     //    node document, element, and group.
-    // SAFETY: The element is live.
-    let document = unsafe { web_html_create_a_new_browsing_context_and_document(element) };
+    let document = hooks::create_a_new_browsing_context_and_document(main_thread, element);
 
     // 4. Let targetName be null.
     let mut target_name = None;

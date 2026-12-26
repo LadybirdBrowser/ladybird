@@ -17,8 +17,6 @@ use crate::html::navigable::CppNavigable;
 unsafe extern "C" {
     fn web_html_navigation_params_navigable(navigation_params: *mut c_void) -> *mut c_void;
     fn web_html_navigation_params_response(navigation_params: *mut c_void) -> *mut c_void;
-    /// Returns the realm execution context of a new Window for the browsing context that the navigation obtained.
-    fn web_html_navigation_params_create_window_realm(navigation_params: *mut c_void) -> NonNull<c_void>;
     fn web_html_navigation_params_set_up_a_window_environment_settings_object(
         navigation_params: *mut c_void,
         realm_execution_context: NonNull<c_void>,
@@ -56,19 +54,12 @@ impl CppNavigationParams {
         self.0.as_ptr()
     }
 
-    /// The realm execution context of a new Window for the browsing context that the navigation obtained, whose agent
-    /// cluster is as the initialization of the document says.
-    pub(crate) fn create_window_realm(&self) -> NonNull<c_void> {
-        // SAFETY: The navigation params are live, and LibWeb returns a live RealmExecutionContext cell.
-        unsafe { web_html_navigation_params_create_window_realm(self.0.as_ptr()) }
-    }
-
-    /// Sets up the settings object of a realm of create_window_realm(), as the initialization of the document says.
+    /// Sets up the settings object of the realm of a new Window, as the initialization of the document says.
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
     ///
     /// # Safety
     ///
-    /// `realm_execution_context` must be a live cell that create_window_realm() returned.
+    /// `realm_execution_context` must be the live cell of the RealmExecutionContext of a new Window.
     pub(crate) unsafe fn set_up_a_window_environment_settings_object(&self, realm_execution_context: NonNull<c_void>) {
         // SAFETY: The navigation params are live, and the rest is guaranteed by the caller.
         unsafe {

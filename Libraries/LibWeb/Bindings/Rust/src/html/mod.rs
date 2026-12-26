@@ -32,6 +32,8 @@ pub(crate) mod before_unload_event;
 #[cfg(not(test))]
 pub(crate) mod broadcast_channel;
 #[cfg(not(test))]
+pub(crate) mod browsing_context;
+#[cfg(not(test))]
 pub(crate) mod callback_map;
 #[cfg(not(test))]
 pub(crate) mod canvas_bitmap;

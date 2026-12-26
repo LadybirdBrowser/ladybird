@@ -27,7 +27,7 @@ use crate::stage::MainThread;
 use crate::svg::animation::begin_timelines_once_loaded;
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
-fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // 1. Let window be document's relevant global object.
     run(main_thread, document, Operation::AssociateWindow);
 
@@ -78,7 +78,7 @@ pub extern "C" fn rust_html_make_active(document: EntryNode<'_>) {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-finish-loading
-pub(super) fn completely_finish_loading(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let core = document.document_core();
 
     run(main_thread, document, Operation::ForgetNavigationFetch);

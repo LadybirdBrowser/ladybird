@@ -231,7 +231,7 @@ use crate::html::aria_role;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::{ReflectedElementAttribute, ReflectedElementsAttribute, ReflectedTarget};
 use crate::html::autocomplete as html_autocomplete;
-use crate::html::browsing_context::BrowsingContextRef;
+use crate::html::browsing_context::{self, BrowsingContextRef};
 use crate::html::button;
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
@@ -259,6 +259,7 @@ use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::declarative_refresh;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
+use crate::html::document_activation;
 use crate::html::file_input;
 pub use crate::html::file_input::FileListOps;
 pub use crate::html::file_input::register_file_list_ops;
@@ -4848,6 +4849,30 @@ pub fn document_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_r
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
 pub fn document_fallback_base_url(cx: impl OnMainThread, document: &NodeCell) -> liburl_rust::Url {
     node(cx, document).document_object().fallback_base_url()
+}
+
+/// https://html.spec.whatwg.org/multipage/browsers.html#determining-the-creation-sandboxing-flags
+pub fn determine_the_creation_sandboxing_flags(
+    cx: impl OnMainThread,
+    browsing_context: BrowsingContextRef,
+    embedder: Option<&NodeCell>,
+) -> SandboxingFlagSet {
+    browsing_context::determine_the_creation_sandboxing_flags(
+        browsing_context,
+        embedder.map(|embedder| node(cx, embedder)),
+    )
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
+pub fn make_active(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    document_activation::make_active(&mut main_thread, document);
+}
+
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-finish-loading
+pub fn completely_finish_loading(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    document_activation::completely_finish_loading(&mut main_thread, document);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active

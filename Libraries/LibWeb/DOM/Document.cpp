@@ -298,6 +298,7 @@ struct DocumentInitializationABI {
     RustFFI::OriginList* internal_ancestor_origin_objects_list;
     Fetch::Infrastructure::FetchTimingInfo* fetch_timing_info;
     ResourceTiming::ResponseBodyInfoABI body_info;
+    HTML::CrossOriginIsolationMode const* cross_origin_isolation_mode_of_new_window;
     HTML::SandboxingFlagSet sandboxing_flags;
     u16 redirect_count;
     u8 navigation_timing_type;
@@ -309,11 +310,16 @@ struct DocumentInitializationABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/dom/document.rs.
-Document* web_dom_document_create_and_initialize(HTML::NavigationParams const&, HTML::Window* window_to_reuse, bool is_html_document, FlatPtr content_type, DocumentInitializationABI);
+Document* web_dom_document_create_and_initialize(HTML::NavigationParams const&, HTML::BrowsingContext*, HTML::Window* window_to_reuse, bool is_html_document, FlatPtr content_type, DocumentInitializationABI);
 
-// Called by Bindings/Rust/src/dom/document.rs.
-Document* web_dom_document_create_for_navigation(HTML::NavigationParams const&, HTML::Window&, bool is_html_document);
+// Called by Bindings/Rust/src/dom/document.rs and Bindings/Rust/src/html/browsing_context.rs.
+Document* web_dom_document_create_in_window(HTML::Window&, bool is_html_document);
 void web_dom_document_initialize_from_navigation_params(Document&, HTML::NavigationParams const&);
+RustFFI::OriginList* web_dom_document_internal_ancestor_origin_objects_list_creation_steps(Document&, Element* embedder);
+void web_dom_document_initialize_for_a_new_browsing_context(Document&, HTML::BrowsingContext&, Element* embedder, HTML::CrossProcessId const& id);
+void web_dom_document_set_policy_container_to_a_clone(Document&, Document const& creator);
+void web_dom_document_set_opener_policy_to_that_of_the_top_level(Document&, Document const& creator);
+void web_dom_document_mark_as_ready_for_post_load_tasks(Document&);
 }
 
 GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString const& content_type, HTML::NavigationParams const& navigation_params, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery)
@@ -324,10 +330,11 @@ GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString cons
     auto about_base_url = navigation_params.about_base_url.map(to_rust);
     auto referrer = initialization.referrer.map(to_rust);
     auto fetch_timing_info = navigation_params.fetch_timing_info;
+    auto const* new_window = initialization.window.get_pointer<HTML::NewWindow>();
 
     GC::Ptr<Document> document;
     URL::RustIntegration::lend_origin_to_ffi(initialization.origin, [&](URL::FFI::FfiOrigin const& origin) {
-        document = web_dom_document_create_and_initialize(navigation_params, navigation_params.window_to_reuse.ptr(), type == Type::HTML, content_type.raw_identity(),
+        document = web_dom_document_create_and_initialize(navigation_params, navigation_params.browsing_context.ptr(), navigation_params.window_to_reuse.ptr(), type == Type::HTML, content_type.raw_identity(),
             {
                 .unsafe_navigation_start_time = navigation_params.unsafe_navigation_start_time.has_value() ? &navigation_params.unsafe_navigation_start_time.value() : nullptr,
                 .creation_url = &creation_url,
@@ -337,6 +344,7 @@ GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString cons
                 .internal_ancestor_origin_objects_list = origin_list_to_rust(initialization.internal_ancestor_origin_objects_list),
                 .fetch_timing_info = fetch_timing_info.leak_ref(),
                 .body_info = ResourceTiming::response_body_info_to_abi(navigation_params.response->body_info()),
+                .cross_origin_isolation_mode_of_new_window = new_window ? &new_window->cross_origin_isolation_mode : nullptr,
                 .sandboxing_flags = initialization.sandboxing_flags,
                 .redirect_count = initialization.redirect_count,
                 .navigation_timing_type = to_underlying(navigation_params.navigation_timing_type),
@@ -351,12 +359,56 @@ GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString cons
     return *document;
 }
 
-Document* web_dom_document_create_for_navigation(HTML::NavigationParams const& navigation_params, HTML::Window& window, bool is_html_document)
+Document* web_dom_document_create_in_window(HTML::Window& window, bool is_html_document)
 {
-    auto document = Document::create<HTML::HTMLDocument>(navigation_params.browsing_context->page(), window);
+    auto document = Document::create<HTML::HTMLDocument>(HTML::relevant_settings_object(window).page(), window);
     document->set_window(window);
     document->set_document_type(is_html_document ? Document::Type::HTML : Document::Type::XML);
     return document.ptr();
+}
+
+RustFFI::OriginList* web_dom_document_internal_ancestor_origin_objects_list_creation_steps(Document& document, Element* embedder)
+{
+    // NB: embedder's node document is document's container document.
+    if (embedder) {
+        auto& container_document = embedder->document();
+        VERIFY(container_document.is_fully_active());
+
+        // AD-HOC: A document that was not created in a browsing context, such as the document of an SVG image, has no
+        //         list. We treat it as a document without ancestors.
+        document.set_container_document_origins(ContainerDocumentOrigins {
+            .origin = container_document.origin(),
+            .internal_ancestor_origin_objects_list = container_document.internal_ancestor_origin_objects_list().value_or({}),
+        });
+    }
+    auto iframe_referrer_policy = HTML::determine_iframe_element_referrer_policy(embedder);
+    return origin_list_to_rust(internal_ancestor_origin_objects_list_creation_steps(document.origin(), document.container_document_origins(), iframe_referrer_policy));
+}
+
+void web_dom_document_initialize_for_a_new_browsing_context(Document& document, HTML::BrowsingContext& browsing_context, Element* embedder, HTML::CrossProcessId const& id)
+{
+    document.set_id(id);
+    document.set_quirks_mode(QuirksMode::Yes);
+    document.set_browsing_context(browsing_context);
+    document.set_permissions_policy(HTML::create_a_permissions_policy(as_if<HTML::NavigableContainer>(embedder), document.origin()));
+}
+
+void web_dom_document_set_policy_container_to_a_clone(Document& document, Document const& creator)
+{
+    document.set_policy_container(creator.policy_container()->clone());
+}
+
+void web_dom_document_set_opener_policy_to_that_of_the_top_level(Document& document, Document const& creator)
+{
+    // NB: The active document of creator's top-level browsing context is the top-level traversable's active document,
+    //     which the traversable answers for a document hosted in another process.
+    VERIFY(creator.navigable());
+    document.set_opener_policy(creator.navigable()->top_level_traversable()->active_document_opener_policy());
+}
+
+void web_dom_document_mark_as_ready_for_post_load_tasks(Document& document)
+{
+    document.set_ready_for_post_load_tasks(true);
 }
 
 void web_dom_document_initialize_from_navigation_params(Document& document, HTML::NavigationParams const& navigation_params)

@@ -2122,6 +2122,9 @@ void web_html_canvas_element_did_change_dimensions(Node* canvas);
 void web_html_canvas_element_finalize(Node* canvas);
 }
 
+// Defined in Bindings/Rust/src/html/browsing_context.rs.
+extern "C" Node* web_html_create_the_browsing_context_and_document_of_a_container(Node* embedder);
+
 extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
 
 void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::SelectPickerItem> picker_items, u64 request_id, double* anchor)
@@ -2275,6 +2278,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .track_element_parent_changed = web_rust_html_track_element_parent_changed,
         .canvas_dimensions_changed = web_html_canvas_element_did_change_dimensions,
         .finalize_canvas = web_html_canvas_element_finalize,
+        .create_a_new_browsing_context_and_document = web_html_create_the_browsing_context_and_document_of_a_container,
     },
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
