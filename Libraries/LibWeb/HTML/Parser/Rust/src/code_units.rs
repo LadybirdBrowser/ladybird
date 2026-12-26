@@ -236,7 +236,6 @@ impl CodeUnits {
         }
     }
 
-    /// Appends a code point. A surrogate is replaced with U+FFFD REPLACEMENT CHARACTER.
     #[inline(always)]
     pub fn push_code_point(&mut self, code_point: u32) {
         if let Self::Latin1(code_units) = self
@@ -255,15 +254,7 @@ impl CodeUnits {
         let Self::Utf16(code_units) = self else {
             unreachable!();
         };
-        match code_point {
-            0xD800..=0xDFFF => code_units.push(0xFFFD),
-            0..=0xFFFF => code_units.push(code_point as u16),
-            _ => {
-                let offset = code_point - 0x10000;
-                code_units.push(0xD800 | (offset >> 10) as u16);
-                code_units.push(0xDC00 | (offset & 0x3FF) as u16);
-            }
-        }
+        ak::unicode_utils::code_point_to_utf16(code_point, |unit| code_units.push(unit));
     }
 }
 
@@ -339,12 +330,11 @@ mod tests {
         assert!(matches!(string, CodeUnits::Latin1(_)));
         string.push_code_point(0x2014);
         string.push_code_point(0x1f600);
-        string.push_code_point(0xd83d);
         string.push_ascii_str("ok");
         string.push_slice(Utf16View::Latin1(b"\xe9"));
         string.push_slice(Utf16View::Utf16(&code_units("\u{2014}")));
         assert!(matches!(string, CodeUnits::Utf16(_)));
-        assert_eq!(string, "a\u{e9}\u{2014}\u{1f600}\u{fffd}ok\u{e9}\u{2014}");
+        assert_eq!(string, "a\u{e9}\u{2014}\u{1f600}ok\u{e9}\u{2014}");
         string.clear();
         string.push_slice(Utf16View::Latin1(b"a"));
         assert!(matches!(string, CodeUnits::Latin1(_)));

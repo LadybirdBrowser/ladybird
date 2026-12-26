@@ -23,5 +23,12 @@
 
         div.innerHTML = attributeMarkup;
         dumpText("innerHTML attribute", div.firstChild.getAttribute("title"));
+
+        div.innerHTML = `<!--${textMarkup}--><textarea>${textMarkup}</textarea>`;
+        dumpText("innerHTML comment", div.firstChild.data);
+        dumpText("innerHTML textarea", div.lastChild.value);
+
+        div.innerHTML = "&#xD800;A&#xDC00;";
+        dumpText("Numeric character references", div.textContent);
     });
 </script>

@@ -744,20 +744,16 @@ impl HtmlTokenizer {
 
     #[inline(always)]
     fn code_point_at(&self, offset: usize) -> Option<(u32, usize)> {
-        let limit = self.fast_scan_limit();
         let first = self.input.get(offset)?;
-        if is_utf16_high_surrogate(first) {
-            if offset + 1 < limit {
-                let second = self.input.code_unit_at(offset + 1);
-                if is_utf16_low_surrogate(second) {
-                    return Some((decode_utf16_surrogate_pair(first, second), 2));
-                }
+        if is_utf16_high_surrogate(first) && offset + 1 < self.fast_scan_limit() {
+            let second = self.input.code_unit_at(offset + 1);
+            if is_utf16_low_surrogate(second) {
+                return Some((decode_utf16_surrogate_pair(first, second), 2));
             }
-            return Some((0xFFFD, 1));
         }
-        if is_utf16_low_surrogate(first) {
-            return Some((0xFFFD, 1));
-        }
+        // https://html.spec.whatwg.org/multipage/parsing.html#parse-error-surrogate-in-input-stream
+        // Such code points are parsed as-is and usually, where parsing rules don't apply any additional
+        // restrictions, make their way into the DOM.
         Some((u32::from(first), 1))
     }
 

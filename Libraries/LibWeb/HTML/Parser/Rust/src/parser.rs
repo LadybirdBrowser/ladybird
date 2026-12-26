@@ -5189,11 +5189,8 @@ impl PendingText {
     }
 
     fn push_code_point(&mut self, code_point: u32, input: &CodeUnits) {
-        let Some(character) = char::from_u32(code_point) else {
-            return;
-        };
         self.copy_input_run(input);
-        self.code_units.extend_from_slice(character.encode_utf16(&mut [0; 2]));
+        ak::unicode_utils::code_point_to_utf16(code_point, |unit| self.code_units.push(unit));
     }
 
     fn push_input_run(&mut self, run: InputRun, input: &CodeUnits) {

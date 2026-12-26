@@ -1,0 +1,7 @@
+DOMParser text: length=7, codePoints=feff,d800,41,dc00,42,1f600
+innerHTML text: length=7, codePoints=feff,d800,41,dc00,42,1f600
+DOMParser attribute: length=7, codePoints=feff,d800,41,dc00,42,1f600
+innerHTML attribute: length=7, codePoints=feff,d800,41,dc00,42,1f600
+innerHTML comment: length=7, codePoints=feff,d800,41,dc00,42,1f600
+innerHTML textarea: length=7, codePoints=feff,d800,41,dc00,42,1f600
+Numeric character references: length=3, codePoints=fffd,41,fffd
