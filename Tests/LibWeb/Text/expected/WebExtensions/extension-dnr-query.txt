@@ -1,0 +1,6 @@
+repeated: ?bare&keep=%2f%20z&TL=es
+last: none
+absent: ?first=1=2&&last
+ordered: ?z=one&z=three&z=3&a%20b=6&a+%7E%26=%C3%A9+%21%3F%2B%25&x=two
+new query: ?z=one&a+%7E%26=%C3%A9+%21%3F%2B%25&x=two
+after rejected updates: ?z=one&z=three&z=3&a%20b=6&a+%7E%26=%C3%A9+%21%3F%2B%25&x=two

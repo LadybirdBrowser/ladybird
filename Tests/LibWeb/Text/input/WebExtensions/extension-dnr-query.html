@@ -1,0 +1,61 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script src="dnr-rules.js"></script>
+<script>
+    promiseTest(async () => {
+        const { update, unload } = await loadRulesExtension();
+        const token = crypto.randomUUID();
+        const source = await httpTestServer().createEcho("GET", `/${token}/post`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store" },
+        });
+        const redirect = (queryTransform, extra) => update("updateDynamicRules", [{
+            id: 1,
+            action: { type: "redirect", redirect: { transform: { queryTransform, ...extra } } },
+            condition: { urlFilter: token, resourceTypes: ["xmlhttprequest"] },
+        }]);
+        const report = async (label, query) => {
+            const response = await fetch(source + query);
+            println(`${label}: ${response.url.slice(source.length) || "none"}`);
+        };
+
+        // Remove a translation override without changing unrelated parameters.
+        await redirect({ removeParams: ["tl"] });
+        await report("repeated", "?tl=fr&bare&keep=%2f%20z&tl=de&TL=es");
+        await report("last", "?tl=fr");
+        await report("absent", "?first=1=2&&last");
+        const param = (key, value, replaceOnly) => ({ key, value, replaceOnly });
+        await redirect({
+            removeParams: ["x", "a b"],
+            addOrReplaceParams: [
+                param("z", "one"),
+                param("x", "two"),
+                param("z", "three", true),
+                param("missing", "ignored", true),
+                param("a ~&", "é !?+%"),
+            ],
+        });
+        // The redirected URL also matches. Removing and re-adding x puts it last on the second pass.
+        const query = "?x=0&z=1&z=2&z=3&x=4&a+b=5&a%20b=6";
+        await report("ordered", query);
+        await report("new query", "");
+        for (const invalid of [
+            [], { typo: true }, { removeParams: ["x", 1] }, { addOrReplaceParams: "a" },
+            { addOrReplaceParams: [{ key: "x" }] }, { addOrReplaceParams: [param("x", 1)] },
+            { addOrReplaceParams: [param("x", "y", "true")] },
+            { addOrReplaceParams: [{ key: "x", value: "y", unknown: true }] },
+        ]) {
+            try {
+                await redirect(invalid);
+                println(`accepted invalid query edit: ${JSON.stringify(invalid)}`);
+            } catch {}
+        }
+        try {
+            await redirect({}, { query: "" });
+            println("accepted both query and queryTransform");
+        } catch {}
+        await report("after rejected updates", query);
+        await unload();
+    });
+</script>

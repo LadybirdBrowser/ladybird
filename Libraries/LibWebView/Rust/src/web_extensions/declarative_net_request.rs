@@ -715,6 +715,16 @@ impl Rule {
         fill_fields(&mut action["redirect"], REDIRECT_FIELDS);
         if let Some(transform) = action["redirect"].get_mut("transform") {
             fill_fields(transform, transform::FIELDS);
+            if let Some(query) = transform.get_mut("queryTransform") {
+                fill_fields(query, transform::QUERY_FIELDS);
+                if let Some(entries) = query.get_mut("addOrReplaceParams").and_then(Value::as_array_mut) {
+                    for entry in entries {
+                        if entry["replaceOnly"].is_null() {
+                            entry["replaceOnly"] = Value::Bool(false);
+                        }
+                    }
+                }
+            }
         }
         for key in ["requestHeaders", "responseHeaders"] {
             if let Some(headers) = action[key].as_array_mut() {

@@ -56,6 +56,14 @@ async function checkRules() {
     const target = saved.action.redirect;
     lines.push(`redirect: ${target.extensionPath}, ${target.url}, ${target.transform}, ${target.regexSubstitution}`);
     await api.updateSessionRules({ removeRuleIds: [4], addRules: [saved] });
+    const transform = { queryTransform: { addOrReplaceParams: [{ key: "name", value: "new" }] } };
+    redirect.action.redirect = { transform };
+    await api.updateSessionRules({ removeRuleIds: [4], addRules: [redirect] });
+    const [transformed] = await api.getSessionRules();
+    const { path, query, queryTransform } = transformed.action.redirect.transform;
+    lines.push(
+        `transform: ${path}, ${query}, ${queryTransform.removeParams}, ${queryTransform.addOrReplaceParams[0].replaceOnly}`
+    );
     await api.updateSessionRules({ removeRuleIds: [4] });
     const block = { id: 2, action: { type: "block" }, condition: { urlFilter: `/dnr-block-*-${token}|` } };
     await api.updateSessionRules({
