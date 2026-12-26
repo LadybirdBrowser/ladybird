@@ -1922,6 +1922,40 @@
         return { ...rest, url: resolveExtensionPageURL(url) };
     }
 
+    function windowCreateArguments(isChrome) {
+        const keys = [
+            "allowScriptsToClose",
+            "cookieStoreId",
+            "focused",
+            "height",
+            "incognito",
+            "left",
+            "state",
+            "tabId",
+            "titlePreface",
+            "top",
+            "type",
+            "url",
+            "width",
+        ];
+        if (isChrome) call(ArrayPrototypePush, keys, "setSelfAsOpener");
+        return atMostArguments("windows.create", 1, args => {
+            if (args[0] == null) return [null];
+            const details = navigationProperties(queryObject(args, "windows.create", keys, "createData"));
+            if (isChrome && details.setSelfAsOpener != null) {
+                if (typeof details.setSelfAsOpener !== "boolean")
+                    throw new TypeErrorConstructor("setSelfAsOpener must be a boolean");
+                if (details.setSelfAsOpener) throw new ErrorConstructor("setSelfAsOpener is not supported");
+            }
+            return [details];
+        });
+    }
+
+    function windowUpdateArguments(args) {
+        const keys = ["drawAttention", "focused", "height", "left", "state", "titlePreface", "top", "width"];
+        return [args[0], queryObject([args[1]], "windows.update", keys, "updateInfo")];
+    }
+
     function tabNavigationArguments(method, isChrome) {
         const create = method === "create";
         const keys = create
@@ -3486,9 +3520,9 @@
             getCurrent: windowsFunction("getCurrent"),
             getLastFocused: windowsFunction("getLastFocused"),
             getAll: windowsFunction("getAll"),
-            create: windowsFunction("create", args => [navigationProperties(args[0] ?? null)]),
-            update: windowsFunction("update", firstTwoArguments),
-            remove: windowsFunction("remove", firstArgument, nothing),
+            create: windowsFunction("create", windowCreateArguments(isChrome)),
+            update: windowsFunction("update", atMostArguments("windows.update", 2, windowUpdateArguments)),
+            remove: windowsFunction("remove", atMostArguments("windows.remove", 1, firstArgument), nothing),
             onCreated: windowsEvent("onCreated"),
             onRemoved: windowsEvent("onRemoved"),
             onFocusChanged: windowsEvent("onFocusChanged"),
