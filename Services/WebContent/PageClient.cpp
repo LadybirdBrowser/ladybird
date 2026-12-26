@@ -74,6 +74,7 @@
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/WebDriver/Input.h>
 #include <LibWebCommon/WebView/Debugger.h>
+#include <LibWebCommon/WebView/PageTitle.h>
 #include <LibWebCommon/WebView/ZoomLevel.h>
 #include <WebContent/ConnectionFromClient.h>
 #include <WebContent/DevToolsIndexedDB.h>
@@ -1164,7 +1165,7 @@ void PageClient::set_maximum_frames_per_second(double maximum_frames_per_second)
 
 void PageClient::page_did_change_title(Utf16String const& title)
 {
-    client().async_did_change_title(m_id, title);
+    client().async_did_change_title(m_id, WebView::truncate_page_title(title));
 }
 
 void PageClient::page_did_update_editing_history_state(bool can_undo, bool can_redo)
