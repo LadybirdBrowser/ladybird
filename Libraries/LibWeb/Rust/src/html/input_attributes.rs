@@ -67,6 +67,7 @@ use crate::html::input_state::INPUT_FACT_VALUE_MODE_VALUE;
 use crate::html::input_state::facts;
 use crate::html::input_state::sanitize_value;
 use crate::html::input_state::type_state;
+use crate::html::pickers::close_picker_of_previous_type;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::radio_button_group;
@@ -429,6 +430,7 @@ fn update_rendering_and_behavior_to_type_state(
     new_state: u8,
 ) {
     close_data_list_suggestions(main_thread, input);
+    close_picker_of_previous_type(main_thread, input);
 
     // NB: A focused input changing type can change whether it is sensitive, such as a password field.
     let focused_area = focused_area(input.document());

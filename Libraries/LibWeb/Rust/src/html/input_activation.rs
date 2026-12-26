@@ -264,7 +264,9 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
         // 5. Otherwise, update the file selection for element.
         // NB: The page runs the steps after the prompt once it closes, see HTML::did_select_files().
         set_is_open(input, true);
-        hooks::show_picker(main_thread, input, InputPicker::File);
+        if !hooks::show_picker(main_thread, input, InputPicker::File) {
+            set_is_open(input, false);
+        }
     }
     // 6. Otherwise, the user agent should show the relevant user interface for selecting a value for element, in the
     //    way it normally would when the user interacts with the control.

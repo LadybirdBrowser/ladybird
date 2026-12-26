@@ -22,7 +22,7 @@ use super::state::{PageState, PageStateRef};
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::{WeakCppDocument, document_of};
+use crate::dom::document::{CppDocument, WeakCppDocument, document_of};
 
 unsafe extern "C" {
     /// Has the client show the items below the element, and answers where, in CSS pixels. The client answers with the
@@ -62,6 +62,13 @@ impl ShownPicker {
         let target = self.target.get()?;
         // SAFETY: The target is an element.
         unsafe { DomNode::from_ptr(target.as_ptr()) }
+    }
+
+    /// The document that the target is in, or where the target is gone, the one that it opened the picker in.
+    fn document(&self, vm: &Vm) -> Option<CppDocument> {
+        self.target()
+            .map(|target| document_of(vm, target.cell()))
+            .or_else(|| self.document.get())
     }
 }
 
@@ -117,7 +124,46 @@ impl Pickers {
 }
 
 impl PageState {
+    /// Closes the color, date, or file picker that shows, without an answer.
+    fn withdraw_picker(&self, vm: &Vm, document: &CppDocument) {
+        // The client's answer then finds no picker, and runs no script.
+        if let Some(input) = self.pickers.shown.take().and_then(|shown| shown.target()) {
+            pickers::picker_withdrawn(on_main_thread(vm), input.cell());
+        }
+        // SAFETY: The document is live.
+        unsafe { web_page_client_withdraw_picker(document.as_ptr()) };
+    }
+
+    /// Closes the picker that shows, whichever it is, without an answer.
+    fn close_shown_picker(&self, vm: &Vm, document: &CppDocument) {
+        if self.pickers.shows_select() {
+            self.select_dropdown_closed(vm, self.select_dropdown_request_id(), None);
+            // SAFETY: The document is live.
+            unsafe { web_page_client_close_select_dropdown(document.as_ptr()) };
+        } else {
+            self.withdraw_picker(vm, document);
+        }
+    }
+
+    /// Closes the picker that shows, if its document is no longer fully active. That document may be destroyed only some
+    /// time after its frame was removed, and until then, its picker must not block another one.
+    fn close_picker_of_inactive_document(&self, vm: &Vm, document: &CppDocument) {
+        let is_inactive = self.pickers.shown.borrow().as_ref().is_some_and(|shown| {
+            // The options in a drop-down box are of no use without its element.
+            if matches!(shown.picker, Picker::Select) && shown.target().is_none() {
+                return true;
+            }
+            shown
+                .document(vm)
+                .is_none_or(|document_of_picker| !document_of_picker.is_fully_active())
+        });
+        if is_inactive {
+            self.close_shown_picker(vm, document);
+        }
+    }
+
     fn show_picker(&self, vm: &Vm, input: DomNode, picker: InputPicker) -> bool {
+        self.close_picker_of_inactive_document(vm, &document_of(vm, input.cell()));
         // NB: Where another picker is showing, no picker opens for this input.
         if self.pickers.shown.borrow().is_some() {
             return self.pickers.shows_for(input);
@@ -163,16 +209,8 @@ impl PageState {
         picker_items: Span<'_, SelectPickerItem>,
         items: Vec<SelectItem>,
     ) -> bool {
+        self.close_picker_of_inactive_document(vm, &document_of(vm, element.cell()));
         let pickers = &self.pickers;
-        // A picker left pending by a select that's gone, or by one in a document that's no longer fully active, blocks
-        // nothing: That select can't take the choice.
-        if pickers.shows_select() {
-            let target = pickers.shown.borrow().as_ref().and_then(ShownPicker::target);
-            if target.is_none_or(|target| !document_of(vm, target.cell()).is_fully_active()) {
-                pickers.take_select();
-            }
-        }
-
         // The select whose picker shows sends its options again when they change.
         let updates_the_picker = pickers.shows_select() && pickers.shows_for(element);
         if !updates_the_picker && pickers.shown.borrow().is_some() {
@@ -274,6 +312,26 @@ pub extern "C" fn web_page_show_picker(input: &NodeCell, picker: InputPicker) ->
     PageState::of_document(&document_of(vm, input)).show_picker(vm, input.into(), picker)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_page_close_input_picker(input: &NodeCell, even_a_file_picker: bool) {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, input);
+    let page = PageState::of_document(&document);
+    let closes = page
+        .pickers
+        .shown
+        .borrow()
+        .as_ref()
+        .is_some_and(|shown| match shown.picker {
+            Picker::Color { .. } | Picker::Date { .. } => true,
+            Picker::File => even_a_file_picker,
+            Picker::Select => false,
+        });
+    if closes && page.pickers.shows_for(input.into()) {
+        page.withdraw_picker(vm, &document);
+    }
+}
+
 /// # Safety
 ///
 /// The items must hold strings, which pass to Rust.
@@ -316,30 +374,14 @@ pub extern "C" fn web_page_close_picker_of_destroyed_document(document: &NodeCel
     let vm = Vm::of_this_thread();
     let document = document_of(vm, document);
     let page = PageState::of_document(&document);
-    let (target, document_of_picker) = match &*page.pickers.shown.borrow() {
-        Some(shown) => (shown.target(), shown.document.get()),
+    let document_of_picker = match &*page.pickers.shown.borrow() {
+        Some(shown) => shown.document(vm),
         None => return,
     };
-    // NB: The target may be gone, or in another document by now.
-    let document_of_picker = target
-        .map(|target| document_of(vm, target.cell()))
-        .or(document_of_picker);
     if document_of_picker.is_some_and(|document| !document.has_been_destroyed()) {
         return;
     }
-    if page.pickers.shows_select() {
-        page.select_dropdown_closed(vm, page.select_dropdown_request_id(), None);
-        // SAFETY: The document is live.
-        unsafe { web_page_client_close_select_dropdown(document.as_ptr()) };
-        return;
-    }
-    // The client's answer then finds no picker, and runs no script.
-    page.pickers.shown.take();
-    if let Some(input) = target {
-        pickers::picker_withdrawn(on_main_thread(vm), input.cell());
-    }
-    // SAFETY: The document is live.
-    unsafe { web_page_client_withdraw_picker(document.as_ptr()) };
+    page.close_shown_picker(vm, &document);
 }
 
 #[unsafe(no_mangle)]
