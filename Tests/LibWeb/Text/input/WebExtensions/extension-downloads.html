@@ -96,6 +96,9 @@
         println(`invalid error: ${await search({ error: "bad" })}`);
         println(`search non-finite limit: ${await search({ limit: Infinity })}`);
         println(`erase non-finite size: ${await call("erase", { id: first, totalBytes: NaN })}`);
+        println(`search with a Date: ${await search(new Date())}`);
+        println(`erase with a Map: ${await call("erase", new Map([["id", first]]))}`);
+        println(`erase with extra argument: ${await call("eraseWithExtraArgument", { id: first })}`);
         println(`search with limit 0: ${(await call("search", { id: first, limit: 0 })).length}`);
         const removed = await call("erase", { query: [token, "blob", "-(1).txt"], orderBy: null });
         println(`erase: ${JSON.stringify(removed) === JSON.stringify([first])}`);

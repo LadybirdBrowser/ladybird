@@ -18,6 +18,8 @@ addEventListener("message", async event => {
                 ...options,
                 url: URL.createObjectURL(new Blob([text], { type })),
             });
+        } else if (call === "eraseWithExtraArgument") {
+            result = await browser.downloads.erase(args, {});
         } else {
             result = await browser.downloads[call](args);
         }
