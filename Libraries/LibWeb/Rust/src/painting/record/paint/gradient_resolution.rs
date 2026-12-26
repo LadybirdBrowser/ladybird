@@ -497,7 +497,7 @@ fn resolve_color_stop_positions(
                 .transition_hint
                 .unwrap_or(resolved_color_stops[run_start].position);
             i += 1;
-            while i < color_stop_list.len() - 1 && !color_stop_has_position(&resolved_color_stops[i]) {
+            while i < resolved_color_stops.len() - 1 && !color_stop_has_position(&resolved_color_stops[i]) {
                 i += 1;
             }
             let run_end = i;
