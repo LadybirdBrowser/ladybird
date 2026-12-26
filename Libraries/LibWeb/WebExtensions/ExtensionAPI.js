@@ -1895,6 +1895,42 @@
         return query;
     }
 
+    // Firefox resolves relative URLs against the extension document making the call. The Hub
+    // still checks which URLs the extension may use, and reports malformed URLs to the caller.
+    function resolveExtensionPageURL(url) {
+        if (typeof url !== "string") return url;
+        try {
+            return new URLConstructor(url, globalObject.location.href).href;
+        } catch {
+            return url;
+        }
+    }
+
+    // Leave the caller's array untouched and pass other values on to the Hub for type checking.
+    function mapArgumentArray(values, convert) {
+        if (!ArrayIsArray(values)) return values;
+        const result = [];
+        for (let i = 0, count = values.length; i < count; ++i) call(ArrayPrototypePush, result, convert(values[i]));
+        return result;
+    }
+
+    function navigationProperties(properties) {
+        if (!isPlainObject(properties)) return properties;
+        const { url, ...rest } = properties;
+        // windows.create() can open a list of URLs.
+        if (ArrayIsArray(url)) return { ...rest, url: mapArgumentArray(url, resolveExtensionPageURL) };
+        return { ...rest, url: resolveExtensionPageURL(url) };
+    }
+
+    function createTabOrWindowArguments(args) {
+        return [navigationProperties(args[0] ?? null)];
+    }
+
+    function updateTabArguments(args) {
+        const normalized = normalizeTabArguments(args);
+        return [normalized[0], navigationProperties(normalized[1])];
+    }
+
     function normalizeTabQuery(args) {
         return [queryObject(args, "tabs.query", bootstrap.tabQueryKeys)];
     }
@@ -3284,8 +3320,8 @@
             query: tabsFunction("query", normalizeTabQuery),
             get: tabsFunction("get"),
             getCurrent: tabsFunction("getCurrent", () => [], undefinedForNull),
-            create: tabsFunction("create"),
-            update: tabsFunction("update", normalizeTabArguments),
+            create: tabsFunction("create", createTabOrWindowArguments),
+            update: tabsFunction("update", updateTabArguments),
             remove: tabsFunction("remove"),
             reload: tabsFunction("reload", normalizeTabArguments),
             discard: tabsFunction("discard", firstArgument, null, isChrome),
@@ -3387,7 +3423,7 @@
             getCurrent: windowsFunction("getCurrent"),
             getLastFocused: windowsFunction("getLastFocused"),
             getAll: windowsFunction("getAll"),
-            create: windowsFunction("create"),
+            create: windowsFunction("create", createTabOrWindowArguments),
             update: windowsFunction("update", firstTwoArguments),
             remove: windowsFunction("remove", firstArgument, nothing),
             onCreated: windowsEvent("onCreated"),

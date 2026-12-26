@@ -73,7 +73,7 @@ const answer = answer => {
         if (request.tab !== undefined) fields.push(`tab ${tabName(request.tab)}`);
         if (request.kind === "update" || request.kind === "close") fields.push(`window ${windowName(request.window)}`);
         if (request.kind === "pin") fields.push(`pinned ${request.pinned}`);
-        if (request.urls.length) fields.push(`urls ${request.urls}`);
+        if (request.urls.length) fields.push(`urls ${request.urls}`.replaceAll(location.origin, "<base>"));
         for (const key of ["state", "left", "top", "width", "height"])
             if (request[key] !== undefined) fields.push(`${key} ${request[key]}`);
         if (request.titlePreface !== undefined) fields.push(`prefix ${JSON.stringify(request.titlePreface)}`);
@@ -144,6 +144,10 @@ const answer = answer => {
     report(
         `create with a tab: ${windowName(created.id)}, tabs ${describeTabs(created.tabs)}, focused ${created.focused}`
     );
+    // A window can open several URLs at once. Check what the UI would receive.
+    await play(browser.windows.create({ url: ["one.html", "../two.html", "/three.html"] }), () => ({
+        error: "Skip opening the window",
+    }));
     const popup = await play(
         browser.windows.create({ url: "https://a.example/", type: "panel", width: 50, top: 20, titlePreface: "[1] " }),
         async () => {
