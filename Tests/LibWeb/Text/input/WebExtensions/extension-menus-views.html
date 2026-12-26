@@ -13,7 +13,9 @@
             await internals.reportWindowForTesting(JSON.stringify({ window: null, tabs: ["this"], current: 0 }));
             const clickError = await internals.clickExtensionAction(id);
             if (clickError) throw new Error(clickError);
-            println(JSON.stringify(await nextMessage(message => message.view === "sidebar")));
+            const { overrides, ...sidebar } = await nextMessage(message => message.view === "sidebar");
+            println(JSON.stringify(sidebar));
+            for (const line of overrides) println(line);
             frame.contentWindow.postMessage("prepare-popup", "*");
             await nextMessage(message => message === "popup-ready");
             const openError = await internals.openExtensionPopup(id);

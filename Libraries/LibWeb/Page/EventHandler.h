@@ -162,7 +162,7 @@ private:
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
 
     EventResult finish_pointer_input(EventResult, PointerInputOutcome const&, u32 button, u32 modifiers, Optional<RemoteInputEventTarget>* remote_target);
-    void show_context_menu(ContextMenu const&, unsigned modifiers);
+    void show_context_menu(ContextMenu const&, unsigned modifiers, String extension_options);
 
     void note_hover_may_be_stale();
     bool has_committed_root_box() const;

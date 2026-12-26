@@ -1,2 +1,19 @@
 {"view":"sidebar","titles":["sidebar"],"shown":["sidebar",["sidebar"],true],"clicked":["sidebar","sidebar",true]}
+API: function, function, undefined
+invalid overrides rejected synchronously: 11/11
+outside dispatch: undefined
+ordinary: page,all, sidebar, ["sidebar",false,null,null]
+clicked sidebar: ["sidebar",false,null,null]
+tab: tab, Tab,sidebar moz-extension://*/*, ["sidebar",true,null,true]
+clicked Tab: ["sidebar",true,null,true]
+keyboard: tab, Tab,sidebar moz-extension://*/*, ["sidebar",true,null,true]
+clicked Tab: ["sidebar",true,null,true]
+last call wins: bookmark, Bookmark,sidebar moz-extension://*/*, ["sidebar",true,"toolbar_____",null]
+clicked Bookmark: ["sidebar",true,"toolbar_____",null]
+after cancellation: page,all, sidebar, ["sidebar",false,null,null]
+clicked sidebar: ["sidebar",false,null,null]
+show defaults: page,all, sidebar, ["sidebar",false,null,null]
+clicked sidebar: ["sidebar",false,null,null]
+own items: page,all, sidebar, ["sidebar",false,null,null]
+clicked sidebar: ["sidebar",false,null,null]
 {"view":"popup","titles":["popup"],"shown":["popup",["popup"],true],"clicked":["popup","popup",true]}

@@ -4526,10 +4526,10 @@ void WebContentPage::did_change_title(Utf16String title)
     }
 }
 
-void WebContentPage::did_request_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id)
+void WebContentPage::did_request_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::ContextMenuForInputEventsTarget for_input_events_target, Optional<Utf16String> misspelled_word, Optional<u64> text_fragment_generation_id, String extension_options)
 {
     if (auto target = view_position(local_root_id, content_position); target.has_value()) {
-        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id);
+        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id, move(extension_options));
         target->view.did_request_page_context_menu({}, *this, target->position, for_input_events_target, move(misspelled_word), text_fragment_generation_id);
     }
 }
@@ -4554,18 +4554,18 @@ void WebContentPage::did_request_page_translation_for_testing(String target_lang
     view().page_translation().translate_for_testing({}, move(target_language));
 }
 
-void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, String link_text, unsigned, Utf16String selected_text, Optional<u64> text_fragment_generation_id, Optional<ByteString> download_filename)
+void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, String link_text, unsigned, Utf16String selected_text, Optional<u64> text_fragment_generation_id, Optional<ByteString> download_filename, String extension_options)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));
     if (!verified_navigation.has_value())
         return;
     if (auto target = view_position(local_root_id, content_position); target.has_value()) {
-        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id, move(link_text));
+        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id, move(extension_options), move(link_text));
         target->view.did_request_link_context_menu({}, *this, target->position, verified_navigation.release_value(), move(download_filename), selected_text, text_fragment_generation_id);
     }
 }
 
-void WebContentPage::did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, String link_text, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings request_settings)
+void WebContentPage::did_request_image_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, String link_text, unsigned, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings request_settings, String extension_options)
 {
     auto verified_navigation = navigation_from_page(client(), move(navigation));
     if (!verified_navigation.has_value())
@@ -4575,12 +4575,12 @@ void WebContentPage::did_request_image_context_menu(Web::HTML::CrossProcessId lo
     if (link_navigation.has_value())
         verified_link_navigation = navigation_from_page(client(), link_navigation.release_value());
     if (auto target = view_position(local_root_id, content_position); target.has_value()) {
-        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id, move(link_text));
+        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id, move(extension_options), move(link_text));
         target->view.did_request_image_context_menu({}, *this, target->position, verified_navigation.release_value(), image_can_be_copied, move(verified_link_navigation), move(link_download_filename), move(image_mime_type), request_settings);
     }
 }
 
-void WebContentPage::did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, ByteString, unsigned, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation, Web::HTML::ResourceRequestSettings request_settings)
+void WebContentPage::did_request_media_context_menu(Web::HTML::CrossProcessId local_root_id, Web::HTML::CrossProcessId navigable_id, Gfx::IntPoint content_position, ByteString, unsigned, Web::MediaContextMenu menu, Optional<Web::HTML::PreparedNavigationDescriptor> navigation, Web::HTML::ResourceRequestSettings request_settings, String extension_options)
 {
     Optional<NavigationFromPage> verified_navigation;
     if (navigation.has_value()) {
@@ -4589,7 +4589,7 @@ void WebContentPage::did_request_media_context_menu(Web::HTML::CrossProcessId lo
             return;
     }
     if (auto target = view_position(local_root_id, content_position); target.has_value()) {
-        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id);
+        ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id, move(extension_options));
         target->view.did_request_media_context_menu({}, *this, target->position, move(menu), move(verified_navigation), request_settings);
     }
 }

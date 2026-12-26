@@ -44,6 +44,7 @@ const commands = {
     },
     async create() {
         report(`same API: ${browser.menus.onClicked === browser.contextMenus.onClicked}`);
+        report(`override without permission: ${typeof browser.menus.overrideContext}`);
         report(`page: ${browser.menus.create({ id: "page", title: "Page item", onclick: onclick("page") })}`);
         await new Promise(resolve =>
             chrome.contextMenus.create({ id: "link", title: "Open %s", contexts: ["link", "selection"] }, resolve)

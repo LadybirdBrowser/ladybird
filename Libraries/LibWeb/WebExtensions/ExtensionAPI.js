@@ -27,7 +27,8 @@
     decodeMessage,
     requestSites,
     currentWindowId,
-    compileTabUrlFilter
+    compileTabUrlFilter,
+    overrideContextMenu
 ) {
     "use strict";
 
@@ -3410,6 +3411,7 @@
             if (hasPermission(menuNames[i]) || (menuNames[i] === "contextMenus" && hasPermission("menus")))
                 api[menuNames[i]] = buildMenus(isChrome);
         }
+        if (api.menus && hasPermission("menus.overrideContext")) api.menus.overrideContext = overrideMenuContext;
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
         if (manifest.commands !== null && typeof manifest.commands === "object") {
@@ -3508,6 +3510,38 @@
             // NB: The Hub names a namespace before those inside it.
             parent[path[path.length - 1]] = settings;
         }
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/overrideContext
+    // The choice is synchronous and belongs to the contextmenu event being dispatched.
+    function overrideMenuContext(...args) {
+        const { context, showDefaults, tabId, bookmarkId } = queryObject(
+            args,
+            "menus.overrideContext",
+            ["context", "showDefaults", "tabId", "bookmarkId"],
+            "contextOptions"
+        );
+        if (showDefaults != null && typeof showDefaults !== "boolean")
+            throw new TypeErrorConstructor("showDefaults must be a boolean");
+        if (context != null && context !== "tab" && context !== "bookmark")
+            throw new TypeErrorConstructor("Unknown menu context");
+        if (context != null && showDefaults)
+            throw new ErrorConstructor(`Property "showDefaults" cannot be used with context "${context}"`);
+        if (tabId != null && (!NumberIsInteger(tabId) || tabId < 0))
+            throw new TypeErrorConstructor("tabId must be a non-negative integer");
+        if (bookmarkId != null && (typeof bookmarkId !== "string" || bookmarkId === ""))
+            throw new TypeErrorConstructor("bookmarkId must be a non-empty string");
+        if (context === "tab") {
+            if (!tabId) throw new ErrorConstructor('Property "tabId" is required for context "tab"');
+            if (!hasPermission("tabs")) throw new ErrorConstructor('The "tab" context requires the "tabs" permission.');
+        } else if (tabId) throw new ErrorConstructor('Property "tabId" can only be used with context "tab"');
+        if (context === "bookmark") {
+            if (!bookmarkId) throw new ErrorConstructor('Property "bookmarkId" is required for context "bookmark"');
+            if (!hasPermission("bookmarks"))
+                throw new ErrorConstructor('The "bookmark" context requires the "bookmarks" permission.');
+        } else if (bookmarkId)
+            throw new ErrorConstructor('Property "bookmarkId" can only be used with context "bookmark"');
+        overrideContextMenu(JSONStringify({ context, showDefaults, tabId, bookmarkId }));
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus

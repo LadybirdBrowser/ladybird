@@ -27,6 +27,7 @@ mod slider_drag;
 mod wheel;
 
 pub(crate) use capture::{has_pointer_capture, release_pointer_capture, set_pointer_capture};
+pub(crate) use context_menu::override_context_menu;
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -332,6 +333,9 @@ type Contacts = HashMap<i32, Gc<EmbedderCell<Pointer>>>;
 #[derive(Trace)]
 pub(crate) struct Pointers {
     active_document: NodeSlot,
+    /// Present only during the dispatch of the contextmenu event for the browser's menu.
+    #[gc(untraced)]
+    context_menu_event: Cell<Option<context_menu::ContextMenuEvent>>,
     mouse: Pointer,
     contacts: GcRefCell<Contacts>,
     legacy_mouse: LegacyMouse,
@@ -375,6 +379,7 @@ impl Pointers {
         active_document_slot.set(active_document);
         Self {
             active_document: active_document_slot,
+            context_menu_event: Cell::new(None),
             mouse: Pointer::new(PointerProperties::OF_MOUSE),
             contacts: GcRefCell::default(),
             legacy_mouse: LegacyMouse::default(),

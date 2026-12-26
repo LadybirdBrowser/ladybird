@@ -1,4 +1,6 @@
 create without an ID: menus.create requires an id for non-persistent background scripts.
+The "tab" context requires the "tabs" permission.
+The "bookmark" context requires the "bookmarks" permission.
 page: Page, All
     shown: {"menuIds":["page","all"],"contexts":["page","all"],"viewType":"tab","editable":false,"frameId":0}
 link without host access: All

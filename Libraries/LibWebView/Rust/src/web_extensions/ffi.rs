@@ -1620,11 +1620,15 @@ const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
 /// and the ID of the frame of the document that the menu is for, if that is not the page. It also
 /// has "documentUrls", the URLs of the documents that the link, the media and the selected text may come from, and
 /// "tabId", the ID of the tab of the menu.
-fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
+fn menu_context<'a>(json: &'a Value, extension: &FfiExtension) -> Option<MenuContext<'a>> {
     let string = |key: &str| json.get(key).and_then(Value::as_str);
+    // Only the extension that owns the document gets its URL when it overrides the context.
+    let original_view_url = string("originalViewUrl").filter(|url| url.starts_with(&extension.base_url));
     if let Some(id) = string("bookmarkId") {
         return Some(MenuContext {
             location: MenuLocation::Bookmark(id),
+            view_type: string("viewType"),
+            original_view_url,
             ..Default::default()
         });
     }
@@ -1635,6 +1639,7 @@ fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
             _ => MenuLocation::Page,
         },
         view_type: string("viewType"),
+        original_view_url,
         page_url: string("pageUrl")?,
         frame_url: string("frameUrl"),
         frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),
@@ -1722,7 +1727,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
             .flatten()
             .and_then(|json| {
                 let menus = extension.menus.as_ref()?;
-                let context = menu_context(&json)?;
+                let context = menu_context(&json, extension)?;
                 if !offers_items_in(extension, &context) {
                     return None;
                 }
@@ -1770,7 +1775,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         ) else {
             return;
         };
-        let Some(context) = menu_context(&json) else {
+        let Some(context) = menu_context(&json, extension) else {
             return;
         };
         if !offers_items_in(extension, &context) {
@@ -1785,7 +1790,9 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         }
         // NB: As in other browsers, a click that counts is a user action on the extension for the tab, but only for the
         //     page that the menu was shown for, if the tab still shows a page of its origin.
+        //     An extension's own document choosing a tab for the menu cannot confer this grant.
         if let Some(tab_id) = json.get("tabId").and_then(Value::as_u64)
+            && json.get("originalViewUrl").is_none()
             && web_origin(&tab_url).is_some_and(|origin| web_origin(context.page_url) == Some(origin))
         {
             extension.grant_active_tab(tab_id, context.page_url);

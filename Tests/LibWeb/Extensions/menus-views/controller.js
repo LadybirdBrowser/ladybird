@@ -1,6 +1,7 @@
 const { browserAction, menus, runtime, sidebarAction } = browser;
 browserAction.onClicked.addListener(() => sidebarAction.open());
 runtime.onMessage.addListener(message => {
+    if (message === "current-tab") return browser.tabs.getCurrent();
     parent.postMessage(message, "*");
 });
 addEventListener("message", async ({ data }) => {

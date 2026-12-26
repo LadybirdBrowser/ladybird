@@ -50,7 +50,19 @@ const commands = {
                 resolve(browser.runtime.lastError?.message)
             )
         );
-        return [`create without an ID: ${error}`];
+        const lines = [`create without an ID: ${error}`];
+        for (const options of [
+            { context: "tab", tabId: 1 },
+            { context: "bookmark", bookmarkId: "toolbar_____" },
+        ]) {
+            try {
+                browser.menus.overrideContext(options);
+                lines.push("missing permission accepted");
+            } catch (error) {
+                lines.push(error.message);
+            }
+        }
+        return lines;
     },
     async update() {
         return [

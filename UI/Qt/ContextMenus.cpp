@@ -413,16 +413,27 @@ static void remove_extension_actions(QMenu& menu, QList<QAction*> const& actions
     }
 }
 
-void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation location, Vector<WebView::ExtensionMenu> const& menus, u64 request_id)
+void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation location, Vector<WebView::ExtensionMenu> const& menus, u64 request_id, Optional<String> overriding_extension)
 {
     auto view_id = view.view_id();
     auto start = menu.actions().size();
-    auto for_button = location == ExtensionMenuLocation::Button;
+    auto add_items = [view_id, location, overriding_extension = move(overriding_extension)](QMenu& menu, WebView::ExtensionMenu const& extension_menu) {
+        if (overriding_extension != extension_menu.extension_id)
+            return add_extension_menu(menu, view_id, location == ExtensionMenuLocation::Button, extension_menu);
+        // An extension that supplied the context of its menu puts its own items first, ungrouped.
+        auto start = menu.actions().size();
+        add_extension_menu_items(menu, view_id, extension_menu.items);
+        menu.addSeparator();
+        auto added = menu.actions().sliced(start);
+        if (start)
+            menu.insertActions(menu.actions().first(), added);
+        return added;
+    };
     HashMap<String, QList<QAction*>> actions;
     for (auto const& extension_menu : menus)
-        actions.set(extension_menu.extension_id, add_extension_menu(menu, view_id, for_button, extension_menu));
+        actions.set(extension_menu.extension_id, add_items(menu, extension_menu));
 
-    view.on_refresh_extension_menu = [menu = QPointer<QMenu>(&menu), view_id, request_id, for_button, actions = move(actions)](u64 id, WebView::ExtensionMenu const& extension_menu) mutable {
+    view.on_refresh_extension_menu = [menu = QPointer<QMenu>(&menu), request_id, add_items = move(add_items), actions = move(actions)](u64 id, WebView::ExtensionMenu const& extension_menu) mutable {
         if (!menu || request_id != id)
             return;
 
@@ -434,7 +445,7 @@ void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation lo
             remove_extension_actions(*menu, *old);
         }
         if (!extension_menu.items.is_empty()) {
-            auto added = add_extension_menu(*menu, view_id, for_button, extension_menu);
+            auto added = add_items(*menu, extension_menu);
             if (next)
                 menu->insertActions(next, added);
             actions.set(extension_menu.extension_id, move(added));
@@ -482,8 +493,8 @@ static QMenu& create_menu_for_request(WebContentView& view, ContextMenuRequest c
 
 QMenu& create_context_menu(WebContentView& view, ContextMenuRequest const& request)
 {
-    auto& menu = create_menu_for_request(view, request);
-    add_extension_menus(menu, view, ExtensionMenuLocation::Page, request.extension_menus, request.id);
+    auto& menu = request.hide_default_items ? *new QMenu(&view) : create_menu_for_request(view, request);
+    add_extension_menus(menu, view, ExtensionMenuLocation::Page, request.extension_menus, request.id, request.overriding_extension);
     return menu;
 }
 

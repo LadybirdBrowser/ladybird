@@ -155,6 +155,8 @@ struct ContextMenu {
     CSSPixelPoint visual_viewport_position;
     CSSPixelPoint viewport_position;
     bool is_opened_by_mouse;
+    // The raw word of the UTF-16 JSON of an extension's menu override, or 0. finish_pointer_input() takes it.
+    FlatPtr extension_options;
 };
 
 struct ContextMenuTarget {

@@ -12,6 +12,7 @@
 #include <AK/NeverDestroyed.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
@@ -19,6 +20,7 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ViewImplementation.h>
+#include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView::ExtensionMenus {
@@ -31,6 +33,8 @@ struct ShownItem {
 // The last context menu of a view: what it is for, as JSON, and the items of extensions in it, by their IDs.
 struct ShownMenu {
     u64 request_id { 0 };
+    // The menu can belong to a sidebar while describing a tab that the sidebar represents.
+    u64 subject_view_id { 0 };
     HashTable<u64> notified_extensions;
     String context_json;
     HashMap<u64, ShownItem> items;
@@ -74,6 +78,8 @@ struct RequestingDocument {
     URL::URL url;
     Optional<u64> frame_id;
     String link_text;
+    u64 extension_load_serial { 0 };
+    String extension_options;
 };
 
 static HashMap<u64, RequestingDocument>& requesting_documents()
@@ -82,7 +88,7 @@ static HashMap<u64, RequestingDocument>& requesting_documents()
     return *documents;
 }
 
-void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page, Web::HTML::CrossProcessId navigable_id, String link_text)
+void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page, Web::HTML::CrossProcessId navigable_id, String extension_options, String link_text)
 {
     // NB: A page names only a document it hosts, so the menu is for one of its own documents, or for none.
     auto navigable = page.hosted_navigable(navigable_id);
@@ -93,7 +99,24 @@ void page_will_request_context_menu(ViewImplementation& view, WebContentPage con
     Optional<u64> frame_id;
     if (!navigable->is_top_level_traversable())
         frame_id = navigable->extension_frame_id();
-    requesting_documents().set(view.view_id(), { .page_id = page.id(), .url = navigable->active_document_url(), .frame_id = frame_id, .link_text = move(link_text) });
+    RequestingDocument document {
+        .page_id = page.id(),
+        .url = navigable->active_document_url(),
+        .frame_id = frame_id,
+        .link_text = move(link_text),
+        .extension_options = {},
+    };
+    // Only the extension's own documents can override a menu. Remember which load made
+    // the request in case the extension is replaced while waiting for the selected text.
+    static constexpr size_t max_menu_options_size = 16 * KiB;
+    if (!extension_options.is_empty() && extension_options.bytes().size() <= max_menu_options_size) {
+        auto extension = page.client().hosted_extension();
+        if (extension && navigable->active_document().extension_uuid() == extension->uuid()) {
+            document.extension_load_serial = extension->load_serial();
+            document.extension_options = move(extension_options);
+        }
+    }
+    requesting_documents().set(view.view_id(), move(document));
 }
 
 // The URLs of the documents of the view's tab that the page hosts.
@@ -173,10 +196,11 @@ void refresh(Extension const& extension)
 }
 
 // The items of each loaded extension for the context, or of the one extension, which the view keeps.
-static Vector<ExtensionMenu> build(ViewImplementation& view, JsonObject const& context, u64 request_id, Optional<StringView> only_extension_id = {})
+static Vector<ExtensionMenu> build(ViewImplementation& view, JsonObject const& context, u64 request_id, Optional<StringView> only_extension_id = {}, Optional<ViewImplementation&> target_tab = {})
 {
+    auto& subject = target_tab.has_value() ? *target_tab : view;
     auto context_json = context.serialized();
-    ShownMenu shown { .request_id = request_id, .notified_extensions = {}, .context_json = context_json, .items = {}, .menus = {} };
+    ShownMenu shown { .request_id = request_id, .subject_view_id = subject.view_id(), .notified_extensions = {}, .context_json = context_json, .items = {}, .menus = {} };
     Vector<ExtensionMenu> menus;
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->is_loaded() || !extension->may_run_in(view.is_private()) || (only_extension_id.has_value() && extension->id() != *only_extension_id))
@@ -186,7 +210,7 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, JsonObject const& c
             shown.notified_extensions.set(extension->load_serial());
             auto arguments = context.has("bookmarkId"sv)
                 ? MUST(String::formatted("[{}]", *contents.on_shown_json))
-                : MUST(String::formatted("[{},{}]", *contents.on_shown_json, ExtensionTabs::tab_json(*extension, view).value_or("null"_string)));
+                : MUST(String::formatted("[{},{}]", *contents.on_shown_json, ExtensionTabs::tab_json(*extension, subject).value_or("null"_string)));
             WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "menus.onShown"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         }
         auto menu = make_menu(shown, *extension, contents.items_json);
@@ -196,6 +220,15 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, JsonObject const& c
     shown.menus = menus;
     shown_menus().set(view.view_id(), move(shown));
     return menus;
+}
+
+static RefPtr<Extension> loaded_extension(u64 load_serial)
+{
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (extension->load_serial() == load_serial && extension->is_loaded())
+            return extension;
+    }
+    return {};
 }
 
 static Optional<StringView> menu_view_type(ViewImplementation const& view)
@@ -213,7 +246,53 @@ static Optional<StringView> menu_view_type(ViewImplementation const& view)
     return {};
 }
 
-Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/overrideContext
+// An extension may replace its document's menu with its own items, or with the items for
+// a tab or bookmark, including those of other extensions. Recheck permissions in the Hub.
+static Optional<Vector<ExtensionMenu>> override_menu(ViewImplementation& view, ContextMenuRequest& request, RequestingDocument const& document, JsonObject& context)
+{
+    auto extension = loaded_extension(document.extension_load_serial);
+    if (!extension || !extension->may_run_in(view.is_private()) || !extension->has_api_permission("menus"sv) || !extension->has_api_permission("menus.overrideContext"sv))
+        return {};
+    auto options = JsonValue::from_string(document.extension_options);
+    if (options.is_error() || !options.value().is_object())
+        return {};
+    auto const& object = options.value().as_object();
+    auto type = object.get_string("context"sv);
+    if (!type.has_value()) {
+        request.overriding_extension = extension->id();
+        request.hide_default_items = !object.get_bool("showDefaults"sv).value_or(false);
+        return {};
+    }
+
+    Optional<ViewImplementation&> tab;
+    if (*type == "tab"sv && extension->has_api_permission("tabs"sv)) {
+        auto id = object.get_u64("tabId"sv);
+        if (!id.has_value())
+            return {};
+        tab = ViewImplementation::find_view_by_id(*id);
+        if (!tab.has_value() || !ExtensionTabs::is_tab_of(*extension, *tab) || tab->is_private() != view.is_private())
+            return {};
+        context.set("location"sv, "tab"sv);
+        context.set("tabId"sv, *id);
+        context.set("pageUrl"sv, tab->deferred_first_load().value_or(tab->url()).serialize());
+        context.set("documentUrls"sv, JsonArray {});
+    } else if (*type == "bookmark"sv && extension->has_api_permission("bookmarks"sv)) {
+        auto bookmark_id = object.get_string("bookmarkId"sv);
+        if (!bookmark_id.has_value() || bookmark_id->is_empty())
+            return {};
+        context.set("bookmarkId"sv, *bookmark_id);
+    } else {
+        return {};
+    }
+
+    request.overriding_extension = extension->id();
+    request.hide_default_items = true;
+    context.set("originalViewUrl"sv, document.url.serialize());
+    return build(view, context, request.id, {}, tab);
+}
+
+Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     forget_menu(view);
     auto requesting_document = requesting_documents().take(view.view_id());
@@ -223,6 +302,10 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
     Optional<Web::PageId> requesting_page_id;
     JsonObject context;
     context.set("viewType"sv, *view_type);
+    if (requesting_document.has_value() && !requesting_document->extension_options.is_empty()) {
+        if (auto menus = override_menu(view, request, *requesting_document, context); menus.has_value())
+            return menus.release_value();
+    }
     context.set("pageUrl"sv, view.url().serialize());
     if (requesting_document.has_value()) {
         requesting_page_id = requesting_document->page_id;
@@ -269,6 +352,8 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
         context.set("selectionText"sv, MUST(String::from_utf8(selection.unicode_substring_view(0, min(selection.length(), max_selection_length)).as_string())));
     }
     context.set("editable"sv, request.is_editable);
+    if (request.hide_default_items && request.overriding_extension.has_value())
+        return build(view, context, request.id, *request.overriding_extension);
     return build(view, context, request.id);
 }
 
@@ -294,15 +379,6 @@ Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, StringView boo
     JsonObject context;
     context.set("bookmarkId"sv, bookmark_id);
     return build(view, context, 0);
-}
-
-static RefPtr<Extension> loaded_extension(u64 load_serial)
-{
-    for (auto const& extension : Application::extension_registry().extensions()) {
-        if (extension->load_serial() == load_serial && extension->is_loaded())
-            return extension;
-    }
-    return {};
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/OnClickData
@@ -335,7 +411,10 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     // NB: The user may have let the extension out of private windows since the menu was made.
     if (!extension || !extension->may_run_in(view.is_private()))
         return "The extension of the item is gone"_string;
-    auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json, view.url());
+    auto subject = ViewImplementation::find_view_by_id(shown->subject_view_id);
+    if (!subject.has_value() || subject->is_private() != view.is_private())
+        return "The tab of the menu is gone"_string;
+    auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json, subject->url());
     if (!info_json.has_value())
         return "The item is gone"_string;
     auto answer = JsonValue::from_string(*info_json);
@@ -353,7 +432,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     auto object = answer.value().as_array().at(0).as_object();
     object.set("modifiers"sv, modifier_names(modifiers));
     object.set("button"sv, 0);
-    auto tab_json = object.has("bookmarkId"sv) ? Optional<String> {} : ExtensionTabs::tab_json(*extension, view);
+    auto tab_json = object.has("bookmarkId"sv) ? Optional<String> {} : ExtensionTabs::tab_json(*extension, *subject);
     // NB: The third argument tells the document whose onclick of the item runs, as the pages keep their own.
     auto arguments = MUST(String::formatted("[{},{},false]", object.serialized(), tab_json.value_or("null"_string)));
     auto owner_arguments = MUST(String::formatted("[{},{},true]", object.serialized(), tab_json.value_or("null"_string)));

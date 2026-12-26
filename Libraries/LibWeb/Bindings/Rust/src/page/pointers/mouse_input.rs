@@ -603,6 +603,7 @@ impl Pointers {
         outcome: &mut PointerInputOutcome,
     ) {
         // AD-HOC: Allow the user to bypass custom context menus by holding shift, as other browsers do.
+        let mut options = None;
         if input.modifiers & KEY_MODIFIER_SHIFT == 0 {
             // 1. Let menuevent = create a PointerEvent with "contextmenu", target
             // 2. If native is valid, then set MouseEvent attributes from native.
@@ -615,10 +616,12 @@ impl Pointers {
             );
 
             // 3. Let result = dispatch menuevent at target.
+            let (show, menu_options) = self.dispatch_context_menu(|| dispatch(node, &event));
             // 4. If result is true, then show the UA context menu.
-            if !dispatch(node, &event) {
+            if !show {
                 return;
             }
+            options = menu_options;
         }
 
         // AD-HOC: The context menu will consume our mouseup on macOS, as it does in other browsers. Doing this
@@ -634,6 +637,7 @@ impl Pointers {
         if self.is_active_document(document) {
             outcome.context_menu = ContextMenu {
                 is_opened_by_mouse: true,
+                extension_options: options.map_or(0, |json| json.into_raw()),
                 document: document.as_ptr(),
                 target: node.as_ptr(),
                 position: coordinates.visual_viewport,
