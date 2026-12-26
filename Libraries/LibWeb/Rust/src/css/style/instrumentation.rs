@@ -34,27 +34,14 @@ macro_rules! define_counters {
 }
 
 define_counters! {
-    // Typed input deltas, counted by kind. A generic version bump would hide exactly the
-    // distinction that decides how much work a change causes.
-    TreeDeltas => "treeDeltas",
-    TreeDepartureDeltas => "treeDepartureDeltas",
     StyleNodesRetired => "styleNodesRetired",
-    LocalFeatureDeltas => "localFeatureDeltas",
-    StateDeltas => "stateDeltas",
-    ElementDeclarationDeltas => "elementDeclarationDeltas",
-    ProgramDeltas => "programDeltas",
     CascadeTopologyDeltas => "cascadeTopologyDeltas",
-    EnvironmentDeltas => "environmentDeltas",
-    // Raw input records against the unique keys transactions take. Raw mutation count is not the
-    // default work multiplier, and the gap between these two numbers is the evidence for that.
-    RawMutationRecords => "rawMutationRecords",
+    // The elements whose declarations or style inputs a transaction takes, each once.
     NormalizedUniqueKeys => "normalizedUniqueKeys",
     AtomSweeps => "atomSweeps",
     AtomSweepRootSlotsVisited => "atomSweepRootSlotsVisited",
     StyleAtomsReclaimed => "styleAtomsReclaimed",
-    LanguageTextsPublished => "languageTextsPublished",
     CustomPropertyNamesPublished => "customPropertyNamesPublished",
-    SlotAssignedNodeListsPublished => "slotAssignedNodeListsPublished",
 
     // Exclusive transaction intervals. Fused stages retain one name until execution splits.
     TransactionMicroseconds => "transactionMicroseconds",
@@ -87,9 +74,6 @@ define_counters! {
     // Read when counters are read: the reclaimed overlay records a published frame's lease still keeps.
     RetiredAnimationOverlayRecords => "retiredAnimationOverlayRecords",
     ComputedPseudoAssignmentsRemoved => "computedPseudoAssignmentsRemoved",
-
-    // Input intake.
-    ArrivingNodeFactsFolded => "arrivingNodeFactsFolded",
 
     // Style node identity lifecycle.
     StyleNodesAllocated => "styleNodesAllocated",
@@ -166,9 +150,9 @@ mod tests {
     #[test]
     fn peaks_and_totals_accumulate_differently() {
         let counters = Counters::new();
-        counters.add(Counter::RawMutationRecords, 3);
-        counters.add(Counter::RawMutationRecords, 4);
-        assert_eq!(counters.get(Counter::RawMutationRecords), 7);
+        counters.add(Counter::NormalizedUniqueKeys, 3);
+        counters.add(Counter::NormalizedUniqueKeys, 4);
+        assert_eq!(counters.get(Counter::NormalizedUniqueKeys), 7);
     }
 
     #[test]
@@ -176,7 +160,7 @@ mod tests {
         let counters = Counters::new();
         let names: Vec<&'static str> = counters.iter().map(|(name, _)| name).collect();
         assert_eq!(names.len(), COUNTER_COUNT);
-        assert_eq!(names[0], Counter::TreeDeltas.name());
+        assert_eq!(names[0], Counter::StyleNodesRetired.name());
         let mut sorted = names.clone();
         sorted.sort_unstable();
         sorted.dedup();

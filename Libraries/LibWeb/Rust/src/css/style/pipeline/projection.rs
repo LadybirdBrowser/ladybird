@@ -1480,12 +1480,8 @@ impl Projection {
 
     // -- Adoption ------------------------------------------------------------------------------
 
-    /// Take what the host published at a barrier as the rows written, for the next transaction to take, answering
-    /// what the host's writes counted.
-    pub(in crate::css::style) fn adopt(
-        &mut self,
-        publication: ProjectionPublication,
-    ) -> SmallVec<[(super::super::instrumentation::Counter, u64); 4]> {
+    /// Take what the host published at a barrier as the rows written, for the next transaction to take.
+    pub(in crate::css::style) fn adopt(&mut self, publication: ProjectionPublication) {
         let ProjectionPublication {
             rows,
             shadows,
@@ -1497,7 +1493,6 @@ impl Projection {
             written,
             links_written,
             relations_written,
-            counts,
         } = publication;
         self.rows = rows;
         self.shadows = shadows;
@@ -1529,19 +1524,16 @@ impl Projection {
             }
         }
         self.relations_written.extend_from_publication(relations_written);
-        counts
     }
 
     /// Write through the test's own writer, publishing what it wrote to the projection at once, as a host would at
     /// its next barrier.
     #[cfg(test)]
-    pub(in crate::css::style) fn write_for_test<R>(
-        &mut self,
-        write: impl FnOnce(&mut ProjectionWriter) -> R,
-    ) -> (R, SmallVec<[(super::super::instrumentation::Counter, u64); 4]>) {
+    pub(in crate::css::style) fn write_for_test<R>(&mut self, write: impl FnOnce(&mut ProjectionWriter) -> R) -> R {
         let answer = write(&mut self.test_writer);
         let publication = self.test_writer.publish();
-        (answer, self.adopt(publication))
+        self.adopt(publication);
+        answer
     }
 
     /// Note that the links of `node` are written in the transaction to come.
