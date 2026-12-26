@@ -1,0 +1,15 @@
+@styleset calc(4 - 1) -> 3
+@styleset 1 calc(2) 3 -> 1 2 3
+@styleset calc(1.5) calc(0.1) calc(-1) -> 2 0 0
+@styleset calc(6px / 2px) -> 3
+@styleset 2147483648 -> 2147483647
+@styleset 4294967296 -> 2147483647
+@styleset 1 -1 -> invalid
+@styleset 1.5 -> invalid
+@styleset 1 calc(2px) -> invalid
+@styleset calc(2em / 1rem) -> invalid
+@character-variant min(4, 3) calc(4 / 3) -> 3 1
+@character-variant 1 2 calc(3) -> invalid
+@swash calc(8 / 3) -> 3
+@swash calc(1) 3 -> invalid
+@annotation clamp(1, 2, 3) -> 2

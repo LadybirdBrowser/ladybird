@@ -105,7 +105,7 @@ fn parse_symbol(_context: &ParseContext, value: &ComponentValue) -> Option<Style
     })
 }
 
-fn parse_integer_component(
+pub(super) fn parse_integer_component(
     context: &ParseContext,
     value: &ComponentValue,
     accepted_range: NumericRange,
