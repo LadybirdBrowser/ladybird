@@ -272,6 +272,22 @@ fn a_download_to_a_subdirectory_does_not_follow_links() {
 }
 
 #[test]
+#[cfg(windows)]
+fn a_move_to_another_volume_explains_the_folder_requirement() {
+    use windows::Win32::Foundation::ERROR_NOT_SAME_DEVICE;
+
+    let browser = Browser::new();
+    let error = files::move_to_destination(
+        &browser.directory.join("partial"),
+        &browser.directory.join("images/file.bin"),
+        |_, _| Err(std::io::Error::from_raw_os_error(ERROR_NOT_SAME_DEVICE.0 as i32)),
+    )
+    .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::CrossesDevices);
+    assert!(error.to_string().contains("same filesystem"));
+}
+
+#[test]
 fn a_file_that_appeared_is_only_replaced_if_the_user_chose_so() {
     for (may_replace, expected) in [(true, &["file.bin"][..]), (false, &["file (1).bin", "file.bin"])] {
         let mut browser = Browser::new();
