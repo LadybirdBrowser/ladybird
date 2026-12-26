@@ -91,6 +91,17 @@
         }
         println(`search bad state: ${await call(page, "search", { state: "done" })}`);
         println(`erase bad state: ${await call(page, "erase", { state: "done" })}`);
+        // SingleFile checks whether a file already exists by matching the end of its full path.
+        const search = async query => {
+            const result = await call(page, "search", query);
+            return Array.isArray(result) ? result.map(item => relative(item.filename)).join(", ") : result;
+        };
+        println(`by filename: ${await search({ filenameRegex: String.raw`(\\|/)${token}-BLOB\.txt$`, exists: true })}`);
+        const filenameRegex = `${token}-`;
+        println(`by URL, limit 1: ${await search({ filenameRegex, urlRegex: "^BLOB:", limit: 1 })}`);
+        println(`by URL, limit 0: ${await search({ filenameRegex, urlRegex: "^blob:", limit: 0 })}`);
+        println(`by URL, no match: "${await search({ id: first, urlRegex: "^data:" })}"`);
+        println(`invalid pattern: ${await search({ filenameRegex: "(" })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
         println(`erase: ${JSON.stringify(await call(page, "erase", { id: first })) === JSON.stringify([first])}`);
         const erased = await nextMessage(message => message.data.event === "onErased");

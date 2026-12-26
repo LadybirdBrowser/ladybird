@@ -2111,6 +2111,44 @@
         return items;
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/search
+    // Run extension-supplied regular expressions in the renderer, as for webNavigation URL filters.
+    function downloadPattern(pattern, name) {
+        if (pattern == null) return null;
+        if (typeof pattern !== "string") throw new TypeErrorConstructor(`${name} is not a string`);
+        try {
+            return new RegExpConstructor(pattern, "i");
+        } catch {
+            throw new ErrorConstructor(`Invalid ${name}`);
+        }
+    }
+
+    async function searchDownloads(args) {
+        const input = args[0];
+        if (input === null || typeof input !== "object" || ArrayIsArray(input))
+            throw new TypeErrorConstructor("The details are not an object");
+        const { filenameRegex, urlRegex, ...query } = input;
+        const filename = downloadPattern(filenameRegex, "filenameRegex");
+        const url = downloadPattern(urlRegex, "urlRegex");
+        if (filename === null && url === null) return withDownloadOwner(await request("downloads", "search", [query]));
+
+        // The limit counts only downloads that also match the regular expressions.
+        const limit = query.limit;
+        if (limit != null && (!NumberIsInteger(limit) || limit < 0))
+            throw new TypeErrorConstructor("The limit is not a non-negative integer");
+        delete query.limit;
+        const items = await request("downloads", "search", [query]);
+        const matches = [];
+        for (let i = 0; i < items.length; ++i) {
+            const item = items[i];
+            if (filename !== null && call(RegExpPrototypeExec, filename, item.filename) === null) continue;
+            if (url !== null && call(RegExpPrototypeExec, url, item.url) === null) continue;
+            call(ArrayPrototypePush, matches, item);
+            if (matches.length === limit) break;
+        }
+        return withDownloadOwner(matches);
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
     // The details go to the Hub with func as the source text of a script that calls it with args. The arguments are in
     // the script as the text of their JSON, which it parses, so that no argument is ever part of the source text.
@@ -3456,7 +3494,7 @@
             const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
             api.downloads = {
                 download: downloadsFunction("download"),
-                search: downloadsFunction("search", firstArgument, withDownloadOwner),
+                search: promiseFunction(takesCallbacks, searchDownloads),
                 cancel: downloadsFunction("cancel"),
                 erase: downloadsFunction("erase"),
                 pause: downloadsNotSupported("pause"),

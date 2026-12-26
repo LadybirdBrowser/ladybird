@@ -27,6 +27,11 @@ search in firefox-default: 1
 search in firefox-private: 0
 search bad state: error: Invalid enumeration value "done" for state
 erase bad state: error: Invalid enumeration value "done" for state
+by filename: <token>-blob.txt
+by URL, limit 1: <token>-blob.txt
+by URL, limit 0: <token>-blob.txt, <token>-blob (1).txt
+by URL, no match: ""
+invalid pattern: error: Invalid filenameRegex
 search with limit 0: 1
 erase: true
 onErased: true
