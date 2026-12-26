@@ -601,9 +601,6 @@ pub fn run_prescan_byte_stream_algorithm(input: &[u8]) -> Option<&'static str> {
 
 // https://encoding.spec.whatwg.org/#bom-sniff
 pub fn run_bom_sniff(input: &[u8]) -> Option<&'static str> {
-    if input.len() < 3 {
-        return None;
-    }
     // 1. Let BOM be the result of peeking 3 bytes from ioQueue, converted to a byte sequence.
     // 2. For each of the rows in the table below, starting with the first one and going down, if BOM starts with the bytes given in the first column, then return the encoding given in the cell in the second column of that row. Otherwise, return null.
     // Byte order mark  Encoding
