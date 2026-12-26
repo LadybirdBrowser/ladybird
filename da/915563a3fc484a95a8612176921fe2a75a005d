@@ -1,0 +1,11 @@
+Ladybird rejects a percentage as the angle in sin(), cos() or tan().
+Blink’s CreateTrigonometricFunction() checks for a number or angle, as
+does Gecko’s CalcNode in its numeric type check. WebKit’s CSS::Calc::Sin
+declares NumberOrAngle as its input.
+
+In runs in Chrome 159, Firefox 151 and 162, and WebKit 26.5, all
+rejected sin(1%), cos(1%) and tan(1%) in the color stop of a conic
+gradient. Chrome and Firefox also rejected the product of such a
+function with an angle, while WebKit accepted it. For atan2(1%, 2%),
+whose arguments may be percentages, Chrome, WebKit and Ladybird accept
+the stop, and Firefox 162 rejects it.
