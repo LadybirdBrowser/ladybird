@@ -470,8 +470,10 @@ WaylandPageSurface::PresentResult WaylandPageSurface::present(QWindow& parent, F
     if (!ensure_subsurface(parent))
         return PresentResult::Pending;
 
+    auto shows_frame_in_same_place = m_is_attached && !would_change_placement(frame);
+
     // NB: The browser window's layout places the view several times for one resize, mostly at the same place.
-    if (!frame.has_new_content && m_is_attached && m_presented_buffer == buffer && !would_change_placement(frame)) {
+    if (shows_frame_in_same_place && m_presented_buffer == buffer && frame.damage.isEmpty()) {
         m_position_needs_parent_commit = false;
         return PresentResult::Presented;
     }
@@ -492,13 +494,18 @@ WaylandPageSurface::PresentResult WaylandPageSurface::present(QWindow& parent, F
     wl_region_destroy(opaque_region);
 
     wl_surface_attach(m_surface, buffer->buffer, 0, 0);
-    wl_surface_damage_buffer(m_surface, 0, 0, INT32_MAX, INT32_MAX);
+    // NB: The compositor may go on reading the buffer it shows if nothing is damaged, while the page is painted into it.
+    if (shows_frame_in_same_place && m_presented_page_id == frame.page_id && !frame.damage.isEmpty())
+        wl_surface_damage_buffer(m_surface, frame.damage.x(), frame.damage.y(), frame.damage.width(), frame.damage.height());
+    else
+        wl_surface_damage_buffer(m_surface, 0, 0, INT32_MAX, INT32_MAX);
     ask_when_next_commit_is_shown();
     wl_surface_commit(m_surface);
     ++m_commit_count;
     buffer->is_held_by_compositor = true;
     m_is_attached = true;
     m_presented_buffer = buffer;
+    m_presented_page_id = frame.page_id;
     m_presented_source = frame.source;
     m_presented_destination = frame.destination;
     return PresentResult::Presented;

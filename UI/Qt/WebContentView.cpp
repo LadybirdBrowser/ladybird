@@ -1589,11 +1589,6 @@ void WebContentView::did_change_whether_page_host_shows_view()
 #endif
 }
 
-void WebContentView::did_accept_presented_backing_store(i32, Gfx::IntRect damage_rect)
-{
-    (void)damage_rect;
-}
-
 #if !defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
 void WebContentView::paintEvent(QPaintEvent*)
 {

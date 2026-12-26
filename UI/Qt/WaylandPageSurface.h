@@ -67,8 +67,8 @@ public:
         // Where to show it, in Wayland surface coordinates.
         QPoint position;
         QSize destination;
-        // Whether the backing store may hold different pixels than when it was last presented.
-        bool has_new_content { true };
+        // What changed since the surface last showed a frame of the page, in the pixels of the dma-buf.
+        QRect damage;
     };
 
     enum class PresentResult {
@@ -192,6 +192,7 @@ private:
     Optional<QPoint> m_position;
     bool m_position_needs_parent_commit { false };
     Buffer const* m_presented_buffer { nullptr };
+    u64 m_presented_page_id { 0 };
     QRect m_presented_source;
     QSize m_presented_destination;
     bool m_is_synchronized { false };

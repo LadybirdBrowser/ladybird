@@ -86,6 +86,11 @@ void WebContentView::let_go_of_backing_stores()
         m_page_host->view_let_go_of_backing_stores();
 }
 
+void WebContentView::did_accept_presented_backing_store(i32, Gfx::IntRect damage_rect)
+{
+    m_damage_since_page_surface_showed_a_frame.unite(damage_rect);
+}
+
 bool WebContentView::show_image_over_page(QImage const& image, QPoint position)
 {
     return is_shown_by_page_host() && m_page_host->show_image_over_page(image, position);

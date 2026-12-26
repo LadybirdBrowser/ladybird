@@ -235,7 +235,6 @@ private:
     virtual Optional<ScreenRects> screen_rects() const override;
     virtual void update_zoom() override;
     virtual void did_open_view() override;
-    virtual void did_accept_presented_backing_store(i32, Gfx::IntRect) override;
 
     Web::DevicePixelSize viewport_size() const;
 
@@ -454,6 +453,9 @@ private:
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     virtual void release_backing_store(u64 page_id, i32 bitmap_id) override;
     virtual void let_go_of_backing_stores() override;
+    virtual void did_accept_presented_backing_store(i32, Gfx::IntRect damage_rect) override;
+
+    Gfx::IntRect m_damage_since_page_surface_showed_a_frame;
 #    endif
 
     // The pixels of the frame on screen, read back from GPU memory once for each frame that Qt paints itself.
