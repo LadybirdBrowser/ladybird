@@ -1,0 +1,12 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const tab = window.open("moz-extension://c0ffee00-0000-4000-8000-000000000001/war/current-tab-options.html");
+        println(await nextMessage(() => true));
+        println(await nextMessage(() => true));
+        tab.close();
+    });
+</script>

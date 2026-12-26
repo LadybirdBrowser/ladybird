@@ -1,0 +1,2 @@
+zoom of this tab: 1.25 (per-tab)
+reloaded

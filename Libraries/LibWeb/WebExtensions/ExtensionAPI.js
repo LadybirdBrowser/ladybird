@@ -1995,8 +1995,6 @@
               ];
         if (isChrome) call(ArrayPrototypePush, keys, "selected");
         return atMostArguments(`tabs.${method}`, create ? 1 : 2, args => {
-            // The tab ID and the callback can both be omitted.
-            if (!create && args.length === 2 && isPlainObject(args[0]) && args[1] == null) args.length = 1;
             const normalized = create ? args : normalizeTabArguments(args);
             const properties = normalized[create ? 0 : 1];
             queryObject([properties], `tabs.${method}`, keys, `${method}Properties`);
@@ -2054,8 +2052,22 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
     // The arguments are ([tabId,] properties), where the tab is the current one without an ID.
     function normalizeTabArguments(args) {
+        // The tab ID and the callback can both be omitted.
+        if (args.length === 2 && args[1] == null && isPlainObject(args[0])) return [null, args[0]];
         if (args.length >= 2 || typeof args[0] === "number") return [args[0] ?? null, args[1] ?? null];
         return [null, args[0] ?? null];
+    }
+
+    function reloadArguments(args) {
+        const normalized = normalizeTabArguments(args);
+        if (normalized[1] !== null) queryObject([normalized[1]], "tabs.reload", ["bypassCache"], "reloadProperties");
+        return normalized;
+    }
+
+    function zoomSettingsArguments(args) {
+        const normalized = normalizeTabArguments(args);
+        queryObject([normalized[1]], "tabs.setZoomSettings", ["mode", "scope", "defaultZoomFactor"], "zoomSettings");
+        return normalized;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/alarms/create
@@ -2087,8 +2099,8 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
     // The arguments are ([tabId,] value), where the value is a number too.
-    function normalizeOptionalTabArguments(args) {
-        if (args.length >= 2) return [args[0] ?? null, args[1] ?? null];
+    function zoomArguments(args) {
+        if (args[1] != null) return [args[0] ?? null, args[1]];
         return [null, args[0] ?? null];
     }
 
@@ -3447,7 +3459,7 @@
             create: tabsFunction("create", tabNavigationArguments("create", isChrome)),
             update: tabsFunction("update", tabNavigationArguments("update", isChrome)),
             remove: byTabId("remove"),
-            reload: tabsFunction("reload", normalizeTabArguments),
+            reload: tabsFunction("reload", atMostArguments("tabs.reload", 2, reloadArguments)),
             discard: byTabId("discard", nothing, isChrome),
             move: tabsFunction("move", atMostArguments("tabs.move", 2, moveTabArguments)),
             highlight: tabsFunction("highlight", atMostArguments("tabs.highlight", 1, highlightTabArguments)),
@@ -3455,9 +3467,13 @@
             goBack: byTabId("goBack"),
             goForward: byTabId("goForward"),
             getZoom: byTabId("getZoom"),
-            setZoom: tabsFunction("setZoom", normalizeOptionalTabArguments),
+            setZoom: tabsFunction("setZoom", atMostArguments("tabs.setZoom", 2, zoomArguments)),
             getZoomSettings: byTabId("getZoomSettings"),
-            setZoomSettings: tabsFunction("setZoomSettings", normalizeTabArguments, nothing),
+            setZoomSettings: tabsFunction(
+                "setZoomSettings",
+                atMostArguments("tabs.setZoomSettings", 2, zoomSettingsArguments),
+                nothing
+            ),
             warmup: byTabId("warmup", nothing, isChrome),
             detectLanguage: byTabId("detectLanguage"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab

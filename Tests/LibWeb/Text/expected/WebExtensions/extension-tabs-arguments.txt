@@ -26,6 +26,12 @@ extra move argument: TypeError
 highlight with misspelled window: TypeError
 extra highlight argument: TypeError
 highlight with null callback: accepted
+extra reload argument: TypeError
+misspelled bypassCache: TypeError
+Map as reload properties: TypeError
+extra zoom argument: TypeError
+extra settings argument: TypeError
+Map as zoom settings: TypeError
 get with null callback: accepted
 query with null callback: accepted
 extra getCurrent argument: TypeError
