@@ -313,7 +313,9 @@ fn is_digits(value: &str) -> bool {
 // NB: This parses a Timecount ("." Fraction)?, which also matches a Seconds ("." Fraction)?.
 fn parse_digits_with_optional_fraction(value: &str) -> Option<f64> {
     let (integer, fraction) = value.split_once('.').unwrap_or((value, "0"));
-    if !is_digits(integer) || !is_digits(fraction) {
+    // INTEROP: Chromium, Firefox and WebKit accept a timecount such as .5s without a leading zero.
+    //          A clock's seconds field is still checked separately for two digits.
+    if value.is_empty() || !integer.bytes().all(|byte| byte.is_ascii_digit()) || !is_digits(fraction) {
         return None;
     }
     value.parse().ok()
@@ -696,7 +698,7 @@ mod tests {
 
         assert_eq!(milliseconds(""), None);
         assert_eq!(milliseconds("2 s"), None);
-        assert_eq!(milliseconds(".5s"), None);
+        assert_eq!(milliseconds(".5s"), Some(500.0));
         assert_eq!(milliseconds("1."), None);
         assert_eq!(milliseconds("-1s"), None);
         assert_eq!(milliseconds("1sec"), None);
