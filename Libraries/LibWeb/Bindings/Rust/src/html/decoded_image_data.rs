@@ -851,8 +851,11 @@ pub extern "C" fn web_rust_decoded_image_data_animated_facts_for_testing(
     let Content::AnimatedBitmap(animated) = &data.content else {
         return false;
     };
+    let (frame_count, loop_count) = animated.image.frame_count_and_loop_count();
     *facts = AnimatedImageFactsForTesting {
         image: animated.image.image_as_raw(),
+        frame_count,
+        loop_count,
         client_count: data.clients.len(),
     };
     true

@@ -28,8 +28,8 @@ use crate::image_decoder;
 use crate::painting::drawn_image::EncodedImageHandle;
 
 unsafe extern "C" {
-    /// Has the compositor of the element's page decode the Web::Compositor::EncodedImage, at 1/`reduction_denominator` of its
-    /// natural size unless a display list draws it, and then runs `steps` with `decoded` or, if the image cannot be decoded,
+    /// Has the compositor of the element's page decode the encoded image, at 1/`reduction_denominator` of its natural
+    /// size unless a display list draws it, and then runs `steps` with `decoded` or, if the image cannot be decoded,
     /// with `failed`, cells that it keeps alive until then.
     fn web_html_still_image_decode(
         element: *mut c_void,

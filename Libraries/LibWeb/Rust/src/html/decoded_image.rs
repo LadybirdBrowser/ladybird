@@ -108,8 +108,10 @@ pub enum DocumentStateChange {
 /// What tests read of an animated image.
 #[repr(C)]
 pub struct AnimatedImageFactsForTesting {
-    /// The Web::Compositor::EncodedImage.
+    /// What the connection to the compositor takes as an encoded image.
     pub image: *const c_void,
+    pub frame_count: usize,
+    pub loop_count: u32,
     pub client_count: usize,
 }
 

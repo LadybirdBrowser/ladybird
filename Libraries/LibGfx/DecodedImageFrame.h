@@ -59,9 +59,6 @@ public:
         RasterizerDataSlot<DecodedImageFrameRasterizerData> m_rasterizer_data;
     };
 
-    using IdentityDestructionObserver = void (*)(SharedIdentity const&);
-    static void set_identity_destruction_observer(IdentityDestructionObserver);
-
     static ErrorOr<DecodedImageFrame> create(Bitmap const&, ColorSpace = {});
     // Decodes a frame that Rust encoded for IPC, and takes over its attachments.
     static ErrorOr<DecodedImageFrame> receive_from_rust(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);

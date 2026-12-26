@@ -1955,6 +1955,23 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("Compositor/RenderClockRustFFI.h"),
     );
 
+    // What C++ calls of the connection to the compositor - namespace Web::Compositor::RustFFI.
+    let mut compositor_config = base_config.clone();
+    compositor_config.namespaces = Some(vec!["Web".to_string(), "Compositor".to_string(), "RustFFI".to_string()]);
+    compositor_config.export.rename.insert(
+        "FfiThreadSafeMessagePoster".to_string(),
+        "IPC::FfiThreadSafeMessagePoster".to_string(),
+    );
+    compositor_config
+        .includes
+        .push("LibIPC/ThreadSafeMessagePoster.h".to_string());
+    generate_ffi_header(
+        compositor_config,
+        &[manifest_dir.join("src/compositor/registered_resources.rs")],
+        out_dir,
+        Path::new("Compositor/CompositorRustFFI.h"),
+    );
+
     // Layout engine header - namespace Web::Layout::RustFFI, layered on the tree-builder
     // header.
     let mut layout_config = base_config;

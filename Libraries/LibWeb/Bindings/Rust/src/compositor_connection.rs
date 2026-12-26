@@ -16,6 +16,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
 use libipc_rust::wire::{EndpointMessage, SyncMessage};
 use libjs_rust::api::{NO_DESCRIPTOR, RawDescriptor};
+use libweb_rust::compositor::registered_resources::register_fonts_and_image_frames;
 
 use crate::bindings::dom_node::DomNode;
 
@@ -25,11 +26,6 @@ unsafe extern "C" {
     fn web_canvas_2d_connection_did_fail_to_post(connection: *mut c_void);
     fn web_compositor_connection_for_sync_requests(connection: *mut c_void, out_connection: *mut FfiConnection)
     -> bool;
-    fn web_compositor_connection_register_image_frames(
-        connection: *mut c_void,
-        image_frames: *const *const c_void,
-        image_frame_count: usize,
-    ) -> bool;
     fn web_compositor_create_shared_buffer(size: usize, out: &mut FfiSharedBuffer) -> bool;
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
     fn web_compositor_shared_buffer_clone_descriptor(owner: *mut c_void) -> RawDescriptor;
@@ -139,10 +135,8 @@ impl CompositorConnection {
     }
 
     pub(crate) fn register_image_frames(self, image_frames: &[&ImageFrameHandle]) -> bool {
-        let image_frames: Vec<*const c_void> = image_frames.iter().map(|frame| frame.as_raw()).collect();
-        unsafe {
-            web_compositor_connection_register_image_frames(self.0.as_ptr(), image_frames.as_ptr(), image_frames.len())
-        }
+        self.poster_while_compositor_is_reachable()
+            .is_some_and(|poster| register_fonts_and_image_frames(&poster, &[], image_frames))
     }
 }
 

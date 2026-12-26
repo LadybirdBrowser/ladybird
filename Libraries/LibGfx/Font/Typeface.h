@@ -154,9 +154,6 @@ public:
     // monotonic identity.
     u64 id() const { return facts().id; }
 
-    using DestructionObserver = void (*)(u64 typeface_id);
-    static void set_destruction_observer(DestructionObserver);
-
     u32 glyph_count() const { return facts().glyph_count; }
     Utf16FlyString const& family() const { return facts().family; }
     u16 weight() const { return facts().style.weight; }

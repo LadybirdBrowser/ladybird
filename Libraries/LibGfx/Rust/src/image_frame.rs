@@ -6,7 +6,7 @@
 
 use crate::{Color, IntSize};
 use libipc_rust::cpp_connection::{RawAttachment, encode_for_cpp};
-use libipc_rust::wire::Encode;
+use libipc_rust::wire::{Decode, Decoder, Encode};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -24,12 +24,40 @@ unsafe extern "C" {
         attachments: ak::Span<'_, RawAttachment>,
         id: u64,
     ) -> *mut c_void;
+    /// Lends the receiver the frame as it goes over IPC, and hands it the attachments over.
+    fn ladybird_gfx_decoded_image_frame_send(
+        frame: *const c_void,
+        receiver: *mut c_void,
+        receive: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
+    );
+    safe fn ladybird_gfx_decoded_image_frame_allocate_id() -> u64;
+    safe fn ladybird_gfx_decoded_image_frame_set_destruction_observer(observer: extern "C" fn(u64, ImageFrameIdentity));
+}
+
+/// What the copies of a frame share, as an address that only live frames have.
+#[repr(transparent)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageFrameIdentity(*const c_void);
+
+// SAFETY: The address is only compared.
+unsafe impl Send for ImageFrameIdentity {}
+
+/// An id that no frame has, for an image that is drawn with other frames over time.
+pub fn allocate_image_frame_id() -> u64 {
+    ladybird_gfx_decoded_image_frame_allocate_id()
+}
+
+/// Has the observer hear the id and the identity of every frame of the process as the last of its copies is destroyed, on
+/// whichever thread that happens.
+pub fn set_image_frame_destruction_observer(observer: extern "C" fn(u64, ImageFrameIdentity)) {
+    ladybird_gfx_decoded_image_frame_set_destruction_observer(observer);
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct FfiImageFrameSnapshot {
     pub id: u64,
+    pub identity: *const c_void,
     pub width: i32,
     pub height: i32,
     pub bitmap_format_value: i32,
@@ -45,6 +73,7 @@ impl Default for FfiImageFrameSnapshot {
     fn default() -> Self {
         Self {
             id: 0,
+            identity: std::ptr::null(),
             width: 0,
             height: 0,
             bitmap_format_value: 0,
@@ -128,9 +157,37 @@ impl ImageFrameHandle {
         (!frame.is_null()).then(|| unsafe { Self::adopt(frame) })
     }
 
+    /// The frame as a message carries it, in the type that goes over IPC as `Gfx::DecodedImageFrame` does. The process that
+    /// gets it shares the pixels.
+    pub fn to_message<T: Decode>(&self) -> T {
+        unsafe extern "C" fn receive<T: Decode>(
+            frame: *mut c_void,
+            bytes: ak::Span<'_, u8>,
+            attachments: ak::Span<'_, RawAttachment>,
+        ) {
+            // SAFETY: This gets the local below, and C++ hands every attachment over.
+            let (frame, attachments) = unsafe {
+                (
+                    &mut *frame.cast::<Option<T>>(),
+                    RawAttachment::take_all(attachments.as_slice()),
+                )
+            };
+            *frame = Decoder::new(bytes.as_slice(), attachments).decode().ok();
+        }
+        let mut frame: Option<T> = None;
+        // SAFETY: The handle keeps the frame, and the receiver is called before this returns.
+        unsafe { ladybird_gfx_decoded_image_frame_send(self.as_raw(), (&raw mut frame).cast(), receive::<T>) };
+        frame.expect("what C++ encodes decodes")
+    }
+
     #[inline]
     pub fn id(&self) -> u64 {
         self.0.snapshot.id
+    }
+
+    #[inline]
+    pub fn identity(&self) -> ImageFrameIdentity {
+        ImageFrameIdentity(self.0.snapshot.identity)
     }
 
     #[inline]

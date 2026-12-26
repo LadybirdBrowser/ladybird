@@ -57,7 +57,7 @@ pub struct Compositing_DisplayListImageFrameResource {
 }
 
 /// How an animated image moves through its frames.
-#[derive(Debug, Encode, Decode)]
+#[derive(Clone, Debug, Encode, Decode)]
 pub struct Compositing_ImageAnimation {
     pub frame_durations_in_milliseconds: Vec<u32>,
     /// How often it moves through all of them, or 0 for one that goes on forever.

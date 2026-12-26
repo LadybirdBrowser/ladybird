@@ -7,8 +7,6 @@
 #include <AK/Span.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Video/VideoFrameHold.h>
-#include <LibGfx/DecodedImageFrame.h>
-#include <LibGfx/Font/Font.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 
@@ -25,7 +23,6 @@ extern "C" {
 
 void web_canvas_2d_connection_unref(CompositorConnection*);
 bool web_canvas_2d_connection_poster(CompositorConnection*, IPC::FfiThreadSafeMessagePoster* out_poster);
-bool web_canvas_2d_connection_register_fonts_and_image_frames(CompositorConnection*, Gfx::Font const* const* fonts, size_t font_count, Gfx::DecodedImageFrame const* const* image_frames, size_t image_frame_count);
 void web_canvas_2d_connection_did_fail_to_post(CompositorConnection*);
 void web_canvas_2d_video_frame_hold_ref(Compositing::VideoFrameHold*);
 void web_canvas_2d_video_frame_hold_unref(Compositing::VideoFrameHold*);
@@ -44,11 +41,6 @@ bool web_canvas_2d_connection_poster(CompositorConnection* connection, IPC::FfiT
         return false;
     *out_poster = poster->to_ffi_with_one_reference();
     return true;
-}
-
-bool web_canvas_2d_connection_register_fonts_and_image_frames(CompositorConnection* connection, Gfx::Font const* const* fonts, size_t font_count, Gfx::DecodedImageFrame const* const* image_frames, size_t image_frame_count)
-{
-    return connection->register_fonts_and_image_frames({ fonts, font_count }, { image_frames, image_frame_count });
 }
 
 void web_canvas_2d_connection_did_fail_to_post(CompositorConnection* connection)

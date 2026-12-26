@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/Compositor/EncodedImage.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -322,7 +321,7 @@ void web_html_still_image_decode(void* element, void const* still_image, u8 redu
         steps(is_decoded ? decoded.ptr() : failed.ptr());
     };
     if (auto* compositor = HTML::ensure_compositor_connection(static_cast<DOM::Element*>(element)->document().page()))
-        compositor->decode_still_image(*static_cast<Compositor::EncodedImage const*>(still_image), reduction_denominator, move(run_steps));
+        compositor->decode_still_image(still_image, reduction_denominator, move(run_steps));
     else
         run_steps(true);
 }
