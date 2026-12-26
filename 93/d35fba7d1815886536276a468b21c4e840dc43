@@ -1,0 +1,27 @@
+Ladybird caches a system lookup only if it found an address. An
+IPv4-only host keeps its empty AAAA answer for 60 seconds, but a
+lookup that found no addresses gets another try on the next request.
+
+Chrome and Firefox do the same. Run headless with Playwright 1.61.1
+in a network namespace whose only DNS server answers NXDOMAIN for a
+host for 10 seconds and then resolves it, Chrome for Testing
+149.0.7827.55 (with its built-in DNS client, and with AsyncDns off)
+and Firefox 151.0 (TRR off) each ask the server again on every fetch
+3 seconds apart, and on every reload 5 seconds apart. The first try
+after the name exists works.
+
+In Chromium, HostResolverManager::Job::OnSystemTaskComplete() gives
+system errors a TTL of zero, so HostResolverManager::CacheResult()
+keeps them out of HostCache. For a nonempty address list,
+ConvertSystemResults() can cache the missing family for a minute.
+
+In Gecko, nsHostResolver::PrepareRecordExpirationAddrRecord() keeps
+a negative answer for network.dnsNegativeCacheExpiration, 60 seconds
+by default. But AddrHostRecord::HasUsableResultInternal() rejects a
+negative for a high-priority query, and with Happy Eyeballs on,
+nsHostResolver::ResolveHost() refreshes a per-family negative when
+the other family has no usable address. So a page load asks again.
+
+WebKit leaves resolution to the platform. On GLib, its cached
+resolver calls DNSCache::update() only for successful address lists.
+The Chromium, Gecko, and WebKit details come from reading source.
