@@ -4225,6 +4225,9 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
         if (hasPermission("bookmarks")) {
             const bookmarksFunction = hubFunctions("bookmarks");
+            const checkIndex = index => {
+                if (index != null && !NumberIsInteger(index)) throw new TypeErrorConstructor("Invalid bookmark index");
+            };
             api.bookmarks = {
                 create: bookmarksFunction("create", args => {
                     const { title, url, type, parentId, index } = queryObject(
@@ -4233,11 +4236,21 @@
                         ["title", "url", "type", "parentId", "index"],
                         "bookmark"
                     );
-                    if (index != null && !NumberIsInteger(index))
-                        throw new TypeErrorConstructor("Invalid bookmark index");
+                    checkIndex(index);
                     return [{ title, url, type, parentId, index }];
                 }),
                 update: bookmarksFunction("update", firstTwoArguments),
+                move: bookmarksFunction("move", args => {
+                    if (args.length !== 2) throw new TypeErrorConstructor("Expected an ID and a destination");
+                    const { parentId, index } = queryObject(
+                        [args[1]],
+                        "bookmarks.move",
+                        ["parentId", "index"],
+                        "destination"
+                    );
+                    checkIndex(index);
+                    return [args[0], { parentId, index }];
+                }),
                 get: bookmarksFunction("get"),
                 getChildren: bookmarksFunction("getChildren"),
                 getRecent: bookmarksFunction("getRecent"),

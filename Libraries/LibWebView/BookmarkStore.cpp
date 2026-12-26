@@ -499,25 +499,25 @@ static bool is_descendant_of(BookmarkItem const& ancestor, StringView descendant
     return false;
 }
 
-void BookmarkStore::move_item(String const& id, Optional<String const&> target_folder_id, size_t index)
+bool BookmarkStore::move_item(String const& id, Optional<String const&> target_folder_id, size_t index)
 {
-    move_items({ &id, 1 }, target_folder_id, index);
+    return move_items({ &id, 1 }, target_folder_id, index);
 }
 
-void BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index)
+bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index)
 {
     if (target_folder_id.has_value()) {
         // The folder may have been deleted since the user chose it.
         if (auto target = find_item_by_id(*target_folder_id); !target.has_value() || !target->is_folder())
-            return;
+            return false;
 
         for (auto const& id : ids) {
             if (id == *target_folder_id)
-                return;
+                return false;
 
             // Disallow moving a folder to one of its own descendents.
             if (auto item = find_item_by_id(id); item.has_value() && is_descendant_of(*item, *target_folder_id))
-                return;
+                return false;
         }
     }
 
@@ -536,7 +536,7 @@ void BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
 
     auto moved_items = take_items(m_items, id_set);
     if (moved_items.is_empty())
-        return;
+        return false;
 
     // We cannot hold a reference to the target list across the removal, as that may shift elements in memory and
     // invalidate the reference.
@@ -563,6 +563,7 @@ void BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
             notify_change({ BookmarkChange::Kind::Moved, item, move(position), previous });
     }
     notify_observers();
+    return true;
 }
 
 static void for_each_bookmark(Vector<BookmarkItem>& items, auto const& callback)

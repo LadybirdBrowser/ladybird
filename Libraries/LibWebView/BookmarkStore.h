@@ -110,8 +110,8 @@ public:
     void edit_folder(StringView id, Optional<String> title);
 
     // Moved items stay in the order they are given in. The index is one into the target folder as it was before the move.
-    void move_item(String const& id, Optional<String const&> target_folder_id, size_t index);
-    void move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index);
+    bool move_item(String const& id, Optional<String const&> target_folder_id, size_t index);
+    bool move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index);
     void remove_item(String const& id);
     void remove_items(ReadonlySpan<String> ids);
 
