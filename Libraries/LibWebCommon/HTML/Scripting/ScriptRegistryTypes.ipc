@@ -1,0 +1,28 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/Scripting/ScriptRegistryTypes.h>
+
+[ExistingCpp]
+struct Web::HTML::ScriptRegistryIdentifier {
+    Web::UniqueNodeID document_id;
+    u64 script_id;
+}
+
+[ExistingCpp]
+struct Web::HTML::ScriptRegistryDescription {
+    Web::HTML::ScriptRegistryIdentifier id;
+    Optional<URL::URL> url;
+    Utf16String display_url;
+    Utf16String introduction_type;
+    Utf16String content_type;
+    bool is_inline_source;
+    u32 source_start_line;
+    u32 source_start_column;
+    size_t source_length;
+}
+
+[ExistingCpp]
+struct Web::HTML::ScriptRegistryContent {
+    Utf16String content_type;
+    Utf16String text;
+}

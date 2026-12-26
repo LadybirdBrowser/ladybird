@@ -44,6 +44,7 @@ GENERATED_HEADERS = {
     "LibWebCommon/ContentSecurityPolicy/SerializedPolicyCodecs.h",
     "LibWebCommon/Export.h",
     "LibWebCommon/HTML/CORSSettingAttributeCodecs.h",
+    "LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObjectCodecs.h",
     "LibWebCommon/HTML/SerializedPolicyContainerCodecs.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
     "LibWebCommon/PermissionsPolicy/PermissionsPolicyCodecs.h",

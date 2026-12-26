@@ -23,7 +23,6 @@ set(SOURCES
     HighResolutionTime/Clocks.cpp
     HTML/AutoplayPolicy.cpp
     IndexedDB/Backend.cpp
-    HTML/BroadcastChannelMessage.cpp
     HTML/BrowsingContext.cpp
     HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/OpenerPolicy.cpp
@@ -37,7 +36,6 @@ set(SOURCES
     HTML/NavigationPopulationRequest.cpp
     HTML/NavigationSourceSnapshot.cpp
     HTML/PolicyContainers.cpp
-    HTML/PostedMessageDescriptor.cpp
     HTML/POSTResource.cpp
     HTML/PreparedNavigationDescriptor.cpp
     HTML/RegistrableDomainSuffix.cpp
@@ -46,7 +44,6 @@ set(SOURCES
     HTML/SameDocumentNavigationEntry.cpp
     HTML/SandboxingFlagSet.cpp
     HTML/Scripting/EnvironmentId.cpp
-    HTML/Scripting/ScriptRegistryTypes.cpp
     HTML/Scripting/SerializedEnvironmentSettingsObject.cpp
     HTML/SelectedFile.cpp
     HTML/SelectItem.cpp
@@ -55,7 +52,6 @@ set(SOURCES
     HTML/SessionHistoryEntryIdentity.cpp
     HTML/URLLength.cpp
     HTML/URLRewriting.cpp
-    HTML/WorkerAgentTypes.cpp
     HTML/XFrameOptions.cpp
     Infra/Strings.cpp
     Loader/ContentBlocking.cpp
@@ -128,13 +124,18 @@ compile_ipc(ContentSecurityPolicy/RemoteViolationDirective.ipc ContentSecurityPo
 compile_ipc(ContentSecurityPolicy/SerializedPolicy.ipc ContentSecurityPolicy/SerializedPolicyCodecs.h)
 compile_ipc(Fetch/Engine/NetworkActivity.ipc Fetch/Engine/NetworkActivityCodecs.h)
 compile_ipc(Gamepad/GamepadSnapshot.ipc Gamepad/GamepadSnapshotCodecs.h)
+compile_ipc(HTML/BroadcastChannelMessage.ipc HTML/BroadcastChannelMessageCodecs.h)
 compile_ipc(HTML/CORSSettingAttribute.ipc HTML/CORSSettingAttributeCodecs.h)
 compile_ipc(HTML/FileFilter.ipc HTML/FileFilterCodecs.h)
 compile_ipc(HTML/NavigationResponse.ipc HTML/NavigationResponseCodecs.h)
+compile_ipc(HTML/PostedMessageDescriptor.ipc HTML/PostedMessageDescriptorCodecs.h)
 compile_ipc(HTML/ResourceRequestSettings.ipc HTML/ResourceRequestSettingsCodecs.h)
+compile_ipc(HTML/Scripting/ScriptRegistryTypes.ipc HTML/Scripting/ScriptRegistryTypesCodecs.h)
+compile_ipc(HTML/Scripting/SerializedEnvironmentSettingsObject.ipc HTML/Scripting/SerializedEnvironmentSettingsObjectCodecs.h)
 compile_ipc(HTML/SelectItem.ipc HTML/SelectItemCodecs.h)
 compile_ipc(HTML/SerializedPolicyContainer.ipc HTML/SerializedPolicyContainerCodecs.h)
 compile_ipc(HTML/WebViewHints.ipc HTML/WebViewHintsCodecs.h)
+compile_ipc(HTML/WorkerAgentTypes.ipc HTML/WorkerAgentTypesCodecs.h)
 compile_ipc(MixedContent/ProhibitsMixedSecurityContexts.ipc MixedContent/ProhibitsMixedSecurityContextsCodecs.h)
 compile_ipc(NotificationsAPI/NotificationData.ipc NotificationsAPI/NotificationDataCodecs.h)
 compile_ipc(Page/AsyncScrollNodeStableID.ipc Page/AsyncScrollNodeStableIDCodecs.h)
