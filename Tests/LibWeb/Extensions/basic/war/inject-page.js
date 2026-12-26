@@ -7,7 +7,7 @@ addEventListener("message", async event => {
     const run = (details, tabId = tab.id) => describe(browser.tabs.executeScript(tabId, details));
 
     await new Promise(resolve => {
-        const result = browser.tabs.executeScript(tab.id, { file: "content/callback.js" }, first => {
+        const result = browser.tabs.executeScript(tab.id, { file: "/content/callback.js" }, first => {
             browser.tabs.executeScript(tab.id, { code: "injectedValue + 1" }, second => {
                 lines.push(`callbacks: ${JSON.stringify(first)}, ${JSON.stringify(second)}`);
                 resolve();
@@ -28,13 +28,16 @@ addEventListener("message", async event => {
     // NB: The result runs script as it turns into JSON, here to navigate.
     lines.push(`result that navigates: ${await run({ code: "({ toJSON() { location.hash = 'x'; return 1; } })" })}`);
 
+    await run({ file: "./scripting/first.js" });
+    lines.push(`relative file: ${await run({ file: "scripting/second.js" })}`);
+
     const fromInjected = new Promise(resolve => {
         browser.runtime.onMessage.addListener(message => {
             if (message?.kind === "injected" && message.id === id) resolve(message.hostname);
         });
     });
     lines.push(`set testId: ${await run({ code: `var testId = ${JSON.stringify(id)};` })}`);
-    lines.push(`file: ${await run({ file: "content/injected.js" })}`);
+    lines.push(`file: ${await run({ file: "../content/injected.js" })}`);
     lines.push(`message from the injected script: ${await fromInjected}`);
     lines.push(`message to the injected script: ${await describe(browser.tabs.sendMessage(tab.id, `ping ${id}`))}`);
 
@@ -42,6 +45,10 @@ addEventListener("message", async event => {
     const css = { code: "body { color: rgb(1, 2, 3) }" };
     lines.push(`insertCSS: ${await describe(browser.tabs.insertCSS(tab.id, css))}, color ${await color()}`);
     lines.push(`removeCSS: ${await describe(browser.tabs.removeCSS(tab.id, css))}, color ${await color()}`);
+    const sheet = { file: "scripting/registered.css" };
+    lines.push(`insertCSS file: ${await describe(browser.tabs.insertCSS(tab.id, sheet))}, color ${await color()}`);
+    const sameSheet = { file: "./scripting/registered.css" };
+    lines.push(`removeCSS file: ${await describe(browser.tabs.removeCSS(tab.id, sameSheet))}, color ${await color()}`);
     // NB: The page put in a style sheet with this text, which the extension does not take out.
     const background = () => run({ code: "getComputedStyle(document.body).backgroundColor" });
     const pageCss = { code: "body { background-color: rgb(4, 5, 6) }" };
@@ -50,8 +57,8 @@ addEventListener("message", async event => {
     );
 
     lines.push(`throws: ${await run({ code: "throw new Error('thrown')" })}`);
-    lines.push(`code and file: ${await run({ code: "1", file: "content/injected.js" })}`);
-    lines.push(`missing file: ${await run({ file: "content/missing.js" })}`);
+    lines.push(`code and file: ${await run({ code: "1", file: "../content/injected.js" })}`);
+    lines.push(`missing file: ${await run({ file: "../content/missing.js" })}`);
     lines.push(`runAt: ${await run({ code: "1", runAt: "later" })}`);
     const ownTab = await browser.tabs.getCurrent();
     lines.push(`tab without host permission: ${ownTab ? await run({ code: "1" }, ownTab.id) : "not in a tab"}`);
