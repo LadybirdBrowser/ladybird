@@ -1,0 +1,11 @@
+At a “$<” in a replacement string, Ladybird searches for a “>” only
+if there are named captures, and stops searching once none is left.
+The other engines skip the search without named captures too: V8 in
+CompiledReplacement’s ParseReplacementPattern(), JavaScriptCore in
+substituteBackreferencesSlow(), and SpiderMonkey in RegExp.cpp, where
+its handling of “$<” starts with a check of the named captures.
+
+With named captures, none of them remembers that no “>” is left. For
+100,000 times “$<” and no “>”, Chrome 159.0.8154.113 and WebKit 26.5
+took about 0.3 seconds. Firefox 151.0 took 21 seconds with two valid
+references ahead of them. All three gave the same strings as Ladybird.
