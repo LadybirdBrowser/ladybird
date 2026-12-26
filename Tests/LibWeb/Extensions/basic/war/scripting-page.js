@@ -22,6 +22,19 @@ addEventListener("message", async event => {
     const run = (details, target = {}) =>
         describe(browser.scripting.executeScript({ target: { tabId: tab.id, ...target }, ...details }));
 
+    const rejected = async (method, ...args) => {
+        try {
+            await browser.scripting[method](...args);
+            return false;
+        } catch (error) {
+            return error instanceof TypeError;
+        }
+    };
+    const changeTitle = { target: { tabId: tab.id }, func: () => (document.title = "changed") };
+    const wrongTarget = { tabId: tab.id, frameId: 1 };
+    lines.push(`misspelled target: ${await rejected("executeScript", { ...changeTitle, target: wrongTarget })}`);
+    lines.push(`unknown option: ${await rejected("executeScript", { ...changeTitle, runAt: "document_idle" })}`);
+    lines.push(`extra argument: ${await rejected("executeScript", changeTitle, {})}`);
     lines.push(`func: ${await run({ func: () => document.title })}`);
     lines.push(`args: ${await run({ func: (a, b) => `${a} ${b.x}`, args: [1, { x: "two" }] })}`);
     lines.push(`args of a string: ${await run({ func: (...args) => args, args: "document.title = 'changed'" })}`);
@@ -93,7 +106,11 @@ addEventListener("message", async event => {
 
     const color = () => run({ func: () => getComputedStyle(document.body).color });
     const css = { target: { tabId: tab.id }, css: "body { color: rgb(1, 2, 3) }" };
+    const wrongFrame = { ...css, target: wrongTarget };
+    lines.push(`invalid insert: ${await rejected("insertCSS", wrongFrame)}, color ${await color()}`);
     lines.push(`insertCSS: ${await describe(browser.scripting.insertCSS(css))}, color ${await color()}`);
+    const wrongOrigin = { ...css, cssOrigin: "user" };
+    lines.push(`invalid removal: ${await rejected("removeCSS", wrongOrigin)}, color ${await color()}`);
     lines.push(`removeCSS: ${await describe(browser.scripting.removeCSS(css))}, color ${await color()}`);
     const sheet = { target: css.target, files: Object.freeze(["scripting/registered.css"]) };
     lines.push(`insertCSS file: ${await describe(browser.scripting.insertCSS(sheet))}, color ${await color()}`);
