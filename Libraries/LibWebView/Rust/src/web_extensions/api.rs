@@ -607,7 +607,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: JSON writes a character of the text in at most six bytes.
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("history", "addUrl" | "deleteUrl") => Some(MAX_HISTORY_ARGUMENTS_LENGTH),
-        ("bookmarks", "create" | "update") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
+        ("bookmarks", "create" | "update" | "move") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: A query has a text, a URL and a title.
         ("bookmarks", "search") => Some(SMALL_ARGUMENTS_LENGTH + 3 * 6 * bookmarks::MAX_QUERY_LENGTH),

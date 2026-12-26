@@ -472,11 +472,22 @@ fn update(arguments: &[Value]) -> Result<Value, String> {
     Ok(json!({ "operation": "update", "id": id, "title": title, "url": url }))
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks/move
+fn move_bookmark(arguments: &[Value]) -> Result<Value, String> {
+    let [Value::String(id), Value::Object(details)] = arguments else {
+        return Err("bookmarks.move() takes an ID and a destination".to_owned());
+    };
+    expect_properties(details, &["parentId", "index"])?;
+    let (parent, index) = destination(details)?;
+    Ok(json!({ "operation": "move", "id": id, "parentId": parent, "index": index }))
+}
+
 /// Checks a call before asking the UI for the bookmark tree. For a write, returns the edit to send instead.
 pub fn request(function: &str, arguments: &[Value]) -> Result<Option<Value>, String> {
     match function {
         "create" => return create(arguments).map(Some),
         "update" => return update(arguments).map(Some),
+        "move" => return move_bookmark(arguments).map(Some),
         "getTree" => Ok(()),
         "getSubTree" | "getChildren" => id_argument(arguments).map(|_| ()),
         "get" => ids_of(arguments).map(|_| ()),

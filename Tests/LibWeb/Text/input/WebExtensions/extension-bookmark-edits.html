@@ -26,7 +26,7 @@
             }
         };
         const event = async (name, id) => (await nextMessage(message => message.event === name && message.id === id)).info;
-        const children = async id => (await call("getChildren", id)).map(node => node.title).join(", ");
+        const children = async id => (await call("getChildren", id)).map(node => node.title || node.url).join(", ");
         const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
         const create = async details => {
@@ -87,6 +87,35 @@
         const [stored] = await call("get", page.id);
         println(`unchanged after invalid updates: ${same(stored, renamed)}`);
         println(`redundant update: ${messages.some(message => message.event === "onChanged" && message.id === page.id)}`);
+
+        const move = async (node, destination, expectedParent, expectedIndex) => {
+            const [before] = await call("get", node.id);
+            const moved = await call("move", node.id, destination);
+            const info = await event("onMoved", node.id);
+            const [after] = await call("get", node.id);
+            const oldPosition = info.oldParentId === before.parentId && info.oldIndex === before.index;
+            const newPosition = info.parentId === expectedParent && info.index === expectedIndex;
+            const matches = moved.parentId === info.parentId && moved.index === info.index && same(moved, after);
+            println(`move from ${before.index} to ${moved.index}: old ${oldPosition}, new ${newPosition}, stored ${matches}`);
+        };
+        await reject("self", "move", folder.id, { parentId });
+        await reject("into descendant", "move", folder.id, { parentId: nested.id });
+        await reject("into bookmark", "move", first.id, { parentId: page.id });
+        await reject("unknown target", "move", first.id, { parentId: "missing" });
+        await reject("invalid position", "move", first.id, { index: NaN });
+        await reject("unknown bookmark", "move", "missing", { index: 0 });
+        await reject("move toolbar", "move", toolbar, { parentId });
+        await move(first, { index: 2 }, parentId, 2);
+        println(`moved forward: ${await children(parentId)}`);
+        await move(first, { index: 0 }, parentId, 0);
+        await call("move", first.id, { index: 0 });
+        await move(nested, { parentId: other.id }, other.id, 0);
+        await move(page, { parentId: other.id, index: 0 }, other.id, 0);
+        await move(nested, { parentId: toolbar }, toolbar, 2);
+        await move(folder, {}, toolbar, 2);
+        println(`after moves: ${await children(toolbar)}, remaining in Articles: ${await children(parentId)}`);
+        println(`redundant move: ${messages.some(message => message.event === "onMoved" && message.id === first.id)}`);
+
         const staleItem = { id: "stale", type: "folder", title: "Old", dateAdded: 1, lastModified: 0, children: [] };
         const staleError = await internals.changeHistoryForTesting(
             "bookmarks-set",
