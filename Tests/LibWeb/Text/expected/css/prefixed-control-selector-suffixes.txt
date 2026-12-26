@@ -1,0 +1,40 @@
+::-webkit-slider-thumb:hover: 1 rules, supported true
+::-webkit-slider-thumb:disabled: 0 rules, supported false
+::-webkit-slider-thumb.active: 0 rules, supported false
+::-webkit-slider-thumb:not(:empty): 0 rules, supported false
+::-webkit-slider-thumb:is(.active, :hover): 1 rules, supported false
+::-webkit-slider-runnable-track:hover: 1 rules, supported true
+::-webkit-slider-runnable-track:disabled: 0 rules, supported false
+::-webkit-slider-runnable-track.active: 0 rules, supported false
+::-webkit-slider-runnable-track:not(:empty): 0 rules, supported false
+::-webkit-slider-runnable-track:is(.active, :hover): 1 rules, supported false
+::-webkit-progress-bar:hover: 1 rules, supported true
+::-webkit-progress-bar:disabled: 0 rules, supported false
+::-webkit-progress-bar.active: 0 rules, supported false
+::-webkit-progress-bar:not(:empty): 0 rules, supported false
+::-webkit-progress-bar:is(.active, :hover): 1 rules, supported false
+::-webkit-progress-value:hover: 1 rules, supported true
+::-webkit-progress-value:disabled: 0 rules, supported false
+::-webkit-progress-value.active: 0 rules, supported false
+::-webkit-progress-value:not(:empty): 0 rules, supported false
+::-webkit-progress-value:is(.active, :hover): 1 rules, supported false
+::-webkit-meter-bar:hover: 1 rules, supported true
+::-webkit-meter-bar:disabled: 0 rules, supported false
+::-webkit-meter-bar.active: 0 rules, supported false
+::-webkit-meter-bar:not(:empty): 0 rules, supported false
+::-webkit-meter-bar:is(.active, :hover): 1 rules, supported false
+::-webkit-color-swatch:hover: 1 rules, supported true
+::-webkit-color-swatch:disabled: 0 rules, supported false
+::-webkit-color-swatch.active: 0 rules, supported false
+::-webkit-color-swatch:not(:empty): 0 rules, supported false
+::-webkit-color-swatch:is(.active, :hover): 1 rules, supported false
+::-webkit-color-swatch-wrapper:hover: 1 rules, supported true
+::-webkit-color-swatch-wrapper:disabled: 0 rules, supported false
+::-webkit-color-swatch-wrapper.active: 0 rules, supported false
+::-webkit-color-swatch-wrapper:not(:empty): 0 rules, supported false
+::-webkit-color-swatch-wrapper:is(.active, :hover): 1 rules, supported false
+::-webkit-search-cancel-button:hover: 1 rules, supported true
+::-webkit-search-cancel-button:disabled: 0 rules, supported false
+::-webkit-search-cancel-button.active: 0 rules, supported false
+::-webkit-search-cancel-button:not(:empty): 0 rules, supported false
+::-webkit-search-cancel-button:is(.active, :hover): 1 rules, supported false
