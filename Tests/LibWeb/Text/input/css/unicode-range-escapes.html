@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const range of [
+            "\\55+41",
+            "\\75 +61-7A",
+            "\\U+4??",
+            "U+41, \\000075+42",
+            "\\55  +41",
+            "\\55+\\34 1",
+            "\\55+110000",
+            "\\56+41",
+            "U\\+41",
+            "\\55\\+41",
+            "u+41",
+        ]) {
+            sheet.replaceSync(`@font-face { font-family: Test; src: local(Test); unicode-range: ${range}; }`);
+            const value = sheet.cssRules[0].style.getPropertyValue("unicode-range");
+            println(`${range}: ${value || "invalid"}`);
+        }
+    });
+</script>
