@@ -331,6 +331,7 @@ struct ExtensionTabsAction {
         Update,
         Remove,
         DetectLanguage,
+        Capture,
         Reload,
         GoBack,
         GoForward,
@@ -365,6 +366,7 @@ struct ExtensionTabsAction {
     Optional<String> discarded_title;
     Optional<bool> auto_discardable;
     double zoom { 0 };
+    Optional<u8> jpeg_quality;
     bool zoom_is_per_tab { false };
     bool bypass_cache { false };
     bool load_replace { false };
@@ -582,6 +584,7 @@ public:
     bool may_filter_response(URL::URL const&, StringView resource_type, Optional<URL::URL> const& document_url) const;
     // Whether a host permission of the extension grants the host of the URL.
     bool has_host_permission(URL::URL const&) const;
+    bool may_capture_tab(ViewImplementation const&, bool visible_only) const;
     // Whether a blocking webRequest listener that the background page had in its last session matches the event of the
     // request to the URL, which then waits until that page added its listeners again. See
     // ExtensionRegistry::prime_web_request_listeners().

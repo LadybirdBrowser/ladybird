@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("capture-tab"));
+        let tab;
+        try {
+            const page = body => httpTestServer().createEcho("GET", `/${uniqueID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body,
+            });
+            const otherURL = await page("<!doctype html><body style='background: red'>");
+            // The first 300 pixels of the page are red. The visible viewport is blue after scrolling.
+            const url = await page(`<!doctype html>
+                <style>
+                    body { margin: 0; height: 5000px; background: blue; }
+                    div { height: 300px; background: red; }
+                </style>
+                <div></div>
+                <iframe width="1" height="1" src="moz-extension://${uuid}/page.html"></iframe>
+                <script>
+                    addEventListener("message", async ({ data }) => {
+                        if (data.click) await internals.clickExtensionAction("${id}");
+                        else if (data.lines) opener.postMessage(data.lines, "*");
+                    });
+                    onload = () => {
+                        scrollTo(0, 400);
+                        frames[0].postMessage({
+                            width: innerWidth * devicePixelRatio,
+                            height: innerHeight * devicePixelRatio,
+                            otherURL: "${otherURL}",
+                        }, "*");
+                    };
+                <\/script>`);
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            const results = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            tab = window.open(url);
+            for (const line of await results) println(line);
+        } finally {
+            tab?.close();
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
