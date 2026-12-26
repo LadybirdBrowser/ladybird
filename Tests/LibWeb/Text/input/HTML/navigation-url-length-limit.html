@@ -55,6 +55,19 @@
             println(`frame with ${url} and more than 2 MiB: ${frame.contentWindow.location.href}`);
         }
 
+        const server = httpTestServer();
+        const redirect = await server.createEcho("GET", "/redirect-with-a-long-fragment", {
+            status: 302,
+            headers: { Location: new URL(`../../data/blank.html?${"f".repeat(1024)}`, location.href).href },
+        });
+        const { contentWindow } = await loadFrame(`${redirect}#${"g".repeat(2 * MiB - redirect.length - 1)}`);
+        const { search, hash, href } = contentWindow.location;
+        println(
+            `frame redirected from a URL of 2 MiB: ${search.length} characters in the query, ${hash.length > MiB ? "long" : "no"} fragment`
+        );
+        contentWindow.history.replaceState(null, "", href);
+        println(`replaceState() with the URL of that frame keeps it: ${contentWindow.location.href === href}`);
+
         const popup = open(`about:blank?${"e".repeat(2 * MiB)}`);
         println(`window with about:blank and more than 2 MiB: ${popup.location.href}`);
         popup.close();
