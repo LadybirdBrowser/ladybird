@@ -7,10 +7,8 @@
 //! The areas and coordinate systems of SVG masks, clip paths and markers.
 //! https://drafts.csswg.org/css-masking/
 
-use crate::css::parser::value_parser::parse_svg_presentation_attribute_as_css_type;
 use crate::css::style_value::StyleValueData;
-use crate::css::table_group_builder::transform_angle_radians;
-use crate::css::value_codes::VALUE_TYPE_ANGLE;
+use crate::css::table_group_builder::{angle_unit_index, transform_angle_radians};
 use crate::dom::element::Element;
 use crate::dom::node::Node;
 use crate::dom::node_class::NodeClassId;
@@ -20,7 +18,7 @@ use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::layout::svg_formatting_context::{
     FfiSvgLengthValue, SVG_LENGTH_KIND_NUMBER, SvgAttributeFacts, SvgMarkerOrientation, SvgMarkerUnits,
 };
-use crate::svg::attribute_parser::parse_svg_units;
+use crate::svg::attribute_parser::{parse_svg_angle, parse_svg_units};
 use crate::svg::paint_servers::{number_percentage_attribute, percentage};
 use crate::svg::text::parse_length;
 
@@ -87,12 +85,15 @@ fn marker_orientation(element: Element<'_>) -> SvgMarkerOrientation {
     if units_equal_ascii(value.units(), "auto-start-reverse") {
         return SvgMarkerOrientation::AutoStartReverse;
     }
-    let value = code_units(value.units());
-    match parse_svg_presentation_attribute_as_css_type(&[VALUE_TYPE_ANGLE], &value).as_deref() {
-        Some(angle @ StyleValueData::Angle { .. }) => SvgMarkerOrientation::Angle {
-            radians: transform_angle_radians(angle) as f32,
-        },
-        _ => SvgMarkerOrientation::default(),
+    let Some((value, unit)) = parse_svg_angle(value.units()) else {
+        return SvgMarkerOrientation::default();
+    };
+    let angle = StyleValueData::Angle {
+        value,
+        unit: unit.unwrap_or_else(|| angle_unit_index("deg") as u8),
+    };
+    SvgMarkerOrientation::Angle {
+        radians: transform_angle_radians(&angle) as f32,
     }
 }
 

@@ -98,8 +98,18 @@ impl<'a> Parser<'a> {
         true
     }
 
-    // https://svgwg.org/svg2-draft/types.html#syntax
     pub fn parse_number(&mut self) -> Result<f32, ()> {
+        let number = self.parse_number_as::<f32>()?;
+        number.is_finite().then_some(number).ok_or(())
+    }
+
+    pub fn parse_number_as_f64(&mut self) -> Result<f64, ()> {
+        let number = self.parse_number_as::<f64>()?;
+        number.is_finite().then_some(number).ok_or(())
+    }
+
+    // https://svgwg.org/svg2-draft/types.html#syntax
+    fn parse_number_as<T: std::str::FromStr>(&mut self) -> Result<T, ()> {
         let start = self.position;
         if matches!(self.current_ascii(), Some(b'+' | b'-')) {
             self.consume();
@@ -138,11 +148,7 @@ impl<'a> Parser<'a> {
         }
 
         let number = self.ascii_range(start, self.position)?;
-        let number = std::str::from_utf8(&number)
-            .map_err(|_| ())?
-            .parse::<f32>()
-            .map_err(|_| ())?;
-        number.is_finite().then_some(number).ok_or(())
+        std::str::from_utf8(&number).map_err(|_| ())?.parse().map_err(|_| ())
     }
 
     pub fn parse_integer(&mut self) -> Result<i32, ()> {

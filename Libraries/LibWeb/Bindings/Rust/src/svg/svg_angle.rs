@@ -76,11 +76,11 @@ struct AngleValue {
     unit: Option<AngleUnit>,
 }
 
-/// Parses a value using the CSS syntax [ <number> | <angle> ].
+/// Parses an SVG angle or a unitless number of degrees.
 fn parse(input: &Utf16String) -> Option<AngleValue> {
     let (factor, unit) = parse_svg_angle(input.as_units())?;
     Some(AngleValue {
-        factor,
+        factor: factor as f32,
         unit: unit.map(AngleUnit::from_index),
     })
 }
