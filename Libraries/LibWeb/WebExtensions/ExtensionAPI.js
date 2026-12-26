@@ -1964,8 +1964,11 @@
     }
 
     function duplicateTabArguments(args) {
-        if (args[1] != null) queryObject([args[1]], "tabs.duplicate", ["active", "index"], "duplicateProperties");
-        return [args[0], args[1] ?? null];
+        if (args[1] == null) return [args[0], null];
+        const { active, index } = queryObject([args[1]], "tabs.duplicate", ["active", "index"], "duplicateProperties");
+        // Firefox clamps the position of a duplicate to the strip even for a negative index.
+        if (index != null && !NumberIsInteger(index)) throw new TypeErrorConstructor("index must be an integer");
+        return [args[0], { active, index: index == null ? null : MathMax(0, index) }];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession

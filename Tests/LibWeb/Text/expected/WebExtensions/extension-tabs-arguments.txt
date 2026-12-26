@@ -12,5 +12,8 @@ still unmuted: true
 trailing null: accepted
 muted: true
 duplicate with null: accepted
+negative create index: Error
+negative duplicate index: accepted
+fractional duplicate index: TypeError
 unknown duplicate property: TypeError
 extra duplicate argument: TypeError

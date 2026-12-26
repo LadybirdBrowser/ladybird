@@ -28,6 +28,9 @@
         lines.push(`muted: ${(await tabs.get(id)).mutedInfo.muted}`);
 
         await check("duplicate with null", "duplicate", id, null);
+        await check("negative create index", "create", { index: -1 });
+        await check("negative duplicate index", "duplicate", id, { index: -1, active: false });
+        await check("fractional duplicate index", "duplicate", id, { index: -0.5 });
         await check("unknown duplicate property", "duplicate", id, { pinned: true });
         await check("extra duplicate argument", "duplicate", id, { active: false }, 1);
     } finally {
