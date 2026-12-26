@@ -24,11 +24,10 @@ use libweb_rust::domurl;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_argument;
-use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::interface::{report_an_exception_to_global_object, with_temporary_execution_context};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::html::debug_output::output_debug_message;
-use crate::html::exception_reporting::report_the_exception;
 use crate::html::fetching::resolve_a_url_like_module_specifier;
 
 /// A key of an ordered map, where a key that is code unit less than another is greater than it, so that iterating the
@@ -635,7 +634,7 @@ pub unsafe extern "C" fn web_html_register_an_import_map(
                 ),
                 ParseError::Threw(exception) => *exception,
             };
-            with_temporary_execution_context(realm, || report_the_exception(vm, exception, realm));
+            with_temporary_execution_context(realm, || report_an_exception_to_global_object(realm, exception));
         }
         // 2. Merge existing and new import maps, given global and result's import map.
         ImportMapParseResult::ImportMap(import_map) => {

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        removeTestErrorHandler();
+
+        const cases = {
+            "requestIdleCallback()": fail => requestIdleCallback(fail),
+            "PerformanceObserver": fail => {
+                const observer = new PerformanceObserver(() => {
+                    observer.disconnect();
+                    fail();
+                });
+                observer.observe({ entryTypes: ["mark"] });
+                performance.mark("test");
+            },
+            "MutationObserver": fail => {
+                const observer = new MutationObserver(() => {
+                    observer.disconnect();
+                    fail();
+                });
+                observer.observe(document.body, { attributes: true });
+                document.body.setAttribute("data-test", "");
+            },
+            "decodeAudioData() error callback": fail => {
+                const context = new OfflineAudioContext(1, 1, 44100);
+                context.decodeAudioData(new ArrayBuffer(1), () => {}, fail).catch(() => {});
+            },
+            "FinalizationRegistry": fail => {
+                let hasThrown = false;
+                window.registry = new FinalizationRegistry(() => {
+                    if (hasThrown)
+                        return;
+                    hasThrown = true;
+                    fail();
+                });
+                (() => {
+                    for (let i = 0; i < 100; ++i)
+                        registry.register({}, i);
+                })();
+                setTimeout(() => internals.gc());
+            },
+            "requestVideoFrameCallback()": fail => {
+                internals.setAutoplayPolicy("allow-audio-and-video");
+                const video = document.createElement("video");
+                video.muted = true;
+                video.src = "../../../Assets/red-with-second-in-gray-64x36.webm";
+                document.body.append(video);
+                video.requestVideoFrameCallback(() => {
+                    video.remove();
+                    fail();
+                });
+                video.play().catch(() => {});
+            },
+            "invalid import map": () => {
+                const script = document.createElement("script");
+                script.type = "importmap";
+                script.textContent = "{";
+                document.body.append(script);
+            },
+        };
+
+        for (const [name, start] of Object.entries(cases)) {
+            const event = await new Promise(resolve => {
+                addEventListener("error", resolve, { once: true });
+                start(() => { throw new RangeError(name); });
+            });
+            // The global reports no exception while it dispatches an error event, so leave that dispatch first.
+            await new Promise(resolve => setTimeout(resolve));
+            println(`${name}: ${event.error?.name}`);
+        }
+    });
+</script>

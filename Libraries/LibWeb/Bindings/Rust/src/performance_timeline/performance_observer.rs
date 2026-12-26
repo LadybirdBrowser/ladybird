@@ -346,13 +346,11 @@ impl PerformanceObserver {
                     None,
                 )?;
             }
-            this.callback
-                .invoke_detached(
-                    vm,
-                    this,
-                    (observer_entry_list, this, Value::from_object(callback_options)),
-                )
-                .map_err(|exception| exception.throw(cx))?;
+            this.callback.invoke_and_report(
+                vm,
+                this,
+                (observer_entry_list, this, Value::from_object(callback_options)),
+            );
             Ok(())
         })
     }

@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	requestIdleCallback callback exceptions are reported to error handler
