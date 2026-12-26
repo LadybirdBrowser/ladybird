@@ -142,7 +142,7 @@ impl Cache {
     #[inline]
     pub(super) fn put(&mut self, state: &Shared, p: *mut u8, bin: usize) {
         // A queued slot stays assigned in the central bitmap but has no live mark.
-        let domain = bin % COUNT / classes::CLASSES;
+        let domain = classes::index_in_shard(bin) / classes::CLASSES;
         debug_assert_eq!(domain, (p.addr() - state.data.addr()) / state.layout.slab_stride);
         let next = &mut self.next[domain];
         let index = *next as usize % DELAY;
@@ -151,23 +151,32 @@ impl Cache {
         if oldest.p.is_null() {
             return;
         }
-        let i = oldest.bin % COUNT;
-        if self.lengths[i] == self.limits[i] && !self.make_room(state, i) {
-            return state.put_one(oldest.bin, oldest.p);
+        let i = classes::index_in_shard(oldest.bin);
+        if self.lengths[i] == self.limits[i] {
+            return self.make_room_and_push(state, i, oldest);
         }
         // SAFETY: The stack is open and has room for another entry.
-        unsafe { *self.slots.add(OFFSETS[i] as usize + self.lengths[i] as usize) = oldest.p };
+        unsafe { self.push(i, oldest.p) };
+    }
+
+    // SAFETY: The stack must be open and have room for another entry.
+    #[inline(always)]
+    unsafe fn push(&mut self, i: usize, p: *mut u8) {
+        // SAFETY: The caller keeps the contract.
+        unsafe { *self.slots.add(OFFSETS[i] as usize + self.lengths[i] as usize) = p };
         self.lengths[i] += 1;
     }
 
     // The stack is full or was never used.
     #[inline(never)]
-    fn make_room(&mut self, state: &Shared, i: usize) -> bool {
-        if self.limits[i] == 0 {
-            return self.open(i);
+    fn make_room_and_push(&mut self, state: &Shared, i: usize, slot: Delayed) {
+        if self.limits[i] != 0 {
+            self.drain(state, i);
+        } else if !self.open(i) {
+            return state.put_one(slot.bin, slot.p);
         }
-        self.drain(state, i);
-        true
+        // SAFETY: The stack is open and is now not full.
+        unsafe { self.push(i, slot.p) };
     }
 
     // A full stack returns about half of its slots. Keeping the rest means a
