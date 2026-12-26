@@ -2506,11 +2506,21 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             _ => {
                 self.emit_load_compressed_shape_of(node_id, self.pinned.scratch, 1);
+                let Some((last, others)) = shapes.split_last() else {
+                    self.masm.jump(exit);
+                    return;
+                };
                 let matched = self.masm.new_label();
-                for shape in shapes {
+                for shape in others {
                     self.emit_branch_on_shape(*shape, matched, exit);
                 }
-                self.masm.jump(exit);
+                if last.dictionary_generation.is_none() {
+                    self.masm
+                        .branch32_cell(Condition::NotEqual, self.pinned.scratch, last.shape.compressed(), exit);
+                } else {
+                    self.emit_branch_on_shape(*last, matched, exit);
+                    self.masm.jump(exit);
+                }
                 self.masm.bind(matched);
             }
         }
