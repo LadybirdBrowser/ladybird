@@ -41,7 +41,8 @@ void web_html_dom_parser_parse_html(DOM::Document* document, FlatPtr string)
 // Answers whether the string was well-formed.
 bool web_html_dom_parser_parse_xml(DOM::Document* document, FlatPtr string)
 {
-    auto const utf8_string = Utf16String::from_raw(string).to_utf8_but_should_be_ported_to_utf16();
+    // INTEROP: Firefox and WebKit replace lone surrogates in the DOM string before parsing the XML document.
+    auto const utf8_string = Utf16String::from_raw(string).to_well_formed_utf8();
     auto error = XMLParser::parse_document(*document, utf8_string, XMLScriptingSupport::Disabled, PreserveXMLComments::Yes);
     if (!error.has_value())
         return true;
