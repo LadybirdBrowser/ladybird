@@ -1,0 +1,17 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    promiseTest(async () => {
+        for (const conditions of ["", "layer", "layer(a)", "supports(display: block)", "all"]) {
+            const style = document.createElement("style");
+            style.textContent = `@layer a; @import url("resources/imported-after-layer-statement.css") ${conditions};`;
+            const loaded = new Promise(resolve => (style.onload = resolve));
+            document.head.append(style);
+            await loaded;
+            const [url] = getComputedStyle(target).backgroundImage.match(/css\/[^"]*/);
+            println(`${conditions || "(none)"}: ${url}`);
+            style.remove();
+        }
+    });
+</script>

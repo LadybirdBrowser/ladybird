@@ -914,6 +914,10 @@ where
         }
     }
 
+    if kind == QueryKind::ScrollState {
+        return None;
+    }
+
     let mut transaction = stream.begin_transaction();
     transaction.discard_whitespace();
     let start = transaction.current_index();
@@ -1328,6 +1332,12 @@ fn parse_style_feature<R>(stream: &mut TokenStream<'_>, resolve_feature: &R) -> 
 where
     R: Fn(QueryKind, &[u16]) -> Option<(u8, bool)>,
 {
+    if stream.values[..stream.position]
+        .iter()
+        .any(|value| !value.is_whitespace())
+    {
+        return None;
+    }
     let original_values = &stream.values[stream.position..];
     let values = trim_whitespace(original_values);
     if values.is_empty() {

@@ -1,0 +1,15 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const terms = Array(80000).fill("(x y)").join(" and ");
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`@container style(${terms}) { div { color: red } }`);
+        println(sheet.cssRules.length);
+        println(sheet.cssRules[0].conditionText === `style(${terms})`);
+        sheet.replaceSync(`@container scroll-state(${terms}) { div { color: red } }`);
+        println(sheet.cssRules[0].conditionText === `scroll-state(${terms})`);
+        sheet.replaceSync("@container style((--a: x and y) or (--b > 2px)) { div { color: red } }");
+        println(sheet.cssRules[0].conditionText);
+    });
+</script>

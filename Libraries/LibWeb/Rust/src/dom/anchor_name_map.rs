@@ -27,7 +27,8 @@ use super::node_ref::NodeRef;
 use super::queries::is_before;
 use super::strings::FlyStringField;
 use crate::css::style::scope_sheets::layout_node_arena_host;
-use crate::layout::layout_changes::set_anchor_name_elements;
+use crate::css::style::tree::StyleNodeID;
+use crate::layout::layout_changes::{AnchorChange, set_anchor_name_elements};
 use crate::stage::MainThread;
 
 /// The elements each anchor name is registered on, in tree order, where any was ever registered.
@@ -78,27 +79,33 @@ fn anchor_names_of<'a>(element: &'a NodeRef, tree_root: &'a NodeRef) -> &'a RefC
 }
 
 fn register(element: NodeRef, tree_root: NodeRef, name: ak::Utf16FlyString) {
-    {
+    let append = {
         let mut names = anchor_names_of(&element, &tree_root).borrow_mut();
         let elements = names.entry(name.clone()).or_default();
         let pointer = element.pointer();
-        if elements.iter().any(|existing| existing.get() == Some(pointer)) {
-            return;
-        }
-        // NB: Kept in tree order, so that the last element is always the last in tree order.
-        let index = elements
-            .iter()
-            .position(|existing| {
-                // SAFETY: The document or shadow root keeps the elements alive.
-                let existing = unsafe { NodeRef::from_member(existing) };
-                existing.is_some_and(|existing| is_before(element, existing))
-            })
-            .unwrap_or(elements.len());
+        let precedes = |existing: &NodeMember| {
+            // SAFETY: The document or shadow root keeps the elements alive.
+            let existing = unsafe { NodeRef::from_member(existing) };
+            existing.is_some_and(|existing| is_before(existing, element))
+        };
+        let index = if elements.last().is_none_or(precedes) {
+            elements.len()
+        } else {
+            let index = elements.partition_point(precedes);
+            if elements
+                .get(index)
+                .is_some_and(|existing| existing.get() == Some(pointer))
+            {
+                return;
+            }
+            index
+        };
         elements.insert(index, NodeMember::new(pointer));
-    }
+        index + 1 == elements.len()
+    };
     // SAFETY: The field is in a live cell of the heap of this thread.
     unsafe { remember(anchor_names_field_of(&element, &tree_root)) };
-    publish(element, tree_root, &name);
+    publish(element, tree_root, &name, append.then_some(AnchorChange::Append));
 }
 
 fn unregister(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
@@ -107,16 +114,30 @@ fn unregister(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
         let Some(elements) = names.get_mut(name) else {
             return;
         };
-        elements.retain(|existing| existing.get() != Some(element.pointer()));
+        let pointer = element.pointer();
+        if elements.first().is_some_and(|first| first.get() == Some(pointer)) {
+            elements.remove(0);
+        } else if elements.last().is_some_and(|last| last.get() == Some(pointer)) {
+            elements.pop();
+        } else if let Some(index) = elements.iter().position(|existing| existing.get() == Some(pointer)) {
+            elements.remove(index);
+        } else {
+            return;
+        }
         if elements.is_empty() {
             names.remove(name);
         }
     }
-    publish(element, tree_root, name);
+    publish(element, tree_root, name, Some(AnchorChange::Remove));
 }
 
 /// Publishes the elements that `name` is registered on to the layout node arena.
-fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
+fn publish(
+    element: NodeRef,
+    tree_root: NodeRef,
+    name: &ak::Utf16FlyString,
+    edit: Option<fn(StyleNodeID) -> AnchorChange>,
+) {
     let scope_host = if tree_root.is_shadow_root() {
         // NB: A shadow host whose identity is already retired has left the tree with its shadow root, and the arena
         //     forgot the scope with the identity. Naming it anyway would name the document tree.
@@ -135,17 +156,28 @@ fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
     let Some(host) = layout_node_arena_host(element.document(), elements.is_some()) else {
         return;
     };
+    if let Some(edit) = edit
+        && let Some(id) = element.style_node_id()
+    {
+        set_anchor_name_elements(host, scope_host, name.raw_identity(), edit(id));
+        return;
+    }
     let style_nodes = elements
         .into_iter()
         .flatten()
         // SAFETY: The document or shadow root keeps the elements alive.
         .filter_map(|element| unsafe { NodeRef::from_member(element) })
         .filter_map(NodeRef::style_node_id);
-    set_anchor_name_elements(host, scope_host, name.raw_identity(), style_nodes);
+    set_anchor_name_elements(
+        host,
+        scope_host,
+        name.raw_identity(),
+        AnchorChange::Replace(style_nodes.collect()),
+    );
 }
 
-/// Registers the anchor names of `element` again after a move, as the elements with a name are kept in tree order.
-pub(super) fn register_again_after_move(main_thread: &MainThread<'_>, element: NodeRef) {
+/// Registers the anchor names of `element` after a move, which withdrew them before the element left its old position.
+pub(super) fn register_after_move(main_thread: &MainThread<'_>, element: NodeRef) {
     let Some(style) = as_element(main_thread, element).installed_style() else {
         return;
     };
@@ -162,9 +194,6 @@ pub(super) fn register_again_after_move(main_thread: &MainThread<'_>, element: N
         return;
     }
     let tree_root = element.root();
-    for name in &names {
-        unregister(element, tree_root, name);
-    }
     for name in names {
         register(element, tree_root, name);
     }

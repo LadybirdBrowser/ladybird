@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `<style>
+            i { display: block; anchor-name: --a, --b; width: 20px }
+            section { position: absolute; width: anchor-size(--a width, 1px); height: anchor-size(--b width, 1px); }
+        </style>${"<i></i>".repeat(5000)}<div><i style="width:40px"></i></div><section></section>`;
+        const target = root.querySelector("section");
+        const wrapper = target.previousElementSibling;
+        const first = root.querySelector("i");
+        const read = () => println([target.offsetWidth, target.offsetHeight].join());
+        read();
+        first.style.width = "60px";
+        first.style.anchorName = "--b";
+        read();
+        root.moveBefore(wrapper, first);
+        read();
+        root.moveBefore(first, target);
+        read();
+        first.remove();
+        read();
+        root.insertBefore(first, target);
+        read();
+        root.querySelector("style").sheet.cssRules[0].style.anchorName = "--c";
+        read();
+
+        root.innerHTML = `<style>
+            i { display: block; anchor-name: --a }
+            section { position: absolute; width: anchor-size(--a width, 1px) }
+        </style><div><i style="width:30px"></i><i style="width:40px"></i></div>
+        <i style="width:60px"></i><i style="width:80px"></i><section></section>`;
+        const group = root.querySelector("div");
+        const result = root.querySelector("section");
+        println(result.offsetWidth);
+        root.moveBefore(group, result.previousElementSibling);
+        group.lastChild.remove();
+        result.previousElementSibling.remove();
+        println(result.offsetWidth);
+    });
+</script>

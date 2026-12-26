@@ -71,7 +71,7 @@ pub(crate) enum LayoutChange {
     SetAnchorNameElements {
         scope_host: Option<StyleNodeID>,
         anchor_name: usize,
-        elements: Box<[StyleNodeID]>,
+        elements: AnchorChange,
     },
     SetImplicitAnchorElement {
         element: StyleNodeID,
@@ -303,7 +303,7 @@ impl LayoutChange {
                 scope_host,
                 anchor_name,
                 elements,
-            } => arena.set_anchor_name_elements(scope_host, anchor_name, elements.iter().copied()),
+            } => arena.change_anchor_name_elements(scope_host, anchor_name, elements),
             Self::SetImplicitAnchorElement { element, anchor } => arena.set_implicit_anchor_element(element, anchor),
             Self::SetElementScrollOffset { element, offset } => arena.set_element_scroll_offset(element, offset),
             Self::SetWritingSuggestion(suggestion) => arena.set_writing_suggestion(suggestion),
@@ -603,16 +603,22 @@ pub extern "C" fn render_state_record_last_remembered_sizes(
     );
 }
 
+pub(crate) enum AnchorChange {
+    Append(StyleNodeID),
+    Remove(StyleNodeID),
+    Replace(Box<[StyleNodeID]>),
+}
+
 pub(crate) fn set_anchor_name_elements(
     host: &DocumentHost,
     scope_host: Option<StyleNodeID>,
     anchor_name: usize,
-    elements: impl Iterator<Item = StyleNodeID>,
+    elements: AnchorChange,
 ) {
     let change = LayoutChange::SetAnchorNameElements {
         scope_host,
         anchor_name,
-        elements: elements.collect(),
+        elements,
     };
     queue(host, change);
 }

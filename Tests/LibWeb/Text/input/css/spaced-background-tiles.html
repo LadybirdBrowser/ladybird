@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const png = new Image();
+        png.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQjJ3+HwADjQIFbmxN3gAAAABJRU5ErkJggg==";
+        const svg = new Image();
+        svg.src = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='2' height='2'><rect width='2' height='2' fill='green'/></svg>";
+        await Promise.all([png.decode(), svg.decode()]);
+        const target = document.createElement("div");
+        document.body.append(target);
+        for (const image of [`url("${png.src}")`, `url("${svg.src}")`, "linear-gradient(red, blue)"]) {
+            for (const repeat of ["space", "space repeat", "round space", "repeat"]) {
+                target.style.cssText = `width: 257px; height: 263px; background: ${image} ${repeat}; background-size: 2px 2px`;
+                const lineCount = internals.dumpDisplayList().split("\n").length;
+                println(lineCount > 1 && lineCount < 100);
+            }
+        }
+        done();
+    });
+</script>

@@ -2748,25 +2748,49 @@ impl LayoutNodeArena {
         })
     }
 
-    /// Replaces the elements registered under `anchor_name` in the tree scope hosted by
-    /// `scope_host`, in tree order. An empty list forgets the name.
-    pub(crate) fn set_anchor_name_elements(
+    /// Applies `change` to the elements registered under `anchor_name` in the tree scope hosted by
+    /// `scope_host`, which are in tree order. A list left empty forgets the name.
+    pub(crate) fn change_anchor_name_elements(
         &mut self,
         scope_host: Option<StyleNodeID>,
         anchor_name: usize,
-        elements: impl Iterator<Item = StyleNodeID>,
+        change: super::layout_changes::AnchorChange,
     ) {
+        use super::layout_changes::AnchorChange;
         let names = &mut self.style_node_tables.anchor_name_elements;
         let key = ScopedAnchorName {
             scope_host,
             name: anchor_name,
         };
         let entry = names.entry(key).or_default();
-        entry.clear();
-        entry.extend(elements);
+        match change {
+            AnchorChange::Append(element) => entry.push(element),
+            AnchorChange::Remove(element) => {
+                if entry.last() == Some(&element) {
+                    entry.pop();
+                } else if let Some(index) = entry.iter().position(|id| *id == element) {
+                    entry.remove(index);
+                }
+            }
+            AnchorChange::Replace(elements) => *entry = elements.into_vec(),
+        }
         if entry.is_empty() {
             names.remove(&key);
         }
+    }
+
+    #[cfg(test)]
+    fn set_anchor_name_elements(
+        &mut self,
+        scope_host: Option<StyleNodeID>,
+        anchor_name: usize,
+        elements: impl Iterator<Item = StyleNodeID>,
+    ) {
+        self.change_anchor_name_elements(
+            scope_host,
+            anchor_name,
+            super::layout_changes::AnchorChange::Replace(elements.collect()),
+        );
     }
 
     /// The last element in tree order registered under `anchor_name` in the tree scope hosted by

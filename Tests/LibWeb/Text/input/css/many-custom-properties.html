@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const declarations = "--key:one!important;" +
+            Array.from({ length: 120000 }, (_, i) => `--p${i}:${i};`).join("") +
+            "--p1:win;--key:two";
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(`p { ${declarations} }`);
+        const inline = document.createElement("div").style;
+        inline.cssText = declarations;
+        for (const style of [sheet.cssRules[0].style, inline]) {
+            println([style.length, style[0], style[2], style[style.length - 1]].join());
+            println(style.getPropertyValue("--key") + " " + style.getPropertyPriority("--key"));
+            style.setProperty("--p1", "edited");
+            style.removeProperty("--p3");
+            style.setProperty("--p4", "four");
+            style.setProperty("--p3", "three");
+            println([style[3], style[style.length - 1], style.getPropertyValue("--p4"), style.getPropertyValue("--p1")].join());
+        }
+        const edited = document.createElement("div").style;
+        for (let i = 0; i < 10000; ++i)
+            edited.setProperty("--p" + i, i);
+        edited.setProperty("--p4", "4");
+        edited.setProperty("--p4", "4", "important");
+        println([edited.length, edited[4], edited.getPropertyPriority("--p4")].join());
+    });
+</script>

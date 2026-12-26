@@ -664,7 +664,7 @@ fn shape_in_frame(
         };
         (y, x)
     };
-    let mut contours = flattened_contours(path);
+    let mut contours = flattened_contours(path, (width, height, margin));
     for point in contours.iter_mut().flatten() {
         *point = to_frame(point.0, point.1);
     }
@@ -761,11 +761,87 @@ fn flatten_curve(
     }
 }
 
+fn flatten_large_curve<const N: usize>(
+    contour: &mut Vec<(f32, f32)>,
+    points: [(f32, f32); N],
+    weight: f32,
+    bounds: (f32, f32, f32),
+) -> bool {
+    if points.iter().all(|&(x, y)| x.abs().max(y.abs()) < 65536.0) {
+        return false;
+    }
+    type Point = (f64, f64, f64);
+    fn split<const N: usize>(
+        contour: &mut Vec<(f32, f32)>,
+        mut points: [Point; N],
+        bounds: (f64, f64, f64),
+        depth: u32,
+    ) {
+        let (width, height, margin) = bounds;
+        let xy = points.map(|(x, y, w)| (x / w, y / w));
+        let (x0, y0) = xy[0];
+        let (x1, y1) = xy[N - 1];
+        let outside = (xy.iter().all(|&(x, _)| x < -margin) || xy.iter().all(|&(x, _)| x > width + margin))
+            && xy.iter().all(|&(_, y)| y >= y0.min(y1) && y <= y0.max(y1))
+            || (xy.iter().all(|&(_, y)| y < -margin) || xy.iter().all(|&(_, y)| y > height + margin))
+                && xy.iter().all(|&(x, _)| x >= x0.min(x1) && x <= x0.max(x1));
+        let flat = || {
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let length = dx * dx + dy * dy;
+            xy[1..N - 1].iter().all(|&(x, y)| {
+                let (x, y) = (x - x0, y - y0);
+                let t = if length > 0.0 {
+                    ((x * dx + y * dy) / length).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                (x - t * dx).powi(2) + (y - t * dy).powi(2) <= 1.0 / 256.0
+            })
+        };
+        if outside || depth == 18 || flat() {
+            contour.push((x1 as f32, y1 as f32));
+            return;
+        }
+        let mut left = points;
+        for (level, new_point) in left.iter_mut().enumerate().skip(1) {
+            for i in 0..N - level {
+                let (x, y, w) = points[i];
+                let (a, b, c) = points[i + 1];
+                points[i] = ((x + a) * 0.5, (y + b) * 0.5, (w + c) * 0.5);
+            }
+            *new_point = points[0];
+        }
+        if let [(x0, y0), (x1, y1), (x2, y2), (x3, y3)] = xy.as_slice() {
+            let midpoint = (
+                ((x0 + x3) + 3.0 * (x1 + x2)) / 8.0,
+                ((y0 + y3) + 3.0 * (y1 + y2)) / 8.0,
+                1.0,
+            );
+            left[N - 1] = midpoint;
+            points[0] = midpoint;
+        }
+        split(contour, left, bounds, depth + 1);
+        split(contour, points, bounds, depth + 1);
+    }
+    let mut homogeneous = points.map(|(x, y)| (f64::from(x), f64::from(y), 1.0));
+    let w = f64::from(weight);
+    let (x, y, _) = homogeneous[1];
+    homogeneous[1] = (x * w, y * w, w);
+    let (width, height, margin) = bounds;
+    split(contour, homogeneous, (width.into(), height.into(), margin.into()), 0);
+    true
+}
+
 /// The subpaths of `path` as polylines that follow its curves to well within a pixel.
-fn flattened_contours(path: &Path) -> Vec<Vec<(f32, f32)>> {
+fn flattened_contours(path: &Path, bounds: (f32, f32, f32)) -> Vec<Vec<(f32, f32)>> {
     use libgfx_rust::path::PathVerb;
     let points = path.points();
     let weights = path.conic_weights();
+    if points.iter().any(|p| !p.x.is_finite() || !p.y.is_finite())
+        || weights.iter().any(|&w| !w.is_finite() || w <= 0.0)
+    {
+        return Vec::new();
+    }
     let (mut point_index, mut weight_index) = (0, 0);
     let mut contours: Vec<Vec<(f32, f32)>> = Vec::new();
     let mut start = (0.0, 0.0);
@@ -807,6 +883,10 @@ fn flattened_contours(path: &Path) -> Vec<Vec<(f32, f32)>> {
                     1.0
                 };
                 let start_point = current;
+                if flatten_large_curve(contour, [start_point, control, end], weight, bounds) {
+                    current = end;
+                    continue;
+                }
                 flatten_curve(contour, start_point, end, &|t| {
                     let (a, b, c) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t) * weight, t * t);
                     let denominator = a + b + c;
@@ -820,6 +900,10 @@ fn flattened_contours(path: &Path) -> Vec<Vec<(f32, f32)>> {
             PathVerb::Cubic => {
                 let (first, second, end) = (next_point(), next_point(), next_point());
                 let start_point = current;
+                if flatten_large_curve(contour, [start_point, first, second, end], 1.0, bounds) {
+                    current = end;
+                    continue;
+                }
                 flatten_curve(contour, start_point, end, &|t| {
                     let u = 1.0 - t;
                     let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);

@@ -10,7 +10,7 @@
 use super::document;
 use super::editability::is_in_editable_subtree;
 use super::element::is_custom;
-use super::element::unregister_anchor_names_before_leaving_tree_scope;
+use super::element::unregister_anchor_names_before_leaving;
 use super::element_steps::run_moving_steps;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
@@ -169,15 +169,15 @@ fn begin_move(
         set_needs_layout_tree_update(main_thread, old_parent, LayoutTreeUpdateReason::NodeRemove);
     }
 
-    // A move into another tree scope keeps the style of the elements it takes along, so nothing unregisters the anchor
-    // names they registered in the old scope. The elements of shadow trees inside the moved subtree stay in their own
-    // scope. The moving steps register the names in the new scope.
-    if node.is_connected() && old_parent_root != new_parent.root() {
+    // The elements registered under an anchor name are kept in tree order, and looked up by it. So, the whole subtree
+    // withdraws its names before any of it moves, and the moving steps register them at the new position. The elements
+    // of shadow trees inside the moved subtree stay in their own scope.
+    if node.is_connected() {
         for element in node
             .inclusive_descendants()
             .filter(|descendant| descendant.is_element())
         {
-            unregister_anchor_names_before_leaving_tree_scope(element, old_parent_root);
+            unregister_anchor_names_before_leaving(element, old_parent_root);
         }
     }
     holds_a_propagating_state_source

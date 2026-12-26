@@ -74,11 +74,13 @@ struct Candidate {
 
 /// A declaration of `revert` or `revert-layer`, by the priority of its block.
 type Reverting = (CascadePriority, CascadeOperator);
+type CascadeBlock = (CascadePriority, WinnerSource, bool, u32, TreeScopeID, bool);
 
 /// Whether one of the declarations `reverted` rolls back past a declaration at `priority`.
 fn rolled_back(reverted: &[Reverting], priority: &CascadePriority) -> bool {
     reverted
         .iter()
+        .rev()
         .any(|(reverting, operator)| reverting.reverts_past(*operator, priority))
 }
 
@@ -101,7 +103,7 @@ struct CustomCandidate {
 pub(super) struct Cascade {
     /// Each block with the rule index entry it is of, or `u32::MAX` for an element's own, the
     /// tree scope its rule decides from, and whether it may declare custom properties.
-    blocks: Vec<(CascadePriority, WinnerSource, bool, u32, TreeScopeID, bool)>,
+    blocks: Vec<CascadeBlock>,
     native_appearance_sources: SmallVec<[WinnerSource; 2]>,
     decided: [u64; LONGHAND_WORDS],
     /// The best declaration of each longhand offered, by longhand, where `decided` says one was:
@@ -633,6 +635,51 @@ impl Cascade {
         self.statistics.winners += self.winners.len() as u64;
     }
 
+    fn below<T>(
+        &self,
+        reverted: &mut SmallVec<[Reverting; 2]>,
+        declaration: impl Fn(CascadeBlock) -> Option<(T, CascadeOperator)>,
+    ) -> Option<T> {
+        let strongest = |reverted: &[Reverting]| {
+            let mut best = None;
+            for &block in &self.blocks {
+                if best.as_ref().is_some_and(|(priority, _, _)| *priority >= block.0) || rolled_back(reverted, &block.0)
+                {
+                    continue;
+                }
+                if let Some((winner, operator)) = declaration(block) {
+                    best = Some((block.0, winner, operator));
+                }
+            }
+            best
+        };
+        let (priority, winner, operator) = strongest(reverted)?;
+        if !is_revert(operator) {
+            return Some(winner);
+        }
+        reverted.push((priority, operator));
+        let (priority, winner, operator) = strongest(reverted)?;
+        if !is_revert(operator) {
+            return Some(winner);
+        }
+        reverted.push((priority, operator));
+
+        let mut blocks = self.blocks.clone();
+        blocks.sort_by_key(|block| std::cmp::Reverse(block.0));
+        for block in blocks {
+            if rolled_back(reverted, &block.0) {
+                continue;
+            }
+            if let Some((winner, operator)) = declaration(block) {
+                if !is_revert(operator) {
+                    return Some(winner);
+                }
+                reverted.push((block.0, operator));
+            }
+        }
+        None
+    }
+
     /// The declaration of `property` or its counterpart the cascade rolls back to below the
     /// declarations of `revert` and `revert-layer` in `reverted`: the highest one they do not roll
     /// back past, where one that reverts in turn joins them. None where nothing below declares
@@ -645,41 +692,26 @@ impl Cascade {
         counterpart: Option<u16>,
         reverted: &mut SmallVec<[Reverting; 2]>,
     ) -> Option<(CascadePriority, Winner)> {
-        loop {
-            let mut best: Option<(CascadePriority, Winner, CascadeOperator)> = None;
-            for &(priority, source, important, _, _, _) in &self.blocks {
-                if best.is_some_and(|(best, ..)| best >= priority)
-                    || rolled_back(reverted, &priority)
-                    || (!self.takes(source, property) && counterpart.is_none_or(|other| !self.takes(source, other)))
-                {
-                    continue;
-                }
-                let declarations = block_declarations(state, self.declared_only.as_deref(), node, source);
-                // https://drafts.csswg.org/css-logical-1/#box
-                // "This shared value is determined by cascading the declarations of both properties together as one;"
-                if let Some(at) = declarations.iter().rposition(|declaration| {
-                    (declaration.property() == property || Some(declaration.property()) == counterpart)
-                        && declaration.important() == important
-                        && self.takes(source, declaration.property())
-                }) {
-                    best = Some((
-                        priority,
-                        Winner {
-                            property: declarations[at].property(),
-                            important,
-                            source,
-                            index: at,
-                        },
-                        declarations[at].operator(),
-                    ));
-                }
+        self.below(reverted, |(priority, source, important, _, _, _)| {
+            if !self.takes(source, property) && counterpart.is_none_or(|other| !self.takes(source, other)) {
+                return None;
             }
-            let (priority, winner, operator) = best?;
-            if !is_revert(operator) {
-                return Some((priority, winner));
-            }
-            reverted.push((priority, operator));
-        }
+            let declarations = block_declarations(state, self.declared_only.as_deref(), node, source);
+            // https://drafts.csswg.org/css-logical-1/#box
+            // "This shared value is determined by cascading the declarations of both properties together as one;"
+            let at = declarations.iter().rposition(|declaration| {
+                (declaration.property() == property || Some(declaration.property()) == counterpart)
+                    && declaration.important() == important
+                    && self.takes(source, declaration.property())
+            })?;
+            let winner = Winner {
+                property: declarations[at].property(),
+                important,
+                source,
+                index: at,
+            };
+            Some(((priority, winner), declarations[at].operator()))
+        })
     }
 
     /// What [`Self::longhand_below`] says for the custom property `name`.
@@ -691,37 +723,27 @@ impl Cascade {
         name: StyleAtomID,
         reverted: &mut SmallVec<[Reverting; 2]>,
     ) -> Option<CustomCandidate> {
-        loop {
-            let mut best: Option<CustomCandidate> = None;
-            for &(priority, source, important, entry, _, declares_custom_properties) in &self.blocks {
-                if !declares_custom_properties
-                    || best.as_ref().is_some_and(|best| best.priority >= priority)
-                    || rolled_back(reverted, &priority)
-                {
-                    continue;
+        self.below(
+            reverted,
+            |(priority, source, important, entry, _, declares_custom_properties)| {
+                if !declares_custom_properties {
+                    return None;
                 }
-                let Some((declared, written)) =
-                    custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)
-                else {
-                    continue;
-                };
-                if let Some(at) = declared
+                let (declared, written) =
+                    custom_declarations_of(state, index, self.declared_only.as_deref(), node, source, entry)?;
+                let at = declared
                     .iter()
-                    .rposition(|declaration| declaration.name == name && declaration.important() == important)
-                {
-                    best = Some(CustomCandidate {
+                    .rposition(|declaration| declaration.name == name && declaration.important() == important)?;
+                Some((
+                    CustomCandidate {
                         priority,
                         declaration: declared[at],
                         written: written[at].clone(),
-                    });
-                }
-            }
-            let best = best?;
-            if !is_revert(best.declaration.operator()) {
-                return Some(best);
-            }
-            reverted.push((best.priority, best.declaration.operator()));
-        }
+                    },
+                    declared[at].operator(),
+                ))
+            },
+        )
     }
 }
 

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>CSS Background: background-repeat: background image space</title>
+    <link rel="author" title="Ethan Lin" href="mailto:ethlin@mozilla.com">
+    <link rel="author" title="Mozilla" href="https://www.mozilla.org">
+    <link rel="help" href="https://www.w3.org/TR/css3-background/#background-repeat">
+    <link rel="match" href="../../../../expected/wpt-import/css/css-backgrounds/background-repeat-space-8-ref.html">
+    <meta name="fuzzy" content="maxDifference=0-80; totalPixels=0-15880" />
+    <meta name="assert" content="Test checks whether background-repeat: 'space' works correctly or not.">
+    <style type="text/css">
+      .outer {
+        width: 106px;
+        height: 106px;
+        border: 20px solid rgba(0, 0, 0, .5);
+        background-image: url(support/aqua-yellow-32x32.png);
+        background-repeat: space;
+      }
+      .outer_gradient {
+        width: 32px;
+        height: 32px;
+        border: 20px solid rgba(0, 0, 0, .5);
+        background-size: 50px 50px;
+        background-image: linear-gradient(to top left, red, green);
+        background-repeat: space;
+        background-position: -10px -10px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="outer"></div>
+    <div class="outer_gradient"></div>
+  </body>
+</html>
+

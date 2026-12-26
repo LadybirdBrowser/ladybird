@@ -688,7 +688,7 @@ pub(crate) fn declaration_block(
                 },
             )
             .collect(),
-        custom_properties: Vec::new(),
+        custom_properties: Default::default(),
     }
     .finish()
 }

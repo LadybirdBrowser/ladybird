@@ -636,7 +636,7 @@ pub(super) fn removing_steps(
             // NB: An element that left with its shadow host still has its shadow root, which holds its anchor names.
             let root = removed_node.root();
             let anchor_name_root = if root.is_shadow_root() { root } else { old_root };
-            unregister_anchor_names_before_leaving_tree_scope(removed_node, anchor_name_root);
+            unregister_anchor_names_before_leaving(removed_node, anchor_name_root);
         }
     }
 
@@ -685,7 +685,7 @@ pub(super) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: 
 }
 
 /// Unregisters the anchor names `element` registered in the tree scope `tree_root` is the root of.
-pub(super) fn unregister_anchor_names_before_leaving_tree_scope(element: NodeRef, tree_root: NodeRef) {
+pub(super) fn unregister_anchor_names_before_leaving(element: NodeRef, tree_root: NodeRef) {
     // SAFETY: The nodes are live.
     unsafe { web_dom_element_unregister_anchor_names(element, tree_root) };
 }
@@ -699,7 +699,7 @@ pub(super) fn moving_steps(
     subtree_root: NodeRef,
 ) {
     if moved_node.is_connected() {
-        anchor_name_map::register_again_after_move(main_thread, moved_node);
+        anchor_name_map::register_after_move(main_thread, moved_node);
     }
 
     if is_subtree_root == IsSubtreeRoot::Yes {

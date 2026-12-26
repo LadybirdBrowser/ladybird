@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    const importRule = name => `@import url("data:text/css,%23target{--${name}:1}");`;
+    const [a, b, c] = ["a", "b", "c"].map(importRule);
+    const namespaceRule = '@namespace p "urn:p";';
+    const ruleNames = sheet => [...sheet.cssRules].map(rule => rule.constructor.name.slice(3, -4)).join(", ");
+
+    const load = async css => {
+        const style = document.createElement("style");
+        style.textContent = css;
+        const loaded = new Promise(resolve => (style.onload = resolve));
+        document.head.append(style);
+        await loaded;
+        return style;
+    };
+
+    promiseTest(async () => {
+        for (const css of [
+            `@layer l; @layer m; ${a} ${b}`,
+            `${a} @layer l; ${b} ${c}`,
+            `@layer l; ${a} @layer m; ${b}`,
+            `${a} @layer 1; ${b}`,
+            `@layer l; ${a} ${namespaceRule}`,
+            `${a} @layer l; ${namespaceRule}`,
+            `${namespaceRule} @layer l; ${namespaceRule}`,
+        ]) {
+            const style = await load(css);
+            const computedStyle = getComputedStyle(target);
+            const applied = ["a", "b", "c"].filter(name => computedStyle.getPropertyValue(`--${name}`));
+            println(`${ruleNames(style.sheet)}; applied: ${applied.join(", ") || "(none)"}`);
+            style.remove();
+        }
+
+        for (const [css, rule, index] of [
+            [`${a} ${b}`, "@layer l;", 0],
+            [`${a} ${b}`, "@layer l;", 1],
+            [`${a} ${b}`, "@layer l;", 2],
+            [`${a} ${namespaceRule}`, "@layer l;", 1],
+            [`@layer l; ${a}`, "@layer m;", 1],
+            [`@layer l; ${a}`, b, 0],
+            [`@layer l; ${a}`, b, 1],
+            [`${a} @layer l;`, b, 1],
+            [`${a} @layer l;`, b, 2],
+            [`@layer l; ${namespaceRule}`, a, 0],
+            [`@layer l; ${namespaceRule}`, a, 1],
+        ]) {
+            const style = await load(css);
+            const before = ruleNames(style.sheet);
+            let result;
+            try {
+                style.sheet.insertRule(rule, index);
+                result = ruleNames(style.sheet);
+            } catch (error) {
+                result = error.name;
+            }
+            println(`${before}; ${rule.split(" ")[0]} at ${index}: ${result}`);
+            style.remove();
+        }
+    });
+</script>
