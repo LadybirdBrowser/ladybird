@@ -78,6 +78,9 @@ public:
     void begin_input_trace_for_testing();
     void clear_per_test_input_state_for_testing();
     Vector<Web::InputTraceRecord> take_input_trace_for_testing();
+    // The rect of the drag image shown over the outermost context that this context is nested in, in device pixels, and
+    // the color of a pixel of its snapshot.
+    Optional<Gfx::FloatRect> drag_image_for_testing(Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
     Compositing::PendingAsyncScrollUpdates take_pending_async_scroll_updates(Compositing::AsyncScrollUpdateFreshness);
     void viewport_size_updated(Gfx::IntSize, double device_pixel_ratio, Compositing::WindowResizingInProgress);
     bool request_rendering_opportunity(double maximum_frames_per_second);
@@ -131,33 +134,12 @@ public:
     // compositor makes none.
     Optional<Snapshot> snapshot_image(Layout::RustFFI::FfiImageRasterization const&, Gfx::IntSize) const;
     Optional<Snapshot> snapshot_element(DOM::Document const&, Layout::RustFFI::DocumentHost const&, Layout::BegunRead const&, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const&, Compositing::RustFFI::NodeSlotId element, Layout::RustFFI::FfiRecordingPublishCallbacks const&, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport, CSSPixelSize& size, CSSPixelPoint& point_in_raster) const;
-    // The rect of the drag image shown over the outermost context that the context is nested in, in device pixels, and
-    // the color of a pixel of its snapshot.
-    Optional<Gfx::FloatRect> drag_image_for_testing(Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
-
-    void destroy_context(Web::CompositorContextId);
-    void set_parent_context(Web::CompositorContextId, Optional<Web::CompositorContextId>);
-    void stop_presenting_to_client(Web::CompositorContextId);
 
     // Returns whether a compositor heard of the sink, which one that connects later will not have.
     [[nodiscard]] bool add_video_sink(Compositing::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
     void remove_video_sink(Compositing::VideoSinkHandle);
     void bring_video_sink_up_to_date(Compositing::VideoSinkHandle, Optional<MonotonicTime> deadline);
     Compositing::VideoFrameHold::ReleaseThroughCompositor video_frame_hold_releaser_for_current_connection() const;
-    void invalidate_wheel_event_listener_state(Web::CompositorContextId, u64 generation);
-    void invalidate_keyboard_scroll_state(Web::CompositorContextId, u64 generation);
-    String scroll_state_for_testing(Web::CompositorContextId, Web::AsyncScrollNodeStableID stretched_scroller);
-    void synchronize_for_testing();
-    Optional<Compositing::FirstWheelStepRouteForTesting> route_first_wheel_step_for_testing(Web::CompositorContextId, Gfx::FloatPoint position, Gfx::FloatPoint delta_in_css_pixels);
-    void begin_input_trace_for_testing(Web::CompositorContextId);
-    void clear_per_test_input_state_for_testing(Web::CompositorContextId);
-    Vector<Web::InputTraceRecord> take_input_trace_for_testing(Web::CompositorContextId);
-    Compositing::PendingAsyncScrollUpdates take_pending_async_scroll_updates(Web::CompositorContextId, Compositing::AsyncScrollUpdateFreshness);
-    void viewport_size_updated(Web::CompositorContextId, Gfx::IntSize, double device_pixel_ratio, Compositing::WindowResizingInProgress);
-    bool request_rendering_opportunity(Web::CompositorContextId, double maximum_frames_per_second);
-    void hurry_rendering_opportunity(Web::CompositorContextId);
-    void prepare_remote_descendants_for_screenshot(Web::CompositorContextId, Compositing::ScreenshotRequestId, Function<void()>&& callback);
-    [[nodiscard]] bool name_screenshot_frame(Web::CompositorContextId, Compositing::ScreenshotRequestId, Gfx::IntSize, Gfx::IntPoint origin);
 
 protected:
     CompositorHost();

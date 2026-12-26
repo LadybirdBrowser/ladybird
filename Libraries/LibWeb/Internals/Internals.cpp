@@ -315,9 +315,9 @@ static Optional<CSSPixelRect> drag_image_for_testing(HTML::Window& window, Gfx::
 {
     auto& document = window.associated_document();
     auto navigable = document.navigable();
-    if (!navigable || !navigable->has_compositor_context() || !document.page().has_compositor_host())
+    if (!navigable || !navigable->has_compositor_context())
         return {};
-    auto rect = document.page().compositor_host().drag_image_for_testing(navigable->compositor_context().id(), pixel, pixel_color);
+    auto rect = navigable->compositor_context().drag_image_for_testing(pixel, pixel_color);
     if (!rect.has_value())
         return {};
     auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
