@@ -154,6 +154,8 @@ fn arithmetic_and_logic() {
         "add qword ptr [rbx], rax" => |a| a.alu_mr(AluOp::Add, W64, &base(RBX, 0), RAX);
         "sub dword ptr [rbx+8], 1" => |a| a.alu_mi(AluOp::Sub, W32, &base(RBX, 8), 1);
         "cmp dword ptr [rax], 0x12345678" => |a| a.cmp_mi(W32, &base(RAX, 0), 0x1234_5678);
+        "cmp cx, 0xfff9" => |a| a.cmp16_ri8(RCX, -7);
+        "cmp r13w, 0xffff" => |a| a.cmp16_ri8(R13, -1);
         "cmp word ptr [r13+0xe], 0xfffc" => |a| a.cmp16_mi8(&base(R13, 14), -4);
         "cmp qword ptr [r12], r13" => |a| a.cmp_mr(W64, &base(R12, 0), R13);
         "test rax, rax" => |a| a.test_rr(W64, RAX, RAX);

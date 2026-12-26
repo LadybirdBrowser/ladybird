@@ -820,6 +820,20 @@ impl<'a> Assembler<'a> {
         self.alu_imm32(AluOp::Cmp, width, Rm::Reg(lhs.0), imm);
     }
 
+    /// `cmp lhs16, imm8` (sign-extended to 16 bits), like `cmp16_mi8`.
+    pub fn cmp16_ri8(&mut self, lhs: Gpr, imm: i8) {
+        self.emit_instruction(
+            Prefix::OperandSize,
+            false,
+            &[0x83],
+            AluOp::Cmp as u8,
+            Rm::Reg(lhs.0),
+            ByteRegisters::No,
+            1,
+        );
+        self.buffer.emit_u8(imm as u8);
+    }
+
     /// `cmp word ptr [address], imm8` (sign-extended to 16 bits). An imm8
     /// avoids the length-changing prefix stall of `cmp` with an imm16.
     pub fn cmp16_mi8(&mut self, address: &Address, imm: i8) {
