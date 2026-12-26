@@ -15,6 +15,7 @@ async function checkRules() {
     lines.push(
         `limits: ${api.MAX_NUMBER_OF_DYNAMIC_RULES}, ${chrome.declarativeNetRequest.MAX_NUMBER_OF_SESSION_RULES}`
     );
+    lines.push(`built-in IDs: ${api.DYNAMIC_RULESET_ID}, ${chrome.declarativeNetRequest.SESSION_RULESET_ID}`);
     const token = location.hash.slice(1);
     const rule = {
         id: 1,
