@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="container" style="font: 20px monospace"></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const canvas = `<canvas width="40" height="60"></canvas>`;
+        const read = root => {
+            const rect = root.querySelector(".target").getBoundingClientRect();
+            const rootRect = root.getBoundingClientRect();
+            return [rect.x - rootRect.x, rect.y - rootRect.y, rect.width, rect.height, rootRect.height].join(", ");
+        };
+        const compare = (label, style, html, change) => {
+            const root = document.createElement("div");
+            root.style = style;
+            root.innerHTML = html;
+            container.replaceChildren(root);
+            root.offsetHeight;
+            change(root);
+            const actual = read(root);
+            const fresh = root.cloneNode(true);
+            container.replaceChildren(fresh);
+            const expected = read(fresh);
+            println(`${label}: ${actual === expected ? "PASS" : `FAIL, ${actual} instead of ${expected}`}`);
+        };
+
+        for (const style of ["float: left", "display: inline-block"]) {
+            for (const fontSize of ["20px", "80px"]) {
+                const inline = display => `<span class="target" style="font-size: ${fontSize}; display: ${display}"></span>`;
+                const show = root => root.querySelector(".target").style.display = "inline";
+                const label = `${style}, ${fontSize}`;
+                compare(`${label}, inserted before`, style, canvas, root => root.insertAdjacentHTML("afterbegin", inline("inline")));
+                compare(`${label}, inserted after`, style, canvas, root => root.insertAdjacentHTML("beforeend", inline("inline")));
+                compare(`${label}, from display: none`, style, inline("none") + canvas, show);
+                compare(`${label}, from display: contents`, style, inline("contents") + canvas, show);
+            }
+        }
+        container.remove();
+    });
+</script>
