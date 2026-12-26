@@ -385,7 +385,8 @@ impl Regex {
             pos = alternatives.find_start(input, pos, end)?;
             let first_ch = input.code_unit(pos);
             for alt in &alternatives.literals {
-                if alt[0] == first_ch && input.matches_u16_at(pos, alt) {
+                // NB: Many alternatives are one code unit long, such as those of /\r\n|\r|\n/.
+                if alt[0] == first_ch && (alt.len() == 1 || input.matches_u16_at(pos, alt)) {
                     return Some(MatchPair {
                         start: pos,
                         end: pos + alt.len(),
