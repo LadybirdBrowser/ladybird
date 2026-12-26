@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg>
+    <g id="group" requiredExtensions="" systemLanguage=""></g>
+</svg>
+<script>
+    test(() => {
+        const group = document.getElementById("group");
+        const list = group.requiredExtensions;
+        function printList(label, items) {
+            const values = Array.from({ length: items.numberOfItems }, (_, i) => items.getItem(i));
+            println(`${label}: ${JSON.stringify(values)}`);
+        }
+        printList("Empty in markup", list);
+        printList("Empty language", group.systemLanguage);
+        group.removeAttribute("requiredExtensions");
+        printList("Missing", list);
+        for (const value of ["", " ", " a  b ", "\t", ""]) {
+            group.setAttribute("requiredExtensions", value);
+            printList(JSON.stringify(value), list);
+        }
+        list.clear();
+        printList("Cleared through the list", list);
+    });
+</script>
