@@ -37,7 +37,6 @@ void web_html_navigation_params_set_active_service_worker(NavigationParams const
 DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
 bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
 void web_html_navigable_id(LocalNavigable const&, CrossProcessId&);
-BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable&);
 Window* web_html_navigable_active_window(LocalNavigable&);
 FlatPtr web_html_navigable_target_name(Navigable const&);
 bool web_html_navigable_container_name_is(Navigable const&, FlatPtr name);
@@ -53,11 +52,6 @@ void web_html_navigable_definitely_close(LocalNavigable&);
 void web_html_navigable_stop_loading(LocalNavigable&);
 void web_html_navigable_report_opener_browsing_context(LocalNavigable&);
 void web_html_navigable_viewport_rect(LocalNavigable const&, CSSPixelRect&);
-DOM::Document* web_html_browsing_context_active_document(BrowsingContext const&);
-WindowProxy* web_html_browsing_context_window_proxy(BrowsingContext&);
-void web_html_browsing_context_set_is_popup(BrowsingContext&, bool);
-WindowProxy* web_html_browsing_context_opener_browsing_context_window_proxy(BrowsingContext const&);
-void web_html_browsing_context_set_opener_browsing_context(BrowsingContext&, BrowsingContext* opener);
 }
 
 GC_DEFINE_ALLOCATOR(NavigationParams);
@@ -128,13 +122,6 @@ bool web_html_navigable_is_top_level_traversable(LocalNavigable const& navigable
 void web_html_navigable_id(LocalNavigable const& navigable, CrossProcessId& id)
 {
     id = navigable.id();
-}
-
-BrowsingContext* web_html_navigable_active_browsing_context(LocalNavigable& navigable)
-{
-    if (navigable.has_been_destroyed())
-        return nullptr;
-    return navigable.active_browsing_context().ptr();
 }
 
 Window* web_html_navigable_active_window(LocalNavigable& navigable)
@@ -229,37 +216,12 @@ void web_html_navigable_viewport_rect(LocalNavigable const& navigable, CSSPixelR
     viewport_rect = navigable.viewport_rect();
 }
 
-DOM::Document* web_html_browsing_context_active_document(BrowsingContext const& browsing_context)
-{
-    return const_cast<DOM::Document*>(browsing_context.active_document());
-}
-
 bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)
 {
     if (!network_transport)
         return false;
     network_transport->post_stop();
     return true;
-}
-
-WindowProxy* web_html_browsing_context_window_proxy(BrowsingContext& browsing_context)
-{
-    return browsing_context.window_proxy();
-}
-
-void web_html_browsing_context_set_is_popup(BrowsingContext& browsing_context, bool is_popup)
-{
-    browsing_context.set_is_popup(is_popup ? TokenizedFeature::Popup::Yes : TokenizedFeature::Popup::No);
-}
-
-WindowProxy* web_html_browsing_context_opener_browsing_context_window_proxy(BrowsingContext const& browsing_context)
-{
-    return browsing_context.opener_browsing_context_window_proxy().ptr();
-}
-
-void web_html_browsing_context_set_opener_browsing_context(BrowsingContext& browsing_context, BrowsingContext* opener)
-{
-    browsing_context.set_opener_browsing_context(opener);
 }
 
 }

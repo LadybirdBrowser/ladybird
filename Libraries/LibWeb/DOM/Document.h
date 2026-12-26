@@ -333,8 +333,8 @@ public:
 
     Utf16String title() const;
 
-    GC::Ptr<HTML::BrowsingContext> browsing_context() { return m_browsing_context; }
-    GC::Ptr<HTML::BrowsingContext const> browsing_context() const { return m_browsing_context; }
+    GC::Ptr<HTML::BrowsingContext> browsing_context() { return m_document_core.browsing_context; }
+    GC::Ptr<HTML::BrowsingContext const> browsing_context() const { return m_document_core.browsing_context; }
 
     void set_browsing_context(GC::Ptr<HTML::BrowsingContext>);
 
@@ -1409,7 +1409,6 @@ private:
     GC::Ptr<CSS::StyleComputer> m_style_computer;
     GC::Ptr<Node> m_active_favicon;
     GC::Ptr<HTML::Favicon> m_fallback_svg_favicon;
-    GC::Ptr<HTML::BrowsingContext> m_browsing_context;
 
     GC::Ref<DOM::EventTarget> m_relevant_global_event_target;
 

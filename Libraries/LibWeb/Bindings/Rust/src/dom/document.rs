@@ -155,7 +155,6 @@ unsafe extern "C" {
         original_host: *const FfiUrlHost,
     ) -> bool;
     fn web_bindings_document_page(document: *mut c_void) -> *mut c_void;
-    fn web_bindings_document_browsing_context(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_run_the_printing_steps(document: *mut c_void);
     fn web_bindings_document_set_print_when_loaded(document: *mut c_void);
     fn web_html_document_allow_focus(document: *mut c_void) -> bool;
@@ -361,11 +360,10 @@ impl CppDocument {
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     pub(crate) fn browsing_context(&self) -> Option<CppBrowsingContext> {
-        // SAFETY: The Document is live, and LibWeb returns a live browsing context or null.
-        unsafe {
-            let browsing_context = web_bindings_document_browsing_context(self.0.as_ptr());
-            (!browsing_context.is_null()).then(|| CppBrowsingContext::from_raw(browsing_context))
-        }
+        // SAFETY: A Document is only used on the main thread.
+        dom_bindings::document_browsing_context(unsafe { OnMainThreadByContract::new() }, self.cell())
+            // SAFETY: The Document keeps its browsing context alive.
+            .map(|browsing_context| unsafe { CppBrowsingContext::from_raw(browsing_context.as_non_null().as_ptr()) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable

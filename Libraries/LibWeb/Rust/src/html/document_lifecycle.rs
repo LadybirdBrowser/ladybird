@@ -44,7 +44,6 @@ use crate::dom::document::invalidate_full_activity;
 use crate::dom::document::is_fully_active;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
-use crate::dom::node_core::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
 use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
 use crate::dom::node_core::DOCUMENT_VISIBILITY_STATE_HIDDEN;
 use crate::dom::node_core::DOCUMENT_VISIBILITY_STATE_VISIBLE;
@@ -67,7 +66,6 @@ use DocumentLifecycleQuery as Query;
 pub enum DocumentLifecycleOperation {
     // Making active.
     AssociateWindow,
-    SetActiveDocumentOfBrowsingContext,
     SetActiveWindowOfBrowsingContext,
     TellBrowserDocumentIsActiveInNavigable,
     SetExecutionReadyFlag,
@@ -113,7 +111,6 @@ pub enum DocumentLifecycleOperation {
     TearDownRendering,
     RemoveTasks,
     TellResizeObserversDocumentWasDestroyed,
-    ClearBrowsingContext,
     DestroyNavigablesOfContainers,
     LeaveNavigable,
     RemoveFromOwnerSetsOfWorkers,
@@ -582,8 +579,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     );
 
     // 7. Set document's browsing context to null.
-    run(main_thread, document, Operation::ClearBrowsingContext);
-    core.set_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT, false);
+    core.clear_browsing_context();
 
     // Not in the spec:
     run(main_thread, document, Operation::DestroyNavigablesOfContainers);

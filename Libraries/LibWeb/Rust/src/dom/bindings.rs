@@ -231,6 +231,7 @@ use crate::html::aria_role;
 use crate::html::attr_associated;
 pub use crate::html::attr_associated::{ReflectedElementAttribute, ReflectedElementsAttribute, ReflectedTarget};
 use crate::html::autocomplete as html_autocomplete;
+use crate::html::browsing_context::BrowsingContextRef;
 use crate::html::button;
 pub use crate::html::close_watcher::CloseWatcherException;
 pub use crate::html::close_watcher::CloseWatcherId;
@@ -4903,6 +4904,11 @@ pub fn document_is_cookie_averse(cx: impl OnMainThread, document: &NodeCell) -> 
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+/// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+pub fn document_browsing_context(cx: impl OnMainThread, document: &NodeCell) -> Option<BrowsingContextRef> {
+    node(cx, document).document_core().browsing_context()
+}
+
 pub fn document_has_browsing_context(cx: impl OnMainThread, document: &NodeCell) -> bool {
     node(cx, document).document_core().has_browsing_context()
 }

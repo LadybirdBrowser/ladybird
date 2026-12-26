@@ -23,6 +23,7 @@ use liburl_rust::{
 };
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
+use super::browsing_context::BrowsingContextRef;
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
@@ -87,8 +88,11 @@ unsafe extern "C" {
     fn web_html_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> u32;
     /// `navigable` must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_is_fully_active(navigable: RawNavigableRef) -> bool;
-    /// The one permitted sandboxed navigator of the active browsing context of `navigable`, or null.
-    fn web_html_navigable_one_permitted_sandboxed_navigator(navigable: RawNavigableRef) -> RawNullableNavigableRef;
+    /// The one permitted sandboxed navigator of the active browsing context of `navigable`, which must be an
+    /// HTML::RemoteNavigable, or null.
+    fn web_html_remote_navigable_one_permitted_sandboxed_navigator(
+        navigable: RawNavigableRef,
+    ) -> RawNullableNavigableRef;
     fn web_html_snapshot_source_snapshot_params(source_document: RawNullableNodeRef) -> SourceSnapshotParams;
     /// Asks the browser process to keep the blob URL entry of `url`, a URL::FFI::RustUrl.
     fn web_html_retain_blob_url_entry(source_document: RawNodeRef, navigable: RawNavigableRef, url: *const c_void);
@@ -326,7 +330,7 @@ impl NavigableRef {
         unsafe { web_html_navigable_core(*self).as_ref() }
     }
 
-    pub(crate) fn as_local(self) -> Option<LocalNavigableRef> {
+    pub fn as_local(self) -> Option<LocalNavigableRef> {
         // SAFETY: The navigable is live.
         unsafe { web_html_navigable_is_local(self) }.then_some(LocalNavigableRef(self))
     }
@@ -358,7 +362,7 @@ impl NavigableRef {
     }
 
     /// https://github.com/whatwg/html/issues/9690
-    pub(super) fn has_been_destroyed(self) -> bool {
+    pub fn has_been_destroyed(self) -> bool {
         self.core().has_been_destroyed.get()
     }
 
@@ -481,8 +485,13 @@ impl NavigableRef {
     }
 
     fn one_permitted_sandboxed_navigator(self) -> Option<NavigableRef> {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_one_permitted_sandboxed_navigator(self) }.into()
+        match self.as_local() {
+            Some(navigable) => navigable
+                .active_browsing_context()?
+                .one_permitted_sandboxed_navigator_navigable(),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => unsafe { web_html_remote_navigable_one_permitted_sandboxed_navigator(self) }.into(),
+        }
     }
 }
 
@@ -491,6 +500,12 @@ impl LocalNavigableRef {
     pub(crate) fn active_document(self) -> Option<NodeRef> {
         // SAFETY: The navigable is live, and keeps its active document alive.
         unsafe { web_html_local_navigable_active_document(self) }.into()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc
+    pub fn active_browsing_context(self) -> Option<BrowsingContextRef> {
+        // A navigable's active browsing context is its active document's browsing context.
+        self.active_document()?.document_core().browsing_context()
     }
 
     /// The first return value of applying the rules for choosing a navigable given `name`, the navigable and `no_opener`.
