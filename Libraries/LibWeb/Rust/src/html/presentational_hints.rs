@@ -153,34 +153,6 @@ fn list_item_counter_value(is_reversed: bool, value: Option<i32>) -> StyleValueA
     )))
 }
 
-/// The keyword that `table` maps `value` to, if it maps it to one.
-#[inline(never)]
-fn keyword_for(value: Utf16StringUnits<'_>, table: &[(&str, u16)]) -> Option<u16> {
-    table
-        .iter()
-        .find(|(candidate, _)| value.eq_ignore_ascii_case(candidate))
-        .map(|&(_, keyword)| keyword)
-}
-
-/// Sets `property` to the keyword that `table` maps the value of each attribute named `name` to, in the order of the
-/// attributes. `name` is the raw word of an interned name.
-#[inline(never)]
-fn keyword_hints(
-    element: Element<'_>,
-    hints: &mut PresentationalHints,
-    name: usize,
-    property: u16,
-    table: &[(&str, u16)],
-) {
-    for (attribute_name, value) in attributes(element) {
-        if attribute_name == name
-            && let Some(keyword) = keyword_for(value, table)
-        {
-            hints.set(property, keyword_value(keyword));
-        }
-    }
-}
-
 pub(crate) const BR: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| name == ak::fly_string_raw!("clear")),
     presentational_hints: Some(br_presentational_hints),
@@ -189,18 +161,17 @@ pub(crate) const BR: ElementSteps = ElementSteps {
 
 fn br_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
     // https://html.spec.whatwg.org/multipage/rendering.html#phrasing-content-3
-    keyword_hints(
-        element,
-        hints,
-        ak::fly_string_raw!("clear"),
-        property_id::CLEAR,
-        &[
-            ("left", keyword::LEFT),
-            ("right", keyword::RIGHT),
-            ("all", keyword::BOTH),
-            ("both", keyword::BOTH),
-        ],
-    );
+    for (name, value) in attributes(element) {
+        if name != ak::fly_string_raw!("clear") {
+            continue;
+        }
+        if value.eq_ignore_ascii_case("all") {
+            hints.set(property_id::CLEAR, keyword_value(keyword::BOTH));
+        } else {
+            // INTEROP: Chromium and WebKit accept CSS clear values, including logical directions.
+            css_value_hint(element, hints, value, property_id::CLEAR);
+        }
+    }
 }
 
 pub(crate) const DIV_OR_PARAGRAPH: ElementSteps = ElementSteps {
@@ -834,16 +805,17 @@ fn table_child_align_hint(element: Element<'_>, hints: &mut PresentationalHints,
 }
 
 fn legacy_text_align_hint(element: Element<'_>, hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
-    if let Some(keyword) = keyword_for(
-        value,
-        &[
-            ("center", keyword::_WEBKIT_CENTER),
-            ("middle", keyword::_WEBKIT_CENTER),
-            ("left", keyword::_WEBKIT_LEFT),
-            ("right", keyword::_WEBKIT_RIGHT),
-            ("justify", keyword::JUSTIFY),
-        ],
-    ) {
+    let keywords = [
+        ("center", keyword::_WEBKIT_CENTER),
+        ("middle", keyword::_WEBKIT_CENTER),
+        ("left", keyword::_WEBKIT_LEFT),
+        ("right", keyword::_WEBKIT_RIGHT),
+        ("justify", keyword::JUSTIFY),
+    ];
+    if let Some((_, keyword)) = keywords
+        .into_iter()
+        .find(|(candidate, _)| value.eq_ignore_ascii_case(candidate))
+    {
         hints.set(property_id::TEXT_ALIGN, keyword_value(keyword));
     } else {
         // INTEROP: Chromium and WebKit parse other align values as text-align.

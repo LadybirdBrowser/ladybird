@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<br clear=" left " />
+<script>
+    test(() => {
+        const br = document.querySelector("br");
+        const style = getComputedStyle(br);
+        println(`initial: ${style.clear}`);
+        for (const value of ["right", "ALL", "all ", " both", "inline-start", "inline-end", "le\\66 t", "var(--missing, both)", "invalid"]) {
+            br.setAttribute("clear", value);
+            println(`${JSON.stringify(value)}: ${style.clear}`);
+        }
+    });
+</script>
