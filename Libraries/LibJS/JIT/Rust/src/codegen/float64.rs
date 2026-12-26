@@ -39,19 +39,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(in crate::codegen) fn emit_check_number(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
         let (input, output, scratch) = (self.input(node, 0), self.float_output(node), self.pinned.scratch);
-        let (int32, double, done) = (self.masm.new_label(), self.masm.new_label(), self.masm.new_label());
-        self.extract_and_branch_on_tag(Condition::Equal, input, value::INT32_TAG, scratch, int32);
-        // NB: Reuse the tag in the scratch register for the same double test as emit_double_test().
-        self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG), double);
-        self.masm.and32_imm(scratch, scratch, u32::from(value::BASE_TAG));
-        self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG), exit);
-        self.masm.bind(double);
+        let (not_int32, done) = (self.masm.new_label(), self.masm.new_label());
+        // NB: Every value but the doubles is a NaN as a double, and only one NaN is a value itself. Doubles come first,
+        //     with a single taken branch, since most numbers that are not known to be int32 are doubles.
         self.masm.move_gpr_to_double(output, input);
-        self.masm.jump(done);
-        self.masm.bind(int32);
+        self.masm.branch_double(DoubleCondition::Ordered, output, output, done);
+        self.branch_on_tag(Condition::NotEqual, input, value::INT32_TAG, scratch, not_int32);
         self.masm.convert_int32_to_double(output, input);
+        self.masm.jump(done);
+        self.masm.bind(not_int32);
+        self.branch_on_tag(Condition::NotEqual, input, value::BASE_TAG, scratch, exit);
         self.masm.bind(done);
     }
 
