@@ -39,9 +39,24 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await run(second, "window.popup.close()");
         while (!(await run(second, "window.popup.closed"))) await new Promise(resolve => setTimeout(resolve, 10));
 
-        await run(first, "history.pushState({ number: 42 }, '', location.href); sessionStorage.name = 'first'");
         await run(second, "sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
+        // Let the setup entries finish before the bounded wait for discard starts.
+        const prepareHistory = `
+            sessionStorage.name = 'first';
+            for (let number = 1; number <= 7; ++number)
+                history.pushState({ number }, '', location.href);
+            internals.flushSessionHistoryTraversalQueue();
+        `;
+        await run(first, prepareHistory);
+        // Discard while the child frame is catching up. Another update can
+        // arrive while the browser is saving the page for discard.
+        const changeHistory = `
+            history.pushState({ number: 8 }, '', location.href);
+            history.replaceState({ number: 42 }, '', location.href);
+            setTimeout(() => history.replaceState({ number: 42 }, '', location.href), 0);
+        `;
+        await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
         await tabs.discard(second);
         lines.push(`discarded: ${await state()}, requests: ${requests.length}`);
@@ -69,7 +84,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await tabs.discard(first);
         lines.push(`discard again: ${await state()}`);
         const previous = await load(first, () => tabs.goBack(first));
-        lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state === null]")}`);
+        lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state?.number]")}`);
         await tabs.discard(first);
     } catch (error) {
         lines.push(error.message);

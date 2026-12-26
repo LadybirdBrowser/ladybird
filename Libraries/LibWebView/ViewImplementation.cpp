@@ -1123,18 +1123,16 @@ void ViewImplementation::request_discard(DiscardReason reason)
     m_discard_reason = reason;
 
     ++m_discard_generation;
-    m_pending_history_saves = 0;
+    // Keep one outstanding until all the saves have been started, even if a page answers synchronously.
+    m_pending_history_saves = 1;
+    auto saved = [weak_this = make_weak_ptr(), generation = m_discard_generation] {
+        if (weak_this && generation == weak_this->m_discard_generation && !--weak_this->m_pending_history_saves)
+            weak_this->did_save_history_for_discard();
+    };
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         ++m_pending_history_saves;
-        page.async_save_session_history_entry_states([weak_this = make_weak_ptr(), generation = m_discard_generation](IPC::ReplyOr<void>) {
-            if (weak_this && generation == weak_this->m_discard_generation && !--weak_this->m_pending_history_saves)
-                weak_this->finish_discard_request();
-        });
+        page.async_save_session_history_entry_states([saved](IPC::ReplyOr<void>) { saved(); });
     });
-    if (!m_pending_history_saves) {
-        finish_discard_request();
-        return;
-    }
 
     if (!m_save_session_history_entry_states_timer) {
         m_save_session_history_entry_states_timer = Core::Timer::create_single_shot(time_to_save_session_history_entry_states, [this] {
@@ -1142,6 +1140,23 @@ void ViewImplementation::request_discard(DiscardReason reason)
         });
     }
     m_save_session_history_entry_states_timer->restart();
+    saved();
+}
+
+void ViewImplementation::did_save_history_for_discard()
+{
+    // An extension discard keeps the traversable. A page may enqueue more history changes while
+    // saving its state or waiting for a child frame to catch up. Let those finish too, within
+    // the original timeout, so a reload never waits for a reply from a discarded page.
+    if (m_discard_requested && m_discard_reason == DiscardReason::Extension && traversable().has_pending_history_steps()) {
+        traversable().append_history_queue_steps([weak_this = make_weak_ptr(), generation = m_discard_generation](NonnullRefPtr<Core::Promise<Empty>> promise) {
+            promise->resolve({});
+            if (weak_this && generation == weak_this->m_discard_generation)
+                weak_this->did_save_history_for_discard();
+        });
+        return;
+    }
+    finish_discard_request();
 }
 
 // NB: The UI keeps the tab for something that only it knows of, which may take a while to end. The tab is asked about
@@ -5840,7 +5855,9 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
     //     its history. It then stays loaded, and may be discarded later.
     if (!m_discard_requested)
         return {};
-    if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
+    // The save may have timed out, or the page may have changed its history while the UI was deciding.
+    auto waiting_for_history = m_discard_reason == DiscardReason::Extension && traversable().has_pending_history_steps();
+    if (waiting_for_history || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
         end_discard_request();
         TabDiscarder::did_hide_a_tab();
         return {};

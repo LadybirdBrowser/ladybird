@@ -4,7 +4,7 @@ discarded: false,true,true, requests: 2
 kept: true, Load 1, muted: true, index: 1
 removed: 0
 reload: Load 2, discarded: false,false,true
-state after reload: first,2,42
+state after reload: first,9,42
 site zoom: 1.25, discarded: false,false,true
 selected: Load 2, discarded: false,false,false
 zoom after activation: 1.25
@@ -12,4 +12,4 @@ other storage: second, requests: 4
 updates: true/true,false/false
 updates: true/true,false/false
 discard again: false,true,false
-back: Load 3, first,true
+back: Load 3, first,7
