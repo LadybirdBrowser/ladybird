@@ -36,6 +36,7 @@ use crate::snapshot::Intrinsic;
 use crate::snapshot::keyed_feedback_bits;
 use crate::snapshot::value_feedback;
 use ak::ZoneVec;
+use libjs_abi::helper_call::NO_COLLECTION;
 use libjs_abi::number::MAX_SAFE_INTEGER;
 
 /// How the code knows that a call it builds through a runtime helper calls the builtin (see `build_helper_call()`).
@@ -2543,10 +2544,16 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             (Some(*this_value), &arguments[..])
         };
+        // NB: Map.prototype.get and has call the same helper, so that check elimination finds that they look up the same.
+        let called = match intrinsic {
+            Intrinsic::MapPrototypeGet | Intrinsic::MapPrototypeHas => Intrinsic::MapLookup,
+            Intrinsic::WeakMapPrototypeGet | Intrinsic::WeakMapPrototypeHas => Intrinsic::WeakMapLookup,
+            other => other,
+        };
         assert_ne!(
-            (self.runtime.helper_calls.0)(intrinsic),
+            (self.runtime.helper_calls.0)(called),
             0,
-            "{intrinsic:?} has a HelperCall but no runtime helper"
+            "{called:?} has a HelperCall but no runtime helper"
         );
         if call.extra_arguments_are_observable && arguments.len() > call.arguments.len() {
             return Ok(None);
@@ -2660,7 +2667,11 @@ impl<'a> GraphBuilder<'a, '_> {
         let result = if intrinsic == Intrinsic::ObjectIs {
             self.emit(Op::SameValue, &inputs[1..], Some(Repr::Bool))
         } else {
-            self.emit(Op::CallIntrinsic { intrinsic }, &inputs, Some(Repr::from(call.result)))
+            self.emit(
+                Op::CallIntrinsic { intrinsic: called },
+                &inputs,
+                Some(Repr::from(call.result)),
+            )
         };
         self.release_node_list(inputs);
         let result = match call.result {
@@ -2676,6 +2687,19 @@ impl<'a> GraphBuilder<'a, '_> {
             HelperResult::Lookup => {
                 self.exit_instead_of_slow_path(&mut slow_paths);
                 self.branch_if_empty(&mut slow_paths, result)
+            }
+            HelperResult::Entry => {
+                self.exit_instead_of_slow_path(&mut slow_paths);
+                let no_collection = self.constant(NO_COLLECTION);
+                let declined = BranchCondition::TaggedEquals { equal: true };
+                let entry = self.branch_to_slow_path(&mut slow_paths, declined, &[result, no_collection], false);
+                if matches!(intrinsic, Intrinsic::MapPrototypeHas | Intrinsic::WeakMapPrototypeHas) {
+                    let empty = self.constant(value::EMPTY);
+                    let found = self.emit(Op::TaggedEquals { equal: false }, &[entry, empty], Some(Repr::Bool));
+                    self.emit(Op::BoxBool, &[found], Some(Repr::Tagged))
+                } else {
+                    self.emit(Op::EmptyToUndefined, &[entry], Some(Repr::Tagged))
+                }
             }
         };
         let result = self

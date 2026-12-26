@@ -509,6 +509,12 @@ pub(super) enum Location {
     TypedArrayDataOffset { object: NodeId },
     /// The time value of the Date object `object`.
     DateValue { object: NodeId },
+    /// The entry of `key` in the Map `collection`, or in the WeakMap if `weak`.
+    CollectionEntry {
+        collection: NodeId,
+        key: NodeId,
+        weak: bool,
+    },
     /// The element at `index` of the elements of `kind` of `storage`: the
     /// object whose elements they are (a typed array for its data address
     /// where the address is known to be its), or else the data address.
@@ -563,6 +569,7 @@ impl Location {
                 _ => Locations::ELEMENT_COUNTS,
             }),
             Location::DateValue { .. } => Locations::DATES,
+            Location::CollectionEntry { .. } => Locations::COLLECTIONS,
         }
     }
 
@@ -574,12 +581,14 @@ impl Location {
             | Location::TypedArrayDataOffset { object } => Some(object),
             // NB: Typed arrays may share their buffers. Likewise a call may change a host field through
             //     another object, e.g. removing a node changes its siblings. Only native calls change the time
-            //     value of a Date, and they may reach it through other objects.
+            //     value of a Date, and they may reach it through other objects. The same goes for the entries of
+            //     collections.
             Location::GlobalBinding { .. }
             | Location::Binding { .. }
             | Location::Element { .. }
             | Location::DirectGetter { .. }
-            | Location::DateValue { .. } => None,
+            | Location::DateValue { .. }
+            | Location::CollectionEntry { .. } => None,
         }
     }
 }

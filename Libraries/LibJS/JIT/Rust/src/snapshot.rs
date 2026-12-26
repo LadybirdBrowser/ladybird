@@ -1484,16 +1484,20 @@ intrinsics! {
     //     either in a realm makes the shape of objects with its
     //     prototype (see `ObjectCreate`).
     RegExpPrototypeSymbolMatchAll: helper(Value; [String] => Value, reads(NAMED), writes(NAMED_SLOTS | SHAPES));
-    /// `Map.prototype.get`.
+    /// The lookup of a key that `Map.prototype.get` and
+    /// `Map.prototype.has` both take, so that code that calls both finds
+    /// the entry once.
     // NB: The helpers decline for receivers that are no collection of
     //     their kind, which the builtins throw for. They hash and
     //     compare keys without making cells. A collection of garbage
     //     drops only the entries of weak collections whose keys died,
     //     which no code can look up anymore, so a lookup stays right
     //     across allocations.
-    MapPrototypeGet: helper(Value; [Value] => Lookup, reads(COLLECTIONS));
+    MapLookup: helper(Value; [Value] => Entry, reads(COLLECTIONS));
+    /// `Map.prototype.get`.
+    MapPrototypeGet: like(MapLookup);
     /// `Map.prototype.has`.
-    MapPrototypeHas: like(MapPrototypeGet);
+    MapPrototypeHas: like(MapLookup);
     /// `Map.prototype.set`.
     MapPrototypeSet: helper(Value; [Value, Value] => Value, reads(COLLECTIONS), writes(COLLECTIONS));
     /// `Map.prototype.delete`.
@@ -1502,19 +1506,21 @@ intrinsics! {
     //     that cannot be held weakly, which the builtins throw for.
     MapPrototypeDelete: helper(Value; [Value] => Value, reads(COLLECTIONS), writes(COLLECTIONS));
     /// `Set.prototype.has`.
-    SetPrototypeHas: like(MapPrototypeGet);
+    SetPrototypeHas: helper(Value; [Value] => Lookup, reads(COLLECTIONS));
     /// `Set.prototype.add`.
     SetPrototypeAdd: like(MapPrototypeDelete);
     /// `Set.prototype.delete`.
     SetPrototypeDelete: like(MapPrototypeDelete);
+    /// The lookup of `WeakMap.prototype.get` and `WeakMap.prototype.has`.
+    WeakMapLookup: like(MapLookup);
     /// `WeakMap.prototype.get`.
-    WeakMapPrototypeGet: like(MapPrototypeGet);
+    WeakMapPrototypeGet: like(MapLookup);
     /// `WeakMap.prototype.has`.
-    WeakMapPrototypeHas: like(MapPrototypeGet);
+    WeakMapPrototypeHas: like(MapLookup);
     /// `WeakMap.prototype.set`.
     WeakMapPrototypeSet: like(MapPrototypeSet);
     /// `WeakSet.prototype.has`.
-    WeakSetPrototypeHas: like(MapPrototypeGet);
+    WeakSetPrototypeHas: like(SetPrototypeHas);
     /// `WeakSet.prototype.add`.
     WeakSetPrototypeAdd: like(MapPrototypeDelete);
     /// The getter of `Map.prototype.size`.
@@ -1864,7 +1870,7 @@ impl From<HelperResult> for crate::code::Repr {
         match result {
             HelperResult::Int32 => Self::Int32,
             HelperResult::Bool => Self::Bool,
-            HelperResult::String | HelperResult::Value | HelperResult::Lookup => Self::Tagged,
+            HelperResult::String | HelperResult::Value | HelperResult::Lookup | HelperResult::Entry => Self::Tagged,
         }
     }
 }

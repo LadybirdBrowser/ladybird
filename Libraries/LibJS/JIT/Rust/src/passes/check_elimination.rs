@@ -10,9 +10,9 @@
 //! every node, what is known about values (see `Facts`): what kinds of value
 //! they may be, which shapes and elements kinds objects may have, which
 //! prototype chains are valid, which values passed which value checks, and
-//! what named properties, bindings, element counts and elements hold. Loop
-//! headers start optimistically with what holds on entry and are revisited
-//! until the facts along the back edges stop changing.
+//! what named properties, bindings, element counts, elements and entries of
+//! maps hold. Loop headers start optimistically with what holds on entry and
+//! are revisited until the facts along the back edges stop changing.
 //!
 //! Branches on the kind of a value tell their targets what it is, and
 //! become jumps where what is known decides them. So do branches on values
@@ -60,6 +60,7 @@ use crate::ir::Op;
 use crate::ir::ShapeCheck;
 use crate::ir::value;
 use crate::snapshot::CellId;
+use crate::snapshot::Intrinsic;
 use ak::Zone;
 use ak::ZoneBitSet;
 use ak::ZoneVec;
@@ -768,7 +769,10 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         | Op::LoadTypedArrayLength
         | Op::LoadTypedArrayDataOffset
         | Op::LoadDateValue
-        | Op::LoadElementAt { .. } => {
+        | Op::LoadElementAt { .. }
+        | Op::CallIntrinsic {
+            intrinsic: Intrinsic::MapLookup | Intrinsic::WeakMapLookup,
+        } => {
             let location = loaded_location(graph, decisions, node_id).expect("loads load a location");
             remove = reuse_contents(facts, location, node_id, decisions);
         }
@@ -1101,6 +1105,13 @@ fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option
         },
         Op::LoadDateValue => Location::DateValue {
             object: storage_object(graph, decisions, input(0)),
+        },
+        Op::CallIntrinsic {
+            intrinsic: intrinsic @ (Intrinsic::MapLookup | Intrinsic::WeakMapLookup),
+        } => Location::CollectionEntry {
+            collection: input(0),
+            key: input(1),
+            weak: intrinsic == Intrinsic::WeakMapLookup,
         },
         ref op => {
             let count = ElementCount::loaded_by(op);

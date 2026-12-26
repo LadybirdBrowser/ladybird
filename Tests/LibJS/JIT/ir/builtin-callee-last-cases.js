@@ -59,8 +59,8 @@ if (jit.exitCount(anyGet) !== 0) throw new Error("other callees exited");
 // CHECK-FUNCTION: anyGet
 // CHECK-PASS: graph building
 // CHECK-COUNT-1: CallSlowPath GetById
-// CHECK-COUNT-1: BranchTaggedEquals ({{v[0-9]+}}, #0x{{[0-9a-f]+}})
-// CHECK-COUNT-1: CallIntrinsic MapPrototypeGet
+// CHECK-COUNT-1: BranchTaggedEquals ({{v[0-9]+}}, #0xfff9{{[0-9a-f]+}})
+// CHECK-COUNT-1: CallIntrinsic MapLookup
 // CHECK-COUNT-0: CallNative
 
 // Object.prototype.toString and Function.prototype.toString after a function of the page: the one called last.

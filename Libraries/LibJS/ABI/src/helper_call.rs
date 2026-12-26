@@ -8,6 +8,7 @@
 //! and writes.
 
 use crate::locations::Locations;
+use crate::value;
 
 /// A `this` value or argument of a builtin whose runtime helper JIT code
 /// calls (see `HelperCall`), which the code checks to be of its kind.
@@ -65,7 +66,17 @@ pub enum HelperResult {
     /// an exit happened before, so that no call of other code keeps the
     /// lookup in its loop.
     Lookup,
+    /// A lookup of an entry of a keyed collection: its tagged value, the
+    /// empty value where the collection has no such entry, or
+    /// `NO_COLLECTION` where the helper declined, where the code exits as
+    /// for `Lookup`.
+    Entry,
 }
+
+/// What helpers of the result `HelperResult::Entry` return where the
+/// receiver is no collection of their kind. No value has these bits, which
+/// have the tag of the empty value.
+pub const NO_COLLECTION: u64 = value::EMPTY_VALUE | 1;
 
 /// How JIT code calls a builtin through its runtime helper, without a
 /// native frame, for operands of the kinds it checks: `u64 helper(VM*,
