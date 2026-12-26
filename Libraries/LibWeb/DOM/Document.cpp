@@ -1343,7 +1343,7 @@ void Document::end_style_stabilization_epoch()
 
     // Transition actions are committed while the epoch is still active so cancellation events join
     // the provisional event queue and are published by the same observation barrier below.
-    style_computer().commit_transition_stabilization_epoch();
+    CSS::StyleEngineFFI::rust_css_commit_transition_stabilization_epoch(this, style_computer().style_engine().host());
     --m_style_stabilization_epoch_depth;
 
     for (auto committed = Animations::RustFFI::animations_document_animations_commit_provisional_events(m_animations); committed > 0; --committed)
@@ -1785,13 +1785,6 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
     }
 }
 
-// What sampling the effects that need an animated style update of a document holds.
-struct AnimatedStyleSample {
-    // NB: The animations of the effects stay alive for as long as the update holds them.
-    GC::RootVector<Animations::AnimationRef> animations;
-    Optional<Animations::AnimationUpdateContext> context;
-};
-
 void Document::sample_animation_effects_needing_style_update()
 {
     if (!m_needs_animated_style_update)
@@ -1805,15 +1798,7 @@ void Document::sample_animation_effects_needing_style_update()
     };
     m_needs_animated_style_update = false;
 
-    AnimatedStyleSample sample { {}, {} };
-    Animations::RustFFI::FfiAnimatedStyleSampleHost host {
-        .context = &sample,
-        .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::keep_animation_alive_in(&static_cast<AnimatedStyleSample*>(context)->animations, animation); },
-        .begin = [](void* context) { static_cast<AnimatedStyleSample*>(context)->context.emplace(); },
-        .update = [](void* context, Animations::RustFFI::AnimationEffectCell const* effect) { Animations::EffectRef { *effect }.update_computed_properties(*static_cast<AnimatedStyleSample*>(context)->context); },
-        .end = [](void* context) { static_cast<AnimatedStyleSample*>(context)->context.clear(); },
-    };
-    auto outcome = Animations::RustFFI::animations_document_animations_sample_effects_needing_style_update(m_animations, m_force_throttled_animation_style_update, m_has_throttled_animation_style_update, &host);
+    auto outcome = Animations::RustFFI::animations_document_sample_effects_needing_style_update(this, m_force_throttled_animation_style_update, m_has_throttled_animation_style_update);
 
     if (!outcome.sampled) {
         m_force_throttled_animation_style_update = false;
@@ -4053,7 +4038,7 @@ struct CompositorAnimationUpdatePass {
 
     static void keep_alive(void* context, Animations::RustFFI::AnimationCell const* animation)
     {
-        Animations::keep_animation_alive_in(&of(context).animations, animation);
+        Animations::web_animation_keep_alive_in(&of(context).animations, animation);
     }
 };
 
@@ -4269,7 +4254,7 @@ struct PrepareToObserveCssAnimationEventsContext {
 
 static void keep_animation_alive_to_prepare_to_observe_css_animation_events(void* context, Animations::RustFFI::AnimationCell const* animation)
 {
-    Animations::keep_animation_alive_in(&static_cast<PrepareToObserveCssAnimationEventsContext*>(context)->animations, animation);
+    Animations::web_animation_keep_alive_in(&static_cast<PrepareToObserveCssAnimationEventsContext*>(context)->animations, animation);
 }
 
 void Document::prepare_to_observe_css_animation_events()
@@ -4299,7 +4284,7 @@ void Document::update_animations_and_send_events(double timestamp)
             GC::RootVector<Animations::AnimationRef> updated_animations;
             Animations::RustFFI::FfiTimelineAnimationsHost timelines_host {
                 .context = &updated_animations,
-                .keep_alive = Animations::keep_animation_alive_in,
+                .keep_alive = Animations::web_animation_keep_alive_in,
                 .perform = Animations::web_animation_perform_host_effect,
             };
             Animations::RustFFI::animations_document_update_timelines(m_animations, Animations::RustFFI::FfiTimelinesUpdate::All, timestamp, &timelines_host);
@@ -4311,7 +4296,7 @@ void Document::update_animations_and_send_events(double timestamp)
         GC::RootVector<Animations::AnimationRef> animations;
         Animations::RustFFI::FfiQueueAnimationEventsHost host {
             .context = &animations,
-            .keep_alive = Animations::keep_animation_alive_in,
+            .keep_alive = Animations::web_animation_keep_alive_in,
             .time_stamp = [](void*, void* element) { return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*static_cast<DOM::Element*>(element))); },
             .perform = Animations::web_animation_perform_host_effect,
         };
@@ -4337,7 +4322,7 @@ void Document::update_animations_and_send_events(double timestamp)
     GC::RootVector<Animations::AnimationRef> animations_of_events;
     PendingAnimationEventHost host {
         .context = &animations_of_events,
-        .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::keep_animation_alive_in(context, animation); },
+        .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::web_animation_keep_alive_in(context, animation); },
         .dispatch_at_element = [](void*, void* element, void* event) { static_cast<Element*>(element)->dispatch_event(*static_cast<Event*>(event)); },
     };
     web_animation_dispatch_pending_animation_events(this, m_animations, &host);
@@ -4364,7 +4349,7 @@ void Document::remove_replaced_animations()
     // NB: What the procedure performs for an animation it removes can run the GC, which must not collect the animation.
     GC::RootVector<Animations::AnimationRef> removed_animations;
     Animations::RustFFI::animations_remove_replaced_animations(
-        m_animations, this, Animations::keep_animation_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
+        m_animations, this, Animations::web_animation_keep_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute

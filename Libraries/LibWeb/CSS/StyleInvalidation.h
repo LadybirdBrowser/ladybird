@@ -66,7 +66,6 @@ struct RequiredInvalidationAfterStyleChange {
         m_layout_tree_rebuild_root = rebuild_root;
     }
     [[nodiscard]] bool needs_stacking_context_tree_rebuild() const { return m_rebuild_stacking_context_tree; }
-    [[nodiscard]] AccumulatedVisualContextInvalidation accumulated_visual_contexts() const { return m_accumulated_visual_contexts; }
     [[nodiscard]] bool invalidates_hit_test_display_list() const
     {
         return affects_hit_testing

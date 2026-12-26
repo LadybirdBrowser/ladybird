@@ -15,10 +15,12 @@ use super::animation::{
 use super::composite_order::{TreeOrder, composite_order};
 use super::keyframes::KeyframeSet;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
+use crate::css::selector::PseudoElementType;
 use crate::css::style::animations::CssDefinedAnimation;
 use crate::css::style::effect_descriptions::EffectDescription;
 use crate::css::style::engine_calls::EngineWrite;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::heap_size::small_vec_bytes;
 use crate::render_state::{ArenaChange, DocumentHost};
 use smallvec::SmallVec;
@@ -33,6 +35,30 @@ use std::sync::Arc;
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnimationOwnerSlot(pub u8);
+
+impl AnimationOwnerSlot {
+    pub(crate) fn of(pseudo_element: Option<u8>) -> Option<Self> {
+        match pseudo_element {
+            None => Some(Self(0)),
+            Some(pseudo_element) => {
+                (pseudo_element < PseudoElementType::UnknownWebKit as u8).then(|| Self(pseudo_element + 1))
+            }
+        }
+    }
+}
+
+unsafe extern "C" {
+    #[expect(improper_ctypes, reason = "C++ holds the lists opaque, by pointer")]
+    fn web_dom_element_ensure_animations(element: RawNodeRef) -> NonNull<ElementAnimations>;
+}
+
+pub(crate) fn ensure_element_animations(element: NodeRef) -> NonNull<ElementAnimations> {
+    if let Some(animations) = element.element_animations_pointer() {
+        return animations;
+    }
+    // SAFETY: The element is live.
+    unsafe { web_dom_element_ensure_animations(element) }
+}
 
 /// The style engine that reads an element's lists, by the document host the host names it by and the element's identity
 /// in it, as the host passes them each time it changes the lists, since the element's identity there changes over its

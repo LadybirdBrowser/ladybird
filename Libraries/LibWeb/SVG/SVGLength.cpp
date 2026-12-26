@@ -45,11 +45,11 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
     if (!CSS::ComputedValuesFFI::rust_animated_overlay_effective_value(style->animated_properties()->overlay(), to_underlying(id), style->is_property_important(id)))
         return 0;
     auto animations = element.associated_animations_in_composite_order();
-    Vector<Animations::EffectRef, 2> smil_effects;
+    Vector<void const*, 2> smil_effects;
     for (auto animation : animations) {
         if (Animations::RustFFI::animations_animation_is_smil(&animation.record())) {
             if (auto effect = animation.effect(); effect.has_value())
-                smil_effects.append(effect.release_value());
+                smil_effects.append(&effect->record());
         }
     }
     if (smil_effects.is_empty())
@@ -58,7 +58,7 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
         return style->animated_properties()->property(id).to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 
     Layout::ForcedReadScope read { element.document() };
-    auto sample = element.document().style_computer().compute_style_for_animation_commit(read, { element, {} }, smil_effects.span());
+    CSS::AnimationWorkingSet sample { CSS::StyleEngineFFI::rust_css_compute_style_for_animation_commit(&element, read, smil_effects.data(), smil_effects.size()) };
     auto const* value = CSS::ComputedValuesFFI::rust_animation_working_set_animated_value(sample.ptr(), to_underlying(id));
     if (!value)
         return 0;

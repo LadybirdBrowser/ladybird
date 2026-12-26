@@ -13,7 +13,6 @@
 #include <AK/Utf16View.h>
 #include <AK/WeakPtr.h>
 #include <LibGC/Weak.h>
-#include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/CSS/CascadeOrigin.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
@@ -61,12 +60,6 @@ public:
     // the source's document/loading state.
     // DevTools resolves native identities to CSSOM wrappers only when requested.
 
-    // Computes, for script reading the keyframes of a CSS animation, what the declarations `properties` of
-    // `keyframe_count` keyframes from a style sheet with `resource_context` compute to over the style of the element,
-    // emitting each computed value with the index of its keyframe, and each value of the element with `keyframe_count`.
-    using CSSKeyframeValueCallback = void (*)(void*, size_t, u16, StyleValueFFI::StyleValueData const*);
-    void compute_css_keyframe_values(DOM::AbstractElement, ReadonlySpan<ComputedValuesFFI::FfiReflectedKeyframeProperty>, size_t keyframe_count, ComputedValuesFFI::FfiStyleSheetResourceContext const& resource_context, void* context, CSSKeyframeValueCallback) const;
-
     static CSSPixels default_user_font_size();
 
     void set_viewport_rect(Badge<DOM::Document>, CSSPixelRect const& viewport_rect) { m_viewport_rect = viewport_rect; }
@@ -78,86 +71,27 @@ public:
 
     void begin_style_update() const;
     void end_style_update() const;
+    void note_style_change() const { m_style_change_generation = next_style_change_generation(); }
     void begin_inheritance_chain_read() const
     {
         ++m_inheritance_chain_read_depth;
-        m_style_change_generation = next_style_change_generation();
+        note_style_change();
     }
     void end_inheritance_chain_read() const { --m_inheritance_chain_read_depth; }
+    [[nodiscard]] bool is_reading_inheritance_chain() const { return m_inheritance_chain_read_depth > 0; }
     // NB: Generations come from one counter for all documents, so equal generations imply the same document.
     [[nodiscard]] u64 style_change_generation() const { return m_style_change_generation; }
     [[nodiscard]] static u64 next_style_change_generation();
 
-    // Has the engine compose each element's sampled overlay over the record the element installed, which it was sampled
-    // on, compare it with that record and publish it, in one call of the engine, answering each at the same index of
-    // `publications`.
-    struct SampledAnimationOverlay {
-        DOM::AbstractElement element;
-        AnimationWorkingSet working_set;
-
-        void visit_edges(GC::Cell::Visitor&) const;
-    };
-    void publish_sampled_animation_overlays(Layout::BegunRead const& read, ReadonlySpan<SampledAnimationOverlay>, Span<StyleEngineFFI::FfiAnimationOverlayPublication> publications) const;
     [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
     void begin_style_record_view_epoch() const;
     void end_style_record_view_epoch() const;
-
-    void collect_animations_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&) const;
-    // One element's animations, refreshed over the record it holds as `collect_animations_into()` refreshes them.
-    struct AnimationRefreshRequest {
-        DOM::AbstractElement abstract_element;
-        ReadonlySpan<Animations::EffectRef> effects;
-        ComputedValuesFFI::AnimationWorkingSet* working_set;
-
-        void visit_edges(GC::Cell::Visitor&) const;
-    };
-    // Refreshes the animations of elements of this document, sampling them all in one call of the style engine.
-    void refresh_animations_into_each(Layout::BegunRead const& read, ReadonlySpan<AnimationRefreshRequest>) const;
-
-    // Applies the animation plan the record an element or pseudo-element holds decides, for a record the style engine
-    // settled, where applying it would change anything.
-    void apply_settled_animation_plan(Layout::BegunRead const& read, DOM::AbstractElement&) const;
-    // Starts the CSS animations of an element or pseudo-element and composes its animations over the record the style
-    // engine settled for it, once the host has installed it.
-    void compose_installed_engine_record(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
-    [[nodiscard]] bool has_animations_to_compose(DOM::AbstractElement) const;
-    void stop_publishing_animated_custom_properties(DOM::AbstractElement) const;
-
-    [[nodiscard]] AnimationWorkingSet create_animation_working_set(InstalledStyle const&) const;
-
-    [[nodiscard]] AnimationWorkingSet compute_style_for_animation_commit(Layout::BegunRead const&, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>) const;
-
-    // Decide the transitions over the installed record and return a sample only if it changes the style.
-    [[nodiscard]] Optional<SampledAnimationOverlay> sample_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
-    void commit_transition_stabilization_epoch();
-    // AD-HOC: Runs the transitions the hover of the document's clock lane left elements running beside a task, which
-    //         the screen showed, in place of those its steps ended, as the rendering update that takes them in begins.
-    void adopt_lane_transitions();
 
     // The media features of the current style update, which the style engine copies with each transaction.
     [[nodiscard]] Parser::ValueParserFFI::FfiMediaEnvironment const* ensure_media_environment_for_style_update() const;
 
 private:
     virtual void visit_edges(Visitor&) override;
-
-private:
-    // Samples over the record the element holds, which the working set was created over.
-    ComputedValuesFFI::FfiHostAnimationSampleResult collect_animation_effects_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&) const;
-    enum class AnimationSamplePurpose {
-        Rendering,
-        CommitStyles,
-        KeyframeReflection,
-    };
-    struct AnimationSample;
-    [[nodiscard]] NonnullOwnPtr<AnimationSample> begin_animation_sample(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&, AnimationSamplePurpose = AnimationSamplePurpose::Rendering) const;
-    void finish_animation_sample(Layout::BegunRead const&, AnimationSample&, ComputedValuesFFI::FfiHostAnimationSampleResult const&) const;
-    void finish_animation_refresh(Layout::BegunRead const& read, DOM::AbstractElement, ComputedValuesFFI::AnimationWorkingSet&, ComputedValuesFFI::FfiHostAnimationSampleResult const&) const;
-    void publish_animated_custom_properties(ComputedValuesFFI::AnimationWorkingSet const&, ComputedValuesFFI::FfiHostAnimationSampleResult const&, DOM::AbstractElement) const;
-    [[nodiscard]] bool animated_custom_properties_may_move(DOM::AbstractElement, size_t animated_value_count) const;
-    void invalidate_animated_custom_property_readers(DOM::AbstractElement, bool recompute_style) const;
-    AnimationWorkingSet start_needed_transitions(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
-    [[nodiscard]] bool has_provisional_transition_states(DOM::AbstractElement) const;
-    [[nodiscard]] InstalledStyle starting_style(Layout::BegunRead const&, DOM::AbstractElement) const;
 
 public:
     // The document's StyleEngine.
@@ -176,10 +110,6 @@ public:
 
 private:
     GC::Ref<DOM::Document> m_document;
-
-    // The time of the style change event of a style update outside a rendering update, which all its transitions share.
-    mutable Optional<double> m_style_change_event_time_outside_rendering;
-    mutable size_t m_style_change_event_time_generation { 0 };
 
     mutable u64 m_style_update_depth { 0 };
     mutable u64 m_inheritance_chain_read_depth { 0 };

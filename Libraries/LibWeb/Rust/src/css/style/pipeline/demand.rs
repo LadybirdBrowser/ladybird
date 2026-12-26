@@ -10,7 +10,7 @@
 //! read-only: the elements it inherits through that hold no current record are computed privately,
 //! into an overlay kept until the next record could move.
 
-use super::super::bridge::{FfiPseudoElementRecordDemand, FfiRecordDemand};
+use super::super::bridge::{FfiRecordDemand, PseudoElementRecordDemand};
 use super::super::publication::{DemandedEngineRecord, RecordDemand, RecordDemandAnswer};
 use super::super::*;
 use super::live::Live;
@@ -749,7 +749,7 @@ impl StyleEngine {
                     kind: pseudo_element as u8,
                     name,
                 };
-                let starting_style = pseudo_demand == FfiPseudoElementRecordDemand::StartingStyle;
+                let starting_style = pseudo_demand == PseudoElementRecordDemand::StartingStyle;
                 self.answer_pseudo_element_demand(node, &record, target, demand.is_read_only(), starting_style)
             }
         }

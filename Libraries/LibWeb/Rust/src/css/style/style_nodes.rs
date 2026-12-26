@@ -133,7 +133,7 @@ impl StyleNodes {
     /// The node an identity the render clock's lanes report names, or none where the identity left its node since the
     /// rendering update the lanes follow took them in last: the identity may name another node by now, which the
     /// lanes, on a fork of the render state from before, never saw.
-    fn lane_node(&self, style_node: StyleNodeID) -> Option<NodeRef> {
+    pub(super) fn lane_node(&self, style_node: StyleNodeID) -> Option<NodeRef> {
         if self.retired_beside_lanes.borrow().contains(&style_node.raw()) {
             return None;
         }

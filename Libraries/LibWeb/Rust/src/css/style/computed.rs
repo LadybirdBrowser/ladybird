@@ -48,7 +48,7 @@ pub(crate) struct StyleRecordView<'a> {
     pub payloads: &'a crate::css::computed_values::StyleGroups,
     pub base_payloads: &'a crate::css::computed_values::StyleGroups,
     /// The base record, whose longhands the view reads.
-    pub(in crate::css::style) record: &'a std::sync::Arc<super::pipeline::Record>,
+    pub(crate) record: &'a std::sync::Arc<super::pipeline::Record>,
     pub animated_overlay: Option<&'a crate::css::animated_overlay::AnimatedOverlay>,
     pub pseudo_element_styles: u64,
     pub counter_style_environment_identity: u64,
@@ -141,15 +141,6 @@ impl<'a> ViewLonghands<'a> {
     ) -> R {
         let record = super::pipeline::Record::of_test_values(value_of);
         read(ViewLonghands::of_record(&record))
-    }
-
-    /// The longhands of the style record `record` points at.
-    ///
-    /// # Safety
-    /// `record` must point at a style record that stays live for `'a`.
-    pub(crate) unsafe fn of_raw_record(record: *const std::ffi::c_void) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        Self::of_record(unsafe { &*record.cast::<super::pipeline::Record>() })
     }
 
     /// Whether these are the longhands of the record of `other`.
@@ -780,7 +771,6 @@ struct AnimationOverlayPublication {
 }
 
 pub struct AnimationOverlayUpdate {
-    pub previous_style_record: FinalStyleRecordID,
     pub style_record: FinalStyleRecordID,
     pub slot_allocated: bool,
     pub slot_released: bool,
@@ -1637,7 +1627,6 @@ impl ComputedGroupSets {
         parent_in_display_none_subtree: bool,
     ) -> Option<AnimationOverlayUpdate> {
         let (base, current_slot) = self.assigned_record_and_overlay_slot(target)?;
-        let previous_style_record = self.final_style_record(base, current_slot);
         let animated_overlay = unsafe { animated_overlay.as_ref() };
         let in_display_none_subtree =
             self.animation_overlay_in_display_none_subtree(base, animated_overlay, parent_in_display_none_subtree);
@@ -1651,7 +1640,6 @@ impl ComputedGroupSets {
         );
         self.set_animation_overlay_slot_of(target, publication.slot);
         Some(AnimationOverlayUpdate {
-            previous_style_record,
             style_record: publication.final_style_record,
             slot_allocated: publication.slot_allocated,
             slot_released: publication.slot_released,
@@ -2266,7 +2254,6 @@ mod tests {
         let defaults = crate::css::computed_values::DefaultGroups::default();
 
         let composed = compose(&mut sets, &defaults, target, &animated_overlay, 9);
-        assert_eq!(composed.previous_style_record, record);
         assert!(composed.slot_allocated);
         assert!(composed.record_updated);
         assert!(composed.style_record.is_animation_overlay());

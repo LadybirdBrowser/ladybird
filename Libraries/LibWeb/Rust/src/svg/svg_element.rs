@@ -559,13 +559,6 @@ fn resource_box_referencing_elements(element: NodeRef) -> Vec<NodeRef> {
     elements.iter().filter_map(WeakNode::get).collect()
 }
 
-/// Notes that the style of `element` changed, which a paint server or a filter that it is part of may show.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_style_changed(element: EntryNode<'_>) {
-    let (_, element) = element.enter();
-    note_paint_resource_description_may_have_changed(element);
-}
-
 /// Whether boxes elsewhere in the document may show `element` while an ancestor of it is display:none.
 pub(crate) fn is_referenceable_in_display_none_subtree(element: NodeRef) -> bool {
     if element.class_id().is_a(NodeClassId::SVGGeometryElement)

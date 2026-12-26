@@ -15,13 +15,6 @@
 
 namespace Web::CSS {
 
-// Whether the custom-property environment an element or pseudo-element holds is the overlay of what its own
-// animations sample, over the environment its style resolves to.
-enum class IsAnimationOverlay : bool {
-    No,
-    Yes,
-};
-
 // Chain of custom property environments with structural sharing. Each node is a Rust store, which holds the
 // properties declared directly on its element, with those it took in from the chain above it, and lies over the store
 // of its parent: a reference to one of these is a reference to the store, counted by the store's own count.
@@ -38,12 +31,6 @@ public:
     void unref() const;
 
     Optional<StyleProperty> get(Utf16FlyString const& name) const;
-
-    // How many of the own values this element's own cascade declared. The rest were absorbed from
-    // the chain above to keep it short, and are already what that chain resolved them to - so they
-    // are neither this element's to declare nor its to resolve again. They sit after the declared
-    // ones, because absorption appends.
-    [[nodiscard]] size_t declared_count() const;
 
     void for_each_property(Function<void(Utf16FlyString const&, StyleProperty const&)> callback) const;
 

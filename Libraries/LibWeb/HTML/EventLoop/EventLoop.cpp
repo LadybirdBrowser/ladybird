@@ -1037,7 +1037,7 @@ Vector<GC::Root<DOM::Document>> EventLoop::take_clock_lanes_and_input_events_in(
         // their reactions run once every document took in what its lanes did.
         HTML::TemporaryExecutionContext execution_context { documents_with_lanes.first()->relevant_settings_object() };
         for (auto& document : documents_with_lanes)
-            document->style_computer().adopt_lane_transitions();
+            CSS::StyleEngineFFI::rust_css_adopt_lane_transitions(document.ptr());
     }
 
     process_input_events();
@@ -1498,8 +1498,8 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         Animations::RustFFI::FfiNamedTimelinesHost host {
             .context = &animations,
             .timeline_declarations_generation = document.timeline_declarations_generation(),
-            .keep_alive = Animations::keep_animation_alive_in,
-            .in_execution_context = Animations::in_execution_context_of_animation,
+            .keep_alive = Animations::web_animation_keep_alive_in,
+            .in_execution_context = Animations::web_animation_in_execution_context,
             .perform = Animations::web_animation_perform_host_effect,
         };
         animations_changed_timeline = Animations::RustFFI::animations_document_update_named_timelines(&document, &host);
@@ -1512,7 +1512,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         GC::RootVector<Animations::AnimationRef> updated_animations;
         Animations::RustFFI::FfiTimelineAnimationsHost host {
             .context = &updated_animations,
-            .keep_alive = Animations::keep_animation_alive_in,
+            .keep_alive = Animations::web_animation_keep_alive_in,
             .perform = Animations::web_animation_perform_host_effect,
         };
         // https://drafts.csswg.org/scroll-animations-1/#stale-timelines
@@ -1531,7 +1531,7 @@ static void run_pending_css_play_tasks_of(DOM::Document& document, Animations::R
     TemporaryExecutionContext execution_context { document.relevant_settings_object() };
     // NB: Running a play task can run script, which the animations stay alive through.
     GC::RootVector<Animations::AnimationRef> pending_css_animations;
-    Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document.document_animations(), ends_rendering_update, &pending_css_animations, Animations::keep_animation_alive_in, Animations::web_animation_perform_host_effect);
+    Animations::RustFFI::animations_document_run_pending_css_play_tasks(&document.document_animations(), ends_rendering_update, &pending_css_animations, Animations::web_animation_keep_alive_in, Animations::web_animation_perform_host_effect);
 }
 
 // Steps 17 to 23 of updating the rendering, once step 16 has laid out every doc of docs.

@@ -614,7 +614,7 @@ impl super::StyleEngine {
                 timeline_samples,
             )?
             .outcome;
-        if outcome == crate::css::style_compute::FfiHostAnimationSampleOutcome::Cleared {
+        if outcome == crate::css::style_compute::HostAnimationSampleOutcome::Cleared {
             overlay = AnimatedOverlay::default();
         }
         let sample = self.compose_overlay_over_record(node, record, &overlay, bounds)?;
@@ -698,7 +698,7 @@ impl super::StyleEngine {
         composed: crate::css::style_compute::SampledEffects,
         transform_reference_box: Option<crate::css::css_pixels::CssPixelSize>,
         timeline_samples: super::animations::AnimationTimelineSamples<'_>,
-    ) -> Result<crate::css::style_compute::FfiHostAnimationSampleResult, NeedsHost> {
+    ) -> Result<crate::css::style_compute::HostAnimationSampleResult, NeedsHost> {
         let base = super::StyleRecordView::of_host_record(record).retained_record();
         let longhands = ViewLonghands::of_record(&base);
         // A keyframe substitutes against the custom properties of the element and of its parent, as the host's

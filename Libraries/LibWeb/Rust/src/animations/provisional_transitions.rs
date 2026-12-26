@@ -8,7 +8,7 @@
 //! https://drafts.csswg.org/css-transitions/#starting
 
 use super::animation::{AnimationHandle, HostCellKind};
-use super::effect::AnimationEffectCell;
+use super::effect::EffectHandle;
 use super::element_animations::{AnimationOwnerSlot, ElementAnimations, TransitionProperty};
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::transition::FfiTransitionActionKind;
@@ -113,17 +113,16 @@ impl ProvisionalTransitions {
         self.states.len()
     }
 
-    /// The effect of the transition at `index` among those the epoch started provisionally for `target`, which the
-    /// transition holds for as long as the epoch holds it, or null past the last.
-    pub(crate) fn proposed_effect(&self, target: TransitionTarget, index: usize) -> *const AnimationEffectCell {
+    /// The effects of the transitions the epoch started provisionally for `target`.
+    /// NB: A provisionally started transition already contributed to the style published by the pass that started it,
+    ///     but it is not associated with its target until the stabilization epoch commits.
+    pub(crate) fn proposed_effects(&self, target: TransitionTarget) -> impl Iterator<Item = EffectHandle> {
         self.by_target
             .get(&target)
             .into_iter()
             .flatten()
             .filter_map(|&state| self.states[state].proposed.as_ref())
-            .filter_map(|transition| transition.borrow().effect().map(|effect| &raw const **effect))
-            .nth(index)
-            .unwrap_or(std::ptr::null())
+            .filter_map(|transition| transition.borrow().effect().cloned())
     }
 
     /// Takes every state, as the epoch commits.

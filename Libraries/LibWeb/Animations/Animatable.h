@@ -10,7 +10,6 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -69,7 +68,6 @@ class WEB_API Animatable {
 public:
     ElementAnimationList associated_animations_in_composite_order();
     ElementAnimationList associated_animations_unordered() const;
-    void invalidate_associated_animation_composite_order();
     bool has_associated_animations() const;
     // The element's lists of its animations, where it holds any.
     RustFFI::ElementAnimations const* element_animations_if_created() const { return m_animations; }
@@ -93,12 +91,6 @@ public:
 
     // The list of the element, or of one of its known pseudo-elements, of the CSS animations and transitions it owns.
     static Optional<RustFFI::AnimationOwnerSlot> owner_slot(Optional<CSS::PseudoElement>);
-
-    bool has_css_defined_animations(Optional<CSS::PseudoElement>) const;
-
-    // Whether the installed style gives any longhand a matching transition-property entry, answered without listing them.
-    bool has_matching_transition_property_entry(Optional<CSS::PseudoElement>) const;
-    bool has_existing_transitions(Optional<CSS::PseudoElement>) const;
 
 protected:
     ~Animatable();

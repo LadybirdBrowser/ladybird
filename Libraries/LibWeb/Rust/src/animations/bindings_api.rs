@@ -565,9 +565,9 @@ impl EffectRecordRef {
 
     /// The keyframes of CSS the effect runs as `getKeyframes()` returns them.
     #[must_use]
-    pub fn computed_css_keyframes(&self) -> Vec<CssKeyframeValues> {
+    pub fn computed_css_keyframes(&self, cx: impl OnMainThread) -> Vec<CssKeyframeValues> {
         let effect = super::keyframe_reflection::ReflectedEffect::of(&self.0.borrow());
-        super::keyframe_reflection::computed_css_keyframes(&effect)
+        super::keyframe_reflection::computed_css_keyframes(&mut MainThread::of(cx), &effect)
             .into_iter()
             .map(Into::into)
             .collect()

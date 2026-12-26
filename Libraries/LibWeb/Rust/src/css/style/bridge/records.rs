@@ -39,26 +39,6 @@ pub unsafe extern "C" fn style_engine_view_base_groups(
     })
 }
 
-/// Whether the element of the record `view` views would compute `display` to `none` when ignoring its animations:
-/// those composed over the record, and the custom properties they sampled, which the record substitutes.
-///
-/// # Safety
-/// `view` must be a view of a record the host holds live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_view_display_is_none_ignoring_animations(view: &FfiStyleRecordView) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let Some(groups) = (unsafe { view.base_groups() }) else {
-        return false;
-    };
-    // SAFETY: Guaranteed by the caller.
-    let display_none_is_animated = unsafe { view.longhand_table_record.as_ref() }
-        .is_some_and(|record| record.rare().reads.display_none_is_animated);
-    crate::css::computed_value_views::ComputedValuesView::of(groups)
-        .display()
-        .is_none()
-        && !display_none_is_animated
-}
-
 /// The view of `record`, a record the host holds, which reads nothing but the record.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_view(record: &Record) -> FfiStyleRecordView {
@@ -85,8 +65,7 @@ pub(crate) fn host_record_identity(record: &Record) -> u64 {
 
 /// The identity of the custom-property environment `record`, a record the host holds, was
 /// resolved in: that of the store it holds, or of the store of the record a sample samples over.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_custom_property_environment(record: &Record) -> u64 {
+pub(crate) fn host_record_custom_property_environment(record: &Record) -> u64 {
     record
         .sample_of_animations()
         .map_or(record, |sample| &sample.base)
@@ -118,22 +97,6 @@ pub(crate) unsafe fn retain_host_record(
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_release(record: OwnedArc<Record>) {
     drop(record);
-}
-
-/// Whether the `transition-*` values of the record `view` views give any longhand a matching
-/// entry, as [`crate::css::transition::has_matching_transition_entries`] says.
-///
-/// # Safety
-/// `view` must be a view of a live record.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_view_has_matching_transition_entries(
-    view: &FfiStyleRecordView,
-    has_existing_transitions: bool,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { view.longhands() }.is_some_and(|longhands| {
-        crate::css::transition::has_matching_transition_entries(longhands, has_existing_transitions)
-    })
 }
 
 /// What a read of one element's style the host makes before the next style update asks of the
@@ -175,8 +138,7 @@ impl FfiRecordDemand {
 /// What a read of one of an element's pseudo-elements the host makes before the next style update
 /// asks of the engine, as `FfiRecordDemand` does of an element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiPseudoElementRecordDemand {
+pub enum PseudoElementRecordDemand {
     /// A CSSOM read of the pseudo-element, settled against its element's installed record.
     CssomRead,
     /// A read-only read of what the pseudo-element computes to, whether or not it generates a box.
@@ -186,15 +148,6 @@ pub enum FfiPseudoElementRecordDemand {
     /// after-change style.
     /// https://drafts.csswg.org/css-transitions-2/#starting-style
     StartingStyle,
-}
-
-impl FfiPseudoElementRecordDemand {
-    const ALL: [Self; 3] = [Self::CssomRead, Self::ReadOnly, Self::StartingStyle];
-
-    /// The demand numbered `raw`, as the host passes it.
-    pub(crate) fn from_raw(raw: u32) -> Option<Self> {
-        Self::ALL.into_iter().find(|&value| value as u32 == raw)
-    }
 }
 
 /// A pseudo-element a record demand may read: a synthetic one, which the engine settles beside its

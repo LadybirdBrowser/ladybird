@@ -69,7 +69,6 @@ public:
     }
     CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
 
-    void replace_custom_property_data(Badge<CSS::StyleComputer>, RefPtr<CSS::CustomPropertyData const>, CSS::IsAnimationOverlay);
     [[nodiscard]] RefPtr<CSS::CustomPropertyData const> custom_property_data() const;
     // Whether the environment `custom_property_data()` answers is the overlay of what this element's own animations
     // sample. A child that inherits all of its parent's custom properties holds its parent's overlay itself, which is

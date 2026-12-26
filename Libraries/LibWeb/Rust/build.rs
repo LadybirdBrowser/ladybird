@@ -1396,7 +1396,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiCustomFunctionEntry".to_string(),
         // Record demands cross as their raw values, as rustc assumes a narrower parameter arrives zero-extended.
         "FfiRecordDemand".to_string(),
-        "FfiPseudoElementRecordDemand".to_string(),
         "FfiDemandedPseudoElement".to_string(),
     ];
     // A published effect's composite operation is the one the animation sampler composes with.
@@ -1489,8 +1488,12 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
     // is an element's animation overlay, which crosses as the computed values header declares it.
-    // So is the working set an overlay is sampled in, which publishes against the document's color scheme input.
-    for name in ["AnimatedOverlay", "AnimationWorkingSet", "FfiEffectiveColorSchemeInput"] {
+    // So are the working set an overlay is sampled in, and the environment it is sampled against.
+    for name in [
+        "AnimatedOverlay",
+        "AnimationWorkingSet",
+        "FfiStyleComputationEnvironment",
+    ] {
         style_engine_config
             .export
             .rename
@@ -1500,7 +1503,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct AnimationWorkingSet; struct FfiEffectiveColorSchemeInput; }",
+            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct AnimationWorkingSet; struct FfiStyleComputationEnvironment; }",
         );
     // A list style type is read as the style value header declares it.
     style_engine_config.export.rename.insert(
@@ -1633,6 +1636,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "TextResetValues".to_string(),
         "AnchorValues".to_string(),
         "FfiUtf16View".to_string(),
+        "FfiStyleComputationEnvironment".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut computed_values_config);
     // An effect the host samples carries its easing as the compositing crate describes one.
@@ -1686,19 +1690,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .push_str("\nnamespace Web::CSS::StyleValueFFI { struct CssString; }");
     // An animation sample and plan read the document's style engine, which the document host reaches.
     declare_document_host_of_layout_header(&mut computed_values_config);
-    // The effects the host samples, and the animations of the element they belong to, are as the animations header
-    // describes them.
-    for name in ["FfiSampledEffect", "ElementAnimations"] {
-        computed_values_config.export.exclude.push(name.to_string());
-        computed_values_config
-            .export
-            .rename
-            .insert(name.to_string(), format!("Web::Animations::RustFFI::{name}"));
-    }
-    computed_values_config
-        .includes
-        .push("LibWeb/Animations/RustFFI.h".to_string());
-
     computed_values_config.export.rename.insert(
         "FfiAnimationEffectDescriptions".to_string(),
         "Web::CSS::StyleEngineFFI::FfiAnimationEffectDescriptions".to_string(),
@@ -1815,6 +1806,15 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "Compositing::RustFFI::FfiEasingDescriptor".to_string(),
     );
     animations_config.includes.push("LibCompositing/RustFFI.h".to_string());
+    animations_config.export.exclude.push("EntryNode".to_string());
+    animations_config
+        .export
+        .rename
+        .insert("EntryNode".to_string(), "Web::DOM::Node const*".to_string());
+    animations_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::DOM { class Node; }");
     // A keyframe set notes the attributes its values read through the document's host, and a scroll timeline measures
     // the boxes it follows there.
     declare_document_host_of_layout_header(&mut animations_config);
@@ -1907,19 +1907,19 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     animations_config
         .export
         .exclude
-        .push("web_animation_compute_css_keyframe_values".to_string());
-    animations_config
-        .export
-        .exclude
-        .push("web_animation_effective_zoom_of_target".to_string());
-    animations_config
-        .export
-        .exclude
         .push("web_animation_set_needs_animated_style_update".to_string());
     animations_config
         .export
         .exclude
         .push("web_animation_perform_host_effect".to_string());
+    for name in [
+        "web_animation_in_execution_context",
+        "web_animation_keep_alive_in",
+        "web_animation_with_root_vector",
+        "web_dom_element_ensure_animations",
+    ] {
+        animations_config.export.exclude.push(name.to_string());
+    }
     // The host defines what the timelines associated with a document ask of it.
     for name in [
         "web_animation_document_animations",
@@ -1935,7 +1935,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     animations_config.export.include.extend(
         [
             "EffectTimingSnapshot",
-            "FfiSampledEffect",
             "FfiTargetFacts",
             "FfiScrollTimelineSource",
             "FfiDocumentClock",
@@ -1952,6 +1951,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             animation_timing_dir.join("effect_timing.rs"),
             animation_timing_dir.join("playback.rs"),
             manifest_dir.join("src/animations/animation.rs"),
+            manifest_dir.join("src/animations/animation_effect.rs"),
             manifest_dir.join("src/animations/effect.rs"),
             manifest_dir.join("src/animations/compositor_update.rs"),
             manifest_dir.join("src/animations/document_animations.rs"),

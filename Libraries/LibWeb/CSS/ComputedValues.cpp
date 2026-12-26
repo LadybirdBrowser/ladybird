@@ -124,14 +124,6 @@ void ComputedValues::borrow_style_record_groups(ComputedValuesFFI::StyleRecordGr
     m_noninherited.reset_bits = style_record_reset_bits(groups);
 }
 
-bool InstalledStyle::display_is_none_ignoring_animations() const
-{
-    if (!m_record)
-        return false;
-    auto view = this->view();
-    return StyleEngineFFI::style_engine_view_display_is_none_ignoring_animations(&view);
-}
-
 // NB: Out of line, as what other libraries link against does not include the engine's calls the destructor makes.
 ComputedStyleRecordView::~ComputedStyleRecordView() = default;
 
