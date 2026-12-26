@@ -581,7 +581,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             scratch,
             &Address::new(address, layout.object_indexed_storage_kind as i32),
         );
-        let absent = if own { self.masm.new_label() } else { probe };
+        let absent = self.masm.new_label();
         self.masm.branch32_imm(
             Condition::Equal,
             scratch,
@@ -627,6 +627,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, absent);
         self.masm.bind(present);
         self.emit_probe_answer(node, true, done);
+        if !own {
+            self.masm.bind(absent);
+            self.emit_branch_on_no_inherited_elements(address, elements, probe, true);
+            self.emit_probe_answer(node, false, done);
+        }
         // A typed array with cached data is attached and in bounds.
         // Its indexable length is capped at 2^31, enough for any
         // nonnegative int32 index.

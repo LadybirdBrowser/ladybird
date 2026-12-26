@@ -5718,22 +5718,42 @@ fn put_by_id_through_property_caches() {
 
 #[test]
 fn in_of_array_elements() {
+    let object_prototype = low_cell(&[0; 8]);
+    let array_prototype = low_cell(&[0; 8]);
+    array_prototype[6] = compressed(low_cell(&[compressed(object_prototype)]));
     let elements = [value::int32(10), value::EMPTY, value::int32(12)];
-    let holey = FakeArray::new(FLAG_HAS_MAGICAL_LENGTH, HOLEY, 3, &elements, 3);
-    let has = |key: u64, object: u64| {
-        run_instruction(
+    let mut holey = FakeArray::new(FLAG_HAS_MAGICAL_LENGTH, HOLEY, 3, &elements, 3);
+    holey.object[6] = compressed(low_cell(&[compressed(array_prototype)]));
+    let mut empty = FakeArray::new(FLAG_HAS_MAGICAL_LENGTH, 0, 0, &[], 0);
+    empty.object[6] = holey.object[6];
+
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
             Instruction::In {
                 dst: r(5),
                 lhs: argument(0),
                 rhs: argument(1),
             },
-            &[key, object],
-        )
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let (snapshot, compiled) = compile_program(&program, |snapshot| {
+        snapshot.runtime.array_prototype = CellId::from_address(array_prototype.as_ptr() as u64);
+        snapshot.runtime.object_prototype = CellId::from_address(object_prototype.as_ptr() as u64);
+    });
+    let has = |key: u64, object: u64| {
+        instruction_result(run_compiled_program(&snapshot, &compiled, &[key, object], |_| {})).0
     };
     assert_eq!(has(value::int32(0), holey.value()), value::TRUE);
     assert_eq!(has(value::int32(2), holey.value()), value::TRUE);
-    // Holes, indices out of bounds, other keys and other values than
-    // objects take the slow path, since tests have no runtime helper.
+    assert_eq!(has(value::int32(1), holey.value()), value::FALSE);
+    assert_eq!(has(value::int32(3), holey.value()), value::FALSE);
+    assert_eq!(has(value::int32(0), empty.value()), value::FALSE);
+
+    // An indexed property on the prototype makes misses take the slow path.
+    array_prototype[3] = u64::from(PACKED) | 1 << 32;
+    assert_eq!(has(value::int32(0), empty.value()), MARKER);
     assert_eq!(has(value::int32(1), holey.value()), MARKER);
     assert_eq!(has(value::int32(3), holey.value()), MARKER);
     assert_eq!(has(value::int32(-1), holey.value()), MARKER);
