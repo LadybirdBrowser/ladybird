@@ -1,0 +1,9 @@
+Ladybird keeps all three numbers of a rotation axis until it can
+resolve them. Blink’s Rotate::ParseSingleValue() canonicalizes numeric
+literals. WebKit’s consumeRotate() keeps parsed numbers. Gecko’s
+Rotate::to_css() tests for parallel axes.
+
+In runs in Chrome 159, Firefox 162 and WebKit 26.5, all three kept
+sibling-index() in the specified axis and shortened the computed axis to
+x, and all three accepted sibling-index() and sibling-count() in scale.
+Firefox 151 rejected those declarations.
