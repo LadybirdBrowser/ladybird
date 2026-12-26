@@ -1,0 +1,18 @@
+On GNOME Wayland, Ladybird’s Flatpak takes the cursor theme and size
+from the settings portal unless the user set them in the environment.
+Qt 6.11.3’s QGenericUnixTheme::mouseCursorTheme() and mouseCursorSize()
+cache those variables on first use. The Wayland pointer looks them up
+in updateCursorTheme() on pointer entry. A change after the first
+arrow didn’t affect the text cursor, at any of the three scales.
+
+From source, GTK 3’s Wayland backend maps cursor-theme and cursor-size
+to GTK settings in gdkscreen-wayland.c. apply_portal_setting() updates
+them, and _gdk_wayland_display_get_scaled_cursor_theme() multiplies
+the logical size by the output scale. Firefox uses that path through
+nsWindow::SetCursor(), get_gtk_cursor() and the GDK cursor APIs.
+
+Chromium’s GtkUi::GetCursorThemeName() and GetCursorThemeSize() read
+the same GTK settings. On Wayland, IncludeScaleInCursorSize() returns
+false, and WaylandCursorFactory::GetThemeForScale() picks a scaled
+theme. Ladybird also leaves the size in logical pixels for Qt. Unlike
+GTK and Chromium, it takes the settings just once at startup.
