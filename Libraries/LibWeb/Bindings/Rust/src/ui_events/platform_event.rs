@@ -14,6 +14,7 @@ use ak::{Utf16FlyString, fly_string, fly_string_raw};
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::cssom_view::PositionInEventTarget;
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
@@ -56,6 +57,7 @@ pub(crate) struct PlatformPointerInput {
     pub(crate) page: FfiCssPixelPoint,
     pub(crate) client: FfiCssPixelPoint,
     pub(crate) offset: FfiCssPixelPoint,
+    pub(crate) layer: FfiCssPixelPoint,
     pub(crate) movement: FfiCssPixelPoint,
     /// A UIEvents::MouseButton.
     pub(crate) button: u32,
@@ -80,6 +82,8 @@ impl PlatformPointerInput {
             offset_y: self.offset.y.to_double(),
             movement_x: self.movement.x.to_double(),
             movement_y: self.movement.y.to_double(),
+            layer_x: self.layer.x.floor().to_int(),
+            layer_y: self.layer.y.floor().to_int(),
             button,
             buttons: self.buttons as u16,
             modifiers: mouse_event_modifiers(self.modifiers),
@@ -340,9 +344,13 @@ pub(super) unsafe fn create_mouse_boundary_event(
     };
     // NB: Boundary events are not moves, so their movementX and movementY stay 0.
     let data = input.map_or_else(MouseEventData::default, |input| {
-        let offset = event.offset.unwrap_or(input.viewport_position());
+        let position = event.position_in_target.unwrap_or(PositionInEventTarget {
+            offset: input.viewport_position(),
+            layer: input.page.into(),
+        });
         PlatformPointerInput {
-            offset: offset.into(),
+            offset: position.offset.into(),
+            layer: position.layer.into(),
             movement: CssPixelPoint::default().into(),
             ..*input
         }

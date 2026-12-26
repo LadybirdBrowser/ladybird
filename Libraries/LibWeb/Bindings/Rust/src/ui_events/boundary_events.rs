@@ -10,7 +10,7 @@ use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::CssPixelPoint;
 use libjs_rust::api::{MarkedVec, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::cssom_view::{MouseEventGeometry, with_mouse_event_geometry};
+use libweb_rust::dom::cssom_view::{MouseEventGeometry, PositionInEventTarget, with_mouse_event_geometry};
 use libweb_rust::html::pointer_input;
 
 use super::platform_event::{PlatformPointerInput, create_mouse_boundary_event};
@@ -52,7 +52,7 @@ pub(crate) struct BoundaryEvent {
     /// or leave event, which tells one node that the pointer entered or left it.
     pub(crate) is_over_or_out: bool,
     /// Where the pointer is in the target, or none if there is no pointer position or the target has no layout node.
-    pub(crate) offset: Option<CssPixelPoint>,
+    pub(crate) position_in_target: Option<PositionInEventTarget>,
 }
 
 /// The move of a pointer from one node of a document to another, either of which is none outside the document.
@@ -67,7 +67,7 @@ pub(crate) struct BoundaryCrossing {
 /// nodes alive while listeners, which can remove them, run.
 struct InclusiveAncestors<'vm> {
     nodes: MarkedVec<'vm, DomNode>,
-    offsets: Vec<Option<CssPixelPoint>>,
+    positions: Vec<Option<PositionInEventTarget>>,
     /// How many of the nodes the pointer enters or leaves. The others are ancestors of both targets of the crossing.
     crossed: usize,
 }
@@ -85,19 +85,19 @@ impl<'vm> InclusiveAncestors<'vm> {
         let crossed = nodes.len();
         Self {
             nodes,
-            offsets: Vec::new(),
+            positions: Vec::new(),
             crossed,
         }
     }
 
-    /// Computes the offsets of the pointer in the innermost node, which over and out events go to, and the crossed ones.
-    fn compute_offsets(&mut self, geometry: &MouseEventGeometry<'_>, viewport_position: CssPixelPoint) {
-        self.offsets = self
+    /// Computes the positions of the pointer in the innermost node, which over and out events go to, and the crossed ones.
+    fn compute_positions(&mut self, geometry: &MouseEventGeometry<'_>, viewport_position: CssPixelPoint) {
+        self.positions = self
             .nodes
             .values()
             .iter()
             .take(self.crossed.max(1))
-            .map(|node| geometry.offset(node.cell(), viewport_position))
+            .map(|node| geometry.position_in_target(node.cell(), viewport_position))
             .collect();
     }
 }
@@ -133,12 +133,12 @@ impl BoundaryCrossing {
             entered.crossed -= 1;
         }
 
-        // NB: The listeners can invalidate layout while the events are still being dispatched, so all offsets are taken
+        // NB: The listeners can invalidate layout while the events are still being dispatched, so all positions are taken
         //     before the first event, from the layout of the hit test of the platform event.
         if let Some(viewport_position) = viewport_position {
             with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| {
-                left.compute_offsets(geometry, viewport_position);
-                entered.compute_offsets(geometry, viewport_position);
+                left.compute_positions(geometry, viewport_position);
+                entered.compute_positions(geometry, viewport_position);
             });
         }
 
@@ -157,7 +157,7 @@ impl BoundaryCrossing {
                 interface,
                 event_type,
                 is_over_or_out,
-                offset: targets.offsets.get(index).copied().flatten(),
+                position_in_target: targets.positions.get(index).copied().flatten(),
             });
             let related_target = related_target
                 .as_ref()

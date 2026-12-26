@@ -96,6 +96,7 @@ pub(crate) struct MouseEventCoordinates {
     visual_viewport: FfiCssPixelPoint,
     viewport: FfiCssPixelPoint,
     offset: FfiCssPixelPoint,
+    layer: FfiCssPixelPoint,
 }
 
 impl MouseEventCoordinates {
@@ -103,10 +104,11 @@ impl MouseEventCoordinates {
     fn relative_to(self, vm: &Vm, document: DomNode, target: DomNode) -> Self {
         let viewport_position = CssPixelPoint::from(self.viewport);
         with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| {
-            let offset = geometry.offset(target.cell(), viewport_position)?;
+            let position = geometry.position_in_target(target.cell(), viewport_position)?;
             Some(Self {
                 page: add(viewport_position, geometry.scroll_offset).into(),
-                offset: offset.into(),
+                offset: position.offset.into(),
+                layer: position.layer.into(),
                 ..self
             })
         })
@@ -120,6 +122,7 @@ impl MouseEventCoordinates {
             page: self.page,
             client: self.viewport,
             offset: self.offset,
+            layer: self.layer,
             movement: FfiCssPixelPoint::default(),
             button,
             buttons,

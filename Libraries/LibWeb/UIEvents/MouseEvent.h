@@ -34,6 +34,7 @@ struct PlatformPointerInput {
     CSSPixelPoint page;
     CSSPixelPoint client;
     CSSPixelPoint offset;
+    CSSPixelPoint layer;
     CSSPixelPoint movement {};
     // A MouseButton, MouseButton flags and KeyModifier flags.
     u32 button { 0 };
@@ -62,6 +63,8 @@ struct MouseEventData {
     double offset_y { 0 };
     double movement_x { 0 };
     double movement_y { 0 };
+    i32 layer_x { 0 };
+    i32 layer_y { 0 };
     i16 button { 0 };
     u16 buttons { 0 };
     u16 modifiers { 0 };
@@ -91,7 +94,7 @@ Optional<MouseEventData> mouse_event_attributes(DOM::Event const&);
 
 i32 mouse_event_detail(DOM::Event const&);
 
-// Makes the offsetX and offsetY of the event, which is a mouse event, relative to the target.
+// Makes the offsetX, offsetY, layerX and layerY of the event, which is a mouse event, relative to the target.
 void move_mouse_event_to_target(DOM::Event&, DOM::Node const& target);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event

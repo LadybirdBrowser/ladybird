@@ -18,7 +18,7 @@ use core::cell::{Cell, UnsafeCell};
 use libgc_api::Trace;
 
 use crate::css::css_enums::overflow;
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels, FfiCssPixelPoint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use core::ffi::c_void;
 use core::ops::ControlFlow;
@@ -2480,6 +2480,15 @@ impl<'a> ScrollBox<'a> {
     }
 }
 
+/// Where a mouse event is relative to its target.
+#[derive(Clone, Copy, Default)]
+pub struct PositionInEventTarget {
+    /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
+    pub offset: CssPixelPoint,
+    /// https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
+    pub layer: CssPixelPoint,
+}
+
 /// What the coordinates of a mouse event are computed from: the committed layout of the active document of a navigable.
 pub struct MouseEventGeometry<'a> {
     main_thread: &'a MainThread<'a>,
@@ -2509,14 +2518,25 @@ impl<'a> MouseEventGeometry<'a> {
 
     /// The offset of an event at `viewport_position` whose target has the box in `slot`, or none if that box is not
     /// committed.
-    pub fn offset_in_box(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
+    pub(crate) fn offset_in_box(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
         mouse_event_offset_in_box(self.host?, slot, &self.viewport_mapping, viewport_position)
     }
 
-    /// The offsetX and offsetY of an event at `viewport_position` that is dispatched to `target`, a node of the
-    /// document, or none if the target has no layout node, or is of another document.
-    /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
-    pub fn offset(&self, target: &NodeCell, viewport_position: CssPixelPoint) -> Option<CssPixelPoint> {
+    /// Where an event at `viewport_position` whose target has the box in `slot` is relative to that target.
+    pub fn position_in_box(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> PositionInEventTarget {
+        PositionInEventTarget {
+            offset: self.offset_in_box(slot, viewport_position).unwrap_or(viewport_position),
+            layer: self.position_in_layer(slot, viewport_position),
+        }
+    }
+
+    /// Where an event at `viewport_position` that is dispatched to `target`, a node of the document, is relative to that
+    /// target, or none if the target has no layout node, or is of another document.
+    pub fn position_in_target(
+        &self,
+        target: &NodeCell,
+        viewport_position: CssPixelPoint,
+    ) -> Option<PositionInEventTarget> {
         let host = self.host?;
         let target = NodeRef::from_cell(target, self.main_thread);
         if !document_and_host(self.main_thread, target.document()).is_some_and(|other| core::ptr::eq(other, host)) {
@@ -2527,10 +2547,42 @@ impl<'a> MouseEventGeometry<'a> {
         } else {
             layout_node(self.main_thread, host, target)?
         };
-        Some(
-            mouse_event_offset_in_box(host, slot, &self.viewport_mapping, viewport_position)
-                .unwrap_or(viewport_position),
-        )
+        Some(self.position_in_box(slot, viewport_position))
+    }
+
+    /// The layerX and layerY, not yet whole numbers, of an event at `viewport_position` whose target has the box in
+    /// `slot`.
+    /// https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
+    fn position_in_layer(&self, slot: NodeSlotId, viewport_position: CssPixelPoint) -> CssPixelPoint {
+        // The horizontal offset from the nearest ancestor element which is a stacking context, is positioned, or paints
+        // in the positioned phase when painting a stacking context.
+        // INTEROP: That element can be the target itself. The offset is the distance in the page, with all transforms
+        //          applied, from the corner of the border box of the element, wherever the element is scrolled to.
+        let layer_origin = self.host.and_then(|host| {
+            host.read_rows(forced_read(), false, |rows| {
+                let layer = core::iter::successors(Some(slot), |&slot| rows.node_parent_if_live(slot))
+                    .take_while(|&slot| rows.node_kind_if_live(slot) != Some(NodeKind::Viewport))
+                    .find(|&slot| {
+                        rows.paintable_row_is_populated(slot)
+                            && (style_queries::is_positioned(rows, slot)
+                                || rows.paintable_data(slot).establishes_stacking_context)
+                    })?;
+                let corner = CssPixelRect::from_location_and_size(
+                    paintable_geometry::first_fragment_border_box_rect(rows, layer).location(),
+                    CssPixelSize::default(),
+                );
+                let origin = self
+                    .viewport_mapping
+                    .mapping()
+                    .rect_to_viewport(rows, layer, corner, ViewportSpace::LayoutViewport)
+                    .location();
+                Some(origin)
+            })
+        });
+        match layer_origin {
+            Some(origin) => CssPixelPoint::new(viewport_position.x - origin.x, viewport_position.y - origin.y),
+            None => viewport_position.translated(self.scroll_offset.x, self.scroll_offset.y),
+        }
     }
 
     /// The position in the viewport of the content navigable that the box in `slot` shows, of `position` in the visual

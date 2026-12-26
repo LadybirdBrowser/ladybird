@@ -14,7 +14,7 @@ use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use libcompositing_rust::node_slot_id::NodeSlotId;
 use libjs_rust::api::{EmbedderCell, Gc, MarkedVec, Vm};
-use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
+use libweb_rust::dom::cssom_view::{PositionInEventTarget, with_mouse_event_geometry};
 use libweb_rust::html::key_input::EventResult;
 use libweb_rust::html::pointer_input;
 
@@ -230,17 +230,22 @@ pub(super) fn coordinates_at(
     viewport_position: CssPixelPoint,
     slot: Option<NodeSlotId>,
 ) -> MouseEventCoordinates {
-    with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| MouseEventCoordinates {
-        page: add(viewport_position, geometry.scroll_offset).into(),
-        visual_viewport: position.into(),
-        viewport: viewport_position.into(),
-        offset: slot
-            .map_or_else(CssPixelPoint::default, |slot| {
-                geometry
-                    .offset_in_box(slot, viewport_position)
-                    .unwrap_or(viewport_position)
-            })
-            .into(),
+    with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| {
+        let page = add(viewport_position, geometry.scroll_offset);
+        let position_in_target = slot.map_or(
+            PositionInEventTarget {
+                offset: CssPixelPoint::default(),
+                layer: page,
+            },
+            |slot| geometry.position_in_box(slot, viewport_position),
+        );
+        MouseEventCoordinates {
+            page: page.into(),
+            visual_viewport: position.into(),
+            viewport: viewport_position.into(),
+            offset: position_in_target.offset.into(),
+            layer: position_in_target.layer.into(),
+        }
     })
 }
 
@@ -341,11 +346,14 @@ impl Pointer {
             |event| {
                 let is_first_or_last_event_of_touch = self.pointer_type() == PointerType::Touch
                     && (self.last_position.get().is_none() || self.buttons.get() == 0);
-                let coordinates = event.offset.map_or(coordinates, |offset| MouseEventCoordinates {
-                    page,
-                    offset: offset.into(),
-                    ..coordinates
-                });
+                let coordinates = event
+                    .position_in_target
+                    .map_or(coordinates, |position| MouseEventCoordinates {
+                        page,
+                        offset: position.offset.into(),
+                        layer: position.layer.into(),
+                        ..coordinates
+                    });
                 let button = if is_first_or_last_event_of_touch {
                     PRIMARY_BUTTON
                 } else {
