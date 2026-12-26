@@ -87,13 +87,20 @@ static JsonObject page_json(ExtensionHistoryPage const& page)
     if (page.title.has_value())
         object.set("title"sv, *page.title);
     object.set("visitCount"sv, page.visit_count);
+    object.set("typedCount"sv, page.typed_count);
     object.set("lastVisitTime"sv, page.last_visit_time.milliseconds_since_epoch());
     return object;
 }
 
-static ExtensionHistoryPage page_of(HistoryEntry const& entry)
+ExtensionHistoryPage history_page(HistoryEntry const& entry)
 {
-    return { .url = entry.url, .title = entry.title, .visit_count = entry.visit_count, .last_visit_time = entry.last_visited_time };
+    return {
+        .url = entry.url,
+        .title = entry.title,
+        .visit_count = entry.visit_count,
+        .typed_count = entry.direct_visit_count,
+        .last_visit_time = entry.last_visited_time,
+    };
 }
 
 static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistorySearch const& search)
@@ -101,7 +108,7 @@ static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistoryS
     auto entries = history_store_for_testing().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
     Vector<ExtensionHistoryPage> pages;
     for (auto const& entry : entries)
-        pages.append(page_of(entry));
+        pages.append(history_page(entry));
     return pages;
 }
 
@@ -316,9 +323,10 @@ String play_ui_for_testing(StringView action, StringView json)
     if (action == "history-visit"sv) {
         auto time = UnixDateTime::from_milliseconds_since_epoch(object.get_i64("time"sv).value_or(0));
         auto title = object.get_string("title"sv);
-        store.record_visit(*url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time);
+        auto transition = object.get_bool("typed"sv).value_or(false) ? HistoryVisitTransition::Omnibox : HistoryVisitTransition::Link;
+        store.record_visit(*url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition);
         if (auto entry = store.entry_for_url(*url); entry.has_value())
-            history_page_visited(page_of(*entry));
+            history_page_visited(history_page(*entry));
         return {};
     }
     if (action == "history-remove"sv) {
