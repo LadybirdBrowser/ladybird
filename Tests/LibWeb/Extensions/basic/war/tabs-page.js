@@ -250,9 +250,11 @@ addEventListener("message", async event => {
     report(`ungroup several: ${await describe(chrome.tabs.ungroup([tab.id, copy.id, tab.id]))}`);
     report(`ungroup empty: ${await describe(browser.tabs.ungroup([]))}`);
     report(`ungroup missing: ${await describe(browser.tabs.ungroup([tab.id, 999999]))}`);
-    // NB: No tab of a browser without a window is unloaded.
+    // A headless window's only tab is active, so discard() leaves it loaded.
+    report(`discard none: ${await describe(browser.tabs.discard([]))}`);
+    report(`discard missing: ${await describe(browser.tabs.discard([copy.id, 999999]))}`);
     report(
-        `discard: ${await describe(browser.tabs.discard([copy.id]))}, warmup: ${await describe(browser.tabs.warmup(copy.id))}`
+        `discard active: ${await describe(browser.tabs.discard([copy.id]))}, discarded: ${(await browser.tabs.get(copy.id)).discarded}, warmup: ${await describe(browser.tabs.warmup(copy.id))}`
     );
     report(`language of second page: ${await browser.tabs.detectLanguage(tab.id)}`);
     report(`language after going back: ${await browser.tabs.detectLanguage(copy.id)}`);
