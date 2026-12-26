@@ -200,6 +200,17 @@ Optional<SerializedBlobURLEntry> blob_url_entry_in_the_user_agent_store(Page& pa
     return page.client().page_did_request_blob_url_entry(url_string, token);
 }
 
+// The origin of the environment of url's blob URL entry. The browser process gives it for every entry, including those
+// whose object this process may not obtain.
+Optional<URL::Origin> blob_url_entry_origin(Page& page, URL::URL const& url)
+{
+    if (url.scheme() != "blob"sv)
+        return {};
+    if (auto const& entry = url.blob_url_entry(); entry.has_value())
+        return entry->environment.origin;
+    return page.client().page_did_request_blob_url_entry_origin(utf16_string_from_url_ascii(url.serialize(URL::ExcludeFragment::Yes)));
+}
+
 // The entry as this process's own store has it, for callers that need the object itself and not a copy of its bytes.
 Optional<BlobURLEntry const&> local_blob_url_entry(URL::URL const& url)
 {
@@ -231,8 +242,8 @@ void web_page_blob_url_entry_origin(Page& page, URL::FFI::RustUrl const* rust_ur
 {
     URL::URL url;
     url.set_from_rust(*rust_url);
-    if (auto entry = blob_url_entry_in_the_user_agent_store(page, url); entry.has_value())
-        URL::RustIntegration::lend_origin_to_ffi(entry->origin, [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
+    if (auto entry_origin = blob_url_entry_origin(page, url); entry_origin.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(*entry_origin, [&](auto const& ffi_origin) { on_origin(origin, &ffi_origin); });
 }
 
 }

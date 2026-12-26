@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const reported = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const pageUrl = URL.createObjectURL(new Blob(["web page's blob"]));
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/blob-urls-page.html#${encodeURIComponent(pageUrl)}`;
+        document.body.appendChild(iframe);
+
+        const { results, ownUrl } = await reported;
+        println("The extension page fetches the blob URL of:");
+        for (const [creator, result] of Object.entries(results))
+            println(`  ${creator}: ${result}`);
+        const result = await fetch(ownUrl).then(response => response.text(), () => "refused");
+        println(`The web page fetches the blob URL of the extension page: ${result}`);
+    });
+</script>
