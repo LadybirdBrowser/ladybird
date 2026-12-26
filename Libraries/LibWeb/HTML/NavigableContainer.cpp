@@ -412,15 +412,6 @@ void web_html_navigable_container_report_state(Node* node)
     container.document().page().client().page_did_change_navigable_container_state(HTML::content_navigable(container)->id(), HTML::replicated_container_state(container));
 }
 
-void web_html_navigable_container_perform_url_and_history_update_steps(Node* container, void const* raw_url)
-{
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
-    // NB: A newly inserted element's content navigable was created in this process.
-    auto& content_navigable = as<HTML::LocalNavigable>(*HTML::content_navigable(as<HTML::NavigableContainer>(*container)));
-    perform_url_and_history_update_steps(*content_navigable.active_document(), url, {}, HTML::HistoryHandlingBehavior::Replace, SameDocumentNavigationKind::URLAndHistoryUpdateOfCreation);
-}
-
 HTML::LocalNavigable* web_html_create_and_initialize_a_child_navigable(Node* node, size_t target_name, HTML::LocalNavigable* parent)
 {
     auto& document = as<Document>(*node);

@@ -612,7 +612,6 @@ public:
 
     // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
     void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
-    void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
@@ -645,7 +644,6 @@ public:
     void navigate_focus_sequentially_from_container(Node& container, bool forward);
     bool selection_is_eligible_for_text_fragment_generation(Range const&) const;
     Optional<URL::URL> generate_text_fragment_url(Range const&, URL::URL const& current_url);
-    bool check_if_a_text_directive_can_be_scrolled(Optional<URL::Origin> const&, Optional<HTML::UserNavigationInvolvement>);
     bool browsing_context_group_has_multiple_contexts() const;
     bool browsing_context_group_has_remote_contexts() const { return m_browsing_context_group_has_remote_contexts; }
 
@@ -960,8 +958,6 @@ public:
     void remove_unused_css_image_resources();
     void prune_image_resource_caches();
 
-    void restore_the_history_object_state(HTML::SessionHistoryEntry&);
-
     // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
     Animations::TimelineView timeline();
 
@@ -996,7 +992,6 @@ public:
     void set_navigation_parser_is_pending(bool pending) { set_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending, pending); }
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_document_core.latest_entry; }
-    void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
 
     bool design_mode_enabled_state() const { return in_editable_subtree(); }
     WebIDL::ExceptionOr<void> set_design_mode(Utf16View);

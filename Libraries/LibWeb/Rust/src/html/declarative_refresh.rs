@@ -29,10 +29,10 @@ use super::microsyntaxes::is_ascii_digit;
 use super::microsyntaxes::parse_non_negative_integer_units;
 use super::navigable::NavigateParams;
 use super::navigable::NavigationHistoryBehavior;
-use super::navigable::RawLocalNavigableRef;
 use super::navigable::navigate;
 use super::navigable_container::node_navigable;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::hooks;
 use crate::dom::node_core::DocumentLifecycleFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
@@ -47,7 +47,6 @@ unsafe extern "C" {
         url_record: *const c_void,
         meta_is_given: bool,
     ) -> NonNull<c_void>;
-    fn web_html_local_navigable_reload(navigable: RawLocalNavigableRef);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
@@ -266,8 +265,7 @@ fn refresh_came_due(main_thread: &mut MainThread<'_>, document: NodeRef, url_rec
             if url_record == *document.document_core().url.get()
                 && !query(main_thread, document, Query::WasFetchedByPost)
             {
-                // SAFETY: The navigable is live.
-                unsafe { web_html_local_navigable_reload(navigable) };
+                hooks::reload(main_thread, navigable);
                 return;
             }
 

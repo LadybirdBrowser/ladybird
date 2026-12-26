@@ -221,7 +221,6 @@ void web_page_find_in_page_forget_document(GC::ForeignCell const*, Document cons
 
 // Defined in Bindings/Rust/src/html/history_step_application.rs.
 void web_rust_update_document_for_history_step_application(Document*, HTML::SessionHistoryEntry*, bool do_not_reactivate, u64 script_history_length, u64 script_history_index, HTML::NavigationType const*, ReadonlySpan<HTML::SessionHistoryEntry*> const* entries_for_navigation_api, HTML::SessionHistoryEntry* previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, URL::FFI::FfiOrigin const* initiator_origin, RustFFI::UserNavigationInvolvement const*);
-void web_rust_restore_the_history_object_state(Document*, HTML::SessionHistoryEntry*);
 
 // Defined in Bindings/Rust/src/paint_timing/paint_timing.rs.
 bool web_rust_paint_timing_has_reported_paint(Document const&, bool contentful);
@@ -444,23 +443,6 @@ void Document::initialize_from_navigation_params(HTML::NavigationParams const& n
         if (!initialization.navigation_cache_mode.has_value())
             m_document_core.navigation_cache_mode = container_document.cache_mode_while_loading;
     }
-}
-
-bool Document::check_if_a_text_directive_can_be_scrolled(Optional<URL::Origin> const& initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
-{
-    auto check = [&](URL::FFI::FfiOrigin const* initiator_origin) {
-        Optional<RustFFI::UserNavigationInvolvement> involvement;
-        if (user_involvement.has_value())
-            involvement = static_cast<RustFFI::UserNavigationInvolvement>(*user_involvement);
-        return RustFFI::rust_html_check_if_a_text_directive_can_be_scrolled(this, initiator_origin, involvement.has_value() ? &*involvement : nullptr);
-    };
-    if (!initiator_origin.has_value())
-        return check(nullptr);
-    bool can_be_scrolled = false;
-    URL::RustIntegration::lend_origin_to_ffi(*initiator_origin, [&](auto const& origin) {
-        can_be_scrolled = check(&origin);
-    });
-    return can_be_scrolled;
 }
 
 bool RustFFI::web_dom_document_browsing_context_group_has_multiple_contexts(Node* document)
@@ -898,19 +880,6 @@ void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_
         window->erase_all_event_listeners_and_handlers();
 }
 
-void Document::run_the_url_and_history_update_steps_for_open(Document const& entry_document)
-{
-    // 1. Let newURL be a copy of entryDocument's URL.
-    auto new_url = entry_document.url();
-
-    // 2. If entryDocument is not document, then set newURL's fragment to null.
-    if (&entry_document != this)
-        new_url.set_fragment({});
-
-    // 3. Run the URL and history update steps with document and newURL.
-    HTML::perform_url_and_history_update_steps(*this, move(new_url));
-}
-
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
 GC::Ptr<HTML::WindowProxy> Document::default_view()
 {
@@ -1190,13 +1159,6 @@ void Document::set_id(HTML::CrossProcessId id)
     m_id = id;
 }
 
-static URL::URL url_from_rust(URL::FFI::RustUrl const& rust_url)
-{
-    URL::URL url;
-    url.set_from_rust(rust_url);
-    return url;
-}
-
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#set-the-url
 void Document::set_url(URL::URL const& url)
 {
@@ -1207,29 +1169,29 @@ void Document::set_url(URL::URL const& url)
 // https://dom.spec.whatwg.org/#concept-document-url
 URL::URL Document::url() const
 {
-    return url_from_rust(RustFFI::rust_dom_document_url(this));
+    return URL::RustIntegration::url_from_ffi(RustFFI::rust_dom_document_url(this));
 }
 
 void RustFFI::web_dom_document_url_changed(Node* document, URL::FFI::RustUrl const* old_url, URL::FFI::RustUrl const* new_url)
 {
-    as<Document>(*document).ensure_cookie_version_index(url_from_rust(*new_url), url_from_rust(*old_url));
+    as<Document>(*document).ensure_cookie_version_index(URL::RustIntegration::url_from_ffi(*new_url), URL::RustIntegration::url_from_ffi(*old_url));
 }
 
 bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
 {
-    return ContentSecurityPolicy::base_is_blocked_for_document(url_from_rust(*base), as<Document>(*document));
+    return ContentSecurityPolicy::base_is_blocked_for_document(URL::RustIntegration::url_from_ffi(*base), as<Document>(*document));
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
 URL::URL Document::fallback_base_url() const
 {
-    return url_from_rust(RustFFI::rust_dom_document_fallback_base_url(this));
+    return URL::RustIntegration::url_from_ffi(RustFFI::rust_dom_document_fallback_base_url(this));
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
 URL::URL Document::base_url() const
 {
-    return url_from_rust(RustFFI::rust_dom_document_base_url(this));
+    return URL::RustIntegration::url_from_ffi(RustFFI::rust_dom_document_base_url(this));
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
@@ -3857,12 +3819,6 @@ bool Document::has_boxes_with_auto_content_visibility() const
     return m_has_paint_state && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state
-void Document::restore_the_history_object_state(HTML::SessionHistoryEntry& entry)
-{
-    web_rust_restore_the_history_object_state(this, &entry);
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application
 void Document::update_for_history_step_application(HTML::SessionHistoryEntry& entry, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> const& entries_for_navigation_api, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, Optional<URL::Origin> const& initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
 {
@@ -3898,11 +3854,6 @@ void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
 {
     VERIFY(!m_document_core.deferred_parser_start);
     m_document_core.deferred_parser_start = callback;
-}
-
-void Document::set_latest_entry(RefPtr<HTML::SessionHistoryEntry> entry)
-{
-    m_document_core.latest_entry = move(entry);
 }
 
 HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>>& Document::shared_resource_requests()
@@ -5519,7 +5470,6 @@ namespace Web::DOM {
 extern "C" {
 Document* web_dom_document_entry_document();
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
-void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
@@ -5538,11 +5488,6 @@ Document* web_dom_document_entry_document()
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)
 {
     document->erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
-}
-
-void web_dom_document_run_the_url_and_history_update_steps_for_open(Document* document, Document const* entry_document)
-{
-    document->run_the_url_and_history_update_steps_for_open(*entry_document);
 }
 
 void web_dom_document_set_was_initial_about_blank_opened(Document* document)

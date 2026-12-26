@@ -77,10 +77,11 @@ use crate::html::message_event::{MessageEvent, MessageEventInit, MessageEventSou
 use crate::html::message_port::{MessagePort, StructuredSerializeOptions};
 use crate::html::mime_type::MimeType;
 use crate::html::navigable::{
-    CppNavigable, NavigablesByTargetName, document_tree_child_navigable_target_name_property_set,
+    CppNavigable, NavigablesByTargetName, SameDocumentNavigationKind,
+    document_tree_child_navigable_target_name_property_set, perform_url_and_history_update_steps,
 };
 use crate::html::navigable_scrolling::{ScrollBehavior, window_scroll};
-use crate::html::navigation::{Navigation, SameDocumentNavigationKind, perform_url_and_history_update_steps};
+use crate::html::navigation::Navigation;
 use crate::html::navigator::Navigator;
 use crate::html::plugin::Plugin;
 use crate::html::scripts::about_blank;
@@ -1774,8 +1775,9 @@ pub(crate) fn window_open_steps(
             );
 
             perform_url_and_history_update_steps(
+                vm,
                 &active_document,
-                &url_record,
+                url_record,
                 None,
                 HistoryHandlingBehavior::Replace,
                 SameDocumentNavigationKind::UrlAndHistoryUpdateOfCreation,

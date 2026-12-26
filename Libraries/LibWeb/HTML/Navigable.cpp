@@ -310,11 +310,6 @@ void web_html_local_navigable_report_navigation_stopped(HTML::LocalNavigable* na
     navigable->page().client().navigation_stopped(navigable->id(), Utf16String::from_raw(raw_navigation_id));
 }
 
-void web_html_local_navigable_reload(HTML::LocalNavigable* navigable)
-{
-    navigable->reload();
-}
-
 bool web_html_local_navigable_should_block_pop_ups(HTML::LocalNavigable* navigable)
 {
     return navigable->page().should_block_pop_ups();

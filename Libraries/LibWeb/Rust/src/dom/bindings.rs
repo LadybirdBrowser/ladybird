@@ -1066,6 +1066,28 @@ pub fn try_to_scroll_to_the_fragment(cx: impl OnMainThread, document: &NodeCell,
     fragment_scrolling::try_to_scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
 }
 
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment-identifier
+pub fn scroll_to_the_fragment(cx: impl OnMainThread, document: &NodeCell, allow_text_directive_scroll: bool) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
+}
+
+pub fn has_text_fragment_ranges(cx: impl OnMainThread, document: &NodeCell) -> bool {
+    fragment_scrolling::has_text_fragment_ranges(node(cx, document))
+}
+
+/// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
+pub fn clear_pending_text_directives(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::clear_pending_text_directives(&mut main_thread, document);
+}
+
+/// https://wicg.github.io/scroll-to-text-fragment/#indicating-the-text-match
+pub fn dismiss_text_fragment_indication(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    fragment_scrolling::dismiss_text_fragment_indication(&mut main_thread, document);
+}
+
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-base-href
 pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
@@ -2219,6 +2241,11 @@ impl DocumentParser {
     /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
     pub fn is_paused(self) -> bool {
         self.parser().is_paused()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#stop-parsing
+    pub fn is_stopped(self) -> bool {
+        self.parser().is_stopped()
     }
 
     pub fn is_input_stream_closed(self) -> bool {

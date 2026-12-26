@@ -33,7 +33,7 @@ use crate::html::cross_origin::is_platform_object_same_origin;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::environments::{entry_settings_object, incumbent_window};
 use crate::html::location_internal_methods::{initialize_location_object, web_html_location_wrapper_hooks};
-use crate::html::navigation::NavigationHistoryBehavior;
+use crate::html::navigation::{NavigationHistoryBehavior, UserNavigationInvolvement};
 use crate::html::scripts::about_blank;
 use crate::html::window_or_worker_global_scope::global_scope_object_in;
 
@@ -635,7 +635,7 @@ impl Location {
 
         // 4. Reload document's node navigable.
         if let Some(navigable) = document.navigable() {
-            navigable.reload();
+            navigable.reload(cx.vm(), None, UserNavigationInvolvement::None, None);
         }
 
         Ok(())

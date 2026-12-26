@@ -18,6 +18,8 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use liburl_rust::{RustUrl, Url};
+
 use super::collection::CollectionCell;
 use super::collection::CollectionFilter;
 use super::collection::CollectionScope;
@@ -653,6 +655,10 @@ pub struct ElementStepHooks {
     pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
     /// See [`inform_the_navigation_api_about_aborting_navigation`].
     pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
+    /// See [`perform_url_and_history_update_steps_of_creation`].
+    pub perform_url_and_history_update_steps_of_creation: unsafe extern "C" fn(document: RawNodeRef, url: &RustUrl),
+    /// See [`reload`].
+    pub reload: extern "C" fn(navigable: RawLocalNavigableRef),
     /// See [`has_transient_activation`].
     pub has_transient_activation: extern "C" fn(window: NonNull<c_void>) -> bool,
     /// See [`consume_user_activation`].
@@ -954,6 +960,26 @@ pub(crate) fn inform_the_navigation_api_about_aborting_navigation(
     (hooks(main_thread)
         .element_steps
         .inform_the_navigation_api_about_aborting_navigation)(navigable);
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
+pub(crate) fn perform_url_and_history_update_steps_of_creation(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    url: &Url,
+) {
+    // SAFETY: The URL lives for the call.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .perform_url_and_history_update_steps_of_creation)(document, &RustUrl::from_url(url));
+    }
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
+pub(crate) fn reload(main_thread: &mut MainThread<'_>, navigable: LocalNavigableRef) {
+    (hooks(main_thread).element_steps.reload)(navigable);
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation

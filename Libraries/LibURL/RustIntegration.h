@@ -23,6 +23,7 @@ Optional<Host> parse_host(StringView input, bool is_opaque = false);
 Optional<Host> parse_host(Utf16View input, bool is_opaque = false);
 Optional<Host> host_from_ffi(FFI::FfiUrlHost const&);
 Origin origin_from_ffi(FFI::FfiOrigin const&);
+URL url_from_ffi(FFI::RustUrl const&);
 void lend_origin_to_ffi(Origin const&, Function<void(FFI::FfiOrigin const&)> const&);
 FFI::RustUrlInput rust_url_input(Utf16View);
 
