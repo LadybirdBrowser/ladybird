@@ -13,7 +13,7 @@ addEventListener("message", async event => {
     };
     const matches = [`*://registered.executescript.localhost/*content-scripts-registered-${id}*`];
     await browser.scripting.registerContentScripts([
-        { id: `reporter-${id}`, matches, js: ["war/scripting/registered.js"], persistAcrossSessions: false },
+        { id: `reporter-${id}`, matches, js: ["scripting/registered.js"], persistAcrossSessions: false },
     ]);
     let loads = 0;
     const colorOfPage = async () => {

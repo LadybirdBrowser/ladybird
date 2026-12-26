@@ -7,7 +7,7 @@ addEventListener("message", async event => {
     const script = {
         id: scriptId,
         matches: [`*://registered.executescript.localhost/*scripting-registered-${id}*`],
-        js: ["war/scripting/registered.js"],
+        js: Object.freeze(["./scripting/registered.js"]),
         css: ["/war/scripting/registered.css"],
         cssOrigin: "user",
         persistAcrossSessions: false,
@@ -34,12 +34,16 @@ addEventListener("message", async event => {
         `file of another: ${await describe(browser.scripting.registerContentScripts([{ ...script, id: `${scriptId}-4`, js: ["https://example.com/a.js"] }]))}`
     );
     lines.push(
-        `update: ${await describe(browser.scripting.updateContentScripts([{ id: scriptId, runAt: "document_end" }]))}`
+        `update: ${await describe(
+            browser.scripting.updateContentScripts([
+                { id: scriptId, runAt: "document_end", css: ["scripting/registered.css"] },
+            ])
+        )}`
     );
     lines.push(`update of none: ${await describe(browser.scripting.updateContentScripts([{ id: `${scriptId}-5` }]))}`);
     const [updated] = await browser.scripting.getRegisteredContentScripts({ ids: [scriptId] });
     lines.push(
-        `after update: runAt ${updated.runAt}, js ${JSON.stringify(updated.js)}, cssOrigin ${updated.cssOrigin}`
+        `after update: runAt ${updated.runAt}, js ${JSON.stringify(updated.js)}, css ${JSON.stringify(updated.css)}, cssOrigin ${updated.cssOrigin}`
     );
 
     const seen = new Promise(resolve => {

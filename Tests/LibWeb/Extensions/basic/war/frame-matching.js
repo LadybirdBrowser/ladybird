@@ -20,7 +20,7 @@ addEventListener(
             {
                 ...options,
                 id: host,
-                js: ["war/frame-marker.js"],
+                js: ["frame-marker.js"],
                 matchOriginAsFallback: true,
                 persistAcrossSessions: false,
             },

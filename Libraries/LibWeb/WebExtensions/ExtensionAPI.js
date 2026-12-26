@@ -2610,6 +2610,15 @@
         return { register: promiseFunction(takesCallbacks, args => registerScript("userScripts", args, isChrome)) };
     }
 
+    // Registered files persist and getRegisteredContentScripts() reports them relative to the extension root.
+    // Leave other URLs intact for the Hub to reject.
+    function registeredFilePath(file) {
+        const url = resolveExtensionPageURL(file);
+        if (typeof url === "string" && call(StringPrototypeStartsWith, url, bootstrap.baseURL))
+            return call(StringPrototypeSlice, url, bootstrap.baseURL.length);
+        return url;
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting() {
         const scriptingFunction = hubFunctions("scripting");
@@ -2631,8 +2640,16 @@
             atMostArguments(method, 1, args => {
                 const scripts = args[0];
                 if (!ArrayIsArray(scripts)) throw new TypeErrorConstructor("scripts is not an array");
-                for (let i = 0; i < scripts.length; ++i) queryObject([scripts[i]], method, scriptKeys, "scripts");
-                return args;
+                return [
+                    mapArgumentArray(scripts, script => {
+                        const { js, css, ...options } = queryObject([script], method, scriptKeys, "scripts");
+                        return {
+                            ...options,
+                            js: mapArgumentArray(js, registeredFilePath),
+                            css: mapArgumentArray(css, registeredFilePath),
+                        };
+                    }),
+                ];
             });
         // An omitted filter selects all scripts, so reject misspelled properties before unregistering anything.
         const scriptFilter = method =>
