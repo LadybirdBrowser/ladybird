@@ -1356,6 +1356,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             action.kind = ExtensionTabsAction::Kind::Capture;
             if (ffi_action->jpeg_quality >= 0)
                 action.jpeg_quality = static_cast<u8>(ffi_action->jpeg_quality);
+            if (ffi_action->capture_rect[2] > 0)
+                action.capture_rect = Gfx::IntRect { ffi_action->capture_rect[0], ffi_action->capture_rect[1], ffi_action->capture_rect[2], ffi_action->capture_rect[3] };
+            action.capture_scale = ffi_action->capture_scale;
             break;
         case FFI::FfiTabsActionKind::DetectLanguage:
             action.kind = ExtensionTabsAction::Kind::DetectLanguage;

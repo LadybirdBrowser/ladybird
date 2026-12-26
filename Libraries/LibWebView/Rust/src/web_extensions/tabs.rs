@@ -375,6 +375,8 @@ pub enum Action {
     Capture {
         tab_id: u64,
         jpeg_quality: Option<u8>,
+        rect: Option<[i32; 4]>,
+        scale: f64,
     },
     /// tabs.reload()
     Reload {
@@ -593,6 +595,35 @@ fn refuse_document_id(object: Option<&Map<String, Value>>) -> Result<(), String>
         None | Some(Value::Null) => Ok(()),
         Some(_) => Err("documentId is not supported".to_owned()),
     }
+}
+
+// Round the requested area out to whole CSS pixels, as Firefox does. Keep both edges within
+// the range of CSS pixel coordinates, including when a fractional origin adds a pixel.
+fn capture_rect(rect: &Value) -> Result<Option<[i32; 4]>, String> {
+    if rect.is_null() {
+        return Ok(None);
+    }
+    // CSSPixels stores a signed 26.6 fixed point number.
+    const MAX_COORDINATE: f64 = (i32::MAX >> 6) as f64;
+    let invalid = "Invalid capture rectangle";
+    let coordinate = |key: &str| rect.get(key).and_then(Value::as_f64).ok_or(invalid);
+    let extent = |offset, size| {
+        let start = coordinate(offset)?;
+        let length = coordinate(size)?;
+        let end = (start + length).ceil();
+        let start = start.floor();
+        if length <= 0.0
+            || start < -MAX_COORDINATE
+            || end > MAX_COORDINATE
+            || !(1.0..=MAX_COORDINATE).contains(&(end - start))
+        {
+            return Err(invalid);
+        }
+        Ok((start as i32, (end - start) as i32))
+    };
+    let (x, width) = extent("x", "width")?;
+    let (y, height) = extent("y", "height")?;
+    Ok(Some([x, y, width, height]))
 }
 
 /// The frameId of the object, if it has one.
@@ -1579,7 +1610,7 @@ impl TabAccess {
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureTab
-            ("captureVisibleTab" | "captureTab", [id, quality]) => {
+            ("captureVisibleTab" | "captureTab", [id, quality, rect, scale]) => {
                 let tab_id = if function == "captureTab" || id.is_null() {
                     tab_or_current(id)?
                 } else {
@@ -1599,7 +1630,12 @@ impl TabAccess {
                             .ok_or("Invalid image quality")? as u8,
                     )
                 };
-                Ok(Action::Capture { tab_id, jpeg_quality })
+                Ok(Action::Capture {
+                    tab_id,
+                    jpeg_quality,
+                    rect: capture_rect(rect)?,
+                    scale: scale.as_f64().ok_or("Invalid image scale")?,
+                })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
             ("detectLanguage", [id]) => Ok(Action::DetectLanguage(tab_or_current(id)?)),

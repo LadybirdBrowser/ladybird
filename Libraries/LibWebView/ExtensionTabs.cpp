@@ -20,6 +20,7 @@
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
+#include <LibIPC/ReplyScope.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibUnicode/Locale.h>
 #include <LibWebCommon/Page/Screenshot.h>
@@ -1611,9 +1612,63 @@ struct PendingCall : public RefCounted<PendingCall> {
     }
 };
 
+static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect clip, Optional<u8> jpeg_quality, double scale)
+{
+    auto width = bitmap.width() * scale;
+    auto height = bitmap.height() * scale;
+    if (!(width >= 1 && width <= Web::maximum_screenshot_dimension && height >= 1 && height <= Web::maximum_screenshot_dimension
+            && width * height <= Web::maximum_tab_capture_pixels))
+        return Error::from_string_literal("Invalid capture size");
+    auto canvas = TRY(Web::scale_screenshot(bitmap, { static_cast<int>(width), static_cast<int>(height) }, clip));
+    auto encoded = TRY(Web::encode_screenshot_as_base64(*canvas, jpeg_quality));
+    if (encoded.bytes().size() > 32 * MiB)
+        return Error::from_string_literal("Tab image is too large");
+
+    auto mime = jpeg_quality.has_value() ? "image/jpeg"sv : "image/png"sv;
+    return String::formatted("\"data:{};base64,{}\"", mime, encoded);
+}
+
+// WebContent tells us which part of the image is in the document. The Compositor supplies
+// the image itself. The two can arrive in either order.
+struct PendingTabCapture : public RefCounted<PendingTabCapture> {
+    IPC::ReplyScope request;
+    Compositing::ScreenshotRequestId request_id { 0 };
+    NonnullRefPtr<Core::Timer> timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(15), {});
+    Function<void(Optional<String>)> finish;
+    Optional<Gfx::ShareableBitmap> frame;
+    Optional<Gfx::IntRect> clip;
+    Optional<u8> jpeg_quality;
+    double scale { 1 };
+
+    void fail()
+    {
+        auto protect = NonnullRefPtr { *this };
+        timer->stop();
+        request.close();
+        Application::the().cancel_screenshot(request_id);
+        finish({});
+    }
+
+    void encode_if_ready()
+    {
+        if (!frame.has_value() || !clip.has_value())
+            return;
+        timer->stop();
+        // Keep image compression off the Hub's event loop. Only the bitmap goes to the encoder.
+        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, event_loop = Core::EventLoop::current_weak(), finish = move(finish)] mutable {
+            Optional<String> result;
+            if (auto encoded = encode_tab_image(*frame.bitmap(), clip, jpeg_quality, scale); !encoded.is_error())
+                result = encoded.release_value();
+            event_loop->deferred_invoke([finish = move(finish), result = move(result)] mutable {
+                finish(move(result));
+            });
+        });
+    }
+};
+
 // Ask for a fresh frame of this document. The backing store can still display the previous page
 // during a navigation, and a background tab may not have a backing store at all.
-static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementation& tab, bool visible_only, Optional<u8> jpeg_quality)
+static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementation& tab, bool visible_only, ExtensionTabsAction const& action)
 {
     if (!call->extension->may_capture_tab(tab, visible_only)) {
         call->respond(visible_only ? "Missing activeTab permission"_string : "Missing <all_urls> permission"_string);
@@ -1633,7 +1688,8 @@ static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementati
     }
     ++count;
     auto document_id = tab.traversable().active_document().id();
-    auto finish = [call, tab = tab.make_weak_ptr(), document_id, visible_only](Optional<String> result) {
+    auto capture = adopt_ref(*new PendingTabCapture);
+    capture->finish = [call, tab = tab.make_weak_ptr(), document_id, visible_only](Optional<String> result) {
         auto serial = call->extension->load_serial();
         if (--pending->find(serial)->value == 0)
             pending->remove(serial);
@@ -1645,32 +1701,27 @@ static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementati
         }
         call->respond({}, move(result));
     };
-    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(15), {});
-    auto request_id = Application::the().request_screenshot(tab.page(), [timer, jpeg_quality, finish](Optional<Gfx::ShareableBitmap> frame) mutable {
-        timer->stop();
+    // The compositor gives device pixels. An explicit scale replaces the device scale factor.
+    capture->scale = action.capture_scale == 0 ? 1.0 : max(0.05, action.capture_scale) / tab.device_pixel_ratio();
+    capture->jpeg_quality = action.jpeg_quality;
+    capture->request_id = Application::the().request_screenshot(tab.page(), [capture](Optional<Gfx::ShareableBitmap> frame) {
         if (!frame.has_value() || !frame->bitmap()) {
-            finish({});
+            capture->fail();
             return;
         }
-        // Keep image compression off the Hub's event loop. Only the bitmap goes to the encoder.
-        Threading::ThreadPool::the().submit([frame = frame.release_value(), jpeg_quality, event_loop = Core::EventLoop::current_weak(), finish = move(finish)] mutable {
-            Optional<String> result;
-            auto encoded = Web::encode_screenshot_as_base64(*frame.bitmap(), jpeg_quality);
-            if (!encoded.is_error() && encoded.value().bytes().size() <= 32 * MiB) {
-                auto mime = jpeg_quality.has_value() ? "image/jpeg"sv : "image/png"sv;
-                result = MUST(String::formatted("\"data:{};base64,{}\"", mime, encoded.value()));
-            }
-            event_loop->deferred_invoke([finish = move(finish), result = move(result)] mutable {
-                finish(move(result));
-            });
-        });
+        capture->frame = move(frame);
+        capture->encode_if_ready();
     });
-    timer->on_timeout = [request_id, finish = move(finish)] {
-        Application::the().cancel_screenshot(request_id);
-        finish({});
-    };
-    timer->start();
-    tab.page().async_take_tab_screenshot(request_id, document_id);
+    capture->timer->on_timeout = [&capture = *capture] { capture.fail(); };
+    capture->timer->start();
+    tab.page().async_take_tab_screenshot(capture->request_id, document_id, action.capture_rect, capture->request.track([capture](IPC::ReplyOr<Optional<Gfx::IntRect>> clip) {
+        if (clip.is_error() || !clip.value().has_value()) {
+            capture->fail();
+            return;
+        }
+        capture->clip = clip.release_value();
+        capture->encode_if_ready();
+    }));
 }
 
 // Has the UI of the window pin the tab that tabs.create() opened, then move it to the index, and answers with the tab.
@@ -2145,7 +2196,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         return;
     }
     case ExtensionTabsAction::Kind::Capture:
-        capture_tab(call, *view_of_tab(action.tab_id), function_name == "captureVisibleTab"sv, action.jpeg_quality);
+        capture_tab(call, *view_of_tab(action.tab_id), function_name == "captureVisibleTab"sv, action);
         return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
     case ExtensionTabsAction::Kind::DetectLanguage:

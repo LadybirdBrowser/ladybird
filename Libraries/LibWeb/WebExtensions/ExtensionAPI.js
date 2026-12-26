@@ -2116,13 +2116,17 @@
             }
             if (id != null && !NumberIsInteger(id))
                 throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
-            if (options != null) queryObject([options], method, ["format", "quality"], "options");
+            if (options != null) queryObject([options], method, ["format", "quality", "rect", "scale"], "options");
             const format = options?.format ?? (isChrome ? "jpeg" : "png");
             const quality = options?.quality ?? 92;
             if (format !== "jpeg" && format !== "png") throw new TypeErrorConstructor("Invalid image format");
             if (!NumberIsInteger(quality) || quality < 0 || quality > 100)
                 throw new TypeErrorConstructor("Image quality must be an integer from 0 to 100");
-            return [id ?? null, format === "jpeg" ? quality : null];
+            const rect = options?.rect ?? null;
+            if (rect !== null) queryObject([rect], method, ["x", "y", "width", "height"], "rect");
+            const scale = options?.scale ?? 0;
+            if (!NumberIsFinite(scale)) throw new TypeErrorConstructor("Invalid image scale");
+            return [id ?? null, format === "jpeg" ? quality : null, rect, scale];
         });
     }
 

@@ -19,6 +19,7 @@
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <LibCore/Forward.h>
+#include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>
 #include <LibHTTP/Header.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
@@ -365,6 +366,8 @@ struct ExtensionTabsAction {
     Optional<bool> auto_discardable;
     double zoom { 0 };
     Optional<u8> jpeg_quality;
+    Optional<Gfx::IntRect> capture_rect;
+    double capture_scale { 0 };
     bool zoom_is_per_tab { false };
     bool bypass_cache { false };
     bool load_replace { false };

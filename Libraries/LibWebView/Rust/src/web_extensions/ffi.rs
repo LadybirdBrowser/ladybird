@@ -3941,6 +3941,9 @@ pub struct FfiTabsAction {
     pub zoom: f64,
     /// 0..=100 for JPEG, -1 for PNG.
     pub jpeg_quality: i8,
+    /// The area in CSS pixels, or all zeroes for the viewport. A scale of zero is the default.
+    pub capture_rect: [i32; 4],
+    pub capture_scale: f64,
     pub zoom_is_per_tab: bool,
     pub bypass_cache: bool,
     pub load_replace: bool,
@@ -4192,6 +4195,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             zoom: 0.0,
             zoom_is_per_tab: false,
             jpeg_quality: -1,
+            capture_rect: [0; 4],
+            capture_scale: 0.0,
             bypass_cache: false,
             load_replace: false,
             tab_ids: std::ptr::null(),
@@ -4462,10 +4467,17 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.tab_id = *tab_id;
                 action.zoom = *zoom;
             }
-            Ok(tabs::Action::Capture { tab_id, jpeg_quality }) => {
+            Ok(tabs::Action::Capture {
+                tab_id,
+                jpeg_quality,
+                rect,
+                scale,
+            }) => {
                 action.kind = FfiTabsActionKind::Capture;
                 action.tab_id = *tab_id;
                 action.jpeg_quality = jpeg_quality.map_or(-1, |quality| quality as i8);
+                action.capture_rect = rect.unwrap_or_default();
+                action.capture_scale = *scale;
             }
             Ok(tabs::Action::DetectLanguage(tab_id)) => {
                 action.kind = FfiTabsActionKind::DetectLanguage;
