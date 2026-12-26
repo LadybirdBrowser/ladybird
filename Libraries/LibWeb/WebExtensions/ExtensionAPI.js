@@ -2134,18 +2134,19 @@
         const query = { ...input };
         // A non-finite number would turn into null in JSON, dropping a filter even for erase().
         const keys = ObjectKeys(query);
+        const times = ["startedBefore", "startedAfter", "endedBefore", "endedAfter"];
         for (let i = 0; i < keys.length; ++i) {
-            const value = query[keys[i]];
+            const key = keys[i];
+            const value = query[key];
+            if (value == null) continue;
             if (typeof value === "number" && !NumberIsFinite(value))
-                throw new TypeErrorConstructor(`The ${keys[i]} is not a number`);
-        }
-        for (const key of ["danger", "error"]) {
-            const values = key === "danger" ? schemaEnums.downloads.DangerType : schemaEnums.downloads.InterruptReason;
-            if (query[key] != null && !call(ArrayPrototypeIncludes, values, query[key]))
-                throw new TypeErrorConstructor(`Invalid enumeration value ${JSONStringify(query[key])} for ${key}`);
-        }
-        for (const key of ["startedBefore", "startedAfter", "endedBefore", "endedAfter"]) {
-            if (query[key] != null) query[key] = queryTime(query[key]);
+                throw new TypeErrorConstructor(`The ${key} is not a number`);
+            if (key === "danger" || key === "error") {
+                const values =
+                    key === "danger" ? schemaEnums.downloads.DangerType : schemaEnums.downloads.InterruptReason;
+                if (!call(ArrayPrototypeIncludes, values, value))
+                    throw new TypeErrorConstructor(`Invalid enumeration value ${JSONStringify(value)} for ${key}`);
+            } else if (call(ArrayPrototypeIncludes, times, key)) query[key] = queryTime(value);
         }
         return query;
     }
