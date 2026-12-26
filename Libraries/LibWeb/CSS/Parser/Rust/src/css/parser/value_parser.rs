@@ -3978,6 +3978,21 @@ pub(crate) fn contains_tree_counting_function(values: &[ComponentValue]) -> bool
     })
 }
 
+fn accepts_legacy_box_names(context: &ParseContext, property: u16) -> bool {
+    match property {
+        property_id::BACKGROUND_ORIGIN => context.is_parsing_property_named(b"-webkit-background-origin"),
+        property_id::MASK_ORIGIN => {
+            context.is_parsing_property_named(b"-webkit-mask-origin")
+                || context.is_parsing_property_named(b"-webkit-mask")
+        }
+        property_id::MASK_CLIP => {
+            context.is_parsing_property_named(b"-webkit-mask-clip")
+                || context.is_parsing_property_named(b"-webkit-mask")
+        }
+        _ => false,
+    }
+}
+
 fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: &[ComponentValue]) -> ParseOutcome {
     if !(FIRST_SHORTHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).contains(&property)
         || property_is_shorthand(property)
@@ -3990,6 +4005,7 @@ fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: 
         return ParseOutcome::NotHandled;
     }
 
+    let legacy_boxes = accepts_legacy_box_names(context, property);
     let fully_ported = property_leaf_grammar_is_fully_ported(property);
     let mut parsed_values = Vec::new();
     for item in values.split(ComponentValue::is_comma) {
@@ -4005,6 +4021,14 @@ fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: 
             // NB: Operator expressions without an explicit calc() wrapper require the calculation
             //     parser path.
             return ParseOutcome::NotHandled;
+        }
+        // INTEROP: Chromium and WebKit preserve these names until computed-value time.
+        if legacy_boxes
+            && let Some(box_name) =
+                parse_specific_keyword(value, &[keyword::BORDER, keyword::PADDING, keyword::CONTENT])
+        {
+            parsed_values.push(box_name);
+            continue;
         }
         let Some(parsed) = parse_single_property_leaf(context, property, value) else {
             return if fully_ported {

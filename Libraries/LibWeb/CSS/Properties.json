@@ -3948,7 +3948,7 @@
     "inherited": false,
     "affects-layout": false,
     "multiplicity": "coordinating-list",
-    "requires-computation": "never",
+    "requires-computation": "non-inherited-value",
     "valid-types": [
       "coord-box"
     ],
@@ -4006,7 +4006,7 @@
     "inherited": false,
     "affects-layout": false,
     "multiplicity": "coordinating-list",
-    "requires-computation": "never",
+    "requires-computation": "non-inherited-value",
     "valid-types": [
       "coord-box"
     ],

@@ -1,0 +1,43 @@
+stylesheet: content-box, padding-box, content-box
+-webkit-background-origin border: border -> border-box
+supported: true
+unprefixed: false
+-webkit-background-origin PaDdInG: padding -> padding-box
+supported: true
+unprefixed: false
+-webkit-background-origin content: content -> content-box
+supported: true
+unprefixed: false
+-webkit-background-origin content-box: content-box -> content-box
+supported: true
+unprefixed: true
+-webkit-mask-origin border: border -> border-box
+supported: true
+unprefixed: false
+-webkit-mask-origin PaDdInG: padding -> padding-box
+supported: true
+unprefixed: false
+-webkit-mask-origin content: content -> content-box
+supported: true
+unprefixed: false
+-webkit-mask-origin content-box: content-box -> content-box
+supported: true
+unprefixed: true
+-webkit-mask-clip border: border -> border-box
+supported: true
+unprefixed: false
+-webkit-mask-clip PaDdInG: padding -> padding-box
+supported: true
+unprefixed: false
+-webkit-mask-clip content: content -> content-box
+supported: true
+unprefixed: false
+-webkit-mask-clip content-box: content-box -> content-box
+supported: true
+unprefixed: true
+-webkit-mask padding: padding-box, padding-box
+-webkit-mask border content: border-box, content-box
+-webkit-mask padding-box content: padding-box, content-box
+-webkit-mask content border-box: content-box, border-box
+layers: padding-box, content-box
+background-clip: false
