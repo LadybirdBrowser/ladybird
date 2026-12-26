@@ -1407,6 +1407,9 @@ impl MathLayoutFacts {
     }
 }
 
+/// The flags that tell that a node needs layout, which its commit clears.
+const LAYOUT_UPDATE_FLAGS: u32 = NodeFlag::NeedsLayoutUpdate as u32 | NodeFlag::NeedsOwnGeometryUpdate as u32;
+
 #[derive(Clone)]
 pub(crate) struct LayoutNodeArena {
     chunks: ForkVec<Box<Chunk>>,
@@ -1570,8 +1573,9 @@ pub(crate) struct LayoutNodeArena {
     // Reuse workspace allocations without making recording scratch part of the committed paint state.
     pub(crate) scrollable_overflow: crate::painting::scrollable_overflow::ScrollableOverflowState,
     pub(crate) partial_relayout_boundary_roots: super::partial_relayout::PartialRelayoutBoundaryRoots,
+    /// The nodes that got a layout update flag since a commit of the whole tree cleared them. It has all nodes with such
+    /// a flag, but may also have nodes that lost theirs or were freed, and nodes more than once.
     nodes_with_layout_update_flags: Vec<NodeSlotId>,
-    layout_update_flag_node_indices: CowMap<NodeSlotId, usize>,
     /// Layout inputs for new absolutely positioned boxes that the build confined to themselves.
     /// They stand in for the committed inputs such a box does not have yet.
     pub(crate) confined_abspos_layout_inputs: CowMap<NodeSlotId, AbsposLayoutInputs>,
@@ -1791,7 +1795,6 @@ impl LayoutNodeArena {
             scrollable_overflow: Default::default(),
             partial_relayout_boundary_roots: Default::default(),
             nodes_with_layout_update_flags: Vec::new(),
-            layout_update_flag_node_indices: Default::default(),
             confined_abspos_layout_inputs: Default::default(),
             child_list_changes_await_build: false,
             may_have_counters_without_boxes: false,
@@ -2326,7 +2329,6 @@ impl LayoutNodeArena {
         self.owned_image_providers.remove(&id);
         self.text_wrappers.remove(&id);
         self.memo_invalidations.note_slot_freed(index);
-        self.remove_layout_update_flag_node(id);
         self.math_layout_facts.remove(&id);
         if self.replaced_paint_facts.contains_key(&id) {
             Arc::make_mut(&mut self.replaced_paint_facts).remove(&id);
@@ -5746,19 +5748,8 @@ impl LayoutNodeArena {
         } else {
             updated &= !(flag as u32);
         }
-        if value
-            && matches!(flag, NodeFlag::NeedsLayoutUpdate | NodeFlag::NeedsOwnGeometryUpdate)
-            && previous & (NodeFlag::NeedsLayoutUpdate as u32 | NodeFlag::NeedsOwnGeometryUpdate as u32) == 0
-        {
-            let nodes = &mut self.nodes_with_layout_update_flags;
-            let previous = self.layout_update_flag_node_indices.insert(id, nodes.len());
-            debug_assert!(previous.is_none());
-            nodes.push(id);
-        } else if !value
-            && matches!(flag, NodeFlag::NeedsLayoutUpdate | NodeFlag::NeedsOwnGeometryUpdate)
-            && updated & (NodeFlag::NeedsLayoutUpdate as u32 | NodeFlag::NeedsOwnGeometryUpdate as u32) == 0
-        {
-            self.remove_layout_update_flag_node(id);
+        if value && flag as u32 & LAYOUT_UPDATE_FLAGS != 0 && previous & LAYOUT_UPDATE_FLAGS == 0 {
+            self.note_node_with_layout_update_flag(id);
         }
         // A shape writer would save the whole chunk for readers of a fork before
         // noticing that the flag already has this value.
@@ -5847,30 +5838,34 @@ impl LayoutNodeArena {
         None
     }
 
-    fn remove_layout_update_flag_node(&mut self, node: NodeSlotId) {
-        let indices = &mut self.layout_update_flag_node_indices;
-        let Some(index) = indices.remove(&node) else {
-            return;
-        };
-        let nodes = &mut self.nodes_with_layout_update_flags;
-        nodes.swap_remove(index);
-        if let Some(&moved_node) = nodes.get(index) {
-            *indices.get_mut(&moved_node).unwrap() = index;
+    fn has_layout_update_flag(&self, node: NodeSlotId) -> bool {
+        self.node_data_if_live(node)
+            .is_some_and(|data| data.flags.get() & LAYOUT_UPDATE_FLAGS != 0)
+    }
+
+    fn note_node_with_layout_update_flag(&mut self, node: NodeSlotId) {
+        if self.nodes_with_layout_update_flags.len() == self.nodes_with_layout_update_flags.capacity() {
+            // NB: Partial relayouts leave the nodes whose flags they clear in the list, so drop those before it grows.
+            let mut nodes = std::mem::take(&mut self.nodes_with_layout_update_flags);
+            nodes.retain(|&node| self.has_layout_update_flag(node));
+            nodes.sort_unstable_by_key(|node| node.slot_index());
+            nodes.dedup();
+            nodes.reserve(nodes.len().max(16));
+            self.nodes_with_layout_update_flags = nodes;
         }
+        self.nodes_with_layout_update_flags.push(node);
     }
 
     pub(crate) fn reset_layout_update_flags_in_subtree(&mut self, root: NodeSlotId) {
-        let flags_to_clear = NodeFlag::NeedsLayoutUpdate as u32 | NodeFlag::NeedsOwnGeometryUpdate as u32;
         if self.data(root).kind.get() != NodeKind::Viewport {
             // NB: A partial-relayout batch commits each independent boundary separately.
             // Scanning the document's dirty list per boundary would make cleanup quadratic.
             let mut cursor = Some(root);
             while let Some(node) = cursor {
                 let flags = self.data(node).flags.get();
-                if flags & flags_to_clear != 0 {
-                    self.write_shape(node).set_flags(flags & !flags_to_clear);
+                if flags & LAYOUT_UPDATE_FLAGS != 0 {
+                    self.write_shape(node).set_flags(flags & !LAYOUT_UPDATE_FLAGS);
                 }
-                self.remove_layout_update_flag_node(node);
                 cursor = self.next_node_in_layout_subtree_in_pre_order(root, node);
             }
             return;
@@ -5882,25 +5877,30 @@ impl LayoutNodeArena {
         membership.insert(root, true);
         membership.insert(NodeSlotId::INVALID, false);
         let mut ancestors = Vec::new();
-        // NB: Backwards, so that a removed node is the last one, unless detached nodes follow it, which stay.
-        for index in (0..self.nodes_with_layout_update_flags.len()).rev() {
-            let node = self.nodes_with_layout_update_flags[index];
-            let mut ancestor = node;
-            while !membership.contains_key(&ancestor) {
+        let mut nodes = std::mem::take(&mut self.nodes_with_layout_update_flags);
+        nodes.retain(|&node| {
+            if !self.has_layout_update_flag(node) {
+                return false;
+            }
+            let data = self.data(node);
+            let flags = data.flags.get();
+            let mut ancestor = if node == root { root } else { data.parent.get() };
+            let is_in_subtree = loop {
+                if let Some(&is_in_subtree) = membership.get(&ancestor) {
+                    break is_in_subtree;
+                }
                 ancestors.push(ancestor);
                 ancestor = self.data(ancestor).parent.get();
-            }
-            let is_in_subtree = membership[&ancestor];
+            };
             for ancestor in ancestors.drain(..) {
                 membership.insert(ancestor, is_in_subtree);
             }
-            if !is_in_subtree {
-                continue;
+            if is_in_subtree {
+                self.write_shape(node).set_flags(flags & !LAYOUT_UPDATE_FLAGS);
             }
-            let mut data = self.write_shape(node);
-            data.set_flags(data.flags.get() & !flags_to_clear);
-            self.remove_layout_update_flag_node(node);
-        }
+            !is_in_subtree
+        });
+        self.nodes_with_layout_update_flags = nodes;
     }
 
     /// Returns whether the node's ancestor facts changed.
@@ -9310,19 +9310,29 @@ mod tests {
             arena.reset_layout_update_flags_in_subtree(boundary.slot);
             assert_eq!(arena.data(boundary.slot).flags.get(), 0);
             assert_eq!(arena.data(child.slot).flags.get(), 0);
-            assert_eq!(arena.nodes_with_layout_update_flags.len(), (31 - index) * 2);
-            assert_eq!(arena.layout_update_flag_node_indices.len(), (31 - index) * 2);
-            // Re-enrollment after removal must not leave duplicates or stale indices.
-            arena.set_node_flag(child.slot, NodeFlag::NeedsLayoutUpdate, true);
-            arena.set_node_flag(child.slot, NodeFlag::NeedsLayoutUpdate, false);
+            for (boundary, child) in &boundaries[index + 1..] {
+                assert!(arena.has_layout_update_flag(boundary.slot));
+                assert!(arena.has_layout_update_flag(child.slot));
+            }
         }
-        assert!(arena.nodes_with_layout_update_flags.is_empty());
+        // Without a commit of the whole tree, the list does not grow with nodes that get and lose their flags.
+        for _ in 0..1000 {
+            arena.set_node_flag(boundaries[1].1.slot, NodeFlag::NeedsLayoutUpdate, true);
+            arena.reset_layout_update_flags_in_subtree(boundaries[1].0.slot);
+        }
+        assert!(arena.nodes_with_layout_update_flags.len() <= 128);
         arena.set_node_flag(boundaries[0].0.slot, NodeFlag::NeedsLayoutUpdate, true);
         arena
             .free_subtree(viewport.slot)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+        // Freed nodes in the list are not looked at.
+        let viewport = arena.allocate_for_test();
+        arena.write_shape(viewport.slot).set_kind(NodeKind::Viewport);
+        arena.reset_layout_update_flags_in_subtree(viewport.slot);
         assert!(arena.nodes_with_layout_update_flags.is_empty());
-        assert!(arena.layout_update_flag_node_indices.is_empty());
+        arena
+            .free_subtree(viewport.slot)
+            .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
     }
 
     #[test]
