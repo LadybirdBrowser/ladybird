@@ -557,6 +557,7 @@ fn commit_row_one_by_one(
 
 /// An element whose box is built again from scratch loses every pseudo-element box it held. Its ::backdrop is a
 /// sibling of the element, a viewport child, so removing it restructures the tree outside every rebuild root.
+#[track_caller]
 fn clear_pseudo_element_boxes_of_rebuilt_element(
     host: &mut TreeBuilderHost<'_>,
     state: &mut TreeBuilderState,

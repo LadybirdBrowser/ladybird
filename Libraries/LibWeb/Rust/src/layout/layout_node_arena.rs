@@ -2214,12 +2214,14 @@ impl LayoutNodeArena {
             .collect()
     }
 
+    #[track_caller]
     pub(crate) fn free_subtree(&mut self, root: NodeSlotId) -> FreedSubtree {
         self.remove_subtree(root, SubtreeRemoval::AlreadyDetached)
     }
 
     /// Collect the subtree once, while all rows still have their original links.
     /// Detachment, freeing and the host callbacks consume the same rows in tree order.
+    #[track_caller]
     pub(super) fn remove_subtree(&mut self, root: NodeSlotId, removal: SubtreeRemoval) -> FreedSubtree {
         assert!(!root.is_invalid(), "invalid layout node arena slot ID");
         let mut rows = Vec::new();
@@ -2345,6 +2347,7 @@ impl LayoutNodeArena {
         self.data(row).kind.get()
     }
 
+    #[track_caller]
     fn free_unlinked_slot(&mut self, id: NodeSlotId) {
         *self.searchable_text = None;
         let index = id.slot_index();
@@ -8763,6 +8766,30 @@ mod tests {
                 .free_subtree(row)
                 .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "last reset at Libraries/LibWeb/Rust/src/layout/layout_node_arena.rs:")]
+    fn a_stale_read_names_where_the_pseudo_element_subtree_was_removed() {
+        use crate::css::style::tree::StyleNodeID;
+        use crate::layout::node_data::GENERATED_FOR_BEFORE;
+        use crate::layout::tree_mutation::{HostCalls, OwedHostWork};
+
+        let mut engine = crate::css::style::StyleEngine::new();
+        let mut arena = LayoutNodeArena::new();
+        arena.set_style_engine(crate::css::style::StyleEngineHandle::from_raw(&raw mut engine));
+        let generator = StyleNodeID::element(2);
+        let before = arena.allocate(test_anonymous_construction_facts());
+        let child = arena.allocate(test_anonymous_construction_facts());
+        arena.stamp_pseudo_element_box(before, generator, GENERATED_FOR_BEFORE);
+        arena.insert_child(before, child, NodeSlotId::INVALID);
+        arena.populate_paintable_row(child);
+
+        let work = OwedHostWork::default();
+        arena.queue_box_presence();
+        crate::layout::tree_builder::clear_synthetic_pseudo_element_boxes(HostCalls(&work), &mut arena, generator);
+        work.resolve(&mut arena).pay(&crate::stage::MainThread::for_test());
+        arena.publish_rows().paintable_data(child);
     }
 
     #[test]

@@ -814,6 +814,7 @@ impl<'tree> Commit<'_, 'tree> {
         }
     }
 
+    #[track_caller]
     fn prepare_node(
         &mut self,
         node: formatting_context::Node,

@@ -51,6 +51,7 @@ pub(crate) fn read_arena<A, R>(
 }
 
 /// Clears the committed box of `layout_node` and invalidates the ancestors that held it.
+#[track_caller]
 pub(crate) fn paintable_cleared_from_node(arena: &mut LayoutNodeArena, layout_node: NodeSlotId) {
     // NB: A box can stay in the tree after it gives up its committed box, until its parent's rebuild frees it, and a
     //     layout before that keeps the fragments of its ancestors that hold it.
