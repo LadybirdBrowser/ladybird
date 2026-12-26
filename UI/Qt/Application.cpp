@@ -2365,6 +2365,22 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
 {
     using Kind = WebView::WindowRequest::Kind;
 
+    if (request.kind == Kind::RemoveTab) {
+        // The Hub has checked beforeunload. It closes the page once it hears our decision,
+        // before the deferred deletion of the view.
+        auto view_id = request.view_id.value_or(0);
+        bool closed = false;
+        if (auto* popup = extension_window_with_view(view_id)) {
+            closed = popup->close_for_extension();
+        } else {
+            BrowserWindow* window = nullptr;
+            if (auto* tab = tab_with_view(view_id, window); tab && !tab->has_pending_close_request())
+                closed = window->definitely_close_tab(window->tab_index(tab));
+        }
+        on_done(closed ? Optional<String> {} : "The tab was not closed"_string, {});
+        return;
+    }
+
     if (request.view_id.has_value() && extension_window_with_view(*request.view_id)) {
         // The window always shows its only tab.
         if (request.kind == Kind::ActivateTab)

@@ -42,6 +42,7 @@ public:
 
     // The Hub hears of the window from now on, starting with how it is now.
     void start_reporting_to_hub();
+    bool close_for_extension();
 
     // ^HubWindow
     virtual void request_close_preflight(Function<void(bool approved)> on_complete) override;
@@ -83,6 +84,7 @@ private:
     bool m_close_approved { false };
     // Set while a close waits for the user to let the active downloads stop.
     bool m_is_deciding_on_downloads { false };
+    bool m_closing_for_extension { false };
     bool m_page_is_closed { false };
 };
 

@@ -389,6 +389,20 @@ void ExtensionWindow::resizeEvent(QResizeEvent* event)
     report_to_hub();
 }
 
+bool ExtensionWindow::close_for_extension()
+{
+    if (m_is_deciding_on_downloads || m_close_preflight_on_complete)
+        return false;
+    // As with a page that closed itself, only the downloads can still keep the window open.
+    // For tabs.remove() the Hub waits for the result of close() before closing the page.
+    QPointer weak_this { this };
+    m_closing_for_extension = true;
+    auto closed = close();
+    if (weak_this)
+        m_closing_for_extension = false;
+    return closed;
+}
+
 void ExtensionWindow::closeEvent(QCloseEvent* event)
 {
     // The close that is under way goes on once it is known whether the downloads may stop.
@@ -405,7 +419,7 @@ void ExtensionWindow::closeEvent(QCloseEvent* event)
     if (m_close_approved) {
         if (!m_page_is_closed)
             m_page_dialogs->prepare_for_close()();
-    } else if (m_page_is_closed || page_is_unresponsive) {
+    } else if (m_page_is_closed || m_closing_for_extension || page_is_unresponsive) {
         QPointer weak_this { this };
         m_is_deciding_on_downloads = true;
         auto may_stop_downloads = may_stop_active_downloads_on_close();

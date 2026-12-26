@@ -2733,6 +2733,16 @@ TEST_CASE(extension_window_that_stays_open_for_a_download_keeps_its_page)
         press_key_in_page(*window);
         EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Draftaa - Extension"; }));
         EXPECT_EQ(download.questions(), 1);
+
+        // Even after the page agrees, the user can still decline the extension's tabs.remove().
+        WebView::WindowRequest remove;
+        remove.kind = WebView::WindowRequest::Kind::RemoveTab;
+        remove.view_id = window->view().view_id();
+        EXPECT(do_window_request(remove).has_value());
+        EXPECT_EQ(download.questions(), 2);
+        VERIFY(window);
+        press_key_in_page(*window);
+        EXPECT(QTest::qWaitFor([&] { return window->windowTitle() == "Draftaaa - Extension"; }));
     }
 
     window->close();
