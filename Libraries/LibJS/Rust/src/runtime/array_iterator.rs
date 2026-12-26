@@ -30,13 +30,31 @@ use crate::runtime::object::{
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::typed_array::{
     is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record, typed_array_get_element,
-    typed_array_length, typed_array_of_object,
+    typed_array_length, typed_array_of_object, typed_array_record_if_valid,
 };
+use crate::runtime::typed_array_prototype;
 
 pub(crate) fn uses_builtin_array_iterator(vm: &Vm, realm: Gc<Realm>, method: Gc<FunctionObject>) -> bool {
     method == realm.array_prototype_values_function() && realm_watchpoints::array_iterators_have_builtin_next(vm, realm)
+}
+
+/// Whether calling `method`, the iterator method of `object`, cannot be observed, and makes an array iterator of the
+/// values of `object` with the builtin next method: %Array.prototype.values% does for any object, and
+/// %TypedArray%.prototype.values for a typed array that is in bounds.
+pub(crate) fn makes_builtin_array_iterator(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: &Object,
+    method: Gc<FunctionObject>,
+) -> bool {
+    uses_builtin_array_iterator(vm, realm, method)
+        || (typed_array_record_if_valid(object, Order::SeqCst).is_some()
+            && method.realm() == Some(realm)
+            && is_raw_native_function_running(vm, method, typed_array_prototype::VALUES_FUNCTION)
+            && realm_watchpoints::array_iterators_have_builtin_next(vm, realm))
 }
 
 /// Returns true if iterating `array` with `iterator_method` cannot be observed: `iterator_method` is this realm's
