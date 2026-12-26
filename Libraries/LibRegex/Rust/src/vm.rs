@@ -67,6 +67,14 @@ pub trait Input: Copy {
         (start..end).find(|&pos| ranges.contains(u32::from(self.code_unit(pos))) != negated)
     }
 
+    /// Which of the 16 code units from `start` on match the class, with the first unit in the lowest bit.
+    #[inline(always)]
+    fn matches_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> u16 {
+        (start..self.len().min(start + 16)).fold(0, |matches, pos| {
+            matches | u16::from(ranges.contains(u32::from(self.code_unit(pos))) != negated) << (pos - start)
+        })
+    }
+
     #[inline(always)]
     fn is_empty(self) -> bool {
         self.len() == 0
@@ -141,6 +149,11 @@ impl Input for &[u16] {
     }
 
     #[inline(always)]
+    fn matches_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> u16 {
+        ranges.matches_at_start(&self[start..], negated)
+    }
+
+    #[inline(always)]
     fn find_code_unit(self, start: usize, end: usize, ch16: u16) -> Option<usize> {
         // OPTIMIZATION: Looking at all code units of a block before branching on them lets the compiler compare them with
         //               vector instructions.
@@ -185,6 +198,11 @@ impl Input for &[u8] {
     #[inline(always)]
     fn find_in_class(self, start: usize, end: usize, ranges: &CharRanges, negated: bool) -> Option<usize> {
         ranges.find(self.get(start..end)?, negated).map(|pos| start + pos)
+    }
+
+    #[inline(always)]
+    fn matches_in_class(self, start: usize, ranges: &CharRanges, negated: bool) -> u16 {
+        ranges.matches_at_start(&self[start..], negated)
     }
 
     #[inline(always)]
@@ -831,45 +849,6 @@ pub(crate) fn find_all_with_scratch<I: Input>(
 }
 
 /// Find all matches for simple scan patterns (no VM needed).
-#[inline(always)]
-fn find_all_greedy_code_units<I: Input, F: Fn(u16) -> bool>(
-    input: I,
-    start_pos: usize,
-    min: u32,
-    max: Option<u32>,
-    sink: &mut impl MatchSink,
-    predicate: F,
-) {
-    let len = input.len();
-    let min = min as usize;
-    let mut pos = start_pos;
-    while pos < len {
-        if !predicate(input.code_unit(pos)) {
-            pos += 1;
-            continue;
-        }
-        let match_start = pos;
-        pos += 1;
-        let limit = match max {
-            Some(m) => (match_start + m as usize).min(len),
-            None => len,
-        };
-        while pos < limit && predicate(input.code_unit(pos)) {
-            pos += 1;
-        }
-        if (pos - match_start) >= min
-            && !sink.push(MatchPair {
-                start: match_start,
-                end: pos,
-            })
-        {
-            return;
-        }
-        // A run that stopped short of its limit ended at a code unit we already know can't match.
-        pos += usize::from(pos < limit);
-    }
-}
-
 fn find_all_simple_scan<I: Input>(
     program: &Program,
     input: I,
@@ -877,53 +856,74 @@ fn find_all_simple_scan<I: Input>(
     scan: &SimpleScan,
     sink: &mut impl MatchSink,
 ) {
-    if !program.unicode
-        && let SimpleScan::GreedyQuantifier { matcher, min, max } = scan
-        && *min >= 1
-    {
-        match matcher {
-            SimpleMatch::CharClass { ranges, negated } => {
-                let negated = *negated;
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
-                    ranges.contains(u32::from(cu)) != negated
-                });
+    match scan {
+        SimpleScan::CodeUnitClass {
+            ranges,
+            negated,
+            min,
+            max,
+        } => find_all_in_class(input, start_pos, ranges, *negated, *min, *max, sink),
+        SimpleScan::Matcher { .. } => find_all_from(start_pos, input.len(), sink, |pos| {
+            find_simple_scan(program, input, pos, scan)
+        }),
+    }
+}
+
+/// Pushes the matches of a greedy quantifier of a class to `sink` until it is full.
+fn find_all_in_class<I: Input>(
+    input: I,
+    start_pos: usize,
+    ranges: &CharRanges,
+    negated: bool,
+    min: u32,
+    max: Option<u32>,
+    sink: &mut impl MatchSink,
+) {
+    let min = min as usize;
+    let max = max.map_or(usize::MAX, |max| max as usize);
+    // Each match in a run of code units in the class takes as many as it can, and the next one starts after it. This
+    // pushes the matches of a run that have at least `shortest` code units, and returns where the rest of the run
+    // starts, or nothing where the sink is full.
+    let mut push_matches_in_run = |mut start: usize, end: usize, shortest: usize| {
+        while end - start >= shortest {
+            let match_end = end.min(start.saturating_add(max));
+            if !sink.push(MatchPair { start, end: match_end }) {
+                return None;
             }
-            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Whitespace) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
-                    is_whitespace(u32::from(cu))
-                });
+            start = match_end;
+        }
+        Some(start)
+    };
+
+    // OPTIMIZATION: Look up whole blocks of code units, and only stop where a run starts or ends.
+    let mut run_start = None;
+    for block_start in (start_pos..input.len()).step_by(16) {
+        let matches = input.matches_in_class(block_start, ranges, negated);
+        // The code units that differ from the one before them in whether they match.
+        let mut edges = matches ^ (matches << 1 | u16::from(run_start.is_some()));
+        while edges != 0 {
+            let edge = block_start + edges.trailing_zeros() as usize;
+            edges &= edges - 1;
+            match run_start.take() {
+                None => run_start = Some(edge),
+                Some(start) => {
+                    if push_matches_in_run(start, edge, min).is_none() {
+                        return;
+                    }
+                }
             }
-            SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWhitespace) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
-                    !is_whitespace(u32::from(cu))
-                });
+        }
+        // Matches of the maximum length are known before their run ends, so a sink that is full ends the search early.
+        if let Some(start) = run_start {
+            run_start = push_matches_in_run(start, block_start + 16, max);
+            if run_start.is_none() {
+                return;
             }
-            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Digit) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| is_digit(u32::from(cu)));
-            }
-            SimpleMatch::BuiltinClass(BuiltinCharacterClass::Word) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
-                    is_word_char(u32::from(cu))
-                });
-            }
-            SimpleMatch::Char(c) => {
-                let target = *c;
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| u32::from(cu) == target);
-            }
-            SimpleMatch::CharNoCase(c1, c2) => {
-                let (c1, c2) = (*c1, *c2);
-                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
-                    let cp = u32::from(cu);
-                    cp == c1 || cp == c2
-                });
-            }
-            _ => {}
         }
     }
-
-    find_all_from(start_pos, input.len(), sink, |pos| {
-        find_simple_scan(program, input, pos, scan)
-    });
+    if let Some(start) = run_start {
+        push_matches_in_run(start, input.len(), min);
+    }
 }
 
 /// Pushes the matches that `search` finds, from `start` on, to `sink` until it is full.
@@ -1049,44 +1049,40 @@ fn execute_into_impl<I: Input>(
 /// The first match of a simple scan from `start_pos`.
 fn find_simple_scan<I: Input>(program: &Program, input: I, start_pos: usize, scan: &SimpleScan) -> Option<MatchPair> {
     match scan {
-        SimpleScan::GreedyQuantifier { matcher, min, max } => {
+        SimpleScan::CodeUnitClass {
+            ranges,
+            negated,
+            min,
+            max,
+        } => find_in_code_unit_class(input, start_pos, ranges, *negated, *min, *max),
+        SimpleScan::Matcher { matcher, min, max } => {
             find_simple_greedy_scan(program, input, start_pos, matcher, *min, *max)
-        }
-        SimpleScan::CharClass { ranges, negated } if !program.unicode => {
-            // Without the u and v flags, every code unit is a character of its own.
-            input
-                .find_in_class(start_pos, input.len(), ranges, *negated)
-                .map(|pos| MatchPair {
-                    start: pos,
-                    end: pos + 1,
-                })
-        }
-        _ => {
-            let mut pos = start_pos;
-            while pos < input.len() {
-                let (cp, length) = code_point_and_len(program.unicode, input, pos);
-                if match_simple_scan(scan, cp) {
-                    return Some(MatchPair {
-                        start: pos,
-                        end: pos + length,
-                    });
-                }
-                pos += length;
-            }
-            None
         }
     }
 }
 
-/// Match a single code point against a SimpleScan pattern.
-#[inline(always)]
-fn match_simple_scan(scan: &SimpleScan, cp: u32) -> bool {
-    match scan {
-        SimpleScan::CharClass { ranges, negated } => ranges.contains(cp) != *negated,
-        SimpleScan::BuiltinClass(class) => match_builtin_class(cp, *class, false),
-        SimpleScan::Char(c) => cp == *c,
-        SimpleScan::GreedyQuantifier { .. } => false, // handled separately
+/// The first match of a greedy quantifier of a class.
+fn find_in_code_unit_class<I: Input>(
+    input: I,
+    start_pos: usize,
+    ranges: &CharRanges,
+    negated: bool,
+    min: u32,
+    max: Option<u32>,
+) -> Option<MatchPair> {
+    // The first code unit in the class starts the run, and the first one outside it ends the run.
+    // Limit the second search to what the quantifier can consume.
+    let mut pos = start_pos;
+    while let Some(start) = input.find_in_class(pos, input.len(), ranges, negated) {
+        let limit = max.map_or(input.len(), |max| input.len().min(start.saturating_add(max as usize)));
+        let end = input.find_in_class(start + 1, limit, ranges, !negated).unwrap_or(limit);
+        if end - start >= min as usize {
+            return Some(MatchPair { start, end });
+        }
+        // A run shorter than the minimum ended at a non-match or the end of the input.
+        pos = end + 1;
     }
+    None
 }
 
 /// Match a single code point against a SimpleMatch, respecting active modifiers.
@@ -1185,7 +1181,7 @@ pub(crate) fn code_point_len<I: Input>(unicode: bool, input: I, pos: usize) -> u
     code_point_and_len(unicode, input, pos).1
 }
 
-/// Fast path for greedy quantifier patterns like \s+, \d+.
+/// Fast path for greedy quantifier patterns like \p{L}+.
 /// Scans for the first position where the matcher matches, then greedily consumes.
 fn find_simple_greedy_scan<I: Input>(
     program: &Program,
@@ -1195,24 +1191,6 @@ fn find_simple_greedy_scan<I: Input>(
     min: u32,
     max: Option<u32>,
 ) -> Option<MatchPair> {
-    // Without u or v, the first code unit in the class starts the run, and the first one
-    // outside it ends the run. Limit the second search to what the quantifier can consume.
-    if !program.unicode
-        && let SimpleMatch::CharClass { ranges, negated } = matcher
-    {
-        let mut pos = start_pos;
-        while let Some(start) = input.find_in_class(pos, input.len(), ranges, *negated) {
-            let limit = max.map_or(input.len(), |max| input.len().min(start.saturating_add(max as usize)));
-            let end = input.find_in_class(start + 1, limit, ranges, !negated).unwrap_or(limit);
-            if end - start >= min as usize {
-                return Some(MatchPair { start, end });
-            }
-            // A run shorter than the minimum ended at a non-match or the end of the input.
-            pos = end + 1;
-        }
-        return None;
-    }
-
     let mut pos = start_pos;
     while pos < input.len() {
         let (cp, length) = code_point_and_len(program.unicode, input, pos);
@@ -1422,7 +1400,13 @@ impl CodeUnitSearch<'_> {
 impl PatternHints {
     #[inline]
     pub(crate) fn single_code_unit_search(&self) -> Option<CodeUnitSearch<'_>> {
-        let SimpleScan::CharClass { ranges, negated } = self.simple_scan.as_ref()? else {
+        let SimpleScan::CodeUnitClass {
+            ranges,
+            negated,
+            min: 1,
+            max: Some(1),
+        } = self.simple_scan.as_ref()?
+        else {
             return None;
         };
         Some(CodeUnitSearch {
@@ -1588,20 +1572,48 @@ impl CharactersAt {
     }
 }
 
-/// A simple pattern that can be scanned without the full VM.
+/// A pattern that is just a greedy quantifier of a simple matcher (e.g., [a-z], \s+, .{2,4}), which can be scanned
+/// without the full VM. It takes at least one character.
 enum SimpleScan {
-    /// A single character class.
-    CharClass { ranges: CharRanges, negated: bool },
-    /// A single builtin class.
-    BuiltinClass(BuiltinCharacterClass),
-    /// A single character.
-    Char(u32),
-    /// A greedy quantifier of a simple matcher (e.g., \s+, \d+, .+).
-    GreedyQuantifier {
+    /// Without the u and v flags, every code unit is a character of its own, and most matchers are a class of them.
+    CodeUnitClass {
+        ranges: CharRanges,
+        negated: bool,
+        min: u32,
+        max: Option<u32>,
+    },
+    Matcher {
         matcher: SimpleMatch,
         min: u32,
         max: Option<u32>,
     },
+}
+
+impl SimpleScan {
+    fn new(program: &Program, matcher: SimpleMatch, min: u32, max: Option<u32>) -> Self {
+        debug_assert!(min >= 1 && !program.ignore_case);
+        let class_of = |ranges: &[(u32, u32)]| {
+            let ranges = ranges.iter().map(|&(start, end)| CharRange { start, end });
+            CharRanges::new(ranges.collect())
+        };
+        let (ranges, negated) = match matcher {
+            _ if program.unicode => return Self::Matcher { matcher, min, max },
+            SimpleMatch::CharClass { ranges, negated } => (ranges, negated),
+            SimpleMatch::BuiltinClass(class) => (CharRanges::of_builtin_class(class), false),
+            SimpleMatch::Char(c) => (class_of(&[(c, c)]), false),
+            // The line terminators, see is_line_terminator().
+            SimpleMatch::AnyChar { dot_all: false } => {
+                (class_of(&[(0x0A, 0x0A), (0x0D, 0x0D), (0x2028, 0x2029)]), true)
+            }
+            matcher => return Self::Matcher { matcher, min, max },
+        };
+        Self::CodeUnitClass {
+            ranges,
+            negated,
+            min,
+            max,
+        }
+    }
 }
 
 /// Find a common first character across all alternatives in a Split chain.
@@ -1830,33 +1842,36 @@ pub(crate) fn analyze_pattern(
     );
 
     // Detect simple patterns: Save(0) + single_matcher + Save(1) + Match
-    let simple_scan = if !program.ignore_case
-        && program.instructions.len() == 4
-        && matches!(program.instructions.first(), Some(Instruction::Save(0)))
-        && matches!(program.instructions.get(2), Some(Instruction::Save(1)))
-        && matches!(program.instructions.get(3), Some(Instruction::Match))
-    {
-        match &program.instructions[1] {
-            Instruction::CharClass { class, negated } => Some(SimpleScan::CharClass {
-                ranges: program.class(*class).clone(),
-                negated: *negated,
-            }),
-            Instruction::BuiltinClass(class) => Some(SimpleScan::BuiltinClass(*class)),
-            Instruction::Char(c) => Some(SimpleScan::Char(*c)),
-            // GreedyLoop of a simple matcher: e.g., \s+, \d+, .+
-            // Only when min >= 1 (min=0 means every position matches, complicating the scan).
-            Instruction::GreedyLoop { index, .. } if program.simple_loop(*index).min >= 1 => {
-                let simple_loop = program.simple_loop(*index);
-                Some(SimpleScan::GreedyQuantifier {
-                    matcher: simple_loop.matcher.clone(),
-                    min: simple_loop.min,
-                    max: simple_loop.max,
-                })
+    let simple_scan = match program.instructions.as_slice() {
+        [
+            Instruction::Save(0),
+            instruction,
+            Instruction::Save(1),
+            Instruction::Match,
+        ] if !program.ignore_case => {
+            let single = |matcher| Some(SimpleScan::new(program, matcher, 1, Some(1)));
+            match instruction {
+                Instruction::CharClass { class, negated } => single(SimpleMatch::CharClass {
+                    ranges: program.class(*class).clone(),
+                    negated: *negated,
+                }),
+                Instruction::BuiltinClass(class) => single(SimpleMatch::BuiltinClass(*class)),
+                Instruction::Char(c) => single(SimpleMatch::Char(*c)),
+                // GreedyLoop of a simple matcher: e.g., \s+, \d+, .+
+                // Only when min >= 1 (min=0 means every position matches, complicating the scan).
+                Instruction::GreedyLoop { index, .. } if program.simple_loop(*index).min >= 1 => {
+                    let simple_loop = program.simple_loop(*index);
+                    Some(SimpleScan::new(
+                        program,
+                        simple_loop.matcher.clone(),
+                        simple_loop.min,
+                        simple_loop.max,
+                    ))
+                }
+                _ => None,
             }
-            _ => None,
         }
-    } else {
-        None
+        _ => None,
     };
 
     PatternHints {

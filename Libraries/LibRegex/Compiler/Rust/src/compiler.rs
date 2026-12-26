@@ -108,6 +108,18 @@ const NON_WHITESPACE_RANGES: &[CodePointRange] = &[
     char_range(0xFF00, 0x10FFFF),
 ];
 
+/// The ranges of a builtin class without the u and v flags.
+pub fn builtin_class_ranges(class: BuiltinCharacterClass) -> &'static [CodePointRange] {
+    match class {
+        BuiltinCharacterClass::Digit => DIGIT_RANGES,
+        BuiltinCharacterClass::NonDigit => NON_DIGIT_RANGES,
+        BuiltinCharacterClass::Word => WORD_RANGES,
+        BuiltinCharacterClass::NonWord => NON_WORD_RANGES,
+        BuiltinCharacterClass::Whitespace => WHITESPACE_RANGES,
+        BuiltinCharacterClass::NonWhitespace => NON_WHITESPACE_RANGES,
+    }
+}
+
 /// Whether the character `cp` has a different lowercase and uppercase form, so that it matches more than itself under
 /// case folding.
 fn has_case(cp: u32) -> bool {
@@ -246,14 +258,7 @@ impl<'z> Compiler<'z> {
         {
             return None;
         }
-        Some(match class {
-            BuiltinCharacterClass::Digit => DIGIT_RANGES,
-            BuiltinCharacterClass::NonDigit => NON_DIGIT_RANGES,
-            BuiltinCharacterClass::Word => WORD_RANGES,
-            BuiltinCharacterClass::NonWord => NON_WORD_RANGES,
-            BuiltinCharacterClass::Whitespace => WHITESPACE_RANGES,
-            BuiltinCharacterClass::NonWhitespace => NON_WHITESPACE_RANGES,
-        })
+        Some(builtin_class_ranges(class))
     }
 
     fn new(zone: &'z Zone, pattern: &Pattern<'z>) -> Self {

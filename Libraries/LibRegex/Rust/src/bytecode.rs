@@ -365,6 +365,20 @@ impl CharRanges {
         Self { ranges, ascii }
     }
 
+    /// The ranges of a builtin class without the u and v flags.
+    pub(crate) fn of_builtin_class(class: BuiltinCharacterClass) -> Self {
+        let ranges = libregex_compiler::compiler::builtin_class_ranges(class);
+        Self::new(
+            ranges
+                .iter()
+                .map(|range| CharRange {
+                    start: range.start,
+                    end: range.end,
+                })
+                .collect(),
+        )
+    }
+
     /// Whether `code_point` is in one of the ranges.
     #[inline(always)]
     pub fn contains(&self, code_point: u32) -> bool {
@@ -374,45 +388,21 @@ impl CharRanges {
         crate::vm::char_in_ranges(code_point, &self.ranges)
     }
 
-    /// The first code unit that matches the class. In an ASCII class, non-ASCII units can
-    /// only match when the class is negated, so they never need a search through the ranges.
+    /// The first code unit that matches the class.
     #[inline(always)]
     pub(crate) fn find<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
-        if self.last().is_none_or(|range| range.end < 128) {
-            #[cfg(any(
-                all(target_arch = "x86_64", target_feature = "ssse3"),
-                all(target_arch = "aarch64", target_feature = "neon")
-            ))]
-            if units.len() >= 16 {
-                return self.find_ascii(units, negated);
-            }
-            return units.iter().position(|&unit| {
-                let code_point = u32::from(unit.into());
-                (code_point < 128 && self.contains(code_point)) != negated
-            });
-        }
-        units
-            .iter()
-            .position(|&unit| self.contains(u32::from(unit.into())) != negated)
-    }
-
-    #[cfg(any(
-        all(target_arch = "x86_64", target_feature = "ssse3"),
-        all(target_arch = "aarch64", target_feature = "neon")
-    ))]
-    #[inline(always)]
-    fn find_ascii<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> Option<usize> {
-        debug_assert!(self.last().is_none_or(|range| range.end < 128));
-        let last = units.len().checked_sub(16)?;
+        let Some(last) = units.len().checked_sub(16) else {
+            return units
+                .iter()
+                .position(|&unit| self.contains(u32::from(unit.into())) != negated);
+        };
         let mut offset = 0;
         loop {
-            // SAFETY: The final block can overlap its predecessor. The offset never exceeds
-            //         len - 16, so there are 16 units to read with the alignment of [T; 16].
-            let block = unsafe { units.as_ptr().add(offset).cast::<[T; 16]>().read() };
-            // Saturate non-Latin-1 code units so their low bytes can't match an ASCII character.
-            let bytes = block.map(|unit| unit.into().min(0xff) as u8);
-            if let Some(first) = self.first_matching_lane(&bytes, negated) {
-                return Some(offset + first);
+            // NB: The final block can overlap its predecessor.
+            let block = units[offset..].first_chunk().expect("the offset is at most len - 16");
+            let matches = self.matches_in_block(block, negated);
+            if matches != 0 {
+                return Some(offset + matches.trailing_zeros() as usize);
             }
             if offset == last {
                 return None;
@@ -421,9 +411,38 @@ impl CharRanges {
         }
     }
 
+    /// Which of the first 16 code units match the class, with the first unit in the lowest bit.
+    #[inline(always)]
+    pub(crate) fn matches_at_start<T: Copy + Into<u16>>(&self, units: &[T], negated: bool) -> u16 {
+        match units.first_chunk() {
+            Some(block) => self.matches_in_block(block, negated),
+            None => units.iter().enumerate().fold(0, |matches, (lane, &unit)| {
+                matches | u16::from(self.contains(u32::from(unit.into())) != negated) << lane
+            }),
+        }
+    }
+
+    #[inline(always)]
+    fn matches_in_block<T: Copy + Into<u16>>(&self, block: &[T; 16], negated: bool) -> u16 {
+        // Saturate non-Latin-1 code units so their low bytes can't match an ASCII character.
+        let bytes = block.map(|unit| unit.into().min(0xff) as u8);
+        let (mut members, mut non_ascii) = self.ascii_members(&bytes);
+        // OPTIMIZATION: In an ASCII class, the other units never need a search through the ranges.
+        if self.last().is_some_and(|range| range.end >= 0x80) {
+            while non_ascii != 0 {
+                let lane = non_ascii.trailing_zeros();
+                let code_point = u32::from(block[lane as usize].into());
+                members |= u16::from(crate::vm::char_in_ranges(code_point, &self.ranges)) << lane;
+                non_ascii &= non_ascii - 1;
+            }
+        }
+        if negated { !members } else { members }
+    }
+
+    /// Which bytes are ASCII members of the class, and which are not ASCII.
     #[cfg(all(target_arch = "x86_64", target_feature = "ssse3"))]
     #[inline(always)]
-    fn first_matching_lane(&self, bytes: &[u8; 16], negated: bool) -> Option<usize> {
+    fn ascii_members(&self, bytes: &[u8; 16]) -> (u16, u16) {
         use core::arch::x86_64::*;
 
         // SAFETY: SSSE3 is enabled. The bitmap and `bytes` each hold 16 bytes.
@@ -431,19 +450,19 @@ impl CharRanges {
             let table = _mm_loadu_si128(self.ascii.as_ptr().cast());
             let bits = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, -128, 0, 0, 0, 0, 0, 0, 0, 0);
             let input = _mm_loadu_si128(bytes.as_ptr().cast());
-            // PSHUFB yields zero for a non-ASCII byte, which is outside this class.
+            // PSHUFB yields zero for a non-ASCII byte, which makes it no member.
             let masks = _mm_shuffle_epi8(table, input);
             let high = _mm_and_si128(_mm_srli_epi16::<4>(input), _mm_set1_epi8(15));
             let selected = _mm_and_si128(masks, _mm_shuffle_epi8(bits, high));
             let absent = _mm_movemask_epi8(_mm_cmpeq_epi8(selected, _mm_setzero_si128())) as u16;
-            let matches = if negated { absent } else { !absent };
-            (matches != 0).then(|| matches.trailing_zeros() as usize)
+            (!absent, _mm_movemask_epi8(input) as u16)
         }
     }
 
+    /// Which bytes are ASCII members of the class, and which are not ASCII.
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     #[inline(always)]
-    fn first_matching_lane(&self, bytes: &[u8; 16], negated: bool) -> Option<usize> {
+    fn ascii_members(&self, bytes: &[u8; 16]) -> (u16, u16) {
         use core::arch::aarch64::*;
 
         // SAFETY: NEON is enabled. Each load reads a 16-byte array.
@@ -454,16 +473,29 @@ impl CharRanges {
             // A non-ASCII unit shifts the bit out of the byte, even after saturation.
             let high = vreinterpretq_s8_u8(vshrq_n_u8::<4>(input));
             let members = vtstq_u8(masks, vshlq_u8(vdupq_n_u8(1), high));
-            // Replace non-matching lane indices with 255 and take the first match.
-            let indices = vld1q_u8([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].as_ptr());
-            let positions = if negated {
-                vorrq_u8(indices, members)
-            } else {
-                vornq_u8(indices, members)
-            };
-            let first = vminvq_u8(positions);
-            (first != u8::MAX).then_some(usize::from(first))
+            let non_ascii = vcgeq_u8(input, vdupq_n_u8(0x80));
+            // Keep one bit of each lane, and add up the lanes of each half and mask.
+            let lane_bits = vld1q_u8([1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128].as_ptr());
+            let sums = vpaddq_u8(vandq_u8(members, lane_bits), vandq_u8(non_ascii, lane_bits));
+            let sums = vpaddq_u8(sums, sums);
+            let sums = vreinterpretq_u16_u8(vpaddq_u8(sums, sums));
+            (vgetq_lane_u16::<0>(sums), vgetq_lane_u16::<1>(sums))
         }
+    }
+
+    /// Which bytes are ASCII members of the class, and which are not ASCII.
+    #[cfg(not(any(
+        all(target_arch = "x86_64", target_feature = "ssse3"),
+        all(target_arch = "aarch64", target_feature = "neon")
+    )))]
+    #[inline(always)]
+    fn ascii_members(&self, bytes: &[u8; 16]) -> (u16, u16) {
+        let mut masks = (0, 0);
+        for (lane, &byte) in bytes.iter().enumerate() {
+            masks.0 |= u16::from(byte < 0x80 && self.contains(u32::from(byte))) << lane;
+            masks.1 |= u16::from(byte >= 0x80) << lane;
+        }
+        masks
     }
 
     pub fn into_vec(self) -> Vec<CharRange> {
