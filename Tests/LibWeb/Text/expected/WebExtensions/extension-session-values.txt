@@ -1,0 +1,17 @@
+missing: undefined
+set: undefined
+undefined value: true
+tab: {"list":[1,false]}
+window: window
+other extension: undefined
+overwritten: null
+remove again: undefined
+removed: undefined
+empty key: 42
+unchanged: window
+removed from window: undefined
+invalid window: true
+invalid key: true
+missing value: true
+other tab: undefined
+closed tab: true
