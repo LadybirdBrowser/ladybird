@@ -3826,7 +3826,7 @@ TEST_CASE(hub_closes_an_extension_sidebar_when_its_view_is_destroyed)
     auto& hub = HubConnection::the();
     auto tab_id = window.view().view_id();
     hub.async_ui_did_start();
-    hub.async_extension_action_clicked(tab_id, MUST(String::from_utf8(slow_popup_extension_id)), true);
+    hub.async_extension_action_clicked(tab_id, MUST(String::from_utf8(slow_popup_extension_id)), true, 0, 0);
     VERIFY(QTest::qWaitFor([&] { return window.tab_widget().extension_side_panel() != nullptr; }));
     auto& panel = *window.tab_widget().extension_side_panel();
     EXPECT_EQ(panel.extension_id(), slow_popup_extension_id);

@@ -526,7 +526,7 @@ interface Internals {
     unsigned long long speculativeRequestCount();
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
-    Promise<DOMString> clickExtensionAction(DOMString id);
+    Promise<DOMString> clickExtensionAction(DOMString id, optional unsigned long button = 0, optional unsigned long modifiers = 0);
     // Pins the extension's button to the toolbar or unpins it, as the user would.
     Promise<DOMString> setExtensionPinned(DOMString id, boolean pinned);
     Promise<DOMString> extensionOmniboxForTesting(DOMString action, DOMString query);

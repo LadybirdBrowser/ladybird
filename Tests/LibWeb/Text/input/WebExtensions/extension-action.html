@@ -16,8 +16,8 @@
             iframe.contentWindow.postMessage(command, "*");
             for (const line of (await nextMessage(message => message.command === command)).lines) println(line);
         };
-        const click = async () => {
-            println(`click: "${await internals.clickExtensionAction(id)}"`);
+        const click = async (button = 0, modifiers = 0) => {
+            println(`click: "${await internals.clickExtensionAction(id, button, modifiers)}"`);
             const { clicked, permission } = await nextMessage(message => message.clicked !== undefined);
             println(`onClicked: ${clicked}`);
             println(`request: ${permission}`);
@@ -51,6 +51,8 @@
             await pinChange();
             await internals.answerNextExtensionPermissionPrompt(id, "allow");
             await click();
+            await click(0, 5); // Shift and Alt
+            println(`secondary click: "${await internals.clickExtensionAction(id, 2)}"`);
             const other = document.createElement("iframe");
             other.src = `moz-extension://${uuid}/war/action-page.html?after-click`;
             document.body.appendChild(other);
@@ -74,6 +76,8 @@
             await printState("window overrides");
             await run("reset window");
             await run("popup");
+            // Middle click still delivers onClicked when a normal click would open a popup.
+            await click(1, 4); // Shift
             println(`click with a popup: "${await internals.clickExtensionAction(id)}"`);
             // NB: The popup is open at once, and has the URL of its document once that loads.
             let popupState = await internals.extensionPopupStateChange("null");

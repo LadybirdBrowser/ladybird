@@ -2334,6 +2334,40 @@ void WindowToolbar::update_feedback_button()
     }
 }
 
+// Extension actions also receive middle clicks, even if a primary click would open a popup.
+class ExtensionButton final : public ToolbarButton {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit ExtensionButton(QWidget* parent)
+        : ToolbarButton(parent)
+    {
+        QObject::connect(this, &QToolButton::clicked, this, [this] { on_click(Qt::LeftButton); });
+    }
+
+    Function<void(Qt::MouseButton)> on_click;
+
+private:
+    virtual void mousePressEvent(QMouseEvent* event) override
+    {
+        if (event->button() != Qt::MiddleButton)
+            return ToolbarButton::mousePressEvent(event);
+        m_middle_button_pressed = true;
+        event->accept();
+    }
+
+    virtual void mouseReleaseEvent(QMouseEvent* event) override
+    {
+        if (event->button() != Qt::MiddleButton)
+            return ToolbarButton::mouseReleaseEvent(event);
+        event->accept();
+        if (exchange(m_middle_button_pressed, false) && rect().contains(event->position().toPoint()))
+            on_click(Qt::MiddleButton);
+    }
+
+    bool m_middle_button_pressed { false };
+};
+
 // Each extension with a toolbar button that the user did not take off the toolbar has a button of its own. The
 // extensions button, which shows while any extension is loaded, has a menu of the others.
 // Whether the extension runs in a window, which it does in a private one only if the user allows it.
@@ -2400,7 +2434,7 @@ void WindowToolbar::update_extensions_button()
     auto* bar_layout = static_cast<QHBoxLayout*>(m_extension_buttons_bar->layout());
     for (auto const* pinned_action : pinned) {
         auto const& action = *pinned_action;
-        auto* button = new ToolbarButton(m_extension_buttons_bar);
+        auto* button = new ExtensionButton(m_extension_buttons_bar);
         button->setCheckable(true);
         button->setAutoRaise(true);
         button->setFocusPolicy(Qt::NoFocus);
@@ -2410,17 +2444,18 @@ void WindowToolbar::update_extensions_button()
         // FIXME: Give the toolbar button of an extension a keyboard shortcut.
         button->setProperty("extensionId", qstring_from_ak_string(action.extension_id));
         show_state(*button, action);
-        QObject::connect(button, &QToolButton::clicked, this, [this, button, extension_id = action.extension_id] {
+        button->on_click = [this, button, extension_id = action.extension_id](Qt::MouseButton mouse_button) {
             // NB: The Hub decides what the click does: it opens the popup that is in effect for the tab, or tells the
             //     extension of the click.
             auto is_open = m_extension_popover && m_extension_popover->is_open() && m_extension_popover_extension_id == extension_id;
             button->setChecked(is_open);
             if (is_open) {
                 m_extension_popover->dismiss();
-                return;
+                if (mouse_button == Qt::LeftButton)
+                    return;
             }
-            click_extension_action(extension_id);
-        });
+            click_extension_action(extension_id, mouse_button);
+        };
         button->setContextMenuPolicy(Qt::CustomContextMenu);
         QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, extension_id = action.extension_id](QPoint const&) {
             show_extension_button_menu(extension_id);
@@ -2431,10 +2466,12 @@ void WindowToolbar::update_extensions_button()
     m_extension_buttons_bar->setVisible(!m_extension_buttons.is_empty());
 }
 
-void WindowToolbar::click_extension_action(String const& extension_id, bool sidebar)
+void WindowToolbar::click_extension_action(String const& extension_id, Qt::MouseButton button, bool sidebar)
 {
-    if (m_tab && m_tab->is_loaded())
-        HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id, sidebar);
+    if (!m_tab || !m_tab->is_loaded() || (sidebar && button == Qt::MiddleButton))
+        return;
+    auto modifiers = get_modifiers_from_qt_keyboard_modifiers(QGuiApplication::keyboardModifiers());
+    HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id, sidebar, button == Qt::MiddleButton ? 1 : 0, modifiers);
 }
 
 // NB: The menu belongs to the toolbar, as the buttons are made again whenever an extension changes, as when its icon is
@@ -2475,7 +2512,7 @@ static void show_extension_menu_row_state(QToolButton& open_button, Hub::Extensi
 
 // A row of the extensions menu: the extension, which a click on runs as one on its toolbar button, and a button that puts
 // it in the toolbar.
-static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const& action, Hub::ExtensionActionState const& state, bool can_open, Function<void()> on_open, Function<void()> on_pin)
+static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const& action, Hub::ExtensionActionState const& state, bool can_open, Function<void(Qt::MouseButton)> on_open, Function<void()> on_pin)
 {
     auto* row_action = new QWidgetAction(&menu);
     auto* row = new QWidget(&menu);
@@ -2483,7 +2520,7 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     layout->setContentsMargins(4, 0, 4, 0);
     layout->setSpacing(2);
 
-    auto* open_button = new QToolButton(row);
+    auto* open_button = new ExtensionButton(row);
     open_button->setAutoRaise(true);
     open_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     open_button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
@@ -2492,10 +2529,10 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     auto name = escape_ampersands(qstring_from_ak_string(action.display_name));
     open_button->setText(action.is_sidebar ? QString("Toggle %1 Sidebar").arg(name) : name);
     show_extension_menu_row_state(*open_button, state, can_open);
-    QObject::connect(open_button, &QToolButton::clicked, &menu, [&menu, on_open = move(on_open)] {
+    open_button->on_click = [&menu, on_open = move(on_open)](Qt::MouseButton button) {
         menu.close();
-        on_open();
-    });
+        on_open(button);
+    };
     layout->addWidget(open_button, 1);
 
     auto* pin_button = new QToolButton(row);
@@ -2555,7 +2592,7 @@ void WindowToolbar::show_extensions_menu()
         if (action.is_page_action && !state.enabled)
             continue;
         auto can_open = state.enabled && runs_in(m_is_private, action);
-        auto open = [this, extension_id = action.extension_id, sidebar = action.is_sidebar] { click_extension_action(extension_id, sidebar); };
+        auto open = [this, extension_id = action.extension_id, sidebar = action.is_sidebar](Qt::MouseButton button) { click_extension_action(extension_id, button, sidebar); };
         auto pin = [extension_id = action.extension_id] { HubConnection::the().async_set_extension_pinned(extension_id, true); };
         m_extensions_menu->addAction(extension_menu_row(*m_extensions_menu, action, state, can_open, AK::move(open), AK::move(pin)));
         has_rows = true;

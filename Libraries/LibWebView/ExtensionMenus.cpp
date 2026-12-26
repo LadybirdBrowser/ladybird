@@ -12,7 +12,6 @@
 #include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGfx/Bitmap.h>
-#include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -478,26 +477,6 @@ Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, u64 request_id
     return build(view, context, request_id);
 }
 
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/OnClickData
-// NB: The names and their order are those of other browsers, which also name the Control key of macOS MacCtrl.
-static JsonArray modifier_names(u32 modifiers)
-{
-    JsonArray names;
-    if (modifiers & Web::UIEvents::Mod_Shift)
-        names.must_append("Shift"sv);
-    if (modifiers & Web::UIEvents::Mod_Alt)
-        names.must_append("Alt"sv);
-    if (modifiers & Web::UIEvents::Mod_Super)
-        names.must_append("Command"sv);
-    if (modifiers & Web::UIEvents::Mod_Ctrl) {
-        names.must_append("Ctrl"sv);
-#if defined(AK_OS_MACOS)
-        names.must_append("MacCtrl"sv);
-#endif
-    }
-    return names;
-}
-
 static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u32 modifiers)
 {
     auto shown = shown_menus().get(view.view_id());
@@ -527,7 +506,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id, u
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The click is a left click, as the UI tells of no other.
     auto object = answer.value().as_array().at(0).as_object();
-    object.set("modifiers"sv, modifier_names(modifiers));
+    object.set("modifiers"sv, ExtensionActions::modifier_names(modifiers));
     object.set("button"sv, 0);
     auto tab_json = object.has("bookmarkId"sv) ? Optional<String> {} : ExtensionTabs::tab_json(*extension, *subject);
     // NB: The third argument tells the document whose onclick of the item runs, as the pages keep their own.

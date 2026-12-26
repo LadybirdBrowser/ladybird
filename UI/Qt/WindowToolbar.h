@@ -123,7 +123,7 @@ public:
     void show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept = { "OK", {} });
 
 private:
-    void click_extension_action(String const& extension_id, bool sidebar = false);
+    void click_extension_action(String const& extension_id, Qt::MouseButton, bool sidebar = false);
     void show_extension_button_menu(String const& extension_id);
     void show_extensions_menu();
     void update_extensions_menu_rows(Optional<u64> tab_id);

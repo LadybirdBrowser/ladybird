@@ -241,7 +241,7 @@ const commands = {
         const request = () => describe(browser.permissions.request({ permissions: ["cookies"] }));
         let first = true;
         browser.action.onClicked.addListener(async (tab, info) => {
-            const clicked = `tab ${tab.id === tabId}, button ${info.button}`;
+            const clicked = `tab ${tab.id === tabId}, button ${info.button}, modifiers ${JSON.stringify(info.modifiers)}`;
             if (first) {
                 first = false;
                 const results = await Promise.all([request(), request()]);

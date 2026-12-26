@@ -438,8 +438,30 @@ ErrorOr<void, String> toggle_sidebar(ViewImplementation& tab, StringView extensi
     return app.open_extension_sidebar(*window, *extension);
 }
 
-ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/OnClickData
+// NB: The names and their order are those of other browsers, which also name the Control key of macOS MacCtrl.
+JsonArray modifier_names(u32 modifiers)
 {
+    JsonArray names;
+    if (modifiers & Web::UIEvents::Mod_Shift)
+        names.must_append("Shift"sv);
+    if (modifiers & Web::UIEvents::Mod_Alt)
+        names.must_append("Alt"sv);
+    if (modifiers & Web::UIEvents::Mod_Super)
+        names.must_append("Command"sv);
+    if (modifiers & Web::UIEvents::Mod_Ctrl) {
+        names.must_append("Ctrl"sv);
+#if defined(AK_OS_MACOS)
+        names.must_append("MacCtrl"sv);
+#endif
+    }
+    return names;
+}
+
+ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u32 button, u32 modifiers)
+{
+    if (button > 1)
+        return "Only a primary or middle click can run an extension action"_string;
     auto extension = loaded_extension(extension_id);
     if (!extension)
         return "No extension has this ID"_string;
@@ -450,8 +472,11 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
-    if (!state.has_value() || state->opens_sidebar)
+    if (!state.has_value() || state->opens_sidebar) {
+        if (button == 1)
+            return {};
         return toggle_sidebar(tab, extension_id);
+    }
     // NB: A disabled button does nothing, as a page action that is not shown for the tab does.
     if (!state->enabled)
         return {};
@@ -460,14 +485,16 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     auto tab_json = ExtensionTabs::tab_json(*extension, tab);
     if (!tab_json.has_value())
         return "The tab is in no window yet"_string;
-    if (state->popup_url_path.has_value())
+    if (button == 0 && state->popup_url_path.has_value())
         return Application::the().open_extension_popup(tab, extension_id);
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action/onClicked
-    // NB: The click is a left click with no modifier keys, as the UI tells of no other. A document that has yet to commit
-    //     may listen already, as its scripts run before it commits.
+    // NB: A document that has yet to commit may listen already, as its scripts run before it commits.
     auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace()));
-    auto arguments = MUST(String::formatted("[{},{{\"modifiers\":[],\"button\":0}}]", *tab_json));
+    JsonObject info;
+    info.set("modifiers"sv, modifier_names(modifiers));
+    info.set("button"sv, button);
+    auto arguments = MUST(String::formatted("[{},{}]", *tab_json, info.serialized()));
     auto activation = make_ref_counted<WebContentPage::ExtensionClick>(Extension::allocate_event_token());
     ClickAwaitingListeners click { .token = activation->token, .event_name = event_name, .awaited_documents = {} };
     WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
@@ -500,9 +527,16 @@ ErrorOr<void, String> open_options_page(ViewImplementation& tab, StringView exte
     return ExtensionTabs::open_options_page(*extension, tab);
 }
 
-String click_for_testing(ViewImplementation& tab, StringView extension_id)
+String click_for_testing(ViewImplementation& tab, StringView argument)
 {
-    auto result = click(tab, extension_id);
+    auto parts = argument.split_view(' ');
+    if (parts.size() != 3)
+        return "Expected a button, modifiers and an extension ID"_string;
+    auto button = parts[0].to_number<u32>();
+    auto modifiers = parts[1].to_number<u32>();
+    if (!button.has_value() || !modifiers.has_value())
+        return "The button or the modifiers are not a number"_string;
+    auto result = click(tab, parts[2], *button, *modifiers);
     return result.is_error() ? result.release_error() : String {};
 }
 
