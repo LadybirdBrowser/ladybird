@@ -45,7 +45,7 @@ addEventListener("message", async event => {
     lines.push(`unregister again: ${await describe(script.unregister())}`);
     lines.push(`color after unregister: ${await colorOfPage()}`);
 
-    const file = await browser.contentScripts.register({ matches, css: [{ file: "war/scripting/registered.css" }] });
+    const file = await browser.contentScripts.register({ matches, css: [{ file: "./scripting/registered.css" }] });
     lines.push(`color of a file: ${await colorOfPage()}`);
     let withFunction;
     try {

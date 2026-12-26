@@ -68,7 +68,7 @@
             await command({
                 command: "register",
                 name: "idle",
-                options: { js: [{ file: "/user.js" }], matches, allFrames: true },
+                options: { js: [{ file: "user.js" }], matches, allFrames: true },
             });
             await lines(pageURL, 3);
             await lines(excludedURL, 2);
