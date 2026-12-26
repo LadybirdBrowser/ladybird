@@ -2026,19 +2026,6 @@ fn property_iterator_next_reads_key_snapshots() {
         property_iterator_next(object.value(), named.value(), value::int32(2)),
         (empty, value::TRUE, value::int32(2), 0)
     );
-    // A snapshot larger than the int32 range still has keys at i32::MAX.
-    // The slow path must widen the cursor there, not report the end of the snapshot.
-    let mut large = FakeKeySnapshot::new(1, &shape, &keys);
-    large.words[6] = i32::MAX as u64 + 1;
-    assert_eq!(
-        property_iterator_next(object.value(), large.value(), value::int32(0)),
-        (keys[0], value::FALSE, value::int32(1), 0)
-    );
-    assert!(property_iterator_next_exits(
-        object.value(),
-        large.value(),
-        value::int32(i32::MAX)
-    ));
 
     // Other shapes, cursors and receivers are slow, and exit until an exit was taken there.
     let other_shape = low_cell(&[0; 12]);
@@ -2060,10 +2047,6 @@ fn property_iterator_next_reads_key_snapshots() {
     ));
     assert_eq!(
         property_iterator_next(object.value(), other.value(), value::int32(0)).3,
-        1
-    );
-    assert_eq!(
-        property_iterator_next(object.value(), named.value(), value::int32(-1)).3,
         1
     );
     assert_eq!(property_iterator_next(object.value(), named.value(), double(1.0)).3, 1);

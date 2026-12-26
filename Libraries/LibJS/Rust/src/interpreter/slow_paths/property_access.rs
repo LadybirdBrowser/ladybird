@@ -1438,6 +1438,11 @@ fn try_get_fast_property_name_iterator_data(
     }
     seen_objects.clear();
 
+    // JIT code counts the keys of a snapshot with an int32.
+    if indexed_property_count as usize + estimated_properties_count > i32::MAX as usize {
+        return Ok(None);
+    }
+
     let mut prototype_chain_validity = None;
     if let Some(prototype) = object.shape().prototype() {
         prototype_chain_validity = prototype.shape().prototype_chain_validity();
