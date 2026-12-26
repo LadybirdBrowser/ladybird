@@ -920,11 +920,11 @@
             for (let i = 0; i < changes.length; ++i) {
                 const change = changes[i][1];
                 if (ObjectHasOwn(change, "oldClone")) {
-                    change.oldValue = decodeMessage(change.oldClone);
+                    change.oldValue = decodeStorageClone(change.oldClone);
                     delete change.oldClone;
                 }
                 if (ObjectHasOwn(change, "newClone")) {
-                    change.newValue = decodeMessage(change.newClone);
+                    change.newValue = decodeStorageClone(change.newClone);
                     delete change.newClone;
                 }
             }
@@ -2296,14 +2296,26 @@
         return false;
     }
 
-    function encodeStorageItems(items, structured) {
+    function encodeStorageItems(items, namespace, method, isChrome) {
+        const structured = !isChrome && namespace !== "storage.sync";
         const json = ObjectCreate(null);
         let clones;
         const entries = ObjectEntries(items);
         for (let i = 0; i < entries.length; ++i) {
             const key = entries[i][0];
             const value = entries[i][1];
-            if (value === undefined) continue;
+            // Firefox keeps an undefined item in the local and session areas. Sync turns it into
+            // null. An undefined default still selects a local item but supplies no fallback.
+            if (value === undefined) {
+                if (isChrome || (namespace === "storage.local" && method === "get")) continue;
+                if (structured) {
+                    clones ??= ObjectCreate(null);
+                    clones[key] = null;
+                } else {
+                    json[key] = null;
+                }
+                continue;
+            }
             if (!structured || !needsStorageClone(value)) {
                 json[key] = value;
                 continue;
@@ -2316,6 +2328,11 @@
         return clones === undefined ? json : [json, clones];
     }
 
+    // A null in the structured group represents undefined. The JSON group carries actual nulls.
+    function decodeStorageClone(value) {
+        return value === null ? undefined : decodeMessage(value);
+    }
+
     function decodeStorageItems(items) {
         if (!ArrayIsArray(items)) return items;
         const json = items[0];
@@ -2323,7 +2340,7 @@
         for (let i = 0; i < entries.length; ++i) {
             // A storage key can be "__proto__".
             ObjectDefineProperty(json, entries[i][0], {
-                value: decodeMessage(entries[i][1]),
+                value: decodeStorageClone(entries[i][1]),
                 writable: true,
                 enumerable: true,
                 configurable: true,
@@ -2332,11 +2349,11 @@
         return json;
     }
 
-    function storageRequest(namespaceName, functionName, args, structured) {
+    function storageRequest(namespaceName, functionName, args, isChrome) {
         if (functionName !== "set" && !(functionName === "get" && args.length === 2))
             return request(namespaceName, functionName, args);
         return requestWithJSON(namespaceName, functionName, () => {
-            args[args.length - 1] = encodeStorageItems(args[args.length - 1], structured);
+            args[args.length - 1] = encodeStorageItems(args[args.length - 1], namespaceName, functionName, isChrome);
             return serialize(args);
         });
     }
@@ -2346,9 +2363,8 @@
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
             // Firefox stores structured clones locally and in memory. Sync and the Chrome API take JSON.
-            const structured = !isChrome && areaName !== "sync";
             const hubFunction = hubFunctions(`storage.${areaName}`, (namespace, name, args) =>
-                storageRequest(namespace, name, args, structured)
+                storageRequest(namespace, name, args, isChrome)
             );
             const storageFunction = (name, count, normalize, result) =>
                 hubFunction(name, atMostArguments(`storage.StorageArea.${name}`, count, normalize), result);

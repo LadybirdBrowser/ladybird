@@ -93,7 +93,7 @@
         })
     );
     // NB: Each copy removes only its own items, as clear() would remove those of the other copies too.
-    report(`remove the rest: ${await describe(browser.storage.local.remove([key("b")]))}`);
+    report(`remove the rest: ${await describe(browser.storage.local.remove([key("b"), key("u")]))}`);
     await browser.storage.sync.remove(key("s"));
     await browser.storage.session.remove(key("s"));
     report(`background page saw: ${await describe(storageChanges())}`);

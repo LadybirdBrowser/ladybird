@@ -283,6 +283,13 @@ impl<T> Item<T> {
     }
 }
 
+impl Item<StoredValue> {
+    // A null among the encoded strings stands for undefined. It is small enough to always be in memory.
+    fn is_undefined(&self) -> bool {
+        self.structured && matches!(&self.data, StoredValue::InMemory(text) if text == "null")
+    }
+}
+
 type StoredItems = BTreeMap<String, Item<StoredValue>>;
 type ReplacedItems = Vec<(String, Option<Item<StoredValue>>)>;
 type PendingChanges = Vec<(String, Option<Item<String>>)>;
@@ -304,7 +311,7 @@ impl<'a> ItemGroups<'a> {
                 };
                 if clones
                     .iter()
-                    .any(|(key, value)| json.contains_key(key) || !value.is_string())
+                    .any(|(key, value)| json.contains_key(key) || !(value.is_string() || value.is_null()))
                 {
                     return None;
                 }
@@ -720,12 +727,19 @@ impl Area {
                     ),
                     _ => return Err("Wrong number of arguments".to_owned().into()),
                 };
+                // INTEROP: Firefox includes an undefined local item in get() and getKeys(), but an
+                //          explicit request for its key behaves as if that key were missing.
+                let skip_undefined = self.name == AreaName::Local && !keys.is_null();
                 let mut reader = ValueReader::new(self.file.clone());
                 let items = self.items()?;
                 let mut result = String::from("{");
                 let mut clones = String::from("{");
                 for key in keys_of(keys, items)? {
-                    let (value_json, structured) = if let Some(item) = items.values.get(key) {
+                    let item = items
+                        .values
+                        .get(key)
+                        .filter(|item| !skip_undefined || !item.is_undefined());
+                    let (value_json, structured) = if let Some(item) = item {
                         (reader.read(key, &item.data)?, item.structured)
                     } else if let Some((default, structured)) = defaults.as_ref().and_then(|defaults| defaults.get(key))
                     {

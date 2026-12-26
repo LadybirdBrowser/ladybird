@@ -11,3 +11,6 @@ ordinary object: plain, text
 session keys: 0
 remaining icon: text/plain, true
 removed icon: text/plain, true, 0 bytes left
+local undefined: true, absent, undefined, absent, fallback
+sync undefined: true, null, null, null, null
+session undefined: true, undefined, undefined, undefined, undefined
