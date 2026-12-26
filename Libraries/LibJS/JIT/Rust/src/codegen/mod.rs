@@ -2089,10 +2089,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             Op::Unreachable => self.masm.unreachable(),
             Op::CheckValue { expected, .. } => {
                 let exit = self.exit_site(node_id);
-                let scratch = self.pinned.scratch;
-                self.move_value(scratch, *expected);
-                self.masm
-                    .branch64(Condition::NotEqual, self.input(node_id, 0), scratch, exit);
+                self.branch64_value(Condition::NotEqual, self.input(node_id, 0), *expected, exit);
             }
             Op::CheckInitialized => {
                 let exit = self.exit_site(node_id);
