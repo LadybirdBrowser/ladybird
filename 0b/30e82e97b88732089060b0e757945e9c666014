@@ -1,0 +1,20 @@
+Ladybird replaces a preedit on the next update only while the stored
+record still matches the document, and only while the caret is inside
+the preedit, either end included; a stale record or a caret outside it
+leaves the preedit alone.
+
+WebKit keeps a composition only while the selection stays inside it:
+Editor::cancelCompositionIfSelectionIsInvalid() cancels it on any
+selection change that leaves it, and setComposition() replaces it
+through selectComposition() otherwise. Blink’s InputMethodController::
+SetComposition() selects its live composition range wherever the caret
+is, as long as HasComposition() finds that range connected and not
+collapsed. Gecko’s CompositionTransaction writes at the text node and
+offset that TextComposition stores, whatever the selection. So for a
+caret inside the preedit, all three replace it, as Ladybird does. Those
+are readings of the sources, not runs, since none of the three engines
+can be driven with an input method headlessly.
+
+When an update leaves nothing of the preedit, Ladybird drops its record.
+Blink does the same in effect: Its HasComposition() reports no
+composition once the composition range has collapsed.
