@@ -26,6 +26,8 @@
         attempt("requestFrame with arguments", () => track.requestFrame(1, 2));
         const clone = track.clone();
         println(`clone: ${clone instanceof CanvasCaptureMediaStreamTrack} canvas ${clone.canvas === canvas}`);
+        canvas.width = 6;
+        println(`settings after a resize: ${JSON.stringify(track.getSettings())}, clone ${JSON.stringify(clone.getSettings())}`);
         track.stop();
         attempt("requestFrame after stop", () => track.requestFrame());
         println(`canvas after stop: ${track.canvas === canvas}`);
