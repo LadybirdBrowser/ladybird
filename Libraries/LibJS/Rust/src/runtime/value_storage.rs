@@ -289,9 +289,12 @@ pub unsafe fn remember_range(slots: *const Value, count: usize) {
     let last = (offset + count * size_of::<Value>() - 1) >> CARD_SHIFT;
     // SAFETY: Only this thread touches the cards of the cell, and all the slots are within it.
     unsafe {
-        libgc_api::capi::gc_card_table
-            .add(first)
-            .write_bytes(1, last - first + 1);
+        let cards = libgc_api::capi::gc_card_table.add(first);
+        // OPTIMIZATION: Most ranges are the values of a small object or array on one card, which need no call to memset.
+        cards.write(1);
+        if last != first {
+            cards.add(1).write_bytes(1, last - first);
+        }
     };
 }
 
