@@ -1029,10 +1029,12 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
     // The table element's cellpadding attribute maps to the pixel length properties 'padding-top', 'padding-right',
     // 'padding-bottom', and 'padding-left' of any td and th elements that have corresponding cells in the table
     // corresponding to the table element.
-    // INTEROP: The value is parsed with the rules for parsing integers, and one that is negative or does not parse is
-    //          taken as zero, as other browsers do for a value that is not empty.
-    if let Some(cellpadding) = attribute(table, ak::fly_string_raw!("cellpadding")) {
-        let padding = parse_integer(&code_units(cellpadding.units())).unwrap_or(0).max(0);
+    // INTEROP: An empty attribute keeps the default padding. For a nonempty value
+    //          other browsers parse an integer and use zero for errors or negative values.
+    if let Some(cellpadding) = attribute(table, ak::fly_string_raw!("cellpadding"))
+        && !cellpadding.is_empty()
+    {
+        let padding = parse_integer_units(cellpadding.units()).unwrap_or(0).max(0);
         let padding = px_value(f64::from(padding));
         for property in [
             property_id::PADDING_TOP,

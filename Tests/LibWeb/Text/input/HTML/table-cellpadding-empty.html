@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<table cellpadding>
+    <tr><th>Heading</th><td>Cell</td></tr>
+</table>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        const [heading, cell] = table.rows[0].cells;
+        const report = () => println(JSON.stringify([
+            table.getAttribute("cellpadding"), getComputedStyle(heading).padding, getComputedStyle(cell).padding,
+        ]));
+
+        report();
+        for (const value of ["0", "5", "", " ", "invalid", "3px", ""]) {
+            table.setAttribute("cellpadding", value);
+            report();
+        }
+        table.removeAttribute("cellpadding");
+        report();
+    });
+</script>
