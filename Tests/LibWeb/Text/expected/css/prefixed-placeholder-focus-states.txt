@@ -1,0 +1,10 @@
+::-webkit-input-placeholder:focus: 1 rules, supported true
+::-webkit-input-placeholder:focus-within: 1 rules, supported true
+::-webkit-input-placeholder:focus-visible: 1 rules, supported true
+::-webkit-input-placeholder:not(:focus-visible): 1 rules, supported true
+::-webkit-input-placeholder:disabled: 0 rules, supported false
+::placeholder:focus: 1 rules, supported true
+::placeholder:focus-within: 0 rules, supported false
+::placeholder:focus-visible: 0 rules, supported false
+::placeholder:not(:focus-visible): 0 rules, supported false
+::placeholder:disabled: 0 rules, supported false
