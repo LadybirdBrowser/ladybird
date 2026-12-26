@@ -1608,9 +1608,14 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                         return serialize_style_value(sink, angle, mode);
                     }
                     _ => {
+                        // INTEROP: All three engines preserve calculated axes in specified values, even when
+                        //          the result would be parallel to a coordinate axis.
                         let axis = |index: usize| match entry_data(index)? {
                             StyleValueData::Number { value } => Some(*value),
-                            value => crate::css::calc::resolve_calculated_number_without_context(value),
+                            value if mode.is_resolved() => {
+                                crate::css::calc::resolve_calculated_number_without_context(value)
+                            }
+                            _ => None,
                         };
                         let (Some(x), Some(y), Some(z)) = (axis(0), axis(1), axis(2)) else {
                             for (index, entry) in entries.iter().enumerate() {
