@@ -55,8 +55,6 @@ RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const& 
 
 RefPtr<CSS::StyleValue const> parse_css_descriptor(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, CSS::DescriptorID descriptor_id, Utf16View string)
 {
-    if (string.is_empty())
-        return nullptr;
     return CSS::Parser::Parser { parsing_params }.parse_as_descriptor_value(string, at_rule_id, descriptor_id);
 }
 

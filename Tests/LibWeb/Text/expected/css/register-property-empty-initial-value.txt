@@ -1,0 +1,8 @@
+* with undefined: "fallback"
+* with "": ""
+* with " ": ""
+* with "2px": "2px"
+<length> with undefined: SyntaxError
+<length> with "": SyntaxError
+<length> with " ": SyntaxError
+<length> with "2px": "2px"
