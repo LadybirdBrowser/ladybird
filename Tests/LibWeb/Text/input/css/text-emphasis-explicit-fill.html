@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        for (const [property, value] of [
+            ["text-emphasis-style", "filled dot"],
+            ["text-emphasis-style", "DOUBLE-CIRCLE FiLLeD"],
+            ["text-emphasis-style", "filled sesame"],
+            ["text-emphasis-style", "triangle"],
+            ["text-emphasis-style", "circle open"],
+            ["text-emphasis-style", "filled"],
+            ["text-emphasis-style", "filled dot open"],
+            ["text-emphasis", "red filled dot"],
+            ["text-emphasis", "dot filled red"],
+        ]) {
+            target.style.cssText = `${property}: ${value}`;
+            const specified = target.style.getPropertyValue(property);
+            println(`${value}: ${specified || "invalid"}, computed style: ${style.textEmphasisStyle}`);
+        }
+    });
+</script>
