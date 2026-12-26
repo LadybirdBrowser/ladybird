@@ -436,22 +436,34 @@ fn small_aligned_allocations_use_the_next_matching_size_class() {
     }
 }
 
-/// Linux leaves discarded pages in place until it wants the memory. This makes it take them now, and tells which
-/// pages are still there. A page in use loses its contents if it was discarded by mistake. One that was not
-/// discarded keeps them, but may be in swap.
+/// Linux leaves discarded pages in place until it wants the memory. This makes it take them now, and checks that only
+/// pages whose index `may_stay` accepts are still there. A page in use loses its contents if it was discarded by
+/// mistake. One that was not discarded keeps them, but may be in swap.
 ///
 /// # Safety
 ///
 /// The range must be mapped.
 #[cfg(target_os = "linux")]
-unsafe fn resident_pages_after_page_out(base: *mut u8, length: usize) -> Vec<bool> {
+unsafe fn page_out_all_but(base: *mut u8, length: usize, may_stay: impl Fn(usize) -> bool) {
+    // NB: The kernel skips a page that something else holds at the moment, so ask again for those that are left.
+    const ATTEMPTS: usize = 1000;
     let mut resident = vec![0u8; length / page_size()];
-    // SAFETY: The caller keeps the range mapped.
-    unsafe {
-        assert_eq!(libc::madvise(base.cast(), length, libc::MADV_PAGEOUT), 0);
-        assert_eq!(libc::mincore(base.cast(), length, resident.as_mut_ptr()), 0);
+    for _ in 0..ATTEMPTS {
+        // SAFETY: The caller keeps the range mapped.
+        unsafe {
+            assert_eq!(libc::madvise(base.cast(), length, libc::MADV_PAGEOUT), 0);
+            assert_eq!(libc::mincore(base.cast(), length, resident.as_mut_ptr()), 0);
+        }
+        if resident
+            .iter()
+            .enumerate()
+            .all(|(i, status)| status & 1 == 0 || may_stay(i))
+        {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
-    resident.into_iter().map(|status| status & 1 != 0).collect()
+    panic!("pages that were free are still resident: {resident:?}");
 }
 
 /// Keeps the calling thread on one CPU. The kernel collects discarded pages in a list for each CPU, and paging out
@@ -498,10 +510,7 @@ fn collection_keeps_both_pages_of_a_straddling_slot() {
     assert_eq!(heap.statistics().returned_bytes as usize, SLAB - kept);
     // SAFETY: The slab is mapped until the heap drops. Only keep is live.
     unsafe {
-        let resident = resident_pages_after_page_out(base, SLAB);
-        for (i, is_resident) in resident.into_iter().enumerate() {
-            assert!(!is_resident || i * page < kept);
-        }
+        page_out_all_but(base, SLAB, |i| i * page < kept);
         assert_eq!(keep.read(), 0x5a);
         assert_eq!(keep.add(STRIDE - 1).read(), 0x5a);
         heap.free(keep);
@@ -533,10 +542,7 @@ fn collection_discards_only_free_runs_between_live_pages() {
     assert_eq!(heap.statistics().returned_bytes as usize, (count - 2) * page);
     unsafe {
         // The entire range is still mapped, including the discarded pages.
-        let resident = resident_pages_after_page_out(base, page * count);
-        for (i, is_resident) in resident.into_iter().enumerate() {
-            assert!(!is_resident || i == 0 || i == count - 1);
-        }
+        page_out_all_but(base, page * count, |i| i == 0 || i == count - 1);
         let last = pointers[count - 1];
         assert_eq!(base.add(page - 1).read(), 0xa5);
         assert_eq!(last.read(), 0xa5);
