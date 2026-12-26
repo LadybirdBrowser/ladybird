@@ -2031,7 +2031,7 @@ void SessionStore::append_closed_tab_unit(PendingTabClose const& pending)
         .current_used_step_index = mirror_step_index,
         .history = m_persisted_storage.has_value() ? Optional<WebView::SessionHistorySnapshot> {} : pending.tab.history,
         .pinned = pending.tab.pinned,
-        .extension_values = pending.extension_values,
+        .data = pending.data,
     });
     m_transient_storage.append_closed_unit(move(unit));
 }
@@ -2061,7 +2061,7 @@ void SessionStore::append_closed_window_unit(PendingWindowClose const& pending)
             .current_used_step_index = mirror_step_index,
             .history = m_persisted_storage.has_value() ? Optional<WebView::SessionHistorySnapshot> {} : member.tab.history,
             .pinned = member.tab.pinned,
-            .extension_values = member.extension_values,
+            .data = member.data,
         });
     }
     m_transient_storage.append_closed_unit(move(unit));
@@ -2214,7 +2214,7 @@ ErrorOr<void> SessionStore::tab_closed(TabClosed closed)
         .close_sequence = close_sequence.value(),
         .source_tab_index = source_tab_index,
         .discard = false,
-        .extension_values = move(closed.extension_values),
+        .data = move(closed.data),
     };
     auto window_id = close.tab.window_id;
 
@@ -2318,7 +2318,7 @@ ErrorOr<void> SessionStore::window_closing(WindowClosing closing)
                     .closed_at = closed_at,
                     .source_tab_index = {},
                     .discard = false,
-                    .extension_values = closing.tab_extension_values.get(member_id).value_or(nullptr),
+                    .data = closing.tab_data.get(member_id).value_or(TabCloseData {}),
                 });
         }
         return close;
@@ -2487,6 +2487,7 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             .source_window_id = unit.source_window_id,
             .source_tab_index = unit.source_tab_index,
             .pinned = unit.tabs[active_tab_index].pinned,
+            .title = unit.tabs[active_tab_index].data.title,
         });
     }
     return units;
@@ -2518,8 +2519,8 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
         // Reading the saved rows can skip corrupt tabs. Match by ID, not position.
         HashMap<SessionTabId, RefPtr<SavedSessionValues>> values;
         for (auto const& tab : unit->tabs) {
-            if (tab.extension_values)
-                values.set(tab.tab_id, tab.extension_values);
+            if (tab.data.extension_values)
+                values.set(tab.tab_id, tab.data.extension_values);
         }
         for (auto& tab : result.tabs) {
             if (tab.tab_id.has_value())
@@ -2535,7 +2536,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
                 .pinned = tab.pinned,
                 .tab_id = {},
                 .current_used_step_index = 0,
-                .extension_values = move(tab.extension_values),
+                .extension_values = move(tab.data.extension_values),
             });
     }
 

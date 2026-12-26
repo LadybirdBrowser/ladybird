@@ -248,7 +248,7 @@ pub fn request(function: &str, arguments: &[Value], ids: &SessionIds) -> Result<
 
 /// The answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave, most recently closed
 /// first. The UI gives the key of the window a tab was closed from if it is still open. As for an open tab,
-/// `sees_url` tells whether the extension sees the URL.
+/// `sees_url` tells whether the extension sees the URL and title.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/Session
 pub fn recently_closed_result(
     closed_tabs_json: &str,
@@ -298,6 +298,12 @@ pub fn recently_closed_result(
             && sees_url(url)
         {
             tab.insert("url".to_owned(), json!(url));
+            let title = closed_tab
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|title| !title.is_empty())
+                .unwrap_or(url);
+            tab.insert("title".to_owned(), json!(tabs::bounded_title(title)));
         }
         sessions.push(json!({
             "lastModified": closed_tab.get("closedAt").and_then(Value::as_i64).unwrap_or(0),

@@ -1,6 +1,9 @@
 count: 25
 source window: true
 hidden: false
+hidden title: undefined
+visible title: Title 1025
+empty title uses URL: true
 2000: (no url) id=string active=false
 1025: https://t<token>.seen.sessions.test/25 id=string active=false
 none: []

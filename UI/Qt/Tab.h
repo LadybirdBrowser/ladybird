@@ -168,6 +168,7 @@ public:
     void clear_attention() { m_needs_attention = false; }
     void set_needs_attention(bool needs_attention) { m_needs_attention = needs_attention; }
     QString title() const;
+    String title_for_session() const;
 
     QMenu* context_menu() const { return m_context_menu; }
 

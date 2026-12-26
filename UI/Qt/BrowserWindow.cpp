@@ -1618,7 +1618,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
             .tab_id = *session_tab_id,
             .closed_at = UnixDateTime::now(),
             .keep_for_reopening = keep_for_reopening,
-            .extension_values = AK::move(extension_values),
+            .data = { tab->title_for_session(), AK::move(extension_values) },
         };
         if (auto result = session().tab_closed(AK::move(closed)); result.is_error())
             dbgln("Unable to record the closed tab in the session store: {}", result.error());
@@ -3160,10 +3160,8 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
         };
         for (int i = 0; i < m_tabs_container->count(); ++i) {
             auto* tab = m_tabs_container->tab(i);
-            if (auto id = tab->session_tab_id(); id.has_value()) {
-                if (auto values = keep_tab_values(*tab))
-                    closing.tab_extension_values.set(*id, AK::move(values));
-            }
+            if (auto id = tab->session_tab_id(); id.has_value())
+                closing.tab_data.set(*id, { tab->title_for_session(), keep_tab_values(*tab) });
         }
         if (auto result = session().window_closing(AK::move(closing)); result.is_error())
             dbgln("Unable to record the closing window in the session store: {}", result.error());

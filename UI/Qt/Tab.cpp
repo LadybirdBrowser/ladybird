@@ -894,6 +894,13 @@ QIcon Tab::tab_icon() const
     return favicon();
 }
 
+String Tab::title_for_session() const
+{
+    // Keep the page title without additions such as the WebContent process ID. Allow two UTF-16 code
+    // units for each of the 4096 characters of a title that extensions see.
+    return ak_string_from_qstring(m_title.left(8192));
+}
+
 QString Tab::title() const
 {
     auto title = m_fixed_title.value_or(m_title);

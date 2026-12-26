@@ -13,6 +13,7 @@
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
+#include <AK/String.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibCore/Timer.h>
@@ -103,6 +104,7 @@ struct RecentlyClosedSessionUnit {
     Optional<SessionWindowId> source_window_id;
     Optional<i64> source_tab_index;
     bool pinned { false };
+    String title {};
 };
 
 // What startup recovery does with the windows the last run left open.
@@ -169,11 +171,17 @@ public:
         Yes,
     };
 
+    // Information retained in memory for this run. Different tabs on the same URL can have different titles.
+    struct TabCloseData {
+        String title;
+        RefPtr<SavedSessionValues> extension_values;
+    };
+
     struct TabClosed {
         SessionTabId tab_id { 0 };
         UnixDateTime closed_at;
         KeepForReopening keep_for_reopening { KeepForReopening::Yes };
-        RefPtr<SavedSessionValues> extension_values {};
+        TabCloseData data {};
     };
 
     struct TabMoved {
@@ -191,7 +199,7 @@ public:
         SessionWindowId window_id { 0 };
         i64 active_tab_index { 0 };
         UnixDateTime closed_at;
-        HashMap<SessionTabId, RefPtr<SavedSessionValues>> tab_extension_values {};
+        HashMap<SessionTabId, TabCloseData> tab_data {};
         RefPtr<SavedSessionValues> extension_values {};
     };
 
@@ -350,7 +358,7 @@ private:
         // Transient mode captures the snapshot at demotion; persisted mode loads it on reopen.
         Optional<WebView::SessionHistorySnapshot> history;
         bool pinned { false };
-        RefPtr<SavedSessionValues> extension_values {};
+        TabCloseData data {};
     };
 
     struct ClosedUnit {
@@ -533,7 +541,7 @@ private:
         SessionCloseSequence close_sequence { 0 };
         Optional<i64> source_tab_index;
         bool discard { false };
-        RefPtr<SavedSessionValues> extension_values {};
+        TabCloseData data {};
     };
 
     struct PendingWindowClose {

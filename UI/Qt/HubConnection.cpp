@@ -461,6 +461,7 @@ void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
         JsonObject object;
         object.set("id"sv, static_cast<u64>(unit.id));
         object.set("url"sv, unit.active_url.serialize());
+        object.set("title"sv, unit.title);
         object.set("closedAt"sv, unit.closed_at.milliseconds_since_epoch());
         if (unit.source_window_id.has_value()) {
             if (auto key = window_keys.get(*unit.source_window_id); key.has_value())
