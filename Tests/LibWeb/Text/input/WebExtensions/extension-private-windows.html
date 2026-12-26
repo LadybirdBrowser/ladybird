@@ -95,6 +95,13 @@
             const result = await call(allowedPage, "createTab", { windowId, cookieStoreId });
             println(`tab in ${windowId === normalWindow ? "normal" : "private"} with ${cookieStoreId}: ${result}`);
         }
+        for (const properties of [
+            { incognito: false, cookieStoreId: "firefox-private" },
+            { incognito: true, cookieStoreId: "firefox-default" },
+            { tabId: privateTab, cookieStoreId: "firefox-default" },
+        ]) {
+            println(`window with mismatched store: ${await call(allowedPage, "createWindow", properties)}`);
+        }
         println(
             `move to normal window: ${await call(allowedPage, "move", { tabId: privateTab, windowId: normalWindow })}`
         );
