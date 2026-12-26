@@ -20,7 +20,6 @@ const waitFor = (predicate, after = 0) =>
         else waiters.push({ predicate, resolve });
     });
 browser.tabs.onCreated.addListener(tab => record("tabs.onCreated", { tabId: tab.id, tab }));
-browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => record("tabs.onUpdated", { tabId, changeInfo, tab }));
 browser.tabs.onRemoved.addListener((tabId, info) => record("tabs.onRemoved", { tabId, ...info }));
 browser.tabs.onActivated.addListener(info => record("tabs.onActivated", info));
 browser.tabs.onHighlighted.addListener(info => record("tabs.onHighlighted", info));
@@ -93,6 +92,16 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
 
     const lastAccessed = queried[0].lastAccessed;
     report(`last access at switch: ${lastAccessed >= beforeSwitch && lastAccessed <= queried[1].lastAccessed}`);
+
+    // Reading the filter removes the last listener. The new one should still hear the updates.
+    const temporary = () => {};
+    browser.tabs.onUpdated.addListener(temporary);
+    browser.tabs.onUpdated.addListener((tabId, changeInfo) => record("tabs.onUpdated", { tabId, changeInfo }), {
+        get tabId() {
+            browser.tabs.onUpdated.removeListener(temporary);
+            return foreground;
+        },
+    });
 
     // A change of opener is reported once. TAB_ID_NONE removes it without closing either tab.
     const setOpener = openerTabId => browser.tabs.update(foreground, { openerTabId });

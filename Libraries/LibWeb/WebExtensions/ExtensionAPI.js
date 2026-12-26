@@ -176,7 +176,7 @@
 
     // An event of the API, whose listeners run in the order they were added.
     // NB: The listeners are the keys of a Map, as arrays use built-ins that the page can change, such as their iterator.
-    function makeEvent(wrapListener = null) {
+    function makeEvent(tellHub = null, wrapListener = null) {
         const listeners = new MapConstructor();
         return {
             // The listeners as they are now, in their order, which listeners that are added or removed later keep.
@@ -190,11 +190,18 @@
                     if (typeof listener !== "function")
                         throw new TypeErrorConstructor("The listener must be a function");
                     if (call(MapPrototypeHas, listeners, listener)) return;
-                    const callback = wrapListener === null ? listener : wrapListener(listener, filter);
+                    let callback = listener;
+                    if (wrapListener !== null) {
+                        callback = wrapListener(listener, filter);
+                        // Reading the filter may itself have added or removed listeners.
+                        if (call(MapPrototypeHas, listeners, listener)) return;
+                    }
                     call(MapPrototypeSet, listeners, listener, callback);
+                    if (tellHub !== null && call(MapPrototypeGetSize, listeners) === 1) tellHub("addListener");
                 },
                 removeListener(listener) {
-                    call(MapPrototypeDelete, listeners, listener);
+                    if (!call(MapPrototypeDelete, listeners, listener)) return;
+                    if (tellHub !== null && call(MapPrototypeGetSize, listeners) === 0) tellHub("removeListener");
                 },
                 hasListener(listener) {
                     return call(MapPrototypeHas, listeners, listener);
@@ -344,25 +351,11 @@
     for (let i = 0; i < hubEventNames.length; ++i) {
         const namespace = hubEventNames[i][0];
         const eventName = hubEventNames[i][1];
-        const tabsEvent = makeEvent(eventName === "onUpdated" ? wrapTabUpdateListener : null);
-        const event = tabsEvent.event;
         const tellHub = functionName =>
             call(PromisePrototypeThen, request(namespace, functionName, [eventName]), undefined, error =>
                 call(consoleError, console, `${namespace}.${eventName}.${functionName}(): ${errorMessage(error)}`)
             );
-        const addListener = event.addListener;
-        const removeListener = event.removeListener;
-        const hasListeners = event.hasListeners;
-        event.addListener = (listener, filter = undefined) => {
-            const hadListeners = call(hasListeners, event);
-            call(addListener, event, listener, filter);
-            if (!hadListeners && call(hasListeners, event)) tellHub("addListener");
-        };
-        event.removeListener = listener => {
-            const hadListeners = call(hasListeners, event);
-            call(removeListener, event, listener);
-            if (hadListeners && !call(hasListeners, event)) tellHub("removeListener");
-        };
+        const tabsEvent = makeEvent(tellHub, eventName === "onUpdated" ? wrapTabUpdateListener : null);
         call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
     }
 
