@@ -281,6 +281,9 @@ impl PrimitiveString {
     /// Creates a string of ASCII characters.
     pub fn create_from_ascii(vm: &Vm, characters: &[u8]) -> Gc<PrimitiveString> {
         debug_assert!(characters.is_ascii());
+        if let &[character] = characters {
+            return vm.single_ascii_character_string(character);
+        }
         if characters.len() < size_of::<usize>() || characters.len() > INLINE_STRING_CAPACITY {
             return Self::create(vm, Utf16String::from_ascii(characters));
         }
