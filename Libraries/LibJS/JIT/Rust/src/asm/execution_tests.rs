@@ -1250,6 +1250,40 @@ fn double_conversions() {
         }
     }
 
+    let code = assemble(|masm| {
+        let large = masm.new_label();
+        let may_branch = masm.branch_double_to_int32_modular(RAX, XMM0, large);
+        masm.move_imm64(RDX, 0);
+        masm.ret();
+        assert!(may_branch);
+        masm.bind(large);
+        masm.move_imm64(RAX, 0);
+        masm.move_imm64(RDX, 1);
+        masm.ret();
+    });
+    // SAFETY: The code implements `FromDoublePair`.
+    let to_int32: FromDoublePair = unsafe { code.function() };
+    let int64_end = 2f64.powi(63);
+    let ends = [
+        int64_end,
+        -int64_end,
+        int64_end.next_down(),
+        -int64_end.next_down(),
+        int64_end * 2.0,
+    ];
+    for value in DOUBLES.iter().copied().chain(ends) {
+        let result = to_int32(value);
+        if value.abs() < int64_end {
+            assert_eq!(
+                (result.value, result.status),
+                (u64::from(value as i64 as u32), 0),
+                "{value}"
+            );
+        } else {
+            assert_eq!(result.status, 1, "{value}");
+        }
+    }
+
     let from_float_bits = assemble(|masm| {
         masm.move_float_bits_to_double(XMM3, RDI);
         masm.move_double(XMM0, XMM3);

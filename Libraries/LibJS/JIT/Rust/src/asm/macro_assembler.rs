@@ -427,6 +427,10 @@ pub trait PortableMacroAssembler: Sized {
     /// Truncates toward zero. The result for NaN and out of range inputs is
     /// unspecified.
     fn truncate_double_to_int64(&mut self, dst: Gpr, src: Fpr);
+    /// `dst` = ToInt32 of `src`. Branches to `large`, with anything in `dst`, for NaN and doubles out of the int64 range
+    /// (and maybe for ones at its ends), unless the machine converts these too. Returns whether it may branch there.
+    #[must_use]
+    fn branch_double_to_int32_modular(&mut self, dst: Gpr, src: Fpr, large: Label) -> bool;
     fn branch_double(&mut self, condition: DoubleCondition, lhs: Fpr, rhs: Fpr, target: Label);
     fn compare_double_set(&mut self, condition: DoubleCondition, dst: Gpr, lhs: Fpr, rhs: Fpr);
 

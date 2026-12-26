@@ -655,6 +655,12 @@ impl<'a> Assembler<'a> {
         self.adds_imm(width, XZR, rn_, imm12, shift12);
     }
 
+    /// `ccmn rn, #imm5, #nzcv, cond`: compares like `cmn` where `cond` holds, and sets the flags to `nzcv` elsewhere.
+    pub fn ccmn_imm(&mut self, width: Width, rn_: Gpr, imm5: u32, nzcv: u32, cond: Cond) {
+        assert!(imm5 < 32 && nzcv < 16);
+        self.emit(0x3a40_0800 | sf(width) | (imm5 << 16) | ((cond as u32) << 12) | rn(rn_) | nzcv);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn shifted_register(&mut self, opcode: u32, width: Width, rd_: Gpr, rn_: Gpr, rm_: Gpr, shift: Shift, amount: u8) {
         assert!(u32::from(amount) < width.bits(), "shift amount out of range");

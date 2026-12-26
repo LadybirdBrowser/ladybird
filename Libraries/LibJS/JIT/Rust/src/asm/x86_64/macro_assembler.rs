@@ -1379,6 +1379,15 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.cvttsd2si(W64, dst, src);
     }
 
+    fn branch_double_to_int32_modular(&mut self, dst: Gpr, src: Fpr, large: Label) -> bool {
+        // NB: Conversions that fail give the smallest int64, the only one from which subtracting 1 overflows.
+        self.assembler.cvttsd2si(W64, dst, src);
+        self.assembler.cmp_ri(W64, dst, 1);
+        self.assembler.jcc(Cond::Overflow, large);
+        self.assembler.mov_rr(W32, dst, dst);
+        true
+    }
+
     fn branch_double(&mut self, condition: DoubleCondition, lhs: Fpr, rhs: Fpr, target: Label) {
         match double_flags(condition) {
             DoubleFlags::Single { swap, cond } => {
