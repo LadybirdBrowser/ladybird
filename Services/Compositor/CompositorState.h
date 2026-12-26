@@ -32,8 +32,7 @@
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
-#include <LibIPC/ChannelEnd.h>
-#include <LibIPC/RawMessage.h>
+#include <LibIPC/RawAttachment.h>
 
 namespace Compositor {
 
@@ -50,7 +49,6 @@ public:
     ErrorOr<void> connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode> const&);
 
     ContextOwnerCheckResult check_context_owner(Web::CompositorContextId, WebContentClientId);
-    void forget_web_content_client(WebContentClientId);
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
 
@@ -58,19 +56,13 @@ public:
     // The fonts and image frames that the display list of the next rasterization under the token draws, and the bitmap
     // it is rasterized into, if it is not a snapshot. Answers false for a token in use, for more rasterizations than a
     // client can have in flight, or for resources that a rasterization does not stage.
-    bool stage_rasterization(ConnectionFromWebContent&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&, Optional<Gfx::ShareableBitmap> target_bitmap);
-    void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
+    bool stage_rasterization(WebContentClient&, u64 token, ReadonlySpan<Compositing::DisplayListFontDescription>, ReadonlySpan<Compositing::ImageFrameResourceId>, Compositing::RegisteredTypefaces const&, Optional<Gfx::ShareableBitmap> target_bitmap);
+    void register_animated_image(WebContentClient&, Compositing::EncodedImageResource const&);
 
     // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.
     // Answers false for an image with pixels of another one.
-    [[nodiscard]] bool register_still_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
-    void unregister_encoded_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    // The messages of WebContent that the scroll and input logic takes undecoded.
-    IPC::RawMessage::OutcomeInRust handle_message_from_web_content(WebContentClientId, IPC::RawMessage&);
-    // Hands a message that is prepared on another thread over to that thread as it arrives, payload and all.
-    void prepare_message_from_web_content(WebContentClientId, IPC::RawMessage&);
-    // Whether the next message of the client can be handled yet: one prepared on another thread can once that is done.
-    bool is_web_content_message_ready(WebContentClientId, i32 message_id) const;
+    [[nodiscard]] bool register_still_image(WebContentClient&, Compositing::EncodedImageResource const&);
+    void unregister_encoded_image(WebContentClient&, Compositing::ImageFrameResourceId);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
     // The size of an image frame that the client registered, or none if it has not registered one under the id.
@@ -80,7 +72,7 @@ public:
 private:
     CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
 
-    ConnectionFromWebContent* web_content_client_if_present(WebContentClientId) const;
+    WebContentClient* web_content_client_if_present(WebContentClientId) const;
 
     // What the compositor keeps of a context to paint and present its frames.
     struct PresentedContext {
@@ -90,9 +82,9 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        PresentedContext(CompositorState const&, ConnectionFromWebContent&);
+        PresentedContext(CompositorState const&, WebContentClient&);
 
-        ConnectionFromWebContent& web_content_client;
+        WebContentClient& web_content_client;
         ContextRasterTargets raster_targets;
         // What a painting of the page of the context draws with, and what a painting of the overlays over it does.
         DisplayListPainterResources page_painter_resources;
@@ -103,7 +95,7 @@ private:
     PresentedContext& presented_context(Web::CompositorContextId);
 
     // The entry points of the hosts, which the logic in Rust talks to the process, paints and presents through. None of
-    // them calls back into that logic.
+    // them calls back into that logic, except for the one that handles a message.
     static RustFFI::FfiCompositorCoreHost core_host(CompositorState&);
     static RustFFI::FfiRasterHost raster_host(CompositorState&);
     // Makes the painter of a painting, which lives until the painting ends.
@@ -155,7 +147,7 @@ private:
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 
-    HashMap<WebContentClientId, NonnullRefPtr<ConnectionFromWebContent>> m_web_content_clients;
+    HashMap<WebContentClientId, NonnullOwnPtr<WebContentClient>> m_web_content_clients;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
 
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
@@ -170,11 +162,6 @@ private:
 #endif
 
     RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
-
-    // What the threads that prepare the messages of WebContent wake the event loop through, to have it resume the
-    // connection a message was prepared for.
-    class ClientWorkQueueWake;
-    NonnullRefPtr<ClientWorkQueueWake> m_client_work_queue_wake;
 
     // The logic of the compositor, which is Rust (compositor_core): the contexts, their scrolling and input, and when and
     // what of their frames is painted and presented. It is never entered while one of its own calls runs.

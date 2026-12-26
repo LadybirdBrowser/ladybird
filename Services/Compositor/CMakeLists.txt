@@ -9,7 +9,6 @@ set(SOURCES
     DrawnResources.cpp
     FontSkia.cpp
     GainMapSkia.cpp
-    ConnectionFromWebContent.cpp
     OpenGLContext.cpp
     PaintingSurface.cpp
     PresentableSurface.cpp
@@ -19,6 +18,7 @@ set(SOURCES
     VideoFrameSkia.cpp
     VideoFrameView.cpp
     VSyncScheduler.cpp
+    WebContentClient.cpp
 )
 
 set(GENERATED_SOURCES

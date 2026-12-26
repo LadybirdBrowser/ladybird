@@ -8,20 +8,17 @@
 //! loop only.
 
 use crate::core::animated_image::AnimatedImage;
-use crate::core::messages::MessagesFromWebContent;
 use crate::core::video_sinks::VideoSinks;
 use crate::core::{CompositorCore, ContextOwnerCheckResult};
-use crate::host::{ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, WebContentClientId};
-use crate::prepared_web_content::PreparedWebContentMessage;
+use crate::host::{FfiCompositorCoreHost, Host, WebContentClientId};
 use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
-use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity, compositor_web_content_server};
+use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::IntSize;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -32,12 +29,11 @@ fn time(nanoseconds: i64) -> MonotonicTime {
 /// # Safety
 ///
 /// `host.host` and `raster_host.host` must outlive the core, and none of their entry points may call back into the
-/// core. `work_queue_host` relinquishes one reference to its thread-safe wake object.
+/// core, but for the one that handles a message.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn compositor_core_create(
     host: FfiCompositorCoreHost,
     raster_host: FfiRasterHost,
-    work_queue_host: FfiClientWorkQueueHost,
     scrollbars_always_shown: bool,
     has_gpu: bool,
 ) -> *mut CompositorCore {
@@ -49,16 +45,7 @@ pub unsafe extern "C" fn compositor_core_create(
             RasterHost::new(raster_host, video_sinks.clone()),
         )
     };
-    // SAFETY: The caller relinquishes one reference to the thread-safe wake object.
-    let work_queue_host = unsafe { ClientWorkQueueHost::new(work_queue_host) };
-    CompositorCore::create(
-        work_queue_host,
-        host,
-        raster_host,
-        video_sinks,
-        scrollbars_always_shown,
-        has_gpu,
-    )
+    CompositorCore::create(host, raster_host, video_sinks, scrollbars_always_shown, has_gpu)
 }
 
 /// # Safety
@@ -139,106 +126,9 @@ pub extern "C" fn compositor_core_frame_ready_for_hand_off(core: &CompositorCore
     core.frame_ready_for_hand_off(token, time(now_nanoseconds));
 }
 
-/// Whether a message of the CompositorWebContentServer endpoint is prepared on a worker thread before it is handled.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_prepares_web_content_message(message_id: i32) -> bool {
-    PreparedWebContentMessage::handles(message_id)
-}
-
-/// Hands the payload of a message of the client over to the work queue of the client, where it is decoded and prepared.
-///
-/// # Safety
-///
-/// The caller relinquishes the bytes and one descriptor or Mach right for each raw attachment.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_prepare_web_content_message(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    bytes: FfiReceivedMessageBytes,
-    attachments: ak::Span<'_, RawAttachment>,
-) {
-    let client = WebContentClientId(web_content_client_id);
-    // SAFETY: The caller hands over each attachment. Only the Rust owners move to the worker.
-    let attachments = unsafe { RawAttachment::take_all(attachments.as_slice()) };
-    let stores = core.display_list_chunk_stores.clone();
-    let mapper = core.raster().shared_memory_mapper();
-    core.client_work_queues.submit(client, move || {
-        PreparedWebContentMessage::decode_and_prepare(bytes.bytes(), attachments, client, &stores, mapper)
-    });
-}
-
-/// Whether the oldest message of the client that was handed to its work queue, and not committed yet, is prepared.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_has_prepared_web_content_message(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-) -> bool {
-    core.client_work_queues
-        .has_completed(WebContentClientId(web_content_client_id))
-}
-
-/// Commits the oldest prepared message of the client, in place of handling the message whose payload it was.
-///
-/// # Safety
-///
-/// `outcome` must be one `IPC::RawMessage::hand_to_rust()` made, after its payload was submitted to the work queue.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_commit_web_content_message(
-    core: &mut CompositorCore,
-    web_content_client_id: u64,
-    outcome: RawMessage<'_>,
-    now_nanoseconds: i64,
-) {
-    let client_id = WebContentClientId(web_content_client_id);
-    let prepared = core
-        .client_work_queues
-        .take_completed(client_id)
-        .expect("message is ready to commit");
-    let now = time(now_nanoseconds);
-    let mut stub = MessagesFromWebContent { core, client_id, now };
-    // SAFETY: The caller provides the callbacks for the original message's outcome.
-    unsafe { outcome.hand_to(|_, _, _| stub.commit_prepared_message(prepared)) };
-    core.finish_message(now);
-}
-
-/// Takes a message of the CompositorWebContentServer endpoint that is marked [RustReceiver].
-///
-/// # Safety
-///
-/// `message` must be one `IPC::RawMessage::hand_to_rust()` made.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_handle_web_content_message(
-    core: &mut CompositorCore,
-    web_content_client_id: u64,
-    message: RawMessage<'_>,
-    now_nanoseconds: i64,
-) {
-    let mut stub = MessagesFromWebContent {
-        core,
-        client_id: WebContentClientId(web_content_client_id),
-        now: time(now_nanoseconds),
-    };
-    // SAFETY: The caller hands over a message of that endpoint.
-    unsafe {
-        message.hand_to(|bytes, attachments, reply_to| {
-            compositor_web_content_server::dispatch(&mut stub, bytes, attachments, reply_to)
-        });
-    };
-    core.finish_message(time(now_nanoseconds));
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_timer_fired(core: &CompositorCore, timer_number: u64, now_nanoseconds: i64) {
     core.timer_fired(timer_number, MonotonicTime::from_nanoseconds(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_forget_web_content_client(
-    core: &mut CompositorCore,
-    web_content_client_id: u64,
-    now_nanoseconds: i64,
-) {
-    core.forget_web_content_client(WebContentClientId(web_content_client_id), time(now_nanoseconds));
 }
 
 #[unsafe(no_mangle)]

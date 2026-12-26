@@ -99,32 +99,18 @@ impl<T: Send + 'static> ClientWorkQueues<T> {
         Self { pool, threads }
     }
 
-    pub fn submit(&self, client: WebContentClientId, job: impl FnOnce() -> T + Send + 'static) {
-        self.enqueue(
-            client,
-            Job::Ordered {
-                submitted_at: Instant::now(),
-                run: Box::new(job),
-            },
-        );
+    /// What any thread submits jobs of the client through.
+    pub fn submitter(&self, client: WebContentClientId) -> impl Fn(Box<dyn FnOnce() -> T + Send>) + Send + use<T> {
+        let pool = self.pool.clone();
+        move |run| {
+            let submitted_at = Instant::now();
+            pool.enqueue(client, Job::Ordered { submitted_at, run });
+        }
     }
 
     /// Runs in submission order for the client and delivers its own result.
     pub fn submit_detached(&self, client: WebContentClientId, job: impl FnOnce() + Send + 'static) {
-        self.enqueue(client, Job::Detached(Box::new(job)));
-    }
-
-    fn enqueue(&self, client: WebContentClientId, job: Job<T>) {
-        let mut state = self.pool.state.lock().unwrap();
-        let queue = state.queues.entry(client).or_default();
-        queue.jobs.push_back(job);
-        if !queue.scheduled {
-            queue.scheduled = true;
-            state.ready.push_back(client);
-            if let Some(worker) = state.idle_workers.pop() {
-                worker.unpark();
-            }
-        }
+        self.pool.enqueue(client, Job::Detached(Box::new(job)));
     }
 
     pub fn has_completed(&self, client: WebContentClientId) -> bool {
@@ -188,6 +174,19 @@ fn park(timeout: Option<Duration>) {
 }
 
 impl<T> Pool<T> {
+    fn enqueue(&self, client: WebContentClientId, job: Job<T>) {
+        let mut state = self.state.lock().unwrap();
+        let queue = state.queues.entry(client).or_default();
+        queue.jobs.push_back(job);
+        if !queue.scheduled {
+            queue.scheduled = true;
+            state.ready.push_back(client);
+            if let Some(worker) = state.idle_workers.pop() {
+                worker.unpark();
+            }
+        }
+    }
+
     fn work(
         &self,
         wake_client: &dyn Fn(WebContentClientId),

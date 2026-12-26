@@ -22,6 +22,7 @@ mod screenshots;
 pub mod still_images;
 mod testing;
 pub mod video_sinks;
+pub mod web_content_connection;
 mod wheel;
 
 use crate::client_work_queues::ClientWorkQueues;
@@ -29,8 +30,8 @@ use crate::context_scene::PreparedVisualContextTree;
 use crate::context_state::{ContextState, ContextUpdateResult, FirstWheelStepRoute, PreparedDisplayListInstallation};
 use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{
-    ClientWorkQueueHost, ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest,
-    PresentScheduling, PresentationId, Timer, WebContentClientId,
+    ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest, PresentScheduling,
+    PresentationId, Timer, WebContentClientId,
 };
 use crate::overlays::UIOverlays;
 use crate::prepared_web_content::PreparedWebContentMessage;
@@ -91,7 +92,7 @@ pub struct CompositorCore {
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
     pub(crate) display_list_chunk_stores: Arc<DisplayListChunkStores>,
-    pub(crate) client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
+    client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
     remote_layers: RefCell<RemoteLayers>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
     placeholder_canvases: RefCell<PlaceholderCanvases>,
@@ -199,7 +200,6 @@ impl Drop for Entered<'_> {
 impl CompositorCore {
     /// Makes a core that lives until the caller drops it as the box that it is.
     pub fn create(
-        work_queue_host: ClientWorkQueueHost,
         host: Rc<Host>,
         raster: RasterHost,
         video_sinks: Rc<VideoSinks>,
@@ -207,14 +207,17 @@ impl CompositorCore {
         has_gpu: bool,
     ) -> *mut Self {
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
-        let worker_started = work_queue_host.worker_started;
-        let client_work_queues = ClientWorkQueues::new(
-            worker_count,
-            move |client| work_queue_host.wake_client(client),
-            worker_started,
-        );
-        let address = Rc::new(Cell::new(std::ptr::null_mut()));
+        let address = Rc::new(Cell::new(std::ptr::null_mut::<Self>()));
         let on_event_loop = CoreOnEventLoop(LoopBoundWeak::new(CoreEventLoop::current(), Rc::downgrade(&address)));
+        let core = on_event_loop.clone();
+        let has_message_prepared = move |client| {
+            core.post(move |core| {
+                // SAFETY: The core is there, and is borrowed for no longer than this.
+                let host = unsafe { &*core }.host.clone();
+                host.take_messages_of_web_content(client);
+            });
+        };
+        let client_work_queues = ClientWorkQueues::new(worker_count, has_message_prepared, host.worker_started());
         let core = Box::into_raw(Box::new(Self {
             address,
             on_event_loop,
@@ -352,7 +355,6 @@ impl CompositorCore {
         self.forget_snapshots_of_client(client);
         self.forget_video_sinks_of_client(client);
         self.fail_screenshots_of_client(client);
-        self.host.forget_render_clock_of_web_content(client);
 
         let context_ids: Vec<_> = self
             .contexts_of_client(client)
@@ -361,6 +363,7 @@ impl CompositorCore {
         for context_id in context_ids {
             self.destroy_context(context_id, now);
         }
+        self.host.forget_web_content(client);
     }
 
     pub fn check_context_owner(
@@ -888,6 +891,7 @@ impl CompositorCore {
             Some(Timer::ScreenshotsMayBeReady | Timer::ScreenshotWaitedLongEnough) => {
                 self.check_waiting_screenshots(now);
             }
+            Some(Timer::ClientPaintedLongEnough(client, call)) => self.host.client_painted_long_enough(client, call),
             None => {}
         }
         self.finish_entry(now);

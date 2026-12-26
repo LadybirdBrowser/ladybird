@@ -10,7 +10,6 @@
 #include <AK/Optional.h>
 #include <Compositor/CanvasHost.h>
 #include <Compositor/CompositorState.h>
-#include <Compositor/CompositorWebContentClientEndpoint.h>
 #include <Compositor/CompositorWebContentServerEndpoint.h>
 #include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
@@ -18,27 +17,30 @@
 #include <LibCompositing/DisplayList/RegisteredTypefaces.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
-#include <LibIPC/ConnectionFromClient.h>
+#include <LibIPC/RawAttachment.h>
 
 namespace Compositor {
 
-class ConnectionFromWebContent final
-    : public IPC::ConnectionFromClient<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint> {
-    C_OBJECT(ConnectionFromWebContent);
+// What C++ keeps of a WebContent process, and the handlers of the messages that C++ still takes, which are about the fonts
+// and the image frames that it draws with. Rust has the connection.
+class WebContentClient final : public CompositorWebContentServerStub {
+    AK_MAKE_NONCOPYABLE(WebContentClient);
+    AK_MAKE_NONMOVABLE(WebContentClient);
+    AK_ALLOC_WITH_KMALLOC;
 
 public:
-    virtual ~ConnectionFromWebContent() override = default;
+    WebContentClient(CompositorState&, WebContentClientId);
 
-    WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
-    void resume_after_preparing_message() { resume_handling_messages(); }
+    WebContentClientId id() const { return m_id; }
     CanvasHost& canvas_host() { return m_canvas_host; }
     Compositing::RegisteredImageFrames const& registered_image_frames() const { return m_registered_image_frames; }
 
-private:
-    explicit ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport>, CompositorState&, WebContentClientId);
+    // Answers false if the process misbehaved.
+    bool handle_message(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);
 
-    virtual void die() override;
-    virtual void did_parse_raw_message(IPC::RawMessage&) override;
+private:
+    virtual void did_misbehave(StringView message_name, StringView reason) override;
+    void did_misbehave(StringView reason);
 
     virtual void register_typeface(Compositing::TypefaceRegistration) override;
     virtual void unregister_typeface(u64 typeface_id) override;
@@ -49,12 +51,13 @@ private:
     virtual void describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription>) override;
     virtual void stage_rasterization(u64 token, Vector<Compositing::DisplayListFontDescription>, Vector<Compositing::ImageFrameResourceId>, Optional<Gfx::ShareableBitmap> target_bitmap) override;
 
-    virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
+    virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override { VERIFY_NOT_REACHED(); }
 
-    bool context_is_owned_by_this_connection(Web::CompositorContextId);
+    bool owns_context(Web::CompositorContextId);
 
     CompositorState& m_compositor_state;
-    WebContentClientId m_web_content_client_id;
+    WebContentClientId m_id;
+    bool m_has_misbehaved { false };
     Compositing::RegisteredTypefaces m_registered_typefaces;
     Compositing::RegisteredImageFrames m_registered_image_frames;
     CanvasHost m_canvas_host;

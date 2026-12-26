@@ -1572,9 +1572,7 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
 
     fn connect_web_content(&mut self, message: ConnectWebContent) -> Result<(), Misbehavior> {
         let client = client_of_connection(message.web_content_connection_id);
-        if self.core.host.connect_web_content(client, message.client) {
-            self.core.display_list_chunk_stores.register_client(client);
-        }
+        self.core.connect_web_content(client, message.client);
         Ok(())
     }
 
