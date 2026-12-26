@@ -7,6 +7,7 @@ highlighted: 1 tab, in the window true
 query of the window: this,new
 this tab: index 0, active false
 last access at switch: true
+set opener: true, cleared: true
 reorder to [new,this]: new moved from 1 to 0, in the window true
 reorder to [this,new]: new moved from 0 to 1, in the window true
 reorder to [new,this]: this moved from 0 to 1, in the window true
@@ -14,10 +15,14 @@ reorder to [this,new]: this moved from 1 to 0, in the window true
 reorder to [new,this] without the name: this moved from 0 to 1, in the window true
 reorder to [this,new] without the name: new moved from 0 to 1, in the window true
 last access unchanged after reordering: true
+opener after reordering: true
+opener updates: this, -1, this
 detached: from the first window true, position 1; attached: to the second window true, position 1
 activated in the second window true, previous tab true, after onAttached true
 this tab activated in the first window true, previous tab true
 active tab accessed now: true
+opener after detaching: undefined
+opener in another window: error: Opener tab must be in the same window as the tab being updated
 moved tab: in the second window true, index 1, active true
 views of the window of the new tab: 1, of the second window 0
 views after the move: of its window before 0, of the second window 1

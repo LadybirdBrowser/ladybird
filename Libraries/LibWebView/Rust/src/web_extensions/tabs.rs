@@ -313,6 +313,12 @@ pub enum SourceTab {
     Opener(u64),
 }
 
+#[derive(Debug, PartialEq)]
+pub enum OpenerChange {
+    Set(u64),
+    Clear,
+}
+
 /// What a request asks the Hub to do.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -335,6 +341,7 @@ pub enum Action {
         url: Option<String>,
         active: Option<bool>,
         muted: Option<bool>,
+        opener: Option<OpenerChange>,
         pinned: Option<(bool, u64)>,
     },
     Ui(UiRequest),
@@ -443,6 +450,7 @@ pub struct Changes {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub opener: bool,
     pub sharing_state: bool,
 }
 
@@ -845,6 +853,13 @@ impl TabAccess {
         if changes.muted {
             change_info.insert("mutedInfo".to_owned(), tab.muted_info());
         }
+        if changes.opener {
+            // When the opener is cleared the field disappears from the tab, and the change gives TAB_ID_NONE.
+            change_info.insert(
+                "openerTabId".to_owned(),
+                tab.opener_tab_id.map_or(json!(-1), |id| json!(id)),
+            );
+        }
         if changes.sharing_state {
             change_info.insert("sharingState".to_owned(), tab.sharing_state());
         }
@@ -1106,6 +1121,17 @@ impl TabAccess {
                 let url = optional_string(update_properties, "url")?
                     .map(|url| self.resolve_url(url))
                     .transpose()?;
+                let opener = match update_properties.get("openerTabId") {
+                    None | Some(Value::Null) => None,
+                    Some(id) if id.as_i64() == Some(-1) => Some(OpenerChange::Clear),
+                    Some(id) => {
+                        let opener = find(tab_id_of(id)?)?;
+                        if opener.window_id != tab.window_id {
+                            return Err("Opener tab must be in the same window as the tab being updated".to_owned());
+                        }
+                        Some(OpenerChange::Set(opener.id))
+                    }
+                };
                 // NB: Only the UI pins tabs, so a tab in a window that no UI reported cannot be pinned. The UI gets the
                 //     request even for a tab that is pinned as asked already, as a pin that it did not report yet may
                 //     change that, and it does its requests in order.
@@ -1126,6 +1152,7 @@ impl TabAccess {
                     )?
                     .filter(|highlighted| *highlighted)),
                     muted: optional_bool(update_properties, "muted")?,
+                    opener,
                     pinned,
                 })
             }
@@ -1916,6 +1943,7 @@ mod tests {
                 url: None,
                 active: Some(true),
                 muted: None,
+                opener: None,
                 pinned: None,
             })
         );
@@ -1926,6 +1954,7 @@ mod tests {
                 url: None,
                 active: None,
                 muted: Some(true),
+                opener: None,
                 pinned: None,
             })
         );

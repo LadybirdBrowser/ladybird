@@ -1381,7 +1381,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->search_engine.length > 0)
             action.search_engine = string_of(ffi_action->search_engine);
         action.tab_id = ffi_action->tab_id;
-        action.opener_tab_id = ffi_action->opener_tab_id;
+        if (ffi_action->set_opener)
+            action.opener_tab_id = ffi_action->opener_tab_id;
         // NB: The FFI gives a URL that it parsed, or nothing.
         if (ffi_action->url.length > 0)
             action.url = URL::Parser::basic_parse(string_view_of(ffi_action->url));
@@ -1474,7 +1475,7 @@ Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab,
         return {};
     Optional<String> arguments;
     auto ffi_tab = ffi_tab_of(tab);
-    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, changes.sharing_state, &arguments, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, changes.opener, changes.sharing_state, &arguments, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return arguments;

@@ -3755,8 +3755,8 @@ pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel, tab_id: u64, opener: u64) {
-    abort_on_panic(|| model.set_opener(tab_id, opener));
+pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel, tab_id: u64, opener: u64) -> bool {
+    abort_on_panic(|| model.set_opener(tab_id, (opener != 0).then_some(opener)))
 }
 
 #[unsafe(no_mangle)]
@@ -3889,7 +3889,8 @@ pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
     /// The tab that Update, Reload and DeliverMessage act on, and that Create copies, or 0.
     pub tab_id: u64,
-    /// The opener explicitly requested for a new tab, or 0.
+    /// Whether Create or Update sets the opener. An opener_tab_id of 0 clears it.
+    pub set_opener: bool,
     pub opener_tab_id: u64,
     /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
@@ -4105,6 +4106,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         let mut action = FfiTabsAction {
             kind: FfiTabsActionKind::Result,
             tab_id: 0,
+            set_opener: false,
             opener_tab_id: 0,
             frame_id: -1,
             url: FfiBytes::from_slice(&[]),
@@ -4206,6 +4208,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 match source_tab {
                     Some(tabs::SourceTab::Opener(id)) => {
                         action.tab_id = *id;
+                        action.set_opener = true;
                         action.opener_tab_id = *id;
                     }
                     Some(tabs::SourceTab::Related(id)) => action.tab_id = *id,
@@ -4228,6 +4231,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 url,
                 active,
                 muted,
+                opener,
                 pinned,
             }) => {
                 action.kind = FfiTabsActionKind::Update;
@@ -4235,6 +4239,13 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = active_of(*active);
                 action.muted = active_of(*muted);
+                if let Some(opener) = opener {
+                    action.set_opener = true;
+                    action.opener_tab_id = match opener {
+                        tabs::OpenerChange::Set(id) => *id,
+                        tabs::OpenerChange::Clear => 0,
+                    };
+                }
                 if let Some((pinned, key)) = pinned {
                     action.pinned = i8::from(*pinned);
                     action.window_key = *key;
@@ -4412,6 +4423,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     pinned: bool,
     audible: bool,
     muted: bool,
+    opener: bool,
     sharing_state: bool,
     ctx: *mut c_void,
     on_arguments: OnString,
@@ -4427,6 +4439,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             pinned,
             audible,
             muted,
+            opener,
             sharing_state,
         };
         if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {

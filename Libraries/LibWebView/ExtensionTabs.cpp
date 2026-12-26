@@ -1025,6 +1025,15 @@ void change_view(ViewImplementation const& view, Function<void()> const& callbac
     view_did_change(view);
 }
 
+static void fire_tab_updated(ViewImplementation const& view, ExtensionTabChanges const& changes)
+{
+    if (auto tab = tab_of(view); tab.has_value()) {
+        fire(Event::Updated, view.is_private(), "tabs.onUpdated"_string, [&](Extension const& extension) {
+            return extension.tab_updated_event_arguments(*tab, changes);
+        });
+    }
+}
+
 void view_did_change(ViewImplementation const& view)
 {
     if (!s_an_extension_is_loaded || s_view_being_changed == view.view_id())
@@ -1055,11 +1064,8 @@ void view_did_change(ViewImplementation const& view)
     }
     if (listening_documents().is_empty())
         return;
-    if (auto tab = tab_of(view); tab.has_value() && !changes.is_empty()) {
-        fire(Event::Updated, view.is_private(), "tabs.onUpdated"_string, [&](Extension const& extension) {
-            return extension.tab_updated_event_arguments(*tab, changes);
-        });
-    }
+    if (!changes.is_empty())
+        fire_tab_updated(view, changes);
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onZoomChange
     if (old_zoom != new_zoom) {
         auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"per-origin\",\"defaultZoomFactor\":{}}}}}]", view.view_id(), old_zoom, new_zoom, Application::settings().zoom_for_host({}, IsPrivate::No)));
@@ -1689,8 +1695,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab could not be opened"_string);
             return;
         }
-        if (action.opener_tab_id != 0)
-            FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), action.opener_tab_id);
+        if (action.opener_tab_id.has_value())
+            FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id);
         view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
             return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
         }));
@@ -1766,6 +1772,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
             view->load_from_browser_ui(*action.url);
+        if (action.opener_tab_id.has_value() && FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id))
+            fire_tab_updated(*view, { .opener = true });
         if (action.muted.has_value())
             view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted, extension.id());
         // NB: The UI pins the tab after it showed it, if the call asks for both, as its messages arrive in order.

@@ -20,7 +20,7 @@ const waitFor = (predicate, after = 0) =>
         else waiters.push({ predicate, resolve });
     });
 browser.tabs.onCreated.addListener(tab => record("tabs.onCreated", { tabId: tab.id, tab }));
-browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => record("tabs.onUpdated", { tabId, tab }));
+browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => record("tabs.onUpdated", { tabId, changeInfo, tab }));
 browser.tabs.onRemoved.addListener((tabId, info) => record("tabs.onRemoved", { tabId, ...info }));
 browser.tabs.onActivated.addListener(info => record("tabs.onActivated", info));
 browser.tabs.onHighlighted.addListener(info => record("tabs.onHighlighted", info));
@@ -94,6 +94,14 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     const lastAccessed = queried[0].lastAccessed;
     report(`last access at switch: ${lastAccessed >= beforeSwitch && lastAccessed <= queried[1].lastAccessed}`);
 
+    // A change of opener is reported once. TAB_ID_NONE removes it without closing either tab.
+    const setOpener = openerTabId => browser.tabs.update(foreground, { openerTabId });
+    const withOpener = await setOpener(tab.id);
+    await setOpener(tab.id);
+    const cleared = await setOpener(browser.tabs.TAB_ID_NONE);
+    report(`set opener: ${withOpener.openerTabId === tab.id}, cleared: ${!("openerTabId" in cleared)}`);
+    await setOpener(tab.id);
+
     // A reorder tells of the tab that moved, which the report names. Without the name, the order alone tells only that
     // a tab moved.
     const moves = [
@@ -115,6 +123,15 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
 
     const reordered = await browser.tabs.get(tab.id);
     report(`last access unchanged after reordering: ${reordered.lastAccessed === lastAccessed}`);
+
+    report(`opener after reordering: ${(await browser.tabs.get(foreground)).openerTabId === tab.id}`);
+    const openerChanges = events
+        .filter(
+            ({ name, details }) =>
+                is("tabs.onUpdated", foreground)(name, details) && "openerTabId" in details.changeInfo
+        )
+        .map(({ details }) => (details.changeInfo.openerTabId === tab.id ? "this" : details.changeInfo.openerTabId));
+    report(`opener updates: ${openerChanges.join(", ")}`);
 
     // A tab that moves into another window, where it is current, is detached, attached, and then activated there.
     const second = await sendReport({ window: null, tabs: ["new"], current: 0 });
@@ -149,6 +166,8 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
         `active tab accessed now: ${reactivated.lastAccessed >= beforeQuery && reactivated.lastAccessed <= Date.now()}`
     );
     const movedTab = await browser.tabs.get(foreground);
+    report(`opener after detaching: ${movedTab.openerTabId}`);
+    report(`opener in another window: ${await describe(setOpener(tab.id))}`);
     report(
         `moved tab: in the second window ${movedTab.windowId === secondWindow}, index ${movedTab.index}, active ${movedTab.active}`
     );

@@ -306,9 +306,10 @@ struct ExtensionTabChanges {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool opener { false };
     bool sharing_state { false };
 
-    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted && !sharing_state; }
+    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted && !opener && !sharing_state; }
 };
 
 // What the Hub does for a request of the tabs API.
@@ -346,7 +347,7 @@ struct ExtensionTabsAction {
     // The search engine that Search uses, if not the default one.
     Optional<String> search_engine;
     u64 tab_id { 0 };
-    u64 opener_tab_id { 0 };
+    Optional<u64> opener_tab_id;
     Optional<URL::URL> url;
     Optional<bool> active;
     Optional<bool> muted;
