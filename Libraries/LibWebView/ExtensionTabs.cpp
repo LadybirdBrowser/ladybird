@@ -1169,11 +1169,17 @@ static bool is_ready(ViewImplementation const& view, bool needs_activation)
 // A call can wait for particular tabs to be placed or gone, for the UI to report its initial windows,
 // or for the last tab of a closing window to go away.
 struct PlacementWaiter {
+    enum class TabChange : u8 {
+        Placement,
+        Removal,
+    };
+
     Vector<WeakPtr<ViewImplementation>> views;
     RefPtr<WebContentPage> page;
     Function<void()> callback;
-    Optional<String> startup_extension_uuid;
+    Optional<String> startup_extension_uuid {};
     Optional<u64> closing_window_key {};
+    TabChange tab_change { TabChange::Placement };
 };
 
 // NB: A page may name tabs that are not placed yet in a loop, so the Hub holds a bounded number of its calls.
@@ -1202,7 +1208,12 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
 
     auto& waiters = placement_waiters();
     for (size_t i = 0; i < waiters.size();) {
-        auto is_waiting_for = [&](auto const& view) { return view && view->view_id() != closing_view_id && !placement_of(*view).has_value(); };
+        auto is_waiting_for = [&](auto const& view) {
+            // The first pass of view_will_close() precedes the tab's removal from the model.
+            if (waiters[i].tab_change == PlacementWaiter::TabChange::Removal)
+                return closing_view_id.has_value() || (view && placement_of(*view).has_value());
+            return view && view->view_id() != closing_view_id && !placement_of(*view).has_value();
+        };
         auto closing_window = waiters[i].closing_window_key;
         if (closing_window.has_value() && !FFI::web_extensions_window_model_takes_reports_of(&window_model(), *closing_window)) {
             ++i;
@@ -1643,8 +1654,10 @@ public:
     void check(ViewImplementation& view)
     {
         ++m_unanswered;
-        TabCloseCheck::run(view, [self = NonnullRefPtr { *this }](bool closes) {
-            if (!closes)
+        TabCloseCheck::run(view, [self = NonnullRefPtr { *this }, tab = view.make_weak_ptr()](bool closes) {
+            if (closes)
+                self->m_closing_tabs.append(tab);
+            else
                 self->m_declined = true;
             self->did_answer();
         });
@@ -1654,6 +1667,24 @@ public:
     {
         if (--m_unanswered != 0)
             return;
+        // A close check reports approval before closing the tab. Wait for the approved
+        // tabs to leave the model and for their onRemoved events before replying.
+        if (!m_closing_tabs.is_empty() && can_wait_for_placement(m_call->page)) {
+            placement_waiters().append({
+                .views = move(m_closing_tabs),
+                .page = m_call->page,
+                .callback = [self = NonnullRefPtr { *this }] { self->finish(); },
+                .tab_change = PlacementWaiter::TabChange::Removal,
+            });
+            settle_awaited_tabs();
+            return;
+        }
+        finish();
+    }
+
+private:
+    void finish()
+    {
         if (!m_sender_tab) {
             respond(true);
             return;
@@ -1664,7 +1695,6 @@ public:
         });
     }
 
-private:
     void respond(bool sender_tab_closes)
     {
         Optional<String> error;
@@ -1678,6 +1708,7 @@ private:
     //     not finish the call early.
     size_t m_unanswered { 1 };
     bool m_declined { false };
+    Vector<WeakPtr<ViewImplementation>> m_closing_tabs;
     WeakPtr<ViewImplementation> m_sender_tab;
 };
 
