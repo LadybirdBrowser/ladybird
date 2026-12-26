@@ -180,6 +180,17 @@ impl DescriptorArray {
 
     /// The first `descriptor_count` properties of `other`, in its insertion order.
     pub fn create_copy(vm: &Vm, other: &DescriptorArray, descriptor_count: u32) -> Gc<DescriptorArray> {
+        // OPTIMIZATION: A copy of all the entries is sorted and indexed as they are.
+        if descriptor_count == other.size() {
+            return vm.heap().allocate(|defer_gc| {
+                Self::from_parts(
+                    defer_gc,
+                    other.key_filter.get(),
+                    other.entries.borrow().clone(),
+                    other.entry_indices_by_enum_index.borrow().clone(),
+                )
+            });
+        }
         Self::create_from_properties(vm, descriptor_count, |add| {
             other.for_each_in_insertion_order(
                 |property_key, metadata| {
