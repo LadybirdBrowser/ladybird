@@ -2885,7 +2885,7 @@
             runtime.getPlatformInfo = runtimeFunction("getPlatformInfo", args => args);
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
             runtime.openOptionsPage = runtimeFunction("openOptionsPage", () => []);
-            runtime.getContexts = stubFunction(takesCallbacks, args => getContexts(args[0]));
+            runtime.getContexts = stubFunction(takesCallbacks, getContexts);
             runtime.onInstalled = onInstalled.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
             runtime.onStartup = onStartup.event;
@@ -3537,29 +3537,43 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getContexts
     // NB: As for getViews(), these are the top-level pages of the extension in this process, which are all of them. The
     //     ID of the document of each is its contextId and its documentId.
-    function getContexts(filter) {
-        if (filter === null || typeof filter !== "object")
-            throw new TypeErrorConstructor("The filter is not an object");
-        const filterKeys = [
-            ["contextIds", "contextId"],
-            ["contextTypes", "contextType"],
-            ["documentIds", "documentId"],
-            ["documentOrigins", "documentOrigin"],
-            ["documentUrls", "documentUrl"],
-            ["frameIds", "frameId"],
-            ["tabIds", "tabId"],
-            ["windowIds", "windowId"],
+    function getContexts(args) {
+        const keys = [
+            "contextIds",
+            "contextTypes",
+            "documentIds",
+            "documentOrigins",
+            "documentUrls",
+            "frameIds",
+            "tabIds",
+            "windowIds",
+            "incognito",
         ];
+        const filter = queryObject(args, "runtime.getContexts", keys, "filter");
         const filters = [];
-        for (let i = 0; i < filterKeys.length; ++i) {
-            const values = filter[filterKeys[i][0]];
-            if (values === undefined || values === null) continue;
-            if (!ArrayIsArray(values)) throw new TypeErrorConstructor(`${filterKeys[i][0]} is not an array`);
-            call(ArrayPrototypePush, filters, [filterKeys[i][1], values]);
+        for (let i = 0; i < keys.length; ++i) {
+            const key = keys[i];
+            const values = filter[key];
+            if (values == null) continue;
+            if (key === "incognito") {
+                if (typeof values !== "boolean") throw new TypeErrorConstructor("incognito is not a boolean");
+                call(ArrayPrototypePush, filters, [key, [values]]);
+                continue;
+            }
+            if (!ArrayIsArray(values)) throw new TypeErrorConstructor(`${key} is not an array`);
+            const integer = key === "frameIds" || key === "tabIds" || key === "windowIds";
+            const checked = [];
+            for (let j = 0; j < values.length; ++j) {
+                const value = values[j];
+                if (integer ? !NumberIsInteger(value) : typeof value !== "string")
+                    throw new TypeErrorConstructor(`${key}.${j} is not ${integer ? "an integer" : "a string"}`);
+                if (key === "contextTypes" && !call(ArrayPrototypeIncludes, schemaEnums.runtime.ContextType, value))
+                    throw new TypeErrorConstructor(`Invalid context type "${value}"`);
+                call(ArrayPrototypePush, checked, value);
+            }
+            // Each array filters the context property with the corresponding singular name.
+            call(ArrayPrototypePush, filters, [call(StringPrototypeSlice, key, 0, -1), checked]);
         }
-        const incognito = filter.incognito;
-        if (incognito !== undefined && incognito !== null && typeof incognito !== "boolean")
-            throw new TypeErrorConstructor("incognito is not a boolean");
         // NB: The types are those of Web::WebExtensions::ExtensionViewType.
         const contextTypes = [null, "TAB", "POPUP", "BACKGROUND", "SIDE_PANEL"];
         const documentOrigin = new URLConstructor(bootstrap.baseURL).origin;
@@ -3581,7 +3595,7 @@
                 tabId: view[2],
                 windowId: view[4],
             };
-            let matches = incognito === undefined || incognito === null || incognito === context.incognito;
+            let matches = true;
             for (let j = 0; matches && j < filters.length; ++j)
                 matches = call(ArrayPrototypeIncludes, filters[j][1], context[filters[j][0]]);
             if (matches) call(ArrayPrototypePush, contexts, context);

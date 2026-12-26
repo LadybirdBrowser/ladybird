@@ -63,6 +63,22 @@
     );
     report(`getContexts() in private: ${(await browser.runtime.getContexts({ incognito: true })).length}`);
     report(`getContexts(): ${await browser.runtime.getContexts().catch(error => `error: ${error.message}`)}`);
+    report(`getContexts() empty filter list: ${(await browser.runtime.getContexts({ frameIds: [] })).length}`);
+    const invalid = [
+        [],
+        { tabId: tab.id },
+        { tabIds: ["1"] },
+        { frameIds: [1.5] },
+        { documentIds: [0] },
+        { contextTypes: ["TAB", "INVALID"] },
+    ];
+    for (const filter of invalid) {
+        const rejected = await browser.runtime.getContexts(filter).then(
+            () => false,
+            () => true
+        );
+        report(`getContexts() rejects ${Object.keys(filter)[0] ?? "array"}: ${rejected}`);
+    }
     await browser.tabs.remove(tab.id);
     parent.postMessage(lines, "*");
 })();
