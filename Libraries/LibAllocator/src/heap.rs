@@ -806,7 +806,7 @@ impl Local<'_> {
         // SAFETY: Only this thread can access the cache, and no client
         // code runs while a mutable reference is held.
         let Some(p) = (unsafe { self.cache.as_mut() }).and_then(|cache| cache.take(i)) else {
-            return self.refill_and_allocate(state, i, size, alignment);
+            return Self::refill_and_allocate(self.cache, state, i, size, alignment);
         };
         // SAFETY: p was assigned from a slab in this heap.
         unsafe { bins::activate(state, p) };
@@ -814,11 +814,13 @@ impl Local<'_> {
     }
 
     // The stack for this class is empty, or there is no cache.
+    // NB: This takes the cache rather than the handle, which callers then
+    //     need not have in memory.
     #[cold]
     #[inline(never)]
-    fn refill_and_allocate(&self, state: &Shared, i: usize, size: usize, alignment: usize) -> *mut u8 {
+    fn refill_and_allocate(cache: *mut Cache, state: &Shared, i: usize, size: usize, alignment: usize) -> *mut u8 {
         // SAFETY: As above.
-        let p = match unsafe { self.cache.as_mut() } {
+        let p = match unsafe { cache.as_mut() } {
             Some(cache) => cache.refill(state, i),
             None => state.take_one(i),
         };

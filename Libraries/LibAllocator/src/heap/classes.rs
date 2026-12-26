@@ -53,13 +53,14 @@ pub(super) const SIZES: [usize; CLASSES] = {
     sizes
 };
 
-static BY_SIZE: [u8; LIMIT / 8 + 1] = {
-    let mut table = [0; LIMIT / 8 + 1];
+// Entry n is the class for slots of n * 8 + 1 to (n + 1) * 8 bytes.
+static BY_SIZE: [u8; LIMIT / 8] = {
+    let mut table = [0; LIMIT / 8];
     let mut first = 0;
     let mut i = 0;
     while i < CLASSES {
         let size = SIZES[i];
-        while first <= size / 8 {
+        while first < size / 8 {
             table[first] = i as u8;
             first += 1;
         }
@@ -72,15 +73,19 @@ static BY_SIZE: [u8; LIMIT / 8 + 1] = {
 pub(super) fn index(partition: usize, bytes: usize, alignment: usize) -> Option<usize> {
     debug_assert!(alignment.is_power_of_two());
     const _: () = assert!(LIMIT.is_power_of_two());
-    if bytes | alignment > LIMIT && (bytes > LIMIT || alignment > LIMIT) {
-        return None;
-    }
+    // This is one less than the size rounded up to the alignment. It lies
+    // outside the table if the size or the alignment exceeds the limit.
     // Both the alignment and the step between size classes are powers
     // of two. Rounding up to a class preserves the requested alignment.
-    let mask = alignment.max(8) - 1;
-    let aligned = (bytes.max(1) + mask) & !mask;
-    let class = BY_SIZE[aligned / 8];
+    let last_byte = bytes.saturating_sub(1) | (alignment - 1);
+    let class = *BY_SIZE.get(last_byte / 8)?;
     Some(partition * CLASSES + class as usize)
+}
+
+// The index of a bin within its shard, for the thread cache's stacks.
+#[inline]
+pub(super) const fn index_in_shard(bin: usize) -> usize {
+    if BIN_SHARDS == 1 { bin } else { bin % COUNT }
 }
 
 #[inline]
