@@ -30,6 +30,8 @@ onUpdated empty URLs: TypeError, registered false
 onUpdated unknown key: TypeError, registered false
 unmuted: muted false, by us true
 duplicate: true, ID second
+duplicate history length: 2
+back in duplicate: ID first, original unchanged: true
 discard: error: tabs.discard() is not supported, warmup: undefined
 detectLanguage: und
 captureVisibleTab: error: Missing activeTab permission
