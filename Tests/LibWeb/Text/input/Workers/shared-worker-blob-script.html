@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        // Put the connect handler far into the script.
+        const script = `${" ".repeat(512 * 1024)}
+            onconnect = event => event.ports[0].postMessage("connected");`;
+
+        for (const type of ["classic", "module"]) {
+            const url = URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
+            const worker = new SharedWorker(url, { type });
+            URL.revokeObjectURL(url);
+            const result = await new Promise(resolve => {
+                worker.port.onmessage = event => resolve(event.data);
+                worker.onerror = () => resolve("error");
+            });
+            println(`${type}: ${result}`);
+        }
+    });
+</script>

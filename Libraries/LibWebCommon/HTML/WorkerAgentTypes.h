@@ -11,6 +11,7 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibHTTP/Header.h>
+#include <LibIPC/BufferCopiedOnReceipt.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
@@ -39,7 +40,7 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
     WorkerAgentOwnerToken owner_token { 0 };
 };
 
-using WorkerScriptBody = Variant<NavigationResponseBodyHandle, IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>, Core::AnonymousBuffer>;
+using WorkerScriptBody = Variant<NavigationResponseBodyHandle, IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>, Core::AnonymousBuffer, IPC::BufferCopiedOnReceipt>;
 
 struct WEBCOMMON_API WorkerScriptResponse {
     GC_HOLDS_NO_CELL_EDGES;

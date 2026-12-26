@@ -167,9 +167,10 @@ public:
     };
 
     // Where the body of an HTTP(S) response goes: it stays in RequestServer for a document or download to adopt, or it
-    // is delivered to the Hub.
+    // is delivered to the Hub. LeftAtSource also leaves the body of a blob: response in blob_url_entry().
     enum class ResponseBody : u8 {
         LeftInRequestServer,
+        LeftAtSource,
         Delivered,
     };
 
