@@ -194,6 +194,10 @@ pub struct WindowModel {
     inactive_since: HashMap<u64, UnixDateTime>,
     /// The openers that extensions named for tabs, independent of the opener of a browsing context.
     openers: HashMap<u64, u64>,
+    /// Which tab to select when the active tab closes. A successor can have several predecessors, and
+    /// cycles are allowed. The UI gets the changed links so closing a tab never waits for the Hub.
+    successors: HashMap<u64, u64>,
+    changed_successors: HashSet<u64>,
     /// The tab of each window that extensions last heard became active.
     announced_active: HashMap<u64, u64>,
     derived: Derived,
@@ -304,6 +308,8 @@ impl WindowModel {
         // A tab may close before the UI ever reports it.
         self.openers
             .retain(|&child, opener| child != tab_id && *opener != tab_id);
+        self.remove_from_succession(tab_id);
+        self.changed_successors.remove(&tab_id);
         let Some(position) = self.tabs.iter().position(|id| *id == tab_id) else {
             return Vec::new();
         };
@@ -344,6 +350,46 @@ impl WindowModel {
 
     pub fn opener_of(&self, tab_id: u64) -> Option<u64> {
         self.openers.get(&tab_id).copied()
+    }
+
+    pub fn successor_of(&self, tab_id: u64) -> Option<u64> {
+        self.successors.get(&tab_id).copied()
+    }
+
+    pub fn set_successor(&mut self, tab_id: u64, successor: Option<u64>) {
+        let successor = successor.filter(|&id| id != tab_id);
+        let previous = match successor {
+            Some(id) => self.successors.insert(tab_id, id),
+            None => self.successors.remove(&tab_id),
+        };
+        if previous != successor {
+            self.changed_successors.insert(tab_id);
+        }
+    }
+
+    pub fn take_successor_changes(&mut self) -> impl Iterator<Item = (u64, Option<u64>)> {
+        self.changed_successors
+            .drain()
+            .map(|id| (id, self.successors.get(&id).copied()))
+    }
+
+    // Closing a tab or moving it to another window leaves its predecessors pointing to its successor.
+    fn remove_from_succession(&mut self, tab_id: u64) {
+        let successor = self.successor_of(tab_id);
+        self.set_successor(tab_id, None);
+        self.successors.retain(|&id, target| {
+            if *target != tab_id {
+                return true;
+            }
+            self.changed_successors.insert(id);
+            if let Some(next) = successor
+                && next != id
+            {
+                *target = next;
+                return true;
+            }
+            false
+        });
     }
 
     /// As in Firefox, an active tab is being accessed now.
@@ -536,7 +582,7 @@ impl WindowModel {
         );
         let events = self.difference(&derived, closed, hint);
         // Detaching either tab from its window breaks the relationship, even if the tab later moves back.
-        if !self.openers.is_empty() {
+        if !self.openers.is_empty() || !self.successors.is_empty() {
             let detached: HashSet<_> = events
                 .iter()
                 .filter_map(|event| match event {
@@ -547,6 +593,9 @@ impl WindowModel {
             if !detached.is_empty() {
                 self.openers
                     .retain(|child, opener| !detached.contains(child) && !detached.contains(opener));
+                for tab_id in detached {
+                    self.remove_from_succession(tab_id);
+                }
             }
         }
         for (id, placement) in &derived.tabs {

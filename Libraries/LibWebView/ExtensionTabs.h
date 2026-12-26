@@ -132,6 +132,8 @@ WEBVIEW_API bool window_did_report(WindowReport const&);
 using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
 using WindowRequestHandler = Function<void(WindowRequest const&, WindowRequestCallback)>;
 WEBVIEW_API void set_ui_window_request_handler(WindowRequestHandler);
+using TabSuccessorHandler = Function<void(u64 tab_id, Optional<u64> successor_id)>;
+WEBVIEW_API void set_ui_tab_successor_handler(TabSuccessorHandler);
 // The UI finished reporting its startup windows and tabs.
 WEBVIEW_API void ui_did_start();
 

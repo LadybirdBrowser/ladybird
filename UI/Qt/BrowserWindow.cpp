@@ -1502,6 +1502,14 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     auto* tab = m_tabs_container->tab(index);
     {
         auto batch = batch_reports_to_hub();
+        // An extension can name the tab to select on close. It may have moved or closed since
+        // the Hub last told us, so only select it if it is still in this window.
+        if (tab == m_current_tab && tab->is_loaded()) {
+            auto successor = tab->view().tab_successor();
+            auto* view = successor.has_value() ? RemoteView::find(*successor) : nullptr;
+            if (auto* next = view ? tab_for_view(*view) : nullptr)
+                m_tabs_container->set_current_index(tab_index(next));
+        }
         m_tabs_container->remove_tab(index);
     }
     if (auto session_tab_id = tab->session_tab_id(); session_tab_id.has_value()) {

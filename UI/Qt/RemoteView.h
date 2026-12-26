@@ -79,6 +79,8 @@ public:
     void did_show_permission_prompt(WebView::PermissionPromptRequest const& request) { HubConnection::the().async_view_did_show_permission_prompt(view_id(), request); }
     void did_choose_permission_prompt_device(WebView::PermissionPromptRequest const& request, ByteString const& device_id) { HubConnection::the().async_view_did_choose_permission_prompt_device(view_id(), request, device_id); }
     u64 view_id() const { return m_view_id; }
+    Optional<u64> tab_successor() const { return m_tab_successor; }
+    void set_tab_successor(Optional<u64> successor_id) { m_tab_successor = successor_id; }
     pid_t web_content_pid() const { return m_state.web_content_pid; }
     URL::URL url() const { return m_state.url; }
     URL::URL const& displayed_url() const { return m_state.displayed_url; }
@@ -335,6 +337,7 @@ private:
 
     // 0 names no view: The Hub couldn't open the tab's page, so it keeps what it's asked for until Reload opens one.
     u64 m_view_id { 0 };
+    Optional<u64> m_tab_successor;
     Optional<Hub::View::InitialState> m_initial_state_to_open_view_with;
     void load_url(Optional<URL::URL> const&, Web::Bindings::NavigationHistoryBehavior);
     struct DeferredLoad {

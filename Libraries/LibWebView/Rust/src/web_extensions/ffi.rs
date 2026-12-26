@@ -3329,6 +3329,7 @@ impl FfiSharedScreen {
 #[repr(C)]
 pub struct FfiTab {
     pub id: u64,
+    pub successor_tab_id: u64,
     pub opener_tab_id: u64,
     pub index: u32,
     pub window_id: u64,
@@ -3383,6 +3384,7 @@ impl FfiTab {
     fn tab<'a>(&self, strings: &'a TabStrings) -> tabs::Tab<'a> {
         tabs::Tab {
             id: self.id,
+            successor_tab_id: (self.successor_tab_id != 0).then_some(self.successor_tab_id),
             opener_tab_id: (self.opener_tab_id != 0).then_some(self.opener_tab_id),
             index: self.index,
             window_id: self.window_id,
@@ -3448,6 +3450,7 @@ pub struct FfiWindowReport {
 #[derive(Default)]
 pub struct FfiPlacement {
     pub window_id: u64,
+    pub successor_tab_id: u64,
     pub opener_tab_id: u64,
     pub last_accessed: i64,
     pub index: u32,
@@ -3768,6 +3771,23 @@ pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel
     abort_on_panic(|| model.set_opener(tab_id, (opener != 0).then_some(opener)))
 }
 
+/// Gives the UI the changes to the successor of each tab. A successor ID of zero clears it.
+///
+/// # Safety
+/// `on_change` must be safe to call without reentering the window model.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_take_successor_changes(
+    model: &mut WindowModel,
+    on_change: unsafe extern "C" fn(tab_id: u64, successor: u64),
+) {
+    abort_on_panic(|| {
+        for (tab_id, successor) in model.take_successor_changes() {
+            // SAFETY: The caller supplies the callback.
+            unsafe { on_change(tab_id, successor.unwrap_or(0)) };
+        }
+    });
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_placement(
     model: &WindowModel,
@@ -3780,6 +3800,7 @@ pub extern "C" fn web_extensions_window_model_placement(
         };
         *placement = FfiPlacement {
             window_id: found.window_id,
+            successor_tab_id: model.successor_of(tab_id).unwrap_or(0),
             opener_tab_id: model.opener_of(tab_id).unwrap_or(0),
             last_accessed: model.last_accessed(tab_id).milliseconds_since_epoch(),
             index: found.index,
@@ -4077,7 +4098,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
     arguments_json: FfiBytes,
     tabs: *const FfiTab,
     tab_count: usize,
-    model: &WindowModel,
+    model: &mut WindowModel,
     sender_tab_id: u64,
     sender_window_id: u64,
     ctx: *mut c_void,
@@ -4296,6 +4317,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 muted,
                 auto_discardable,
                 opener,
+                successor,
                 pinned,
             }) => {
                 action.kind = FfiTabsActionKind::Update;
@@ -4305,11 +4327,18 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.active = active_of(*active);
                 action.muted = active_of(*muted);
                 action.auto_discardable = active_of(*auto_discardable);
+                if let Some(successor) = successor {
+                    let id = match successor {
+                        tabs::RelatedTabChange::Set(id) => Some(*id),
+                        tabs::RelatedTabChange::Clear => None,
+                    };
+                    model.set_successor(*tab_id, id);
+                }
                 if let Some(opener) = opener {
                     action.set_opener = true;
                     action.opener_tab_id = match opener {
-                        tabs::OpenerChange::Set(id) => *id,
-                        tabs::OpenerChange::Clear => 0,
+                        tabs::RelatedTabChange::Set(id) => *id,
+                        tabs::RelatedTabChange::Clear => 0,
                     };
                 }
                 if let Some((pinned, key)) = pinned {

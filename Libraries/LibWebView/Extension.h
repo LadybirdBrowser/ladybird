@@ -273,6 +273,7 @@ struct ExtensionTabSharingState {
 // A tab, as the Hub describes it to the tabs API of extensions.
 struct ExtensionTab {
     u64 id { 0 };
+    u64 successor_tab_id { 0 };
     u64 opener_tab_id { 0 };
     // The position of the tab in its window.
     u32 index { 0 };
@@ -619,7 +620,7 @@ public:
     // Runs the function of the tabs API, or of the windows API under its qualified name, that a document of the
     // extension called, with its arguments as a JSON array, given the tabs in the order of their windows and places,
     // the windows, and the tab of the document, if it is in one.
-    ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, FFI::WindowModel const& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id = {}) const;
+    ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, FFI::WindowModel& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id = {}) const;
     String tab_json(ExtensionTab const&) const;
     // The JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension sees any of them.
     Optional<String> tab_updated_event_arguments(ExtensionTab const&, ExtensionTabChanges) const;

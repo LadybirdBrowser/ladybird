@@ -1079,6 +1079,12 @@ void HubConnection::view_activate_tab_and_window(u64 view_id)
         view->on_activate_tab_and_window();
 }
 
+void HubConnection::view_set_tab_successor(u64 view_id, Optional<u64> successor_id)
+{
+    if (auto* view = RemoteView::find(view_id))
+        view->set_tab_successor(successor_id);
+}
+
 void HubConnection::view_discard(u64 view_id)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_discard)

@@ -154,6 +154,7 @@ pub enum MuteReason<'a> {
 pub struct Tab<'a> {
     pub id: u64,
     pub opener_tab_id: Option<u64>,
+    pub successor_tab_id: Option<u64>,
     /// The position of the tab in its window.
     pub index: u32,
     pub window_id: u64,
@@ -320,7 +321,7 @@ pub enum SourceTab {
 }
 
 #[derive(Debug, PartialEq)]
-pub enum OpenerChange {
+pub enum RelatedTabChange {
     Set(u64),
     Clear,
 }
@@ -350,7 +351,8 @@ pub enum Action {
         load_replace: bool,
         muted: Option<bool>,
         auto_discardable: Option<bool>,
-        opener: Option<OpenerChange>,
+        opener: Option<RelatedTabChange>,
+        successor: Option<RelatedTabChange>,
         pinned: Option<(bool, u64)>,
     },
     Ui(UiRequest),
@@ -851,10 +853,13 @@ impl TabAccess {
         for key in UNASSIGNED_TAB_IDS {
             object.insert(key.to_owned(), json!(-1));
         }
-        // NB: The browser has no reader mode and keeps no successor of a tab.
+        // NB: The browser has no reader mode.
         object.insert("isArticle".to_owned(), json!(false));
         object.insert("isInReaderMode".to_owned(), json!(false));
-        object.insert("successorTabId".to_owned(), json!(-1));
+        object.insert(
+            "successorTabId".to_owned(),
+            tab.successor_tab_id.map_or(json!(-1), Value::from),
+        );
         object.insert("incognito".to_owned(), json!(tab.incognito));
         object.insert("cookieStoreId".to_owned(), json!(cookies::store_id(tab.incognito)));
         object.insert(
@@ -1180,13 +1185,28 @@ impl TabAccess {
                     .transpose()?;
                 let opener = match update_properties.get("openerTabId") {
                     None | Some(Value::Null) => None,
-                    Some(id) if id.as_i64() == Some(-1) => Some(OpenerChange::Clear),
+                    Some(id) if id.as_i64() == Some(-1) => Some(RelatedTabChange::Clear),
                     Some(id) => {
                         let opener = find(tab_id_of(id)?)?;
                         if opener.window_id != tab.window_id {
                             return Err("Opener tab must be in the same window as the tab being updated".to_owned());
                         }
-                        Some(OpenerChange::Set(opener.id))
+                        Some(RelatedTabChange::Set(opener.id))
+                    }
+                };
+                let successor = match update_properties.get("successorTabId") {
+                    None | Some(Value::Null) => None,
+                    Some(id) if id.as_i64() == Some(-1) => Some(RelatedTabChange::Clear),
+                    Some(id) => {
+                        let id = tab_id_of(id)?;
+                        let successor = tabs
+                            .iter()
+                            .find(|other| other.id == id)
+                            .ok_or("Invalid successorTabId")?;
+                        if successor.window_id != tab.window_id {
+                            return Err("Successor tab must be in the same window as the tab being updated".to_owned());
+                        }
+                        Some(RelatedTabChange::Set(successor.id))
                     }
                 };
                 // NB: Only the UI pins tabs, so a tab in a window that no UI reported cannot be pinned. The UI gets the
@@ -1212,6 +1232,7 @@ impl TabAccess {
                     muted: optional_bool(update_properties, "muted")?,
                     auto_discardable: optional_bool(update_properties, "autoDiscardable")?,
                     opener,
+                    successor,
                     pinned,
                 })
             }
@@ -2033,6 +2054,7 @@ mod tests {
                 load_replace: false,
                 auto_discardable: None,
                 opener: None,
+                successor: None,
                 pinned: None,
             })
         );
@@ -2046,6 +2068,7 @@ mod tests {
                 load_replace: false,
                 auto_discardable: None,
                 opener: None,
+                successor: None,
                 pinned: None,
             })
         );

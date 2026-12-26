@@ -265,6 +265,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
     auto state = state_of(view);
     return {
         .id = view.view_id(),
+        .successor_tab_id = placement.successor_tab_id,
         .opener_tab_id = placement.opener_tab_id,
         .index = placement.index,
         .window_id = placement.window_id,
@@ -470,10 +471,26 @@ static void send_window_to_background_pages()
     });
 }
 
+static NeverDestroyed<TabSuccessorHandler> s_ui_tab_successor_handler;
+
+void set_ui_tab_successor_handler(TabSuccessorHandler handler)
+{
+    *s_ui_tab_successor_handler = move(handler);
+}
+
+static void send_changed_successors()
+{
+    FFI::web_extensions_window_model_take_successor_changes(&window_model(), [](u64 tab_id, u64 successor) {
+        if (*s_ui_tab_successor_handler)
+            (*s_ui_tab_successor_handler)(tab_id, successor ? Optional<u64> { successor } : Optional<u64> {});
+    });
+}
+
 // What the Hub does as the placement of tabs changes, with the events of the change.
 static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverEvents when = DeliverEvents::Now)
 {
     schedule_tick();
+    send_changed_successors();
     for (auto const& event : events) {
         using Kind = FFI::FfiPlacementEventKind;
         if (s_an_extension_is_loaded && first_is_one_of(event.kind, Kind::WindowCreated, Kind::WindowRemoved, Kind::TabCreated, Kind::TabRemoved)) {
@@ -1715,6 +1732,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     }
 
     auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);
+    send_changed_successors();
     // NB: A tab that a page opened is named in other events, as of webNavigation, before the UI reports its window, so a
     //     call that names such a tab runs again once it is placed or gone. That is soon, as a tab that the UI does not
     //     report gets a window of its own. A call that also names an ID of no such tab fails at once.

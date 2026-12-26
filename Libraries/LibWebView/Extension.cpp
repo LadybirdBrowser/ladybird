@@ -1274,6 +1274,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
 {
     return {
         .id = tab.id,
+        .successor_tab_id = tab.successor_tab_id,
         .opener_tab_id = tab.opener_tab_id,
         .index = tab.index,
         .window_id = tab.window_id,
@@ -1314,7 +1315,7 @@ static Vector<FFI::FfiTab> ffi_tabs_of(ReadonlySpan<ExtensionTab> tabs, bool pri
     return ffi_tabs;
 }
 
-ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, FFI::WindowModel const& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id) const
+ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, FFI::WindowModel& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension) {
