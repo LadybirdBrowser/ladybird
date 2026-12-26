@@ -101,6 +101,8 @@ void RemoteView::retry_opening_view()
         return;
     m_initial_state_to_open_view_with.clear();
     s_views.set(m_view_id, this);
+    if (m_allow_scripts_to_close)
+        HubConnection::the().async_view_allow_scripts_to_close(view_id());
     if (m_pinned)
         HubConnection::the().async_view_set_pinned(view_id(), true);
     if (m_current_tab_of_window)
@@ -318,6 +320,13 @@ void RemoteView::release_backing_store_to_page(u64 page_id, i32 bitmap_id)
 {
     if (auto* hub = HubConnection::the_if_connected())
         hub->async_release_backing_store(page_id, bitmap_id);
+}
+
+void RemoteView::allow_scripts_to_close()
+{
+    m_allow_scripts_to_close = true;
+    if (m_view_id != 0)
+        HubConnection::the().async_view_allow_scripts_to_close(view_id());
 }
 
 void RemoteView::set_pinned(bool pinned)
