@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = new URL(await server.createEcho("GET", "/script-that-rejects-promises.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `
+                window.crossOrigin = {
+                    fail() { throw "secret"; },
+                    call(callback) { callback(); },
+                    reject(value) { Promise.reject(value); },
+                    rejectInExecutor() { new Promise((resolve, reject) => reject("secret")); },
+                    throwInExecutor() { new Promise(() => { throw "secret"; }); },
+                    throwInAsyncFunction() { (async () => { throw "secret"; })(); },
+                    throwAfterAwait() { (async () => { await 0; throw "secret"; })(); },
+                    rejectInTimer() { setTimeout(() => { Promise.reject("secret"); }); },
+                    rejectInEval() { (0, eval)("Promise.reject('secret')"); },
+                    callInAsyncFunction(callback) { (async () => { callback(); })(); },
+                    handle(promise) { promise.catch(() => {}); },
+                };
+            `,
+        }));
+        url.hostname = uniqueLocalhostHostname("muted-rejections");
+        await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = url;
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.append(script);
+        });
+
+        const pageFail = () => { throw "page"; };
+        const cases = {
+            "Promise.reject()": () => crossOrigin.reject("secret"),
+            "reject function": () => crossOrigin.rejectInExecutor(),
+            "throw in an executor": () => crossOrigin.throwInExecutor(),
+            "throw in an async function": () => crossOrigin.throwInAsyncFunction(),
+            "throw after an await": () => crossOrigin.throwAfterAwait(),
+            "timer": () => crossOrigin.rejectInTimer(),
+            "eval": () => crossOrigin.rejectInEval(),
+            "async function that calls a page function": () => crossOrigin.callInAsyncFunction(pageFail),
+            "reject function of the page": () => { new Promise((resolve, reject) => crossOrigin.call(reject)); },
+            "reaction of the page's promise": () => { Promise.resolve("secret").then(crossOrigin.reject); },
+
+            "Promise.reject() by the page": () => { Promise.reject("page"); },
+            "async function of the page": () => { (async () => crossOrigin.fail())(); },
+            "async function of the page, after an await": () => { (async () => { await 0; crossOrigin.fail(); })(); },
+
+            "handled by the cross-origin script at once": () => crossOrigin.handle(Promise.reject("page")),
+            "handled by the cross-origin script later": () => {
+                const promise = Promise.reject("page");
+                setTimeout(() => crossOrigin.handle(promise));
+            },
+            "handled by the page later": () => {
+                const promise = Promise.reject("page");
+                setTimeout(() => promise.catch(() => {}));
+            },
+        };
+
+        const events = [];
+        addEventListener("unhandledrejection", event => {
+            event.preventDefault();
+            events.push(`unhandledrejection with ${event.reason}`);
+        });
+        addEventListener("rejectionhandled", event => events.push(`rejectionhandled with ${event.reason}`));
+        for (const [name, start] of Object.entries(cases)) {
+            events.length = 0;
+            start();
+            await timeout(50);
+            println(`${name}: ${events.join(", ") || "no event"}`);
+        }
+    });
+</script>

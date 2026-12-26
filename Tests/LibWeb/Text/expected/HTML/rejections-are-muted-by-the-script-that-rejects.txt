@@ -1,0 +1,16 @@
+Promise.reject(): no event
+reject function: no event
+throw in an executor: no event
+throw in an async function: no event
+throw after an await: no event
+timer: no event
+eval: no event
+async function that calls a page function: no event
+reject function of the page: no event
+reaction of the page's promise: no event
+Promise.reject() by the page: unhandledrejection with page
+async function of the page: unhandledrejection with secret
+async function of the page, after an await: unhandledrejection with secret
+handled by the cross-origin script at once: no event
+handled by the cross-origin script later: unhandledrejection with page
+handled by the page later: unhandledrejection with page, rejectionhandled with page
