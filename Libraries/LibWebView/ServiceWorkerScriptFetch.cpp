@@ -311,7 +311,7 @@ void ServiceWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infras
 void ServiceWorkerScriptFetch::read_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body)
 {
     auto const& record = *response;
-    read_delivered_body(record, body, [weak_this = make_weak_ptr(), response = move(response)](Optional<ByteBuffer> body_bytes) mutable {
+    read_delivered_body(record, body, maximum_worker_script_size, [weak_this = make_weak_ptr(), response = move(response)](Optional<ByteBuffer> body_bytes) mutable {
         auto self = weak_this.strong_ref();
         if (self && !self->m_cancelled)
             self->process_response_consume_body(move(response), move(body_bytes));
