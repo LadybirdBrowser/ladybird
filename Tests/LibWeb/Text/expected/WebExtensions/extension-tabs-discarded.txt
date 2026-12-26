@@ -1,0 +1,13 @@
+created: Saved tab, discarded true, active false, status complete
+onCreated: true, get: true
+in discarded: true, in loaded: false
+still discarded after muting: true
+discard again: undefined
+requests before activation: 0
+activate: Loaded, discarded false, events false/false
+in discarded: false, in loaded: true
+default title is URL: true
+reload: Loaded, discarded false, events false/false
+replace: Loaded, discarded false, events false/false
+duplicate: Loaded, discarded false, original discarded true
+requests: 4, only intended URL: true

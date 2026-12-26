@@ -404,6 +404,7 @@ struct Hub::TranslationTarget {
 struct Hub::ViewState {
     URL::URL url;
     URL::URL displayed_url;
+    Optional<URL::URL> deferred_first_load;
     Utf16String title;
     String handle;
     bool is_loading;
