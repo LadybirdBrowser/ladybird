@@ -104,6 +104,32 @@
         }
     }
     report(`runtime.nothing: ${typeof browser.runtime.nothing}`);
+    for (const [name, ...args] of [
+        ["runtime.getVersion", null],
+        ["runtime.getURL", "icon.png", {}],
+        ["extension.getURL", "icon.png", null],
+        ["extension.getBackgroundPage", undefined],
+        ["i18n.getUILanguage", "en"],
+        ["runtime.getBackgroundPage", {}],
+        ["runtime.getBrowserInfo", {}],
+        ["runtime.getPlatformInfo", null, null],
+        ["extension.isAllowedIncognitoAccess", true],
+        ["extension.isAllowedFileSchemeAccess", false],
+        ["i18n.getAcceptLanguages", {}],
+        ["i18n.getPreferredSystemLanguages", {}],
+        ["management.getSelf", "an-id"],
+    ]) {
+        const [namespace, method] = name.split(".");
+        try {
+            await browser[namespace][method](...args);
+            report(`${name} accepted extra arguments`);
+        } catch {
+            report(`${name} rejected extra arguments`);
+        }
+    }
+    const withNull = await browser.runtime.getBrowserInfo(null);
+    const withUndefined = await browser.i18n.getAcceptLanguages(undefined);
+    report(`omitted callbacks: ${withNull.name}, languages: ${withUndefined.length > 0}`);
     const browserInfo = await browser.runtime.getBrowserInfo();
     report(
         `runtime.getBrowserInfo(): ${browserInfo.name}, ${browserInfo.vendor}, version: ${browserInfo.version.length > 0}`
