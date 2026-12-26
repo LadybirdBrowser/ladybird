@@ -2579,6 +2579,15 @@ impl Internals {
         Ok(ask(cx, "click-action", id))
     }
 
+    pub(crate) fn set_extension_pinned<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        id: Utf16String,
+        pinned: bool,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(ask(cx, if pinned { "pin-action" } else { "unpin-action" }, id))
+    }
+
     pub(crate) fn extension_omnibox_for_testing<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,

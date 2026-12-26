@@ -274,6 +274,7 @@
     const onOmniboxInputEntered = makeEvent();
     const onDeleteSuggestion = makeEvent();
     const onActionClicked = makeEvent();
+    const onUserSettingsChanged = makeEvent();
     const onPanelOpened = makeEvent();
     const onPanelClosed = makeEvent();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
@@ -1663,6 +1664,10 @@
         }
         if (text === "commands.onChanged") {
             dispatchJSONEvent(onCommandChanged, json);
+            return;
+        }
+        if (text === "action.onUserSettingsChanged") {
+            dispatchJSONEvent(onUserSettingsChanged, json);
             return;
         }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
@@ -5063,8 +5068,7 @@
             true,
             hubFunction("getUserSettings", atMostArguments(`${namespaceName}.getUserSettings`, 0))
         );
-        // FIXME: Fire onUserSettingsChanged as the user puts the button in the toolbar or takes it out.
-        if (namespaceName === "action") action.onUserSettingsChanged = makeEvent().event;
+        if (namespaceName === "action") action.onUserSettingsChanged = onUserSettingsChanged.event;
         return action;
     }
 

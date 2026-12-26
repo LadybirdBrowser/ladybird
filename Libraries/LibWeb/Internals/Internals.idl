@@ -527,6 +527,8 @@ interface Internals {
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
     Promise<DOMString> clickExtensionAction(DOMString id);
+    // Pins the extension's button to the toolbar or unpins it, as the user would.
+    Promise<DOMString> setExtensionPinned(DOMString id, boolean pinned);
     Promise<DOMString> extensionOmniboxForTesting(DOMString action, DOMString query);
     // Resolves with what the toolbar button of the extension with the ID shows for the tab of this page, as JSON.
     Promise<DOMString> extensionActionState(DOMString id);

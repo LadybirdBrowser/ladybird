@@ -15,6 +15,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/Settings.h>
+#include <LibWebView/WebContentPage.h>
 #include <RustFFI.h>
 
 namespace WebView {
@@ -108,9 +109,21 @@ bool ExtensionRegistry::is_pinned_to_toolbar(StringView id) const
 
 ErrorOr<void, String> ExtensionRegistry::set_pinned_to_toolbar(StringView id, bool pinned)
 {
+    auto was_pinned = is_pinned_to_toolbar(id);
     String error;
     if (!FFI::web_extensions_registry_set_pinned_to_toolbar(m_registry, bytes_of(id), pinned, &error, set_error))
         return error;
+    if (was_pinned == pinned)
+        return {};
+
+    // https://developer.chrome.com/docs/extensions/reference/api/action#event-onUserSettingsChanged
+    auto extension = find_by_id(id);
+    if (!extension || extension->action_namespace() != "action"sv)
+        return {};
+    JsonObject settings;
+    settings.set("isOnToolbar"sv, pinned);
+    auto arguments = MUST(String::formatted("[{}]", settings.serialized()));
+    WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "action.onUserSettingsChanged"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return {};
 }
 
