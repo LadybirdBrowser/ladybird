@@ -467,8 +467,8 @@ void add_extension_menus(QMenu& menu, RemoteView& view, ExtensionMenuLocation lo
             hub->async_view_hide_extension_menu(view_id, request_id);
         if (auto* view = RemoteView::find(view_id); view && view->extension_menu_request_id == request_id)
             view->on_refresh_extension_menu = nullptr;
-        // The tab strip reuses its QMenu. Drop the extension entries before the next opening.
-        if (location == ExtensionMenuLocation::Tab)
+        // The tab strip and the Extensions button reuse their QMenu. Drop the entries before the next opening.
+        if (location == ExtensionMenuLocation::Tab || location == ExtensionMenuLocation::Tools)
             remove_extension_actions(menu, menu.actions().sliced(start));
     };
     QObject::connect(&menu, &QMenu::aboutToHide, &menu, move(on_hide), Qt::SingleShotConnection);

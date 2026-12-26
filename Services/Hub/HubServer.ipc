@@ -202,6 +202,7 @@ endpoint HubServer
     view_copy_context_menu_image(u64 view_id) =|
     view_bookmark_menu_items(u64 view_id, u64 request_id, String bookmark_id) => (Vector<WebView::ExtensionMenu> menus)
     view_tab_menu_items(u64 view_id, u64 request_id) => (Vector<WebView::ExtensionMenu> menus)
+    view_tools_menu_items(u64 view_id, u64 request_id) => (Vector<WebView::ExtensionMenu> menus)
     view_click_extension_menu_item(u64 view_id, u64 item_id, u32 modifiers) =|
     view_hide_extension_menu(u64 view_id, u64 request_id) =|
     view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate) =|

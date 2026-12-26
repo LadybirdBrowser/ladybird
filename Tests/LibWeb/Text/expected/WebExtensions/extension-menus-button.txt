@@ -26,6 +26,11 @@ tab: This tab
 click This tab: ""
 onClicked: {"menuItemId":"tab","editable":false,"modifiers":[],"button":0}, tab: true
 action clicks: none
+tools: Run extension
+    shown: {"menuIds":["tools"],"contexts":["tools_menu"],"editable":false}
+click Run extension: ""
+onClicked: {"menuItemId":"tools","editable":false,"modifiers":[],"button":0}, tab: true
+action clicks: same tab
 button before update: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
     of other extensions: false
     shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}

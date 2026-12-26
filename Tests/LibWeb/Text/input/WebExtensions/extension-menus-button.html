@@ -37,7 +37,7 @@
                 if (answer) return;
                 const { clicked, tabIsNumber, action } = await nextMessage(message => message.clicked !== undefined);
                 println(`onClicked: ${JSON.stringify(clicked)}, tab: ${tabIsNumber}`);
-                if (title === "Child" || title === "This tab") println(`action clicks: ${action.join() || "none"}`);
+                if (title === "Child" || title === "This tab" || title === "Run extension") println(`action clicks: ${action.join() || "none"}`);
             };
 
             const hidden = async label => {
@@ -60,6 +60,10 @@
             await click(await items("button after clicks", { buttonOf: id }), "Child");
             // The context menu of a tab does not include items registered for "page" or "all".
             await click(await items("tab", { tabMenu: true }), "This tab");
+            // The browser's tools menu is also separate from "all".
+            const tools = await items("tools", { toolsMenu: true });
+            if (tools.some(item => item.extension === id && item.title === "Run extension"))
+                await click(tools, "Run extension");
             const beforeUpdate = await items("button before update", { buttonOf: id });
             await run("update");
             await items("before refresh");

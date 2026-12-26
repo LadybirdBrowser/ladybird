@@ -47,6 +47,13 @@ const commands = {
             documentUrlPatterns: ["https://other.example/*"],
         });
         await create({ id: "all", title: "All", contexts: ["all"] });
+        await create({ id: "tools", title: "Run extension", contexts: ["tools_menu"], command: "_execute_action" });
+        await create({
+            id: "other-tool",
+            title: "Other site tool",
+            contexts: ["tools_menu"],
+            documentUrlPatterns: ["https://other.example/*"],
+        });
         await create({ id: "browser-action", title: "Browser action", contexts: ["browser_action"] });
         await create({ id: "seventh", title: "Seventh", contexts: ["action"] });
         const error = await new Promise(resolve =>

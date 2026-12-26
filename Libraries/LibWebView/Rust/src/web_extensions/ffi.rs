@@ -1629,6 +1629,7 @@ fn menu_context<'a>(json: &'a Value, extension: &FfiExtension) -> Option<MenuCon
         location: match string("location") {
             Some("button") => MenuLocation::Button,
             Some("tab") => MenuLocation::Tab,
+            Some("tools") => MenuLocation::Tools,
             _ => MenuLocation::Page,
         },
         view_type: string("viewType"),
@@ -1653,7 +1654,7 @@ fn offers_items_in(extension: &FfiExtension, context: &MenuContext) -> bool {
     match context.location {
         MenuLocation::Bookmark(_) => extension.extension.manifest.permissions.has("bookmarks"),
         MenuLocation::Page => offers_items_on(extension, context.page_url),
-        MenuLocation::Button | MenuLocation::Tab => true,
+        MenuLocation::Button | MenuLocation::Tab | MenuLocation::Tools => true,
     }
 }
 

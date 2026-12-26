@@ -81,20 +81,14 @@ const BUTTON_CONTEXT: u16 = 1 << 8;
 /// The menu of a tab in the tab strip. "all" does not include this context.
 const TAB_CONTEXT: u16 = 1 << 9;
 const BOOKMARK_CONTEXT: u16 = 1 << 10;
+const TOOLS_CONTEXT: u16 = 1 << 11;
 
 /// The most top-level items of the extension that the menu of its toolbar button shows, as other browsers show.
 const MAX_BUTTON_TOP_LEVEL_ITEMS: usize = 6;
 
 /// The contexts that the other browser takes, but that no menu of this browser is for, so an item for them alone is
 /// never shown.
-const OTHER_CONTEXTS: [&str; 6] = [
-    "action",
-    "browser_action",
-    "page_action",
-    "password",
-    "tools_menu",
-    "launcher",
-];
+const OTHER_CONTEXTS: [&str; 5] = ["action", "browser_action", "page_action", "password", "launcher"];
 
 #[derive(Clone, Debug)]
 struct Item {
@@ -123,6 +117,7 @@ pub enum MenuLocation<'a> {
     Page,
     Button,
     Tab,
+    Tools,
     Bookmark(&'a str),
 }
 
@@ -130,7 +125,7 @@ pub enum MenuLocation<'a> {
 #[derive(Debug, Default)]
 pub struct MenuContext<'a> {
     pub location: MenuLocation<'a>,
-    /// The view containing the document. The browser's own tab, bookmark and button menus have none.
+    /// The view containing the document. The browser's own menus have none.
     pub view_type: Option<&'a str>,
     /// The document that overrode its menu to point to a tab or bookmark.
     pub original_view_url: Option<&'a str>,
@@ -166,6 +161,7 @@ impl MenuContext<'_> {
         match self.location {
             MenuLocation::Button => return BUTTON_CONTEXT,
             MenuLocation::Tab => return TAB_CONTEXT,
+            MenuLocation::Tools => return TOOLS_CONTEXT,
             MenuLocation::Bookmark(_) => return BOOKMARK_CONTEXT,
             MenuLocation::Page => {}
         }
@@ -417,6 +413,8 @@ impl ExtensionMenus {
                     item.contexts |= BUTTON_CONTEXT;
                 } else if name == "tab" {
                     item.contexts |= TAB_CONTEXT;
+                } else if name == "tools_menu" {
+                    item.contexts |= TOOLS_CONTEXT;
                 } else if name == "bookmark" {
                     item.contexts |= BOOKMARK_CONTEXT;
                 } else if let Some((_, bit)) = CONTEXTS.iter().find(|(context, _)| *context == name) {
@@ -730,6 +728,7 @@ impl ExtensionMenus {
         let mut contexts = Vec::new();
         match context.location {
             MenuLocation::Tab => contexts.push("tab"),
+            MenuLocation::Tools => contexts.push("tools_menu"),
             MenuLocation::Bookmark(_) => contexts.push("bookmark"),
             MenuLocation::Button => contexts.extend([self.button_context, "all"]),
             MenuLocation::Page => {

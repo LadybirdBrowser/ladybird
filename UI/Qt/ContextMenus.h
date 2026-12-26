@@ -23,6 +23,7 @@ enum class ExtensionMenuLocation {
     Button,
     Tab,
     Bookmark,
+    Tools,
 };
 
 u64 allocate_browser_menu_request_id();
