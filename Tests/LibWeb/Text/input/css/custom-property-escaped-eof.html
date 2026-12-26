@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<span id="target"></span>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        const target = document.getElementById("target");
+        for (const value of [
+            "\\",
+            "foo\\",
+            "foo\\\\",
+            "foo\\\\\\",
+            "#id\\",
+            "@name\\",
+            "1unit\\",
+            "url(foo\\",
+            '"foo\\',
+            'url("foo\\',
+            'func("foo\\',
+            "a[b\\",
+        ]) {
+            sheet.replaceSync("span { --x: " + value);
+            target.style.cssText = "--x: " + value;
+            const declaration = target.style.getPropertyValue("--x");
+            target.style.removeProperty("--x");
+            target.style.setProperty("--x", value);
+            println(JSON.stringify([
+                value,
+                sheet.cssRules[0].style.getPropertyValue("--x"),
+                declaration,
+                target.style.getPropertyValue("--x"),
+                getComputedStyle(target).getPropertyValue("--x"),
+            ]));
+        }
+    });
+</script>
