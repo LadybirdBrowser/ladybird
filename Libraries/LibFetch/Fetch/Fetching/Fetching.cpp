@@ -1022,7 +1022,11 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
             response->set_status_message("OK"sv);
 
             // 3. Set response’s body to bodyWithType’s body.
-            response->set_body(Infrastructure::byte_sequence_as_response_body(blob_bytes));
+            // AD-HOC: The body stays null for a caller that takes it from the blob URL entry.
+            if (fetch_params.caller_takes_body_from_blob_url_entry())
+                response->set_body_sizes(0, full_length);
+            else
+                response->set_body(Infrastructure::byte_sequence_as_response_body(blob_bytes));
 
             // 4. Set response’s header list to « (`Content-Length`, serializedFullLength), (`Content-Type`, type) ».
             auto content_length_header = HTTP::Header::isomorphic_encode("Content-Length"sv, serialized_full_length);

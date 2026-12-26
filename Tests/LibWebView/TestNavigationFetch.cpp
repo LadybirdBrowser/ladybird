@@ -801,7 +801,7 @@ TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)
     EXPECT(clients.sites.is_empty());
 }
 
-TEST_CASE(the_hub_bounds_local_shared_worker_scripts_before_delivering_the_response)
+TEST_CASE(the_hub_bounds_shared_worker_files_and_leaves_blobs_in_their_entries)
 {
     Test::HeadlessTestEnvironment environment { "TestLocalSharedWorkerScripts"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
@@ -810,7 +810,7 @@ TEST_CASE(the_hub_bounds_local_shared_worker_scripts_before_delivering_the_respo
     auto origin = origin_of("http://a.test/"sv);
     (void)give_active_document(traversable, origin);
 
-    auto check = [&](StringView url, bool expect_error) {
+    auto fetch_script = [&](StringView url) {
         auto request = Request::create();
         request->set_url_list({ URL::Parser::basic_parse(url).release_value() });
         request->set_destination(Request::Destination::SharedWorker);
@@ -821,19 +821,19 @@ TEST_CASE(the_hub_bounds_local_shared_worker_scripts_before_delivering_the_respo
         Clients clients;
         auto loader = clients.loader(NetworkLoader::ContentBlocking::Disabled, MayReadLocalFile::Yes);
         auto outcome = make_ref_counted<Outcome>();
-        auto fetch = WebView::fetch(session, move(request), loader, FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed, recording(outcome));
+        auto fetch = WebView::fetch(session, move(request), loader, FetchController::ResponseBody::LeftAtSource, FetchController::ManualRedirects::NotProcessed, recording(outcome));
         spin_until([&] { return outcome->responses.size() == 1; });
-        EXPECT_EQ(outcome->responses[0]->is_network_error(), expect_error);
+        return outcome->responses[0];
     };
 
     Test::TemporaryDirectory directory { "TestLocalSharedWorkerScripts"sv };
     auto path = directory.path().append("worker.js"sv).string();
     for (auto size : { 1uz, WebView::maximum_worker_script_size + 1 }) {
-        auto expect_error = size > WebView::maximum_worker_script_size;
         auto file = TRY_OR_FAIL(Core::File::open(path, Core::File::OpenMode::Write));
         TRY_OR_FAIL(file->truncate(size));
         file->close();
-        check(ByteString::formatted("file://{}", path), expect_error);
+        auto file_response = fetch_script(ByteString::formatted("file://{}", path));
+        EXPECT_EQ(file_response->is_network_error(), size > WebView::maximum_worker_script_size);
 
         auto data = TRY_OR_FAIL(Core::AnonymousBuffer::create_with_size(size));
         Web::FileAPI::SerializedBlobURLEntry entry {
@@ -842,7 +842,10 @@ TEST_CASE(the_hub_bounds_local_shared_worker_scripts_before_delivering_the_respo
             .environment_policy_container = {},
         };
         auto url = session.blob_url_store->add_an_entry(move(entry), origin, WeakPtr<WebView::WebContentClient> {}).url.to_utf8();
-        check(url.bytes_as_string_view(), expect_error);
+        auto blob_response = fetch_script(url.bytes_as_string_view());
+        EXPECT(!blob_response->is_network_error());
+        EXPECT(!blob_response->body().has_value());
+        EXPECT_EQ(blob_response->body_info().decoded_size, size);
     }
 }
 

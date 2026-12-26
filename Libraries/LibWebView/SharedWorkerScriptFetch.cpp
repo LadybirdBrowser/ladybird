@@ -60,7 +60,7 @@ NonnullRefPtr<SharedWorkerScriptFetch> SharedWorkerScriptFetch::start(BrowsingSe
         if (auto fetch = weak_fetch.strong_ref())
             fetch->handle_fetch(*request, move(on_complete));
     };
-    script_fetch->m_fetch = WebView::fetch(session, move(request), move(network_loader), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
+    script_fetch->m_fetch = WebView::fetch(session, move(request), move(network_loader), FetchController::ResponseBody::LeftAtSource, FetchController::ManualRedirects::NotProcessed,
         {
             .process_response = move(process_response),
             .on_violation = move(on_violation),
@@ -173,6 +173,17 @@ void SharedWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infrast
             if (auto self = weak_this.strong_ref(); self && !self->m_cancelled)
                 self->process_response_consume_body(response, {});
         });
+        return;
+    }
+
+    if (auto const& entry = m_fetch->blob_url_entry(); entry.has_value()) {
+        auto data = entry->object.get<Web::FileAPI::SerializedBlobURLEntry::Blob>().data;
+        m_fetch->did_read_response_body(*response->unsafe_response());
+        // NB: The worker cannot tell an empty blob from one it failed to copy.
+        if (data.size() == 0)
+            process_response_consume_body(move(response), Core::AnonymousBuffer {});
+        else
+            process_response_consume_body(move(response), IPC::BufferCopiedOnReceipt { move(data) });
         return;
     }
 

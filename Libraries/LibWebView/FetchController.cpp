@@ -522,7 +522,8 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     // NB: The UI process keeps no registry of controllers, so the fetch has no controller token.
     auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), network_loader->loader_config());
     fetch_params->set_cross_origin_isolated_capability(cross_origin_isolated_capability);
-    fetch_params->set_has_response_body_transfer_lease(response_body == FetchController::ResponseBody::LeftInRequestServer);
+    fetch_params->set_has_response_body_transfer_lease(response_body != FetchController::ResponseBody::Delivered);
+    fetch_params->set_caller_takes_body_from_blob_url_entry(response_body == FetchController::ResponseBody::LeftAtSource);
     fetch_params->set_caller_processes_manual_redirects(manual_redirects == FetchController::ManualRedirects::Processed);
     auto controller = adopt_ref(*new FetchController(session, fetch_params, move(algorithms)));
     controller->m_network_loader = network_loader;
@@ -572,17 +573,10 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
 
     auto& url_list = request->url_list();
     for (size_t i = 0; i < url_list.size(); ++i) {
-        if (i == 0) {
-            auto entry = rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i], &controller->m_blob_content_script_precursor);
-            // NB: Scheme fetch copies the blob into the response body.
-            if (entry.has_value() && request->destination() == Web::Fetch::Infrastructure::Request::Destination::SharedWorker) {
-                if (auto const* blob = entry->object.get_pointer<Web::FileAPI::SerializedBlobURLEntry::Blob>(); blob && blob->data.size() > maximum_worker_script_size)
-                    entry.clear();
-            }
-            fetch_params->set_blob_url_entry(move(entry));
-        } else {
+        if (i == 0)
+            fetch_params->set_blob_url_entry(rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i], &controller->m_blob_content_script_precursor));
+        else
             (void)rebind_blob_url_entry(session.blob_url_store.ptr(), url_list[i]);
-        }
     }
 
     // 17. Run main fetch given fetchParams.

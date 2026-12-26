@@ -72,6 +72,9 @@ public:
     [[nodiscard]] bool caller_processes_manual_redirects() const { return m_caller_processes_manual_redirects; }
     void set_caller_processes_manual_redirects(bool value) { m_caller_processes_manual_redirects = value; }
 
+    [[nodiscard]] bool caller_takes_body_from_blob_url_entry() const { return m_caller_takes_body_from_blob_url_entry; }
+    void set_caller_takes_body_from_blob_url_entry(bool value) { m_caller_takes_body_from_blob_url_entry = value; }
+
     [[nodiscard]] Optional<FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_blob_url_entry; }
     void set_blob_url_entry(Optional<FileAPI::SerializedBlobURLEntry> blob_url_entry) { m_blob_url_entry = move(blob_url_entry); }
 
@@ -134,6 +137,8 @@ private:
     bool m_has_response_body_transfer_lease { false };
 
     bool m_caller_processes_manual_redirects { false };
+
+    bool m_caller_takes_body_from_blob_url_entry { false };
 
     // The blob URL entry of the request's URL, when that is a blob: URL, as it was when the fetch started.
     Optional<FileAPI::SerializedBlobURLEntry> m_blob_url_entry;
