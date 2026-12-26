@@ -1,0 +1,66 @@
+Ladybird keeps the extension popup open while its picker takes
+input, so the same page gets the selection or cancellation. The
+file-picker comparisons here are from source inspection only.
+
+Chrome’s ExtensionViewHost::RunFileChooser passes the request to
+FileSelectHelper, which gives the chooser the top-level window of
+the requesting view. ExtensionPopup::OnWidgetTreeActivated ignores
+activation of the popup’s descendants. Blink’s FileInputType handles
+the result in FilesChosen() or FileChooserCanceled().
+
+In Firefox, BasePopup.handleEvent() destroys a toolbar ViewPopup
+on ViewHiding. ExtensionPopups.sys.mjs has no special case for a
+file picker. On macOS, nsFilePicker::BeginPanelAsync opens a sheet
+when it has a parent window. Gecko’s nsFilePickerShownCallback::Done
+calls PickerClosed() before handling the result. That code alone
+doesn’t establish if the panel survives a native focus change.
+
+On macOS, WebKit’s extension action delegates the file picker to
+WebExtensionContext::runOpenPanel(), which returns the selected
+URLs or nil from the completion handler of an NSOpenPanel.
+
+Ladybird names the extension in a dialog from the popup itself.
+A confirmation from a loopback HTTP frame in an extension popup
+showed the frame’s origin, and the frame got the answer.
+
+In headless Chrome for Testing 154.0.8037.57 on macOS, an alert
+from the toolbar popup named the extension. An alert and a prompt
+from a cross-origin frame in the popup identified the frame by host
+and port. ChromeAppModalDialogManagerDelegate::GetTitle() uses the
+requesting origin to name the site or extension.
+
+With the offscreen plugin on macOS (Qt 6.12.1) and Linux (Qt 6.10.2),
+opening a QMessageBox hid the active popup. Deleting the popup then
+deleted the box without emitting finished(). On Linux an immediate
+click worked. Waiting 500ms lost both windows and the callback.
+Ladybird keeps the popup a tool window for the confirmation too.
+
+On Linux, closing a date picker as the popup faded out restored the
+popup window type and applied a deferred resize. Ladybird now skips
+both once the popup starts to fade. On macOS the window hides right
+away and a snapshot fades in its place.
+
+Ladybird shows a toolbar popup as soon as its page asks a question,
+even before the first paint. The dialog gets room for its controls
+and a scrollable message. When it closes, the popup takes the last
+size the page asked for. The input delay covers the dialog too.
+
+On macOS, a confirmation while the page loaded was visible after
+208ms in TestBrowserUI, down from 5,020ms. A 100x40 popup gave the
+message a 240px viewport, up from 0px. The next prompt got room for
+one line, with its field, checkbox and both buttons visible.
+
+In headless Chrome for Testing 154.0.8037.57 and Firefox 162.0.2
+on macOS, a 100x40 toolbar popup got a true answer to a 1,689-
+character confirmation. Both pages resumed after an alert during
+load. From the request to open the popup, the debugger reported the
+alert after 257ms in Chrome, and the dialog was accessible through
+Marionette after 33ms in Firefox. Neither measures screen paint.
+
+In Chromium, ExtensionHost::GetJavaScriptDialogManager() selects
+AppModalDialogManager. MessageBoxView puts the message in a scroll
+view. In Firefox, ViewPopup.attach() bounds the wait for the page
+to load, and nsGlobalWindowOuter::AlertOrConfirm() asks the prompt
+service. In WebKit, WebExtensionAction::popupSizeDidChange() can
+present the popup, and popupDidFinishDocumentLoad() schedules a
+timeout. The WebKit comparison is from source inspection only.
