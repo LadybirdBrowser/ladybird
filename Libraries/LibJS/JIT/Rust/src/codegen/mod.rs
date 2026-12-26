@@ -1436,14 +1436,22 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     /// Stores every register into the register dump in the locals, where
-    /// sites find the values in registers (see `RegisterDump`).
+    /// sites find the values in registers (see `RegisterDump`). Clobbers the
+    /// pinned scratch register.
     fn emit_register_dump(&mut self) {
+        // NB: The dump may be far from the stack pointer. Once the scratch register is in the dump, it holds the address
+        //     of the dump, so that the offsets of the other registers are small.
+        let base = self.pinned.scratch;
+        let base_slot = self.local_address(self.locals.dump + 8 * u32::from(base.0));
+        self.masm.store64(&base_slot, base);
+        let dump = self.local_address(self.locals.dump);
+        self.masm.load_effective_address(base, &dump);
         for encoding in 0..self.gpr_dump_count {
             let register = Gpr(encoding as u8);
-            if register == M::STACK_POINTER || M::SCRATCH_GPRS.contains(register) {
+            if register == M::STACK_POINTER || register == base || M::SCRATCH_GPRS.contains(register) {
                 continue;
             }
-            let address = self.local_address(self.locals.dump + 8 * encoding);
+            let address = StoreAddress::outside_heap(Address::new(base, 8 * encoding as i32));
             self.masm.store64(&address, register);
         }
         for encoding in 0..self.fpr_dump_count {
@@ -1451,7 +1459,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             if M::SCRATCH_FPRS.contains(register) {
                 continue;
             }
-            let address = self.local_address(self.locals.dump + 8 * (self.gpr_dump_count + encoding));
+            let address = StoreAddress::outside_heap(Address::new(base, 8 * (self.gpr_dump_count + encoding) as i32));
             self.masm.store_double(&address, register);
         }
     }
