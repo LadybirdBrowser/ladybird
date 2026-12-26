@@ -1,0 +1,24 @@
+Ladybird keeps an extension popup at its own zoom and limits its
+page to 800 by 600 or the room on screen. The browser window can
+be smaller than the popup.
+
+In Chrome for Testing 154.0.8037.57 and Firefox 162.0.2, on a 1600
+by 1100 screen, a 2000 by 2000 block -> an 800 by 600 viewport that
+scrolled to (1200, 1400). Long wrapping text -> 44 by 600 in Chrome
+and 800 by 600 in Firefox, both vertically scrollable. Changing the
+window from 1200 by 850 to 560 by 420 or the tab zoom from 100% to
+130% -> no change in popup size or content scale.
+
+With a 130% browser default, an 800 by 600 scrollable panel inside
+a page that hides overflow -> 800 by 600 CSS pixels in Firefox and
+615 by 461 in Chrome. Scrolling to the end put the button’s bottom
+at 578px in Firefox and 579px in Chrome. Ladybird follows Firefox
+so the button stays within reach. Gecko’s BasePopup.createBrowser()
+sets up a separate browser for the popup. Chromium’s ExtensionViewHost::
+ReadyToCommitNavigation() applies the default zoom to the popup.
+
+A 560 by 420 window on a 720 by 570 screen -> 528 by 450 for the
+block in Chrome and 800 by 600 in Firefox. Ladybird follows the
+screen constraint in Chromium’s ExtensionPopup::GetMaxBounds().
+WebKit’s WebExtensionAction::popupWebView() sets the macOS maximum
+to 800 by 600 (source inspection only).
