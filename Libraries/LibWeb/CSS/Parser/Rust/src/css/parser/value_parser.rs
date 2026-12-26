@@ -4,14 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::counter_style::normalized_counter_style_name;
 use crate::css::css_enums::{
     background_box, display_inside, display_outside, keyword, keyword_from_ascii_case_insensitive,
-    keyword_to_background_box, keyword_to_counter_style_name_keyword, keyword_to_cross_origin_modifier_value,
-    keyword_to_cursor_predefined, keyword_to_display_inside, keyword_to_display_outside,
-    keyword_to_referrer_policy_modifier_value, keyword_to_symbols_type, keyword_to_text_box_trim,
-    keyword_to_text_decoration_line, keyword_to_text_underline_position_horizontal,
-    keyword_to_text_underline_position_vertical, repetition, symbols_type, text_underline_position_horizontal,
-    text_underline_position_vertical,
+    keyword_to_background_box, keyword_to_cross_origin_modifier_value, keyword_to_cursor_predefined,
+    keyword_to_display_inside, keyword_to_display_outside, keyword_to_referrer_policy_modifier_value,
+    keyword_to_symbols_type, keyword_to_text_box_trim, keyword_to_text_decoration_line,
+    keyword_to_text_underline_position_horizontal, keyword_to_text_underline_position_vertical, repetition,
+    symbols_type, text_underline_position_horizontal, text_underline_position_vertical,
 };
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::{CssString, CssStringList};
@@ -3366,26 +3366,9 @@ fn parse_counter_style(_context: &ParseContext, value: &ComponentValue) -> Optio
         if !is_valid_custom_ident(identifier, &["none"]) {
             return None;
         }
-        let name = if keyword_from_ascii_case_insensitive(identifier)
-            .and_then(keyword_to_counter_style_name_keyword)
-            .is_some()
-        {
-            identifier
-                .iter()
-                .map(|&code_unit| {
-                    if (u16::from(b'A')..=u16::from(b'Z')).contains(&code_unit) {
-                        code_unit + u16::from(b'a' - b'A')
-                    } else {
-                        code_unit
-                    }
-                })
-                .collect::<Vec<_>>()
-        } else {
-            identifier.to_vec()
-        };
         return Some(StyleValueData::CounterStyle(StyleValueBox::new(CounterStylePayload {
             is_symbols: false,
-            name: CssString::from_utf16(&name),
+            name: normalized_counter_style_name(identifier),
             symbols_type: symbols_type::SYMBOLIC,
             symbols: CssStringList::from_strings(Vec::new()),
         })));
