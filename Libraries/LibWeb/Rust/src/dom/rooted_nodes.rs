@@ -143,8 +143,14 @@ impl<'a> RootedNodes<'a> {
 
     #[inline(never)]
     fn push_slow(&mut self, node: NodeRef) {
+        // OPTIMIZATION: A list is short-lived, so its first buffer has room for more nodes than that of a vector, which
+        //               saves most lists from moving to a larger one.
+        const FIRST_CAPACITY: usize = 16;
         // SAFETY: The core keeps the buffer the vector grows into, and the old one is not read again.
         let mut vector = unsafe { self.core.vector() };
+        if vector.capacity() == 0 {
+            vector.reserve_exact(FIRST_CAPACITY);
+        }
         vector.push(node);
         self.core.set_vector(vector);
     }
