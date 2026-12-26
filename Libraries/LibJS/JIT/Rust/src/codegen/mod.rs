@@ -942,13 +942,12 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let exit_index = record + record_bytes;
         let root_frame = exit_index + 8;
         let leave_control = root_frame + 8;
-        let dump = (leave_control + 8).next_multiple_of(16);
+        let after_words = leave_control + 8;
         let dump_bytes = if has_exits {
             8 * (self.gpr_dump_count + self.fpr_dump_count)
         } else {
             0
         };
-        let after_dump = (dump + dump_bytes).next_multiple_of(8);
         // NB: The words of the floating point registers follow those of the general purpose ones.
         let saved_floats = (0..self.graph.blocks.len())
             .flat_map(|block| self.graph.block_nodes(BlockId::from_index(block)))
@@ -964,13 +963,24 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             0
         };
         let spill_bytes = 8 * self.allocation.spill_slot_count;
+        // The spill slots come before the register dump, which only code that leaves uses: the nearer an offset is to the
+        // stack pointer, the shorter are the instructions on x86-64, and AArch64 pairs only reach 504 bytes.
         // Put the register saves next to the frame pointer on x86-64. Even in functions with
         // many spills, the repeated saves and restores then fit signed byte displacements.
-        let (saves, spills) = match M::ARCHITECTURE {
-            Architecture::X86_64 => (after_dump + spill_bytes, after_dump),
-            Architecture::AArch64 => (after_dump, after_dump + saves_bytes),
+        let (saves, spills, dump, size) = match M::ARCHITECTURE {
+            Architecture::X86_64 => {
+                let spills = after_words;
+                let dump = (spills + spill_bytes).next_multiple_of(16);
+                let saves = dump + dump_bytes;
+                (saves, spills, dump, saves + saves_bytes)
+            }
+            Architecture::AArch64 => {
+                let saves = after_words;
+                let spills = saves + saves_bytes;
+                let dump = (spills + spill_bytes).next_multiple_of(16);
+                (saves, spills, dump, dump + dump_bytes)
+            }
         };
-        let size = after_dump + saves_bytes + spill_bytes;
         self.locals = Locals {
             record,
             exit_index,
