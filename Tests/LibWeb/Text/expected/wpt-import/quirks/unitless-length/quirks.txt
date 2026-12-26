@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 1590 tests
 
-1584 Pass
-6 Fail
+1590 Pass
 Pass	background-position: 1
 Pass	border-spacing: 1
 Pass	border-top-width: 1
@@ -1585,12 +1584,12 @@ Pass	border-spacing: 1 -2
 Pass	border-width: 1 -2
 Pass	margin: 1 -2
 Pass	padding: 1 -2
-Fail	Excluded property background:1 1
-Fail	Excluded property border-top:red solid 1
-Fail	Excluded property border-right:red solid 1
-Fail	Excluded property border-bottom:red solid 1
-Fail	Excluded property border-left:red solid 1
-Fail	Excluded property border:red solid 1
+Pass	Excluded property background:1 1
+Pass	Excluded property border-top:red solid 1
+Pass	Excluded property border-right:red solid 1
+Pass	Excluded property border-bottom:red solid 1
+Pass	Excluded property border-left:red solid 1
+Pass	Excluded property border:red solid 1
 Pass	Excluded property font:normal normal normal 40 sans-serif
 Pass	Excluded property outline:red solid 1
 Pass	Excluded property outline-width:1
