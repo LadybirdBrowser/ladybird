@@ -1,0 +1,18 @@
+clip-path arc to center cw of 10px -> false, false
+clip-path arc by 0 1px large of 10px 20px cw -> false, false
+clip-path arc to 10px 20px rotate 30deg of 10px -> false, false
+clip-path arc to center of 10px cw -> true, true
+clip-path arc by 0 1px of 10px 20px large cw -> true, true
+clip-path arc to 10px 20px of 10px rotate 30deg -> true, true
+clip-path arc to center of 10px rotate 30deg ccw small -> true, true
+clip-path arc to center of 10px of 20px -> false, false
+clip-path arc to center cw -> false, false
+offset-path arc to center cw of 10px -> false, false
+offset-path arc by 0 1px large of 10px 20px cw -> false, false
+offset-path arc to 10px 20px rotate 30deg of 10px -> false, false
+offset-path arc to center of 10px cw -> true, true
+offset-path arc by 0 1px of 10px 20px large cw -> true, true
+offset-path arc to 10px 20px of 10px rotate 30deg -> true, true
+offset-path arc to center of 10px rotate 30deg ccw small -> true, true
+offset-path arc to center of 10px of 20px -> false, false
+offset-path arc to center cw -> false, false
