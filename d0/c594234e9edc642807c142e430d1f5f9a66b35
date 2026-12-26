@@ -1,0 +1,22 @@
+Ladybird sends no unhandledrejection event if the innermost code that
+runs when the promise is rejected is from a script with muted errors.
+That covers Promise.reject(), reject functions, executors, and async
+functions of such a script, also after an await, and in eval() code.
+
+Gecko does the same: PromiseRejectionTrackerCallback() gets aMutedErrors
+from the engine, for the script that rejects the promise. In all of
+these cases, Firefox 151 and 162 and Chrome 159 send no event, and
+WebKit 26.5 always sends one.
+
+If a then() callback of such a script throws, the promise is rejected
+when no code of the script runs any more. So, Ladybird sends an event,
+and so do Firefox, WebKit, and Chrome, except that Chrome sends none if
+the reason is an Error that such a script created.
+
+When such a script rejects a promise with an Error of the page, Firefox
+and Ladybird send no event, and Chrome and WebKit send one.
+
+A promise of the page that such a script handles right away gets no
+event in any engine. One that it handles after the unhandledrejection
+event gets no rejectionhandled event in Ladybird and Firefox, as the
+spec says, and one in Chrome and WebKit.
