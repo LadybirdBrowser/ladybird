@@ -2,6 +2,9 @@
     "greeting": {
         "message": "Hello, $1!"
     },
+    "markup": {
+        "message": "<b>$1</b>"
+    },
     "price": {
         "message": "$$5"
     }

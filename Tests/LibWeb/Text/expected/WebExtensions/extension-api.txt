@@ -18,6 +18,13 @@ i18n.getMessage with a missing substitution: Hello, !
 i18n.getMessage("price"): $5
 i18n.getMessage("@@extension_id"): c0ffee00-0000-4000-8000-000000000001
 i18n.getMessage("missing"): ""
+i18n.getMessage with markup: <b><text></b>
+i18n.getMessage with escapeLt: &lt;b><text>&lt;/b>
+invalid message arguments []: TypeError
+invalid message arguments [123]: TypeError
+invalid message arguments [null]: TypeError
+invalid message arguments ["markup",[],{"escapeLt":1}]: TypeError
+invalid message arguments ["markup",[],{"invalid":true}]: TypeError
 i18n.getAcceptLanguages(): true, a copy: true
 i18n.getPreferredSystemLanguages(): ["en-US"], runtime.getVersion(): 1.0
 chrome.i18n.getAcceptLanguages(callback): true

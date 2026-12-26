@@ -33,6 +33,16 @@
     report(`i18n.getMessage("price"): ${browser.i18n.getMessage("price")}`);
     report(`i18n.getMessage("@@extension_id"): ${browser.i18n.getMessage("@@extension_id")}`);
     report(`i18n.getMessage("missing"): "${browser.i18n.getMessage("missing")}"`);
+    report(`i18n.getMessage with markup: ${browser.i18n.getMessage("markup", "<text>")}`);
+    const escaped = chrome.i18n.getMessage("markup", ["<text>"], { escapeLt: true });
+    report(`i18n.getMessage with escapeLt: ${escaped}`);
+    for (const args of [[], [123], [null], ["markup", [], { escapeLt: 1 }], ["markup", [], { invalid: true }]]) {
+        try {
+            browser.i18n.getMessage(...args);
+        } catch (error) {
+            report(`invalid message arguments ${JSON.stringify(args)}: ${error.name}`);
+        }
+    }
     const acceptLanguages = await browser.i18n.getAcceptLanguages();
     report(
         `i18n.getAcceptLanguages(): ${acceptLanguages.length > 0 && acceptLanguages.join() === navigator.languages.join()}, a copy: ${acceptLanguages !== navigator.languages}`
