@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        -webkit-background-size: 15px;
+        --size: 12px;
+        font-size: 10px;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        println(`stylesheet: ${style.backgroundSize}`);
+        for (const [property, value] of [
+            ["-webkit-background-size", "20%"],
+            ["-Webkit-Background-Size", "2em"],
+            ["-webkit-background-size", "calc(10px + 30%)"],
+            ["-webkit-background-size", "5px auto"],
+            ["-webkit-background-size", "contain"],
+            ["-webkit-background-size", "var(--size)"],
+            ["background-size", "15px"],
+            ["-webkit-mask-size", "15px"],
+        ]) {
+            element.style.setProperty(property, value);
+            const size = property.includes("mask") ? style.maskSize : style.backgroundSize;
+            println(`${property}: ${value} -> ${size}`);
+        }
+
+        element.style.backgroundImage = "none, none, none";
+        element.style.setProperty("-webkit-background-size", "5px, 6px, 7px");
+        for (const [index, layer] of style.backgroundSize.split(", ").entries())
+            println(`layer ${index}: ${layer}`);
+    });
+</script>

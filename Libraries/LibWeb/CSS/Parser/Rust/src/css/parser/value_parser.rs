@@ -2522,6 +2522,7 @@ fn parse_background_size_item(
     context: &ParseContext,
     property: u16,
     values: &[ComponentValue],
+    repeat_width: bool,
 ) -> Option<StyleValueData> {
     let non_whitespace = values.iter().filter(|value| !value.is_whitespace()).collect::<Vec<_>>();
     if non_whitespace.len() == 1
@@ -2561,6 +2562,8 @@ fn parse_background_size_item(
     let size_x = parse_size(non_whitespace[0])?;
     let size_y = if non_whitespace.len() == 2 {
         parse_size(non_whitespace[1])?
+    } else if repeat_width {
+        size_x.clone()
     } else {
         StyleValueData::Keyword { keyword: keyword::AUTO }
     };
@@ -2573,13 +2576,18 @@ fn parse_background_size_item(
 }
 
 fn parse_background_size_property(context: &ParseContext, property: u16, values: &[ComponentValue]) -> ParseOutcome {
-    let parsed = values
-        .split(ComponentValue::is_comma)
-        .map(|item| parse_background_size_item(context, property, item))
-        .collect::<Option<Vec<_>>>();
-    let Some(parsed) = parsed else {
-        return ParseOutcome::Invalid;
-    };
+    // INTEROP: Chromium and WebKit repeat a single -webkit-background-size as the height.
+    //          Like Chromium, do this only at the end of the declaration, not before a comma.
+    let webkit_background_size = context.is_parsing_property_named(b"-webkit-background-size");
+    let mut items = values.split(ComponentValue::is_comma).peekable();
+    let mut parsed = Vec::new();
+    while let Some(item) = items.next() {
+        let repeat_width = webkit_background_size && items.peek().is_none();
+        let Some(size) = parse_background_size_item(context, property, item, repeat_width) else {
+            return ParseOutcome::Invalid;
+        };
+        parsed.push(size);
+    }
     ParseOutcome::Parsed(shared_style_value(value_list(parsed, 1, true)))
 }
 
