@@ -240,7 +240,7 @@ endpoint HubServer
     view_extension_omnibox_entered(u64 view_id, u64 load_serial, u64 suggestion_id, String query, String disposition) =|
     extension_action_clicked(u64 owner_view_id, String extension_id, WebView::ExtensionButton kind, u32 button, u32 modifiers) =|
     // The items of the extension for the menu of its toolbar button, which a click names as those of a context menu.
-    extension_button_menu_items(u64 owner_view_id, u64 request_id, String extension_id) => (Vector<WebView::ExtensionMenu> menus)
+    extension_button_menu_items(u64 owner_view_id, u64 request_id, String extension_id, WebView::ExtensionButton button) => (Vector<WebView::ExtensionMenu> menus)
     open_extension_options_page(u64 owner_view_id, String extension_id) =|
     set_extension_pinned(String extension_id, bool pinned) =|
     extension_popup_did_show(u64 view_id) =|

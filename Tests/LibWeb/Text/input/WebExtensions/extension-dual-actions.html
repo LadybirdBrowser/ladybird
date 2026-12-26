@@ -22,6 +22,17 @@
             await nextMessage(message => message.pageClicked);
             await internals.clickExtensionAction(id);
             println(`Clicks: ${JSON.stringify((await nextMessage(message => message.clicks)).clicks)}`);
+
+            for (const pageAction of [false, true]) {
+                const context = JSON.stringify({ buttonOf: id, pageAction });
+                const items = JSON.parse(await internals.extensionMenuItemsForTesting(context));
+                const { shownMenu } = await nextMessage(message => message.shownMenu);
+                println(`${shownMenu.contexts.join(", ")}: ${shownMenu.menuIds.join(", ")}`);
+                const choice = items.find(item => item.title === (pageAction ? "Page" : "Toolbar"));
+                if (!choice) continue;
+                await internals.extensionMenuItemClickForTesting(choice.id);
+                println(`Clicked: ${(await nextMessage(message => message.clickedItem)).clickedItem}`);
+            }
         } finally {
             frame.remove();
             await internals.unloadExtension(id);

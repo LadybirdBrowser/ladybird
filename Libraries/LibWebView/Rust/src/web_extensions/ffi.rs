@@ -422,9 +422,7 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     {
         scripts.scripting_permission_did_change(has_scripting_permission.then(load));
     }
-    let button_context = if extension.manifest.browser_action.is_none() && extension.manifest.page_action.is_some() {
-        "page_action"
-    } else if extension.manifest.manifest_version >= 3 {
+    let button_context = if extension.manifest.manifest_version >= 3 {
         "action"
     } else {
         "browser_action"
@@ -1663,6 +1661,7 @@ fn menu_context<'a>(json: &'a Value, extension: &FfiExtension) -> Option<MenuCon
     Some(MenuContext {
         location: match string("location") {
             Some("button") => MenuLocation::Button,
+            Some("page_action") => MenuLocation::PageAction,
             Some("tab") => MenuLocation::Tab,
             Some("tools") => MenuLocation::Tools,
             _ => MenuLocation::Page,
@@ -1689,6 +1688,7 @@ fn offers_items_in(extension: &FfiExtension, context: &MenuContext) -> bool {
     match context.location {
         MenuLocation::Bookmark(_) => extension.extension.manifest.permissions.has("bookmarks"),
         MenuLocation::Page => offers_items_on(extension, context.page_url),
+        MenuLocation::PageAction => extension.page_action.is_some(),
         MenuLocation::Button | MenuLocation::Tab | MenuLocation::Tools => true,
     }
 }

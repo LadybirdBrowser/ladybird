@@ -125,7 +125,7 @@ public:
 
 private:
     void click_extension_action(String const& extension_id, Qt::MouseButton, WebView::ExtensionButton);
-    void show_extension_button_menu(String const& extension_id);
+    void show_extension_button_menu(String const& extension_id, WebView::ExtensionButton);
     void show_extensions_menu();
     void update_extensions_menu_rows(Optional<u64> tab_id);
     QToolButton& extension_popup_anchor() const;

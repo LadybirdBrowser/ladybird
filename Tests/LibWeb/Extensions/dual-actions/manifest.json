@@ -2,6 +2,7 @@
     "manifest_version": 2,
     "name": "Two buttons",
     "version": "1.0",
+    "permissions": ["menus"],
     "browser_action": { "default_title": "All tabs", "default_popup": "popup.html?browser" },
     "page_action": { "default_title": "This page", "default_popup": "popup.html?page" },
     "commands": {

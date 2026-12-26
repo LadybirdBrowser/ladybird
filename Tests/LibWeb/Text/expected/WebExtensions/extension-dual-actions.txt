@@ -8,3 +8,7 @@ Page override, popup: none
 Page button visible: true
 Page shortcut: Alt+Shift+7
 Clicks: [["page",true],["browser",true]]
+browser_action, all: Toolbar, Both, All
+Clicked: Toolbar
+page_action, all: Page, Both, All
+Clicked: Page
