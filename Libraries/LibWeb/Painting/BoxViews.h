@@ -54,7 +54,6 @@ WEB_API CSSPixelRect visible_rect_in_containing_blocks(Layout::Node const&, CSSP
 // The point mapped into the space the box is painted in, past any clips, or the point itself where the box's transforms
 // hide it.
 WEB_API CSSPixelPoint point_to_local(Layout::Node const&, CSSPixelPoint, Layout::RustFFI::ViewportSpace);
-WEB_API CSSPixelPoint mouse_event_offset(Layout::Node const&, CSSPixelPoint viewport_position);
 
 WEB_API Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const&);
 WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);

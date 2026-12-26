@@ -286,14 +286,6 @@ CSSPixelPoint point_to_local(Layout::Node const& node, CSSPixelPoint point, Layo
     return local;
 }
 
-// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
-CSSPixelPoint mouse_event_offset(Layout::Node const& node, CSSPixelPoint viewport_position)
-{
-    CSSPixelPoint offset;
-    Layout::RustFFI::render_state_mouse_event_offset(node.document_host(), committed_row_slot(node), viewport_mapping(node.document()), viewport_position, &offset);
-    return offset;
-}
-
 Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)
 {
     Optional<String> result;
