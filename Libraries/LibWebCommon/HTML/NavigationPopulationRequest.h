@@ -25,6 +25,11 @@
 
 namespace Web::HTML {
 
+struct JavaScriptURLTarget {
+    CrossProcessId document_id;
+    TargetSnapshotParams target_snapshot_params;
+};
+
 // The serializable values captured before entering the navigate algorithm's in-parallel steps.
 // The UI process uses these to create the pending history entry after the unload check.
 struct NavigationStartRequest {
@@ -115,6 +120,12 @@ WEBCOMMON_API NavigationPopulationRequest create_navigation_population_request(C
 }
 
 namespace IPC {
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::JavaScriptURLTarget const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::JavaScriptURLTarget> decode(Decoder&);
 
 template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationStartRequest const&);

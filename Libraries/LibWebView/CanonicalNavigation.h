@@ -49,6 +49,7 @@ public:
     // Step 22.
     struct EvaluatingJavaScriptURL {
         static constexpr auto runs_in = RunsIn::Host;
+        Web::HTML::JavaScriptURLTarget target;
     };
     // Step 25, held while a navigation being finalized is to activate a document in another page.
     struct WaitingForWorker {

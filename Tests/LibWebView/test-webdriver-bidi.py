@@ -2416,6 +2416,89 @@ def check_stopped_navigation_ends_navigate(bidi, context, server):
         server.release_held_navigation.set()
 
 
+def check_javascript_url_in_sandboxed_frame(bidi, context, server):
+    for initially_sandboxed in (True, False):
+        check_javascript_url_snapshot(bidi, context, server, initially_sandboxed, from_page=True)
+        check_javascript_url_snapshot(bidi, context, server, initially_sandboxed, from_page=False)
+    check_javascript_url_in_remote_frame(bidi, context, server)
+
+
+def check_javascript_url_snapshot(bidi, context, server, initially_sandboxed, *, from_page):
+    url = f"http://127.0.0.1:{server.server_port}/reload"
+    bidi.command("browsingContext.navigate", {"context": context, "url": url, "wait": "complete"})
+    result = bidi.evaluate(
+        context,
+        """new Promise(resolve => {
+            const initiallySandboxed = %s;
+            window.ran = false;
+            const frame = document.createElement("iframe");
+            frame.onload = () => {
+                frame.onload = null;
+                if (initiallySandboxed)
+                    frame.sandbox = "allow-scripts";
+                const navigation = frame.contentWindow.navigation;
+                navigation.onnavigate = event => event.intercept({ handler: () => new Promise(() => {}) });
+                navigation.onnavigateerror = () => {
+                    if (initiallySandboxed)
+                        frame.removeAttribute("sandbox");
+                    else
+                        frame.sandbox = "allow-scripts";
+                };
+                navigation.navigate("#fragment").finished.catch(() => {});
+                resolve(true);
+            };
+            frame.src = "/reload";
+            document.body.append(frame);
+        })"""
+        % json.dumps(initially_sandboxed),
+        awaitPromise=True,
+    )
+    assert result["result"]["value"] is True, result
+    child = bidi.command("browsingContext.getTree", {"root": context})["contexts"][0]["children"][0]["context"]
+    subscription = bidi.command(
+        "session.subscribe",
+        {
+            "events": ["browsingContext.navigationStarted", "browsingContext.navigationFailed", "browsingContext.load"],
+            "contexts": [context],
+        },
+    )["subscription"]
+    try:
+        javascript_url = "javascript:parent.ran=true,'<body>replacement</body>'"
+        if from_page:
+            result = bidi.evaluate(
+                context, f"document.querySelector('iframe').contentWindow.location = {json.dumps(javascript_url)}"
+            )
+            assert result["type"] == "success", result
+        else:
+            navigate = bidi.send(
+                "browsingContext.navigate", {"context": child, "url": javascript_url, "wait": "complete"}
+            )
+            response = bidi.response(navigate)
+            if initially_sandboxed:
+                assert response["type"] == "error" and response["error"] == "unknown error", response
+            else:
+                assert response["type"] == "success", response
+
+        started = bidi.event("browsingContext.navigationStarted")
+        assert started["context"] == child and started["navigation"] is not None
+        if initially_sandboxed:
+            terminal = bidi.event("browsingContext.navigationFailed")
+            assert bidi.evaluate(child, "document.URL")["result"]["value"] == url + "#fragment"
+        else:
+            terminal = bidi.event("browsingContext.load")
+            assert bidi.evaluate(child, "document.body.textContent")["result"]["value"] == "replacement"
+            # The sandbox added by navigateerror must not apply to the already started navigation's document.
+            assert bidi.evaluate(child, "document.domain = document.domain")["type"] == "success"
+        assert terminal["context"] == child and started["navigation"] == terminal["navigation"]
+        assert bidi.evaluate(context, "window.ran")["result"]["value"] is not initially_sandboxed
+        sandbox = bidi.evaluate(context, """document.querySelector("iframe").hasAttribute("sandbox")""")
+        assert sandbox["result"]["value"] is not initially_sandboxed
+    finally:
+        if sys.exc_info()[0] is None:
+            bidi.command("session.unsubscribe", {"subscriptions": [subscription]})
+            bidi.command("browsingContext.navigate", {"context": context, "url": "about:blank", "wait": "complete"})
+
+
 def check_javascript_url_in_remote_frame(bidi, context, server):
     url = f"http://127.0.0.1:{server.server_port}/input-parent"
     bidi.command("browsingContext.navigate", {"context": context, "url": url, "wait": "complete"})
@@ -3393,7 +3476,7 @@ def run_test(
             check_network_adopted_navigation_events(bidi, context, server)
             check_empty_http_error_navigation(bidi, context, server)
             check_stopped_navigation_ends_navigate(bidi, context, server)
-            check_javascript_url_in_remote_frame(bidi, context, server)
+            check_javascript_url_in_sandboxed_frame(bidi, context, server)
             check_network_adopted_frame_events(bidi, context, server)
             check_network_refused_frame_events(bidi, context, server)
             check_network_abort_before_transport(bidi, context, server)

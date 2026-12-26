@@ -405,7 +405,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
 
     // 22. If url's scheme is "javascript":
     if (is_javascript_url) {
-        begin_evaluating_javascript_url(url, navigation_id, *host);
+        auto target = begin_evaluating_javascript_url(url, navigation_id, *host, target_snapshot_params);
 
         // 1. Let request be a new request, with
         //    URL: url
@@ -414,7 +414,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         // 2. Queue a global task on the navigation and traversal task source given navigable's active window to navigate
         //    to a javascript: URL given navigable, request, historyHandling, initiatorOriginSnapshot, userInvolvement,
         //    cspNavigationType, initialInsertion, and navigationId.
-        host->async_navigate_to_a_javascript_url(id(), url, to_history_handling_behavior(history_handling), navigation.initiator_origin_snapshot, navigation.source_snapshot_params, user_involvement, navigation.csp_navigation_type, navigation_id);
+        host->async_navigate_to_a_javascript_url(id(), target, url, to_history_handling_behavior(history_handling), navigation.initiator_origin_snapshot, navigation.source_snapshot_params, user_involvement, navigation.csp_navigation_type, navigation_id);
 
         // 3. Return.
         return;
@@ -2019,14 +2019,6 @@ void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& en
 
 void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates, Web::HTML::HostedNavigableState hosted_state, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host)
 {
-    // A navigation admitted after the operation, such as one admitted during a same-document traversal, is newer than it.
-    auto ongoing_navigation_id = this->ongoing_navigation_id();
-    auto ongoing_navigation = ongoing_navigation_id.has_value() ? navigation_with_id(*ongoing_navigation_id) : nullptr;
-    auto commits_ongoing_navigation = !ongoing_navigation
-        || (navigation_id.has_value()
-                ? *navigation_id == ongoing_navigation->navigation_id
-                : ongoing_navigation->sequence_number < operation_sequence_number);
-
     // NB: displayedDocument, which the document populated for entry replaces. With none populated, it stays active.
     NonnullRefPtr previous_document = active_document();
     auto previous_url = active_document_url();
@@ -2085,6 +2077,19 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     // The displaced document is gone, and its child navigables with it. When another page hosts the activated
     // document, the page that hosted the displaced one holds the navigable remotely from now on.
     if (document != previous_document) {
+        // A discarded evaluation task cannot report back from the displaced document.
+        Vector<NonnullRefPtr<CanonicalNavigation>> discarded_evaluations;
+        for (auto const& navigation : m_navigations) {
+            auto* evaluation = navigation->state.get_pointer<CanonicalNavigation::EvaluatingJavaScriptURL>();
+            if (evaluation && evaluation->target.document_id == previous_document->id())
+                discarded_evaluations.append(navigation);
+        }
+        for (auto const& navigation : discarded_evaluations) {
+            if (host && host == previous_document->host() && host->is_open())
+                host->async_navigation_ended(id(), navigation->navigation_id);
+            cancel_uncommitted_navigation(*navigation);
+        }
+
         extension_document_did_go_away(*previous_document);
         web_navigation_document_did_go_away(*previous_document);
         ExtensionWebRequests::documents_may_have_gone_away();
@@ -2102,6 +2107,14 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
                 page->client().update_capture_permissions();
         }
     }
+
+    // A navigation admitted after the operation, such as one admitted during a same-document traversal, is newer than it.
+    auto ongoing_navigation_id = this->ongoing_navigation_id();
+    auto ongoing_navigation = ongoing_navigation_id.has_value() ? navigation_with_id(*ongoing_navigation_id) : nullptr;
+    auto commits_ongoing_navigation = !ongoing_navigation
+        || (navigation_id.has_value()
+                ? *navigation_id == ongoing_navigation->navigation_id
+                : ongoing_navigation->sequence_number < operation_sequence_number);
 
     // A navigation can commit while a newer navigation is already in flight. In that case update the replicated
     // state for the committed document, and leave the newer navigation alone.
@@ -2210,17 +2223,22 @@ void CanonicalNavigable::set_ongoing_navigation(CanonicalNavigation::Start navig
 }
 
 // Navigate, step 22, in the page hosting navigable's active document.
-void CanonicalNavigable::begin_evaluating_javascript_url(URL::URL const& url, Utf16String const& navigation_id, WebContentPage& host)
+Web::HTML::JavaScriptURLTarget CanonicalNavigable::begin_evaluating_javascript_url(URL::URL const& url, Utf16String const& navigation_id, WebContentPage& host, Web::HTML::TargetSnapshotParams target_snapshot_params)
 {
+    Web::HTML::JavaScriptURLTarget target {
+        .document_id = active_document().id(),
+        .target_snapshot_params = target_snapshot_params,
+    };
     set_ongoing_navigation({
         .url = url,
         .navigation_id = navigation_id,
         .sequence_number = top_level_traversable().next_sequence_number(),
-        .state = CanonicalNavigation::EvaluatingJavaScriptURL {},
+        .state = CanonicalNavigation::EvaluatingJavaScriptURL { target },
         .page = host,
     });
     if (is_top_level_traversable() && host.displays_tab())
         host.begin_top_level_load(url);
+    return target;
 }
 
 void CanonicalNavigable::set_ongoing_navigation_to_traversal(Web::HTML::CrossProcessId operation_id)
