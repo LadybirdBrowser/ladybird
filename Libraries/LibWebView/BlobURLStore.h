@@ -39,6 +39,8 @@ public:
     Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(URL::URL const&, String* content_script_precursor = nullptr) const;
     Optional<Web::FileAPI::SerializedBlobURLEntry> resolve(Utf16String const& url_string, Optional<URL::BlobURLEntry::Token>, String* content_script_precursor = nullptr) const;
 
+    Optional<URL::Origin> origin_of_entry(URL::BlobURLEntry::Token) const;
+
     bool is_entry_of_local_file_content(Utf16String const& url, URL::Origin const&) const;
 
     // A revoked entry, or one whose process exited, is kept for as long as handles are held on its token, and is dropped

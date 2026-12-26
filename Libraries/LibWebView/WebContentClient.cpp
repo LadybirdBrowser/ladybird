@@ -197,13 +197,44 @@ Optional<CanonicalEnvironmentSettingsObject const&> WebContentClient::hosted_env
 
 void WebContentClient::did_retain_blob_url_token(Web::HTML::CrossProcessId navigable_id, URL::BlobURLEntry::Token token)
 {
+    auto entry_origin = m_session->blob_url_store->origin_of_entry(token);
+    if (!entry_origin.has_value() || !hosts_an_environment_with_storage_key(Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(*entry_origin)))
+        return;
+
     if (auto navigable = hosted_navigable(navigable_id); navigable.has_value())
         navigable->retain_blob_url_token(token);
 }
 
 Messages::WebContentClient::DidRequestBlobUrlEntryResponse WebContentClient::did_request_blob_url_entry(Utf16String url, Optional<URL::BlobURLEntry::Token> token)
 {
-    return m_session->blob_url_store->resolve(url, token);
+    auto entry = m_session->blob_url_store->resolve(url, token);
+    if (!entry.has_value())
+        return entry;
+
+    // https://w3c.github.io/FileAPI/#blob-url-obtain-object
+    // 2. If environment is an environment, then set isAuthorized to the result of checking for same-partition blob URL
+    //    usage with blobUrlEntry and environment.
+    // NB: A process can name any environment it hosts, so the check is for all of them. A top-level document may also
+    //     fetch its own URL, whatever its origin.
+    if (!hosts_an_environment_with_storage_key(Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(entry->origin))
+        && !hosts_the_top_level_document_created_at(url))
+        return Optional<Web::FileAPI::SerializedBlobURLEntry> {};
+    return entry;
+}
+
+Messages::WebContentClient::DidRequestBlobUrlEntryOriginResponse WebContentClient::did_request_blob_url_entry_origin(Utf16String url)
+{
+    return m_session->blob_url_store->resolve(url, {}).map([](auto const& entry) { return entry.origin; });
+}
+
+bool WebContentClient::hosts_the_top_level_document_created_at(Utf16String const& url)
+{
+    bool hosts_it = false;
+    for_each_page([&](WebContentPage& page) {
+        hosts_it = page.hosts_the_top_level_document_created_at(url);
+        return hosts_it ? IterationDecision::Break : IterationDecision::Continue;
+    });
+    return hosts_it;
 }
 
 ErrorOr<void> WebContentClient::connect_test_endpoint()

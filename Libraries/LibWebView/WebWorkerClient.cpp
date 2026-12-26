@@ -5,6 +5,7 @@
  */
 
 #include <LibHTTP/Method.h>
+#include <LibWebCommon/FileAPI/BlobURLStore.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AudioServerControlClient.h>
 #include <LibWebView/BlobURLStore.h>
@@ -270,9 +271,16 @@ void WebWorkerClient::did_remove_blob_url_entries(Web::HTML::EnvironmentId envir
 Messages::WebWorkerClient::DidRequestBlobUrlEntryResponse WebWorkerClient::did_request_blob_url_entry(Utf16String url, Optional<URL::BlobURLEntry::Token> token)
 {
     auto session = m_session.strong_ref();
-    if (!session)
+    if (!session || !m_inside_settings)
         return Optional<Web::FileAPI::SerializedBlobURLEntry> {};
-    return session->blob_url_store->resolve(url, token);
+
+    // https://w3c.github.io/FileAPI/#blob-url-obtain-object
+    // 2. If environment is an environment, then set isAuthorized to the result of checking for same-partition blob URL
+    //    usage with blobUrlEntry and environment.
+    auto entry = session->blob_url_store->resolve(url, token);
+    if (!entry.has_value() || !Web::FileAPI::check_for_same_partition_blob_url_usage(entry->origin, m_inside_settings->origin()))
+        return Optional<Web::FileAPI::SerializedBlobURLEntry> {};
+    return entry;
 }
 
 // A worker of a process that hosts an extension's pages may load each of the extension's files. Any other worker may

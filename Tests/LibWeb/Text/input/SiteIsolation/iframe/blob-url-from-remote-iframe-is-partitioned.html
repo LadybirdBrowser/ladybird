@@ -2,7 +2,7 @@
 <script src="../../include.js"></script>
 <script>
     // A blob URL created in a cross-site iframe is in the user agent's blob URL store: the parent's fetch of it
-    // fails for not being allowed the object, and for having no entry once the child has revoked it.
+    // fails, both while the entry is there and once the child has revoked it.
     promiseTest(async () => {
         const httpServer = httpTestServer();
         const runId = crypto.randomUUID();

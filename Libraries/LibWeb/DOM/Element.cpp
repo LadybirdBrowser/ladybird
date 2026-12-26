@@ -2454,8 +2454,8 @@ void web_dom_document_blob_url_entry_origin(Node* document, void const* rust_url
 {
     URL::URL url;
     url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(rust_url));
-    if (auto entry = FileAPI::blob_url_entry_in_the_user_agent_store(as<Document>(*document).page(), url); entry.has_value())
-        URL::RustIntegration::lend_origin_to_ffi(entry->origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
+    if (auto origin = FileAPI::blob_url_entry_origin(as<Document>(*document).page(), url); origin.has_value())
+        URL::RustIntegration::lend_origin_to_ffi(*origin, [&](auto const& ffi_origin) { receive(context, &ffi_origin); });
 }
 
 bool web_html_fire_a_download_request_navigate_event(Node* source_element, void const* rust_url, UserNavigationInvolvement user_involvement, size_t filename)

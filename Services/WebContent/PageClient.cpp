@@ -2522,6 +2522,16 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> PageClient::page_did_request_blob
     return response->take_entry();
 }
 
+Optional<URL::Origin> PageClient::page_did_request_blob_url_entry_origin(Utf16String const& url)
+{
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestBlobUrlEntryOrigin>(url);
+    if (!response) {
+        dbgln("WebContent client disconnected during DidRequestBlobUrlEntryOrigin");
+        return {};
+    }
+    return response->take_origin();
+}
+
 void PageClient::page_did_request_color_picker(Color current_color)
 {
     client().async_did_request_color_picker(m_id, current_color);
