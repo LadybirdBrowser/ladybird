@@ -1,0 +1,16 @@
+missing properties: TypeError
+null properties: TypeError
+Map: TypeError
+misspelled active: TypeError
+extra create argument: TypeError
+invalid reader mode: TypeError
+missing update: TypeError
+Date: TypeError
+misspelled pinned: TypeError
+extra update argument: TypeError
+still unmuted: true
+trailing null: accepted
+muted: true
+duplicate with null: accepted
+unknown duplicate property: TypeError
+extra duplicate argument: TypeError

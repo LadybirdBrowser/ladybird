@@ -1922,13 +1922,50 @@
         return { ...rest, url: resolveExtensionPageURL(url) };
     }
 
-    function createTabOrWindowArguments(args) {
-        return [navigationProperties(args[0] ?? null)];
+    function tabNavigationArguments(method, isChrome) {
+        const create = method === "create";
+        const keys = create
+            ? [
+                  "active",
+                  "cookieStoreId",
+                  "discarded",
+                  "index",
+                  "muted",
+                  "openInReaderMode",
+                  "openerTabId",
+                  "pinned",
+                  "title",
+                  "url",
+                  "windowId",
+              ]
+            : [
+                  "active",
+                  "autoDiscardable",
+                  "highlighted",
+                  "loadReplace",
+                  "muted",
+                  "openerTabId",
+                  "pinned",
+                  "successorTabId",
+                  "url",
+              ];
+        if (isChrome) call(ArrayPrototypePush, keys, "selected");
+        return atMostArguments(`tabs.${method}`, create ? 1 : 2, args => {
+            // The tab ID and the callback can both be omitted.
+            if (!create && args.length === 2 && isPlainObject(args[0]) && args[1] == null) args.length = 1;
+            const normalized = create ? args : normalizeTabArguments(args);
+            const properties = normalized[create ? 0 : 1];
+            queryObject([properties], `tabs.${method}`, keys, `${method}Properties`);
+            const details = navigationProperties(properties);
+            if (create && details.openInReaderMode != null && typeof details.openInReaderMode !== "boolean")
+                throw new TypeErrorConstructor("openInReaderMode must be a boolean");
+            return create ? [details] : [normalized[0], details];
+        });
     }
 
-    function updateTabArguments(args) {
-        const normalized = normalizeTabArguments(args);
-        return [normalized[0], navigationProperties(normalized[1])];
+    function duplicateTabArguments(args) {
+        if (args[1] != null) queryObject([args[1]], "tabs.duplicate", ["active", "index"], "duplicateProperties");
+        return [args[0], args[1] ?? null];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
@@ -3334,14 +3371,14 @@
             query: tabsFunction("query", normalizeTabQuery),
             get: tabsFunction("get"),
             getCurrent: tabsFunction("getCurrent", () => [], undefinedForNull),
-            create: tabsFunction("create", createTabOrWindowArguments),
-            update: tabsFunction("update", updateTabArguments),
+            create: tabsFunction("create", tabNavigationArguments("create", isChrome)),
+            update: tabsFunction("update", tabNavigationArguments("update", isChrome)),
             remove: tabsFunction("remove"),
             reload: tabsFunction("reload", normalizeTabArguments),
             discard: tabsFunction("discard", firstArgument, nothing, isChrome),
             move: tabsFunction("move", firstTwoArguments),
             highlight: tabsFunction("highlight"),
-            duplicate: tabsFunction("duplicate", args => [args[0], args[1] ?? null]),
+            duplicate: tabsFunction("duplicate", atMostArguments("tabs.duplicate", 2, duplicateTabArguments)),
             goBack: tabsFunction("goBack"),
             goForward: tabsFunction("goForward"),
             getZoom: tabsFunction("getZoom"),
@@ -3440,7 +3477,7 @@
             getCurrent: windowsFunction("getCurrent"),
             getLastFocused: windowsFunction("getLastFocused"),
             getAll: windowsFunction("getAll"),
-            create: windowsFunction("create", createTabOrWindowArguments),
+            create: windowsFunction("create", args => [navigationProperties(args[0] ?? null)]),
             update: windowsFunction("update", firstTwoArguments),
             remove: windowsFunction("remove", firstArgument, nothing),
             onCreated: windowsEvent("onCreated"),
