@@ -2760,10 +2760,12 @@ void TabBar::drag_tab_in_own_window(Tab& tab)
 
     // A tab dropped on another window's strip joins that window. Dropped anywhere else, it stays in its own window.
     // NB: Moving the window's last tab away closes the window, which may be the one this tab bar is in.
-    if (action == Qt::MoveAction && drop_target && dragged_tab && drop_target != &tab_widget) {
+    // NB: The drag runs an event loop of its own, in which the tab can move to another window, and its window close.
+    auto* window_of_tab = dragged_tab ? qobject_cast<BrowserWindow*>(dragged_tab->window()) : nullptr;
+    if (action == Qt::MoveAction && drop_target && window_of_tab && drop_target != &window_of_tab->tab_widget()) {
         if (auto* target_window = qobject_cast<BrowserWindow*>(drop_target->window())) {
-            if (auto current_index = dragged_window->tab_index(dragged_tab); current_index >= 0)
-                dragged_window->move_tab_to_window(current_index, *target_window, drop_index);
+            if (auto current_index = window_of_tab->tab_index(dragged_tab); current_index >= 0)
+                window_of_tab->move_tab_to_window(current_index, *target_window, drop_index);
         }
     }
     if (drop_target)
