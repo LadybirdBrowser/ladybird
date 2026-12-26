@@ -1,3 +1,6 @@
+misspelled target: true
+unknown option: true
+extra argument: true
 func: top "Scripting top"
 args: top "1 two"
 args of a string: error: 'args' must be an array.
@@ -30,7 +33,9 @@ isolated world: top "undefined"
 main world: top "number"
 main world API: top "undefined"
 injectImmediately: top 3
+invalid insert: true, color top "rgb(0, 0, 0)"
 insertCSS: undefined, color top "rgb(1, 2, 3)"
+invalid removal: true, color top "rgb(1, 2, 3)"
 removeCSS: undefined, color top "rgb(0, 0, 0)"
 insertCSS file: undefined, color top "rgb(1, 2, 3)"
 removeCSS file: undefined, color top "rgb(0, 0, 0)"
