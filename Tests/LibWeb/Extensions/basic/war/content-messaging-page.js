@@ -5,7 +5,22 @@ addEventListener("message", async event => {
     const lines = [];
     const send = (...args) => describe(browser.tabs.sendMessage(tabId, ...args));
 
-    lines.push(`to the top frame: ${await send({ answerFrom: "top" })}`);
+    const rejected = async (...args) => {
+        try {
+            await browser.tabs.sendMessage(...args);
+            return false;
+        } catch (error) {
+            return error instanceof TypeError;
+        }
+    };
+    const message = { answerFrom: "top" };
+    lines.push(`missing message: ${await rejected(tabId)}`);
+    lines.push(`string tab ID: ${await rejected(String(tabId), message)}`);
+    lines.push(`misspelled frame: ${await rejected(tabId, message, { frameID: 1 })}`);
+    lines.push(`Map as options: ${await rejected(tabId, message, new Map())}`);
+    lines.push(`extra options: ${await rejected(tabId, message, {}, { frameId: 1 })}`);
+
+    lines.push(`to the top frame: ${await send(message, { frameId: 0 }, null)}`);
     lines.push(`to the frame: ${await send({ answerFrom: "frame" })}`);
     lines.push(`to the frame, only to frame 0: ${await send({ answerFrom: "frame" }, { frameId: 0 })}`);
     lines.push(
