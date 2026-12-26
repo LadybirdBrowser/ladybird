@@ -24,6 +24,7 @@ struct ExtensionHistoryPage {
     String url;
     Optional<String> title;
     i64 visit_count { 0 };
+    i64 typed_count { 0 };
     UnixDateTime last_visit_time;
 };
 
@@ -55,6 +56,9 @@ struct UI {
 };
 
 WEBVIEW_API void set_ui(UI);
+
+// Only the fields of the history entry used by history.search() and history.onVisited.
+WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&);
 
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();
