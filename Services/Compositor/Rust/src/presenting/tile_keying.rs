@@ -111,7 +111,9 @@ pub(super) struct LayerTileKeyingInputs {
 
 impl LayerTileKeyingInputs {
     pub(super) fn part_of_cell_needed(self, stack: &LayerStack, tile: &KeyedTile) -> IntRect {
-        let needed = if tile.layer_index == stack.base_layer {
+        // Past what a transparent base layer paints, the frame shows nothing, and is cleared before the tiles are copied
+        // into it. A base layer of another color fills its cells.
+        let needed = if tile.layer_index == stack.base_layer && self.clear_color.alpha() != 0 {
             tile.coord.cell_rect()
         } else {
             tile.content_bounds

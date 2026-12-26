@@ -504,6 +504,9 @@ pub struct PaintedLayers {
     pub(super) raster_to_frame: Option<AffineTransform>,
     content_hash_by_composited_node: HashMap<CompositingIdentity, ContentHash>,
     media_replayed_by_identity: HashMap<LayerIdentity, MediaRecordsReplayedInFrame>,
+    /// Whether tiles that could have no surface were painted straight into the frame. No layer holds them, so nothing
+    /// tells the next frame which pixels they left there.
+    pub painted_tiles_straight: bool,
 }
 
 impl PaintedLayers {
@@ -1713,6 +1716,7 @@ impl ContextPresenting {
                 raster_to_frame: frame.frame_inputs.raster_to_frame,
                 content_hash_by_composited_node: composited_effects.content_hash_by_composited_node,
                 media_replayed_by_identity,
+                painted_tiles_straight: false,
             },
             read_reaches_of_composited_effects_in_frame: composited_effects.read_reaches_in_frame,
             shown_tiles_by_layer,
@@ -1980,6 +1984,7 @@ impl ContextPresenting {
         } else {
             self.raster_tiles_of_layers(env, like, frame, layer_update)
         };
+        layer_update.layers.painted_tiles_straight = !rects_painted_straight.is_empty();
 
         // The overlay goes into the surface the window server shows the overlays from, so it is worked out first,
         // expecting presenting to the window server to succeed.
@@ -2217,13 +2222,16 @@ impl ContextPresenting {
                 .first()
                 .filter(|base_layer_compositing| base_layer_compositing.is_held_by_frame())
             {
-                if self.layer_overlay.hides_layer(&base_layer_compositing.identity) {
+                // The tiles of the base layer replace what is below them. Clear the pixels that they leave out: those
+                // outside a clipped base layer, and those a transparent one paints nothing into.
+                let is_hidden = self.layer_overlay.hides_layer(&base_layer_compositing.identity);
+                if is_hidden
+                    || base_layer_compositing.composite_clip.is_some()
+                    || frame.surface_clear_color().alpha() == 0
+                {
                     raster.clear(surface, frame.surface_clear_color());
-                } else if self.layers.tiles.has_layer(&base_layer_compositing.identity) {
-                    // The base layer replaces what is below it. Clear any pixels left outside a clipped base layer.
-                    if base_layer_compositing.composite_clip.is_some() {
-                        raster.clear(surface, frame.surface_clear_color());
-                    }
+                }
+                if !is_hidden && self.layers.tiles.has_layer(&base_layer_compositing.identity) {
                     self.layers.tiles.copy_into(
                         raster,
                         surface,
@@ -2913,6 +2921,7 @@ mod tests {
                 raster_to_frame: None,
                 content_hash_by_composited_node: HashMap::new(),
                 media_replayed_by_identity: HashMap::new(),
+                painted_tiles_straight: false,
             },
             read_reaches_of_composited_effects_in_frame,
             frame_allows_lcd_text: false,
