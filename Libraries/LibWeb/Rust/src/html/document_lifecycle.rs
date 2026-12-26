@@ -193,12 +193,12 @@ fn clear_salvageable(document: NodeRef) {
         .set_lifecycle_flag(DocumentLifecycleFlag::IsUnsalvageable, true);
 }
 
-fn root_document(document: NodeRef) -> ForeignCellRoot {
+pub(super) fn root_document(document: NodeRef) -> ForeignCellRoot {
     // SAFETY: The document is live, and tasks are dropped before the heap is destroyed.
     unsafe { ForeignCellRoot::new(NonNull::from(document.cell()).cast()) }
 }
 
-fn rooted_document(root: &ForeignCellRoot) -> NodeRef {
+pub(super) fn rooted_document(root: &ForeignCellRoot) -> NodeRef {
     // SAFETY: The root was made from a document, and keeps it alive.
     unsafe { NodeRef::from_cell_unchecked(root.cell().cast::<NodeCell>()) }
 }
@@ -882,7 +882,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants
-fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(super) fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // FIXME: 1. Assert: this is running as part of a task queued on document's relevant agent's event loop.
 
     // 2. Let descendantNavigables be document's descendant navigables.
@@ -951,7 +951,7 @@ pub struct StepsToFireBeforeunloadResult {
 
 /// Runs script.
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#steps-to-fire-beforeunload
-fn steps_to_fire_beforeunload(
+pub(super) fn steps_to_fire_beforeunload(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     mut unload_prompt_shown: bool,

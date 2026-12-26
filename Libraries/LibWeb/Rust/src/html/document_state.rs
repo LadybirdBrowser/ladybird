@@ -27,6 +27,8 @@ pub type RequestReferrerField = SharedField<RequestReferrer>;
 
 unsafe extern "C" {
     fn web_html_serialized_policy_container_delete(policy_container: NonNull<c_void>);
+    /// Returns a copy that the caller owns.
+    fn web_html_serialized_policy_container_clone(policy_container: NonNull<c_void>) -> NonNull<c_void>;
     fn web_html_document_resource_delete(resource: NonNull<c_void>);
 }
 
@@ -41,6 +43,11 @@ mod ffi_test_stubs {
     }
 
     #[unsafe(no_mangle)]
+    extern "C" fn web_html_serialized_policy_container_clone(_policy_container: NonNull<c_void>) -> NonNull<c_void> {
+        unreachable!("no document state of a unit test has a history policy container");
+    }
+
+    #[unsafe(no_mangle)]
     extern "C" fn web_html_document_resource_delete(_resource: NonNull<c_void>) {
         unreachable!("no document state of a unit test has a resource");
     }
@@ -49,6 +56,17 @@ mod ffi_test_stubs {
 /// A policy container, or null for "client", laid out as C++'s OwnPtr<HTML::SerializedPolicyContainer>.
 #[repr(transparent)]
 pub struct HistoryPolicyContainerField(Cell<Option<NonNull<c_void>>>);
+
+impl HistoryPolicyContainerField {
+    fn set_to_a_clone_of(&self, other: &Self) {
+        // SAFETY: The other field owns the policy container.
+        let policy_container = other
+            .0
+            .get()
+            .map(|policy_container| unsafe { web_html_serialized_policy_container_clone(policy_container) });
+        drop(Self(Cell::new(self.0.replace(policy_container))));
+    }
+}
 
 impl Drop for HistoryPolicyContainerField {
     fn drop(&mut self) {
@@ -160,8 +178,8 @@ impl Drop for DocumentState {
 }
 
 impl DocumentState {
-    fn new(cross_process_id: CrossProcessId) -> Self {
-        Self {
+    pub fn create(cross_process_id: CrossProcessId) -> Rc<Self> {
+        Rc::new(Self {
             document_id: OptionalUniqueNodeIdField::none(),
             cross_process_id,
             history_policy_container: HistoryPolicyContainerField(Cell::new(None)),
@@ -177,7 +195,80 @@ impl DocumentState {
             ever_populated: Cell::new(false),
             user_agent_initiated: Cell::new(UserAgentInitiated::No),
             navigable_target_name: StringField::from_owned(ak::Utf16String::default()),
-        }
+        })
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-history-policy-container
+    pub fn set_history_policy_container_to_a_clone_of_that_of(&self, other: &Self) {
+        self.history_policy_container
+            .set_to_a_clone_of(&other.history_policy_container);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-request-referrer
+    pub fn request_referrer(&self) -> Rc<RequestReferrer> {
+        self.request_referrer.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-request-referrer
+    pub fn set_request_referrer(&self, request_referrer: Rc<RequestReferrer>) {
+        self.request_referrer.set(request_referrer);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-request-referrer-policy
+    pub fn set_request_referrer_policy(&self, request_referrer_policy: ReferrerPolicy) {
+        self.request_referrer_policy.set(request_referrer_policy);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-initiator-origin
+    pub fn set_initiator_origin(&self, initiator_origin: Option<Rc<Origin>>) {
+        self.initiator_origin.set(initiator_origin);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-origin
+    pub fn set_origin(&self, origin: Option<Rc<Origin>>) {
+        self.origin.set(origin);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-about-base-url
+    pub fn about_base_url(&self) -> Option<Rc<Url>> {
+        self.about_base_url.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-about-base-url
+    pub fn set_about_base_url(&self, about_base_url: Option<Rc<Url>>) {
+        self.about_base_url.set(about_base_url);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-ever-populated
+    pub fn set_ever_populated(&self, ever_populated: bool) {
+        self.ever_populated.set(ever_populated);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-nav-target-name
+    pub fn navigable_target_name(&self) -> ak::Utf16String {
+        self.navigable_target_name.to_utf16_string()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-nav-target-name
+    pub fn set_navigable_target_name(&self, navigable_target_name: ak::Utf16String) {
+        // SAFETY: The field holds a string, whose code units nothing borrows.
+        drop(unsafe { self.navigable_target_name.replace(navigable_target_name) });
+    }
+
+    pub fn user_agent_initiated(&self) -> UserAgentInitiated {
+        self.user_agent_initiated.get()
+    }
+
+    pub fn set_user_agent_initiated(&self, user_agent_initiated: UserAgentInitiated) {
+        self.user_agent_initiated.set(user_agent_initiated);
+    }
+
+    pub fn navigation_same_site_status(&self) -> SameSiteStatus {
+        self.navigation_same_site_status.get()
+    }
+
+    pub fn set_navigation_same_site_status(&self, navigation_same_site_status: SameSiteStatus) {
+        self.navigation_same_site_status.set(navigation_same_site_status);
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-reload-pending
@@ -204,7 +295,7 @@ impl DocumentState {
 /// The caller takes the reference.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_document_state_create(cross_process_id: &CrossProcessId) -> *const DocumentState {
-    Rc::into_raw(Rc::new(DocumentState::new(*cross_process_id)))
+    Rc::into_raw(DocumentState::create(*cross_process_id))
 }
 
 /// # Safety

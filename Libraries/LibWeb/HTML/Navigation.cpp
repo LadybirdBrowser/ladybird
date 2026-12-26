@@ -19,7 +19,6 @@
 #include <LibWeb/HTML/SourceSnapshotParams.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/XHR/FormData.h>
 #include <LibWebCommon/HTML/ApplyHistoryStep.h>
 #include <LibWebCommon/HTML/URLRewriting.h>
 
@@ -34,14 +33,12 @@ bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navig
 void web_rust_navigation_set_focus_changed_during_ongoing_navigation(void* navigation, bool);
 void web_rust_navigation_set_was_initial_about_blank_opened(void* navigation);
 bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, SessionHistoryEntry* destination_she, u8 user_involvement, bool has_paused_traversal_check_id, u64 check_namespace_id, u64 check_local_id);
-bool web_rust_navigation_fire_a_push_replace_reload_navigate_event(void* navigation, u8 navigation_type, URL::FFI::RustUrl const* destination_url, bool is_same_document, u8 user_involvement, DOM::Element* source_element, void* form_data, bool has_navigation_api_state, ReadonlyBytes navigation_api_state, bool has_classic_history_api_state, ReadonlyBytes classic_history_api_state, NavigationAPIMethodTracker* api_method_tracker);
 bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation, URL::FFI::RustUrl const* destination_url, u8 user_involvement, DOM::Element* source_element, FlatPtr filename);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
 
 // Called by Bindings/Rust/src/html/navigation.rs and Bindings/Rust/src/html/navigate_event.rs.
-bool web_html_navigation_must_be_a_replace(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, URL::FFI::RustUrl const*, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
@@ -101,30 +98,6 @@ bool Navigation::fire_a_traverse_navigate_event(SessionHistoryEntry& destination
     return web_rust_navigation_fire_a_traverse_navigate_event(to_abi(this), &destination_she, to_underlying(user_involvement), paused_traversal_check_id.has_value(), check_id.namespace_id, check_id.local_id);
 }
 
-bool Navigation::fire_a_push_replace_reload_navigate_event(
-    NavigationType navigation_type,
-    URL::URL const& destination_url,
-    bool is_same_document,
-    UserNavigationInvolvement user_involvement,
-    GC::Ptr<DOM::Element> source_element,
-    Optional<GC::RootVector<XHR::FormDataEntry>&> form_data_entry_list,
-    Optional<StorageSerializationRecord> const& navigation_api_state,
-    Optional<StorageSerializationRecord> const& classic_history_api_state,
-    GC::Ptr<NavigationAPIMethodTracker> api_method_tracker)
-{
-    // NB: The FormData that the navigate event is initialized with, a new FormData associated to formDataEntryList.
-    GC::Ptr<XHR::FormData> form_data;
-    if (form_data_entry_list.has_value())
-        form_data = XHR::FormData::create(form_data_entry_list.value());
-
-    auto rust_url = destination_url.to_rust();
-    return web_rust_navigation_fire_a_push_replace_reload_navigate_event(to_abi(this), to_underlying(navigation_type), &rust_url, is_same_document,
-        to_underlying(user_involvement), source_element.ptr(), form_data.ptr(),
-        navigation_api_state.has_value(), navigation_api_state.has_value() ? navigation_api_state->data.bytes() : ReadonlyBytes {},
-        classic_history_api_state.has_value(), classic_history_api_state.has_value() ? classic_history_api_state->data.bytes() : ReadonlyBytes {},
-        api_method_tracker.ptr());
-}
-
 bool Navigation::fire_a_download_request_navigate_event(URL::URL const& destination_url, UserNavigationInvolvement user_involvement, GC::Ptr<DOM::Element> source_element, Utf16String const& filename)
 {
     auto rust_url = destination_url.to_rust();
@@ -144,29 +117,6 @@ void Navigation::initialize_the_navigation_api_entries_for_reconstructed_session
 {
     auto entries = raw_entries(new_shes);
     web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(to_abi(this), entries.span(), &initial_she);
-}
-
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#history-handling-behavior
-HistoryHandlingBehavior to_history_handling_behavior(Bindings::NavigationHistoryBehavior b)
-{
-    // A history handling behavior is a NavigationHistoryBehavior that is either "push" or "replace",
-    // i.e., that has been resolved away from any initial "auto" value.
-    VERIFY(b != Bindings::NavigationHistoryBehavior::Auto);
-
-    switch (b) {
-    case Bindings::NavigationHistoryBehavior::Push:
-        return HistoryHandlingBehavior::Push;
-    case Bindings::NavigationHistoryBehavior::Replace:
-        return HistoryHandlingBehavior::Replace;
-    case Bindings::NavigationHistoryBehavior::Auto:
-        VERIFY_NOT_REACHED();
-    };
-    VERIFY_NOT_REACHED();
-}
-
-bool web_html_navigation_must_be_a_replace(DOM::Document* document, URL::FFI::RustUrl const* url)
-{
-    return navigation_must_be_a_replace(URL::RustIntegration::url_from_ffi(*url), *document);
 }
 
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document* document, URL::FFI::RustUrl const* url)

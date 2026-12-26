@@ -47,7 +47,6 @@
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/HTML/HistoryHandlingBehavior.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
-#include <LibWebCommon/HTML/InitialInsertion.h>
 #include <LibWebCommon/HTML/NavigationPopulationRequest.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/PostedMessageDescriptor.h>
@@ -133,7 +132,7 @@ public:
     bool is_script_closable();
 
     void stop_loading();
-    void cancel_queued_javascript_url_navigations() { m_queued_javascript_url_navigations.clear(); }
+    void cancel_queued_javascript_url_navigations();
 
     void set_delaying_load_events(bool value);
     void stop_delaying_load_events_for_navigation(Utf16String const& navigation_id);
@@ -443,20 +442,7 @@ private:
 
     Optional<CSSPixelRect> to_local_root_viewport_rect(CSSPixelRect);
 
-    // A navigation the UI process is to continue: it checks unloading, then creates the navigation params.
-    struct NavigationParkedForPopulation {
-        Utf16String navigation_id;
-        // The document this process checked if unloading is canceled for, which leaves step 25.3 of navigate to it.
-        Optional<CrossProcessId> document_checked_for_unloading;
-    };
-
-    void begin_navigation(PreparedNavigation);
     virtual void continue_navigation_in_active_document_agent(PreparedNavigation) override;
-    void park_navigation_for_population(Utf16String navigation_id, Optional<CrossProcessId> document_checked_for_unloading = {});
-    void clear_parked_navigations();
-    Optional<NavigationParkedForPopulation> take_navigation_parked_for_population(Utf16String const& navigation_id);
-    void navigate_to_a_javascript_url(NonnullRefPtr<Fetch::Infrastructure::Request>, SourceSnapshotParams const&, HistoryHandlingBehavior, URL::Origin const& initiator_origin, UserNavigationInvolvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, InitialInsertion, Utf16String navigation_id);
-
     void reset_cursor_blink_cycle();
 
     void clear_parent_compositor_context();
@@ -485,11 +471,6 @@ private:
     Optional<PendingPersistedStateRestoration> m_pending_persisted_state_restoration;
 
     Web::EventHandler m_event_handler;
-
-    Vector<NavigationParkedForPopulation> m_navigations_parked_for_population;
-
-    // The navigation IDs of javascript: URL navigations whose navigate to a javascript: URL task is queued.
-    Vector<Utf16String> m_queued_javascript_url_navigations;
 
     bool m_is_svg_page { false };
     bool m_stats_ancestors_displayed { false };
@@ -595,7 +576,6 @@ void apply_history_entry_updates(SessionHistoryEntry&, HistoryEntryUpdates const
 WEB_API GC::WeakHashSet<LocalNavigable>& all_local_navigables();
 WEB_API GC::Ptr<LocalNavigable> local_navigable_with_id(CrossProcessId);
 
-bool navigation_must_be_a_replace(URL::URL const& url, DOM::Document const& document);
 void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable>, UserNavigationInvolvement, RefPtr<SessionHistoryEntry>, GC::Ptr<PendingDocument> pending_document, Utf16String navigation_id, Optional<JavaScriptURLHistoryEntry> = {});
 
 }

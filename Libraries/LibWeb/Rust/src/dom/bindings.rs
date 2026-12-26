@@ -18,6 +18,7 @@ use ak::Utf16FlyString;
 use libgc_api::ForeignCellRoot;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::adopt::adopt;
@@ -291,6 +292,7 @@ use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
 pub use crate::html::html_video_element::VideoFrameCallbackMetadata;
 use crate::html::hyperlink;
+use crate::html::iframe;
 use crate::html::image_button;
 use crate::html::inner_text;
 pub use crate::html::inner_text::OuterTextException;
@@ -303,6 +305,7 @@ pub use crate::html::key_input::InputType;
 pub use crate::html::key_input::TargetRange;
 pub use crate::html::key_input::produces_keypress;
 use crate::html::label;
+use crate::html::lazy_loading_element;
 use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind, MediaStreamPlayback};
@@ -312,7 +315,8 @@ pub use crate::html::media_data::{
 };
 use crate::html::named_properties;
 use crate::html::navigable::{
-    self as html_navigable, ActivateTab, LocalNavigableRef, NavigableRef, NavigateParams, SecurityError, WindowType,
+    self as html_navigable, ActivateTab, LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation,
+    SecurityError, WindowType,
 };
 use crate::html::navigable_container::node_navigable;
 use crate::html::option;
@@ -5275,6 +5279,44 @@ pub fn navigate(
 ) -> Result<(), SecurityError> {
     let (mut main_thread, source_document) = main_thread_and_node(cx, source_document);
     html_navigable::navigate(&mut main_thread, navigable, url, Some(source_document), params)
+}
+
+/// Can run script.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#set-the-ongoing-navigation
+pub fn set_the_ongoing_navigation(
+    cx: impl OnMainThread,
+    navigable: LocalNavigableRef,
+    new_value: Option<OngoingNavigation>,
+) {
+    navigable.set_the_ongoing_navigation(&mut main_thread(cx), new_value);
+}
+
+/// Runs script.
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#checking-if-unloading-is-canceled
+pub fn check_if_unloading_is_canceled_without_a_prompt(cx: impl OnMainThread, navigable: LocalNavigableRef) -> bool {
+    navigable.check_if_unloading_is_canceled_without_a_prompt(&mut main_thread(cx))
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#will-lazy-load-element-steps
+pub fn will_lazy_load_element(cx: impl OnMainThread, element: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    lazy_loading_element::will_lazy_load_element(&mut main_thread, element)
+}
+
+pub fn stop_lazy_loading(cx: impl OnMainThread, iframe: &NodeCell) {
+    let (mut main_thread, iframe) = main_thread_and_node(cx, iframe);
+    iframe::stop_lazy_loading(&mut main_thread, iframe);
+}
+
+/// Runs script.
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
+pub fn run_iframe_load_event_steps(cx: impl OnMainThread, iframe: &NodeCell) {
+    let (mut main_thread, iframe) = main_thread_and_node(cx, iframe);
+    iframe::run_iframe_load_event_steps(&mut main_thread, iframe);
+}
+
+pub fn document_cross_process_id(cx: impl OnMainThread, document: &NodeCell) -> CrossProcessId {
+    html_navigable::document_cross_process_id(node(cx, document))
 }
 
 /// Runs "the end" for `document`, which the user agent acts as if it had stopped parsing. Can run script.

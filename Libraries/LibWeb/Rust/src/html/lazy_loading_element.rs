@@ -33,7 +33,7 @@ pub(super) fn is_lazy(value: Option<Utf16StringUnits<'_>>) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#will-lazy-load-element-steps
-pub(super) fn will_lazy_load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn will_lazy_load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // 1. If scripting is disabled for element, then return false.
     // NOTE: This is an anti-tracking measure, because if a user agent supported lazy loading when scripting is
     //       disabled, it would still be possible for a site to track a user's approximate scroll position throughout a

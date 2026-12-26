@@ -152,6 +152,11 @@ void DocumentState::set_resource(DocumentResource resource)
 
 namespace Web {
 
+void* DOM::RustFFI::web_html_serialized_policy_container_clone(void* policy_container)
+{
+    return make<HTML::SerializedPolicyContainer>(*static_cast<HTML::SerializedPolicyContainer*>(policy_container)).leak_ptr();
+}
+
 void DOM::RustFFI::web_html_serialized_policy_container_delete(void* policy_container)
 {
     // NB: The field was an OwnPtr of the policy container.

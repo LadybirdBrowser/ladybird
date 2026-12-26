@@ -39,7 +39,7 @@ use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
+    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
     with_temporary_execution_context_and_callbacks, wrap,
 };
 use crate::bindings::promise::{TaskSource, create_promise, exception_value, queue_a_global_task, wait_for_all};
@@ -56,7 +56,9 @@ use crate::dom::event::EventInit;
 use crate::dom::event::EventInterface;
 use crate::html::exception_reporting::extract_error_information;
 use crate::html::history::HistoryHandlingBehavior;
-use crate::html::navigable::{SameDocumentNavigationKind, perform_url_and_history_update_steps};
+use crate::html::navigable::{
+    SameDocumentNavigationKind, navigation_must_be_a_replace, perform_url_and_history_update_steps,
+};
 use crate::html::navigate_event::{InterceptionState, NavigateEvent, NavigateEventFields, dom_exception};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_current_entry_change_event::NavigationCurrentEntryChangeEvent;
@@ -70,7 +72,6 @@ use crate::webidl::quota_exceeded_error;
 use crate::xhr::form_data::FormData;
 
 unsafe extern "C" {
-    fn web_html_navigation_must_be_a_replace(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_can_have_its_url_rewritten(document: *mut c_void, url: *const RustUrl) -> bool;
     fn web_html_navigation_navigate(
         exception: *mut HookException,
@@ -569,10 +570,7 @@ impl Navigation {
 
         // 5. If options["history"] is "push", and the navigation must be a replace given urlRecord and document,
         //    then return an early error result for a "NotSupportedError" DOMException.
-        // SAFETY: The Document is live, and the URL is lent for the call.
-        if options.history == NavigationHistoryBehavior::Push
-            && unsafe { web_html_navigation_must_be_a_replace(document.as_ptr(), &raw const rust_url) }
-        {
+        if options.history == NavigationHistoryBehavior::Push && navigation_must_be_a_replace(&url_record, &document) {
             return Ok(self.early_error_result(
                 vm,
                 dom_exception(
@@ -2279,45 +2277,6 @@ pub extern "C" fn web_rust_navigation_fire_a_traverse_navigate_event(
         user_involvement,
         paused_traversal_check_id,
     )
-}
-
-#[allow(clippy::too_many_arguments, reason = "C++ passes each parameter of the algorithm")]
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_fire_a_push_replace_reload_navigate_event(
-    navigation: &InterfaceCell,
-    navigation_type: u8,
-    destination_url: &RustUrl,
-    is_same_document: bool,
-    user_involvement: UserNavigationInvolvement,
-    source_element: Option<&LentCppCell<cpp_class::Element>>,
-    form_data: *mut c_void,
-    has_navigation_api_state: bool,
-    navigation_api_state: ak::Span<'_, u8>,
-    has_classic_history_api_state: bool,
-    classic_history_api_state: ak::Span<'_, u8>,
-    api_method_tracker: *mut c_void,
-) -> bool {
-    let vm = navigation.vm();
-    // SAFETY: LibWeb lends a URL for the call.
-    let destination_url = unsafe { destination_url.to_url() };
-    // SAFETY: LibWeb passes the cell of a live FormData, or null.
-    let form_data = (!form_data.is_null()).then(|| unsafe { cell_from_abi::<FormData>(form_data) });
-    // SAFETY: LibWeb passes a live tracker, or null.
-    let api_method_tracker = unsafe { tracker_from_abi(api_method_tracker) };
-    navigation
-        .object::<Navigation>()
-        .fire_a_push_replace_reload_navigate_event(
-            vm,
-            navigation_type_from_u8(navigation_type),
-            destination_url,
-            is_same_document,
-            user_involvement,
-            source_element.map(CppCell::from_lent),
-            form_data,
-            has_navigation_api_state.then(|| navigation_api_state.as_slice().to_vec()),
-            has_classic_history_api_state.then(|| classic_history_api_state.as_slice().to_vec()),
-            api_method_tracker,
-        )
 }
 
 #[unsafe(no_mangle)]
