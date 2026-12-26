@@ -44,6 +44,9 @@ allowed to hide: {"result":true}
 onAdded: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 onAdded in a frozen page: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 hide: {"result":["function","function"]}
+hide active tab: {"result":[]}
+hide invalid tab: {"error":"Invalid tab ID: 999999"}
+show invalid tab: {"error":"Invalid tab ID: 999999"}
 hide in a frozen page: {"result":["undefined","function"]}
 unknown removal key: {"error":"Type error for parameter permissions (Unexpected property \"other\") for permissions.remove."}
 extra removal argument: {"error":"Incorrect argument types for permissions.remove."}
