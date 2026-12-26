@@ -2147,19 +2147,14 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             view->allow_scripts_to_close();
         if (action.opener_tab_id.has_value())
             FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id);
-        if (action.muted == true) {
-            // Duplicating a muted tab keeps the reason it was muted, even if another extension duplicates it.
-            auto muted_by = function_name == "duplicate"sv ? view_of_tab(action.tab_id)->last_mute_extension_id().value_or(String {}) : extension.id();
-            view->set_page_mute_state(Web::HTML::MuteState::Muted, muted_by);
-        }
         bool restored_history = false;
         if (function_name == "duplicate"sv) {
-            // Each extension keeps its own values on a tab, regardless of which one duplicates it.
-            for (auto const& owner : Application::extension_registry().extensions())
-                owner->duplicate_tab_values(action.tab_id, view->view_id());
+            view->copy_tab_state_from(action.tab_id, false);
             auto& source = *view_of_tab(action.tab_id);
             if (!source.deferred_first_load().has_value())
                 restored_history = view->copy_session_history_from(source);
+        } else if (action.muted == true) {
+            view->set_page_mute_state(Web::HTML::MuteState::Muted, extension.id());
         }
         if (action.discarded_title.has_value()) {
             view->defer_first_load(*action.url, *action.discarded_title);

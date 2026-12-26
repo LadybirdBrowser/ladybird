@@ -36,6 +36,8 @@ autoDiscardable in duplicate: true
 autoDiscardable restored: true, events: [[false,false],[true,true]]
 duplicate: true, ID second
 duplicate history length: 2
+duplicate storage: original
+updated copy: copy, original: original
 back in duplicate: ID first, original unchanged: true
 ungroup: undefined
 ungroup several: undefined

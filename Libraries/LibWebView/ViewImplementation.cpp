@@ -6014,6 +6014,7 @@ bool ViewImplementation::copy_session_history_from(ViewImplementation const& sou
 namespace {
 
 struct DiscardedTabState {
+    IsPrivate is_private;
     // NB: sessionStorage lasts as long as the tab, so a page must find it again when the tab is loaded again.
     NonnullOwnPtr<StorageJar> session_storage;
     Web::HTML::MuteState mute_state { Web::HTML::MuteState::Unmuted };
@@ -6027,6 +6028,34 @@ static HashMap<u64, DiscardedTabState>& discarded_tab_states()
 {
     static NeverDestroyed<HashMap<u64, DiscardedTabState>> states;
     return *states;
+}
+
+// Both the UI's Duplicate Tab and tabs.duplicate() copy the source's state before loading its history.
+// A discarded tab can be duplicated from the tab strip without loading the original.
+void ViewImplementation::copy_tab_state_from(u64 source_id, bool discarded)
+{
+    auto copy = [&](Web::HTML::MuteState mute_state, Optional<String> const& muted_by) {
+        if (mute_state == Web::HTML::MuteState::Muted)
+            set_page_mute_state(mute_state, muted_by.value_or(String {}));
+        // Each extension owns its values regardless of who asked to duplicate the tab.
+        if (Application::has_extension_registry()) {
+            for (auto const& extension : Application::extension_registry().extensions())
+                extension->duplicate_tab_values(source_id, view_id());
+        }
+    };
+    if (discarded) {
+        auto state = discarded_tab_states().get(source_id);
+        if (!state.has_value() || state->is_private != is_private())
+            return;
+        traversable().session_storage().clone_from(*state->session_storage);
+        copy(state->mute_state, state->last_mute_extension_id);
+        return;
+    }
+    auto source = find_view_by_id(source_id);
+    if (!source.has_value() || &*source == this || source->is_private() != is_private())
+        return;
+    traversable().clone_session_storage_from(source->traversable());
+    copy(source->page_mute_state(), source->last_mute_extension_id());
 }
 
 // Keep the tab and its traversable, including the session history and sessionStorage, but
@@ -6097,6 +6126,7 @@ Optional<u64> ViewImplementation::commit_discard()
     auto session_storage = StorageJar::create();
     session_storage->clone_from(traversable().session_storage());
     DiscardedTabState state {
+        .is_private = is_private(),
         .session_storage = move(session_storage),
         .mute_state = m_mute_state,
         .last_mute_extension_id = m_last_mute_extension_id,
