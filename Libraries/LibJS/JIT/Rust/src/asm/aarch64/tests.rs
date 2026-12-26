@@ -842,7 +842,14 @@ mod macro_assembler {
             "ldrb w0, [x1, x2]" => |m| m.load8(X0, &indexed(X1, X2, Scale::One, 0));
             "add x16, x1, x2, uxtx #0x3; ldr w0, [x16]" => |m| m.load32(X0, &indexed(X1, X2, Scale::Eight, 0));
             "mov x16, #0x10; add x16, sp, x16; ldr x0, [x16, x2, lsl #0x3]" => |m| m.load64(X0, &indexed(SP, X2, Scale::Eight, 16));
-            "mov x16, #0x3; add x16, x1, x16, uxtx; add x16, x16, x2, lsl #0x2; ldrb w0, [x16]" => |m| m.load8(X0, &indexed(X1, X2, Scale::Four, 3));
+            "mov x16, #0x3; add x16, x1, x16, uxtx; add x16, x16, x2, uxtx #0x2; ldrb w0, [x16]" => |m| m.load8(X0, &indexed(X1, X2, Scale::Four, 3));
+            // Whatever the form of the address, only the low 32 bits of the index count.
+            "ldr x0, [x1, w2, uxtw #0x3]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Eight, 0); m.load64(X0, &a); };
+            "ldrb w0, [x1, w2, uxtw]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::One, 0); m.load8(X0, &a); };
+            "add x16, x1, w2, uxtw #0x3; ldr w0, [x16]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Eight, 0); m.load32(X0, &a); };
+            "mov x16, #0x10; add x16, x1, x16, uxtx; ldr x0, [x16, w2, uxtw #0x3]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Eight, 16); m.load64(X0, &a); };
+            "mov x16, #0x3; add x16, x1, x16, uxtx; add x16, x16, w2, uxtw #0x2; ldrb w0, [x16]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Four, 3); m.load8(X0, &a); };
+            "add x0, x1, w2, uxtw #0x3; add x0, x0, #0x18" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Eight, 24); m.load_effective_address(X0, &a); };
             "ldrsh x3, [x4, #0x2]" => |m| m.load16_sign_extend(X3, &base(X4, 2));
             "str xzr, [sp, #0x8]" => |m| m.store_imm64(&crate::asm::StoreAddress::outside_heap(base(SP, 8)), 0);
             "mov w17, #0x5; str w17, [x0]" => |m| m.store_imm32(&crate::asm::StoreAddress::outside_heap(base(X0, 0)), 5);

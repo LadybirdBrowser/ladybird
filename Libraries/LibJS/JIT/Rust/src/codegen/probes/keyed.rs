@@ -375,9 +375,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm.branch64_imm(Condition::Equal, cache, 0, miss);
         // NB: Int32 values only have their low 32 bits defined.
-        self.masm.move32(offset, index);
-        self.masm
-            .load32(offset, &Address::indexed(cache, offset, Scale::Four, 0));
+        let cached_offset = self.masm.address_with_index32(cache, index, offset, Scale::Four, 0);
+        self.masm.load32(offset, &cached_offset);
         self.masm.branch32_imm(Condition::Equal, offset, -1, miss);
         if !load {
             self.masm.move_imm64(output, value::TRUE);
@@ -726,9 +725,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load32(scratch, &Address::new(elements, layout.indexed_elements_capacity));
         self.masm.branch32(Condition::AboveOrEqual, key, scratch, probe);
-        self.masm.move32(scratch, key);
-        self.masm
-            .load64(scratch, &Address::indexed(elements, scratch, Scale::Eight, 0));
+        let element = self.masm.address_with_index32(elements, key, scratch, Scale::Eight, 0);
+        self.masm.load64(scratch, &element);
         // NB: Holes of holey storage are empty values, which the runtime
         //     looks up in the prototype chain.
         self.masm

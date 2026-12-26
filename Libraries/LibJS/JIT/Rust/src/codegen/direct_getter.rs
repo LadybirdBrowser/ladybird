@@ -165,8 +165,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 .branch32_memory_imm(Condition::Equal, &field(getter.length), -1, slow);
             self.masm
                 .branch32_memory(Condition::BelowOrEqual, &field(getter.length), index, slow);
-            self.masm.move32(scratch, index);
-            self.emit_load_compressed_cell_or_branch(output, &Address::indexed(output, scratch, Scale::Four, 0), slow);
+            let item = self.masm.address_with_index32(output, index, scratch, Scale::Four, 0);
+            self.emit_load_compressed_cell_or_branch(output, &item, slow);
         } else {
             self.masm.load32(output, &field(getter.length));
         }

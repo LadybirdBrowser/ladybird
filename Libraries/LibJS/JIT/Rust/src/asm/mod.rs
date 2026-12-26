@@ -147,14 +147,31 @@ impl Scale {
     }
 }
 
+/// The bits of its register that the index of a memory operand is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexWidth {
+    /// The low 32 bits, zero-extended. x86-64 has no such operands.
+    Low32,
+    All64,
+}
+
+/// The scaled index of a memory operand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Index {
+    pub register: Gpr,
+    pub width: IndexWidth,
+    pub scale: Scale,
+}
+
 /// A portable memory operand: `[base + index * scale + displacement]`.
 ///
-/// x86-64 encodes every `Address` directly. AArch64 legalizes the ones it
+/// x86-64 encodes every `Address` directly, except the ones with a 32-bit index, which only
+/// `PortableMacroAssembler::address_with_index32()` makes. AArch64 legalizes the ones it
 /// cannot encode through a reserved scratch register.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Address {
     pub base: Gpr,
-    pub index: Option<(Gpr, Scale)>,
+    pub index: Option<Index>,
     pub displacement: i32,
 }
 
@@ -170,7 +187,11 @@ impl Address {
     pub const fn indexed(base: Gpr, index: Gpr, scale: Scale, displacement: i32) -> Self {
         Self {
             base,
-            index: Some((index, scale)),
+            index: Some(Index {
+                register: index,
+                width: IndexWidth::All64,
+                scale,
+            }),
             displacement,
         }
     }

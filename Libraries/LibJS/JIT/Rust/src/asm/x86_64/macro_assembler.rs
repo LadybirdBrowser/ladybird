@@ -22,6 +22,7 @@ use super::super::Label;
 use super::super::MachineFrame;
 use super::super::NewCell;
 use super::super::PortableMacroAssembler;
+use super::super::Scale;
 use super::super::StoreAddress;
 use super::super::Width;
 use super::super::Width::W32;
@@ -685,6 +686,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     fn add64_to_memory_imm(&mut self, address: &StoreAddress, imm: i32) {
         let address = &self.store_target(address);
         self.assembler.alu_mi(AluOp::Add, W64, address, imm);
+    }
+
+    fn address_with_index32(&mut self, base: Gpr, index: Gpr, temp: Gpr, scale: Scale, displacement: i32) -> Address {
+        assert_ne!(temp, base, "the copy of the index would overwrite the base");
+        self.move32(temp, index);
+        Address::indexed(base, temp, scale, displacement)
     }
 
     fn load_effective_address(&mut self, dst: Gpr, address: &Address) {

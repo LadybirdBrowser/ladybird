@@ -29,6 +29,8 @@ pub use sse::CpuFeatures;
 use super::Address;
 use super::Fpr;
 use super::Gpr;
+use super::Index;
+use super::IndexWidth;
 use super::Width;
 use super::buffer::AsmError;
 use super::buffer::CodeBuffer;
@@ -333,7 +335,7 @@ impl<'a> Assembler<'a> {
                 }
             }
             Rm::Mem(address) => {
-                if let Some((index, _)) = address.index
+                if let Some(Index { register: index, .. }) = address.index
                     && index.0 & 8 != 0
                 {
                     rex |= 0x02;
@@ -403,7 +405,12 @@ impl<'a> Assembler<'a> {
                         self.buffer.emit_u8(modrm | 0b100);
                         0b00_100_100
                     }
-                    Some((index, scale)) => {
+                    Some(Index {
+                        register: index,
+                        width,
+                        scale,
+                    }) => {
+                        assert_eq!(width, IndexWidth::All64, "addresses have no 32-bit index registers");
                         assert_ne!(index.0, 4, "rsp cannot be an index register");
                         self.buffer.emit_u8(modrm | 0b100);
                         (scale.log2() << 6) | ((index.0 & 7) << 3) | base

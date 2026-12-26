@@ -115,6 +115,14 @@ fn memory_operands() {
 }
 
 #[test]
+#[should_panic(expected = "addresses have no 32-bit index registers")]
+fn index_registers_are_not_32_bits_wide() {
+    let mut address = indexed(RAX, RCX, Scale::One, 0);
+    address.index.as_mut().unwrap().width = IndexWidth::Low32;
+    bytes(|a| a.mov_rm(W64, RAX, &address));
+}
+
+#[test]
 #[should_panic(expected = "rsp cannot be an index register")]
 fn rsp_cannot_be_an_index() {
     bytes(|a| a.mov_rm(W64, RAX, &indexed(RAX, RSP, Scale::One, 0)));

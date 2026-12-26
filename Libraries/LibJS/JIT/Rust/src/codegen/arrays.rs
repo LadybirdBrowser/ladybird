@@ -273,8 +273,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.store32(&size, output);
         self.masm
             .load64(elements, &Address::new(object, layout.object_indexed_elements as i32));
-        self.masm.move32(scratch, index);
-        self.store_value_in_cell(&Address::indexed(elements, scratch, Scale::Eight, 0), value);
+        let slot = self
+            .masm
+            .address_with_index32(elements, index, scratch, Scale::Eight, 0);
+        self.store_input_in_cell(&slot, node, 2);
     }
 
     /// `PopElement`: loads the element at the index of the object's new
