@@ -2573,6 +2573,12 @@ impl CalcNode {
                         }
                         flattened[index] = scaled;
                         flattened.remove(number_index);
+                    } else if number.raw() == 1.0 && flattened.len() > 1 {
+                        // INTEROP: Chromium and Firefox omit a factor of one from an unresolved product.
+                        flattened.remove(number_index);
+                        if flattened.len() == 1 {
+                            return flattened.remove(0);
+                        }
                     }
                 }
                 let product = shared(CalcNode::Product(flattened));
