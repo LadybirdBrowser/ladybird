@@ -1,0 +1,23 @@
+Ladybird labels a cross-origin iframe’s alert(), confirm() and
+prompt() with the frame’s origin, including the scheme and port.
+It omits the tab’s icon and uses a generic title for an opaque
+origin. A same-origin dialog keeps the tab’s host and icon.
+
+On macOS, Chrome for Testing 154.0.8037.57 loaded a tab on localhost.
+It identified the embedded page by host and port in both the alert
+and the prompt from a frame on 127.0.0.1. Firefox 162.0.2 showed
+the frame’s host and port for all three dialogs, including confirm().
+
+Blink passes the requesting frame from LocalDOMWindow::alert(),
+confirm() and prompt() to ChromeClient. TabModalDialogManager passes
+the frame’s last committed origin to the dialog manager. Chrome’s
+ChromeAppModalDialogManagerDelegate::GetTitle() names the site.
+
+Gecko’s nsGlobalWindowOuter::AlertOrConfirm() and Prompt() pass
+the subject principal to MakeMessageWithPrincipal(). For an HTTP
+page, commonDialogOnLoad() uses the host and port of the prompt
+principal for the dialog title.
+
+In WebKit, WebChromeClient::runJavaScriptAlert(), runJavaScriptConfirm()
+and runJavaScriptPrompt() send the frame information to WebPageProxy
+for the UI client. That’s from source inspection only.
