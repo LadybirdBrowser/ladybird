@@ -1,0 +1,6 @@
+1px, style(--value: 1/**/px): false, reparsed: false
+1/**/px, style(--value: 1/**/px): true, reparsed: true
+red, style(--value: r/**/ed): false, reparsed: false
+leftright, style(--value: left/*split*/right): false, reparsed: false
+calc(1px), style(--value: calc/**/(1px)): false, reparsed: false
+1px, style(--value: 1px): true, reparsed: true
