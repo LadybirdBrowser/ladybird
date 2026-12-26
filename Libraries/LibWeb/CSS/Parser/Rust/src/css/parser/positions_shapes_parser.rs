@@ -2080,11 +2080,7 @@ pub(crate) fn parse_anchor_size_function(
     if !equals_ascii_case_insensitive(name, b"anchor-size") {
         return None;
     }
-    let arguments = arguments.split(ComponentValue::is_comma).collect::<Vec<_>>();
-    if arguments.is_empty() || arguments.len() > 2 {
-        return None;
-    }
-    let mut tokens = TokenStream::new(arguments[0]);
+    let mut tokens = TokenStream::new(arguments);
     let mut anchor_name = None;
     let mut anchor_size = None;
     for _ in 0..2 {
@@ -2109,43 +2105,32 @@ pub(crate) fn parse_anchor_size_function(
     }
     tokens.discard_whitespace();
     let has_name_or_size = anchor_name.is_some() || anchor_size.is_some();
-    let comma_present = arguments.len() == 2;
-    if comma_present && !has_name_or_size {
-        return None;
-    }
-    let fallback_values = if comma_present { arguments[1] } else { arguments[0] };
-    let fallback_start = if comma_present { 0 } else { tokens.current_index() };
-    let mut fallback_tokens = TokenStream::new(&fallback_values[fallback_start..]);
-    fallback_tokens.discard_whitespace();
-    if comma_present && !fallback_tokens.has_next_token() {
-        return None;
-    }
-    let fallback = if fallback_tokens.has_next_token() {
-        let mut candidate = fallback_tokens.clone();
-        let parsed = parse_anchor_size_function(context, property, candidate.next_token())
+    let fallback = if tokens.has_next_token() {
+        if has_name_or_size && !tokens.consume_a_token().is_comma() {
+            return None;
+        }
+        tokens.discard_whitespace();
+        let parsed = parse_anchor_size_function(context, property, tokens.next_token())
             .inspect(|_| {
-                candidate.discard_a_token();
+                tokens.discard_a_token();
             })
             .or_else(|| {
                 parse_length_percentage_from_stream(
                     context,
                     property,
-                    &mut candidate,
+                    &mut tokens,
                     NumericRange::INFINITE,
                     NumericRange::INFINITE,
                 )
             })?;
-        candidate.discard_whitespace();
-        if candidate.has_next_token() {
+        tokens.discard_whitespace();
+        if tokens.has_next_token() {
             return None;
         }
         Some(parsed)
     } else {
         None
     };
-    if fallback.is_some() && !comma_present && has_name_or_size {
-        return None;
-    }
     Some(StyleValueData::AnchorSize(StyleValueBox::new(AnchorSizePayload {
         has_anchor_name: anchor_name.is_some(),
         anchor_name: anchor_name.unwrap_or_else(CssString::none),
