@@ -41,8 +41,9 @@ public:
     JavaScriptDialog& javascript_dialog() { return *m_javascript_dialog; }
     Function<bool()> prepare_to_open = [] { return true; };
 
-    // Called before a JavaScript dialog or the question about an external URL opens.
+    // Called before a JavaScript dialog, the question about an external URL or the file picker opens.
     Function<void()> on_open;
+    bool is_asking_user() const;
     Function<void(QDialog&)> on_open_modal_dialog;
     // Called before the page asks the user whether it may close.
     Function<void()> on_before_unload_prompt;

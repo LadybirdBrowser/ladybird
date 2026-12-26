@@ -55,6 +55,61 @@ TEST_CASE(initial_geolocation_permission)
     window.close();
 }
 
+TEST_CASE(a_page_leaves_fullscreen_for_a_permission_prompt_and_stays_out_of_it)
+{
+    Test::PageServer server { [](StringView) {
+        return Test::PageResponse { .body = R"HTML(<!doctype html><link rel="icon" href="data:,"><title>window</title><script>
+            addEventListener("fullscreenchange", () => document.title = document.fullscreenElement ? "fullscreen" : "window");
+            addEventListener("keydown", () => {
+                if (document.fullscreenElement)
+                    navigator.geolocation.getCurrentPosition(() => {});
+                else
+                    document.documentElement.requestFullscreen().catch(() => document.title = "refused");
+            });
+        </script>)HTML"sv };
+    } };
+    auto& window = Application::the().new_window({ server.url("127.0.0.1"sv, "/"sv) });
+    HubConnection::the().async_ui_did_start();
+    auto& view = window.view();
+    auto wait_for_title = [&](Utf16String const& title) {
+        return QTest::qWaitFor([&] { return view.title() == title; });
+    };
+    auto press_key = [&] {
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, "a");
+        QApplication::sendEvent(&view, &press);
+    };
+    // NB: Offscreen Qt on macOS does not register prompts as the active popup.
+    auto current_prompt = [&] {
+        PermissionPromptPopover* prompt = nullptr;
+        for (auto* widget : window.findChildren<QWidget*>()) {
+            if (auto* candidate = as_if<PermissionPromptPopover>(widget))
+                prompt = candidate;
+        }
+        return prompt;
+    };
+
+    VERIFY(wait_for_title("window"_utf16));
+    press_key();
+    VERIFY(wait_for_title("fullscreen"_utf16));
+    EXPECT(window.isFullScreen());
+
+    press_key();
+    VERIFY(QTest::qWaitFor([&] { return current_prompt(); }));
+    EXPECT(!window.isFullScreen());
+    VERIFY(wait_for_title("window"_utf16));
+
+    press_key();
+    EXPECT(wait_for_title("refused"_utf16));
+    EXPECT(!window.isFullScreen());
+
+    VERIFY(current_prompt());
+    current_prompt()->ignore();
+    VERIFY(QTest::qWaitFor([&] { return !current_prompt(); }));
+    press_key();
+    EXPECT(wait_for_title("fullscreen"_utf16));
+    window.close();
+}
+
 TEST_CASE(late_permission_answer_after_same_origin_navigation)
 {
     Test::PageServer server { [](StringView path) {
