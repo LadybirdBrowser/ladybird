@@ -143,8 +143,8 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         //    initialized to insidePort.
         // NB: The worker's process does this, and appends to its own owner set.
         auto serialized_outside_settings = outside_settings.serialize(request.outside_settings);
-        if (auto& script_fetch = worker_global_scope->script_fetch; script_fetch.has_value())
-            script_fetch->waiting_connections.append({ .outside_port = move(request.outside_port), .outside_settings = move(serialized_outside_settings) });
+        if (auto& pending_start = worker_global_scope->pending_start; pending_start.has_value())
+            pending_start->waiting_connections.append({ .outside_port = move(request.outside_port), .outside_settings = move(serialized_outside_settings) });
         else
             worker_global_scope->client->async_connect_shared_worker(move(request.outside_port), move(serialized_outside_settings));
 
@@ -201,6 +201,7 @@ WorkerAgentManager::StartedWorkerAgent WorkerAgentManager::start_worker_agent(We
         .shared_worker_key = move(key),
         .owners = move(owners),
         .script_fetch = {},
+        .pending_start = {},
         .outside_settings_owner = owner,
     };
     m_shared_workers.set(agent.shared_worker_key, agent_id);
@@ -521,13 +522,12 @@ void WorkerAgentManager::run_a_shared_worker(BrowsingSession& session, WorkerAge
 
     // 11. Fetch request with processResponseConsumeBody set to the following steps given response response and null,
     //     failure, or a byte sequence bodyBytes:
-    auto fetch = SharedWorkerScriptFetch::start(session, agent.client, move(request),
+    agent.script_fetch = SharedWorkerScriptFetch::start(session, agent.client, move(request),
         {
             .report_violation = [this, agent_id = agent.id](u64 policy_index, String effective_directive, URL::URL resource) { worker_did_report_outside_settings_content_security_policy_violation(agent_id, policy_index, move(effective_directive), move(resource)); },
             .process_response_consume_body = [this, agent_id = agent.id](auto response, auto body_bytes) { process_shared_worker_script_response(agent_id, move(response), move(body_bytes)); },
         });
-    agent.script_fetch = ScriptFetch {
-        .fetch = move(fetch),
+    agent.pending_start = PendingStart {
         .start_request = move(start_request),
         .outside_settings = move(outside_settings),
         .has_process_to_itself = has_process_to_itself,
@@ -536,7 +536,7 @@ void WorkerAgentManager::run_a_shared_worker(BrowsingSession& session, WorkerAge
 }
 
 // The processResponseConsumeBody steps of "run a worker" of https://github.com/whatwg/html/pull/12837
-void WorkerAgentManager::process_shared_worker_script_response(Web::HTML::WorkerAgentId agent_id, NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<ByteBuffer> body_bytes)
+void WorkerAgentManager::process_shared_worker_script_response(Web::HTML::WorkerAgentId agent_id, NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Optional<Web::HTML::WorkerScriptBody> body_bytes)
 {
     auto maybe_agent = m_agents.find(agent_id);
     if (maybe_agent == m_agents.end() || maybe_agent->value.closing)
@@ -572,9 +572,9 @@ void WorkerAgentManager::run_a_shared_worker_from_a_main_script_response(WorkerA
 {
     agent.client->inside_settings()->set_creation_url(response.url);
 
-    auto script_fetch = agent.script_fetch.release_value();
-    start_worker(agent.client, move(script_fetch.start_request), script_fetch.outside_settings, script_fetch.has_process_to_itself, script_fetch.unsafe_worker_creation_time, move(response));
-    for (auto& connection : script_fetch.waiting_connections)
+    auto pending_start = agent.pending_start.release_value();
+    start_worker(agent.client, move(pending_start.start_request), pending_start.outside_settings, pending_start.has_process_to_itself, pending_start.unsafe_worker_creation_time, move(response));
+    for (auto& connection : pending_start.waiting_connections)
         agent.client->async_connect_shared_worker(move(connection.outside_port), move(connection.outside_settings));
 }
 
@@ -954,6 +954,9 @@ void WorkerAgentManager::worker_did_finish_loading_script(Web::HTML::WorkerAgent
         return;
 
     auto& agent = maybe_agent->value;
+    if (agent.pending_start.has_value())
+        return;
+    agent.script_fetch = nullptr;
     agent.outside_settings_owner = {};
 }
 
@@ -1093,8 +1096,8 @@ void WorkerAgentManager::remove_agent(Web::HTML::WorkerAgentId agent_id, AgentRe
     }
 
     agent.closing = true;
-    if (agent.script_fetch.has_value())
-        agent.script_fetch->fetch->cancel();
+    if (agent.script_fetch)
+        agent.script_fetch->cancel();
     agent.client->forget_inside_settings_of_closing_worker();
 
     // NB: A thread leaves as soon as it gets out of the builtin or the request it may be in, and nothing waits for it.

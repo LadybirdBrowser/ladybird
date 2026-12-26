@@ -96,7 +96,7 @@ static Web::HTML::WorkerGlobalScope::Owner relevant_owner_to_add(Web::HTML::Seri
         [](Web::HTML::SerializedWindow const& window) -> Web::HTML::WorkerGlobalScope::Owner { return window.associated_document; });
 }
 
-static GC::Ref<Web::Fetch::Infrastructure::ResponseView> response_from_worker_script_response(Web::HTML::WorkerScriptResponse const& script_response)
+static GC::Ref<Web::Fetch::Infrastructure::ResponseView> response_from_worker_script_response(WorkerHost::MainScriptResponse const& script_response)
 {
     auto response = Web::Fetch::Infrastructure::Response::create();
     response->set_url_list({ script_response.url });
@@ -158,7 +158,7 @@ static void process_main_script_response(GC::Ref<Web::HTML::WorkerGlobalScope> w
 
 // https://html.spec.whatwg.org/multipage/workers.html#run-a-worker
 // NB: A shared worker runs "run a worker from a main script response" of https://github.com/whatwg/html/pull/12837
-void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder message_port_data, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings_snapshot, Web::HTML::RequestCredentials credentials, bool is_shared, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker, Optional<Web::HTML::WorkerScriptResponse> script_response)
+void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder message_port_data, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings_snapshot, Web::HTML::RequestCredentials credentials, bool is_shared, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker, Optional<MainScriptResponse> script_response)
 {
     m_is_shared = is_shared;
 
@@ -257,7 +257,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
         if (script_response.has_value()) {
             Web::HTML::queue_global_task(Web::HTML::Task::Source::Networking, *inside_settings, GC::create_function(GC::Heap::the(), GC::captures(worker_global_scope, process_custom_fetch_response, inside_settings, outside_settings, is_shared, has_process_to_itself, script_response.release_value()), [](auto& worker_global_scope, auto& process_custom_fetch_response, auto& inside_settings, auto& outside_settings, auto& is_shared, auto& has_process_to_itself, auto& script_response) {
                 auto response = response_from_worker_script_response(script_response);
-                process_main_script_response(worker_global_scope, inside_settings, outside_settings, is_shared, has_process_to_itself, process_custom_fetch_response, response, Core::ImmutableBytes::adopt(move(script_response.body)));
+                process_main_script_response(worker_global_scope, inside_settings, outside_settings, is_shared, has_process_to_itself, process_custom_fetch_response, response, move(script_response.body));
             }));
             return;
         }

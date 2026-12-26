@@ -63,8 +63,7 @@ private:
     Function<void(bool succeeded)> m_on_end;
 };
 
-// The response that a fetch event of the Hub settled with, if any. It has no body here, and response_body is set to the
-// one that the service worker gave it.
-RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult&, URL::Origin const& served_origin, BlobURLStore const*, RefPtr<ServiceWorkerNavigationBody>& response_body);
+// The caller takes the body channel from the fetch event result.
+RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult&, URL::Origin const& served_origin, BlobURLStore const*);
 
 }

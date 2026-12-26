@@ -185,7 +185,7 @@ void ServiceWorkerNavigationBody::run_waiting_steps()
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult& result, URL::Origin const& served_origin, BlobURLStore const* blob_url_store, RefPtr<ServiceWorkerNavigationBody>& response_body)
+RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult& result, URL::Origin const& served_origin, BlobURLStore const* blob_url_store)
 {
     using Response = Web::Fetch::Infrastructure::Response;
 
@@ -216,14 +216,6 @@ RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(We
             // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
             // 10.2.5.7. Set potentialResponse's body to a new body whose stream is newStream.
             // NB: The caller has newStream. The response has no body here.
-            if (response_with_body.body.has_value()) {
-                auto body = ServiceWorkerNavigationBody::create(*response_with_body.body);
-                if (body.is_error()) {
-                    dbgln("Unable to take up the channel of a service worker's response body: {}", body.error());
-                    return Response::network_error("The body of the service worker's response could not be read"_string);
-                }
-                response_body = body.release_value();
-            }
             return Web::ServiceWorker::response_of_type(descriptor.type, Web::ServiceWorker::internal_response_from(descriptor));
         });
 }

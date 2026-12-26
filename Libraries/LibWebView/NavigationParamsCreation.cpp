@@ -480,10 +480,18 @@ RefPtr<Web::Fetch::Infrastructure::Response> NavigationParamsCreation::response_
     if (response_with_body && response_with_body->response.url_list.size() > 1)
         return Web::Fetch::Infrastructure::Response::network_error("The service worker responded with a redirected response"_string);
 
-    auto response = WebView::response_from_fetch_event_result(result, m_request->current_url().origin(), m_session->blob_url_store.ptr(), m_service_worker_response_body);
+    auto response = WebView::response_from_fetch_event_result(result, m_request->current_url().origin(), m_session->blob_url_store.ptr());
     if (response_with_body) {
         m_service_worker_response_has_no_url = response_with_body->response.url_list.is_empty();
         m_service_worker_response_has_a_null_body = !response_with_body->body.has_value();
+        if (response_with_body->body.has_value() && !response->is_network_error()) {
+            auto body = ServiceWorkerNavigationBody::create(*response_with_body->body);
+            if (body.is_error()) {
+                dbgln("Unable to take up the channel of a service worker's response body: {}", body.error());
+                return Web::Fetch::Infrastructure::Response::network_error("The body of the service worker's response could not be read"_string);
+            }
+            m_service_worker_response_body = body.release_value();
+        }
     }
     return response;
 }

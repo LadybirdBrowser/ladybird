@@ -58,7 +58,7 @@ ErrorOr<Web::HTML::WorkerScriptResponse> decode(Decoder& decoder)
         .url = TRY(decoder.decode<URL::URL>()),
         .status = TRY(decoder.decode<u16>()),
         .header_list = TRY(decoder.decode<Vector<HTTP::Header>>()),
-        .body = TRY(decoder.decode<ByteBuffer>()),
+        .body = TRY(decoder.decode<Web::HTML::WorkerScriptBody>()),
     };
 }
 
