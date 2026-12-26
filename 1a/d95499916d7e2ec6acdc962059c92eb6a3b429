@@ -1,0 +1,8 @@
+Ladybird keeps each diagnostic and shares the enclosing name. Blink’s
+CSSParserImpl::ConsumeAtRule(), Gecko’s parse_at_rule_prelude() and
+WebKit’s CSSParser::consumeAtRule() handle unknown at-rules in their
+parsers. Their diagnostic storage is private to each engine.
+
+In the supplied runs, Chrome 159, Firefox 151 and WebKit 26.5 all
+finished parsing the long at-rule. The runs didn’t measure how
+much memory the engines used.
