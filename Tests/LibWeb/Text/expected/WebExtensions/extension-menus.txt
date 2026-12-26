@@ -95,3 +95,5 @@ frame of the extension: Any extension
 removeAll: undefined
 without host access: Everywhere
 page after removeAll: 
+reload: ""
+click an item from before reload: "The extension of the item is gone"
