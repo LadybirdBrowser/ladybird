@@ -202,7 +202,7 @@ impl Declaration {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Nested {
+pub enum Nested {
     No,
     Yes,
 }
@@ -1490,7 +1490,7 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
         }
     }
     let mut found = Declarations::default();
-    Parser::new(&source, vec![RuleContext::SupportsCondition]).parse_block_contents(&mut found);
+    Parser::new(&source, vec![RuleContext::SupportsCondition]).parse_block_contents(Nested::No, &mut found);
     if found.rule_count != 0 || found.list_count != 1 {
         return false;
     }
@@ -4240,7 +4240,7 @@ pub(crate) fn parse_declaration_block_contents(
     contexts: Vec<RuleContext>,
     parse_context: &ParseContext<'_>,
 ) -> SharedDeclarationBlock {
-    let parsed = parse_shared_block(source, contexts, Some(parse_context), false);
+    let parsed = parse_shared_block(source, contexts, Nested::No, Some(parse_context), false);
     declaration_block_from_blocks(parsed.items.iter().filter_map(|item| match item {
         ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
         ParsedRuleChild::Rule(_) => None,
@@ -4301,7 +4301,13 @@ pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> StaticAr
         4 => RuleContext::AtFunction,
         _ => unreachable!("only these at-rules have a CSSOM block of descriptors"),
     };
-    let parsed = parse_shared_block(text.into(), vec![context], Some(&ParseContext::default()), false);
+    let parsed = parse_shared_block(
+        text.into(),
+        vec![context],
+        Nested::No,
+        Some(&ParseContext::default()),
+        false,
+    );
     // NB: Collect the parsed declarations just as for the original rule, including duplicates
     //     on either side of a nested rule.
     SyntaxParseBuilder::merged_descriptors(&parsed.items).unwrap_or_default()
@@ -4324,6 +4330,7 @@ pub extern "C" fn rust_parse_css_block_syntax(
     Arc::into_raw(parse_shared_block(
         source,
         contexts,
+        Nested::No,
         parse_context,
         preserve_property_source_text,
     ))
@@ -4332,6 +4339,7 @@ pub extern "C" fn rust_parse_css_block_syntax(
 pub fn parse_shared_block(
     source: TokenizerInput<'_>,
     contexts: Vec<RuleContext>,
+    nested: Nested,
     parse_context: Option<&ParseContext<'_>>,
     preserve_property_source_text: bool,
 ) -> Arc<ParsedStyleSheet> {
@@ -4342,7 +4350,7 @@ pub fn parse_shared_block(
         parse.declarations_kind = NestedDeclarationsKind::Function;
     }
     parse.roots_are_items = true;
-    parser.parse_block_contents(&mut parse);
+    parser.parse_block_contents(nested, &mut parse);
     parse.items = std::mem::take(&mut parse.open_children);
     parse.diagnostics.splice(0..0, parser.token_diagnostics());
     Arc::new(parse.finish())
@@ -4506,11 +4514,12 @@ mod tests {
         let source = utf16(
             "COLOR: red !important; --custom: token stream; unknown-property: 1px; -webkit-unknown: 2px; \
              -webkit-box-orient: horizontal; -webkit-box-orient: vertical; -webkit-box-orient: invalid; color: nonsense; \
-             @media all { width: 99px; } .内側 { height: 99px; }; --名前: '😀'; color: blue; width: calc(1px + 2px);",
+             @media all { width: 99px; } .内側 { height: 99px; } --名前: '😀'; color: blue; width: calc(1px + 2px);",
         );
         let parse = super::parse_shared_block(
             crate::css::css_tokenizer::TokenizerInput::Utf16(&source),
             vec![RuleContext::Style],
+            super::Nested::Yes,
             Some(&parse_context()),
             true,
         );

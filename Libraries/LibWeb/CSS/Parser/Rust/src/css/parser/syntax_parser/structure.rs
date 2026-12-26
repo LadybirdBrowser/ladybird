@@ -1156,8 +1156,8 @@ impl<'a> Parser<'a> {
     }
 
     /// Parses the source as the contents of a block, and gives the rules and the declarations in them to `sink`.
-    pub(super) fn parse_block_contents<S: Sink>(&mut self, sink: &mut S) {
-        each_width!(self, core => core.consume_block_contents(Nested::No, sink));
+    pub(super) fn parse_block_contents<S: Sink>(&mut self, nested: Nested, sink: &mut S) {
+        each_width!(self, core => core.consume_block_contents(nested, sink));
     }
 
     /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
@@ -1327,7 +1327,7 @@ mod tests {
 
     #[test]
     fn a_value_has_no_whitespace_from_after_it() {
-        use super::{Declaration, Parser, Rows, Rule, Sink, source_of};
+        use super::{Declaration, Nested, Parser, Rows, Rule, Sink, source_of};
         use crate::css::parser::syntax_parser::RuleContext;
 
         #[derive(Default)]
@@ -1343,7 +1343,7 @@ mod tests {
         for text in ["a: b ", "a: b /* c */", "a: b\n", "a: b !important ", "a: b ;", "a: b"] {
             let source = source_of(text.as_bytes().into());
             let mut declarations = Declarations::default();
-            Parser::new(&source, vec![RuleContext::Style]).parse_block_contents(&mut declarations);
+            Parser::new(&source, vec![RuleContext::Style]).parse_block_contents(Nested::No, &mut declarations);
             let values = declarations.0[0].value.component_values();
             assert_eq!(values.len(), 1, "{text:?}");
             assert!(!values[0].is_whitespace(), "{text:?}");
