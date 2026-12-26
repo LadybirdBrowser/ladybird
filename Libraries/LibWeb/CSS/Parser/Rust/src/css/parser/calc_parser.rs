@@ -649,7 +649,7 @@ fn parse_random_value_sharing(
             return Err(CalcParseError::Invalid);
         };
         let fixed_value = match fixed.kind {
-            ComponentKind::Token(ParserTokenKind::Number { value, .. }) if (0.0..=0.999999).contains(&value) => {
+            ComponentKind::Token(ParserTokenKind::Number { value, .. }) if (0.0..=1.0).contains(&value) => {
                 StyleValueData::Number { value }
             }
             ComponentKind::Function { ref name, ref values } if math_function_from_name(name).is_some() => {
@@ -659,7 +659,7 @@ fn parse_random_value_sharing(
                     context.property,
                     VALUE_TYPE_NUMBER,
                     None,
-                    NumericRange::new(0.0, 0.999999),
+                    NumericRange::new(0.0, 1.0),
                     name,
                     values,
                 )

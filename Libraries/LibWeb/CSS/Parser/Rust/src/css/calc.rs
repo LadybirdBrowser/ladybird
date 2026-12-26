@@ -1888,7 +1888,11 @@ impl CalcNode {
                 sharing,
                 ..
             } => {
-                let random_base_value = context.random_base_value.as_ref()?(sharing)?;
+                // https://drafts.csswg.org/css-values-5/#random-caching
+                // While 1 is technically allowed as a valid value (because CSS grammars can only express closed
+                // ranges), the random base value is clamped to the highest representable value less than 1,
+                // so random base values remain in the half-open range [0, 1).
+                let random_base_value = context.random_base_value.as_ref()?(sharing)?.clamp(0.0, 1.0_f64.next_down());
                 let minimum = min.try_canonical_result(context)?;
                 let maximum = max.try_canonical_result(context)?;
                 let minimum_value = minimum.value;
