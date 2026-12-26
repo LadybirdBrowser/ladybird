@@ -1,0 +1,12 @@
+filter: drop-shadow(3px 4px -1px) -> false
+filter: drop-shadow(red -2px -3px -4px) -> false
+filter: drop-shadow(3px 4px -1em red) brightness(50%) -> false
+filter: drop-shadow(-1px -2px) -> true
+filter: drop-shadow(3px 4px 0) -> true
+filter: drop-shadow(3px 4px calc(-1px)) -> true
+backdrop-filter: drop-shadow(3px 4px -1px) -> false
+backdrop-filter: drop-shadow(red -2px -3px -4px) -> false
+backdrop-filter: drop-shadow(3px 4px -1em red) brightness(50%) -> false
+backdrop-filter: drop-shadow(-1px -2px) -> true
+backdrop-filter: drop-shadow(3px 4px 0) -> true
+backdrop-filter: drop-shadow(3px 4px calc(-1px)) -> true

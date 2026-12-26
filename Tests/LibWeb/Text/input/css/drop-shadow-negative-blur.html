@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const property of ["filter", "backdrop-filter"]) {
+            for (const value of [
+                "drop-shadow(3px 4px -1px)",
+                "drop-shadow(red -2px -3px -4px)",
+                "drop-shadow(3px 4px -1em red) brightness(50%)",
+                "drop-shadow(-1px -2px)",
+                "drop-shadow(3px 4px 0)",
+                "drop-shadow(3px 4px calc(-1px))",
+            ]) {
+                println(`${property}: ${value} -> ${CSS.supports(property, value)}`);
+            }
+        }
+    });
+</script>
