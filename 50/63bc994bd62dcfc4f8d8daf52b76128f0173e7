@@ -1,0 +1,17 @@
+Ladybird visits each module and name once per ResolveExport call.
+Gecko passes a shared vector through CyclicModuleResolveExport.
+In V8, SourceTextModule::ResolveExport and ResolveExportUsingStarExports
+share a ResolveSet. WebKit checks each query against one set in
+AbstractModuleRecord::resolveExportImpl.
+
+For namespace enumeration, Ladybird shares the visited modules as
+Gecko does in ModuleGetExportedNames. V8 passes a visited set to
+FetchStarExports and WebKit uses an exportStarSet when collecting
+the names for the namespace object.
+
+Chrome 159.0.8154.113, Firefox 151.0 and 162.0.2, and WebKit 26.5
+agreed on the bindings, namespace keys and SyntaxErrors for cycles,
+renames and conflicting star exports. When several names fail, the
+diagnostics differ. Ladybird follows InitializeEnvironment, checking
+indirect exports first and imports next, in source order within each
+list. That matches the names WebKit reported in all three cases.
