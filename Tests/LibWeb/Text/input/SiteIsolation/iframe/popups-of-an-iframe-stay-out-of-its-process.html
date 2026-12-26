@@ -1,0 +1,106 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    // A popup without an opener runs in the process of the document that opened it only if that process has hosted
+    // nothing but tabs of the popup's origin. The process of a cross-site iframe never qualifies, whether the popup
+    // loads a page or a blob: URL.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const runId = crypto.randomUUID();
+        const corsHeaders = { "Access-Control-Allow-Origin": "*" };
+
+        // A popup without an opener reports its process as an echo, then releases the request that waits for it.
+        const report = async (httpServer, runId, corsHeaders, name) => {
+            const path = `/echo/popup-process-${name}-${runId}`;
+            await fetch(`${httpServer.baseURL}/echo`, {
+                method: "POST",
+                mode: "no-cors",
+                body: JSON.stringify({
+                    method: "GET",
+                    path,
+                    status: 200,
+                    headers: corsHeaders,
+                    body: `${internals.webContentProcessId()}`,
+                }),
+            });
+            await fetch(`${httpServer.baseURL}/unblock/popup-process-${name}-${runId}`, { mode: "no-cors" });
+            close();
+        };
+        const popupHtml = name =>
+            `<!DOCTYPE html><script>(${report})(${JSON.stringify({ baseURL: httpServer.baseURL })}, "${runId}", ${JSON.stringify(corsHeaders)}, "${name}")<\/script>`;
+        const awaitReport = async name => {
+            const ready = await httpServer.createEcho("GET", `/popup-process-${name}-ready`, {
+                status: 204,
+                headers: corsHeaders,
+                wait_for_unblock: `popup-process-${name}-${runId}`,
+            });
+            await fetch(ready);
+            return Number(await (await fetch(`${httpServer.baseURL}/echo/popup-process-${name}-${runId}`)).text());
+        };
+        const createPage = async (path, body, hostname) => {
+            const url = new URL(
+                await httpServer.createEcho("GET", path, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body,
+                })
+            );
+            url.hostname = hostname;
+            return url.href;
+        };
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+
+        const makerHostname = uniqueLocalhostHostname("popup-blob-maker");
+        const openerHostname = uniqueLocalhostHostname("popup-opener");
+
+        const makerScript = `
+            const urls = {};
+            for (const [name, html] of Object.entries(${JSON.stringify({ blob: popupHtml("blob"), sandboxedBlob: popupHtml("sandboxedBlob") }).replaceAll("<", "\\u003c")}))
+                urls[name] = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            parent.postMessage({ processId: internals.webContentProcessId(), urls }, "*");
+        `;
+        const makerFrame = document.createElement("iframe");
+        makerFrame.src = await createPage(
+            "/popup-blob-maker",
+            `<!DOCTYPE html><script>${makerScript}<\/script>`,
+            makerHostname
+        );
+        let message = nextMessage();
+        document.body.appendChild(makerFrame);
+        const maker = await message;
+
+        const openerScript = `
+            addEventListener("message", event => window.open(event.data, "_blank", "noopener"));
+            parent.postMessage(internals.webContentProcessId(), "*");
+        `;
+        const openerUrl = await createPage(
+            "/popup-opener",
+            `<!DOCTYPE html><script>${openerScript}<\/script>`,
+            openerHostname
+        );
+        const createOpener = async sandbox => {
+            const iframe = document.createElement("iframe");
+            if (sandbox) iframe.sandbox = sandbox;
+            iframe.src = openerUrl;
+            message = nextMessage();
+            document.body.appendChild(iframe);
+            return { iframe, processId: await message };
+        };
+
+        const popups = {
+            page: await createPage("/popup-page", popupHtml("page"), makerHostname),
+            blob: maker.urls.blob,
+            sandboxedPage: await createPage("/sandboxed-popup-page", popupHtml("sandboxedPage"), makerHostname),
+            sandboxedBlob: maker.urls.sandboxedBlob,
+        };
+        const plainOpener = await createOpener(null);
+        const sandboxedOpener = await createOpener("allow-scripts allow-popups");
+        for (const [name, url] of Object.entries(popups)) {
+            const opener = name.startsWith("sandboxed") ? sandboxedOpener : plainOpener;
+            const popupProcessId = awaitReport(name);
+            opener.iframe.contentWindow.postMessage(url, "*");
+            println(`${name} is in the process of its opener: ${(await popupProcessId) === opener.processId}`);
+        }
+    });
+</script>
