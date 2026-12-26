@@ -2,10 +2,10 @@
 addEventListener("message", async event => {
     let result;
     try {
-        result = `resolved ${await browser.runtime.setUninstallURL(
-            // NB: An object that serializes to the empty string, which cannot be posted.
-            event.data === "toJSON" ? { toJSON: () => "" } : event.data
-        )}`;
+        // NB: An object that serializes to the empty string, which cannot be posted.
+        const url = event.data === "toJSON" ? { toJSON: () => "" } : event.data;
+        const args = Array.isArray(url) ? url : [url];
+        result = `resolved ${await browser.runtime.setUninstallURL(...args)}`;
     } catch (error) {
         result = `rejected ${error.message}`;
     }

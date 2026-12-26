@@ -26,6 +26,9 @@
             );
         };
         await set("https://example.com/goodbye");
+        await set(["", {}]);
+        await set(["https://example.com/other", null, null]);
+        await set(["https://example.com/goodbye", null]);
         await set("ftp://example.com/");
         await set("not a URL");
         await set(`https://example.com/${"a".repeat(1004)}`);

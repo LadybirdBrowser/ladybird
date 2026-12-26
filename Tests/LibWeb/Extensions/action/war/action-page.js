@@ -98,7 +98,13 @@ const commands = {
         await browser.tabs.update(tabId, { url: "about:blank" });
         await blank;
         load = nextLoad();
-        await browser.runtime.openOptionsPage();
+        try {
+            await browser.runtime.openOptionsPage({ tabId });
+            lines.push("opened options with an unexpected argument");
+        } catch (error) {
+            lines.push(`unexpected options argument: ${error.name}`);
+        }
+        await browser.runtime.openOptionsPage(null);
         lines.push(`options page again in its tab: ${(await load) === tabId}`);
         lines.push(`options tabs: ${browser.extension.getViews({ type: "tab" }).filter(isOptionsPage).length}`);
         channel.close();
