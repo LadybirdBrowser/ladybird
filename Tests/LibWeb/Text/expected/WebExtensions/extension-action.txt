@@ -1,5 +1,7 @@
 title: "Action"
 page title: Page, shown: false
+invalid tab: error: A non-finite number cannot be sent
+invalid window: error: A non-finite number cannot be sent
 title of the tab: "Tab"
 global title: "Global"
 badge: "7"

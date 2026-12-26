@@ -8,6 +8,7 @@ window with optional slot: window
 window: window
 other extension: undefined
 overwritten: null
+stored JSON: {"value":null}
 remove again: undefined
 removed: undefined
 empty key: 42

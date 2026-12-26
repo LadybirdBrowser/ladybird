@@ -6,6 +6,7 @@ get(): {"a":1,"b":{"c":[true,null]}}
 get("a"): {"a":1}
 get(["a", "x"]): {"a":1}
 get({ a: 5, x: 6 }): {"a":1,"x":6}
+get({ x: NaN }): {"x":null}
 get({ a: undefined, x: undefined, y: { u: undefined } }): {"a":1,"y":{}}
 chrome get({ a: undefined, x: 5 }): {"x":5}
 chrome get with an object default: {"a":1}

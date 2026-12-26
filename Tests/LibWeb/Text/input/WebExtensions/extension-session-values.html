@@ -54,6 +54,8 @@
         println(`other extension: ${await otherExtension("getTabValue", id, "key")}`);
         await call("setTabValue", id, "key", null);
         println(`overwritten: ${await call("getTabValue", id, "key")}`);
+        await call("setTabValue", id, "key", { value: Infinity });
+        println(`stored JSON: ${JSON.stringify(await call("getTabValue", id, "key"))}`);
         await call("setTabValue", id, "", 42);
         await call("removeTabValue", id, "key", undefined);
         println(`remove again: ${await call("removeTabValue", id, "key")}`);
