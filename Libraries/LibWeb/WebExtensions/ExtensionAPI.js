@@ -3664,6 +3664,22 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
+    // Menu icons are paths keyed by positive integer sizes. Validate the original values
+    // before JSON drops a key with an undefined path.
+    function menuIconPaths(icons) {
+        if (!isPlainObject(icons)) throw new TypeErrorConstructor("The menu icons must be an object");
+        const paths = ObjectCreate(null);
+        const entries = ObjectEntries(icons);
+        for (let i = 0; i < entries.length; ++i) {
+            const size = entries[i][0];
+            const path = entries[i][1];
+            if (!call(RegExpPrototypeExec, /^[1-9]\d*$/, size) || typeof path !== "string")
+                throw new TypeErrorConstructor("Invalid menu icon size or path");
+            paths[size] = path;
+        }
+        return paths;
+    }
+
     function buildMenus(isChrome) {
         const menusFunction = hubFunctions("menus");
         // Menu items can outlive a nonpersistent background page. They need explicit IDs and an
@@ -3693,6 +3709,7 @@
                 __proto__: null,
                 ...queryObject([properties], `menus.${method}`, keys, `${method}Properties`),
             };
+            if (copy.icons != null) copy.icons = menuIconPaths(copy.icons);
             const onclick = copy.onclick;
             if (onclick !== undefined && onclick !== null) {
                 if (typeof onclick !== "function") throw new TypeErrorConstructor("onclick is not a function");
