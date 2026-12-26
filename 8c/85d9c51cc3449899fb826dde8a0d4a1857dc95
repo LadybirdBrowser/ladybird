@@ -1,0 +1,10 @@
+With a UI, Ladybird’s Hub registers a tab for extensions before it
+answers the UI’s request to open the tab. Without one, it registers the
+tab from a deferred call.
+
+The deferred call stays without a UI since the window model then gives
+the tab a window of its own at once, and tabs.onCreated goes out. Code
+that opens a tab, such as window.open() or tabs.create(), still has work
+to do on it at that point: view_did_open_from() can hold back the tab in
+tests, for one. No UI messages arrive in that mode, so nothing can
+overtake the call.
