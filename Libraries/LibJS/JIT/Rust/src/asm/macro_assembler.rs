@@ -331,6 +331,11 @@ pub trait PortableMacroAssembler: Sized {
 
     // Control flow.
     fn jump(&mut self, target: Label);
+    /// Jumps to `target`, whose code starts with `store_passed_index()` and gets `index` there, in a reserved scratch
+    /// register.
+    fn jump_passing_index(&mut self, index: u32, target: Label);
+    /// Stores the 32-bit index of the `jump_passing_index()` that came here.
+    fn store_passed_index(&mut self, address: &StoreAddress);
     fn call(&mut self, target: Label);
     fn call_register(&mut self, target: Gpr);
     /// Calls an absolute address (through a scratch register).

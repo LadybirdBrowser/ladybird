@@ -1346,10 +1346,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             let node = self.sites[index as usize].0;
             self.annotate(CodeAnnotation::Exit { index, node });
             self.masm.bind(label);
-            let address = self.local_address(self.locals.exit_index);
-            self.masm.store_imm32(&address, index);
             let exit_stub = self.exit_stub;
-            self.masm.jump(exit_stub);
+            self.masm.jump_passing_index(index, exit_stub);
         }
         if !self.sites.is_empty() {
             self.emit_exit_stub();
@@ -1399,6 +1397,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.annotate(CodeAnnotation::Tail("exit stub (shared by all exits)"));
         let exit_stub = self.exit_stub;
         self.masm.bind(exit_stub);
+        self.emit_store_passed_exit_index();
         self.emit_exit_runtime_call();
         self.masm.move_imm32(M::RETURN_GPRS[0], 0);
         self.emit_return(JitStatus::Resume);
@@ -1411,11 +1410,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.annotate(CodeAnnotation::Tail("leave stub (shared by all leaves)"));
         let leave_tail = self.leave_tail;
         self.masm.bind(leave_tail);
+        self.emit_store_passed_exit_index();
         self.emit_exit_runtime_call();
         let control = self.local_address(self.locals.leave_control);
         self.masm.load64(M::RETURN_GPRS[0], &control);
         self.leave_arguments.clear();
         self.emit_leave_after_slow_path();
+    }
+
+    /// Stores the index of the exit or leave site that jumped to the stub here into the locals.
+    fn emit_store_passed_exit_index(&mut self) {
+        let address = self.local_address(self.locals.exit_index);
+        self.masm.store_passed_index(&address);
     }
 
     /// Dumps every register and calls `libjs_jit_exit()` with the exit
@@ -2015,10 +2021,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
                 self.sites.push((node_id, SiteKind::Exit(*kind)));
                 self.annotate(CodeAnnotation::Exit { index, node: node_id });
-                let address = self.local_address(self.locals.exit_index);
-                self.masm.store_imm32(&address, index);
                 let exit_stub = self.exit_stub;
-                self.masm.jump(exit_stub);
+                self.masm.jump_passing_index(index, exit_stub);
             }
             Op::Unreachable => self.masm.unreachable(),
             Op::CheckValue { expected, .. } => {
@@ -3670,10 +3674,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
             let index = u32::try_from(self.sites.len()).expect("site count fits in u32");
             self.sites.push((leave_frame.node, SiteKind::Leave));
-            let address = self.local_address(self.locals.exit_index);
-            self.masm.store_imm32(&address, index);
             let leave_tail = self.leave_tail;
-            self.masm.jump(leave_tail);
+            self.masm.jump_passing_index(index, leave_tail);
             return Ok(());
         }
         if !stub.input_outputs.is_empty() {
