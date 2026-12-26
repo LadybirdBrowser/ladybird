@@ -72,8 +72,8 @@ mod local {
     pub const ENVIRONMENT: u32 = 40;
     /// The callee's `this` from `prepare_call_environment`.
     pub const PREPARED_THIS: u32 = 48;
-    /// The callee's executable while its frame is built, then the frame.
-    pub const EXECUTABLE: u32 = 56;
+    /// The callee's frame.
+    pub const FRAME: u32 = 56;
     /// The new target of a construct.
     pub const NEW_TARGET: u32 = 64;
     pub const SIZE: u32 = 80;
@@ -435,9 +435,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
 
         // The callee must be an object.
-        self.masm.move64(temp, callee_value);
-        self.branch_on_tag(Condition::NotEqual, temp, value::OBJECT_TAG, scratch, slow);
-        self.emit_unbox_cell(function_register, temp);
+        self.branch_on_tag(Condition::NotEqual, callee_value, value::OBJECT_TAG, scratch, slow);
+        self.emit_unbox_cell(function_register, callee_value);
         self.masm
             .load16(temp, &Address::new(function_register, offsets.object_flags as i32));
 
@@ -845,15 +844,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 displacement: offsets.execution_context_slots as i32,
             },
         );
-        let executable_local = self.stub_local(local::EXECUTABLE);
-        self.masm.store64(&executable_local, executable_register);
         self.masm.load64(temp, &argument_count_local);
-        self.emit_stub_copy_arguments(scratch, temp, executable_register, receiver);
+        // NB: The frame has the function, whose register is free from here on.
+        self.emit_stub_copy_arguments(scratch, temp, function_register, receiver);
         // The formal parameters not passed, up to formal_count.
-        self.masm.sub32(formal_count, formal_count, temp);
         let fill = self.masm.new_label();
         let filled = self.masm.new_label();
-        self.masm.branch32_imm(Condition::Equal, formal_count, 0, filled);
+        self.masm.branch32(Condition::Equal, temp, formal_count, filled);
         self.masm.move_imm64(receiver, value::UNDEFINED);
         self.masm.bind(fill);
         self.masm.store64(
@@ -865,20 +862,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             receiver,
         );
         self.masm.add32_imm(temp, temp, 1);
-        self.masm.sub32_imm(formal_count, formal_count, 1);
-        self.masm.branch32_imm(Condition::NotEqual, formal_count, 0, fill);
+        self.masm.branch32(Condition::NotEqual, temp, formal_count, fill);
         self.masm.bind(filled);
-        self.masm.load64(other, &executable_local);
 
         // Enter the callee through its executable's entry in the JIT entry
         // table, with its frame (in callee_frame) as the second argument: its
         // JIT code, which makes the frame the running one when something else
         // may see it (see `Op::PublishFrame`), or else (also while a debugger
-        // is attached) an entry that has the interpreter run the frame. The
-        // frame's address replaces the executable in its local. A slot that
-        // does not belong to the executable enters through slot 0, which has
-        // the interpreter run the frame.
-        self.masm.store64(&executable_local, callee_frame);
+        // is attached) an entry that has the interpreter run the frame. A slot
+        // that does not belong to the executable enters through slot 0, which
+        // has the interpreter run the frame.
+        let frame_local = self.stub_local(local::FRAME);
+        self.masm.store64(&frame_local, callee_frame);
+        self.masm.move64(other, executable_register);
         if construct {
             self.emit_construct_stub_tail(slow, stack_overflow, leave);
             return Ok(());
@@ -895,12 +891,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.move64(registers[3], value_register);
             self.masm.move64(registers[0], vm);
             self.masm.move64(registers[1], frame);
-            self.masm.load64(registers[2], &executable_local);
+            self.masm.load64(registers[2], &frame_local);
             self.masm.call_absolute(runtime.finish_async_call);
             self.masm.jump(leave);
         } else {
             // NB: JIT code never returns the empty value.
-            self.masm.load64(temp, &executable_local);
+            self.masm.load64(temp, &frame_local);
             self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), temp);
             self.masm
                 .store64(&vm_field(offsets.vm_running_execution_context), frame);
@@ -976,7 +972,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let [result, status] = [M::RETURN_GPRS[0], M::RETURN_GPRS[1]];
         let (temp, other) = (registers[3], registers[4]);
         let pcs_local = self.stub_local(local::PCS);
-        let frame_local = self.stub_local(local::EXECUTABLE);
+        let frame_local = self.stub_local(local::FRAME);
         let value_local = self.stub_local(local::PREPARED_THIS);
         let enter = self.masm.new_label();
 
@@ -1198,8 +1194,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 displacement: offsets.execution_context_slots as i32,
             },
         );
-        self.masm.load64(other, &vm_field(offsets.vm_interpreter_stack_limit));
-        self.masm.branch64(Condition::Above, temp, other, slow);
+        self.masm.branch64_memory(
+            Condition::Below,
+            &vm_field(offsets.vm_interpreter_stack_limit),
+            temp,
+            slow,
+        );
         self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), temp);
 
         // Fill in the frame like the interpreter's call fast path.
