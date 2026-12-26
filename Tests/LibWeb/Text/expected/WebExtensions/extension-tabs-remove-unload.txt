@@ -8,6 +8,7 @@ fresh: removed
 dialog: error: A tab was not closed
 framed: removed
 framed, prompts: 1
+changed: error: A tab was not closed, closed false
 popup, prompts: 1
 popup: removed
 own, prompts before the other answered: 0
