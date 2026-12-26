@@ -1900,12 +1900,26 @@ fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue,
         value.parsed_as(FeatureValueParse::Number)
     } else if media_feature_value_types & MEDIA_FEATURE_VALUE_RATIO != 0 {
         value.parsed_as(FeatureValueParse::Ratio)
-    } else if kind == QueryKind::Size && id == 0 {
-        value.parsed_in(FeatureValueParse::Ratio, FeatureValueQuery::ContainerSize)
+    } else if media_feature_value_types & MEDIA_FEATURE_VALUE_LENGTH != 0 {
+        value.parsed_as(FeatureValueParse::Length)
+    } else if kind == QueryKind::Size {
+        match id {
+            0 => value.parsed_in(FeatureValueParse::Ratio, FeatureValueQuery::ContainerSize),
+            1 | 2 | 3 | 5 => value.parsed_in(FeatureValueParse::Length, FeatureValueQuery::ContainerSize),
+            _ => None,
+        }
     } else {
         None
     };
     if let Some(parsed) = parsed {
+        // INTEROP: Chromium and WebKit preserve a unitless zero in a length query.
+        if matches!(parsed, StyleValueData::Length { value: 0.0, .. })
+            && let [component] = value.components().as_slice()
+            && matches!(component.kind, ComponentKind::Token(ParserTokenKind::Number { .. }))
+        {
+            sink.push_ascii("0");
+            return;
+        }
         push_utf16(sink, &crate::css::serialize::serialize_style_value_to_utf16(parsed));
         return;
     }

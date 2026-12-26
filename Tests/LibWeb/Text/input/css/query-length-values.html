@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const condition of [
+            "(width: 1PX)",
+            "(min-height: 1.5REm)",
+            "(height > 0.25E+2pX)",
+            "(1EM < width < 10EM)",
+            "(width: calc(2px + 3px))",
+            "(width: calc(2px - 1em))",
+            "(width: 0)",
+            "(width: 0px)",
+            "(width: 1unknown)",
+        ]) {
+            sheet.replaceSync(`@container ${condition} {}`);
+            println("media: " + matchMedia(condition).media);
+            println("container: " + sheet.cssRules[0].conditionText);
+        }
+        println(matchMedia("(device-height: 2EM)").media);
+    });
+</script>
