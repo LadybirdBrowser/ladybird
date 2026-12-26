@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use super::tabs::{details, optional_bool, optional_string};
+use super::tabs::{details, optional_bool, optional_string, optional_strings};
 use super::{cookies, parse_url};
 
 /// The most downloads of one extension that run at once. A call that would start one more rejects.
@@ -37,6 +37,9 @@ const MAX_FILE_NAME_LENGTH: usize = 255;
 
 /// The longest text that search() matches a URL or a file name with, in bytes.
 const MAX_QUERY_TEXT_LENGTH: usize = 8 * 1024;
+
+/// The most terms of a query, as each term is matched against every file name and URL.
+const MAX_QUERY_TERMS: usize = 64;
 
 /// What download() asks the Hub to do.
 #[derive(Debug, PartialEq)]
@@ -272,6 +275,7 @@ fn id_argument(arguments: &[Value]) -> Result<u64, String> {
 
 /// What a query of search() and erase() matches.
 struct Query<'a> {
+    terms: Vec<String>,
     id: Option<u64>,
     url: Option<&'a str>,
     filename: Option<&'a str>,
@@ -284,7 +288,7 @@ struct Query<'a> {
 fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     for (key, value) in details {
         let supported = match key.as_str() {
-            "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" => true,
+            "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" | "query" => true,
             // NB: The default order is the only one, which is the order the downloads started in.
             "orderBy" => value.as_array().is_some_and(Vec::is_empty),
             _ => value.is_null(),
@@ -307,7 +311,12 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
             .map(Some)
             .ok_or_else(|| format!("The {key} is not a number")),
     };
+    let terms = optional_strings(details, "query")?.unwrap_or_default();
+    if terms.len() > MAX_QUERY_TERMS || terms.iter().map(|term| term.len()).sum::<usize>() > MAX_QUERY_TEXT_LENGTH {
+        return Err("The query is too long".to_owned());
+    }
     Ok(Query {
+        terms: terms.into_iter().map(str::to_lowercase).collect(),
         id: number("id")?,
         url: text("url")?,
         filename: text("filename")?,
@@ -408,6 +417,17 @@ impl ExtensionDownloads {
                 || query.state.is_some_and(|state| state != item.state)
             {
                 continue;
+            }
+            if !query.terms.is_empty() {
+                let url = item.url.to_lowercase();
+                let filename = item.filename.to_lowercase();
+                let contains = |term: &str| url.contains(term) || filename.contains(term);
+                if !query.terms.iter().all(|term| match term.strip_prefix('-') {
+                    Some(excluded) => !contains(excluded),
+                    None => contains(term),
+                }) {
+                    continue;
+                }
             }
             // NB: As in other browsers, `exists` tells of the download's own file, which is only in place once the
             //     download completed, whatever was at its destination before. The events tell of it the same way.
