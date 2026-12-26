@@ -6,3 +6,5 @@ HTTP redirect: true
 extension redirect: true
 new fragment: true
 extension page and query: true
+block alone: blocked
+invalid redirect above block: original
