@@ -42,8 +42,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// are interned or if their lengths differ. Compare short strings by their
     /// storage words. For longer strings, check for shared storage or a mismatch
     /// in the first word before calling out. With `check_rhs`, input 1 need
-    /// not be a string.
-    pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, equal: bool, check_rhs: bool) {
+    /// not be a string. Input 0 is known to be interned if `lhs_is_interned`.
+    pub(in crate::codegen) fn emit_strings_equal(
+        &mut self,
+        node: NodeId,
+        equal: bool,
+        check_rhs: bool,
+        lhs_is_interned: bool,
+    ) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let left = self.temp(node, 0);
         let right = self.temp(node, 1);
@@ -62,17 +68,26 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let is_interned = layout.primitive_string_is_interned as i32;
         let interned_mask = u32::from(layout.primitive_string_interned_mask);
         let contents = self.masm.new_label();
-        self.emit_unbox_cell(left, lhs);
+        if !lhs_is_interned {
+            self.emit_unbox_cell(left, lhs);
+        }
         self.emit_unbox_cell(right, rhs);
-        self.masm.load8(scratch, &Address::new(left, is_interned));
-        self.masm
-            .branch_test32(Condition::Zero, scratch, interned_mask, contents);
+        if !lhs_is_interned {
+            self.masm.load8(scratch, &Address::new(left, is_interned));
+            self.masm
+                .branch_test32(Condition::Zero, scratch, interned_mask, contents);
+        }
         self.masm.load8(scratch, &Address::new(right, is_interned));
         self.masm
             .branch_test32(Condition::NonZero, scratch, interned_mask, different);
 
         self.masm.bind(contents);
-        self.branch_if_string_is_deferred(left, slow);
+        if lhs_is_interned {
+            // NB: Interned strings are never deferred.
+            self.emit_unbox_cell(left, lhs);
+        } else {
+            self.branch_if_string_is_deferred(left, slow);
+        }
         self.branch_if_string_is_deferred(right, slow);
         let length = layout.primitive_string_length as i32;
         self.masm.load32(scratch, &Address::new(left, length));
@@ -150,7 +165,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.bind(slow);
             match self.graph.node(node).op {
                 // Loosely equal strings are strictly equal too.
-                Op::StringsEqual { equal } | Op::StringEqualsValue { equal } => self.emit_strictly_equals(node, equal),
+                Op::StringsEqual { equal } | Op::StringEqualsValue { equal, .. } => {
+                    self.emit_strictly_equals(node, equal);
+                }
                 _ => self.emit_same_value_call(node),
             }
             self.masm.jump(done);

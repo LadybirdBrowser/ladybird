@@ -90,6 +90,8 @@ pub struct ExecutableSnapshot {
     pub layout: FrameLayout,
     /// NaN-boxed constant values, in constant slot order.
     pub constants: List<u64>,
+    /// Whether every string in `constants` is interned.
+    pub string_constants_are_interned: bool,
     pub exception_handlers: List<ExceptionHandler>,
     /// Places where speculation already failed. The compiler never repeats a
     /// speculation of the same kind at the same pc.
