@@ -1398,6 +1398,11 @@ impl HtmlParser {
 
     /// Inserts `input` into the input stream of the parser just before the insertion point.
     pub(crate) fn insert_input_at_insertion_point(&self, input: Utf16View<'_>) {
+        // INTEROP: document.write() can insert all or part of a meta tag. Browsers keep the encoding
+        //          selected from the response bytes even when the inserted markup declares another one.
+        if !input.is_empty() {
+            self.encoding_confidence.set(EncodingConfidence::Certain);
+        }
         self.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
     }
 

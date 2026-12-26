@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const declaration = "<meta charset=windows-1251>";
+        const write = text => `<script>document.write("${text}")<\/script>`;
+
+        for (const [name, markup] of [
+            ["in source", declaration],
+            ["written", write(declaration)],
+            ["written before a declaration", write(declaration) + "<meta charset=windows-1252>"],
+            ["completed by the source", write("<me") + "ta charset=windows-1251>"],
+            ["source after a write", write("<title>Hello</title>") + declaration],
+        ]) {
+            const html = `<!DOCTYPE html>${markup}<p>é</p>
+                <script>
+                    const label = document.querySelector("meta").getAttribute("charset");
+                    const text = document.querySelector("p").textContent;
+                    parent.postMessage([label, document.characterSet, text], "*");
+                <\/script>`;
+            const frame = document.createElement("iframe");
+            const result = new Promise(resolve => {
+                window.addEventListener("message", function receive(event) {
+                    if (event.source !== frame.contentWindow)
+                        return;
+                    window.removeEventListener("message", receive);
+                    resolve(event.data);
+                });
+            });
+            // Use a data URL so the frame does not inherit the parent document's encoding.
+            frame.src = "data:text/html," + encodeURIComponent(html);
+            document.body.appendChild(frame);
+            println(`${name}: ${(await result).join(", ")}`);
+            frame.remove();
+        }
+        done();
+    });
+</script>

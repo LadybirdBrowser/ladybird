@@ -1,0 +1,5 @@
+in source: windows-1251, windows-1251, Г©
+written: windows-1251, windows-1252, Ã©
+written before a declaration: windows-1251, windows-1252, Ã©
+completed by the source: windows-1251, windows-1252, Ã©
+source after a write: windows-1251, windows-1251, Г©
