@@ -1,0 +1,21 @@
+<!DOCTYPE quirks>
+<svg>
+    <rect x="15" y="12" rx="3" ry="4" width="50" height="40" />
+    <circle cx="30" cy="24" r="20" />
+</svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        println(document.compatMode);
+        for (const [selector, names] of [["rect", ["x", "y", "rx", "ry", "width", "height"]], ["circle", ["cx", "cy", "r"]]]) {
+            const shape = document.querySelector(selector);
+            for (const name of names) {
+                println(`${name} attribute: ${shape[name].baseVal.value}`);
+                for (const value of ["1", "0", "2px", "10%"]) {
+                    shape.setAttribute("style", `${name}: ${value}`);
+                    println(`${name}: ${value} -> ${shape.style.getPropertyValue(name) || "invalid"}`);
+                }
+            }
+        }
+    });
+</script>
