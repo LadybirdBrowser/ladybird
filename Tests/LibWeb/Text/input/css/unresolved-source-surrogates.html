@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = target.style;
+        for (const text of ["\ud800", "\udfff", "\ud800\ud800", "\ud800\udc01", "\ud800\ud800\udc01"]) {
+            const value = `a${text}b`;
+            style.setProperty("--name", value);
+            style.width = `var(--unset${text}, 12px)`;
+            println(JSON.stringify([text, style.getPropertyValue("--name"), getComputedStyle(target).getPropertyValue("--name"), style.width]));
+            style.cssText = `--name: ${value}; width: var(--unset${text}, 12px)`;
+            println(JSON.stringify([style.getPropertyValue("--name"), style.width, getComputedStyle(target).width]));
+        }
+    });
+</script>
