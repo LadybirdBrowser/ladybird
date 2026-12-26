@@ -1,0 +1,15 @@
+Ladybird lets text-indent move the selected label independently of
+the width of the drop-down and the position of its arrow. List boxes
+and buttons still include the indent in their widths.
+
+In Chrome 159, Firefox 151, and WebKit 26.5, the width of a drop-down
+select stayed the same for every indent in our test page, even with
+appearance:none. Only Firefox moved the arrow. Chrome and Firefox
+included the indent in list box widths, while WebKit left it out.
+
+By their sources, Blink’s MenuListIntrinsicInlineSize() measures the
+option text and adds the control padding. Gecko’s combobox adds
+DropDownButtonISize() to the width from GetLongestOptionISize() in
+nsComboboxControlFrame::IntrinsicISize(). WebKit’s RenderMenuList
+measures the labels in updateOptionsWidth() and uses that width in
+computeIntrinsicLogicalWidths().
