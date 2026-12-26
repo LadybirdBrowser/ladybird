@@ -109,6 +109,10 @@
         `runtime.getBrowserInfo(): ${browserInfo.name}, ${browserInfo.vendor}, version: ${browserInfo.version.length > 0}`
     );
     report(`chrome.runtime.getBrowserInfo: ${typeof chrome.runtime.getBrowserInfo}`);
+    const chromeInfo = await new Promise(resolve => chrome.runtime.getBrowserInfo(resolve));
+    report(
+        `browser build ID: ${typeof browserInfo.buildID === "string" && browserInfo.buildID.length > 0}, same in chrome: ${chromeInfo.buildID === browserInfo.buildID}`
+    );
     await new Promise(resolve =>
         chrome.runtime.getPlatformInfo(info => {
             report(`chrome callback: ${typeof info.os}, lastError: ${chrome.runtime.lastError}`);

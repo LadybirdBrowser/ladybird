@@ -3068,8 +3068,7 @@
         // NB: Extension pages have it in both namespaces, as in the browser that has it. Content scripts do not.
         if (!isContentScript) {
             runtime.getBrowserInfo = stubFunction(takesCallbacks, () => {
-                const info = bootstrap.browserInfo;
-                return { name: info.name, vendor: info.vendor, version: info.version };
+                return { ...bootstrap.browserInfo };
             });
         }
         const acceptLanguages = () => {

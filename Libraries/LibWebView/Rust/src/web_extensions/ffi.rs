@@ -1461,16 +1461,24 @@ pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     extension: &FfiExtension,
     browser_name: FfiBytes,
     browser_version: FfiBytes,
+    build_id: FfiBytes,
     incognito: bool,
     ctx: *mut c_void,
     on_bootstrap: OnString,
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (name, version) = unsafe { (browser_name.to_string_lossy(), browser_version.to_string_lossy()) };
+        let (name, version, build_id) = unsafe {
+            (
+                browser_name.to_string_lossy(),
+                browser_version.to_string_lossy(),
+                build_id.to_string_lossy(),
+            )
+        };
         let browser = api::BrowserInfo {
             name: &name,
             version: &version,
+            build_id: &build_id,
         };
         report(
             ctx,
