@@ -44,6 +44,7 @@
 #include <QAction>
 #include <QBitmap>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QCursor>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -3416,6 +3417,83 @@ TEST_CASE(a_tab_cannot_be_pinned_until_it_refuses_to_close)
     EXPECT(tab_menu_action(*tab, "Pin Tab").isEnabled());
     EXPECT(!do_window_request(pin).has_value());
     EXPECT(tab->is_pinned());
+}
+
+TEST_CASE(a_page_shows_one_color_picker_at_a_time)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto& view = window.current_tab()->view();
+
+    view.on_request_color_picker(Color::Red);
+    QPointer picker = view.findChild<QColorDialog*>();
+    VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+    view.on_request_color_picker(Color::Blue);
+    EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
+
+    static_cast<QDialog&>(*picker).accept();
+    EXPECT(QTest::qWaitFor([&] { return !picker; }));
+    view.on_request_color_picker(Color::Blue);
+    EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
+}
+
+TEST_CASE(a_picker_closes_when_the_frame_that_opened_it_is_removed)
+{
+    auto check_picker = [&]<typename Picker>(StringView type, Picker*) {
+        bool remove_frame = false;
+        auto frame = MUST(String::formatted(R"(
+            <!doctype html>
+            <input type="{}">
+            <script>
+                onclick = () => document.querySelector("input").showPicker();
+                requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage("Ready", "*")));
+            </script>
+        )"sv,
+            type));
+        Test::PageServer server([&](StringView path) {
+            if (path == "/remove-frame"sv)
+                return Test::PageResponse { .body = remove_frame ? "yes"sv : "no"sv };
+            if (path == "/frame"sv)
+                return Test::PageResponse { .body = frame };
+            return Test::PageResponse { .body = R"(
+                <!doctype html>
+                <style>
+                    body { margin: 0 }
+                    iframe { border: 0; width: 100vw; height: 100vh }
+                </style>
+                <iframe></iframe>
+                <script>
+                    const frame = document.querySelector("iframe");
+                    onmessage = event => document.title = event.data;
+                    frame.src = "http://127.0.0.1:" + location.port + "/frame";
+                    const timer = setInterval(async () => {
+                        const response = await fetch("/remove-frame");
+                        if (await response.text() !== "yes")
+                            return;
+                        clearInterval(timer);
+                        frame.remove();
+                    }, 50);
+                </script>
+            )"sv };
+        });
+        QPointer window = &Application::the().new_window({ server.url("localhost"sv, "/"sv) });
+        auto& view = window->current_tab()->view();
+        VERIFY(QTest::qWaitFor([&] { return view.title() == "Ready"_utf16; }));
+        send_mouse_event(view, QEvent::MouseButtonPress, Qt::LeftButton);
+        send_mouse_event(view, QEvent::MouseButtonRelease, Qt::NoButton);
+
+        QPointer<Picker> picker;
+        VERIFY(QTest::qWaitFor([&] {
+            picker = view.template findChild<Picker*>();
+            return picker && picker->isVisible();
+        }));
+        remove_frame = true;
+        EXPECT(QTest::qWaitFor([&] { return !picker; }));
+        window->close();
+        VERIFY(QTest::qWaitFor([&] { return !window; }));
+    };
+    check_picker("color"sv, static_cast<QColorDialog*>(nullptr));
+    check_picker("file"sv, static_cast<QFileDialog*>(nullptr));
 }
 
 TEST_CASE(a_hidden_tab_awaiting_a_close_decision_cannot_be_unloaded)

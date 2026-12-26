@@ -811,6 +811,7 @@ public:
     Function<void(URL::Origin const& origin, Utf16String const& message)> on_request_alert;
     // The page whose dialog or picker is open is gone, so nothing waits for an answer.
     Function<void()> on_withdraw_dialog;
+    Function<void()> on_withdraw_color_picker;
     Function<void()> on_withdraw_date_picker;
     Function<void()> on_withdraw_file_picker;
     Function<void(String const& source, Function<void(bool)> on_complete)> on_request_before_unload;

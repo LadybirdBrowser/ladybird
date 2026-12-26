@@ -1314,6 +1314,12 @@ void HubConnection::view_request_color_picker(u64 view_id, Color current_color)
         async_view_color_picker_update(view_id, Optional<Color> {}, Web::HTML::ColorPickerUpdateState::Closed);
 }
 
+void HubConnection::view_withdraw_color_picker(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_withdraw_color_picker)
+        view->on_withdraw_color_picker();
+}
+
 void HubConnection::view_request_paste_confirmation(u64 view_id, IPC::Reply<bool> reply)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_request_paste_confirmation)

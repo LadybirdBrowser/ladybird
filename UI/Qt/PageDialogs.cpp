@@ -192,6 +192,7 @@ void PageDialogs::connect_javascript_dialogs()
     };
 
     m_view.on_withdraw_dialog = [this] { withdraw_javascript_dialog(); };
+    m_view.on_withdraw_color_picker = [this] { withdraw_color_picker(); };
     m_view.on_withdraw_date_picker = [this] { withdraw_date_picker(); };
     m_view.on_withdraw_file_picker = [this] { withdraw_file_picker(); };
 
@@ -358,7 +359,7 @@ void PageDialogs::open_modal_dialog(QDialog& dialog)
 void PageDialogs::connect_pickers()
 {
     m_view.on_request_color_picker = [this](Color current_color) {
-        if (!prepare_to_open()) {
+        if (m_color_picker_dialog || !prepare_to_open()) {
             m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
             return;
         }
@@ -606,6 +607,17 @@ void PageDialogs::withdraw_javascript_dialog()
     show_the_waiting_authentication_request();
 }
 
+void PageDialogs::withdraw_color_picker()
+{
+    if (!m_color_picker_dialog)
+        return;
+    auto* dialog = m_color_picker_dialog.data();
+    m_color_picker_dialog = nullptr;
+    QObject::disconnect(dialog, nullptr, this, nullptr);
+    dialog->close();
+    dialog->deleteLater();
+}
+
 void PageDialogs::withdraw_date_picker()
 {
     if (!m_date_picker_dialog)
@@ -633,13 +645,7 @@ void PageDialogs::did_crash()
     m_suppress_javascript_dialogs_until_navigation = false;
     withdraw_javascript_dialog();
 
-    if (m_color_picker_dialog) {
-        auto* dialog = m_color_picker_dialog.data();
-        m_color_picker_dialog = nullptr;
-        QObject::disconnect(dialog, nullptr, this, nullptr);
-        dialog->close();
-        dialog->deleteLater();
-    }
+    withdraw_color_picker();
     withdraw_date_picker();
     withdraw_file_picker();
     if (m_external_url_confirmation_dialog)

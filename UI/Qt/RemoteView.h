@@ -408,6 +408,7 @@ public:
     decltype(Hub::View::on_content_blocking_change) on_content_blocking_change;
     Function<void(URL::Origin, Utf16String, IPC::Reply<>)> on_request_alert;
     decltype(Hub::View::on_withdraw_dialog) on_withdraw_dialog;
+    decltype(Hub::View::on_withdraw_color_picker) on_withdraw_color_picker;
     decltype(Hub::View::on_withdraw_date_picker) on_withdraw_date_picker;
     decltype(Hub::View::on_withdraw_file_picker) on_withdraw_file_picker;
     decltype(Hub::View::on_request_before_unload) on_request_before_unload;

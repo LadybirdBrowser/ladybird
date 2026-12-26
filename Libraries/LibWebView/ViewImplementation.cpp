@@ -226,6 +226,7 @@ ViewImplementation::~ViewImplementation()
     on_withdraw_display_capture_choice = nullptr;
     on_close_select_dropdown = nullptr;
     on_withdraw_dialog = nullptr;
+    on_withdraw_color_picker = nullptr;
     on_withdraw_date_picker = nullptr;
     on_withdraw_file_picker = nullptr;
     TabPerformanceMonitor::forget_view(view_id());
@@ -3990,7 +3991,8 @@ static bool another_page_awaits(RefPtr<WebContentPage> const& owner, WebContentP
 
 void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)
 {
-    if (another_page_awaits(m_color_picker_page, requesting_page) || !on_request_color_picker) {
+    // That goes for the page that opened the picker, too: The UI would refuse it, and we'd forget whose picker is open.
+    if ((m_color_picker_page && m_color_picker_page->is_open()) || !on_request_color_picker) {
         requesting_page.async_color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
         return;
     }
@@ -5120,6 +5122,11 @@ void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPa
         file_picker_closed({});
         if (on_withdraw_file_picker)
             on_withdraw_file_picker();
+    }
+    if (m_color_picker_page.ptr() == &page) {
+        m_color_picker_page.clear();
+        if (on_withdraw_color_picker)
+            on_withdraw_color_picker();
     }
     if (m_date_picker_page.ptr() == &page) {
         date_picker_closed({});
