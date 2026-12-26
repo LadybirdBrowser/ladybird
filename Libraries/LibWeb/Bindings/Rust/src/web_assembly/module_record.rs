@@ -19,7 +19,7 @@ use libjs_rust::api::{
     ModuleEnvironment, ModuleRequest, Must, Realm, ThrowCompletionOr, Trace, Vm, completion_into_abi,
     host_module_class_of,
 };
-use libwasm_engine::module::ImportDescription;
+use libwasm_engine::module::{Import, ImportDescription};
 use libwasm_engine::runtime::ExternValue;
 use libwasm_engine::types::{GlobalType, ValType};
 
@@ -206,6 +206,13 @@ pub(crate) fn parse_a_webassembly_module(
     Ok(module_record)
 }
 
+fn get_imported_module(record: &ModuleRecord, import: &Import) -> Gc<ModuleRecord> {
+    record
+        .as_cyclic_module()
+        .expect("a host module is a Cyclic Module Record")
+        .get_imported_module(&ModuleRequest::new(Utf16FlyString::from_utf8(&import.module)))
+}
+
 fn append_to_string_sink(sink: &JSStringSink, name: &Utf16FlyString) {
     let code_units = name.to_utf16();
     let append = sink.append.expect("a string sink appends");
@@ -268,20 +275,44 @@ unsafe extern "C" fn initialize_environment(module: *mut JSModule) -> JSCompleti
     // 1. Let record be this WebAssembly Module Record.
     // SAFETY: The runtime passes the record.
     let record = unsafe { module_record_from_abi(module) };
+    completion_into_abi(initialize_environment_of_webassembly_module_record(vm, record))
+}
 
-    // 2. Let env be NewModuleEnvironment(null).
+fn initialize_environment_of_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCompletionOr<()> {
+    let record_data = data_of_webassembly_module_record(record);
+
+    // 2. For each (importedModuleName, name, type) of the external imports of record.[[ModuleSource]],
+    for import in &record_data.module_source.compiled_module().imports {
+        // 1. Let importedModule be GetImportedModule(record, importedModuleName).
+        let imported_module = get_imported_module(record, import);
+
+        // 2. Let resolution be importedModule.ResolveExport(name).
+        let name = Utf16FlyString::from_utf8(&import.name);
+        let resolution = imported_module.resolve_export(vm, &name);
+
+        // 3. If resolution is either null or ~ambiguous~, throw a SyntaxError exception.
+        if !resolution.is_valid() {
+            return vm.throw_completion(
+                libjs_rust::api::ErrorKind::SyntaxError,
+                ErrorType::InvalidOrAmbiguousExportEntry,
+                &[&name],
+            );
+        }
+    }
+
+    // 3. Let env be NewModuleEnvironment(null).
     let environment = ModuleEnvironment::create(vm, None);
 
-    // 3. Set record.[[Environment]] to env.
+    // 4. Set record.[[Environment]] to env.
     record.set_environment(environment);
 
-    // 4. For each name in the export name list of record,
-    for name in &data_of_webassembly_module_record(record).export_name_list {
-        // 1. Perform !env.CreateImmutableBinding(name, true).
+    // 5. For each name in the export name list of record,
+    for name in &record_data.export_name_list {
+        // 1. Perform ! env.CreateImmutableBinding(name, true).
         environment.create_immutable_binding(vm, name, true).must();
     }
 
-    completion_into_abi(Ok(()))
+    Ok(())
 }
 
 // https://webassembly.github.io/esm-integration/js-api/index.html#module-execution
@@ -312,10 +343,7 @@ fn execute_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCom
         // FIXME: 1. If Find a builtin with (importedModuleName, name) and builtins module.[[BuiltinSets]] is not null, then continue.
 
         // 2. Let importedModule be GetImportedModule(record, importedModuleName).
-        let imported_module = record
-            .as_cyclic_module()
-            .expect("a host module is a Cyclic Module Record")
-            .get_imported_module(&ModuleRequest::new(Utf16FlyString::from_utf8(&import.module)));
+        let imported_module = get_imported_module(record, import);
 
         // 3. Let resolution be importedModule.ResolveExport(name).
         let resolution = imported_module.resolve_export(vm, &Utf16FlyString::from_utf8(&import.name));
@@ -329,8 +357,14 @@ fn execute_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCom
         // 6. Let resolvedName be resolution.[[BindingName]].
         let resolved_name = &resolution.export_name;
 
-        // 7. If resolvedModule is a WebAssembly Module Record,
-        if is_webassembly_module_record(&resolved_module) {
+        // 7. If resolvedName is ~namespace~,
+        //     1. Let v be GetModuleNamespace(resolvedModule).
+        let namespace = resolution
+            .is_namespace()
+            .then(|| libjs_rust::api::Value::from_object(resolved_module.get_module_namespace(vm)));
+
+        // 8. If resolvedModule is a WebAssembly Module Record,
+        if namespace.is_none() && is_webassembly_module_record(&resolved_module) {
             // 1. If resolvedModule.[[Instance]] is ~empty~, throw a {LinkError} exception.
             let Some(resolved_instance) = data_of_webassembly_module_record(&resolved_module).instance.get() else {
                 return link_error(vm, realm, "Module has not been instantiated");
@@ -356,15 +390,19 @@ fn execute_webassembly_module_record(vm: &Vm, record: &ModuleRecord) -> ThrowCom
             // 10. Append externval to imports.
             imports.get().push(externval);
         }
-        // 8. Otherwise,
+        // 9. Otherwise,
         else {
-            // 1. Let env be resolvedModule.[[Environment]].
-            let environment = resolved_module
-                .environment()
-                .expect("a linked module has an environment");
+            let v = if let Some(namespace) = namespace {
+                namespace
+            } else {
+                // 1. Let env be resolvedModule.[[Environment]].
+                let environment = resolved_module
+                    .environment()
+                    .expect("a linked module has an environment");
 
-            // 2. Let v be ?env.GetBindingValue(resolvedName, true).
-            let v = environment.get_binding_value(vm, resolved_name, true)?;
+                // 2. Let v be ?env.GetBindingValue(resolvedName, true).
+                environment.get_binding_value(vm, resolved_name, true)?
+            };
 
             let import = match &import.description {
                 // 3. If importtype is of the form func functype,
