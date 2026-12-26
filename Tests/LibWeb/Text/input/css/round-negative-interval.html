@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<div style="width: 100px"><div id="target" style="font-size: 10px"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const strategy of ["nearest", "up", "down", "to-zero"]) {
+            for (const value of [-23, -15, 15, 20, 23]) {
+                element.style.marginLeft = "";
+                element.style.zIndex = "";
+                element.style.marginLeft = `round(${strategy}, ${value}px, -10px)`;
+                element.style.zIndex = `round(${strategy}, ${value}, -10)`;
+                println(`${strategy} ${value}: ${style.marginLeft}, ${style.zIndex}`);
+            }
+        }
+        for (const value of ["round(down, -23px, -2.5px)", "round(up, 12px, -1em)", "round(15px, -10%)"]) {
+            element.style.marginLeft = "";
+            element.style.marginLeft = value;
+            println(`${value}: ${style.marginLeft}`);
+        }
+    });
+</script>

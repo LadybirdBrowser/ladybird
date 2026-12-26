@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 219 tests
 
-217 Pass
-2 Fail
+219 Pass
 Pass	round(23px, 10px) should be used-value-equivalent to 20px
 Pass	round(18px, 10px) should be used-value-equivalent to 20px
 Pass	round(15px, 10px) should be used-value-equivalent to 20px
@@ -66,13 +65,13 @@ Pass	round(to-zero, -13, 10) should be used-value-equivalent to -10
 Pass	round(to-zero, -18, 10) should be used-value-equivalent to -10
 Pass	round(23px, -10px) should be used-value-equivalent to 20px
 Pass	round(18px, -10px) should be used-value-equivalent to 20px
-Fail	round(15px, -10px) should be used-value-equivalent to 20px
+Pass	round(15px, -10px) should be used-value-equivalent to 20px
 Pass	round(13px, -10px) should be used-value-equivalent to 10px
 Pass	round(-13px, -10px) should be used-value-equivalent to -10px
 Pass	round(-18px, -10px) should be used-value-equivalent to -20px
 Pass	round(23, -10) should be used-value-equivalent to 20
 Pass	round(18, -10) should be used-value-equivalent to 20
-Fail	round(15, -10) should be used-value-equivalent to 20
+Pass	round(15, -10) should be used-value-equivalent to 20
 Pass	round(13, -10) should be used-value-equivalent to 10
 Pass	round(-13, -10) should be used-value-equivalent to -10
 Pass	round(-18, -10) should be used-value-equivalent to -20
