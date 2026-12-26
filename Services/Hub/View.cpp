@@ -528,6 +528,7 @@ void View::forward_callbacks_to_ui(bool is_tab)
     };
 
     on_request_color_picker = forward_event<Messages::HubClient::ViewRequestColorPicker>(*this);
+    on_withdraw_color_picker = forward_event<Messages::HubClient::ViewWithdrawColorPicker>(*this);
 
     on_request_paste_confirmation = [this](Function<void(bool)> on_answer) {
         auto* ui = ConnectionFromUI::the();
