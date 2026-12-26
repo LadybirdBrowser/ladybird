@@ -1,0 +1,15 @@
+BackCompat
+2px solid rgb(255, 0, 0)
+rgb(0, 128, 0) 0% 0%
+border: solid 12 -> false, false
+border-top: 3 solid red -> false, false
+border-bottom: solid black 0 -> true, true
+border: solid 2px -> true, true
+border-width: 1 2 3 4 -> true, true
+border-right-width: 12 -> true, true
+background: 12 3 -> false, false
+background: left 4 -> false, false
+background: red 0 0 -> true, true
+background-position: 12 3 -> true, true
+margin: 1 auto 2 -> true, true
+padding: 2 4 -> true, true

@@ -769,7 +769,7 @@ pub(crate) fn parse_length_value(
         let (value, _) = number_token(value)?;
         let allows_unitless = value == 0.0
             || context.is_svg_presentation_attribute
-            || (context.in_quirks_mode && property_has_unitless_length_quirk(property));
+            || context_allows_quirk(context, property, property_has_unitless_length_quirk);
         if !allows_unitless {
             return None;
         }
@@ -4247,15 +4247,19 @@ fn parse_display_keyword(values: &[ComponentValue], single_keyword: Option<u16>)
     ParseOutcome::Parsed(shared_style_value(StyleValueData::Display { raw: display.encoded() }))
 }
 
-fn context_allows_quirky_color(context: &ParseContext, property: u16) -> bool {
-    if !context.in_quirks_mode || !property_has_hashless_hex_color_quirk(property) {
-        return false;
-    }
-    let value_contexts = context.value_contexts.as_slice();
-    value_contexts.iter().all(|value_context| {
-        value_context.kind == FfiValueParsingContextKind::Property
-            && property_has_hashless_hex_color_quirk(value_context.value)
-    })
+fn context_allows_quirk(context: &ParseContext, property: u16, has_quirk: impl Fn(u16) -> bool) -> bool {
+    context.in_quirks_mode
+        && has_quirk(property)
+        && context
+            .value_contexts
+            .as_slice()
+            .iter()
+            .all(|value_context| match value_context.kind {
+                FfiValueParsingContextKind::Property => has_quirk(value_context.value),
+                // INTEROP: The margin properties keep their quirk inside @page.
+                FfiValueParsingContextKind::Descriptor => true,
+                FfiValueParsingContextKind::Function | FfiValueParsingContextKind::Special => false,
+            })
 }
 
 pub(crate) fn context_allows_random_functions(context: &ParseContext) -> bool {
@@ -4293,7 +4297,7 @@ fn parse_color_property(context: &ParseContext, property: u16, values: &[Compone
         context,
         property,
         &mut stream,
-        context_allows_quirky_color(context, property),
+        context_allows_quirk(context, property, property_has_hashless_hex_color_quirk),
     ) else {
         return ParseOutcome::NotHandled;
     };

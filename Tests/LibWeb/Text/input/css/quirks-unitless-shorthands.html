@@ -1,0 +1,41 @@
+<!DOCTYPE quirks>
+<style>
+    #target {
+        border: 2px solid red;
+        border-left: 5 dashed blue;
+        background: green;
+        background: red 10 5;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const computed = getComputedStyle(target);
+        println(document.compatMode);
+        println(`${computed.borderLeftWidth} ${computed.borderLeftStyle} ${computed.borderLeftColor}`);
+        println(`${computed.backgroundColor} ${computed.backgroundPosition}`);
+
+        for (const [property, value] of [
+            ["border", "solid 12"],
+            ["border-top", "3 solid red"],
+            ["border-bottom", "solid black 0"],
+            ["border", "solid 2px"],
+            ["border-width", "1 2 3 4"],
+            ["border-right-width", "12"],
+            ["background", "12 3"],
+            ["background", "left 4"],
+            ["background", "red 0 0"],
+            ["background-position", "12 3"],
+            ["margin", "1 auto 2"],
+            ["padding", "2 4"],
+        ]) {
+            target.setAttribute("style", `${property}: ${value}`);
+            const parsed = target.style.length > 0;
+            target.removeAttribute("style");
+            target.style.setProperty(property, value);
+            println(`${property}: ${value} -> ${parsed}, ${target.style.length > 0}`);
+        }
+    });
+</script>
