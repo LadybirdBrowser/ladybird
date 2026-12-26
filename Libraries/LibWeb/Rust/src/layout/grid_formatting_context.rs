@@ -3172,9 +3172,12 @@ impl<'pass> GridFormattingContext<'pass> {
                         && self.item_facts(item).children_are_inline()
                         && (self.fixed_track_span_size(item, Axis::Row).is_none()
                             || self.fixed_row_span_may_shrink(item)))
+                    // NB: A stretched item's block size is definite once its row is sized, so the percentage block
+                    //     sizes of its descendants resolve against it as well.
                     || ((style.height().contains_percentage()
                         || style.min_height().contains_percentage()
-                        || style.max_height().contains_percentage())
+                        || style.max_height().contains_percentage()
+                        || self.item_block_size_is_stretched_for_its_contents(item))
                         && (self.fixed_track_span_size(item, Axis::Row).is_none()
                             || self.item_spans_percentage_row_of_indefinite_grid(item))
                         && self.sizing().intrinsic_inline_size_may_depend_on_block_size(item.box_))
@@ -3471,12 +3474,45 @@ impl<'pass> GridFormattingContext<'pass> {
                 .is_auto()
     }
 
+    /// Whether an item's row stretches it to a block size that its contents size themselves against. A subgrid lays out
+    /// its contents on the parent grid's tracks instead, and the lines of an item in an orthogonal flow follow its row
+    /// as it is.
+    fn item_block_size_is_stretched_for_its_contents(&self, item: GridItem) -> bool {
+        !self.item_facts(item).is_replaced_box()
+            && !self.item_establishes_orthogonal_flow(item)
+            && !self.grid_item_is_subgridded(item, Axis::Column)
+            && !self.grid_item_is_subgridded(item, Axis::Row)
+            && self.item_is_stretched(item, Axis::Row)
+    }
+
+    /// The content block size of an item that its row stretches, once the rows are sized for the columns to be sized
+    /// again, at which the percentage block sizes of its descendants resolve while its column contributions are taken.
+    fn stretched_block_size_for_column_contributions(&self, item: GridItem) -> Option<CssPixels> {
+        if !self.use_row_sizes_for_column_percentages || !self.item_block_size_is_stretched_for_its_contents(item) {
+            return None;
+        }
+        let block_size = self.cells_of(item).content_block_size;
+        // NB: The rows are sized, but the space align-content distributes into their gutters is not yet. A maximum
+        //     block size limits the item's height already, so the stretch does not reach into that space.
+        if !self.maximum_size(item, Axis::Row).is_none() {
+            return Some(block_size);
+        }
+        Some(block_size + self.distributed_space_in_row_span(item))
+    }
+
     fn min_content_size(&self, item: GridItem, axis: Axis) -> CssPixels {
         if axis.is_column() {
-            let size = self.sizing().calculate_min_content_inline_size(
-                sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
-                self.intrinsic_contribution_constraints(item, axis),
-            );
+            let cells = self.cells_of(item);
+            let sized = sizing_context::SizedBox::new(item.box_, &cells);
+            let constraints = self.intrinsic_contribution_constraints(item, axis);
+            let size = match self.stretched_block_size_for_column_contributions(item) {
+                Some(block_size) => self.sizing().calculate_min_content_inline_size_at_definite_block_size(
+                    sized,
+                    constraints,
+                    block_size,
+                ),
+                None => self.sizing().calculate_min_content_inline_size(sized, constraints),
+            };
             self.column_content_size_with_row_size(item, axis, size)
         } else if self.grid_item_is_column_only_subgrid(item) {
             self.column_subgrid_content_block_size(item)
@@ -3565,6 +3601,16 @@ impl<'pass> GridFormattingContext<'pass> {
             && let Some(size) = self.column_subgrid_content_based_block_size(item, axis, false)
         {
             size
+        } else if axis.is_column()
+            && behaves_as_auto
+            && let Some(block_size) = self.stretched_block_size_for_column_contributions(item)
+        {
+            let size = self.sizing().calculate_max_content_inline_size_at_definite_block_size(
+                sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
+                self.intrinsic_contribution_constraints(item, axis),
+                block_size,
+            );
+            self.column_content_size_with_row_size(item, axis, size)
         } else if behaves_as_auto || preferred.is_fit_content() {
             let size = self.sizing().calculate_fit_content_size(
                 sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
