@@ -470,7 +470,7 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
         using Kind = FFI::FfiPlacementEventKind;
         if (s_an_extension_is_loaded && first_is_one_of(event.kind, Kind::WindowCreated, Kind::WindowRemoved, Kind::TabCreated, Kind::TabRemoved)) {
             for (auto const& extension : Application::extension_registry().extensions())
-                extension->update_side_panel_registration(event);
+                extension->did_change_placement(event);
         }
         if (event.kind == FFI::FfiPlacementEventKind::TabDetached)
             Application::the().close_extension_sidebar_for_tab(event.other_id, event.tab_id);

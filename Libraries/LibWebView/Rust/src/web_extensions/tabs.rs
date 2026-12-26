@@ -23,6 +23,7 @@ use super::api::{self, MAX_ARGUMENTS_LENGTH};
 use super::cookies;
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
+use super::sessions;
 use super::window_model::{Window, WindowState};
 use super::windows::{self, WINDOW_ID_CURRENT};
 
@@ -463,6 +464,7 @@ pub struct TabAccess {
     has_cookies_permission: bool,
     pub(super) has_scripting_permission: bool,
     has_search_permission: bool,
+    pub(super) session_values: Option<sessions::Values>,
     host_permissions: MatchPatternSet,
     has_active_tab_permission: bool,
     /// The tabs that the user invoked the extension in, with the activeTab permission, by the origin that each showed
@@ -707,6 +709,7 @@ impl TabAccess {
             has_cookies_permission: false,
             has_scripting_permission: false,
             has_search_permission: false,
+            session_values: None,
             host_permissions: MatchPatternSet::default(),
             has_active_tab_permission: false,
             active_tabs: HashMap::new(),
@@ -728,6 +731,11 @@ impl TabAccess {
         self.has_cookies_permission = manifest.permissions.has("cookies");
         self.has_scripting_permission = manifest.permissions.has("scripting");
         self.has_search_permission = manifest.permissions.has("search");
+        if manifest.permissions.has("sessions") {
+            self.session_values.get_or_insert_default();
+        } else {
+            self.session_values = None;
+        }
         self.has_active_tab_permission = manifest.permissions.has("activeTab");
         if !self.has_active_tab_permission {
             self.active_tabs.clear();
@@ -983,7 +991,7 @@ impl TabAccess {
     /// called, with its arguments as a JSON array, given the tabs in the order of their windows and places, the windows,
     /// and the tab of the page, if it is in one.
     pub fn handle_request(
-        &self,
+        &mut self,
         function: &str,
         arguments_json: &str,
         tabs: &[Tab],
@@ -1001,6 +1009,15 @@ impl TabAccess {
         let Ok(Value::Array(arguments)) = serde_json::from_str::<Value>(arguments_json) else {
             return Err(error("The arguments are not a list".to_owned()));
         };
+        if let Some(function) = function.strip_prefix("sessions.") {
+            let Some(values) = &mut self.session_values else {
+                return Err(error("No sessions permission".to_owned()));
+            };
+            return values
+                .handle(function, &arguments, tabs, windows, caller.into())
+                .map(Action::Result)
+                .map_err(error);
+        }
         self.handle(function, &arguments, tabs, windows, caller).map_err(error)
     }
 
@@ -1689,8 +1706,8 @@ mod tests {
 
     #[test]
     fn an_error_names_the_unknown_tab_of_the_request() {
-        let access = access(&["tabs"]);
-        let request = |function: &str, arguments: &str| {
+        let mut access = access(&["tabs"]);
+        let mut request = |function: &str, arguments: &str| {
             access
                 .handle_request(function, arguments, &tabs(), &windows(), None)
                 .unwrap_err()

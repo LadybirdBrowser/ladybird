@@ -3477,10 +3477,24 @@
         // NB: Only closed tabs are kept, so no closed window is listed or restored.
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
+            const allArguments = args => args;
+            const setValueArguments = args => {
+                if (args.length === 3 && args[2] === undefined)
+                    throw new ErrorConstructor("An unexpected error occurred");
+                return args;
+            };
+            // The Hub answers with a list so that a stored null is distinct from a missing key.
+            const sessionValue = items => (items.length === 0 ? undefined : items[0]);
             api.sessions = {
                 MAX_SESSION_RESULTS: 25,
                 getRecentlyClosed: sessionsFunction("getRecentlyClosed"),
                 restore: sessionsFunction("restore"),
+                getTabValue: sessionsFunction("getTabValue", allArguments, sessionValue),
+                setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
+                removeTabValue: sessionsFunction("removeTabValue", allArguments, nothing),
+                getWindowValue: sessionsFunction("getWindowValue", allArguments, sessionValue),
+                setWindowValue: sessionsFunction("setWindowValue", setValueArguments, nothing),
+                removeWindowValue: sessionsFunction("removeWindowValue", allArguments, nothing),
                 onChanged: onSessionsChanged.event,
             };
         }

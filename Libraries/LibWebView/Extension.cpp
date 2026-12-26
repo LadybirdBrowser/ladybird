@@ -411,9 +411,12 @@ void Extension::register_side_panel(u64 window_id, u64 tab_id)
     m_side_panel_tabs.set(tab_id);
 }
 
-void Extension::update_side_panel_registration(FFI::FfiPlacementEvent const& event)
+void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
 {
     using Kind = FFI::FfiPlacementEventKind;
+    if (m_extension && first_is_one_of(event.kind, Kind::WindowRemoved, Kind::TabRemoved))
+        FFI::web_extensions_extension_forget_session_values(m_extension, &event);
+
     if (event.kind == Kind::WindowRemoved)
         m_side_panel_windows.remove(event.window_id);
     else if (event.kind == Kind::TabRemoved)

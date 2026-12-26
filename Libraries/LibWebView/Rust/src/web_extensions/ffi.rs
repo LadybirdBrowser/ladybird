@@ -4017,6 +4017,24 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
     });
 }
 
+/// Drop an extension's session values when a tab or window goes away, even if it listens for no events.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_forget_session_values(
+    extension: &mut FfiExtension,
+    event: &FfiPlacementEvent,
+) {
+    abort_on_panic(|| {
+        let Some(values) = &mut extension.tabs.session_values else {
+            return;
+        };
+        match event.kind {
+            FfiPlacementEventKind::TabRemoved => values.forget(sessions::Target::Tab(event.tab_id)),
+            FfiPlacementEventKind::WindowRemoved => values.forget(sessions::Target::Window(event.window_id)),
+            _ => {}
+        }
+    });
+}
+
 /// `sender_tab_id` and `sender_window_id` are 0 for none. See tabs::TabAccess::handle().
 ///
 /// # Safety
@@ -4024,7 +4042,7 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
 /// lend their bytes for the call, and `on_action` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
-    extension: &FfiExtension,
+    extension: &mut FfiExtension,
     function: FfiBytes,
     arguments_json: FfiBytes,
     tabs: *const FfiTab,

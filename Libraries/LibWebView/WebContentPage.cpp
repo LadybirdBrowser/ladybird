@@ -1908,6 +1908,13 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    // The windows API and the session value functions use the live tabs and windows visible to this extension.
+    if (namespace_name == "windows"sv || (namespace_name == "sessions"sv && function_name.ends_with_bytes("Value"sv))) {
+        auto qualified_name = MUST(String::formatted("{}.{}", namespace_name, function_name));
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
+        return;
+    }
+
     // NB: Private sessions keep no history, and the closed tabs that are kept are those outside them.
     if (namespace_name.is_one_of("history"sv, "bookmarks"sv, "sessions"sv)) {
         ExtensionPlaces::handle_request(*extension, move(reply), namespace_name, function_name, arguments_json);
@@ -1973,13 +1980,6 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
     if (namespace_name == "tabs"sv) {
         ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), function_name, arguments_json);
-        return;
-    }
-
-    // NB: The windows that tabs are in are those of the tabs API, so its functions run under their qualified names.
-    if (namespace_name == "windows"sv) {
-        auto qualified_name = MUST(String::formatted("windows.{}", function_name));
-        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, move(reply), qualified_name, arguments_json);
         return;
     }
 

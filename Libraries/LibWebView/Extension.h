@@ -426,7 +426,7 @@ public:
     bool has_side_panel_permission() const { return m_has_side_panel_permission; }
     bool opens_sidebar_on_click() const;
     void register_side_panel(u64 window_id, u64 tab_id);
-    void update_side_panel_registration(FFI::FfiPlacementEvent const&);
+    void did_change_placement(FFI::FfiPlacementEvent const&);
     bool has_side_panel_registration(u64 window_id, Optional<u64> tab_id) const;
     bool has_sidebar() const { return has_sidebar_action() || has_side_panel_permission(); }
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
