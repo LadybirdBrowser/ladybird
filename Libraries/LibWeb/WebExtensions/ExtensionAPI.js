@@ -1957,6 +1957,25 @@
         return [args[0] ?? null];
     }
 
+    // An invalid scope must not cause set() or clear() to change the regular setting.
+    function settingArguments(setting, operation, keys) {
+        const method = `types.Setting.${operation}`;
+        return atMostArguments(method, 1, args => {
+            const details = queryObject(args, method, keys, "details");
+            if (operation === "get") {
+                const { incognito } = details;
+                if (incognito != null && typeof incognito !== "boolean")
+                    throw new TypeErrorConstructor("incognito is not a boolean");
+                return [setting, { incognito }];
+            }
+            const { scope } = details;
+            if (scope != null && typeof scope !== "string") throw new TypeErrorConstructor("scope is not a string");
+            if (operation === "clear") return [setting, { scope }];
+            if (!("value" in details)) throw new TypeErrorConstructor("The value property is required");
+            return [setting, { scope, value: details.value }];
+        });
+    }
+
     function permissionArguments(method, args) {
         const details = args[0];
         const categories = details?.data_collection;
@@ -2789,7 +2808,7 @@
             const settings = {};
             const names = settingNamespaces[i][1];
             for (let j = 0; j < names.length; ++j) {
-                const withName = args => [names[j], args[0] ?? null];
+                const operation = (name, keys) => settingFunction(name, settingArguments(names[j], name, keys));
                 const key = namespaceName + "." + names[j];
                 let onChange = call(MapPrototypeGet, settingChangeEvents, key);
                 if (onChange === undefined) {
@@ -2797,9 +2816,9 @@
                     call(MapPrototypeSet, settingChangeEvents, key, onChange);
                 }
                 settings[names[j]] = {
-                    get: settingFunction("get", withName),
-                    set: settingFunction("set", withName),
-                    clear: settingFunction("clear", withName),
+                    get: operation("get", ["incognito"]),
+                    set: operation("set", ["scope", "value"]),
+                    clear: operation("clear", ["scope"]),
                     onChange: onChange.event,
                 };
             }
