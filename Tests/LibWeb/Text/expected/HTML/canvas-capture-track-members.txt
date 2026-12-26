@@ -11,6 +11,7 @@ track: true canvas true true
 requestFrame: undefined
 requestFrame with arguments: undefined
 clone: true canvas true
+settings after a resize: {"height":4,"width":6}, clone {"height":4,"width":6}
 requestFrame after stop: undefined
 canvas after stop: true
 canvas after removal: true
