@@ -401,16 +401,16 @@ pub enum Action {
         tab_id: u64,
         per_tab: bool,
     },
-    /// tabs.sendMessage(): sends the message, as JSON, to the content scripts of the extension in the tab, or in the
-    /// named frame or document of it, and resolves with the first answer.
+    /// tabs.sendMessage(): sends the message, as JSON, to the content scripts and the other pages of the extension in the
+    /// tab, or in the named frame or document of it, and resolves with the first answer.
     SendMessage {
         tab_id: u64,
         frame_id: Option<u64>,
         document_id: Option<[u64; 2]>,
         message_json: String,
     },
-    /// tabs.connect(): opens a port with the name, as JSON, to the content scripts of the extension in the tab, or in
-    /// the named frame or document of it, and resolves with the ID of the port.
+    /// tabs.connect(): opens a port with the name, as JSON, to the content scripts and the other pages of the extension
+    /// in the tab, or in the named frame or document of it, and resolves with the ID of the port.
     Connect {
         tab_id: u64,
         frame_id: Option<u64>,

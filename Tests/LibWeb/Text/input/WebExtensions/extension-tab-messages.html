@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // tabs.sendMessage() and tabs.connect() reach the content scripts and the other pages of the extension in the tab,
+    // but not those that remain from before it was reloaded.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", "/tab-messages", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: "<!doctype html>",
+            })
+        );
+        url.hostname = "tab-messages.localhost";
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("tab-messages"));
+        try {
+            const { nextMessage } = messageQueue();
+            let frame;
+            for (const src of [url.href, `moz-extension://${uuid}/page.html`]) {
+                frame = document.createElement("iframe");
+                frame.src = src;
+                document.body.append(frame);
+                await new Promise(resolve => (frame.onload = resolve));
+            }
+            const received = [];
+            for (;;) {
+                const { got, done } = await nextMessage(message => message.got || message.done);
+                if (done) break;
+                received.push(got);
+            }
+            for (const line of received.sort()) println(line);
+
+            const report = await server.createEcho("POST", `/tab-messages-report-${id}`, { status: 200 });
+            frame.contentWindow.postMessage({ reload: report }, "*");
+            await server.waitForRequest(report);
+            println("After the reload:");
+            println(await (await fetch(server.recordedRequestBodyURL(report))).text());
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

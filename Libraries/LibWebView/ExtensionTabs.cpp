@@ -2505,7 +2505,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         if (action.kind == ExtensionTabsAction::Kind::Connect)
             ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, message_sender.serialized(), call->reply, view->traversable(), action);
         else
-            page.send_extension_message_to_content_scripts(extension, document_id, message_sender.serialized(), move(call->reply), view->traversable(), action);
+            page.send_extension_message_to_tab(extension, document_id, message_sender.serialized(), move(call->reply), view->traversable(), action);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript

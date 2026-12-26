@@ -1,0 +1,15 @@
+{
+    "manifest_version": 2,
+    "name": "tab-messages",
+    "version": "1.0",
+    "permissions": ["storage"],
+    "background": { "scripts": ["background.js"] },
+    "content_scripts": [
+        {
+            "matches": ["http://tab-messages.localhost/*"],
+            "all_frames": true,
+            "js": ["receiver.js"]
+        }
+    ],
+    "web_accessible_resources": ["page.html"]
+}
