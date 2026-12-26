@@ -145,7 +145,7 @@ impl StyleEngine {
             self.retained.rules.let_go_of_unnamed_selectors();
         }
         if self.retained.rules.has_departed_rules() {
-            self.retained.rules.let_go_of_departed_declarations();
+            self.retained.rules.let_go_of_departed_rules();
         }
     }
 

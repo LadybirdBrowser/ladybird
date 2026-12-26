@@ -925,7 +925,24 @@ impl RuleStore {
             .iter()
             .filter_map(|&(rule, live)| (!live).then_some(rule))
             .collect();
+
+        // OPTIMIZATION: Finding a rule among those of its sheet takes a walk of them. A sheet that loses them all lets
+        //               go of them at once.
+        let mut sheets: Vec<SheetID> = departing.iter().map(|rule| self.rules[rule.0 as usize].sheet).collect();
+        sheets.sort_unstable();
+        sheets.dedup();
+        sheets.retain(|sheet| {
+            let rules = &self.sheets[sheet.0 as usize].rules;
+            !rules.is_empty() && rules.iter().all(|rule| departing.contains(rule))
+        });
+        for &sheet in &sheets {
+            self.detach_every_rule(sheet);
+        }
+
         for &root in &departing {
+            if sheets.binary_search(&self.rules[root.0 as usize].sheet).is_ok() {
+                continue;
+            }
             if self.rules[root.0 as usize]
                 .parent
                 .is_some_and(|parent| departing.contains(&parent))
@@ -969,7 +986,26 @@ impl RuleStore {
         }
 
         let removed = self.rule_subtree(rule);
-        for &id in &removed {
+        self.retire_rules(&removed);
+        for id in &removed {
+            let order = self.rules[id.0 as usize].nested_order;
+            self.rule_order_mut(sheet).remove(order);
+        }
+        removed
+    }
+
+    fn detach_every_rule(&mut self, sheet: SheetID) {
+        let mut removed = Vec::new();
+        for &rule in self.sheets[sheet.0 as usize].rules.iter() {
+            self.collect_subtree(rule, &mut removed);
+        }
+        self.retire_rules(&removed);
+        self.rule_order_mut(sheet).remove_all();
+        self.sheets[sheet.0 as usize].rules = Arc::default();
+    }
+
+    fn retire_rules(&mut self, rules: &[RuleID]) {
+        for &id in rules {
             self.set_rule_live(id, false);
             // A rule that left its sheet never decides again, so its selectors and the `@scope`
             // levels it is inside are let go with it rather than kept alive, and their names, for
@@ -983,13 +1019,8 @@ impl RuleStore {
                 version.scope = StyleScopeID::NONE;
                 self.set_rule_version(id, version);
             }
-            let order = self.rules[id.0 as usize].nested_order;
-            let order_axis = self.rule_order_mut(sheet);
-
-            order_axis.remove(order);
         }
-        self.departed_rules.extend_from_slice(&removed);
-        removed
+        self.departed_rules.extend_from_slice(rules);
     }
 
     #[must_use]
@@ -997,12 +1028,43 @@ impl RuleStore {
         !self.departed_rules.is_empty()
     }
 
-    /// Let go of what the rules that left their sheets declare. Their identities are never used again, so nothing
-    /// reads it once the transaction they left in ended.
-    pub(in crate::css::style) fn let_go_of_departed_declarations(&mut self) {
+    /// Let go of what the store holds of the rules that left their sheets. Their identities are never used again, so
+    /// nothing reads it once the transaction they left in ended.
+    pub(in crate::css::style) fn let_go_of_departed_rules(&mut self) {
+        let mut sheets = Vec::new();
         for rule in std::mem::take(&mut self.departed_rules) {
             debug_assert!(!self.rules[rule.0 as usize].live);
             self.set_rule_declarations(rule, RuleDeclarations::default());
+            // NB: The records and versions of the rules that left a sheet are alike from here on, so that the pages
+            //     that hold no others are shared.
+            self.set_rule_version(rule, RuleVersion::new(RuleKind::Style));
+            let record = &mut self.rules[rule.0 as usize];
+            let sheet = record.sheet;
+            let children_slot = record.children_slot.take();
+            *record = Rule {
+                sheet,
+                conditions_hold: true,
+                parent: None,
+                children_slot: None,
+                nested_order: OrderToken::NONE,
+                live: false,
+                gated_by_container_query: false,
+                declarations: None,
+            };
+            if let Some(slot) = children_slot {
+                self.rule_children[(slot.get() - 1) as usize] = Vec::new();
+            }
+            if sheets.last() != Some(&sheet) {
+                sheets.push(sheet);
+            }
+        }
+        sheets.sort_unstable();
+        sheets.dedup();
+        for sheet in sheets {
+            if self.sheets[sheet.0 as usize].rules.is_empty() {
+                self.rule_order_mut(sheet).forget_removed();
+                self.sheets[sheet.0 as usize].selectors.keep_named(&mut []);
+            }
         }
     }
 
@@ -1561,13 +1623,70 @@ mod tests {
         assert!(program.has_departed_rules());
         assert_eq!(program.declared_properties_of(leaving).len(), 1);
 
-        program.let_go_of_departed_declarations();
+        program.let_go_of_departed_rules();
         assert!(!program.has_departed_rules());
         assert!(program.declared_properties_of(leaving).is_empty());
         assert!(program.custom_declarations_of(leaving).is_empty());
         assert_eq!(program.declared_properties_of(staying).len(), 1);
         assert_eq!(program.custom_declarations_of(staying).len(), 1);
         assert!(program.any_rule_declares_custom_properties());
+    }
+
+    #[test]
+    fn a_sheet_that_lost_every_rule_takes_rules_again_and_keeps_no_page_of_the_old_ones() {
+        let pools = crate::css::style::pipeline::ProcessRuleIndexes::default();
+        let (mut program, sheet) = program_with_sheet();
+        let other_sheet = program.add_sheet(CascadeOrigin::Author);
+        let other = program.append_rule(other_sheet, None, RuleKind::Style);
+        let mut sizes = Vec::new();
+        for _ in 0..4 {
+            let group = program.append_rule(sheet, None, RuleKind::Media);
+            let mut rules = vec![group, program.append_rule(sheet, Some(group), RuleKind::Style)];
+            rules.extend((0..2000).map(|_| program.append_rule(sheet, None, RuleKind::Style)));
+            assert_eq!(program.rules_in_sheet(sheet), rules);
+            assert!(
+                rules
+                    .windows(2)
+                    .all(|pair| program.rule_rank(pair[0]) < program.rule_rank(pair[1]))
+            );
+            let ranks: Vec<_> = rules.iter().map(|&rule| program.rule_rank(rule)).collect();
+            let relabels = program.rule_order_relabels(sheet);
+
+            program.set_rule_liveness(&rules.iter().map(|&rule| (rule, false)).collect::<Vec<_>>());
+            assert!(program.rules_in_sheet(sheet).is_empty());
+            assert!(rules.iter().all(|&rule| !program.rule_is_live(rule)));
+            // The transaction the rules left in still ranks them.
+            assert!(
+                rules
+                    .iter()
+                    .zip(ranks)
+                    .all(|(&rule, rank)| program.rule_rank(rule) == rank)
+            );
+
+            program.let_go_of_departed_rules();
+            assert_ne!(program.rule_order_relabels(sheet), relabels);
+            program.share_rule_storage(Some(&pools));
+            sizes.push(program.heap_size(&mut crate::heap_size::HeapSizer::default()));
+        }
+        assert!(program.rule_is_live(other));
+        // NB: The records and versions of the rules of one round take over 100 kilobytes.
+        assert!(sizes[3] < sizes[0] + 4 * 1024, "{sizes:?}");
+    }
+
+    #[test]
+    fn a_rule_that_left_before_it_was_committed_leaves_its_sheet() {
+        let (mut program, sheet) = program_with_sheet();
+        let staying = program.append_rule(sheet, None, RuleKind::Style);
+        let reserved = program.reserve_rule(sheet, None, RuleKind::Style);
+        program.set_rule_liveness(&[(reserved, false)]);
+        assert_eq!(program.all_top_level_rules_in_sheet(sheet), &[staying]);
+        program.let_go_of_departed_rules();
+        assert_eq!(program.rules_in_sheet(sheet), [staying]);
+
+        let reserved = program.reserve_rule(sheet, None, RuleKind::Style);
+        program.set_rule_liveness(&[(staying, false), (reserved, false)]);
+        assert!(program.all_top_level_rules_in_sheet(sheet).is_empty());
+        program.let_go_of_departed_rules();
     }
 
     fn program_with_sheet() -> (RuleStore, SheetID) {

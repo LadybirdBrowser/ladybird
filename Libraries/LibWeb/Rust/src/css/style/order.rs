@@ -20,6 +20,11 @@ define_id! {
     pub struct OrderToken();
 }
 
+impl OrderToken {
+    /// What holds the place of the token of something that left its order.
+    pub(super) const NONE: Self = Self(0);
+}
+
 /// One totally ordered axis: stylesheet order within a tree context, nested rule order within a
 /// sheet, or layer order within an origin.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
@@ -100,6 +105,21 @@ impl OrderMaintenance {
         let position = self.locate(token);
         self.order.remove(position);
         self.free_entries.push(token.0);
+    }
+
+    /// Remove every position, whose ranks can be read until others are inserted.
+    pub fn remove_all(&mut self) {
+        self.free_entries.extend(self.order.drain(..).map(|token| token.0));
+    }
+
+    /// Give up the entries of an order that holds no position.
+    pub(super) fn forget_removed(&mut self) {
+        debug_assert!(self.order.is_empty());
+        *self = Self {
+            // NB: What read the ranks before must not take those of the positions inserted next for the same.
+            relabels: self.relabels + 1,
+            ..Self::default()
+        };
     }
 
     #[cfg(test)]
