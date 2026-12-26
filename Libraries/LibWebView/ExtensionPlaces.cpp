@@ -14,6 +14,8 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BookmarkStore.h>
+#include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -191,6 +193,11 @@ static bool remove_history_entry_for_testing(URL::URL const& url)
     return result != HistoryStore::Removal::Failed;
 }
 
+static void fire_sessions_changed(Extension const& extension)
+{
+    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+}
+
 static String read_closed_tabs_for_testing(String const& extension_id)
 {
     JsonArray array;
@@ -288,7 +295,7 @@ static JsonObject top_site_json(ExtensionHistoryPage const& page)
     return object;
 }
 
-void handle_request(Extension const& extension, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
+void handle_request(Extension const& extension, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String const& error) {
         reply(error, {});
@@ -333,15 +340,49 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
             return;
         }
         auto const& value = sessions_request.value();
-        if (value.restore) {
+        if (auto const* forget = value.get_pointer<Extension::ForgetClosedTab>()) {
+            auto window_id = forget->window_id;
+            if (!window_id.has_value()) {
+                auto view = sender.top_level_traversable().view();
+                if (view.has_value())
+                    window_id = ExtensionTabs::window_id_of(*view);
+            }
+            if (!window_id.has_value())
+                return reject("There is no current window"_string);
+            auto key = ExtensionTabs::window_key_of(*window_id);
+            if (!key.has_value())
+                return reject(MUST(String::formatted("Invalid window ID: {}", *window_id)));
+            auto done = [request = begin()](IPC::ReplyOr<bool> forgotten) {
+                request.did_receive_reply();
+                if (forgotten.is_error())
+                    return request.reply("The closed tabs are not available"_string, {});
+                if (!forgotten.value())
+                    return request.reply("Could not find the closed tab in this window"_string, {});
+                request.reply({}, "null"_string);
+            };
+            if (s_ui->forget_closed_tab) {
+                s_ui->forget_closed_tab(*key, forget->closed_tab_id, move(done));
+            } else if (is_test_mode()) {
+                bool removed = closed_tabs_for_testing(extension.id()).remove_first_matching([&](auto const& tab) {
+                    return tab.id == forget->closed_tab_id && tab.window_key == key;
+                });
+                if (removed)
+                    fire_sessions_changed(extension);
+                done(removed);
+            } else {
+                done(IPC::ReplyError::PeerDisconnected);
+            }
+            return;
+        }
+        if (auto const* restore = value.get_pointer<Extension::RestoreClosedTab>()) {
             if (!s_ui->restore_closed_tab)
                 return reject("The closed tabs are not available"_string);
-            s_ui->restore_closed_tab(value.closed_tab_id, [request = begin()](auto error, u64 tab_id) mutable {
+            s_ui->restore_closed_tab(restore->closed_tab_id, [request = begin()](auto error, u64 tab_id) mutable {
                 closed_tab_restored(move(request), error, tab_id);
             });
             return;
         }
-        auto done = [request = begin(), max_results = value.max_results](IPC::ReplyOr<String> tabs) {
+        auto done = [request = begin(), max_results = value.get<Extension::GetRecentlyClosed>().max_results](IPC::ReplyOr<String> tabs) {
             request.did_receive_reply();
             if (tabs.is_error())
                 return request.reply("The closed tabs are not available"_string, {});
@@ -438,11 +479,6 @@ void release_session_values(u64 source, bool is_window, Optional<u64> destinatio
         destination.clear();
     for (auto const& extension : Application::extension_registry().extensions())
         extension->release_session_values(source, is_window, destination);
-}
-
-static void fire_sessions_changed(Extension const& extension)
-{
-    WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
 }
 
 void closed_tabs_changed()

@@ -5740,9 +5740,8 @@ pub unsafe extern "C" fn web_extensions_extension_has_host_permission(extension:
     })
 }
 
-/// Checks a call of the sessions API with the arguments, a JSON array, and calls `on_request` with what the UI is asked
-/// for: with `restore` false, the closed tabs, at most `value`; with `restore` true, to reopen the closed tab with the
-/// ID `value` of the UI if `has_closed_tab_id`, or else the most recently closed tab. Calls `on_error` if the call fails.
+/// Checks a sessions call and requests a list, a restore, or removal of a closed tab. A restore without a tab ID
+/// is for the last tab closed.
 ///
 /// # Safety
 /// The strings must lend their bytes for the call, and the callbacks must be safe to call with `ctx`.
@@ -5752,7 +5751,9 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
     function: FfiBytes,
     arguments_json: FfiBytes,
     ctx: *mut c_void,
-    on_request: unsafe extern "C" fn(ctx: *mut c_void, restore: bool, value: u64, has_closed_tab_id: bool),
+    on_list: unsafe extern "C" fn(ctx: *mut c_void, max_results: u64),
+    on_restore: unsafe extern "C" fn(ctx: *mut c_void, closed_tab_id: u64, has_closed_tab_id: bool),
+    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: u64, closed_tab_id: u64),
     on_error: OnString,
 ) {
     abort_on_panic(|| {
@@ -5764,18 +5765,18 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
         let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
         let request = arguments_of(&arguments_json)
             .and_then(|arguments| sessions::request(&function, &arguments, &extension.session_ids));
-        let (restore, value, has_closed_tab_id) = match request {
-            Ok(sessions::Request::GetRecentlyClosed { max_results }) => (false, max_results, false),
-            Ok(sessions::Request::Restore { closed_tab_id }) => {
-                (true, closed_tab_id.unwrap_or(0), closed_tab_id.is_some())
-            }
-            Err(error) => {
-                report(ctx, on_error, &error);
-                return;
-            }
-        };
-        // SAFETY: The caller passes a callback that is safe to call with `ctx`.
-        unsafe { on_request(ctx, restore, value, has_closed_tab_id) };
+        // SAFETY: The caller passes callbacks that are safe to call with `ctx`.
+        match request {
+            Ok(sessions::Request::GetRecentlyClosed { max_results }) => unsafe { on_list(ctx, max_results) },
+            Ok(sessions::Request::Restore { closed_tab_id }) => unsafe {
+                on_restore(ctx, closed_tab_id.unwrap_or(0), closed_tab_id.is_some());
+            },
+            Ok(sessions::Request::ForgetClosedTab {
+                window_id,
+                closed_tab_id,
+            }) => unsafe { on_forget(ctx, window_id.unwrap_or(0), closed_tab_id) },
+            Err(error) => report(ctx, on_error, &error),
+        }
     });
 }
 

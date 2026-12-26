@@ -68,7 +68,7 @@ struct ExtensionHistorySearch {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/topSites
 namespace WebView::ExtensionPlaces {
 
-void handle_request(Extension const&, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
+void handle_request(Extension const&, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
 
 struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Optional<Vector<ExtensionHistoryPage>>>)>)> search_history;
@@ -77,6 +77,7 @@ struct UI {
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
+    Function<void(u64 window_key, u64 closed_tab_id, Function<void(IPC::ReplyOr<bool>)>)> forget_closed_tab;
     Function<void(Optional<u64> closed_tab_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_tab;
 };
 

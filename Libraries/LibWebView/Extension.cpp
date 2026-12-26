@@ -998,12 +998,14 @@ ErrorOr<Extension::SessionsRequest, String> Extension::sessions_request(StringVi
     } context;
     FFI::web_extensions_extension_sessions_request(
         m_extension, bytes_of(function_name), bytes_of(arguments_json), &context,
-        [](void* context, bool restore, u64 value, bool has_closed_tab_id) {
-            static_cast<Context*>(context)->request = SessionsRequest {
-                .restore = restore,
-                .max_results = restore ? 0 : value,
-                .closed_tab_id = has_closed_tab_id ? Optional<u64> { value } : OptionalNone {},
-            };
+        [](void* context, u64 max_results) {
+            static_cast<Context*>(context)->request.emplace(GetRecentlyClosed { max_results });
+        },
+        [](void* context, u64 closed_tab_id, bool has_closed_tab_id) {
+            static_cast<Context*>(context)->request.emplace(RestoreClosedTab { has_closed_tab_id ? Optional<u64> { closed_tab_id } : OptionalNone {} });
+        },
+        [](void* context, u64 window_id, u64 closed_tab_id) {
+            static_cast<Context*>(context)->request.emplace(ForgetClosedTab { window_id ? Optional<u64> { window_id } : OptionalNone {}, closed_tab_id });
         },
         [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
     if (!context.request.has_value())
