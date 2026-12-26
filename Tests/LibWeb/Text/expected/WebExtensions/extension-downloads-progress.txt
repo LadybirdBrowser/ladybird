@@ -5,7 +5,9 @@ unknown size: <token>-held.txt
 unknown total below 100: ""
 no end time: ""
 pause before headers: error: Download <id> cannot be paused
+cancel: undefined
 canceled: interrupted, USER_CANCELED
+cancel again: undefined
 by error: <token>-held.txt
 erase other error: []
 erase canceled: true

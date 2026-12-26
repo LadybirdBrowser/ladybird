@@ -3529,7 +3529,7 @@
             api.downloads = {
                 download: downloadsFunction("download"),
                 search: promiseFunction(takesCallbacks, args => queryDownloads(args, false)),
-                cancel: downloadsFunction("cancel"),
+                cancel: downloadsFunction("cancel", firstArgument, nothing),
                 erase: promiseFunction(takesCallbacks, args => queryDownloads(args, true)),
                 pause: downloadsFunction("pause", firstArgument, nothing),
                 resume: downloadsFunction("resume", firstArgument, nothing),

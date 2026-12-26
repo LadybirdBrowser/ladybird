@@ -24,9 +24,10 @@
         println(`no end time: "${await search({ id: held, endedAfter: 0 })}"`);
         const cannotPause = await call("pause", held);
         println(`pause before headers: ${cannotPause?.replace(String(held), "<id>")}`);
-        await call("cancel", held);
+        println(`cancel: ${await call("cancel", held)}`);
         const canceled = (await ended(held)).argument;
         println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
+        println(`cancel again: ${await call("cancel", held)}`);
         await fetch(`${server.baseURL}/unblock/${holdToken}`);
         println(`by error: ${await search({ id: held, error: "USER_CANCELED" })}`);
         println(`erase other error: ${JSON.stringify(await call("erase", { id: held, error: "NETWORK_FAILED" }))}`);
