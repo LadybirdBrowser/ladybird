@@ -1130,6 +1130,7 @@ void Extension::for_each_web_navigation_recipient(StringView event_name, Extensi
         .url = bytes_of(url),
         .transition_type = bytes_of(navigation.transition_type),
         .is_forward_back = navigation.is_forward_back,
+        .is_server_redirect = navigation.is_server_redirect,
         .error = bytes_of(navigation.error),
         .source_tab_id = navigation.source_tab_id.has_value() ? static_cast<i64>(*navigation.source_tab_id) : -1,
         .source_frame_id = navigation.source_frame_id,

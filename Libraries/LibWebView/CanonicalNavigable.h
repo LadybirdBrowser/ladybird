@@ -274,7 +274,11 @@ public:
     // A history operation activated the entry. It commits the navigation it names, or with none named, the ongoing
     // navigation admitted before the operation's sequence number.
     void apply_history_entry_updates(CanonicalSessionHistoryEntry&, Web::HTML::HistoryEntryUpdates const&);
-    void did_commit_navigation(CanonicalSessionHistoryEntry&, Web::HTML::HistoryEntryUpdates const&, Web::HTML::HostedNavigableState, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host, Optional<Web::Bindings::NavigationType> navigation_type = {});
+    struct NavigationTransition {
+        Optional<Web::Bindings::NavigationType> type;
+        RefPtr<NavigationLoader> loader;
+    };
+    void did_commit_navigation(CanonicalSessionHistoryEntry&, Web::HTML::HistoryEntryUpdates const&, Web::HTML::HostedNavigableState, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host, NavigationTransition = {});
 
     OngoingNavigation const& ongoing_navigation() const { return m_ongoing_navigation; }
     Optional<Utf16String const&> ongoing_navigation_id() const;

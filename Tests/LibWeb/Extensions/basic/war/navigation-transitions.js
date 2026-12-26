@@ -1,4 +1,4 @@
-addEventListener("message", async ({ data: { first, second } }) => {
+addEventListener("message", async ({ data: { first, second, redirect } }) => {
     const { tabs, webNavigation } = browser;
     const { id } = await tabs.create({ url: "about:blank", active: false });
     const lines = [];
@@ -30,6 +30,17 @@ addEventListener("message", async ({ data: { first, second } }) => {
         await go("back", () => tabs.goBack(id), "onReferenceFragmentUpdated");
         await go("back", () => tabs.goBack(id));
         await go("forward", () => tabs.goForward(id));
+        const submit = url =>
+            run(`{
+                const form = document.body.appendChild(document.createElement("form"));
+                form.action = ${JSON.stringify(url)};
+                form.submit();
+            }`);
+        await go("form", () => submit(first));
+        await go("reload form result", () => tabs.reload(id));
+        await go("redirect", () => tabs.update(id, { url: redirect }));
+        await go("redirect after form", () => submit(redirect));
+        await go("reload destination", () => tabs.reload(id));
     } catch (error) {
         lines.push(error.message);
     } finally {
