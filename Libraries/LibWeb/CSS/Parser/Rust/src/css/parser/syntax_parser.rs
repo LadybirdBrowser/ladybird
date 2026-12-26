@@ -8,7 +8,9 @@ use crate::css::container_conditions::{ContainerConditionData, ContainerConditio
 use crate::css::counter_style::{CounterStyleData, FfiCounterStyle};
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_generic_font_family};
 use crate::css::css_string::CssString;
-use crate::css::css_tokenizer::{ParserString, ParserTokenKind, SourcePosition, TokenizerInput, tokenize_for_parser};
+use crate::css::css_tokenizer::{
+    ParserString, ParserTokenKind, SourcePosition, SourceReplacements, TokenizerInput, tokenize_for_parser,
+};
 use crate::css::declaration_block::{
     DeclarationBlock, DeclarationBlockBuilder, DeclaredProperty, SharedDeclarationBlock,
 };
@@ -1982,6 +1984,7 @@ struct OpenRule {
 
 // Parser state is discarded before publishing the owned result.
 struct SyntaxParseBuilder<'a> {
+    source_replacements: SourceReplacements,
     declarations_kind: NestedDeclarationsKind,
     values: Vec<u16>,
     /// The names and value texts of the declarations, which the parse keeps of only the few
@@ -2984,6 +2987,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             parse_context,
             preserve_property_source_text,
             dedup: DeclarationDedup::default(),
+            source_replacements: SourceReplacements::default(),
             selectors: RefCell::new({
                 let mut selectors = crate::css::selector_arena::SheetSelectorsBuilder::default();
                 if let Some(declared) = parse_context.and_then(|context| context.declared_namespaces) {
@@ -3087,7 +3091,9 @@ impl<'a> SyntaxParseBuilder<'a> {
         declaration: &Declaration,
         font_feature_maximum_value_count: Option<usize>,
     ) -> usize {
-        let shareable = declaration.is_property && !declaration.value.may_not_be_shared;
+        let original = declaration.value.original_text(&self.source_replacements);
+        // NB: The declaration cache compares preprocessed text, which can hide differences visible in CSSOM.
+        let shareable = declaration.is_property && !declaration.value.may_not_be_shared && original.is_none();
         let hash = shareable.then(|| declaration.value.hash_of_text(&self.dedup.hasher));
         let shared = hash.and_then(|hash| {
             self.dedup.values.find(hash, |text| {
@@ -3100,7 +3106,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 Some(text) => (text.number, text.name_offset, text.name_length, text.parsed.clone()),
                 None => {
                     let (name_offset, name_length) = self.append_declaration_text(declaration.name().as_ref());
-                    let mut value = self.parse_declaration_value(declaration);
+                    let mut value = self.parse_declaration_value(declaration, original.as_deref());
                     // NB: A value taking part in a substitution keeps its own: it is resolved for the
                     //     property declaring it, and the longhands a shorthand awaiting substitution
                     //     expands to name it by identity.
@@ -3159,7 +3165,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         };
         let needs_value_text = self.preserve_property_source_text || rejection == FfiDeclarationRejection::InvalidValue;
         let (value_source_offset, value_source_length) = if needs_value_text {
-            self.append_declaration_text(&declaration.value.text())
+            self.append_declaration_text(&original.map_or_else(|| declaration.value.text(), std::borrow::Cow::Owned))
         } else {
             (0, 0)
         };
@@ -3187,6 +3193,7 @@ impl<'a> SyntaxParseBuilder<'a> {
     fn parse_declaration_value(
         &mut self,
         declaration: &Declaration,
+        original: Option<&[u16]>,
     ) -> (u16, u8, FfiDeclarationRejection, Option<StyleValueArc>) {
         let Some(parse_context) = self.parse_context else {
             return (u16::MAX, u8::MAX, FfiDeclarationRejection::None, None);
@@ -3200,7 +3207,7 @@ impl<'a> SyntaxParseBuilder<'a> {
                 at_rule,
                 declaration.name().as_ref(),
                 &declaration.value.component_values(),
-                &declaration.value.text(),
+                original.unwrap_or_else(|| declaration.value.text_in(&mut self.text_scratch)),
             ) {
                 Some(descriptor) => (
                     u16::MAX,
@@ -3237,7 +3244,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         // NB: Each value uses the memory of the one before it for its component values and its text.
         let mut values = std::mem::take(&mut self.value_scratch);
         declaration.value.append_component_values_to(&mut values);
-        let text = declaration.value.text_in(&mut self.text_scratch);
+        let text = original.unwrap_or_else(|| declaration.value.text_in(&mut self.text_scratch));
         let outcome = parse_css_value_with_utf16_source(&context, property_id, &values, text);
         values.clear();
         self.value_scratch = values;
@@ -4090,9 +4097,9 @@ pub(crate) fn parse_stylesheet_uncached(
     source: TokenizerInput<'_>,
     parse_context: Option<&ParseContext<'_>>,
 ) -> ParsedStyleSheet {
-    let text = source_of(source);
-    let mut parser = Parser::new(&text, Vec::new());
     let mut parse = SyntaxParseBuilder::new(parse_context, false);
+    let text = parse.source_replacements.preprocess(source);
+    let mut parser = Parser::new(&text, Vec::new());
     parser.parse_stylesheet(&mut parse);
     // The tokens' own diagnostics come ahead of the rules'.
     parse.diagnostics.splice(0..0, parser.token_diagnostics());
@@ -4176,9 +4183,9 @@ pub(crate) fn parse_shared_rule(
     nested: bool,
     parse_context: Option<&ParseContext<'_>>,
 ) -> Arc<ParsedStyleSheet> {
-    let source = source_of(source);
-    let mut parser = Parser::new(&source, contexts);
     let mut parse = SyntaxParseBuilder::new(parse_context, false);
+    let source = parse.source_replacements.preprocess(source);
+    let mut parser = Parser::new(&source, contexts);
     if parser.rule_context().contains(&RuleContext::AtFunction) {
         parse.declarations_kind = NestedDeclarationsKind::Function;
     }
@@ -4316,9 +4323,9 @@ pub fn parse_shared_block(
     parse_context: Option<&ParseContext<'_>>,
     preserve_property_source_text: bool,
 ) -> Arc<ParsedStyleSheet> {
-    let source = source_of(source);
-    let mut parser = Parser::new(&source, contexts);
     let mut parse = SyntaxParseBuilder::new(parse_context, preserve_property_source_text);
+    let source = parse.source_replacements.preprocess(source);
+    let mut parser = Parser::new(&source, contexts);
     if parser.rule_context().contains(&RuleContext::AtFunction) {
         parse.declarations_kind = NestedDeclarationsKind::Function;
     }

@@ -1,0 +1,9 @@
+["abc\ndef","1px\nvar(--y)","var(--z,/*\n*/7px)","important"]
+["abc\rdef","1px\rvar(--y)","var(--z,/*\r*/7px)","important"]
+["abc\r\ndef","1px\r\nvar(--y)","var(--z,/*\r\n*/7px)","important"]
+["abc\fdef","1px\fvar(--y)","var(--z,/*\f*/7px)","important"]
+["abc\r\r\ndef","1px\r\r\nvar(--y)","var(--z,/*\r\r\n*/7px)","important"]
+["abc\u0000def","","var(--z,/*\u0000*/7px)","important"]
+["abc\r\ndef","1px\r\nvar(--y)","var(--z,/*\r\n*/7px)","important"]
+["abc\r\ndef","1px\r\nvar(--y)","var(--z,/*\r\n*/7px)","important"]
+7px

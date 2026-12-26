@@ -20,8 +20,8 @@ use super::{
     is_accepted_position_try_property, is_font_feature_value_rule_name, is_margin_rule_name, starts_with_ascii,
 };
 use crate::css::css_tokenizer::{
-    LineCursor, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceStorage, TokenizerInput,
-    filter_code_points,
+    LineCursor, ParserSource, ParserString, ParserTokenKind, SourcePosition, SourceReplacements, SourceStorage,
+    TokenizerInput, filter_code_points,
 };
 use crate::css::parser::block::Unit;
 use crate::css::parser::component_value::{
@@ -357,6 +357,10 @@ impl DeclarationValue {
             SourceStorage::Latin1(units) => append_component_values_in(units, &self.source, self.range(), values),
             SourceStorage::Utf16(units) => append_component_values_in(units, &self.source, self.range(), values),
         }
+    }
+
+    pub(super) fn original_text(&self, replacements: &SourceReplacements) -> Option<Vec<u16>> {
+        replacements.original_text(self.source.as_input(), self.range())
     }
 
     /// The text of the value.
