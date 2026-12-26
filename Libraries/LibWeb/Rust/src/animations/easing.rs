@@ -50,7 +50,7 @@ pub(crate) enum CompactEasing {
 
 impl CompactEasing {
     pub(crate) fn of(easing: Easing) -> Self {
-        if easing == Easing::default() {
+        if easing == *Self::Linear.as_easing() {
             return Self::Linear;
         }
         let keyword = match &easing {
