@@ -448,7 +448,8 @@ impl ExtensionMenus {
             }
             item.parent = parent;
         }
-        if item.kind != Kind::Separator && item.title.is_empty() {
+        // Firefox allows extensions to create a hidden entry and supply its title later.
+        if item.visible && item.kind != Kind::Separator && item.title.is_empty() {
             return Err("A menu item that is no separator needs a title".to_owned());
         }
         if item.kind == Kind::Separator
