@@ -4545,20 +4545,26 @@
         if (bootstrap.sidebarAction) api.sidebarAction = buildSidebarAction(isChrome);
         if (hasPermission("sidePanel") || (isChrome && call(ArrayPrototypeIncludes, previousNames, "sidePanel"))) {
             const panel = hubFunctions("sidePanel");
+            const openOptions = panelOptions("open", ["tabId", "windowId"]);
             api.sidePanel = {
-                setOptions: panel("setOptions", firstArgument, nothing),
-                getOptions: panel("getOptions", args => [args[0] ?? {}]),
-                setPanelBehavior: panel("setPanelBehavior", firstArgument, nothing),
-                getPanelBehavior: panel("getPanelBehavior", () => []),
-                getLayout: panel("getLayout", () => []),
+                setOptions: panel("setOptions", panelOptions("setOptions", ["tabId", "path", "enabled"]), nothing),
+                getOptions: panel("getOptions", panelOptions("getOptions", ["tabId"])),
+                setPanelBehavior: panel(
+                    "setPanelBehavior",
+                    panelOptions("setPanelBehavior", ["openPanelOnActionClick"]),
+                    nothing
+                ),
+                getPanelBehavior: panel("getPanelBehavior", atMostArguments("sidePanel.getPanelBehavior", 0)),
+                getLayout: panel("getLayout", atMostArguments("sidePanel.getLayout", 0)),
                 open: promiseFunction(takesCallbacks, async args => {
+                    const options = openOptions(args);
                     if (!handlingClick && !call(isActive, activation))
                         throw new ErrorConstructor(
                             "`sidePanel.open()` may only be called in response to a user gesture."
                         );
-                    await request("sidePanel", "open", [args[0] ?? {}]);
+                    await request("sidePanel", "open", options);
                 }),
-                close: panel("close", args => [args[0] ?? {}], nothing),
+                close: panel("close", panelOptions("close", ["tabId", "windowId"]), nothing),
                 onOpened: onPanelOpened.event,
                 onClosed: onPanelClosed.event,
             };
@@ -4873,6 +4879,23 @@
 
     const activation = isContentScript ? null : navigatorObject.userActivation;
     const isActive = activation && ObjectGetOwnPropertyDescriptor(ObjectGetPrototypeOf(activation), "isActive").get;
+
+    // Chromium reads the own enumerable properties of sidePanel options, skipping null optional values.
+    function panelOptions(name, allowed) {
+        const method = `sidePanel.${name}`;
+        return atMostArguments(method, 1, args => {
+            const options = args[0];
+            if (options === null || typeof options !== "object" || ArrayIsArray(options))
+                throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+            const keys = checkPropertyNames(options, allowed, "options", method);
+            const result = ObjectCreate(null);
+            for (let i = 0; i < keys.length; ++i) {
+                const value = options[keys[i]];
+                if (value != null) result[keys[i]] = value;
+            }
+            return [result];
+        });
+    }
 
     function buildSidebarAction(isChrome) {
         const hub = hubFunctions("sidebarAction");
