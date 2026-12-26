@@ -84,6 +84,7 @@ struct WEBVIEW_API AutocompleteSuggestion {
     Optional<u64> extension_load_serial;
     // The address bar shows a single line, but the extension receives the original content of this row.
     u64 extension_suggestion_id { 0 };
+    bool is_deletable { false };
 };
 
 struct AutocompleteMatchRange {

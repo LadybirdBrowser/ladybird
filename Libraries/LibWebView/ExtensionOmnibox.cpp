@@ -66,6 +66,7 @@ struct Input {
     struct Row {
         Suggestion display;
         String content;
+        String description;
     };
     NonnullRefPtr<Extension> extension;
     u64 view_id;
@@ -133,6 +134,16 @@ void change(ViewImplementation& tab, u64 load_serial, u64 query_id, StringView q
     dispatch(*extension, "omnibox.onInputChanged"_string, arguments.serialized());
 }
 
+static void show_suggestions(Input const& input)
+{
+    if (!s_ui->show_suggestions)
+        return;
+    Vector<Suggestion> rows;
+    for (auto const& row : input.rows)
+        rows.append(row.display);
+    s_ui->show_suggestions(input.view_id, input.extension->load_serial(), input.query_id, move(rows));
+}
+
 void suggest(Extension const& extension, StringView suggestions_json)
 {
     auto& input = active_input();
@@ -160,17 +171,32 @@ void suggest(Extension const& extension, StringView suggestions_json)
             .display = {
                 .id = Extension::allocate_event_token(),
                 .content = fields.get_string("display"sv).release_value(),
-                .description = fields.get_string("description"sv).release_value(),
+                .description = fields.get_string("label"sv).release_value(),
+                .deletable = fields.get_bool("deletable"sv).value(),
             },
             .content = move(content),
+            .description = fields.get_string("description"sv).release_value(),
         });
     }
-    if (old_size != input->rows.size() && s_ui->show_suggestions) {
-        Vector<Suggestion> rows;
-        for (auto const& row : input->rows)
-            rows.append(row.display);
-        s_ui->show_suggestions(input->view_id, extension.load_serial(), input->query_id, move(rows));
-    }
+    if (old_size != input->rows.size())
+        show_suggestions(*input);
+}
+
+bool delete_suggestion(ViewImplementation& tab, u64 load_serial, u64 suggestion_id)
+{
+    auto& input = active_input();
+    if (!input.has_value() || input->view_id != tab.view_id() || input->extension->load_serial() != load_serial || !ExtensionTabs::is_tab_of(*input->extension, tab))
+        return false;
+    auto index = input->rows.find_first_index_if([&](auto const& row) { return row.display.id == suggestion_id && row.display.deletable; });
+    if (!index.has_value())
+        return false;
+
+    // Firefox passes the original description to onDeleteSuggestion, and the content to onInputEntered.
+    JsonArray arguments;
+    arguments.must_append(input->rows.take(*index).description);
+    show_suggestions(*input);
+    dispatch(*input->extension, "omnibox.onDeleteSuggestion"_string, arguments.serialized());
+    return true;
 }
 
 bool enter(ViewImplementation& tab, u64 load_serial, StringView query, StringView disposition, u64 suggestion_id)
@@ -245,10 +271,12 @@ String input_for_testing(ViewImplementation& tab, StringView request)
         return rows.serialized();
     }
     u64 id = 0;
-    if (action == "select"sv) {
+    if (action.is_one_of("select"sv, "delete"sv)) {
         id = query.substring_view(extension->omnibox_keyword().bytes().size() + 1).to_number<u64>().value_or(0);
         if (!id)
             return {};
+        if (action == "delete"sv)
+            return delete_suggestion(tab, extension->load_serial(), id) ? extension->id() : String {};
         action = "currentTab"sv;
     }
     return enter(tab, extension->load_serial(), query, action, id) ? extension->id() : String {};

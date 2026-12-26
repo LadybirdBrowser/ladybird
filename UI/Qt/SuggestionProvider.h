@@ -28,6 +28,7 @@ public:
     virtual void query(WebView::AutocompleteQueryID, String, size_t max_suggestions) override;
     virtual void cancel() override;
     virtual bool accept_extension_input(String const&, Optional<u64>, u64 suggestion_id) override;
+    virtual void delete_extension_suggestion(u64 suggestion_id) override;
     virtual void record_engagement(WebView::OmniboxEngagement) override;
 
 private:

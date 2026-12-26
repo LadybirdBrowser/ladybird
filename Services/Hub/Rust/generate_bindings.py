@@ -141,6 +141,7 @@ CUSTOM_VIEW_CALLS = {
     "click_extension_menu_item",
     "hide_extension_menu",
     "extension_omnibox_query",
+    "delete_extension_suggestion",
     "extension_omnibox_entered",
     "dump_gc_graph",
     "paste",

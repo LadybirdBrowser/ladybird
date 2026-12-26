@@ -233,6 +233,7 @@ struct WebView::ExtensionOmnibox::Suggestion {
     u64 id;
     String content;
     String description;
+    bool deletable;
 }
 
 struct Hub::ExtensionKeyword {

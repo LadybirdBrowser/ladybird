@@ -12,6 +12,10 @@ Suggestions: abc, abcd
 Events: ["ab"], tab: unavailable
 Suggestions: abc, abcd
 Fresh suggestions when reopened: true
+Kept fixed row: true
+Deleted: "Even\nmore"
+Second deletion ignored: true
+Rows left: abc
 Events: [""], tab: unavailable
 Suggestions: none
 After cancellation: 0 rows, tab: unavailable

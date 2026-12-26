@@ -26,6 +26,7 @@ struct Suggestion {
     u64 id;
     String content;
     String description;
+    bool deletable;
 };
 
 struct UI {
@@ -36,6 +37,7 @@ struct UI {
 WEBVIEW_API void set_ui(UI);
 void set_default_suggestion(Extension&, String description);
 WEBVIEW_API void change(ViewImplementation&, u64 load_serial, u64 query_id, StringView query);
+WEBVIEW_API bool delete_suggestion(ViewImplementation&, u64 load_serial, u64 suggestion_id);
 WEBVIEW_API bool enter(ViewImplementation&, u64 load_serial, StringView query, StringView disposition, u64 suggestion_id);
 void suggest(Extension const&, StringView suggestions_json);
 void view_will_close(ViewImplementation const&);
