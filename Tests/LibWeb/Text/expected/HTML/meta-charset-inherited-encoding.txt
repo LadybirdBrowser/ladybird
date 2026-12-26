@@ -1,0 +1,7 @@
+no declaration: UTF-8, é
+early in body: windows-1252, Ã©
+late in head: windows-1252, Ã©
+late after head: UTF-8, é
+late in body: UTF-8, é
+late in paragraph: UTF-8, é
+late pragma: UTF-8, é

@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const padding = " ".repeat(1100);
+        const declaration = "<meta charset=windows-1252>";
+        for (const [name, markup] of [
+            ["no declaration", ""],
+            ["early in body", "<body>" + declaration],
+            ["late in head", "<head>" + padding + declaration],
+            ["late after head", "</head>" + padding + declaration],
+            ["late in body", "<body>" + padding + declaration],
+            ["late in paragraph", "<p>" + padding + declaration],
+            ["late pragma", "<body>" + padding + '<meta http-equiv=content-type content="text/html; charset=windows-1252">'],
+        ]) {
+            const html = `<!DOCTYPE html>${markup}<span>é</span>`;
+            const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+
+            const doc = frame.contentDocument;
+            println(`${name}: ${doc.characterSet}, ${doc.querySelector("span").textContent}`);
+            frame.remove();
+            URL.revokeObjectURL(url);
+        }
+        done();
+    });
+</script>
