@@ -25,7 +25,7 @@ unsafe extern "C" {
 }
 
 /// A frame of transparent black pixels of the size, or None if a bitmap cannot have the size.
-fn transparent_frame(size: IntSize) -> Option<ImageFrameHandle> {
+pub(crate) fn transparent_frame(size: IntSize) -> Option<ImageFrameHandle> {
     // SAFETY: The call takes plain values.
     let frame = unsafe { web_canvas_transparent_frame(size.width, size.height) };
     // SAFETY: LibWeb hands over a frame that it allocated with new, or null.

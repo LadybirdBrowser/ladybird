@@ -133,7 +133,7 @@ impl RenderingContextSettings {
     }
 
     /// The settings, which are an ImageBitmapRenderingContextSettings.
-    fn bitmap_renderer_settings(&self) -> ImageBitmapRenderingContextSettings {
+    pub(crate) fn bitmap_renderer_settings(&self) -> ImageBitmapRenderingContextSettings {
         match self {
             Self::ImageBitmapRenderingContextSettings(settings) => *settings,
             _ => unreachable!("the context id of a bitmap renderer converts its options to its settings"),

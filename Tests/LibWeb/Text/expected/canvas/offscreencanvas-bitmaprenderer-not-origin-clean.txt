@@ -1,0 +1,7 @@
+convertToBlob: SecurityError
+drawImage and getImageData: SecurityError
+createImageBitmap, drawImage and getImageData: SecurityError
+transferToImageBitmap, drawImage and getImageData: SecurityError
+convertToBlob after transferToImageBitmap: no throw
+convertToBlob of the bitmap transferred back: SecurityError
+convertToBlob after null: no throw

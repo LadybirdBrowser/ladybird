@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // 1x1 opaque red PNG.
+    const redPng =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==";
+
+    async function outcome(f) {
+        try {
+            await f();
+            return "no throw";
+        } catch (error) {
+            return error.name;
+        }
+    }
+
+    function readBack(image) {
+        const context = new OffscreenCanvas(1, 1).getContext("2d");
+        context.drawImage(image, 0, 0);
+        context.getImageData(0, 0, 1, 1);
+    }
+
+    promiseTest(async () => {
+        const image = new Image();
+        image.src = await httpTestServer().createEcho("GET", "/offscreencanvas-bitmaprenderer-not-origin-clean.png", {
+            status: 200,
+            headers: { "Content-Type": "image/png" },
+            body_encoding: "base64",
+            body: redPng,
+        });
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = reject;
+        });
+
+        const canvas = new OffscreenCanvas(1, 1);
+        const context = canvas.getContext("bitmaprenderer");
+        context.transferFromImageBitmap(await createImageBitmap(image));
+        println(`convertToBlob: ${await outcome(() => canvas.convertToBlob())}`);
+        println(`drawImage and getImageData: ${await outcome(() => readBack(canvas))}`);
+        println(`createImageBitmap, drawImage and getImageData: ${await outcome(async () => readBack(await createImageBitmap(canvas)))}`);
+
+        const bitmap = canvas.transferToImageBitmap();
+        println(`transferToImageBitmap, drawImage and getImageData: ${await outcome(() => readBack(bitmap))}`);
+        println(`convertToBlob after transferToImageBitmap: ${await outcome(() => canvas.convertToBlob())}`);
+
+        context.transferFromImageBitmap(bitmap);
+        println(`convertToBlob of the bitmap transferred back: ${await outcome(() => canvas.convertToBlob())}`);
+        context.transferFromImageBitmap(null);
+        println(`convertToBlob after null: ${await outcome(() => canvas.convertToBlob())}`);
+    });
+</script>
