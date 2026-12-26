@@ -1,0 +1,19 @@
+Ladybird runs the abort algorithms of a signal in an execution context
+that goes away before the abort event fires. So when a timeout aborts
+a signal, its first abort listener runs before the reactions to any
+promise that an algorithm rejected, and microtasks run between one
+listener and the next.
+
+Chrome 159.0.8154.113, Firefox 151.0, and WebKit 26.5 all do the same,
+for pipeTo() and, with a held lock, for navigator.locks.request(). They
+differ in when a pipe aborts its destination and cancels its source:
+Chrome does that after the event, as Ladybird does, and Firefox and
+WebKit do it before the event. None of the three aborts the signal of
+a frame that was removed before the timeout, and neither does Ladybird.
+
+Blink enters the context of the script state in AbortSignal::
+AbortTimeoutFired(), for the algorithms and the event both. Gecko has
+each algorithm that needs a context make one, as PipeToPump::
+RunAbortAlgorithm() and LockRequestChild::RunAbortAlgorithm() do. And
+WebKit takes the lock of the VM in the action that AbortSignal::
+timeout() gives its timer.
