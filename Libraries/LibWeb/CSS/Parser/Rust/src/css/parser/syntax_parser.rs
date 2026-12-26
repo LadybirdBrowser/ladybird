@@ -1014,7 +1014,6 @@ fn parse_property_prelude(rule: &AtRule, declarations: &[Declaration], context: 
             // NB: A CSS-wide keyword or a substitution replaces any earlier initial value but makes the
             //     registration invalid unless another initial-value descriptor overrides it.
             if equals_ascii_case_insensitive(name, b"initial-value")
-                && !declaration.important
                 && declaration_value_is_valid(&declaration_values)
                 && (single_css_wide_keyword(&declaration_values).is_some()
                     || initial_value_contains_substitution(&declaration_values) == Some(true))
@@ -2589,9 +2588,6 @@ fn collect_descriptors<'a>(
 }
 
 fn parse_font_feature_values(declaration: &Declaration, maximum_value_count: usize) -> Option<Vec<u32>> {
-    if declaration.important {
-        return None;
-    }
     let values = declaration
         .value
         .component_values()
@@ -4097,6 +4093,11 @@ impl structure::Sink for SyntaxParseBuilder<'_> {
     }
 
     fn declaration(&mut self, declaration: Declaration) {
+        // INTEROP: Browsers ignore !important descriptors, except in @page where declarations
+        //          participate in the cascade.
+        if declaration.important && !declaration.is_property && declaration.rule_context != RuleContext::AtPage {
+            return;
+        }
         self.open_declarations.push(declaration);
     }
 

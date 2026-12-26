@@ -1,0 +1,10 @@
+font-family: "Example"
+font-weight: "400"
+font-style: ""
+src: "local(\"Fallback\")"
+Counter: "A", prefix="", "end"
+Palette: dark
+Property: true, 10px
+Missing valid syntax: 0 rules
+Function: @function --foo() returns <length> { --x: 4px; result: var(--x); }
+Property priority: red important
