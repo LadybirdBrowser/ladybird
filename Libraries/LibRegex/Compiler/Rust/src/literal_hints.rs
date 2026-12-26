@@ -24,6 +24,9 @@ use crate::ast::Term;
 const MAX_REQUIRED_LITERAL_RUNS: usize = 16;
 const MAX_REQUIRED_LITERAL_CODE_UNITS: usize = 64;
 
+/// Each optional character of an alternative doubles its literals, which stops once there are this many.
+const MAX_LITERALS_WITH_OPTIONAL_CHARACTERS: usize = 8;
+
 /// A literal that each match of a pattern contains.
 #[derive(Debug, Clone, Copy)]
 pub struct RequiredLiteral<'z> {
@@ -427,45 +430,64 @@ pub fn extract_literal_u16<'z>(zone: &'z Zone, pattern: &Pattern<'z>, flags: Fla
     Some(literal.into_slice())
 }
 
+/// The literals that a pattern is an alternation of, in the order in which a match tries them, if there are several.
+///
+/// An optional character makes two literals of one: `\r\n?|\n` tries `\r\n`, `\r` and `\n`.
 pub fn extract_literal_alternatives_u16<'z>(
     zone: &'z Zone,
     pattern: &Pattern<'z>,
     flags: Flags,
 ) -> Option<&'z [&'z [u16]]> {
-    if flags.ignore_case && (flags.unicode || flags.unicode_sets) {
+    if (flags.ignore_case && (flags.unicode || flags.unicode_sets)) || pattern.capture_count > 0 {
         return None;
     }
 
     let alternatives = pattern.disjunction.alternatives;
-    if alternatives.len() < 2 || pattern.capture_count > 0 {
-        return None;
-    }
-
-    let mut literal_alternatives = ZoneVec::with_capacity_in(alternatives.len(), zone);
+    let mut literals: ZoneVec<'_, ZoneVec<'_, u16>> = ZoneVec::with_capacity_in(alternatives.len(), zone);
     for alternative in alternatives {
-        let mut literal = ZoneVec::new_in(zone);
+        let first_of_alternative = literals.len();
+        literals.push(ZoneVec::new_in(zone));
         for term in alternative.terms {
-            if term.quantifier.is_some() {
-                return None;
-            }
             let Atom::Literal(cp) = term.atom else {
                 return None;
             };
-            if is_unsafe_unicode_literal(cp, flags) {
+            if is_unsafe_unicode_literal(cp, flags) || (flags.ignore_case && cp > 0x7F) {
                 return None;
             }
-            if flags.ignore_case && cp > 0x7F {
+            let Some(quantifier) = &term.quantifier else {
+                for literal in &mut literals[first_of_alternative..] {
+                    append_code_point_wtf16(literal, cp)?;
+                }
+                continue;
+            };
+            if quantifier.min != 0
+                || quantifier.max != Some(1)
+                || literals.len() >= MAX_LITERALS_WITH_OPTIONAL_CHARACTERS
+            {
                 return None;
             }
-            append_code_point_wtf16(&mut literal, cp)?;
+            // NB: The first of the two is tried with all that can follow it before the second, so they stay together.
+            for literal_without in literals.split_off(first_of_alternative).drain_all() {
+                let mut literal_with = literal_without.clone();
+                append_code_point_wtf16(&mut literal_with, cp)?;
+                let in_order = if quantifier.greedy {
+                    [literal_with, literal_without]
+                } else {
+                    [literal_without, literal_with]
+                };
+                literals.extend(in_order);
+            }
         }
-        if literal.is_empty() {
+        if literals[first_of_alternative..]
+            .iter()
+            .any(|literal| literal.is_empty())
+        {
             return None;
         }
-        literal_alternatives.push(&*literal.into_slice());
     }
 
-    Some(literal_alternatives.into_slice())
+    (literals.len() > 1)
+        .then(|| &*zone.alloc_slice_from_iter(literals.drain_all().map(|literal| &*literal.into_slice())))
 }
 
 pub fn extract_word_boundary_literal_u16<'z>(zone: &'z Zone, pattern: &Pattern<'z>, flags: Flags) -> Option<&'z [u16]> {
