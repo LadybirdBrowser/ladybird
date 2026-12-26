@@ -88,6 +88,7 @@ private:
         String id;
         JsonObject options;
         Web::NotificationsAPI::NotificationData data;
+        RefPtr<Gfx::Bitmap const> icon;
 
         void apply(JsonObject const& request);
 

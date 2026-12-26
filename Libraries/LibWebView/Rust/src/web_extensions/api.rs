@@ -58,6 +58,9 @@ const MAX_ACTION_ARGUMENTS_LENGTH: usize = 64 * 1024;
 /// hexadecimal: room for 16 images of the largest size that it takes.
 const MAX_SET_ICON_ARGUMENTS_LENGTH: usize = 3 * 1024 * 1024;
 
+/// The options plus an icon of at most 64 by 64 pixels in hexadecimal RGBA.
+const MAX_NOTIFICATION_ARGUMENTS_LENGTH: usize = 64 * 1024 + 64 * 64 * 8;
+
 /// The longest JSON of the arguments of the functions of the cookies API: a cookie, with its URL.
 const MAX_COOKIES_ARGUMENTS_LENGTH: usize = 64 * 1024;
 
@@ -221,7 +224,7 @@ fn notification_request(function: &str, arguments: &[Value]) -> Result<Answer, S
     let request = match (function, arguments) {
         ("getAll", []) => json!({}),
         ("clear", [Value::String(id)]) => json!({ "id": id }),
-        ("create" | "update", [id, Value::Object(options)])
+        ("create" | "update", [id, Value::Object(options), image])
             if id.is_string() || (function == "create" && id.is_null()) =>
         {
             // Only keep the known options, so updates can't indefinitely grow the set of fields retained for getAll().
@@ -250,16 +253,18 @@ fn notification_request(function: &str, arguments: &[Value]) -> Result<Answer, S
                 None if function == "update" => {}
                 _ => return Err("Invalid notification type".to_owned()),
             }
+            tabs::optional_string(options, "iconUrl")?;
             let title = tabs::optional_string(options, "title")?;
             let message = tabs::optional_string(options, "message")?;
             if function == "create" {
                 title.ok_or("Missing notification title")?;
                 message.ok_or("Missing notification message")?;
             }
-            // Keep the original options for getAll(). Only the display text goes to the platform.
+            // Keep the original options for getAll(). The notification manager checks the image dimensions and pixels.
             json!({
                 "id": id,
                 "options": options,
+                "image": image,
                 "title": title.map(|text| sanitize_ui_text(text, MAX_TITLE_LENGTH)),
                 "message": message.map(|text| sanitize_ui_text(text, MAX_TEXT_LENGTH)),
                 "silent": tabs::optional_bool(options, "silent")?,
@@ -560,7 +565,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("notifications", "create" | "update" | "clear") => Some(64 * 1024),
+        ("notifications", "create" | "update" | "clear") => Some(MAX_NOTIFICATION_ARGUMENTS_LENGTH),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: An item may have many URL patterns.

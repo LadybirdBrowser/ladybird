@@ -18,6 +18,10 @@ updated: true
 updated in place: true, Test title, New message, silent: false, renotify: false
 updated options: basic, true, true
 closed by update: false
+SVG: true, 64x32
+icon retained: true, test.svg
+missing icon: false, Keep it
+cleared while loading: pending,true
 backend failed: ["unavailable",false], remaining: {}
 evicted: ["0",false], remaining: 1,2,3,4,5,6,7,8
 invalid replacement: Missing notification title

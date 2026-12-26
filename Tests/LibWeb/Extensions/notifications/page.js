@@ -11,7 +11,11 @@ addEventListener("message", async ({ data: { method, args } }) => {
         else if (method === "click") internals.clickNotificationByIdForTesting(args[0]);
         else if (method === "hold") internals.holdNextNotificationShowForTesting();
         else if (method === "fail") internals.failHeldNotificationShowForTesting();
-        else if (method === "chromeCreate")
+        else if (method === "createAndClear") {
+            const creating = browser.notifications.create("pending", args[0]);
+            const clearing = chrome.notifications.clear("pending");
+            result = [await creating, await clearing];
+        } else if (method === "chromeCreate")
             result = await new Promise(resolve => chrome.notifications.create(...args, resolve));
         else result = await browser.notifications[method](...args);
         send({ method, result });
