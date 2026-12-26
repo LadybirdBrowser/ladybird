@@ -1,0 +1,12 @@
+counter(none) => counter(none)
+counter(NoNe, disc) => counter(NoNe, disc)
+counters(none, ".") => counters(none, ".")
+counters(NONE, "/", lower-alpha) => counters(NONE, "/", lower-alpha)
+counter(\6e one) => counter(none)
+counter(test, none) => invalid
+counter(default) => invalid
+counter(initial) => invalid
+counters(inherit, ".") => invalid
+counter-increment: none 1 => false
+counter-reset: none 1 => false
+counter-set: none 1 => false

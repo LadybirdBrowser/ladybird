@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const value of [
+            "counter(none)",
+            "counter(NoNe, disc)",
+            'counters(none, ".")',
+            'counters(NONE, "/", lower-alpha)',
+            "counter(\\6e one)",
+            "counter(test, none)",
+            "counter(default)",
+            "counter(initial)",
+            'counters(inherit, ".")',
+        ]) {
+            style.content = "";
+            style.content = value;
+            println(`${value} => ${style.content || "invalid"}`);
+        }
+        for (const property of ["counter-increment", "counter-reset", "counter-set"])
+            println(`${property}: none 1 => ${CSS.supports(property, "none 1")}`);
+    });
+</script>

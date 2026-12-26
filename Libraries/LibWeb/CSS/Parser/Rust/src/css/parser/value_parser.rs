@@ -3436,7 +3436,8 @@ fn parse_counter_function(context: &ParseContext, value: &ComponentValue) -> Opt
         return None;
     }
     let counter_name = single_non_whitespace_value(parts[0])?.ident()?;
-    if !is_valid_custom_ident(counter_name, &["none"]) {
+    // INTEROP: All major browsers allow "none" as the counter name in counter() and counters().
+    if !is_valid_custom_ident(counter_name, &[]) {
         return None;
     }
     let join_string = if function == 1 {
