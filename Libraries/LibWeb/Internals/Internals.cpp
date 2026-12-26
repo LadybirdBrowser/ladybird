@@ -38,7 +38,6 @@
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
-#include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
@@ -1888,10 +1887,10 @@ void web_internals_set_manual_rendering_opportunities(HTML::Window& window, bool
 {
     // A test that injects its rendering opportunities injects its clock ticks too: the clock lanes tick with the display
     // no more, and the frame in flight reaches the compositor first.
-    Compositor::RenderClock::the().set_manual_for_testing(enabled);
+    Compositor::RustFFI::render_clock_set_ticked_by_hand_for_testing(enabled);
     if (enabled) {
         // A lane armed before ticks with the display until it declines a tick, at the compositor's own scroll offsets.
-        Compositor::RenderClock::the().disarm_all_for_testing();
+        Compositor::RustFFI::render_clock_disarm_all_for_testing();
         if (auto* navigable = as_if<HTML::LocalNavigable>(window.associated_document().navigable().ptr()))
             (void)navigable->presenter();
     }

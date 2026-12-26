@@ -53,7 +53,7 @@ void TestConnection::reset_state_for_testing(Web::PageId page_id)
 
         // A test that times out may never restore automatic rendering in its finally block. Both controls outlive
         // the document, so restore them at the test boundary before acknowledging the reset.
-        Web::Compositor::RenderClock::the().set_manual_for_testing(false);
+        Web::Compositor::stop_ticking_render_clock_by_hand_for_testing();
         page->page().client().set_manual_rendering_opportunities(false);
         as<Web::HTML::LocalTraversableNavigable>(*page->page().local_traversable()).reset_session_history_for_testing();
         // The navigable outlives the document too, and with it the navigations and history updates the previous test

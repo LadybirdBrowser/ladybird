@@ -47,14 +47,14 @@ void DedicatedWorkerThreadLink::detach_worker_connection()
 {
     m_worker_connection = nullptr;
     if (m_display_tick_context_id.has_value())
-        Web::Compositor::RenderClock::the().stop_waiting_for_display_tick(*this);
+        Web::Compositor::stop_waiting_for_display_tick(*this);
 }
 
 bool DedicatedWorkerThreadLink::wait_for_display_tick()
 {
     if (!m_display_tick_context_id.has_value() || !m_worker_connection)
         return false;
-    Web::Compositor::RenderClock::the().wait_for_display_tick(*m_display_tick_context_id, *this);
+    Web::Compositor::wait_for_display_tick(*m_display_tick_context_id, *this);
     return true;
 }
 

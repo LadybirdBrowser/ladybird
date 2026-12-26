@@ -58,22 +58,6 @@ pub struct FfiHoverPlanInputs {
     pub selection_drag_scrollport: crate::layout::svg_formatting_context::FfiFloatRect,
 }
 
-unsafe extern "C" {
-    /// Hands the render clock a pointer move over the compositor context of a same-process iframe's document, as the
-    /// compositor hands it those over the page's: the context, the position in the context's device pixels, or none
-    /// where the pointer left it, the buttons held, whether the compositor scrolled since the frame, and the input
-    /// event id. Any thread may call it, and it ignores a context it has no lane for.
-    safe fn web_render_clock_hand_pointer_move(
-        context: u64,
-        has_position: bool,
-        x: f32,
-        y: f32,
-        buttons: u32,
-        scrolled_since_frame: bool,
-        input_event_id: u64,
-    );
-}
-
 /// The cursors a page can ask its client to show, as Gfx::StandardCursor numbers them.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -421,15 +405,9 @@ impl HoverPlan {
 /// Hands the render clock the pointer move `pointer` over the compositor context `context`, at `position` in its device
 /// pixels, or out of it.
 fn hand_pointer_to_context(context: u64, position: Option<FloatPoint>, pointer: PendingPointer) {
-    let position_or_origin = position.unwrap_or(FloatPoint { x: 0.0, y: 0.0 });
-    web_render_clock_hand_pointer_move(
-        context,
-        position.is_some(),
-        position_or_origin.x,
-        position_or_origin.y,
-        pointer.buttons,
-        pointer.scrolled_since_frame,
-        pointer.input_event_id,
+    super::render_clock::hand_pointer_move(
+        libcompositing_rust::display_list::commands::CompositorContextId(context),
+        PendingPointer { position, ..pointer },
     );
 }
 

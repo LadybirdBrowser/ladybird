@@ -4,270 +4,54 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Math.h>
-#include <Compositor/RenderClockClientEndpoint.h>
-#include <Compositor/RenderClockServerEndpoint.h>
-#include <LibCore/EventLoop.h>
-#include <LibCore/ThreadEventQueue.h>
-#include <LibGC/HeapAccess.h>
-#include <LibIPC/ConnectionToServer.h>
-#include <LibIPC/Transport.h>
-#include <LibThreading/Thread.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/Compositor/RenderClock.h>
-#include <LibWeb/Compositor/RenderClockRustFFI.h>
 #include <LibWeb/HTML/DedicatedWorkerThreadLink.h>
 
 namespace Web::Compositor {
 
-// LibIPC pins a connection to the thread that makes it, so the clock thread makes and destroys every channel.
-class RenderClockChannel final : public IPC::ConnectionToServer<RenderClockClientEndpoint, RenderClockServerEndpoint> {
-public:
-    RenderClockChannel(NonnullOwnPtr<IPC::Transport> transport, RenderClock& clock)
-        : IPC::ConnectionToServer<RenderClockClientEndpoint, RenderClockServerEndpoint>(*this, move(transport))
-        , m_clock(clock)
-    {
-    }
-
-    // A channel the clock let go of on purpose reports nothing more, not even its own death.
-    void detach() { m_detached = true; }
-
-private:
-    // The Compositor went away. The main thread learns of it on its own connection.
-    virtual void die() override
-    {
-        if (!m_detached)
-            m_clock.drop_channel();
-    }
-
-    virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage& message) override
-    {
-        if (m_detached)
-            return nullptr;
-        auto outcome = message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-            RustFFI::render_clock_lanes_handle_message(&m_clock.m_lanes, raw_message, m_clock.is_manual_for_testing());
-        });
-        if (outcome.misbehavior.has_value()) {
-            dbgln("RenderClock: Disconnecting the Compositor after {}: {}", message.message_name(), *outcome.misbehavior);
-            shutdown();
-            return nullptr;
-        }
-        return nullptr;
-    }
-
-    RenderClock& m_clock;
-    bool m_detached { false };
-};
-
-ClockTicksHandle::~ClockTicksHandle()
+void attach_render_clock(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
 {
-    if (m_ticks)
-        Layout::RustFFI::clock_ticks_release(m_ticks);
+    if (auto result = end.handle().hand_over_to_rust([](auto handle) { RustFFI::render_clock_attach(handle); }); result.is_error())
+        dbgln("Failed to attach the render clock to the compositor: {}", result.error());
 }
 
-RenderClock& RenderClock::the()
+void wait_for_display_tick(CompositorContextId context_id, HTML::DedicatedWorkerThreadLink& link)
 {
-    // The clock lives as long as the process, which ends with its thread still waiting for ticks.
-    static RenderClock& clock = *new RenderClock;
-    return clock;
+    RustFFI::render_clock_wait_for_display_tick(context_id.value(), &link);
 }
 
-RenderClock::RenderClock()
-    : m_thread(Threading::Thread::construct("RenderClock"sv, [this] {
-        return thread_main();
-    }))
-    , m_lanes(*RustFFI::render_clock_lanes_create())
+void stop_waiting_for_display_tick(HTML::DedicatedWorkerThreadLink& link)
 {
-    m_thread->start();
-    MutexLocker locker(m_mutex);
-    m_condition.wait_while([&] { return !m_started; });
+    RustFFI::render_clock_stop_waiting_for_display_tick(&link);
 }
 
-intptr_t RenderClock::thread_main()
+void stop_ticking_render_clock_by_hand_for_testing()
 {
-    GC::forbid_heap_access_on_this_thread();
-
-    Core::EventLoop event_loop;
-    {
-        MutexLocker locker(m_mutex);
-        m_event_loop = Core::EventLoop::current_weak();
-        m_started = true;
-        m_condition.broadcast();
-    }
-
-    auto result = event_loop.exec();
-
-    // What is still queued on this thread runs before it returns: a connection's deferred invocations hold references
-    // to it, and the last one to go would destroy the channel as the thread exits.
-    do {
-        drop_channel();
-    } while (Core::ThreadEventQueue::current().process() > 0);
-
-    MutexLocker locker(m_mutex);
-    m_event_loop.clear();
-    return result;
+    RustFFI::render_clock_set_ticked_by_hand_for_testing(false);
 }
 
-bool RenderClock::invoke_on_clock_thread(Function<void()> function)
+static HTML::DedicatedWorkerThreadLink& link_from_ffi(void* link)
 {
-    RefPtr<Core::WeakEventLoopReference> event_loop;
-    {
-        MutexLocker locker(m_mutex);
-        event_loop = m_event_loop;
-    }
-    if (!event_loop)
-        return false;
-    return event_loop->deferred_invoke(move(function));
+    return *static_cast<HTML::DedicatedWorkerThreadLink*>(link);
 }
 
-ErrorOr<void> RenderClock::attach(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
+void RustFFI::web_dedicated_worker_thread_link_ref(void* link)
 {
-    Mutex result_mutex;
-    ConditionVariable result_condition { result_mutex };
-    Optional<ErrorOr<void>> result;
-
-    auto invoked = invoke_on_clock_thread([&] {
-        auto channel_result = replace_channel(end);
-        MutexLocker locker(result_mutex);
-        result = move(channel_result);
-        result_condition.broadcast();
-    });
-    if (!invoked)
-        return Error::from_string_literal("RenderClock thread is gone");
-
-    // The clock thread goes away only with this RenderClock, so it runs what was just handed to it.
-    MutexLocker locker(result_mutex);
-    result_condition.wait_while([&] { return !result.has_value(); });
-    return result.release_value();
+    link_from_ffi(link).ref();
 }
 
-ErrorOr<void> RenderClock::replace_channel(IPC::ChannelEnd<RenderClockClientEndpoint> const& end)
+void RustFFI::web_dedicated_worker_thread_link_unref(void* link)
 {
-    // A new channel starts with nothing armed: the contexts armed on the previous one were armed for a Compositor that
-    // is gone.
-    drop_channel();
-    m_channel = TRY(end.connect<RenderClockChannel>(*this));
-    m_poster_of_channel = IPC::ThreadSafeMessagePoster::create(m_channel->transport());
-    RustFFI::render_clock_lanes_replace_channel(&m_lanes, m_poster_of_channel->to_ffi_with_one_reference());
-    return {};
+    link_from_ffi(link).unref();
 }
 
-void RenderClock::drop_channel()
+void RustFFI::web_dedicated_worker_thread_link_heard_of_display_tick(void* link, bool ticked)
 {
-    for (auto& [_, workers] : exchange(m_workers_waiting_for_display_tick, {})) {
-        for (auto& link : workers->links)
-            link->display_tick_was_refused();
-    }
-    RustFFI::render_clock_lanes_drop_channel(&m_lanes);
-    if (auto poster = move(m_poster_of_channel))
-        poster->detach_from_transport();
-    if (auto channel = move(m_channel)) {
-        channel->detach();
-        channel->shutdown();
-    }
-}
-
-void RenderClock::arm_lane(Web::CompositorContextId context_id, double maximum_frames_per_second, NonnullRefPtr<ClockTicksHandle> ticks, Optional<i64> tick_now_at)
-{
-    VERIFY(isfinite(maximum_frames_per_second) && maximum_frames_per_second > 0);
-    auto arm = [this, context_id, maximum_frames_per_second, ticks = move(ticks), tick_now_at]() mutable {
-        RustFFI::render_clock_lanes_arm_lane(&m_lanes, context_id.value(), maximum_frames_per_second, ticks->ticks(), tick_now_at.has_value(), tick_now_at.value_or(0));
-    };
-    // A test hands the lanes pointer moves by hand, which find the context armed once the rendering update is over.
-    if (m_manual_for_testing)
-        run_on_clock_thread_and_wait(move(arm));
+    if (ticked)
+        link_from_ffi(link).display_ticked();
     else
-        (void)invoke_on_clock_thread(move(arm));
+        link_from_ffi(link).display_tick_was_refused();
 }
 
-void RenderClock::forget_context(Web::CompositorContextId context_id)
-{
-    (void)invoke_on_clock_thread([this, context_id] {
-        RustFFI::render_clock_lanes_forget_context(&m_lanes, context_id.value());
-        if (auto workers = m_workers_waiting_for_display_tick.get(context_id); workers.has_value())
-            (*workers)->tick.cancel_all();
-    });
-}
-
-void RenderClock::wait_for_display_tick(Web::CompositorContextId context_id, HTML::DedicatedWorkerThreadLink& link)
-{
-    auto invoked = invoke_on_clock_thread([this, context_id, link = NonnullRefPtr { link }]() mutable {
-        if (!m_channel) {
-            link->display_tick_was_refused();
-            return;
-        }
-        auto& workers = m_workers_waiting_for_display_tick.ensure(context_id, [] { return make<WaitingWorkers>(); });
-        workers->links.append(move(link));
-        if (workers->links.size() > 1)
-            return;
-        m_channel->async_request_worker_display_tick(context_id, workers->tick.track([this, context_id](IPC::ReplyOr<void> tick) {
-            auto workers = m_workers_waiting_for_display_tick.take(context_id).release_value();
-            for (auto& link : workers->links) {
-                if (tick.is_error())
-                    link->display_tick_was_refused();
-                else
-                    link->display_ticked();
-            }
-        }));
-    });
-    if (!invoked)
-        link.display_tick_was_refused();
-}
-
-void RenderClock::stop_waiting_for_display_tick(HTML::DedicatedWorkerThreadLink& link)
-{
-    (void)invoke_on_clock_thread([this, link = NonnullRefPtr { link }] {
-        m_workers_waiting_for_display_tick.remove_all_matching([&](auto const&, auto& waiting_workers) {
-            waiting_workers->links.remove_all_matching([&](auto const& waiting_worker) { return waiting_worker.ptr() == link.ptr(); });
-            return waiting_workers->links.is_empty();
-        });
-    });
-}
-
-// Runs `job` on the clock thread, and waits for it. The clock thread never waits for the caller's, and goes away only with
-// this RenderClock, so it runs what was just handed to it.
-void RenderClock::run_on_clock_thread_and_wait(Function<void()> job)
-{
-    Mutex done_mutex;
-    ConditionVariable done_condition { done_mutex };
-    bool done = false;
-    auto invoked = invoke_on_clock_thread([&] {
-        job();
-        MutexLocker locker(done_mutex);
-        done = true;
-        done_condition.broadcast();
-    });
-    if (!invoked)
-        return;
-    MutexLocker locker(done_mutex);
-    done_condition.wait_while([&] { return !done; });
-}
-
-void RenderClock::disarm_all_for_testing()
-{
-    run_on_clock_thread_and_wait([this] { RustFFI::render_clock_lanes_disarm_all(&m_lanes); });
-}
-
-void RenderClock::hand_pointer_move(Web::CompositorContextId context_id, Optional<Gfx::FloatPoint> device_position, u32 buttons, bool scrolled_since_frame, u64 input_event_id)
-{
-    auto pointer_move = [this, context_id, device_position, buttons, scrolled_since_frame, input_event_id] {
-        auto position = device_position.value_or({});
-        RustFFI::render_clock_lanes_pointer_moved(&m_lanes, context_id.value(), device_position.has_value(), position.x(), position.y(), buttons, scrolled_since_frame, input_event_id, m_manual_for_testing);
-    };
-    if (m_manual_for_testing)
-        run_on_clock_thread_and_wait(move(pointer_move));
-    else
-        (void)invoke_on_clock_thread(move(pointer_move));
-}
-
-}
-
-extern "C" void web_render_clock_hand_pointer_move(u64, bool, float, float, u32, bool, u64);
-
-// The lane of a document hands the render clock a pointer move over a same-process iframe's compositor context.
-extern "C" void web_render_clock_hand_pointer_move(u64 context_id, bool has_position, float x, float y, u32 buttons, bool scrolled_since_frame, u64 input_event_id)
-{
-    Optional<Gfx::FloatPoint> position;
-    if (has_position)
-        position = Gfx::FloatPoint { x, y };
-    Web::Compositor::RenderClock::the().hand_pointer_move(Web::CompositorContextId { context_id }, position, buttons, scrolled_since_frame, input_event_id);
 }
