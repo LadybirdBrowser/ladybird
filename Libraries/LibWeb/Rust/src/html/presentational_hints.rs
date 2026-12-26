@@ -831,7 +831,10 @@ fn legacy_color_hint(hints: &mut PresentationalHints, value: Utf16StringUnits<'_
 
 /// Sets `property` to the value of the property that `value` parses as, if it parses as one.
 fn css_value_hint(element: Element<'_>, hints: &mut PresentationalHints, value: Utf16StringUnits<'_>, property: u16) {
-    if let Some(parsed) = parse_attribute_as_css_value(in_quirks_mode(element), false, property, &code_units(value)) {
+    // INTEROP: Chromium and Firefox ignore values requiring substitution in HTML alignment attributes.
+    if let Some(parsed) = parse_attribute_as_css_value(in_quirks_mode(element), false, property, &code_units(value))
+        && !matches!(parsed.as_ref(), StyleValueData::Unresolved(_))
+    {
         hints.set(property, parsed);
     }
 }
