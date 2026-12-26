@@ -3335,6 +3335,7 @@ pub struct FfiTab {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub auto_discardable: bool,
     pub has_mute_reason: bool,
     pub mute_extension_id: FfiBytes,
     pub camera: bool,
@@ -3387,6 +3388,7 @@ impl FfiTab {
             pinned: self.pinned,
             audible: self.audible,
             muted: self.muted,
+            auto_discardable: self.auto_discardable,
             mute_reason: match (self.has_mute_reason, strings.mute_extension_id.as_str()) {
                 (false, _) => None,
                 (true, "") => Some(tabs::MuteReason::User),
@@ -3904,6 +3906,7 @@ pub struct FfiTabsAction {
     pub active: i8,
     /// Whether Update mutes the tab, as for `active`.
     pub muted: i8,
+    pub auto_discardable: i8,
     /// The zoom factor that SetZoom sets, or 0 for the default one.
     pub zoom: f64,
     pub bypass_cache: bool,
@@ -4150,6 +4153,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             url: FfiBytes::from_slice(&[]),
             active: -1,
             muted: -1,
+            auto_discardable: -1,
             zoom: 0.0,
             bypass_cache: false,
             tab_ids: std::ptr::null(),
@@ -4280,6 +4284,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 url,
                 active,
                 muted,
+                auto_discardable,
                 opener,
                 pinned,
             }) => {
@@ -4288,6 +4293,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = active_of(*active);
                 action.muted = active_of(*muted);
+                action.auto_discardable = active_of(*auto_discardable);
                 if let Some(opener) = opener {
                     action.set_opener = true;
                     action.opener_tab_id = match opener {
@@ -4478,6 +4484,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     pinned: bool,
     audible: bool,
     muted: bool,
+    auto_discardable: bool,
     opener: bool,
     sharing_state: bool,
     ctx: *mut c_void,
@@ -4494,6 +4501,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             pinned,
             audible,
             muted,
+            auto_discardable,
             opener,
             sharing_state,
         };

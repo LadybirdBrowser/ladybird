@@ -846,8 +846,11 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
         blockers |= DiscardBlockers::Crashed;
 
     // NB: The user who asks to unload the tab stops what it does on purpose.
-    if (reason != DiscardReason::UserRequest)
+    if (reason != DiscardReason::UserRequest) {
+        if (!m_auto_discardable)
+            blockers |= DiscardBlockers::KeptByExtension;
         blockers |= discard_blockers_of_activity(now);
+    }
     if (m_devtools_connected)
         blockers |= DiscardBlockers::DevToolsConnected;
 
@@ -1056,6 +1059,14 @@ void ViewImplementation::set_pinned(bool pinned)
         m_discard_requested = false;
         TabDiscarder::did_hide_a_tab();
     }
+    ExtensionTabs::view_did_change(*this);
+}
+
+void ViewImplementation::set_auto_discardable(bool auto_discardable)
+{
+    if (m_auto_discardable == auto_discardable)
+        return;
+    m_auto_discardable = auto_discardable;
     ExtensionTabs::view_did_change(*this);
 }
 
@@ -5552,6 +5563,7 @@ struct DiscardedTabState {
     NonnullOwnPtr<StorageJar> session_storage;
     Web::HTML::MuteState mute_state { Web::HTML::MuteState::Unmuted };
     Optional<String> last_mute_extension_id;
+    bool auto_discardable { true };
 };
 
 }
@@ -5595,6 +5607,7 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
         .session_storage = move(session_storage),
         .mute_state = m_mute_state,
         .last_mute_extension_id = m_last_mute_extension_id,
+        .auto_discardable = m_auto_discardable,
     };
     discarded_tab_states().set(discarded_tab_state_id, move(state));
     m_discarded_tab_state_id = discarded_tab_state_id;
@@ -5618,6 +5631,7 @@ void ViewImplementation::restore_state_of_discarded_tab(u64 discarded_tab_state_
     traversable().session_storage().clone_from(*state->session_storage);
     m_mute_state = state->mute_state;
     m_last_mute_extension_id = move(state->last_mute_extension_id);
+    m_auto_discardable = state->auto_discardable;
     apply_page_mute_state();
 }
 

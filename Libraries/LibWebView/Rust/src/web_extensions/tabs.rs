@@ -164,6 +164,7 @@ pub struct Tab<'a> {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub auto_discardable: bool,
     pub mute_reason: Option<MuteReason<'a>>,
     pub camera: bool,
     pub microphone: bool,
@@ -346,6 +347,7 @@ pub enum Action {
         url: Option<String>,
         active: Option<bool>,
         muted: Option<bool>,
+        auto_discardable: Option<bool>,
         opener: Option<OpenerChange>,
         pinned: Option<(bool, u64)>,
     },
@@ -457,6 +459,7 @@ pub struct Changes {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub auto_discardable: bool,
     pub opener: bool,
     pub sharing_state: bool,
 }
@@ -832,6 +835,7 @@ impl TabAccess {
         object.insert("pinned".to_owned(), json!(tab.pinned));
         object.insert("audible".to_owned(), json!(tab.audible));
         object.insert("mutedInfo".to_owned(), tab.muted_info());
+        object.insert("autoDiscardable".to_owned(), json!(tab.auto_discardable));
         object.insert("sharingState".to_owned(), tab.sharing_state());
         for (key, value) in SHARED_TAB_FLAGS {
             object.insert(key.to_owned(), json!(value));
@@ -877,6 +881,9 @@ impl TabAccess {
         }
         if changes.muted {
             change_info.insert("mutedInfo".to_owned(), tab.muted_info());
+        }
+        if changes.auto_discardable {
+            change_info.insert("autoDiscardable".to_owned(), json!(tab.auto_discardable));
         }
         if changes.opener {
             // When the opener is cleared the field disappears from the tab, and the change gives TAB_ID_NONE.
@@ -1194,6 +1201,7 @@ impl TabAccess {
                     )?
                     .filter(|highlighted| *highlighted)),
                     muted: optional_bool(update_properties, "muted")?,
+                    auto_discardable: optional_bool(update_properties, "autoDiscardable")?,
                     opener,
                     pinned,
                 })
@@ -1502,6 +1510,7 @@ impl TabAccess {
         let pinned = optional_bool(query_info, "pinned")?;
         let audible = optional_bool(query_info, "audible")?;
         let muted = optional_bool(query_info, "muted")?;
+        let auto_discardable = optional_bool(query_info, "autoDiscardable")?;
         let opener_tab_id = query_id(query_info, "openerTabId")?;
         let stores = match query_info.get("cookieStoreId") {
             Some(Value::String(id)) => Some(vec![id.as_str()]),
@@ -1585,6 +1594,7 @@ impl TabAccess {
             .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
             .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
             .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
+            .filter(|tab| auto_discardable.is_none_or(|value| tab.auto_discardable == value))
             // A tab without an opener has no openerTabId, so even TAB_ID_NONE does not match it.
             .filter(|tab| {
                 opener_tab_id.is_none_or(|id| tab.opener_tab_id.is_some_and(|opener| u64::try_from(id) == Ok(opener)))
@@ -1610,9 +1620,8 @@ impl TabAccess {
 
 // These properties have the same value for every tab, both in Tab objects and in tabs.query().
 // FIXME: Tell extensions which tabs are discarded.
-const SHARED_TAB_FLAGS: [(&str, bool); 5] = [
+const SHARED_TAB_FLAGS: [(&str, bool); 4] = [
     ("attention", false),
-    ("autoDiscardable", true),
     ("discarded", false),
     ("frozen", false),
     ("hidden", false),
@@ -1672,6 +1681,7 @@ mod tests {
                 title: "Page A",
                 fav_icon_url: Some("https://a.example/favicon.ico"),
                 default_zoom: 1.0,
+                auto_discardable: true,
                 ..Tab::default()
             },
             Tab {
@@ -1683,6 +1693,7 @@ mod tests {
                 default_zoom: 1.25,
                 url: "https://b.example/",
                 title: "Page B",
+                auto_discardable: true,
                 ..Tab::default()
             },
             Tab {
@@ -1692,6 +1703,7 @@ mod tests {
                 active: true,
                 url: "https://a.example/other",
                 title: "Other window",
+                auto_discardable: true,
                 ..Tab::default()
             },
         ]
@@ -2008,6 +2020,7 @@ mod tests {
                 url: None,
                 active: Some(true),
                 muted: None,
+                auto_discardable: None,
                 opener: None,
                 pinned: None,
             })
@@ -2019,6 +2032,7 @@ mod tests {
                 url: None,
                 active: None,
                 muted: Some(true),
+                auto_discardable: None,
                 opener: None,
                 pinned: None,
             })

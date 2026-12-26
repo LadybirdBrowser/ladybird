@@ -151,6 +151,7 @@ struct TabState {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    bool auto_discardable { true };
     ExtensionTabSharingState sharing_state;
     double zoom { 1 };
 };
@@ -211,6 +212,7 @@ static TabState state_of(ViewImplementation const& view)
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
         .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
+        .auto_discardable = view.is_auto_discardable(),
         .sharing_state = sharing_state_of(view),
         .zoom = view.zoom_level(),
     };
@@ -269,6 +271,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .pinned = state.pinned,
         .audible = state.audible,
         .muted = state.muted,
+        .auto_discardable = state.auto_discardable,
         .last_mute_extension_id = view.last_mute_extension_id(),
         .sharing_state = state.sharing_state,
         .loading = state.loading,
@@ -1087,6 +1090,7 @@ void view_did_change(ViewImplementation const& view)
         .pinned = state.pinned != previous->pinned,
         .audible = state.audible != previous->audible,
         .muted = state.muted != previous->muted,
+        .auto_discardable = state.auto_discardable != previous->auto_discardable,
         .sharing_state = state.sharing_state != previous->sharing_state,
     };
     auto old_zoom = previous->zoom;
@@ -1848,6 +1852,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             view->load_from_browser_ui(*action.url);
         if (action.opener_tab_id.has_value() && FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id))
             fire_tab_updated(*view, { .opener = true });
+        if (action.auto_discardable.has_value())
+            view->set_auto_discardable(*action.auto_discardable);
         if (action.muted.has_value())
             view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted, extension.id());
         // NB: The UI pins the tab after it showed it, if the call asks for both, as its messages arrive in order.

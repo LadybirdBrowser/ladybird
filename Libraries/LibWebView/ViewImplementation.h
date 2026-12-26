@@ -293,6 +293,8 @@ public:
     void unload_by_user();
     void set_pinned(bool pinned);
     bool is_pinned() const { return m_pinned; }
+    void set_auto_discardable(bool);
+    bool is_auto_discardable() const { return m_auto_discardable; }
     void set_current_tab_of_window(bool current_tab_of_window);
     bool is_current_tab_of_window() const { return m_current_tab_of_window; }
     // When the user last stopped seeing the view, if they don't see it now.
@@ -1628,6 +1630,7 @@ protected:
     RefPtr<Gfx::Bitmap const> m_favicon;
     Optional<URL::URL> m_favicon_url;
     bool m_pinned { false };
+    bool m_auto_discardable { true };
     // NB: The current tab of a minimized window is hidden, but the user sees it again as soon as they bring the window
     //     back.
     bool m_current_tab_of_window { false };
