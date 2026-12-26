@@ -122,6 +122,10 @@ fn parse_preserve_aspect_ratio(input: Input<'_>) -> Option<(u8, u8)> {
     }
     parser.parse_whitespace();
     let meet_or_slice = token(&mut parser);
+    parser.parse_whitespace();
+    if !parser.done() {
+        return None;
+    }
 
     let align = [
         b"none".as_slice(),
