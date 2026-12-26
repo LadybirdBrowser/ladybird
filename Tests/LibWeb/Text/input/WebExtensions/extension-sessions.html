@@ -64,8 +64,29 @@
         println(`empty id: ${(await call("restore", "")).error}`);
         println(`restore: ${(await call("restore", result[0].tab.sessionId)).error}`);
 
+        const other = JSON.parse(await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 })));
+        const otherWindow = (await call("tabs.get", other.tabs[0])).result.windowId;
+        const forget = (...args) => call("forgetClosedTab", ...args);
+        const first = result[0].tab.sessionId;
+        const second = result[1].tab.sessionId;
+        println(`wrong window: ${(await forget(otherWindow, second)).error}`);
+        println(`unknown window: ${(await forget(99999999, second)).error}`);
+        println(`unknown session: ${(await forget(windowId, "missing")).error}`);
+        println(`extra argument: ${(await forget(windowId, second, first)).error}`);
+        const forgotten = await forget(windowId, second);
+        if (!forgotten.error) await nextMessage(message => message.changed);
+        println(`forget: ${forgotten.error ?? forgotten.result}`);
+        println(`forget again: ${(await forget(windowId, second)).error}`);
+        const remaining = (await call("getRecentlyClosed")).result.map(({ tab }) => tab.sessionId);
+        println(`remaining: ${remaining.length}, first ${remaining[0] === first}, second ${remaining.includes(second)}`);
+        const current = await forget(-2, first);
+        if (!current.error) await nextMessage(message => message.changed);
+        println(`current window: ${current.error ?? current.result}`);
+        await call("tabs.remove", other.tabs[0]);
+
         await close("https://old.seen.sessions.test/", 3000, 0);
         const [fromOldWindow] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
         println(`gone window: ${fromOldWindow.tab.windowId}`);
+        await internals.unloadExtension(extension);
     });
 </script>

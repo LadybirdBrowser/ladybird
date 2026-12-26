@@ -4496,6 +4496,11 @@
                     })
                 ),
                 restore: sessionsFunction("restore", atMostArguments("sessions.restore", 1, firstArgument)),
+                forgetClosedTab: sessionsFunction(
+                    "forgetClosedTab",
+                    atMostArguments("sessions.forgetClosedTab", 2),
+                    nothing
+                ),
                 getTabValue: sessionsFunction("getTabValue", getOrRemoveValueArguments, sessionValue),
                 setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
                 removeTabValue: sessionsFunction("removeTabValue", getOrRemoveValueArguments, nothing),

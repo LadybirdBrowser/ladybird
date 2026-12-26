@@ -165,6 +165,7 @@ private:
     virtual void extension_bookmarks_read(IPC::Reply<String> reply) override;
     virtual void extension_bookmarks_edit(String edit_json, IPC::Reply<String> reply) override;
     virtual void extension_read_closed_tabs(IPC::Reply<String> reply) override;
+    virtual void extension_forget_closed_tab(u64 window_key, u64 closed_tab_id, IPC::Reply<bool> reply) override;
     virtual void extension_restore_closed_tab(Optional<u64> closed_tab_id, IPC::Reply<Optional<String>, u64> reply) override;
     virtual void app_display_error_dialog(String message) override;
     virtual void app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) override;
