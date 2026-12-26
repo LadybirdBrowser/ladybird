@@ -736,6 +736,10 @@ impl HtmlTokenizer {
         self.input_stream_closed = true;
     }
 
+    pub(crate) fn may_be_in_start_tag(&self) -> bool {
+        self.state == State::TagOpen || self.current_token.token_type == TokenType::StartTag
+    }
+
     pub fn is_input_stream_closed(&self) -> bool {
         self.input_stream_closed
     }

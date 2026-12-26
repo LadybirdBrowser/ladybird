@@ -28,7 +28,7 @@ pub enum MetaCharsetScanResult {
     NotFound,
 }
 
-/// How many bytes the scan covers even once the head has ended: It looks at every token that ends in them.
+/// Look for declarations in every tag starting in these bytes, even after the head has ended.
 const UNCONDITIONAL_SCAN_LENGTH: usize = 1024;
 
 /// Tokenizes a document's bytes as they arrive, as the HTML parser will, and finds the first meta element that the tree
@@ -91,9 +91,6 @@ impl MetaCharsetScanner {
             let Some(token) = self.tokenizer.next_token(false, false) else {
                 break;
             };
-            if self.past_the_scan() {
-                break;
-            }
             let ends_head = match token.token_type {
                 TokenType::StartTag => {
                     let name = token.tag_name();
@@ -165,9 +162,12 @@ impl MetaCharsetScanner {
         MetaCharsetScanResult::NeedMoreInput
     }
 
-    // Whether the tokenizer has gone past the first 1024 bytes once the head has ended.
+    // INTEROP: A meta tag that starts in the first 1024 bytes counts even if it ends beyond them.
+    //          Finish such a tag even when it arrives in more than one chunk.
     fn past_the_scan(&self) -> bool {
-        self.head_ended && self.input_offset + self.tokenizer.current_offset > UNCONDITIONAL_SCAN_LENGTH
+        self.head_ended
+            && self.input_offset + self.tokenizer.current_offset >= UNCONDITIONAL_SCAN_LENGTH
+            && !self.tokenizer.may_be_in_start_tag()
     }
 }
 
@@ -370,11 +370,11 @@ mod tests {
     }
 
     #[test]
-    fn ignores_a_tag_that_ends_past_the_first_kilobyte_after_the_head() {
+    fn counts_a_tag_that_starts_in_the_first_kilobyte_after_the_head() {
         let mut input = b"<body><meta data-padding=\"".to_vec();
         input.extend(std::iter::repeat_n(b'a', 2000));
         input.extend(b"\" charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
