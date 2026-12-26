@@ -201,6 +201,10 @@ public:
     bool holds_part_of_a_tab_in_the_group_of(CanonicalTraversable const&);
     void release_unneeded_representing_pages();
     bool hosts_an_environment_with_storage_key(Web::StorageAPI::StorageKey const&);
+
+    // Whether the process may have the blob URL entries of `origin`, which decides every use of an entry it names.
+    bool may_have_blob_url_entries_of(URL::Origin const&);
+    void rebind_named_blob_url_entry(URL::URL&);
     Optional<CanonicalEnvironmentSettingsObject const&> hosted_environment(Web::HTML::EnvironmentId const& environment_id);
     bool hosts_a_document_of_origin(URL::Origin const&);
 

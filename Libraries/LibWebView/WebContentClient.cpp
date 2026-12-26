@@ -259,10 +259,22 @@ bool WebContentClient::hosts_a_document_of_origin(URL::Origin const& origin)
     return hosts_one;
 }
 
+bool WebContentClient::may_have_blob_url_entries_of(URL::Origin const& origin)
+{
+    return hosts_an_environment_with_storage_key(Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(origin));
+}
+
+void WebContentClient::rebind_named_blob_url_entry(URL::URL& url)
+{
+    (void)rebind_blob_url_entry_named_by_process(m_session->blob_url_store.ptr(), url, [&](URL::Origin const& origin) {
+        return may_have_blob_url_entries_of(origin);
+    });
+}
+
 void WebContentClient::did_retain_blob_url_token(Web::HTML::CrossProcessId navigable_id, URL::BlobURLEntry::Token token)
 {
     auto entry_origin = m_session->blob_url_store->origin_of_entry(token);
-    if (!entry_origin.has_value() || !hosts_an_environment_with_storage_key(Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(*entry_origin)))
+    if (!entry_origin.has_value() || !may_have_blob_url_entries_of(*entry_origin))
         return;
 
     if (auto navigable = hosted_navigable(navigable_id); navigable.has_value())
@@ -280,7 +292,7 @@ Messages::WebContentClient::DidRequestBlobUrlEntryResponse WebContentClient::did
     //    usage with blobUrlEntry and environment.
     // NB: A process can name any environment it hosts, so the check is for all of them. A top-level document may also
     //     fetch its own URL, whatever its origin.
-    if (!hosts_an_environment_with_storage_key(Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(entry->origin))
+    if (!may_have_blob_url_entries_of(entry->origin)
         && !hosts_the_top_level_document_created_at(url))
         return Optional<Web::FileAPI::SerializedBlobURLEntry> {};
     return entry;
