@@ -912,7 +912,13 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn shl32_imm(&mut self, dst: Gpr, src: Gpr, amount: u8) {
-        self.shift_imm(ShiftOp::Shl, W32, dst, src, amount);
+        // OPTIMIZATION: LEA takes the place of a move and a shift, but is longer than a shift alone.
+        match amount {
+            1 if dst != src => self.add(W32, dst, src, src),
+            2 if dst != src => self.assembler.lea_scaled(W32, dst, src, Scale::Four),
+            3 if dst != src => self.assembler.lea_scaled(W32, dst, src, Scale::Eight),
+            _ => self.shift_imm(ShiftOp::Shl, W32, dst, src, amount),
+        }
     }
 
     fn shl64(&mut self, dst: Gpr, src: Gpr, amount: Gpr) {

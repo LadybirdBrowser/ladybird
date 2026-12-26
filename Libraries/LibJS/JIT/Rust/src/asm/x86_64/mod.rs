@@ -31,6 +31,7 @@ use super::Fpr;
 use super::Gpr;
 use super::Index;
 use super::IndexWidth;
+use super::Scale;
 use super::Width;
 use super::buffer::AsmError;
 use super::buffer::CodeBuffer;
@@ -654,6 +655,16 @@ impl<'a> Assembler<'a> {
     /// `lea dst, [address]`.
     pub fn lea(&mut self, width: Width, dst: Gpr, address: &Address) {
         self.op_rm(width, &[0x8d], dst.0, address);
+    }
+
+    /// `lea dst, [index * scale]`.
+    pub fn lea_scaled(&mut self, width: Width, dst: Gpr, index: Gpr, scale: Scale) {
+        assert_ne!(index.0, 4, "rsp cannot be an index register");
+        let rex = 0x40 | (u8::from(width == Width::W64) << 3) | ((dst.0 >> 3) << 2) | ((index.0 >> 3) << 1);
+        // NB: Without a base, the operand always has a disp32.
+        let sib = (scale.log2() << 6) | ((index.0 & 7) << 3) | 0b101;
+        let instruction = [rex, 0x8d, ((dst.0 & 7) << 3) | 0b100, sib, 0, 0, 0, 0];
+        self.buffer.emit_bytes(&instruction[usize::from(rex == 0x40)..]);
     }
 
     /// `mov dst, qword [rip + label]`.

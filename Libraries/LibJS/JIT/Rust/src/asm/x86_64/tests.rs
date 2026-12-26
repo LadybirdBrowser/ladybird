@@ -104,6 +104,9 @@ fn memory_operands() {
         "movsxd rax, dword ptr [rcx]" => |a| a.movsxd_rm(RAX, &base(RCX, 0));
         "lea rax, [rbx+rcx*8+0x10]" => |a| a.lea(W64, RAX, &indexed(RBX, RCX, Scale::Eight, 0x10));
         "lea eax, [rbx+5]" => |a| a.lea(W32, RAX, &base(RBX, 5));
+        "lea eax, [rcx*4]" => |a| a.lea_scaled(W32, RAX, RCX, Scale::Four);
+        "lea r9d, [r13*8]" => |a| a.lea_scaled(W32, R9, R13, Scale::Eight);
+        "lea r9, [rbp*2]" => |a| a.lea_scaled(W64, R9, RBP, Scale::Two);
         "lea r12, [rsp-8]" => |a| a.lea(W64, R12, &base(RSP, -8));
     });
     // [rbp] and [r13] need an explicit zero displacement.
