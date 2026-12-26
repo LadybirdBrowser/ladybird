@@ -144,8 +144,11 @@ private:
     HashTable<String> m_sites_without_content_blocking;
 };
 
-// Runs the steps with nothing for a body that could not be read.
-WEBVIEW_API void read_delivered_body(Web::Fetch::Infrastructure::Response const&, Web::Fetch::Engine::LocalBodyPresentation const&, Function<void(Optional<ByteBuffer>)> steps);
+// The most that the Hub reads of a worker's script, which it holds whole.
+static constexpr size_t maximum_worker_script_size = 256 * MiB;
+
+// Runs the steps with nothing for a body that could not be read, or that is larger than maximum_size.
+WEBVIEW_API void read_delivered_body(Web::Fetch::Infrastructure::Response const&, Web::Fetch::Engine::LocalBodyPresentation const&, size_t maximum_size, Function<void(Optional<ByteBuffer>)> steps);
 
 // https://fetch.spec.whatwg.org/#fetch-controller
 class WEBVIEW_API FetchController

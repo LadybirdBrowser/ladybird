@@ -607,7 +607,7 @@ JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastru
     return result.release_value();
 }
 
-void read_delivered_body(Web::Fetch::Infrastructure::Response const& response, Web::Fetch::Engine::LocalBodyPresentation const& body, Function<void(Optional<ByteBuffer>)> steps)
+void read_delivered_body(Web::Fetch::Infrastructure::Response const& response, Web::Fetch::Engine::LocalBodyPresentation const& body, size_t maximum_size, Function<void(Optional<ByteBuffer>)> steps)
 {
     auto const* delivered_body = body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
     if (!delivered_body) {
@@ -622,7 +622,7 @@ void read_delivered_body(Web::Fetch::Infrastructure::Response const& response, W
         else
             steps({});
     };
-    Web::Fetch::Engine::read_whole_body(response_body, move(process_result));
+    Web::Fetch::Engine::read_whole_body(response_body, move(process_result), maximum_size);
 }
 
 void FetchController::did_read_response_body(Web::Fetch::Infrastructure::Response const& response)
