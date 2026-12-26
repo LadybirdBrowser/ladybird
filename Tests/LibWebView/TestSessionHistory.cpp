@@ -1134,6 +1134,24 @@ TEST_CASE(restore_from_ui_snapshot_keeps_which_document_states_held_local_file_c
     EXPECT(history.document_states_holding_local_file_content() == Vector<Web::HTML::CrossProcessId> { file_document_state.id });
 }
 
+TEST_CASE(restore_from_ui_snapshot_keeps_which_document_states_are_browser_html)
+{
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+
+    auto result = history.restore_from_ui_snapshot({
+                                                       entry(0, "about:srcdoc"sv, 1, "main"sv),
+                                                       entry(1, "https://a.example/"sv, 2, "main"sv),
+                                                   },
+        { 0, 1 }, 1, allocate_test_ui_process_document_state_id, {}, { test_document_state_id(1), test_document_state_id(7) });
+
+    EXPECT(!result.is_error());
+    auto const& browser_document_state = *history.entry_at(0)->document_state;
+    EXPECT(browser_document_state.is_browser_html);
+    EXPECT(!browser_document_state.held_local_file_content);
+    EXPECT(!history.entry_at(1)->document_state->is_browser_html);
+    EXPECT(history.document_states_with_browser_html() == Vector<Web::HTML::CrossProcessId> { browser_document_state.id });
+}
+
 TEST_CASE(restore_from_ui_snapshot_rejects_structurally_invalid_snapshots)
 {
     auto restore = [](Vector<Web::HTML::SessionHistoryEntryDescriptor> entries, Vector<i32> used_steps, size_t current_used_step_index) {
