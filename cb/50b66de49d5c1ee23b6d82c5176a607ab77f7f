@@ -1,0 +1,15 @@
+Ladybird stops moving a box down when its border edge no longer
+advances in the root coordinate space. Lines at the last local
+offset have nowhere further to move, even if a float still reaches
+them in the root coordinate space.
+
+Blink iterates over layout opportunities in BlockLayoutAlgorithm::
+LayoutNewFormattingContext(). Gecko uses AdvanceToNextBand() in
+BlockReflowState::ClearFloats(). WebKit moves the box to the next
+float bottom in RenderBlockFlow::computedClearDeltaForChild().
+
+Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 placed the
+wide box 10px down with either 1000px or 40000000px of padding.
+Ladybird clears the float with 1000px of padding. With 40000000px
+the content offset saturates, so the border edge stays beside the
+float and the box starts 10px from the left.
