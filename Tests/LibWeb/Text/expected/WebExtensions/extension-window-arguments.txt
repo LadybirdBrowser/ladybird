@@ -1,3 +1,15 @@
+get with a misspelled filter: TypeError
+get with a Map: TypeError
+get with extra options: TypeError
+getCurrent with a misspelled filter: TypeError
+getCurrent with a Map: TypeError
+getCurrent with extra options: TypeError
+getLastFocused with a misspelled filter: TypeError
+getLastFocused with a Map: TypeError
+getLastFocused with extra options: TypeError
+getAll with a misspelled filter: TypeError
+getAll with a Map: TypeError
+getAll with extra options: TypeError
 extra create argument: TypeError
 misspelled url: TypeError
 Map: TypeError
