@@ -153,6 +153,14 @@ const fn all_ones(width: Width) -> u64 {
     }
 }
 
+/// The highest bit of a value of `width`.
+const fn sign_bit(width: Width) -> u64 {
+    match width {
+        W32 => 1 << 31,
+        W64 => 1 << 63,
+    }
+}
+
 /// How an integer operation uses an immediate.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ArithmeticOp {
@@ -486,8 +494,26 @@ impl MacroAssembler<'_> {
             }
             return;
         }
+        // The sign of `value & mask` is the one of `value`, if the mask keeps it.
+        if mask & sign_bit(width) != 0 {
+            match condition {
+                Condition::Negative => return self.branch_if_sign_is(width, value, true, target),
+                Condition::PositiveOrZero => return self.branch_if_sign_is(width, value, false, target),
+                _ => {}
+            }
+        }
         self.test_mask(width, value, mask);
         self.assembler.b_cond(condition_code(condition), target);
+    }
+
+    /// Branches if `value` is negative, or if it is not.
+    fn branch_if_sign_is(&mut self, width: Width, value: Gpr, negative: bool, target: Label) {
+        let bit = sign_bit(width).trailing_zeros() as u8;
+        if negative {
+            self.assembler.tbnz(value, bit, target);
+        } else {
+            self.assembler.tbz(value, bit, target);
+        }
     }
 
     fn test_mask(&mut self, width: Width, value: Gpr, mask: u64) {
@@ -506,6 +532,8 @@ impl MacroAssembler<'_> {
             match condition {
                 Condition::Equal | Condition::Zero => return self.assembler.cbz(width, lhs, target),
                 Condition::NotEqual | Condition::NonZero => return self.assembler.cbnz(width, lhs, target),
+                Condition::LessThan => return self.branch_if_sign_is(width, lhs, true, target),
+                Condition::GreaterThanOrEqual => return self.branch_if_sign_is(width, lhs, false, target),
                 _ => {}
             }
         }
