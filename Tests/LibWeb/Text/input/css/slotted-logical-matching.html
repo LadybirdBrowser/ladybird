@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"><span class="a">A</span><span class="b">B</span></div>
+<script>
+    test(() => {
+        const host = document.getElementById("host");
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = "<style></style><slot></slot>";
+        const sheet = root.querySelector("style");
+        for (const suffix of [
+            "",
+            ":is()",
+            ":not(:is())",
+            ":not(:where())",
+            ":not(:is(.a))",
+            ":is(:not(:is()))",
+            ":not(:not(:is()))",
+            ":not(:where(#id)):not(:is())",
+        ]) {
+            const selector = "slot::slotted(.a)" + suffix;
+            sheet.textContent = selector + " { --match: yes; }";
+            const result = Array.from(host.children, child => getComputedStyle(child).getPropertyValue("--match") || "no");
+            println(`${selector}: ${sheet.sheet.cssRules.length} rule, ${result.join(", ")}`);
+        }
+    });
+</script>
