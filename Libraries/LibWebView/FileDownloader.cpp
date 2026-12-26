@@ -184,6 +184,7 @@ u64 FileDownloader::add_download(DownloadSource const& source, FFI::FfiNewDownlo
                             .private_session = session ? Optional<WeakPtr<BrowsingSession>> { session->make_weak_ptr() } : OptionalNone {},
                             .detached_session = download.session_has_ended ? session : nullptr,
                             .request_session = make<UIRequestSession>(source.is_private, session.ptr()),
+                            .network_isolation_key = {},
                             .on_response_finished = {},
                             .response_timing = {},
                         });
@@ -219,7 +220,7 @@ u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& 
     return id;
 }
 
-u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::NetworkIsolationKey> network_isolation_key, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
 {
     auto credentials = retry_credentials.map([](auto credentials) { return static_cast<FFI::DownloadCredentials>(credentials); });
     FFI::FfiNewDownload new_download {};
@@ -229,6 +230,9 @@ u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url
     new_download.same_site_context = to_rust(same_site_context);
     new_download.retry_credentials = to_nullable(credentials);
     auto id = add_download(session, new_download, url, destination);
+    // NB: A top-level navigation is under the site of its own URL, which a redirect can change.
+    if (!same_site_context.is_top_level_navigation)
+        m_transfers.get(id)->network_isolation_key = move(network_isolation_key);
 
     if (auto download = this->download(id); download.has_value() && download->status == DownloadStatus::InProgress) {
         // The response lives in the RequestServer of its owner.
@@ -339,7 +343,7 @@ void FileDownloader::start_request(FFI::DownloadAction const& action)
     auto& transfer = m_transfers.ensure(id);
     if (!transfer.request_session)
         transfer.request_session = make<UIRequestSession>(transfer.is_private, nullptr);
-    auto client = transfer.request_session->client();
+    auto client = transfer.request_session->client(transfer.network_isolation_key);
     if (client.is_error()) {
         fail_download(id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
         return;
@@ -353,8 +357,10 @@ void FileDownloader::start_request(FFI::DownloadAction const& action)
         .is_safe_method = new_request.same_site_context.is_safe_method,
     };
     auto cache_mode = new_request.range.data ? HTTP::CacheMode::NoStore : HTTP::CacheMode::Default;
-    auto include_credentials = new_request.includes_credentials ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
-    auto request = client.value()->start_request("GET"sv, url, same_site_context, *headers, {}, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, new_request.segment_index);
+    // NB: A restored download has no key, so which cookies a third-party context had is unknown.
+    auto has_unknown_partition = !transfer.network_isolation_key.has_value() && same_site_context.status == HTTP::Cookie::SameSiteStatus::CrossSite && !same_site_context.is_top_level_navigation;
+    auto include_credentials = new_request.includes_credentials && !has_unknown_partition ? HTTP::Cookie::IncludeCredentials::Yes : HTTP::Cookie::IncludeCredentials::No;
+    auto request = client.value()->start_request("GET"sv, url, same_site_context, *headers, {}, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, new_request.segment_index, Requests::RequestClient::CacheMissNotification::No, 0, transfer.network_isolation_key);
     if (!request) {
         fail_download(id, "Unable to start request to download file"_string);
         return;

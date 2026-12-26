@@ -15,6 +15,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/StatsLog.h>
 #include <LibFetch/Fetch/Engine/WholeBodyRead.h>
+#include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -236,7 +237,7 @@ static bool handle_as_a_download(BrowsingSession& session, URL::URL const& respo
         return false;
     }
     auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
-    auto download_id = file_downloader.adopt_download(session, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished), may_replace_destination);
+    auto download_id = file_downloader.adopt_download(session, response_url, destination.release_value(), Web::response_content_length(header_list), lease.same_site_context, lease.network_isolation_key, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished), may_replace_destination);
     return is_download_in_progress(file_downloader, download_id);
 }
 
@@ -4249,6 +4250,7 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                             .transfer_lease = *lease,
                             .owner_client_id = handle->request()->request_server_client_id(),
                             .same_site_context = request->same_site_context(),
+                            .network_isolation_key = Web::Fetch::Infrastructure::determine_the_network_partition_key(*request),
                         };
                         // RequestServer ignores the stop of a request it moved, and ends one whose adoption it rejected.
                         FileDownloader::ResponseFinished stop_source_and_report = [weak_handle = handle->make_weak_ptr<Web::Fetch::Engine::NetworkTransportHandle>(), report = move(report_download_finished)](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
