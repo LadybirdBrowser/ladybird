@@ -13,11 +13,11 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::Object;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::shape::Shape;
 use crate::utf16::Utf16Display;
@@ -43,33 +43,27 @@ pub fn from_property_descriptor(vm: &Vm, property_descriptor: &Option<PropertyDe
     }
 
     let object = Object::create(vm, realm, Some(realm.object_prototype()));
+    // OPTIMIZATION: Defining a property that a new ordinary object lacks always succeeds and runs no code, so it needs
+    //               none of the steps of CreateDataPropertyOrThrow that find that out.
+    let create_data_property =
+        |property_key, value| object.define_direct_property(vm, property_key, value, DEFAULT_ATTRIBUTES);
     if let Some(value) = property_descriptor.value {
-        object.create_data_property_or_throw(vm, &NAMES.value, value).must();
+        create_data_property(&NAMES.value, value);
     }
     if let Some(writable) = property_descriptor.writable {
-        object
-            .create_data_property_or_throw(vm, &NAMES.writable, Value::from_bool(writable))
-            .must();
+        create_data_property(&NAMES.writable, Value::from_bool(writable));
     }
     if let Some(get) = property_descriptor.get {
-        object
-            .create_data_property_or_throw(vm, &NAMES.get, function_or_undefined(get))
-            .must();
+        create_data_property(&NAMES.get, function_or_undefined(get));
     }
     if let Some(set) = property_descriptor.set {
-        object
-            .create_data_property_or_throw(vm, &NAMES.set, function_or_undefined(set))
-            .must();
+        create_data_property(&NAMES.set, function_or_undefined(set));
     }
     if let Some(enumerable) = property_descriptor.enumerable {
-        object
-            .create_data_property_or_throw(vm, &NAMES.enumerable, Value::from_bool(enumerable))
-            .must();
+        create_data_property(&NAMES.enumerable, Value::from_bool(enumerable));
     }
     if let Some(configurable) = property_descriptor.configurable {
-        object
-            .create_data_property_or_throw(vm, &NAMES.configurable, Value::from_bool(configurable))
-            .must();
+        create_data_property(&NAMES.configurable, Value::from_bool(configurable));
     }
     Value::from_object(object)
 }
