@@ -1,12 +1,15 @@
 <token>-data.txt: created in_progress, in_progress -> complete, <token>-data.txt, exists true, saved the same bytes
 fileSize: created -1, changed -1 -> 10, search 10
 extension owner: created true, search true
+store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob.txt, exists true, saved the same bytes
 fileSize: created -1, changed -1 -> 10, search 10
 extension owner: created true, search true
+store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob (1).txt, exists true, saved the same bytes
 fileSize: created -1, changed -1 -> 10, search 10
 extension owner: created true, search true
+store: created firefox-default, search firefox-default
 "a/b.txt": error: Directories are not supported
 "../x": error: filename must not contain back-references (..)
 "/abs": error: filename must not be an absolute path
@@ -20,6 +23,8 @@ extension owner: created true, search true
 overwrite: error: conflictAction overwrite is not supported
 file URL: error: Access denied for URL file:///etc/passwd
 blob of the page: error: Access denied for URL
+search in firefox-default: 1
+search in firefox-private: 0
 search with limit 0: 1
 erase: true
 onErased: true

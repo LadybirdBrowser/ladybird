@@ -70,6 +70,7 @@
             const hasOwner = entry =>
                 entry.byExtensionId === own.id && entry.byExtensionName === "Downloads test extension";
             println(`extension owner: created ${hasOwner(created.data.argument)}, search ${hasOwner(item)}`);
+            println(`store: created ${created.data.argument.cookieStoreId}, search ${item.cookieStoreId}`);
             return id;
         };
 
@@ -84,6 +85,10 @@
         const pageBlob = URL.createObjectURL(new Blob(["page bytes"]));
         println(`blob of the page: ${await call(page, "download", { url: pageBlob, filename: `${token}-page.txt` })}`);
 
+        for (const cookieStoreId of ["firefox-default", "firefox-private"]) {
+            const found = await call(page, "search", { id: first, cookieStoreId });
+            println(`search in ${cookieStoreId}: ${found.length}`);
+        }
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
         println(`erase: ${JSON.stringify(await call(page, "erase", { id: first })) === JSON.stringify([first])}`);
         const erased = await nextMessage(message => message.data.event === "onErased");
