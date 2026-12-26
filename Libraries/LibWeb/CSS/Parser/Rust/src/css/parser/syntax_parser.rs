@@ -8,9 +8,7 @@ use crate::css::container_conditions::{ContainerConditionData, ContainerConditio
 use crate::css::counter_style::{CounterStyleData, FfiCounterStyle};
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_generic_font_family};
 use crate::css::css_string::CssString;
-use crate::css::css_tokenizer::{
-    CssNumberType, ParserString, ParserTokenKind, SourcePosition, TokenizerInput, tokenize_for_parser,
-};
+use crate::css::css_tokenizer::{ParserString, ParserTokenKind, SourcePosition, TokenizerInput, tokenize_for_parser};
 use crate::css::declaration_block::{
     DeclarationBlock, DeclarationBlockBuilder, DeclaredProperty, SharedDeclarationBlock,
 };
@@ -32,7 +30,7 @@ use crate::css::parser::arbitrary_substitution::{
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
 };
-use crate::css::parser::descriptor_parser::parse_descriptor;
+use crate::css::parser::descriptor_parser::{parse_descriptor, parse_integer_component};
 use crate::css::parser::query_parser::{
     ContainerCondition, Expression, FfiQueryHandle, MediaQuery, QueryKind, declared_namespaces_from_context,
     expression_query_handle, parse_container_condition_list_from_component_values,
@@ -44,7 +42,7 @@ use crate::css::parser::sheet_source_text::SheetSourceText;
 use crate::css::parser::stylesheet_cache::{CachedParseMetadata, parse_with_cache};
 use crate::css::parser::syntax::{SyntaxNode, parse_syntax, parse_with_syntax};
 use crate::css::parser::value_parser::{
-    FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, ParseOutcome, RandomFunctionIndex,
+    FfiValueParsingContext, FfiValueParsingContextKind, NumericRange, ParseContext, ParseOutcome, RandomFunctionIndex,
     is_valid_custom_ident, parse_css_value_with_utf16_source, parse_url_value,
 };
 use crate::css::property_metadata::{property_id, property_id_from_name};
@@ -2556,17 +2554,17 @@ fn collect_descriptors<'a>(
 }
 
 fn parse_font_feature_values(declaration: &Declaration, maximum_value_count: usize) -> Option<Vec<u32>> {
+    // INTEROP: Chromium and WebKit resolve calculations in feature values. There is no element
+    //          to resolve relative lengths against.
+    let context = ParseContext::default();
     let values = declaration
         .value
         .component_values()
         .iter()
         .filter(|value| !value.is_whitespace())
-        .map(|value| match value.kind {
-            ComponentKind::Token(ParserTokenKind::Number {
-                value,
-                number_type: CssNumberType::Integer | CssNumberType::IntegerWithExplicitSign,
-            }) if value >= 0.0 && value <= f64::from(u32::MAX) => Some(value as u32),
-            _ => None,
+        .map(|value| {
+            let (integer, _) = parse_integer_component(&context, value, NumericRange::NON_NEGATIVE)?;
+            u32::try_from(integer).ok()
         })
         .collect::<Option<Vec<_>>>()?;
     (!values.is_empty() && values.len() <= maximum_value_count).then_some(values)
