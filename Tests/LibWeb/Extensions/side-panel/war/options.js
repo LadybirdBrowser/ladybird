@@ -42,8 +42,36 @@
             await api.setOptions({ tabId, enabled: false });
             send({ disabledOnActiveTab: await browser.sidebarAction.isOpen({ windowId }) });
         }
+        await check("close", { windowId, tabID: tabId });
+        await check("close", { windowId }, { tabId });
+        send({ accepted, stillOpen: await browser.sidebarAction.isOpen({ windowId }) });
         await api.close({ windowId });
     };
+    const accepted = [];
+    const check = async (method, ...args) => {
+        try {
+            await chrome.sidePanel[method](...args);
+            accepted.push(method);
+        } catch {}
+    };
+    await check("setOptions", { tabID: tabId, enabled: false });
+    await check("setOptions", { path: "panel.html?wrong" }, { tabId });
+    await check("getOptions", { windowId });
+    await check("getOptions");
+    await check("setPanelBehavior", { tabId, openPanelOnActionClick: true });
+    await check("getPanelBehavior", { tabId });
+    await check("getLayout", {});
+    send({
+        accepted,
+        defaults: await options(),
+        clickOpensPanel: (await api.getPanelBehavior()).openPanelOnActionClick,
+    });
+    if (accepted.length) throw new Error("Invalid side panel options were accepted");
+    await api.setOptions({ tabId: null, enabled: null, path: null });
+    await api.setOptions(Object.create({ enabled: false }));
+    const defaults = await api.getOptions({ tabId: null });
+    send({ enabled: defaults.enabled, path: defaults.path });
+
     await checkWindowPanel({ tabId });
     const paths = [(await api.getOptions({})).path];
     for (const enabled of [false, true]) {

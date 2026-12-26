@@ -1,7 +1,11 @@
+{"accepted":[],"defaults":{"own":false,"enabled":true,"hasPath":true,"path":"panel.html?first"},"clickOpensPanel":false}
+{"enabled":true,"path":"panel.html?first"}
 {"windowPanel":true,"panel":"?first"}
 {"disabledOnActiveTab":true}
+{"accepted":[],"stillOpen":true}
 {"enabled":false,"open":"No active side panel for tabId: TAB","options":{"own":true,"enabled":true,"hasPath":false},"close":"No active tab-specific side panel for tabId: TAB"}
 {"enabled":true,"open":"No active side panel for tabId: TAB","options":{"own":true,"enabled":true,"hasPath":false},"close":"No active tab-specific side panel for tabId: TAB"}
 {"windowPanel":true,"panel":"?first"}
+{"accepted":[],"stillOpen":true}
 {"retained":{"own":true,"enabled":true,"hasPath":true,"path":"panel.html?own"},"close":"ok"}
 {"paths":["panel.html?first","panel.html?own","/panel.html","./panel.html?global#top"]}
