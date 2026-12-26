@@ -1117,6 +1117,10 @@ fn rematerialize_cold_values(function: &mut Function, _: &mut AnalysisManager) -
                 {
                     instruction.operation.clone()
                 }
+                // A comparison that a single branch or guard uses becomes part of it, and needs no register.
+                Operation::Intrinsic(Intrinsic::IntegerComparison(_)) if hot_use_count(function, *result) == 1 => {
+                    instruction.operation.clone()
+                }
                 // A 32-bit comparison needs no sign extension of its inputs.
                 Operation::Intrinsic(Intrinsic::Value(ValueOperation::UnboxInt32 { rematerialized: false }))
                     if is_only_compared_in_hot_blocks(function, *result) =>
