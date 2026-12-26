@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const name of [
+            "default", "DeFaUlt", "inherit", "initial", "unset", "revert", "revert-layer", "revert-rule",
+            "\\69 nherit", "mark", "*", "", '"inherit"', "inherit mark", "initial, unset",
+        ]) {
+            const selector = `::highlight(${name})`;
+            sheet.replaceSync(`${selector} { color: green }`);
+            println(`${selector}: ${CSS.supports(`selector(${selector})`)} ${sheet.cssRules[0]?.selectorText ?? "invalid"}`);
+        }
+    });
+</script>
