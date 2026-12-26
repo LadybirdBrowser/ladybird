@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const property of ["mask-origin", "mask-clip", "mask"]) {
+            const alias = `-webkit-${property}`;
+            const style = document.createElement("div").style;
+            style.setProperty(alias, "content-box");
+            for (const value of ["fill-box", "view-box", "stroke-box", "no-clip", "border-box, fill-box"]) {
+                style.setProperty(alias, value);
+                println(`${alias} ${value}: ${CSS.supports(alias, value)}, ${style.getPropertyValue(alias)}`);
+                println(`unprefixed: ${CSS.supports(property, value)}`);
+            }
+        }
+        for (const value of ["padding-box no-clip", "no-clip padding-box", "border-box fill-box", "content-box padding-box"]) {
+            println(`-webkit-mask ${value}: ${CSS.supports("-webkit-mask", value)}`);
+        }
+    });
+</script>

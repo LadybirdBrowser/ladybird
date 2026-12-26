@@ -4022,12 +4022,22 @@ fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: 
             //     parser path.
             return ParseOutcome::NotHandled;
         }
-        // INTEROP: Chromium and WebKit preserve these names until computed-value time.
-        if legacy_boxes
-            && let Some(box_name) =
-                parse_specific_keyword(value, &[keyword::BORDER, keyword::PADDING, keyword::CONTENT])
-        {
-            parsed_values.push(box_name);
+        // INTEROP: Chromium and WebKit only accept CSS boxes in the prefixed grammar
+        //          and preserve their short names until computed-value time.
+        if legacy_boxes {
+            let Some(name) = value.ident().and_then(keyword_from_ascii_case_insensitive) else {
+                return ParseOutcome::Invalid;
+            };
+            match name {
+                keyword::BORDER
+                | keyword::PADDING
+                | keyword::CONTENT
+                | keyword::BORDER_BOX
+                | keyword::PADDING_BOX
+                | keyword::CONTENT_BOX => {}
+                _ => return ParseOutcome::Invalid,
+            }
+            parsed_values.push(StyleValueData::Keyword { keyword: name });
             continue;
         }
         let Some(parsed) = parse_single_property_leaf(context, property, value) else {
