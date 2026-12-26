@@ -246,6 +246,7 @@ pub struct HtmlTokenizer {
     input_stream_closed: bool,
     stop_at_insertion_point: bool,
     cdata_allowed: bool,
+    in_rcdata_fragment: bool,
     entity_matcher: NamedCharacterReferenceMatcher,
     // Where the input that a speculative HTML parser's preload scanner has been given ends, while it's still a place
     // the scanner can go on from.
@@ -538,6 +539,7 @@ impl HtmlTokenizer {
             input_stream_closed: true,
             stop_at_insertion_point: false,
             cdata_allowed: false,
+            in_rcdata_fragment: false,
             entity_matcher: NamedCharacterReferenceMatcher::new(),
             speculative_scan_end: None,
         }
@@ -546,6 +548,11 @@ impl HtmlTokenizer {
     /// Set the tokenizer state.
     pub fn switch_to(&mut self, state: State) {
         self.state = state;
+    }
+
+    pub(crate) fn switch_to_rcdata_for_fragment(&mut self) {
+        self.switch_to(State::RCDATA);
+        self.in_rcdata_fragment = true;
     }
 
     // -- Insertion point management --
@@ -1333,6 +1340,9 @@ impl HtmlTokenizer {
                         self.state = State::RCDATALessThanSign;
                         continue;
                     }
+                    // INTEROP: Chromium and Firefox ignore literal nulls when the fragment context is
+                    //          a title or textarea, but replace them after an actual start tag.
+                    Some(0x00) if self.in_rcdata_fragment => continue,
                     Some(0x00) => {
                         return self.return_character_token(out, 0xFFFD);
                     }
