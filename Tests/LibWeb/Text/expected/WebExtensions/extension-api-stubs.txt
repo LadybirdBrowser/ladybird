@@ -10,6 +10,12 @@ browserAction: object
 theme.getCurrent(): resolves {"colors":null,"images":null,"properties":null}
 theme.onUpdated: true
 theme.update without permission: undefined
+contextualIdentities.query(): resolves []
+query by name: resolves []
+get default store: rejects Invalid contextual identity: firefox-default
+remove unknown container: rejects Invalid contextual identity: firefox-container-1
+create container: rejects Contextual identities are currently disabled
+contextualIdentities events: true
 notifications.create(): resolves "notification-1"
 notifications.onClosed: ["notification-1",true]
 chrome notification closes in browser: ["from-chrome",true]

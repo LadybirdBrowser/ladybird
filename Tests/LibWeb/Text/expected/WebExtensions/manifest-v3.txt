@@ -5,7 +5,7 @@ callback: string
 host_permissions: ["http://localhost/*","http://127.0.0.1/*"]
 Loopback fetch: http: 200
 action popup: moz-extension://c0ffee00-0000-4000-8000-000000000004/popup.html
-background: {"importedValue":"imported by the background module","hasImportMeta":true,"popupRan":true,"dns":"undefined"}
+background: {"importedValue":"imported by the background module","hasImportMeta":true,"popupRan":true,"dns":"undefined","contextualIdentities":"undefined"}
 contains a content script host: true, another host: false
 getAll() origins: ["http://localhost/*","http://127.0.0.1/*","*://*.content-script-host.localhost/path/*"]
 page on localhost: loaded, ran: true
