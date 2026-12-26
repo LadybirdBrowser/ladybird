@@ -4,6 +4,7 @@ tabIds and excludedTabIds can only be specified in session rules
 retained: 1, priority: 1
 removed headers: null, null
 redirect: /rules.html, null, null, null
+transform: null, null, null, false
 filtered: 3
 Dynamic: rejected 11, unchanged: true
 Session: rejected 11, unchanged: true

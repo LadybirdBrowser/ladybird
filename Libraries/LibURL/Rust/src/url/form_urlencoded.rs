@@ -7,7 +7,9 @@
 use encoding_rs::Encoding;
 
 use super::UrlInput;
-use super::percent_encoding::{PercentEncodeSet, percent_decode_bytes, percent_encode_after_encoding_into};
+use super::percent_encoding::{
+    PercentEncodeSet, percent_decode_bytes, percent_encode_after_encoding_into, percent_encode_input_into,
+};
 use crate::textcodec::get_output_encoding;
 
 // https://url.spec.whatwg.org/#concept-urlencoded-parser
@@ -48,6 +50,18 @@ pub fn parse(input: &[u8]) -> Vec<(String, String)> {
     }
 
     // 4. Return output.
+    output
+}
+
+/// Encodes one name or value in UTF-8, leaving the rest of an existing query to the caller.
+pub fn encode_component<'a>(input: impl Into<UrlInput<'a>>) -> String {
+    let mut output = String::new();
+    percent_encode_input_into(
+        input.into(),
+        PercentEncodeSet::ApplicationXWWWFormUrlencoded,
+        true,
+        &mut output,
+    );
     output
 }
 
