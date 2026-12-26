@@ -4279,8 +4279,14 @@
             const sessionValue = items => (items.length === 0 ? undefined : items[0]);
             api.sessions = {
                 MAX_SESSION_RESULTS: 25,
-                getRecentlyClosed: sessionsFunction("getRecentlyClosed"),
-                restore: sessionsFunction("restore"),
+                getRecentlyClosed: sessionsFunction(
+                    "getRecentlyClosed",
+                    atMostArguments("sessions.getRecentlyClosed", 1, args => {
+                        if (args[0] == null) return [null];
+                        return [queryObject(args, "sessions.getRecentlyClosed", ["maxResults"], "filter")];
+                    })
+                ),
+                restore: sessionsFunction("restore", atMostArguments("sessions.restore", 1, firstArgument)),
                 getTabValue: sessionsFunction("getTabValue", allArguments, sessionValue),
                 setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
                 removeTabValue: sessionsFunction("removeTabValue", allArguments, nothing),
