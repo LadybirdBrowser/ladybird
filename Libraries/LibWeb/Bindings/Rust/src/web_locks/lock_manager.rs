@@ -315,9 +315,11 @@ impl LockManager {
                 None,
                 None,
             );
-            request
-                .abort_algorithm_id
-                .set(signal.add_abort_algorithm(vm, AbortAlgorithm::Rust(algorithm)));
+            request.abort_algorithm_id.set(AbortSignal::add_abort_algorithm(
+                *signal,
+                vm,
+                AbortAlgorithm::Rust(algorithm),
+            ));
         }
 
         // 3. Enqueue the following steps to the lock task queue:
@@ -435,7 +437,7 @@ impl LockManager {
 
                     // 2. Remove the algorithm signal to abort the request request from signal.
                     if let Some(id) = request.abort_algorithm_id.get() {
-                        signal.remove_abort_algorithm(vm, id);
+                        AbortSignal::remove_abort_algorithm(*signal, vm, id);
                     }
                 }
 

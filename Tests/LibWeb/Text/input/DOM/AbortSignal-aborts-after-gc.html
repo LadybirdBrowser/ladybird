@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // What a signal does not keep alive must still be there if its abort can be observed.
+    promiseTest(async () => {
+        const controller = new AbortController();
+        const otherController = new AbortController();
+        const signal = controller.signal;
+        const log = [];
+
+        const target = new EventTarget();
+        const element = document.body.appendChild(document.createElement("div"));
+        const heldDependentSignal = AbortSignal.any([signal]);
+        (() => {
+            AbortSignal.any([signal]).addEventListener("abort", () => log.push("listener of a dependent signal"));
+            AbortSignal.any([otherController.signal, signal]).onabort = () => log.push("handler of a dependent signal");
+            AbortSignal.any([AbortSignal.any([signal])]).addEventListener("abort", event =>
+                log.push(`listener of a dependent signal of one, reason ${event.target.reason}`)
+            );
+            target.addEventListener("test", () => log.push("FAIL: listener of the target"), { signal });
+            target.addEventListener("test", () => log.push("FAIL: listener with a dependent signal"), {
+                signal: AbortSignal.any([signal]),
+            });
+            element.addEventListener("test", () => log.push("FAIL: listener of the element"), { signal });
+            // NB: So many signals have the source signal forget those that died.
+            for (let i = 0; i < 500; ++i) {
+                AbortSignal.any([signal]);
+                new EventTarget().addEventListener("test", () => {}, { signal });
+            }
+            const closeWatcher = new CloseWatcher({ signal });
+            closeWatcher.onclose = () => log.push("FAIL: close watcher closed");
+        })();
+
+        for (let i = 0; i < 5; ++i) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            internals.gc();
+        }
+        (() => {
+            for (let i = 0; i < 500; ++i) {
+                AbortSignal.any([signal]);
+                new EventTarget().addEventListener("test", () => {}, { signal });
+            }
+        })();
+        internals.gc();
+
+        controller.abort("the reason");
+        target.dispatchEvent(new Event("test"));
+        element.dispatchEvent(new Event("test"));
+        internals.sendKey(document.body, "Escape");
+        otherController.abort("another reason");
+        println(`held dependent signal: aborted ${heldDependentSignal.aborted}, reason ${heldDependentSignal.reason}`);
+        log.forEach(line => println(line));
+        element.remove();
+    });
+</script>

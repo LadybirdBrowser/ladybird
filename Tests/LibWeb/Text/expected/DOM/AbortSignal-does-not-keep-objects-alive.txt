@@ -1,0 +1,10 @@
+target of a listener: collected
+element with a listener: collected
+removed listener: collected
+dependent signal: collected
+dependent signal of a dependent signal: collected
+dependent signal whose listener was removed: collected
+target of a listener with a dependent signal: collected
+dependent signal of only a dead listener: collected
+signal of a request: collected
+destroyed close watcher: collected

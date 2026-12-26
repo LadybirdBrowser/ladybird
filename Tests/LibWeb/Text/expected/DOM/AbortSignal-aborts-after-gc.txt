@@ -1,0 +1,4 @@
+held dependent signal: aborted true, reason the reason
+listener of a dependent signal
+handler of a dependent signal
+listener of a dependent signal of one, reason the reason

@@ -20,7 +20,7 @@ use libweb_rust::dom::event_target::{
 };
 
 use crate::bindings::callback::{CallbackInterface, event_handler_value};
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Interface, Ref, Wrappable, cell_from_abi, cell_into_abi};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
@@ -97,6 +97,20 @@ impl<T: GetTheParent + EventListenerListChanged> OwnerStepsOf<T> {
         get_the_parent: get_the_parent_of::<T>,
         event_listener_list_changed: Some(event_listener_list_changed_of::<T>),
     };
+}
+
+/// An EventTarget, which this does not keep alive.
+#[derive(Clone, Trace)]
+pub(crate) struct WeakCppEventTarget(WeakCppCell);
+
+impl WeakCppEventTarget {
+    pub(crate) fn new(vm: &Vm, event_target: &CppEventTarget) -> Self {
+        Self(WeakCppCell::new(vm, &event_target.0))
+    }
+
+    pub(crate) fn get(&self) -> Option<CppEventTarget> {
+        self.0.get().map(CppEventTarget)
+    }
 }
 
 impl CppEventTarget {

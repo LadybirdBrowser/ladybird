@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A signal can live for as long as the page, so it must not keep what was used with it alive.
+    promiseTest(async () => {
+        const COUNT = 50;
+        const controller = new AbortController();
+        const signal = controller.signal;
+
+        async function check(name, make) {
+            const weakRefs = [];
+            (() => {
+                for (let i = 0; i < COUNT; ++i) weakRefs.push(new WeakRef(make()));
+            })();
+            const alive = () => weakRefs.filter(weakRef => weakRef.deref() !== undefined).length;
+            // NB: A stale value on the stack can keep a few of them alive.
+            await collectGarbageUntil(() => {
+                // NB: A signal forgets what died as more is added to it.
+                for (let i = 0; i < COUNT; ++i) AbortSignal.any([signal]);
+                return alive() < COUNT / 5;
+            });
+            println(`${name}: ${alive() < COUNT / 5 ? "collected" : `${alive()} of ${COUNT} alive`}`);
+        }
+
+        await check("target of a listener", () => {
+            const target = new EventTarget();
+            target.addEventListener("test", () => {}, { signal });
+            return target;
+        });
+        await check("element with a listener", () => {
+            const element = document.createElement("div");
+            element.addEventListener("click", () => {}, { signal });
+            return element;
+        });
+        const longLivedTarget = new EventTarget();
+        await check("removed listener", () => {
+            const listener = () => {};
+            longLivedTarget.addEventListener("test", listener, { signal });
+            longLivedTarget.removeEventListener("test", listener);
+            return listener;
+        });
+        await check("dependent signal", () => AbortSignal.any([signal]));
+        await check("dependent signal of a dependent signal", () => AbortSignal.any([AbortSignal.any([signal])]));
+        await check("dependent signal whose listener was removed", () => {
+            const dependentSignal = AbortSignal.any([signal]);
+            const listener = () => {};
+            dependentSignal.addEventListener("abort", listener);
+            dependentSignal.removeEventListener("abort", listener);
+            return dependentSignal;
+        });
+        await check("target of a listener with a dependent signal", () => {
+            const target = new EventTarget();
+            target.addEventListener("test", () => {}, { signal: AbortSignal.any([signal]) });
+            return target;
+        });
+        await check("dependent signal of only a dead listener", () => {
+            const dependentSignal = AbortSignal.any([signal]);
+            new EventTarget().addEventListener("test", () => {}, { signal: dependentSignal });
+            return dependentSignal;
+        });
+        await check("signal of a request", () => new Request("https://ladybird.org/", { signal }).signal);
+        await check("destroyed close watcher", () => {
+            const closeWatcher = new CloseWatcher({ signal });
+            closeWatcher.destroy();
+            return closeWatcher;
+        });
+    });
+</script>

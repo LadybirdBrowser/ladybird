@@ -25,7 +25,7 @@ use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::abort_signal::AbortAlgorithm;
+use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 use crate::fetch::headers::Guard;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
@@ -196,7 +196,7 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, request_o
             );
         });
     });
-    signal.add_abort_algorithm(vm, AbortAlgorithm::Steps(abort_steps));
+    AbortSignal::add_abort_algorithm(signal, vm, AbortAlgorithm::Steps(abort_steps));
 
     // 13. Return p.
 }

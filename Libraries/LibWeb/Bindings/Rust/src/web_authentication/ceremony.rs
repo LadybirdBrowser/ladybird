@@ -269,7 +269,7 @@ fn cancel_when_aborted(
         None,
         None,
     );
-    signal.add_abort_algorithm(vm, AbortAlgorithm::Rust(algorithm))
+    AbortSignal::add_abort_algorithm(signal, vm, AbortAlgorithm::Rust(algorithm))
 }
 
 /// Takes the pending ceremony that LibWeb hands back with the result of the browser process.
@@ -293,7 +293,7 @@ unsafe fn pending_ceremony<'a>(cell: *mut c_void) -> Option<(&'a Vm, StoredPromi
         if signal.aborted() {
             return None;
         }
-        signal.remove_abort_algorithm(vm, id);
+        AbortSignal::remove_abort_algorithm(*signal, vm, id);
     }
     Some((vm, ceremony.promise, ceremony.wants_credential_properties))
 }

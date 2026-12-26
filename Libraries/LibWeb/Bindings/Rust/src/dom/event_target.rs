@@ -15,7 +15,7 @@ use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
-use libjs_rust::api::{EmbedderCell, Gc, Object, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, GcWeak, Object, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventListenerRef, EventTargetCell};
 use libweb_rust::dom::event::EventCell;
 
@@ -25,10 +25,9 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::event_target::{CppEventTarget, WeakCppEventTarget};
 use crate::bindings::interface::{ConstructedCppCell, Ref};
 use crate::bindings::lent_string::LentUtf16FlyString;
-use crate::bindings::promise::OnceSteps;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 use crate::dom::document::document_of;
@@ -212,18 +211,31 @@ pub(crate) fn add_an_event_listener(
     if let Some(signal) = signal {
         // SAFETY: The event target is live.
         let event_target = unsafe { CppEventTarget::from_raw(core::ptr::from_ref(event_target).cast_mut().cast()) };
-        let abort_steps = OnceSteps::new(vm, (event_target, listener), |vm, (event_target, listener)| {
-            // 1. Remove an event listener with eventTarget and listener.
-            dom_bindings::remove_an_event_listener(
-                on_main_thread(vm),
-                event_target.cell(),
-                event_listener_ref(listener),
-            );
-        });
-        signal.add_abort_algorithm(vm, AbortAlgorithm::Steps(abort_steps));
+        // 1. Remove an event listener with eventTarget and listener.
+        // NB: These are remove_an_event_listener_of_aborted_signal(). The target holds the listener for as long as it
+        //     is in its list, so a signal that outlives either has nothing left to remove.
+        AbortSignal::add_abort_algorithm(
+            signal,
+            vm,
+            AbortAlgorithm::RemoveEventListener {
+                event_target: WeakCppEventTarget::new(vm, &event_target),
+                listener: GcWeak::new(vm.heap(), listener),
+            },
+        );
     }
 
     Some(event_listener_ref(listener))
+}
+
+/// The abort steps that adding an event listener adds to its signal,
+/// https://dom.spec.whatwg.org/#add-an-event-listener
+pub(crate) fn remove_an_event_listener_of_aborted_signal(
+    vm: &Vm,
+    event_target: &CppEventTarget,
+    listener: Gc<EmbedderCell<DomEventListener>>,
+) {
+    // 1. Remove an event listener with eventTarget and listener.
+    dom_bindings::remove_an_event_listener(on_main_thread(vm), event_target.cell(), event_listener_ref(listener));
 }
 
 /// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
