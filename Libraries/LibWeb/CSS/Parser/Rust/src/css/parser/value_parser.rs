@@ -5186,22 +5186,29 @@ fn assign_shorthand_components(
     context: &ParseContext,
     components: &[ComponentValue],
     properties: &[u16],
-    offset: usize,
+    required_last_property: Option<u16>,
     parsed: &mut [Option<StyleValueData>],
 ) -> bool {
-    if offset == components.len() {
-        return true;
+    if components.is_empty() {
+        return required_last_property.is_none();
     }
     for (property_index, &property) in properties.iter().enumerate() {
         if parsed[property_index].is_some() {
             continue;
         }
-        for end in (offset + 1..=components.len()).rev() {
-            let Some(value) = parse_slice_for_property(context, property, &components[offset..end]) else {
+        let ends = match required_last_property {
+            Some(last) if last == property => components.len()..=components.len(),
+            Some(_) => 1..=components.len() - 1,
+            None => 1..=components.len(),
+        };
+        for end in ends.rev() {
+            let Some(value) = parse_slice_for_property(context, property, &components[..end]) else {
                 continue;
             };
             parsed[property_index] = Some(value);
-            if assign_shorthand_components(context, components, properties, end, parsed) {
+            if end == components.len()
+                || assign_shorthand_components(context, &components[end..], properties, required_last_property, parsed)
+            {
                 return true;
             }
             parsed[property_index] = None;
@@ -5222,7 +5229,7 @@ fn parse_text_decoration_shorthand(context: &ParseContext, values: &[ComponentVa
         property_id::TEXT_DECORATION_THICKNESS,
     ];
     let mut parsed = [None, None, None, None];
-    if !assign_shorthand_components(context, &components, &parse_order, 0, &mut parsed) {
+    if !assign_shorthand_components(context, &components, &parse_order, None, &mut parsed) {
         return ParseOutcome::Invalid;
     }
     let output_order = [
@@ -5380,7 +5387,7 @@ fn assign_nine_piece_image_outer_components(
         .iter()
         .map(|&(_, index)| parsed[index].clone())
         .collect::<Vec<_>>();
-    if !assign_shorthand_components(context, components, &properties, 0, &mut outer) {
+    if !assign_shorthand_components(context, components, &properties, None, &mut outer) {
         return false;
     }
     for (&(_, index), value) in slots.iter().zip(outer) {
@@ -5637,7 +5644,7 @@ fn parse_font_variant_shorthand(context: &ParseContext, values: &[ComponentValue
         {
             parsed[0] = Some(StyleValueData::Keyword { keyword: keyword::NONE });
         }
-    } else if !assign_shorthand_components(context, &components, &parse_order, 0, &mut parsed) {
+    } else if !assign_shorthand_components(context, &components, &parse_order, None, &mut parsed) {
         return ParseOutcome::Invalid;
     }
     let output_order = longhands_for_shorthand(property_id::FONT_VARIANT);
@@ -5913,13 +5920,15 @@ fn parse_layer_with_optional_size<const N: usize>(
     }
     let before_slash = slash.map_or(layer, |index| &layer[..index]);
     let mut parsed: [Option<StyleValueData>; N] = std::array::from_fn(|_| None);
-    if !assign_shorthand_components(context, before_slash, properties, 0, &mut parsed) {
+    // NB: The size must follow the position directly, even when other components are present.
+    let required_last_property = slash.map(|_| properties[position_index]);
+    if !assign_shorthand_components(context, before_slash, properties, required_last_property, &mut parsed) {
         return None;
     }
     let Some(slash) = slash else {
         return Some((parsed, None));
     };
-    if parsed[position_index].is_none() || slash + 1 == layer.len() {
+    if slash + 1 == layer.len() {
         return None;
     }
     let after_slash = &layer[slash + 1..];
@@ -5928,7 +5937,7 @@ fn parse_layer_with_optional_size<const N: usize>(
             continue;
         };
         let mut candidate = parsed.clone();
-        if assign_shorthand_components(context, &after_slash[end..], properties, 0, &mut candidate) {
+        if assign_shorthand_components(context, &after_slash[end..], properties, None, &mut candidate) {
             return Some((candidate, Some(size)));
         }
     }
@@ -6285,7 +6294,7 @@ fn parse_timeline_shorthand(context: &ParseContext, property: u16, values: &[Com
         if let Some(inset_property) = inset_property {
             let properties = [axis_property, inset_property];
             let mut parsed = [None, None];
-            if !assign_shorthand_components(context, &components[1..], &properties, 0, &mut parsed) {
+            if !assign_shorthand_components(context, &components[1..], &properties, None, &mut parsed) {
                 return ParseOutcome::Invalid;
             }
             let Some(axis) = parsed[0]
@@ -6388,7 +6397,7 @@ fn parse_animation_transition_shorthand(
             return ParseOutcome::Invalid;
         }
         let mut parsed = vec![None; parse_order.len()];
-        if !assign_shorthand_components(context, &components, &parse_order, 0, &mut parsed) {
+        if !assign_shorthand_components(context, &components, &parse_order, None, &mut parsed) {
             return ParseOutcome::Invalid;
         }
         for (index, &longhand) in parsed_longhands.iter().enumerate() {
