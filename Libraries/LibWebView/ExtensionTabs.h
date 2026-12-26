@@ -109,6 +109,7 @@ struct WindowRequest {
 namespace WebView::ExtensionTabs {
 
 void close_tab(ViewImplementation&);
+WEBVIEW_API bool confirm_tab_close(ViewImplementation&);
 
 // Whether the view is a tab, which extensions that run in private windows see in those too.
 bool is_tab(ViewImplementation const&);

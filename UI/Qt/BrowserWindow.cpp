@@ -1484,18 +1484,24 @@ bool BrowserWindow::definitely_close_tab(int index)
     return close_tab(index, SessionStore::KeepForReopening::Yes);
 }
 
+bool BrowserWindow::close_tab_for_extension(int index)
+{
+    return close_tab(index, SessionStore::KeepForReopening::Yes, CloseForExtension::Yes);
+}
+
 void BrowserWindow::close_tab_without_keeping_it(int index)
 {
     (void)close_tab(index, SessionStore::KeepForReopening::No);
 }
 
-bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening)
+bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening, CloseForExtension for_extension)
 {
     cancel_window_close_preflight();
 
     if (m_tabs_container->count() == 1) {
+        QPointer weak_this { this };
         QPointer<Tab> tab_to_close = m_tabs_container->tab(index);
-        if (!may_stop_active_downloads_on_close())
+        if (!may_stop_active_downloads_on_close() || !weak_this || !tab_to_close)
             return false;
 
         index = tab_index(tab_to_close);
@@ -1504,6 +1510,8 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     }
 
     auto* tab = m_tabs_container->tab(index);
+    if (for_extension == CloseForExtension::Yes && (!tab->is_loaded() || tab->has_pending_close_request() || !tab->view().confirm_extension_close()))
+        return false;
     {
         auto batch = batch_reports_to_hub();
         // An extension can name the tab to select on close. It may have moved or closed since
@@ -1532,8 +1540,11 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
         hub->async_closed_tabs_changed();
     tab->deleteLater();
 
-    if (m_tabs_container->count() == 0)
+    if (m_tabs_container->count() == 0) {
+        // We already asked about downloads before removing the last tab.
+        m_window_close_approved = true;
         close();
+    }
 
     return true;
 }

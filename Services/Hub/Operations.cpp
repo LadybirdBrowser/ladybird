@@ -381,6 +381,11 @@ bool hub_view_needs_beforeunload_check(View const* view)
     return view->needs_beforeunload_check();
 }
 
+bool hub_view_confirm_extension_close(View* view)
+{
+    return view && WebView::ExtensionTabs::confirm_tab_close(*view);
+}
+
 void hub_view_session_history_traversal_items(View* view, i32 direction, void* reply)
 {
     if (view)

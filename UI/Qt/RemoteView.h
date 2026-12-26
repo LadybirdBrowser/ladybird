@@ -210,6 +210,7 @@ public:
     void request_close() { HubConnection::the().async_view_request_close(view_id()); }
     void request_close_preflight(Function<void(bool)> on_complete);
     bool needs_beforeunload_check() const;
+    bool confirm_extension_close();
     u64 add_navigation_listener(NavigationListener);
     void set_compositor_layer_hidden(u64 layer_id, bool hidden);
     void set_selected_compositor_layers(Vector<u64> layer_ids);

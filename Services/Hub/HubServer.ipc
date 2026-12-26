@@ -158,6 +158,7 @@ endpoint HubServer
     terminate_process(u64 child_id) => (bool terminated)
 
     view_needs_beforeunload_check(u64 view_id) => (bool needs_check)
+    view_confirm_extension_close(u64 view_id) => (bool confirmed)
     view_session_history_traversal_items(u64 view_id, i32 direction) => (Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> items)
     view_session_history_snapshot(u64 view_id) => (Optional<WebView::SessionHistorySnapshot> snapshot)
     view_restore_session_history_from_snapshot(u64 view_id, WebView::SessionHistorySnapshot snapshot) => (bool restored)
