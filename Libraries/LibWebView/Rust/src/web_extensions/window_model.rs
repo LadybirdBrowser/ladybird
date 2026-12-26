@@ -103,6 +103,7 @@ pub struct Window {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     WindowCreated(u64),
+    WindowBoundsChanged(u64),
     TabCreated(u64),
     TabRemoved {
         tab_id: u64,
@@ -463,9 +464,10 @@ impl WindowModel {
     /// Whether the event is of a private tab or window. One of focus is private if the window that has it is.
     pub fn is_private_event(&self, event: &Event) -> bool {
         match *event {
-            Event::WindowCreated(id) | Event::WindowRemoved(id) | Event::FocusChanged(Some(id)) => {
-                self.private_windows.contains(&id)
-            }
+            Event::WindowCreated(id)
+            | Event::WindowBoundsChanged(id)
+            | Event::WindowRemoved(id)
+            | Event::FocusChanged(Some(id)) => self.private_windows.contains(&id),
             Event::FocusChanged(None) => false,
             Event::TabCreated(tab_id)
             | Event::TabRemoved { tab_id, .. }
@@ -801,8 +803,12 @@ impl WindowModel {
         let old = &self.derived;
         let mut events = Vec::new();
         for window in &new.windows {
-            if !old.has_window(window.id) {
-                events.push(Event::WindowCreated(window.id));
+            match old.windows.iter().find(|previous| previous.id == window.id) {
+                None => events.push(Event::WindowCreated(window.id)),
+                Some(previous) if previous.bounds != window.bounds => {
+                    events.push(Event::WindowBoundsChanged(window.id));
+                }
+                _ => {}
             }
         }
         for (id, _) in &new.tabs {

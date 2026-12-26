@@ -1,4 +1,7 @@
 moved into a window: from position 0, to position 0
+bounds changes: 0,0,650,410 then -20,50,650,410
+last bounds match: true
+tabs in a bounds change: undefined
 getAll with a bad window type: error: unknown is not a window type
 get with a bad window type: error: unknown is not a window type
 new foreground tab: in the window true, index 1, active true
