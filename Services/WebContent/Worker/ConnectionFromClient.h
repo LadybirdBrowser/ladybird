@@ -142,6 +142,7 @@ private:
     void finish_shutdown();
 
     RefPtr<WorkerHost> m_worker_host;
+    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> m_pending_script_controller;
     RefPtr<Requests::Request> m_script_request;
     RefPtr<Web::ServiceWorker::ResponseBodyReader> m_script_body_reader;
     RefPtr<ServiceWorkerHost> m_service_worker_host;
