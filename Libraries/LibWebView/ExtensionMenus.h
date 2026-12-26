@@ -14,8 +14,7 @@
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
-// The Hub's side of the menus API of extensions, also called contextMenus: which items of extensions a context menu of a
-// tab shows, and what a click on one of them does.
+// The Hub's side of the menus API of extensions, also called contextMenus.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
 namespace WebView::ExtensionMenus {
 

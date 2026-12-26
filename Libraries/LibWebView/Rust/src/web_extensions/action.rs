@@ -5,8 +5,7 @@
  */
 
 //! The Hub's side of the action API: what the toolbar button of an extension shows, and what a click on it does, as
-//! the extension changes it. Manifest V3 calls the API action, and Manifest V2 calls it browserAction, or pageAction
-//! for a page action, which has no badge and shows only for the tabs that the extension shows it for.
+//! the extension changes it. A page action has no badge and shows only for the tabs the extension shows it for.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
@@ -41,14 +40,13 @@ pub const MAX_ICON_SIZE: u32 = 128;
 /// The most images of different sizes that one call of setIcon() gives.
 const MAX_ICON_IMAGES: usize = 16;
 
-/// The name of the API of the extension's toolbar button, if it has one: action in Manifest V3, and browserAction or
-/// pageAction in Manifest V2.
+/// The name of the API of the extension's toolbar button, if it has one.
 pub fn namespace_of(manifest: &Manifest) -> Option<&'static str> {
     let action = manifest.browser_action.as_ref()?;
-    Some(if manifest.manifest_version >= 3 {
-        "action"
-    } else if action.is_page_action {
+    Some(if action.is_page_action {
         "pageAction"
+    } else if manifest.manifest_version >= 3 {
+        "action"
     } else {
         "browserAction"
     })

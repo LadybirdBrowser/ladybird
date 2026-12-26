@@ -1,6 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Action test extension",
+    "page_action": { "default_title": "Page" },
     "optional_permissions": ["cookies"],
     "version": "1.0",
     "background": {

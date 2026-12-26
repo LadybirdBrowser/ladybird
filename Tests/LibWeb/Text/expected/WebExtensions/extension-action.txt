@@ -1,4 +1,5 @@
 title: "Action"
+page title: Page, shown: false
 title of the tab: "Tab"
 global title: "Global"
 badge: "7"

@@ -1,0 +1,6 @@
+items on the web page: 0
+items in another extension's frame: 0
+link target: Target
+open popup: ""
+items in the popup: Exact, Path, Any
+selection: Selected text
