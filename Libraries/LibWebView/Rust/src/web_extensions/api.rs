@@ -546,7 +546,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The filter of a listener may have many URL filters.
         ("webNavigation", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webNavigation", "removeListener" | "getFrame" | "getAllFrames") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("idle", "queryState") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("idle", "queryState" | "setDetectionInterval" | "addListener" | "removeListener") => {
+            Some(SMALL_ARGUMENTS_LENGTH)
+        }
         ("management", "getSelf" | "getAll" | "get") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The URLs of tabs, and the patterns of a query, may be long.
         ("tabs", "query" | "create" | "update") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),

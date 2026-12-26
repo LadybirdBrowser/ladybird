@@ -1896,7 +1896,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     if (namespace_name == "idle"sv) {
-        ExtensionIdle::query_state(*extension, move(reply), arguments_json);
+        ExtensionIdle::handle_request(*extension, document_id, move(reply), function_name, arguments_json);
         return;
     }
 

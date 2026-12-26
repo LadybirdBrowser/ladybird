@@ -257,7 +257,7 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
-    // The Hub sends the events of tabs and windows only to the documents that listen to them, by their qualified names.
+    // The Hub sends these events only to the documents that listen to them, by their qualified names.
     const tabsEventNames = [
         "onCreated",
         "onUpdated",
@@ -270,7 +270,7 @@
         "onHighlighted",
     ];
     const windowsEventNames = ["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"];
-    const hubEventNames = [];
+    const hubEventNames = [["idle", "onStateChanged"]];
     for (let i = 0; i < tabsEventNames.length; ++i)
         call(ArrayPrototypePush, hubEventNames, ["tabs", tabsEventNames[i]]);
     for (let i = 0; i < windowsEventNames.length; ++i)
@@ -347,7 +347,7 @@
         };
     }
 
-    const tabsEvents = new MapConstructor();
+    const hubEvents = new MapConstructor();
     for (let i = 0; i < hubEventNames.length; ++i) {
         const namespace = hubEventNames[i][0];
         const eventName = hubEventNames[i][1];
@@ -355,8 +355,8 @@
             call(PromisePrototypeThen, request(namespace, functionName, [eventName]), undefined, error =>
                 call(consoleError, console, `${namespace}.${eventName}.${functionName}(): ${errorMessage(error)}`)
             );
-        const tabsEvent = makeEvent(tellHub, eventName === "onUpdated" ? wrapTabUpdateListener : null);
-        call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
+        const hubEvent = makeEvent(tellHub, eventName === "onUpdated" ? wrapTabUpdateListener : null);
+        call(MapPrototypeSet, hubEvents, `${namespace}.${eventName}`, hubEvent);
     }
 
     function callListener(listener, argumentsForListener) {
@@ -1712,9 +1712,9 @@
             dispatchStorageChange(json);
             return;
         }
-        if (call(StringPrototypeStartsWith, text, "tabs.") || call(StringPrototypeStartsWith, text, "windows.")) {
-            const tabsEvent = call(MapPrototypeGet, tabsEvents, text);
-            if (tabsEvent !== undefined) dispatchJSONEvent(tabsEvent, json);
+        const hubEvent = call(MapPrototypeGet, hubEvents, text);
+        if (hubEvent !== undefined) {
+            dispatchJSONEvent(hubEvent, json);
             return;
         }
         if (text !== "runtime.onMessage" && text !== "runtime.onUserScriptMessage") {
@@ -3133,9 +3133,12 @@
             api.idle = {
                 queryState: hubFunctions("idle")("queryState", args => [detectionInterval("queryState", args)]),
                 setDetectionInterval(...args) {
-                    detectionInterval("setDetectionInterval", args);
+                    const seconds = detectionInterval("setDetectionInterval", args);
+                    call(PromisePrototypeThen, request("idle", "setDetectionInterval", [seconds]), undefined, error =>
+                        call(consoleError, console, `idle.setDetectionInterval(): ${errorMessage(error)}`)
+                    );
                 },
-                onStateChanged: makeEvent().event,
+                onStateChanged: call(MapPrototypeGet, hubEvents, "idle.onStateChanged").event,
             };
         }
 
@@ -3542,7 +3545,7 @@
             tabs.show = tabsFunction("show", args => args, nothing, isChrome);
         }
         for (let i = 0; i < tabsEventNames.length; ++i)
-            tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, `tabs.${tabsEventNames[i]}`).event;
+            tabs[tabsEventNames[i]] = call(MapPrototypeGet, hubEvents, `tabs.${tabsEventNames[i]}`).event;
         // NB: This never fires: a tab keeps its ID.
         const inertTabsEvents = ["onReplaced"];
         if (bootstrap.manifest.manifest_version === 2)
@@ -3582,7 +3585,7 @@
         }
         api.tabs = tabs;
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
-        const windowsEvent = name => call(MapPrototypeGet, tabsEvents, `windows.${name}`).event;
+        const windowsEvent = name => call(MapPrototypeGet, hubEvents, `windows.${name}`).event;
         api.windows = {
             WINDOW_ID_NONE: -1,
             WINDOW_ID_CURRENT: windowIdCurrent,
