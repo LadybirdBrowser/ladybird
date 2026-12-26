@@ -106,7 +106,7 @@ pub(crate) fn fork_candidates<T: Copy>(
     let mut boxes = 0;
     let mut sizeable_jobs = 0;
     for &item in &candidates {
-        let counted = boxes_in_subtree_up_to(arena, root_of(item), limit);
+        let counted = work_in_subtree_up_to(arena, root_of(item), limit);
         boxes += counted;
         sizeable_jobs += usize::from(counted >= BOXES_COUNTED_PER_JOB);
         if boxes >= threshold || (on_style_layout_thread && sizeable_jobs >= 2) {
@@ -360,13 +360,22 @@ fn style_layout_pool(pass: &LayoutPass<'_>) -> Option<std::sync::Arc<rayon::Thre
         .with_style_store(crate::css::style::RetainedState::started_style_layout_pool)
 }
 
-pub(super) fn boxes_in_subtree_up_to(arena: &LayoutNodeArena, root: Node, limit: usize) -> usize {
+/// About how much work laying out the subtree of `root` is, in boxes, counting no further than `limit`. Long text takes
+/// as much time as many boxes.
+pub(super) fn work_in_subtree_up_to(arena: &LayoutNodeArena, root: Node, limit: usize) -> usize {
+    const CODE_UNITS_PER_BOX: usize = 64;
+
     let mut counted = 0;
     let mut current = Some(root);
     while let Some(node) = current {
         counted += 1;
+        if node_facts::kind_is_text(arena.data(node).kind.get())
+            && let Some(content) = arena.text_content(node)
+        {
+            counted += content.text.len() / CODE_UNITS_PER_BOX;
+        }
         if counted >= limit {
-            break;
+            return limit;
         }
         current = arena.next_node_in_layout_subtree_in_pre_order(root, node);
     }
