@@ -22,3 +22,6 @@ after closing original: 456
 reopened: 123
 other extension after reopening: {"value":"other"}
 after forgetting: 456
+closed window: true
+reopened window: first
+other extension in reopened window: second

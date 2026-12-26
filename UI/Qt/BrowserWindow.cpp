@@ -1537,17 +1537,30 @@ void BrowserWindow::close_tab_without_keeping_it(int index)
     (void)close_tab(index, SessionStore::KeepForReopening::No);
 }
 
-static RefPtr<SavedTabValues> keep_tab_values(Tab& tab)
+static RefPtr<SavedSessionValues> keep_session_values(u64 source, bool is_window)
 {
     auto* hub = HubConnection::the_if_connected();
-    if (!hub || !tab.is_loaded() || !has_loaded_extensions())
+    if (!hub || !has_loaded_extensions())
         return nullptr;
-    auto source = tab.view().view_id();
-    hub->async_extension_keep_tab_values(source);
-    return adopt_ref(*new SavedTabValues([source](Optional<u64> destination) {
+    hub->async_extension_keep_session_values(source, is_window);
+    return adopt_ref(*new SavedSessionValues([source, is_window](Optional<u64> destination) {
         if (auto* connection = HubConnection::the_if_connected())
-            connection->async_extension_release_tab_values(source, destination);
+            connection->async_extension_release_session_values(source, is_window, destination);
     }));
+}
+
+static RefPtr<SavedSessionValues> keep_tab_values(Tab& tab)
+{
+    if (!tab.is_loaded())
+        return nullptr;
+    return keep_session_values(tab.view().view_id(), false);
+}
+
+void BrowserWindow::restore_extension_values(SavedSessionValues& values)
+{
+    // Give the Hub the window's key before the first tab makes the window visible to extensions.
+    report_window_to_hub();
+    values.restore(hub_window_key());
 }
 
 bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening, CloseForExtension for_extension)
@@ -1578,7 +1591,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
     if (stop_downloads && m_tabs_container->count() == 1)
         stop_downloads();
     // Save extension values before reporting the removal of the view to the Hub.
-    RefPtr<SavedTabValues> extension_values;
+    RefPtr<SavedSessionValues> extension_values;
     if (keep_for_reopening == SessionStore::KeepForReopening::Yes && tab->session_tab_id().has_value())
         extension_values = keep_tab_values(*tab);
     {
@@ -3138,12 +3151,13 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             .window_id = *m_session_window_id,
             .active_tab_index = active_tab_index,
             .closed_at = UnixDateTime::now(),
+            .extension_values = keep_session_values(hub_window_key(), true),
         };
         for (int i = 0; i < m_tabs_container->count(); ++i) {
             auto* tab = m_tabs_container->tab(i);
             if (auto id = tab->session_tab_id(); id.has_value()) {
                 if (auto values = keep_tab_values(*tab))
-                    closing.extension_values.set(*id, AK::move(values));
+                    closing.tab_extension_values.set(*id, AK::move(values));
             }
         }
         if (auto result = session().window_closing(AK::move(closing)); result.is_error())

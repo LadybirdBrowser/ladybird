@@ -518,8 +518,8 @@ interface Internals {
     // "history-remove" with {url} removes the page.
     // "bookmarks-set" takes {extension, items}.
     // "sessions-close" with {extension, url, time} records a closed tab for the extension with that ID.
-    // "sessions-keep-tab" with {source} saves the tab's extension values before closing it.
-    // "sessions-release-tab" with {source, destination?} restores them to another tab or forgets them.
+    // "sessions-keep-values" with {source, window?} saves a tab or window's extension values before close.
+    // "sessions-release-values" with {source, window?, destination?} restores or forgets those values.
     // Resolves with the empty string, or with why it could not.
     Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);
     // How many speculative connections, lookups and prefetches this process made so far.

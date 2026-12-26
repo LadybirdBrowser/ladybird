@@ -2110,8 +2110,8 @@ impl Internals {
             "history-remove",
             "bookmarks-set",
             "sessions-close",
-            "sessions-keep-tab",
-            "sessions-release-tab",
+            "sessions-keep-values",
+            "sessions-release-values",
         ]
         .iter()
         .any(|known| action == *known)

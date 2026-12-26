@@ -4195,31 +4195,56 @@ pub extern "C" fn web_extensions_extension_duplicate_tab_values(
     });
 }
 
-/// Keep a closed tab's values until the UI restores it or drops it from the recently closed list.
+/// Keep the session values until the UI restores the entry or drops it from the recently closed list.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_extensions_extension_keep_tab_values(extension: &mut FfiExtension, source: u64) {
+pub extern "C" fn web_extensions_extension_keep_session_values(
+    extension: &mut FfiExtension,
+    model: &WindowModel,
+    source: u64,
+    is_window: bool,
+) {
     abort_on_panic(|| {
-        if let Some(values) = &mut extension.tabs.session_values {
+        let Some(values) = &mut extension.tabs.session_values else {
+            return;
+        };
+        if is_window {
+            if let Some(id) = model.reported_window_id(source) {
+                values.transfer(sessions::Target::Window(id), sessions::Target::ClosedWindow(source));
+            }
+        } else {
             values.transfer(sessions::Target::Tab(source), sessions::Target::ClosedTab(source));
         }
     });
 }
 
-/// A destination of zero means the tab won't be reopened.
+/// A destination of zero means the entry won't be reopened.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_extensions_extension_release_tab_values(
+pub extern "C" fn web_extensions_extension_release_session_values(
     extension: &mut FfiExtension,
+    model: &WindowModel,
     source: u64,
+    is_window: bool,
     destination: u64,
 ) {
     abort_on_panic(|| {
-        if let Some(values) = &mut extension.tabs.session_values {
-            let from = sessions::Target::ClosedTab(source);
-            if destination == 0 {
-                values.forget(from);
-            } else {
-                values.transfer(from, sessions::Target::Tab(destination));
-            }
+        let Some(values) = &mut extension.tabs.session_values else {
+            return;
+        };
+        let (from, to) = if is_window {
+            (
+                sessions::Target::ClosedWindow(source),
+                model.reported_window_id(destination).map(sessions::Target::Window),
+            )
+        } else {
+            (
+                sessions::Target::ClosedTab(source),
+                (destination != 0).then_some(sessions::Target::Tab(destination)),
+            )
+        };
+        if let Some(to) = to {
+            values.transfer(from, to);
+        } else {
+            values.forget(from);
         }
     });
 }

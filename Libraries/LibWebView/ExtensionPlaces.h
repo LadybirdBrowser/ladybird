@@ -76,10 +76,10 @@ WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&);
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();
 
-// The UI holds only the former view ID. Keep the values with each extension so unloading
-// it or revoking its sessions permission also releases the values of closed tabs.
-WEBVIEW_API void keep_tab_values(u64 source);
-WEBVIEW_API void release_tab_values(u64 source, Optional<u64> destination);
+// The UI holds only the former view ID or window key. Keep the values with each extension
+// so unloading it or revoking its sessions permission also releases the saved values.
+WEBVIEW_API void keep_session_values(u64 source, bool is_window);
+WEBVIEW_API void release_session_values(u64 source, bool is_window, Optional<u64> destination);
 
 // Make one checked edit to the current tree. Return the item or an error as JSON.
 WEBVIEW_API String edit_bookmarks(BookmarkStore&, String const& edit_json);

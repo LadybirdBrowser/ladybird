@@ -116,8 +116,8 @@ EXTENSION_PLACES_METHODS = {
     "history_title_changed",
     "history_pages_removed",
     "closed_tabs_changed",
-    "extension_keep_tab_values",
-    "extension_release_tab_values",
+    "extension_keep_session_values",
+    "extension_release_session_values",
 }
 
 CUSTOM_VIEW_CALLS = {

@@ -24,6 +24,7 @@ pub(super) enum Target {
     // A closed tab has no API ID. The UI holds its previous view ID until the entry is reopened or discarded.
     ClosedTab(u64),
     Window(u64),
+    ClosedWindow(u64),
 }
 
 /// Charge both open and recently closed tabs to the same quota, independent of storage.session.

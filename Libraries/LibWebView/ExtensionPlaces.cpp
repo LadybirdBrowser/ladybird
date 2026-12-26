@@ -394,18 +394,18 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         done(IPC::ReplyError::PeerDisconnected);
 }
 
-void keep_tab_values(u64 source)
+void keep_session_values(u64 source, bool is_window)
 {
     for (auto const& extension : Application::extension_registry().extensions())
-        extension->keep_tab_values(source);
+        extension->keep_session_values(source, is_window);
 }
 
-void release_tab_values(u64 source, Optional<u64> destination)
+void release_session_values(u64 source, bool is_window, Optional<u64> destination)
 {
-    if (destination.has_value() && !ViewImplementation::find_view_by_id(*destination).has_value())
+    if (!is_window && destination.has_value() && !ViewImplementation::find_view_by_id(*destination).has_value())
         destination.clear();
     for (auto const& extension : Application::extension_registry().extensions())
-        extension->release_tab_values(source, destination);
+        extension->release_session_values(source, is_window, destination);
 }
 
 void closed_tabs_changed()
@@ -460,14 +460,15 @@ String play_ui_for_testing(StringView action, StringView json)
     if (parsed.is_error() || !parsed.value().is_object())
         return "Invalid JSON"_string;
     auto const& object = parsed.value().as_object();
-    if (action.is_one_of("sessions-keep-tab"sv, "sessions-release-tab"sv)) {
+    if (action.is_one_of("sessions-keep-values"sv, "sessions-release-values"sv)) {
         auto source = object.get_u64("source"sv);
         if (!source.has_value())
-            return "Invalid source tab"_string;
-        if (action == "sessions-keep-tab"sv)
-            keep_tab_values(*source);
+            return "Invalid source"_string;
+        auto is_window = object.get_bool("window"sv).value_or(false);
+        if (action == "sessions-keep-values"sv)
+            keep_session_values(*source, is_window);
         else
-            release_tab_values(*source, object.get_u64("destination"sv));
+            release_session_values(*source, is_window, object.get_u64("destination"sv));
         return {};
     }
     if (action == "bookmarks-set"sv) {
