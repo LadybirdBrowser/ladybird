@@ -17,7 +17,9 @@ getManifest: Basic test extension
 content script URLs: moz-extension://c0ffee00-0000-4000-8000-000000000001/content/end.js, moz-extension://c0ffee00-0000-4000-8000-000000000001/content/style.css
 port: from a content script, sender tab object
 port and message from same document: true
+sender lifecycle: message active, port active
 frame sender: url true, frameId true
+frame lifecycle: active
 distinct documents: true
 new document after navigation: true
 missing message: true

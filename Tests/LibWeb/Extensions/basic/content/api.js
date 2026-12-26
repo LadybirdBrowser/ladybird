@@ -85,12 +85,14 @@
         const port = browser.runtime.connect({ name: "echo:content script" });
         const echoed = new Promise(resolve => port.onMessage.addListener(resolve));
         port.postMessage("from a content script");
-        const { echo: portEcho, senderTab, senderDocumentId } = await echoed;
+        const { echo: portEcho, senderTab, senderDocumentId, senderLifecycle } = await echoed;
         report(`port: ${portEcho}, sender tab ${senderTab}`);
         report(`port and message from same document: ${senderDocumentId === sender.documentId}`);
+        report(`sender lifecycle: message ${sender.documentLifecycle}, port ${senderLifecycle}`);
         port.disconnect();
     } else {
         report(`frame sender: url ${sender.url === location.href}, frameId ${sender.frameId > 0}`);
+        report(`frame lifecycle: ${sender.documentLifecycle}`);
     }
     window.top.opener.postMessage(
         { url: location.href, script: "api", lines, tabId: sender.tab.id, documentId: sender.documentId },

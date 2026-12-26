@@ -32,5 +32,6 @@
     );
     const [background] = await browser.runtime.getContexts({ contextTypes: ["BACKGROUND"] });
     lines.push(`background document matches context: ${back.documentId === background.documentId}`);
+    lines.push(`sender lifecycle: tab ${sender.documentLifecycle}, background ${back.documentLifecycle}`);
     parent.postMessage(lines, "*");
 })();
