@@ -952,7 +952,10 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
             fallback_url = WebView::display_url_for_session_history_entry(*top_level_entry);
     }
 
+    auto batch = batch_reports_to_hub();
     auto& duplicate = create_new_tab(activate_tab, TabLocation::after_tab(source_tab));
+    if (auto source_id = source_tab.last_view_id(); !history_step.has_value() && source_id.has_value())
+        HubConnection::the().async_view_copy_tab_state_from(duplicate.view().view_id(), *source_id, !source_tab.is_loaded());
     if (!history.has_value() || duplicate.view().restore_session_history_from_snapshot(history.release_value()).is_error())
         duplicate.navigate(fallback_url);
 }
