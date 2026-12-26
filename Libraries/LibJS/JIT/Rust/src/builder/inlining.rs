@@ -726,7 +726,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// Whether a direct or native call takes its operands `inputs` as the
-    /// inputs of its node in registers.
+    /// inputs of its node in registers or as constants.
     fn call_takes_inputs(&self, inputs: &[Operand]) -> bool {
         !self.function.is_virtual()
             && inputs.len() <= crate::codegen::DIRECT_CALL_MAX_INPUTS
