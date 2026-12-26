@@ -144,6 +144,7 @@ pub extern "C" fn rust_dom_build_xml_document(
     let data = data.as_slice();
     // NB: No encoding has the empty string as a label.
     let encoding = determine_xml_encoding(data, Some(content_encoding.as_slice()));
+    parser::set_document_encoding(document, encoding);
     let Some(source) = decode_xml(data, encoding) else {
         convert_to_xml_error_document(
             &mut main_thread,
