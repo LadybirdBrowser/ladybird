@@ -7,7 +7,10 @@ discarded: false,true,true, requests: 2
 no history target: false,true,true, requests: 2
 kept: true, Load 1, muted: true, index: 1
 removed: 0
+frames while unloaded: null
+old document: null
 reload: Load 2, discarded: false,false,true
+frames after reload: 2
 state after reload: first,9,42
 scroll after reload: 350
 site zoom: 1.25, discarded: false,false,true

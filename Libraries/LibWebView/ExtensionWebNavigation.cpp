@@ -516,9 +516,17 @@ void handle_frames_request(Extension const& extension, ExtensionAPIReply reply, 
         }
     }
     Vector<ExtensionFrame> frames;
+    bool discarded = false;
     auto collect_frames = [&](ViewImplementation& view) {
         if (!ExtensionTabs::is_tab_of(extension, view) || !view.has_traversable())
             return IterationDecision::Continue;
+        // An unloaded tab is still a valid tab ID for argument checking, but has no live
+        // documents. Skip it altogether when looking up a document across all tabs.
+        if (view.is_discarded()) {
+            if (!tab_id.has_value())
+                return IterationDecision::Continue;
+            discarded = true;
+        }
         return view.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             auto id = Web::WebExtensions::document_id_for_api(navigable.active_document().id());
             if (document_id.has_value() && !document_id->bytes_as_string_view().equals_ignoring_ascii_case(id))
@@ -546,7 +554,7 @@ void handle_frames_request(Extension const& extension, ExtensionAPIReply reply, 
     }
     auto answer = extension.handle_web_navigation_frames_request(function_name, arguments_json, frames);
     if (answer.kind == ExtensionAPIAnswer::Kind::Result)
-        reply({}, move(answer.value));
+        reply({}, discarded ? "null"_string : move(answer.value));
     else
         reply(move(answer.value), {});
 }

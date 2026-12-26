@@ -47,6 +47,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
 
         await run(second, "scrollTo(0, 250); sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
+        const { documentId } = await browser.webNavigation.getFrame({ tabId: first, frameId: 0 });
         // Let the setup entries finish before the bounded wait for discard starts.
         const prepareHistory = `
             sessionStorage.name = 'first';
@@ -78,8 +79,12 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         lines.push(`removed: ${removed.filter(id => ids.includes(id)).length}`);
         if (!tab.discarded || !(await tabs.get(second)).discarded) return;
 
+        const { webNavigation } = browser;
+        lines.push(`frames while unloaded: ${await webNavigation.getAllFrames({ tabId: first })}`);
+        lines.push(`old document: ${await webNavigation.getFrame({ documentId })}`);
         const reloaded = await load(first, () => tabs.reload(first));
         lines.push(`reload: ${reloaded.title}, discarded: ${await state()}`);
+        lines.push(`frames after reload: ${(await webNavigation.getAllFrames({ tabId: first })).length}`);
         const details = await run(first, "[sessionStorage.name, history.length, history.state?.number]");
         lines.push(`state after reload: ${details}`);
         lines.push(`scroll after reload: ${await run(first, "scrollY")}`);
