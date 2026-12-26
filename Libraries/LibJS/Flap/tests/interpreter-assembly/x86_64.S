@@ -5937,12 +5937,12 @@ asm_handler_Call:
     cmp rdx, rdi
     jb .Lasm_Call.ssa_block_34
 .Lasm_Call.ssa_block_33:
-    mov r14, QWORD PTR [rsi + 40]
-    test r14, r14
-    jz .Lasm_Call.assert_failure_5
     mov rcx, QWORD PTR [rbp - 48]
     mov QWORD PTR [rcx], rax
     lea rbx, [rax + 136]
+    mov r14, QWORD PTR [rsi + 40]
+    test r14, r14
+    jz .Lasm_Call.assert_failure_5
     mov r13d, 0
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -12115,12 +12115,12 @@ asm_handler_GetById_cold:
     cmp rcx, rsi
     jb .Lasm_GetById.ssa_block_90
 .Lasm_GetById.ssa_block_89:
-    mov r14, QWORD PTR [rdx + 40]
-    test r14, r14
-    jz .Lasm_GetById.assert_failure_12
     mov rcx, QWORD PTR [rbp - 48]
     mov QWORD PTR [rcx], rax
     lea rbx, [rax + 136]
+    mov r14, QWORD PTR [rdx + 40]
+    test r14, r14
+    jz .Lasm_GetById.assert_failure_12
     mov r13d, 0
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
