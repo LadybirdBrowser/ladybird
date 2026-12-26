@@ -206,8 +206,10 @@ bool WebContentClient::has_hosted_only_tabs_like(CanonicalDocument const& docume
         && m_hosted_tabs_are_origin_keyed == document.relevant_global_object().agent().agent_cluster_is_origin_keyed();
 }
 
-bool WebContentClient::has_hosted_only_tabs_unlike(CanonicalDocument const& document) const
+bool WebContentClient::has_hosted_documents_unlike(CanonicalDocument const& document) const
 {
+    if (m_has_hosted_more_than_tabs_of_one_origin)
+        return true;
     // NB: The user may want no tabs to share a process, which makes every other tab unlike the tabs of a process.
     if (Application::the().tab_processes() == TabProcesses::PerTab)
         return m_origin_of_hosted_tabs.has_value();
