@@ -3455,7 +3455,7 @@ impl<'a> SyntaxParseBuilder<'a> {
         Some((list, ordinal))
     }
 
-    fn rule_descriptors(children: &[ParsedRuleChild], kind: ParsedRuleKind) -> Option<StaticArc<DescriptorBlockData>> {
+    fn merged_descriptors(children: &[ParsedRuleChild]) -> Option<StaticArc<DescriptorBlockData>> {
         // NB: A single list's block is shared as is; the descriptors are merged only once a second list appends.
         let mut first: Option<&StaticArc<DescriptorBlockData>> = None;
         let mut merged: Option<Vec<DescriptorData>> = None;
@@ -3476,12 +3476,16 @@ impl<'a> SyntaxParseBuilder<'a> {
                 append_collected_descriptor(merged, descriptor.clone());
             }
         }
-        let data = match merged {
+        match merged {
             Some(merged) => Some(StaticArc::new(DescriptorBlockData {
                 descriptors: merged.into_iter().collect(),
             })),
             None => first.cloned(),
-        };
+        }
+    }
+
+    fn rule_descriptors(children: &[ParsedRuleChild], kind: ParsedRuleKind) -> Option<StaticArc<DescriptorBlockData>> {
+        let data = Self::merged_descriptors(children);
         if data.as_ref().is_none_or(|data| data.descriptors.is_empty())
             && !matches!(
                 kind,
@@ -4314,31 +4318,9 @@ pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> StaticAr
         _ => unreachable!("only these at-rules have a CSSOM block of descriptors"),
     };
     let parsed = parse_shared_block(text.into(), vec![context], Some(&ParseContext::default()), false);
-    // https://drafts.csswg.org/cssom/#parse-a-css-declaration-block
-    // 2. Let parsed declarations be a new empty list.
-    let mut descriptors: Option<StaticArc<DescriptorBlockData>> = None;
-    // 3. For each item declaration in declarations, follow these substeps:
-    for item in &parsed.items {
-        let ParsedRuleChild::Declarations(list) = item else {
-            continue;
-        };
-        let Some(block) = &list.descriptor_block else {
-            continue;
-        };
-        // 1. Let parsed declaration be the result of parsing declaration according to the appropriate CSS
-        //    specifications, dropping parts that are said to be ignored. If the whole declaration is dropped, let
-        //    parsed declaration be null.
-        // 2. If parsed declaration is not null, append it to parsed declarations.
-        // NB: Declaration-list items already own their parsed descriptors.
-        if let Some(descriptors) = &mut descriptors {
-            let data = StaticArc::make_mut(descriptors);
-            data.descriptors = data.descriptors.iter().chain(&block.descriptors).cloned().collect();
-        } else {
-            descriptors = Some(block.clone());
-        }
-    }
-    // 4. Return parsed declarations.
-    descriptors.unwrap_or_default()
+    // NB: Collect the parsed declarations just as for the original rule, including duplicates
+    //     on either side of a nested rule.
+    SyntaxParseBuilder::merged_descriptors(&parsed.items).unwrap_or_default()
 }
 
 /// Parses block contents into a Rust-owned arena.
