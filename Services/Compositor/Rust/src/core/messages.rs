@@ -34,10 +34,12 @@ use libcompositing_rust::display_list::replay::{
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize, BindPresentation,
     BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock,
+    ConnectVideoPresentation, ConnectWebContent, Crash, CreateContext, CreateContextResponse,
     CreatePresentationConnection, CreatePresentationConnectionResponse, CreateRemoteLayer, CreateRemoteLayerResponse,
-    DestroyRemoteLayer, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetDisplayMetadata,
-    SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange,
-    ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse,
+    DestroyRemoteLayer, DidRefreshDisplay, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
+    SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext,
+    SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot,
+    TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -45,6 +47,7 @@ use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown, TakeFrameSnapshot,
     TakeFrameSnapshotResponse,
 };
+use libcompositing_rust::ipc_types::compositor_web_content_client::messages::DidLoseCompositor;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, AnimatedImageStateForTesting,
     AnimatedImageStateForTestingResponse, ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting,
@@ -84,6 +87,7 @@ use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
     PinchEvent, ScrollRequest,
 };
+use libcore_rust::process::terminate_immediately;
 use libgfx_rust::{Color, FloatPoint, IntRect, IntSize};
 use libipc_rust::{DecodeError, DispatchError, EncodedMessage, EndpointMessage, Misbehavior};
 use std::io::Write;
@@ -1506,12 +1510,85 @@ impl compositor_presentation_server::Handler for MessagesFromPresentation<'_> {
     }
 }
 
+fn client_of_connection(web_content_connection_id: i32) -> WebContentClientId {
+    WebContentClientId(web_content_connection_id as u64)
+}
+
 pub struct MessagesFromControl<'a> {
-    pub core: &'a CompositorCore,
+    pub core: &'a mut CompositorCore,
     pub now: MonotonicTime,
 }
 
-impl compositor_control_server::Stub for MessagesFromControl<'_> {
+impl compositor_control_server::Handler for MessagesFromControl<'_> {
+    // The process serves the Browser alone.
+    fn peer_disconnected(&mut self) {
+        for client in self.core.display_list_chunk_stores.clients() {
+            self.core.host.post_to_web_content(client, DidLoseCompositor);
+        }
+        terminate_immediately(0);
+    }
+
+    fn set_font_service(&mut self, message: SetFontService) -> Result<(), Misbehavior> {
+        self.core.host.set_font_service(message);
+        Ok(())
+    }
+
+    fn connect_web_content(&mut self, message: ConnectWebContent) -> Result<(), Misbehavior> {
+        let client = client_of_connection(message.web_content_connection_id);
+        if self.core.host.connect_web_content(client, message.client) {
+            self.core.display_list_chunk_stores.register_client(client);
+        }
+        Ok(())
+    }
+
+    fn connect_video_presentation(&mut self, message: ConnectVideoPresentation) -> Result<(), Misbehavior> {
+        let client = client_of_connection(message.web_content_connection_id);
+        self.core.connect_video_presentation_of_client(client, message.end);
+        Ok(())
+    }
+
+    fn create_context(&mut self, message: CreateContext) -> Result<CreateContextResponse, Misbehavior> {
+        let client = client_of_connection(message.web_content_connection_id);
+        if self.core.display_list_chunk_stores.has_client(client) {
+            self.core
+                .host
+                .create_raster_targets_of_context(message.context_id, client);
+            self.core
+                .create_context(message.context_id, message.page_id, client, self.now);
+        } else {
+            ak::dbgln!(
+                "Compositor: Ignoring context {} for WebContent connection {}, which is already gone",
+                message.context_id.0,
+                message.web_content_connection_id
+            );
+        }
+        Ok(CreateContextResponse)
+    }
+
+    fn did_refresh_display(&mut self, message: DidRefreshDisplay) -> Result<(), Misbehavior> {
+        self.core
+            .raster()
+            .did_refresh_display(message.display_id, message.refresh_time, message.refresh_interval);
+        Ok(())
+    }
+
+    fn set_context_visibility(&mut self, message: SetContextVisibility) -> Result<(), Misbehavior> {
+        self.core
+            .set_visibility(message.context_id, message.visibility, self.now);
+        Ok(())
+    }
+
+    fn wait_for_earlier_messages(
+        &mut self,
+        _: WaitForEarlierMessages,
+    ) -> Result<WaitForEarlierMessagesResponse, Misbehavior> {
+        Ok(WaitForEarlierMessagesResponse)
+    }
+
+    fn crash(&mut self, _: Crash) -> Result<(), Misbehavior> {
+        panic!("The Browser asked for a crash of the Compositor");
+    }
+
     fn create_presentation_connection(
         &mut self,
         message: CreatePresentationConnection,
@@ -1528,7 +1605,7 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
     }
 
     fn connect_render_clock(&mut self, message: ConnectRenderClock) -> Result<(), Misbehavior> {
-        let client = WebContentClientId(message.web_content_connection_id as u64);
+        let client = client_of_connection(message.web_content_connection_id);
         self.core.connect_render_clock(client, message.client);
         Ok(())
     }
@@ -1538,7 +1615,7 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
         message: TakeScreenshot,
         reply: libipc_rust::Reply<TakeScreenshotResponse>,
     ) -> Result<(), Misbehavior> {
-        let client = WebContentClientId(message.web_content_connection_id as u64);
+        let client = client_of_connection(message.web_content_connection_id);
         self.core.request_screenshot(client, message.request_id, reply);
         Ok(())
     }

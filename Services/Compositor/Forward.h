@@ -16,7 +16,6 @@ class SkiaBackendContext;
 namespace Compositor {
 
 class CanvasHost;
-class ConnectionFromClient;
 class ConnectionFromWebContent;
 class CompositorState;
 class DisplayListRasterCache;

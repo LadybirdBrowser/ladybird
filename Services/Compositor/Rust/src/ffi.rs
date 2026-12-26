@@ -8,7 +8,7 @@
 //! loop only.
 
 use crate::core::animated_image::AnimatedImage;
-use crate::core::messages::{MessagesFromControl, MessagesFromWebContent};
+use crate::core::messages::MessagesFromWebContent;
 use crate::core::video_sinks::VideoSinks;
 use crate::core::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, WebContentClientId};
@@ -17,9 +17,8 @@ use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
-use libcompositing_rust::ipc_types::{
-    Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_web_content_server,
-};
+use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
+use libcompositing_rust::ipc_types::{Gfx_DrmRenderNode, Gfx_GpuDeviceIdentity, compositor_web_content_server};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatRect, IntSize};
@@ -73,21 +72,38 @@ pub unsafe extern "C" fn compositor_core_destroy(core: *mut CompositorCore) {
     drop(unsafe { Box::from_raw(core) });
 }
 
+/// Takes over the connection to the Browser that the process was started with, and tells the Browser of the GPU: its
+/// identity, which is empty where it has none to tell, and its render node. Answers false, and says why, without one.
+///
+/// # Safety
+///
+/// `core` must be the core from `compositor_core_create`, which is there for as long as the process.
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_create_context(
-    core: &mut CompositorCore,
-    context_id: u64,
-    has_page_id: bool,
-    page_id: u64,
-    web_content_client_id: u64,
-    now_nanoseconds: i64,
-) {
-    core.create_context(
-        CompositorContextId(context_id),
-        has_page_id.then_some(page_id),
-        WebContentClientId(web_content_client_id),
-        time(now_nanoseconds),
-    );
+pub unsafe extern "C" fn compositor_core_connect_to_browser(
+    core: *mut CompositorCore,
+    mach_server_name: ak::Span<'_, u8>,
+    gpu_device_identity: ak::Span<'_, u8>,
+    has_render_node: bool,
+    render_node_major: u32,
+    render_node_minor: u32,
+) -> bool {
+    let identity = gpu_device_identity.as_slice();
+    let gpu_device = GpuDeviceReported {
+        identity: (!identity.is_empty()).then(|| Gfx_GpuDeviceIdentity {
+            bytes: identity.to_vec(),
+        }),
+        render_node: has_render_node.then_some(Gfx_DrmRenderNode {
+            major: render_node_major,
+            minor: render_node_minor,
+        }),
+    };
+    let mach_server_name = String::from_utf8_lossy(mach_server_name.as_slice());
+    // SAFETY: The caller keeps the core, which C++ calls into on turns of the event loop only.
+    let result = unsafe { CompositorCore::connect_to_browser(core, &mach_server_name, gpu_device) };
+    if let Err(error) = &result {
+        ak::warnln!("Compositor: {error}");
+    }
+    result.is_ok()
 }
 
 #[unsafe(no_mangle)]
@@ -128,12 +144,6 @@ pub extern "C" fn compositor_core_gpu_work_finished(core: &CompositorCore, token
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_frame_ready_for_hand_off(core: &CompositorCore, token: u64, now_nanoseconds: i64) {
     core.frame_ready_for_hand_off(token, time(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_register_web_content_client(core: &CompositorCore, web_content_client_id: u64) {
-    core.display_list_chunk_stores
-        .register_client(WebContentClientId(web_content_client_id));
 }
 
 /// Whether a message of the CompositorWebContentServer endpoint is prepared on a worker thread before it is handled.
@@ -224,49 +234,6 @@ pub unsafe extern "C" fn compositor_core_handle_web_content_message(
     core.finish_message(time(now_nanoseconds));
 }
 
-/// Takes a message of the CompositorControlServer endpoint that is marked [RustReceiver].
-///
-/// # Safety
-///
-/// `message` must be one `IPC::RawMessage::hand_to_rust()` made.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_handle_control_message(
-    core: &CompositorCore,
-    message: RawMessage<'_>,
-    now_nanoseconds: i64,
-) {
-    let mut stub = MessagesFromControl {
-        core,
-        now: time(now_nanoseconds),
-    };
-    // SAFETY: The caller hands over a message of that endpoint.
-    unsafe {
-        message.hand_to(|bytes, attachments, reply_to| {
-            compositor_control_server::dispatch(&mut stub, bytes, attachments, reply_to)
-        });
-    };
-    core.finish_message(time(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_set_visibility(
-    core: &CompositorCore,
-    context_id: u64,
-    is_visible: bool,
-    now_nanoseconds: i64,
-) {
-    let visibility = if is_visible {
-        ContextVisibility::Visible
-    } else {
-        ContextVisibility::Hidden
-    };
-    core.set_visibility(
-        CompositorContextId(context_id),
-        visibility,
-        MonotonicTime::from_nanoseconds(now_nanoseconds),
-    );
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_timer_fired(core: &CompositorCore, timer_number: u64, now_nanoseconds: i64) {
     core.timer_fired(timer_number, MonotonicTime::from_nanoseconds(now_nanoseconds));
@@ -288,36 +255,6 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.forget_video_sinks_of_client(client);
     core.fail_screenshots_of_client(client);
     core.forget_render_clock_of_client(client);
-}
-
-/// Takes over the presentation-client end of the video presentation channel of the client.
-///
-/// # Safety
-///
-/// `core` must be the core from `compositor_core_create`, and the caller hands over the transport handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_connect_video_presentation(
-    core: *const CompositorCore,
-    web_content_client_id: u64,
-    transport: FfiTransportHandle,
-) {
-    // SAFETY: The caller hands over the transport handle.
-    let transport = match unsafe { transport_from_ffi(transport) } {
-        Ok(transport) => transport,
-        Err(error) => {
-            ak::dbgln!("Compositor: Could not take up a video presentation channel: {}", error);
-            return;
-        }
-    };
-    let client = WebContentClientId(web_content_client_id);
-    let effect_receiver = Box::new(move |effect| {
-        // SAFETY: The core owns the channel, which hands over its effects on turns of the event loop of its own, and
-        // none once the core is gone.
-        let core = unsafe { &*core };
-        core.apply_video_presentation_effect(client, effect, MonotonicTime::now());
-    });
-    // SAFETY: The caller passes the core, which is alive.
-    unsafe { &*core }.connect_video_presentation(client, transport, effect_receiver);
 }
 
 /// Takes over the end of a channel to the image decoder of the client.

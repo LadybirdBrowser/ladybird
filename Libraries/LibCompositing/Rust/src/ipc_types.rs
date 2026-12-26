@@ -56,6 +56,17 @@ pub struct SharedBitmap {
     pub alpha_type: u32,
 }
 
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub struct Gfx_GpuDeviceIdentity {
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub struct Gfx_DrmRenderNode {
+    pub major: u32,
+    pub minor: u32,
+}
+
 /// `Gfx::SharedImage` as C++ encoded it, which Rust hands on once.
 #[derive(Debug, Default)]
 pub struct Gfx_SharedImage {
@@ -163,6 +174,7 @@ include!(concat!(env!("OUT_DIR"), "/TextEditingCommand.rs"));
 include!(concat!(env!("OUT_DIR"), "/Types.rs"));
 include!(concat!(env!("OUT_DIR"), "/UIOverlays.rs"));
 
+include!(concat!(env!("OUT_DIR"), "/CompositorControlClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/CompositorControlServerEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/CompositorPresentationClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/CompositorPresentationServerEndpoint.rs"));

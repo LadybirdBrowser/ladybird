@@ -26,9 +26,11 @@
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ExportFormat.h>
+#include <LibGfx/Font/FontDatabase.h>
 #include <LibIPC/Encoder.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
+#include <LibIPC/TransportHandleFFI.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
 #include <core/SkSurface.h>
@@ -128,6 +130,15 @@ CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_co
 #endif
 }
 
+ErrorOr<void> CompositorState::connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const& gpu_device_identity, Optional<Gfx::DrmRenderNode> const& render_node)
+{
+    auto identity = gpu_device_identity.has_value() ? gpu_device_identity->bytes.bytes() : ReadonlyBytes {};
+    auto node = render_node.value_or({});
+    if (!RustFFI::compositor_core_connect_to_browser(m_core, mach_server_name.bytes(), identity, render_node.has_value(), node.major, node.minor))
+        return Error::from_string_literal("Could not take over the connection to the Browser");
+    return {};
+}
+
 static bool prepares_web_content_message(i32 message_id)
 {
     return RustFFI::compositor_core_prepares_web_content_message(message_id);
@@ -159,13 +170,6 @@ bool CompositorState::is_web_content_message_ready(WebContentClientId client_id,
         || RustFFI::compositor_core_has_prepared_web_content_message(m_core, client_id.value());
 }
 
-IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_control(IPC::RawMessage& message)
-{
-    return message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-        RustFFI::compositor_core_handle_control_message(m_core, raw_message, now_nanoseconds());
-    });
-}
-
 CompositorState::PresentedContext::PresentedContext(CompositorState const& state, ConnectionFromWebContent& web_content_client)
     : web_content_client(web_content_client)
     , page_painter_resources(state.m_skia_backend_context, raster_targets.fonts(), raster_targets.raster_cache(), &raster_targets.image_frames())
@@ -186,18 +190,10 @@ CompositorState::~CompositorState()
     RustFFI::compositor_core_destroy(m_core);
 }
 
-WebContentClientId CompositorState::register_web_content_client(ConnectionFromWebContent& client)
-{
-    // The Browser numbers the connections, and names one by its number.
-    WebContentClientId client_id { static_cast<u64>(client.client_id()) };
-    m_web_content_clients.set(client_id, &client);
-    RustFFI::compositor_core_register_web_content_client(m_core, client_id.value());
-    return client_id;
-}
-
 ConnectionFromWebContent* CompositorState::web_content_client_if_present(WebContentClientId client_id) const
 {
-    return m_web_content_clients.get(client_id).value_or(nullptr);
+    auto client = m_web_content_clients.find(client_id);
+    return client == m_web_content_clients.end() ? nullptr : client->value.ptr();
 }
 
 CompositorState::ContextOwnerCheckResult CompositorState::check_context_owner(Web::CompositorContextId context_id, WebContentClientId client)
@@ -245,14 +241,6 @@ Optional<Gfx::IntSize> CompositorState::read_image_frame_for_capture(WebContentC
     return {};
 }
 
-void CompositorState::create_context(Web::CompositorContextId context_id, Optional<u64> page_id, ConnectionFromWebContent& web_content_client)
-{
-    m_presented_contexts.ensure(context_id, [&] {
-        return make<PresentedContext>(*this, web_content_client);
-    });
-    RustFFI::compositor_core_create_context(m_core, context_id.value(), page_id.has_value(), page_id.value_or(0), web_content_client.web_content_client_id().value(), now_nanoseconds());
-}
-
 void CompositorState::destroy_context(Web::CompositorContextId context_id)
 {
     VERIFY(presented_context_if_present(context_id));
@@ -263,15 +251,6 @@ void CompositorState::destroy_context(Web::CompositorContextId context_id)
 bool CompositorState::describe_display_list_fonts(Web::CompositorContextId context_id, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, Compositing::RegisteredTypefaces const& registered_typefaces)
 {
     return presented_context(context_id).raster_targets.describe_display_list_fonts(fonts, registered_typefaces);
-}
-
-void CompositorState::connect_video_presentation(WebContentClientId client_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> const& end)
-{
-    auto handed_over = end.handle().hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
-        RustFFI::compositor_core_connect_video_presentation(m_core, client_id.value(), ffi_handle);
-    });
-    if (handed_over.is_error())
-        dbgln("Compositor: Could not take up a video presentation channel: {}", handed_over.error());
 }
 
 void CompositorState::connect_image_decoder(WebContentClientId client_id, IPC::ChannelEnd<ImageDecoderClientEndpoint> const& end)
@@ -304,14 +283,6 @@ bool CompositorState::register_still_image(ConnectionFromWebContent& client, Com
 void CompositorState::unregister_encoded_image(ConnectionFromWebContent& client, Compositing::ImageFrameResourceId id)
 {
     RustFFI::compositor_core_unregister_encoded_image(m_core, client.web_content_client_id().value(), id.value());
-}
-
-void CompositorState::set_context_visibility(Web::CompositorContextId context_id, Compositing::ContextVisibility visibility)
-{
-    if (!presented_context_if_present(context_id))
-        return;
-    dbgln_if(COMPOSITOR_DEBUG, "[Compositor] Context {} is {}", context_id, visibility == Compositing::ContextVisibility::Visible ? "visible" : "hidden");
-    RustFFI::compositor_core_set_visibility(m_core, context_id.value(), visibility == Compositing::ContextVisibility::Visible, now_nanoseconds());
 }
 
 void CompositorState::presented_bitmap_ready_to_paint(Web::CompositorContextId context_id, i32 bitmap_id)
@@ -729,12 +700,6 @@ VSyncScheduler& CompositorState::vsync_scheduler_for_display(Optional<u64> displ
     });
 }
 
-void CompositorState::did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval)
-{
-    if (auto scheduler = m_vsync_schedulers_by_display.get(display_id); scheduler.has_value())
-        (*scheduler)->did_refresh_display(refresh_time, refresh_interval);
-}
-
 namespace {
 
 struct ImageForRust {
@@ -808,6 +773,22 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             auto buffer = IPC::adopt_encoded_message(bytes, attachments);
             if (auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id }))
                 (void)client->post_message(buffer); },
+        .connect_web_content = [](void* host, u64 client_id, LadybirdIPCTransportHandle handle) {
+            WebContentClientId id { client_id };
+            IPC::ChannelEnd<CompositorWebContentServerEndpoint> end { IPC::transport_handle_from_ffi(handle) };
+            auto connection = end.connect<ConnectionFromWebContent>(state_of(host), id);
+            if (connection.is_error()) {
+                dbgln("Compositor: Could not take up a WebContent connection: {}", connection.error());
+                return false;
+            }
+            state_of(host).m_web_content_clients.set(id, connection.release_value());
+            return true; },
+        .set_font_service = [](void*, LadybirdIPCTransportHandle handle, Core::Handle::NativeType catalog, u64 catalog_size, u64 generation) {
+            IPC::ChannelEnd<FontClientEndpoint> end { IPC::transport_handle_from_ffi(handle) };
+            MUST(Gfx::FontDatabase::install_font_service(end, IPC::File::adopt_handle(Core::Handle::adopt(catalog)), catalog_size, generation)); },
+        .create_raster_targets_of_context = [](void* host, u64 context_id, u64 client_id) {
+            auto& state = state_of(host);
+            state.m_presented_contexts.set(Web::CompositorContextId { context_id }, make<PresentedContext>(state, *state.web_content_client_if_present(WebContentClientId { client_id }))); },
         .set_timer = [](void* host, u64 timer_number, i64 delay_nanoseconds) {
             auto& state = state_of(host);
             auto delay = AK::Duration::from_nanoseconds(delay_nanoseconds);
@@ -935,6 +916,9 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
         .log_presented_frame = [](void*, u64 page_id, Gfx::IntRect damage_rect) { log_presented_frame(page_id, damage_rect); },
         .release_store_later = [](void* host, u64 context_id, i32 bitmap_id) { state_of(host).release_store_later(Context { context_id }, bitmap_id); },
         .request_vsync = [](void* host, bool has_display_id, u64 display_id, double refresh_rate) { state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).schedule(refresh_rate); },
+        .did_refresh_display = [](void* host, u64 display_id, i64 refresh_time_nanoseconds, i64 refresh_interval_nanoseconds) {
+            if (auto scheduler = state_of(host).m_vsync_schedulers_by_display.get(display_id); scheduler.has_value())
+                (*scheduler)->did_refresh_display(time_of(refresh_time_nanoseconds), AK::Duration::from_nanoseconds(refresh_interval_nanoseconds)); },
         .most_recent_tick_time = [](void* host, bool has_display_id, u64 display_id, i64 now_nanoseconds, double refresh_rate, i64* tick_time_nanoseconds) {
             auto tick_time = state_of(host).vsync_scheduler_for_display(display_of(has_display_id, display_id)).most_recent_tick_time(time_of(now_nanoseconds), refresh_rate);
             if (!tick_time.has_value())

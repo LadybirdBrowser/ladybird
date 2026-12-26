@@ -21,7 +21,7 @@ use crate::webgl::host::{
     WebGLHost,
 };
 use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
-use ak::time::MonotonicTime;
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::canvas_2d::Canvas2DTapeSummary;
 use libcompositing_rust::display_list::commands::{
     CanvasId, CompositorContextId, ImageFrameResourceId, VideoSinkHandle,
@@ -302,6 +302,8 @@ pub struct FfiRasterHost {
 
     /// Arguments: whether the display is known, the display, and its refresh rate.
     pub request_vsync: unsafe extern "C" fn(*mut c_void, bool, u64, f64),
+    /// Arguments: the display, when it started a refresh, and how long it takes until the next, in nanoseconds.
+    pub did_refresh_display: unsafe extern "C" fn(*mut c_void, u64, i64, i64),
     pub most_recent_tick_time: unsafe extern "C" fn(*mut c_void, bool, u64, i64, f64, *mut i64) -> bool,
     /// Arguments: whether the display is known, and the display.
     pub did_receive_input_that_next_frame_shows: unsafe extern "C" fn(*mut c_void, bool, u64),
@@ -946,6 +948,18 @@ impl RasterHost {
                 display_id.is_some(),
                 display_id.unwrap_or_default(),
                 refresh_rate,
+            );
+        }
+    }
+
+    pub fn did_refresh_display(&self, display_id: u64, refresh_time: MonotonicTime, refresh_interval: Duration) {
+        // SAFETY: The host outlives this.
+        unsafe {
+            (self.0.did_refresh_display)(
+                self.host(),
+                display_id,
+                refresh_time.nanoseconds(),
+                refresh_interval.to_nanoseconds(),
             );
         }
     }

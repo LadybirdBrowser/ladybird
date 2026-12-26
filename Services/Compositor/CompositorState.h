@@ -25,6 +25,8 @@
 #include <LibCompositing/Forward.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/Forward.h>
+#include <LibGfx/DrmRenderNode.h>
+#include <LibGfx/GpuDeviceIdentity.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/ShareableBitmap.h>
@@ -34,7 +36,6 @@
 #include <LibIPC/RawMessage.h>
 
 class ImageDecoderClientEndpoint;
-class VideoPresentationClientEndpoint;
 
 namespace Compositor {
 
@@ -47,13 +48,14 @@ public:
 
     using ContextOwnerCheckResult = RustFFI::ContextOwnerCheckResult;
 
-    WebContentClientId register_web_content_client(ConnectionFromWebContent&);
+    // Takes over the connection to the Browser that this process was started with, and tells the Browser of the GPU.
+    ErrorOr<void> connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode> const&);
+
     ContextOwnerCheckResult check_context_owner(Web::CompositorContextId, WebContentClientId);
     void destroy_contexts_for_web_content_client(ConnectionFromWebContent&);
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
 
-    void create_context(Web::CompositorContextId, Optional<u64> page_id, ConnectionFromWebContent&);
     void destroy_context(Web::CompositorContextId);
 
     [[nodiscard]] bool describe_display_list_fonts(Web::CompositorContextId, ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&);
@@ -64,8 +66,6 @@ public:
     // The rect of the drag image that the client shows over the outermost context that the context is nested in, and the
     // color of the pixel of its snapshot, if the snapshot has the pixel.
     Optional<Gfx::FloatRect> drag_image_for_testing(ConnectionFromWebContent&, Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
-    // Hands the logic in Rust the end of the client's video presentation channel that shows its videos.
-    void connect_video_presentation(WebContentClientId, IPC::ChannelEnd<VideoPresentationClientEndpoint> const&);
     // The logic in Rust asks the client's image decoder for the images that the client registers.
     void connect_image_decoder(WebContentClientId, IPC::ChannelEnd<ImageDecoderClientEndpoint> const&);
     void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
@@ -80,9 +80,6 @@ public:
     void prepare_message_from_web_content(WebContentClientId, IPC::RawMessage&);
     // Whether the next message of the client can be handled yet: one prepared on another thread can once that is done.
     bool is_web_content_message_ready(WebContentClientId, i32 message_id) const;
-    IPC::RawMessage::OutcomeInRust handle_message_from_control(IPC::RawMessage&);
-    void did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval);
-    void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
     // The size of an image frame that the client registered, or none if it has not registered one under the id.
@@ -167,7 +164,7 @@ private:
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 
-    HashMap<WebContentClientId, ConnectionFromWebContent*> m_web_content_clients;
+    HashMap<WebContentClientId, NonnullRefPtr<ConnectionFromWebContent>> m_web_content_clients;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
 
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;

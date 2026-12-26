@@ -10,31 +10,31 @@ endpoint CompositorControlServer
 {
     set_font_service(IPC::ChannelEnd<FontClientEndpoint> end, IPC::File catalog, u64 catalog_size, u64 generation) =|
 
-    [RustReceiver] set_window_server_may_show_high_dynamic_range(bool may_show) =|
+    set_window_server_may_show_high_dynamic_range(bool may_show) =|
 
     connect_web_content(i32 web_content_connection_id, IPC::ChannelEnd<CompositorWebContentServerEndpoint> client) =|
-    [RustReceiver] connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client) =|
+    connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client) =|
     connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end) =|
     // Synchronous, so that the browser finds out as it launches the Compositor if that one ends before it is up.
-    [RustReceiver] create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) => (u64 presentation_id)
-    [RustReceiver] bind_presentation(Web::CompositorContextId context_id, u64 presentation_id) => ()
+    create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) => (u64 presentation_id)
+    bind_presentation(Web::CompositorContextId context_id, u64 presentation_id) => ()
     // The host handle's kind is None where the presentation has no remote layers.
-    [RustReceiver] create_remote_layer(u64 presentation_id, u64 remote_layer_id) => (Compositing::RemoteLayerHostHandle host_handle)
-    [RustReceiver] destroy_remote_layer(u64 remote_layer_id) =|
+    create_remote_layer(u64 presentation_id, u64 remote_layer_id) => (Compositing::RemoteLayerHostHandle host_handle)
+    destroy_remote_layer(u64 remote_layer_id) =|
     // A context renders its frames for the remote layer it belongs to, which shows one of its contexts at a time and
     // keeps the frame it shows until the context it is given to show has one. Without a context, it shows nothing.
-    [RustReceiver] set_remote_layer_of_context(Web::CompositorContextId context_id, Optional<u64> remote_layer_id) =|
-    [RustReceiver] show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId> context_id, Compositing::RemoteLayerWaitForFrame wait_for_frame) =|
-    [RustReceiver] set_remote_layer_fit(u64 remote_layer_id, Optional<Gfx::IntSize> fit_within) =|
-    [RustReceiver] begin_synchronized_resize(u64 remote_layer_id, u64 token) =|
-    [RustReceiver] await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize size) => async ()
-    [RustReceiver] commit_synchronized_resize(u64 remote_layer_id, u64 token) => async ()
+    set_remote_layer_of_context(Web::CompositorContextId context_id, Optional<u64> remote_layer_id) =|
+    show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId> context_id, Compositing::RemoteLayerWaitForFrame wait_for_frame) =|
+    set_remote_layer_fit(u64 remote_layer_id, Optional<Gfx::IntSize> fit_within) =|
+    begin_synchronized_resize(u64 remote_layer_id, u64 token) =|
+    await_synchronized_resize_frame(u64 remote_layer_id, u64 token, Gfx::IntSize size) => async ()
+    commit_synchronized_resize(u64 remote_layer_id, u64 token) => async ()
 
     create_context(Web::CompositorContextId context_id, Optional<u64> page_id, i32 web_content_connection_id) => ()
 
-    [RustReceiver] viewport_size_updated(Web::CompositorContextId context_id, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress window_resize_in_progress) =|
-    [RustReceiver] set_ui_overlays(Web::CompositorContextId context_id, Compositing::UIOverlays overlays) =|
-    [RustReceiver] set_display_metadata(Web::CompositorContextId context_id, Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom) =|
+    viewport_size_updated(Web::CompositorContextId context_id, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress window_resize_in_progress) =|
+    set_ui_overlays(Web::CompositorContextId context_id, Compositing::UIOverlays overlays) =|
+    set_display_metadata(Web::CompositorContextId context_id, Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom) =|
 
     // The display started a refresh at this time, and starts one every interval from then on.
     did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval) =|
@@ -43,9 +43,9 @@ endpoint CompositorControlServer
 
     // Waits for the WebContent process to name the context and area of the screenshot. The process does so on another
     // connection, so it is told of the screenshot after wait_for_earlier_messages() returns.
-    [RustReceiver] take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id) => async (Optional<Gfx::ShareableBitmap> screenshot)
+    take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id) => async (Optional<Gfx::ShareableBitmap> screenshot)
     wait_for_earlier_messages() => ()
-    [RustReceiver] set_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory) =|
-    [RustReceiver] set_context_scales_frames_to_fit(Web::CompositorContextId context_id, bool scales_frames_to_fit) =|
+    set_context_presents_from_cpu_memory(Web::CompositorContextId context_id, bool presents_from_cpu_memory) =|
+    set_context_scales_frames_to_fit(Web::CompositorContextId context_id, bool scales_frames_to_fit) =|
     crash() =|
 }
