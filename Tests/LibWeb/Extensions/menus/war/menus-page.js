@@ -68,6 +68,10 @@ const commands = {
         report(
             `no title: ${await new Promise(resolve => chrome.contextMenus.create({ id: "untitled" }, () => resolve(chrome.runtime.lastError?.message)))}`
         );
+        for (const context of ["tab", "bookmark"]) {
+            const id = browser.contextMenus.create({ id: `probe-${context}`, contexts: [context] });
+            report(`probe ${context}: ${await describe(browser.contextMenus.remove(id))}`);
+        }
         report(`update missing: ${await describe(browser.menus.update("missing", { title: "M" }))}`);
         report(`getTargetElement: ${browser.menus.getTargetElement(1)}`);
     },

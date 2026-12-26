@@ -475,10 +475,6 @@ impl ExtensionMenus {
             }
             item.parent = parent;
         }
-        // Firefox allows extensions to create a hidden entry and supply its title later.
-        if item.visible && item.kind != Kind::Separator && item.title.is_empty() {
-            return Err("A menu item that is no separator needs a title".to_owned());
-        }
         if item.kind == Kind::Separator
             && !is_new
             && self.items.iter().any(|other| other.parent.as_ref() == Some(&item.id))
@@ -627,6 +623,11 @@ impl ExtensionMenus {
             .collect();
         let shows = |item: &Item| {
             if !item.visible || item.contexts & contexts == 0 {
+                return false;
+            }
+            // Copy as Markdown probes a context by creating an untitled item and immediately removing it.
+            // Keep such entries available for update and removal without showing a blank row in the menu.
+            if item.kind != Kind::Separator && item.title.is_empty() {
                 return false;
             }
             if !item.view_types.is_empty() && !context.view_type().is_some_and(|name| item.view_types.contains(&name)) {
@@ -904,7 +905,7 @@ mod tests {
             create(&mut menus, json!({ "id": "a", "title": "A" })),
             Err("ID already exists: a".to_owned())
         );
-        assert!(create(&mut menus, json!({ "id": "b" })).is_err());
+        assert!(create(&mut menus, json!({ "id": "b" })).is_ok());
         assert!(create(&mut menus, json!({ "id": 1, "type": "separator" })).is_ok());
         assert_eq!(
             create(&mut menus, json!({ "id": "c", "title": "C", "parentId": 1 })),
@@ -1186,7 +1187,7 @@ mod tests {
         create(&mut menus, json!({ "id": "a", "title": "A" })).unwrap();
         assert!(
             menus
-                .handle(DOCUMENT, "update", &[json!("a"), json!({ "title": "" })])
+                .handle(DOCUMENT, "update", &[json!("a"), json!({ "title": 42 })])
                 .is_err()
         );
         assert!(
