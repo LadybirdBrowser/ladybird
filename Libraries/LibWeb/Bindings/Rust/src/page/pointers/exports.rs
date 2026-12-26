@@ -351,11 +351,14 @@ pub(crate) unsafe extern "C" fn web_page_pointers_release_mouse(pointers: &LentP
             if mouse.is_captured() && pointers.active_document.get().is_some() {
                 pointers.release_pointer_capture_implicitly(Vm::of_this_thread(), mouse);
             }
+            // NB: The mouseup event may have gone to another document, but the choice stays, so the page hears of it.
+            mouse.end_list_box_press(Vm::of_this_thread(), false);
         }
         MouseRelease::PrimaryButtonReleasedElsewhere => {
             pointers.press.is_drag_candidate.set(false);
             pointers.stop_selection();
             mouse.end_media_controls_slider_drag(Vm::of_this_thread());
+            mouse.end_list_box_press(Vm::of_this_thread(), false);
         }
         MouseRelease::MiddleButtonScrollEnds => pointers.clear_press(pointers.press.click_count.get()),
         MouseRelease::NavigableDestroyed => pointers.drop_drag_feedback(),

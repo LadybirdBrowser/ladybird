@@ -72,7 +72,6 @@ struct MouseEventData {
     bool created_in_isolated_world { false };
 
     bool ctrl_key() const { return modifiers & Ctrl; }
-    bool shift_key() const { return modifiers & Shift; }
     bool meta_key() const { return modifiers & Meta; }
     bool platform_ctrl_key() const
     {

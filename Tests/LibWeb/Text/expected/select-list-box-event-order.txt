@@ -1,0 +1,16 @@
+press: mousedown=A focus=A pressed=B mouseup=B input=B change=B click=B | B
+press on the selected option: mousedown=A focus=A pressed=A mouseup=A click=A | A
+canceled mousedown: mousedown=A pressed=A mouseup=A click=A | A
+canceled mouseup: mousedown=A focus=A pressed=B mouseup=B click=B | B
+stopped mousedown: mousedown=A focus=A pressed=B mouseup=B input=B change=B click=B | B
+stopped mouseup: mousedown=A focus=A pressed=B mouseup=B input=B change=B click=B | B
+script mousedown: mousedown=A | A
+disabled while pressed: mousedown=A focus=A pressed=B | B
+hidden while pressed: mousedown=A focus=A pressed=B mouseup=B click=B | B
+removed while pressed: mousedown=A focus=A pressed=B mouseup=B | B
+release outside: mousedown=A focus=A pressed=B mouseup=B input=B change=B click=B | B
+release over an iframe: mousedown=A focus=A pressed=B input=B change=B | B
+touch: mousedown=A focus=A mouseup=B input=B change=B click=B | B
+pen: mousedown=A focus=A mouseup=B input=B change=B click=B | B
+pen released over an iframe: mousedown=A focus=A input=B change=B | B
+toggle in a multiple select: mousedown=A focus=A pressed=A,C mouseup=A,C input=A,C change=A,C click=A,C | A,C

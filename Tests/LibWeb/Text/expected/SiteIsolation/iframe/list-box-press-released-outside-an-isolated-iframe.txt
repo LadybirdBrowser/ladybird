@@ -1,0 +1,3 @@
+the frame's document got: mousedown=A input=B change=B
+WebContent#0
+  iframe#0: remote WebContent#1
