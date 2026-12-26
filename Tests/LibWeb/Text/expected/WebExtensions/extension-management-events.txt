@@ -1,6 +1,7 @@
 events after restart: onInstalled
 gone from getAll: true
 listed again: true
+Chrome saw one uninstall by ID: true
 onInstalled: History test extension, 1.0, history, development
 same as getAll: true
 onUninstalled: History test extension, 1.0, history, development

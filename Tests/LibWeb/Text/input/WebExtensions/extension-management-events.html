@@ -27,6 +27,8 @@
         println(`gone from getAll: ${(await listed()) === null}`);
         await internals.enableExtension(id);
         println(`listed again: ${(await listed())?.id === id}`);
+        const removed = messages.filter(message => "uninstalled" in message);
+        println(`Chrome saw one uninstall by ID: ${removed.length === 1 && removed[0].uninstalled === id}`);
         for (const event of events()) {
             println(`${event.name}: ${event.info.name}, ${event.info.version}, ${event.info.permissions}, ${event.info.installType}`);
             if (event.name === "onDisabled")

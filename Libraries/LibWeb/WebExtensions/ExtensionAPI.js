@@ -220,6 +220,7 @@
     const onDownloadErased = makeEvent();
     const onManagementInstalled = makeEvent();
     const onManagementUninstalled = makeEvent();
+    const onChromeManagementUninstalled = makeEvent();
     const onManagementEnabled = makeEvent();
     const onManagementDisabled = makeEvent();
     const onHistoryVisited = makeEvent();
@@ -1635,7 +1636,13 @@
             return;
         }
         if (text === "management.onUninstalled") {
+            // Chrome passes just the ID. Snapshot both sets of listeners before calling either.
+            const chromeListeners = onChromeManagementUninstalled.snapshot();
             dispatchJSONEvent(onManagementUninstalled, json);
+            if (call(MapPrototypeGetSize, chromeListeners)) {
+                const id = JSONParse(json)[0].id;
+                callListeners(chromeListeners, () => [id]);
+            }
             return;
         }
         if (text === "management.onEnabled") {
@@ -2974,7 +2981,9 @@
             // NB: An extension cannot turn other extensions on or off.
             api.management.setEnabled = notSupported(takesCallbacks, "management.setEnabled");
             api.management.onInstalled = onManagementInstalled.event;
-            api.management.onUninstalled = onManagementUninstalled.event;
+            api.management.onUninstalled = isChrome
+                ? onChromeManagementUninstalled.event
+                : onManagementUninstalled.event;
             api.management.onEnabled = onManagementEnabled.event;
             api.management.onDisabled = onManagementDisabled.event;
         }
