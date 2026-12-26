@@ -1048,6 +1048,27 @@ bool start_appkit_window_drag(QWidget& widget)
     return true;
 }
 
+void raise_window_after_fullscreen_exit(QWidget& window, QWidget& window_leaving_fullscreen)
+{
+    if (QGuiApplication::platformName() != "cocoa")
+        return;
+    auto* leaving_window = appkit_window_for(window_leaving_fullscreen);
+    if (!leaving_window)
+        return;
+
+    QPointer raised_window = &window;
+    __block id observer = nil;
+    observer = [[NSNotificationCenter.defaultCenter addObserverForName:NSWindowDidExitFullScreenNotification
+                                                                object:leaving_window
+                                                                 queue:nil
+                                                            usingBlock:^(NSNotification*) {
+                                                                [NSNotificationCenter.defaultCenter removeObserver:observer];
+                                                                [observer autorelease];
+                                                                if (raised_window && raised_window->isActiveWindow())
+                                                                    raised_window->raise();
+                                                            }] retain];
+}
+
 Qt::DropAction execute_appkit_tab_drag(QWidget& widget, QDrag& drag)
 {
     if (QGuiApplication::platformName() != "cocoa")
