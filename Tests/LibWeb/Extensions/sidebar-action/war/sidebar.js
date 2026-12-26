@@ -51,6 +51,29 @@ addEventListener("message", async event => {
                 )
             );
             send({ result });
+        } else if (event.data === "invalid") {
+            const accepted = [];
+            const check = async (name, ...args) => {
+                try {
+                    await api[name](...args);
+                    accepted.push(name);
+                } catch {}
+            };
+            for (const [name, properties] of [
+                ["getTitle", {}],
+                ["getPanel", {}],
+                ["setTitle", { title: "Changed" }],
+                ["setPanel", { panel: "/panel.html?changed" }],
+                ["setIcon", { path: null }],
+            ]) {
+                await check(name, { ...properties, tabID: tabId });
+                await check(name, properties, { tabId });
+            }
+            await check("setPanel", { panel: 42 });
+            await check("isOpen");
+            await check("isOpen", { tabId });
+            await check("isOpen", { windowId: "1" });
+            send({ result: [accepted, await api.getTitle({}), new URL(await api.getPanel({})).search] });
         } else if (event.data === "background") {
             command = undefined;
             send({ result: await browser.runtime.sendMessage("background") });
