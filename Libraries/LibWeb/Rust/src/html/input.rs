@@ -654,6 +654,36 @@ fn is_number_mismatching_step(main_thread: &MainThread<'_>, input: NodeRef, numb
     !is_integral_multiple(step_base(main_thread, input) - number, allowed_value_step)
 }
 
+/// The two steps surrounding a range value, nearer one first and preferring the higher one for ties.
+fn range_step_candidates(value: f64, base: f64, step: f64) -> [f64; 2] {
+    let position = (value - base) / step;
+    let lower = position.floor();
+    let upper = position.ceil();
+
+    // INTEROP: Browsers align range values in decimal. Work in integer multiples of the smallest
+    //          decimal place in the base and step, so 0.15 is halfway between 0.1 and 0.2.
+    let decimal_places = |n: f64| {
+        if n.fract() == 0.0 {
+            return 0;
+        }
+        -ak::convert_to_decimal_exponential_form(n, ak::RemoveTrailingZeroes::Yes).exponent
+    };
+    let precision = decimal_places(base).max(decimal_places(step));
+    let scale = 10.0_f64.powi(precision);
+    let (base, step, scale) =
+        if precision > 0 && base.abs().max(step).max(value.abs()) * scale < (1_u64 << f64::MANTISSA_DIGITS) as f64 {
+            ((base * scale).round(), (step * scale).round(), scale)
+        } else {
+            (base, step, 1.0)
+        };
+    let at = |index: f64| (base + index * step) / scale;
+    if value >= at(lower + 0.5) {
+        [at(upper), at(lower)]
+    } else {
+        [at(lower), at(upper)]
+    }
+}
+
 fn representable_step(type_state: u8, step: f64) -> f64 {
     if !matches!(type_state, INPUT_TYPE_STATE_TIME | INPUT_TYPE_STATE_LOCAL_DATE_AND_TIME)
         || !step.is_finite()
@@ -1142,16 +1172,7 @@ pub(crate) fn value_sanitization_algorithm(
             if is_number_mismatching_step(main_thread, input, number_value) {
                 let allowed_step = allowed_value_step(main_thread, input).expect("a step mismatch has an allowed step");
                 let step_base = step_base(main_thread, input);
-                let steps = (number_value - step_base) / allowed_step;
-                let lower = steps.floor();
-                let upper = steps.ceil();
-                let candidates = if steps - lower >= 0.5 {
-                    [upper, lower]
-                } else {
-                    [lower, upper]
-                };
-                for candidate in candidates {
-                    let nearest_number = step_base + allowed_step * candidate;
+                for nearest_number in range_step_candidates(number_value, step_base, allowed_step) {
                     if nearest_number >= minimum && (maximum < minimum || nearest_number <= maximum) {
                         return utf16_units(&format_f64(nearest_number));
                     }

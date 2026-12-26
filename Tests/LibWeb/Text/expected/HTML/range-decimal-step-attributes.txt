@@ -1,0 +1,12 @@
+min=0 step=0.1 value=0.15 => 0.2, mismatch: false
+min=0 step=1e-1 value=0.35 => 0.4, mismatch: false
+min=0 step=.1 value=0.95 => 1, mismatch: false
+min=0 step=0.1 value=0.14999 => 0.1, mismatch: false
+min=0 step=0.1 value=0.15001 => 0.2, mismatch: false
+min=0 step=.3 value=1 => 0.9, mismatch: false
+min=0 step=.3 value=100 => 99.9, mismatch: false
+min=0.125 step=0.01 value=19.04 => 19.045, mismatch: false
+min=0.1234 step=0.1 value=0.45 => 0.4234, mismatch: false
+min=-1.1 step=0.1 value=-0.85 => -0.8, mismatch: false
+min=-1 step=0.1 value=-0.15 => -0.1, mismatch: false
+min=0.01 step=0.015 value=0.0325 => 0.04, mismatch: false
