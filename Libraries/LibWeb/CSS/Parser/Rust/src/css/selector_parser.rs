@@ -1082,8 +1082,8 @@ impl<'a> SelectorParser<'a> {
                     .collect(),
                 PseudoElementValue::TransitionName(argument) => {
                     let name = match &argument.name {
-                        Some(TransitionNameSelector::Name(name)) => Some(name),
-                        _ => None,
+                        TransitionNameSelector::Name(name) => Some(name),
+                        TransitionNameSelector::Universal => None,
                     };
                     name.into_iter()
                         .chain(&argument.classes)
@@ -1169,13 +1169,14 @@ impl<'a> SelectorParser<'a> {
 
                 // https://drafts.csswg.org/css-view-transitions-1/#typedef-pt-name-selector
                 // <pt-name-selector> = '*' | <custom-ident>
+                // INTEROP: When only classes are given, browsers serialize an explicit universal name.
                 let name = if stream.peek().is_some_and(|value| value.is_delim(b'*')) {
                     stream.skip();
-                    Some(TransitionNameSelector::Universal)
-                } else if stream.peek().is_some_and(|value| value.is_ident()) {
-                    Some(TransitionNameSelector::Name(custom_ident(stream.next())?))
+                    TransitionNameSelector::Universal
+                } else if stream.peek().is_some_and(|value| value.is_delim(b'.')) {
+                    TransitionNameSelector::Universal
                 } else {
-                    None
+                    TransitionNameSelector::Name(custom_ident(stream.next())?)
                 };
 
                 let mut classes = Vec::new();
@@ -1183,10 +1184,6 @@ impl<'a> SelectorParser<'a> {
                     stream.skip();
                     classes.push(custom_ident(stream.next())?);
                 }
-                if name.is_none() && classes.is_empty() {
-                    return Err(());
-                }
-
                 stream.discard_whitespace();
                 if !stream.is_empty() {
                     return Err(());
@@ -1611,7 +1608,7 @@ pub fn parse_pseudo_element_selector(
     // NB: Computed style lookup identifies one pseudo-element, so a view-transition argument must name it exactly.
     if for_computed_style
         && let PseudoElementValue::TransitionName(argument) = &pseudo_element.value
-        && (!matches!(argument.name, Some(TransitionNameSelector::Name(_))) || !argument.classes.is_empty())
+        && (!matches!(argument.name, TransitionNameSelector::Name(_)) || !argument.classes.is_empty())
     {
         return Err(());
     }

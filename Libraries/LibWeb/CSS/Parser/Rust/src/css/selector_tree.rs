@@ -67,7 +67,7 @@ pub enum TransitionNameSelector {
 // https://drafts.csswg.org/css-view-transitions-2/#typedef-pt-name-and-class-selector
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransitionNameAndClassSelector {
-    pub name: Option<TransitionNameSelector>,
+    pub name: TransitionNameSelector,
     pub classes: Box<[SelectorString]>,
 }
 
