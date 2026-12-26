@@ -18,6 +18,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGfx/Palette.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibIPC/Connection.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
@@ -36,6 +37,7 @@
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/Window.h>
@@ -845,6 +847,29 @@ TEST_CASE(a_worker_agents_fetch_reads_the_network_activity_observers_of_that_age
         }
 
         agent.close_and_shut_down();
+    });
+}
+
+TEST_CASE(aborting_script_stops_it_before_canceling_its_sync_requests)
+{
+    set_up_process();
+    run_on_agent_threads(1, [](size_t) {
+        Core::EventLoop event_loop;
+        TestAgent agent;
+        auto script_abort_handle = Web::HTML::surrounding_agent().script_abort_handle();
+
+        Optional<bool> script_was_stopped_at_cancellation;
+        auto wait_start = IPC::SyncRequestCanceller::begin_wait_on_this_thread(&script_was_stopped_at_cancellation, [](void* context) {
+            *static_cast<Optional<bool>*>(context) = Web::HTML::script_interrupt_requested();
+        });
+        EXPECT(wait_start == IPC::SyncRequestCanceller::WaitStart::MayWait);
+        script_abort_handle->abort_script();
+        IPC::SyncRequestCanceller::end_wait_on_this_thread();
+        EXPECT_EQ(script_was_stopped_at_cancellation, true);
+
+        Web::HTML::current_event_loop().destroy_once_script_has_finished();
+        Core::EventLoop::current().exec();
+        agent.shut_down();
     });
 }
 
