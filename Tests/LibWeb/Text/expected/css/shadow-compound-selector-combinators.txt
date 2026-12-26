@@ -1,0 +1,14 @@
+:host(:not(div .child)): 0 rules, supported false
+:host(:is(.one + .two, .valid)): 1 rules, supported false
+:host(:where(div > .item)): 1 rules, supported false
+:host(:not(:is(div .child))): 1 rules, supported false
+:host(:not(.a, .b)): 1 rules, supported true
+:host(:has(> .child)): 1 rules, supported true
+:host(:nth-child(1 of div > .foo)): 1 rules, supported true
+::slotted(:not(div .child)): 0 rules, supported false
+::slotted(:is(.one + .two, .valid)): 1 rules, supported false
+::slotted(:where(div > .item)): 1 rules, supported false
+::slotted(:not(:is(div .child))): 1 rules, supported false
+::slotted(:not(.a, .b)): 1 rules, supported true
+::slotted(:has(> .child)): 1 rules, supported true
+::slotted(:nth-child(1 of div > .foo)): 1 rules, supported true
