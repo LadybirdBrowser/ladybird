@@ -15,6 +15,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBrowsingData.h>
 #include <LibWebView/ExtensionPlaces.h>
+#include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
 
@@ -22,28 +23,38 @@ namespace WebView::ExtensionBrowsingData {
 
 static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const& options, UnixDateTime since, Optional<HashTable<String>> const& hosts)
 {
+    enum class IncludePort : u8 {
+        No,
+        Yes,
+    };
+    auto matches = [&](String const& storage_key, IncludePort include_port) {
+        // A storage key is the serialized origin. Only clear website storage, leaving
+        // the browser's own pages and extensions alone even when no hosts were given.
+        auto url = URL::Parser::basic_parse(storage_key);
+        if (!url.has_value() || !url->scheme().is_one_of("http"sv, "https"sv, "file"sv))
+            return false;
+        if (!hosts.has_value())
+            return true;
+        // Firefox includes the port for local storage and IndexedDB but not session storage.
+        if (include_port == IncludePort::Yes && url->port().has_value())
+            return hosts->contains(MUST(String::formatted("{}:{}", url->serialized_host(), *url->port())));
+        return hosts->contains(url->serialized_host());
+    };
+    Function<bool(String const&)> matches_origin = [&](String const& key) { return matches(key, IncludePort::Yes); };
+
+    // https://developer.chrome.com/docs/extensions/reference/api/browsingData#method-removeIndexedDB
+    if (options.get_bool("indexedDB"sv).value()) {
+        if (!IndexedDBRegistry::the().clear_site_data_since(session, since, matches_origin))
+            return Error::from_string_literal("Could not clear IndexedDB");
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeLocalStorage
     if (options.get_bool("localStorage"sv).value()) {
-        auto matches = [&](String const& storage_key, StorageEndpointType endpoint) {
-            // A storage key is the serialized origin. Only clear website storage, leaving
-            // the browser's own pages and extensions alone even when no hosts were given.
-            auto url = URL::Parser::basic_parse(storage_key);
-            if (!url.has_value() || !url->scheme().is_one_of("http"sv, "https"sv, "file"sv))
-                return false;
-            if (!hosts.has_value())
-                return true;
-            // Firefox includes the port in the comparison for local storage only.
-            if (endpoint == StorageEndpointType::LocalStorage && url->port().has_value())
-                return hosts->contains(MUST(String::formatted("{}:{}", url->serialized_host(), *url->port())));
-            return hosts->contains(url->serialized_host());
-        };
-        TRY(session.storage_jar->clear_matching(StorageEndpointType::LocalStorage, [&](auto const& key) {
-            return matches(key, StorageEndpointType::LocalStorage);
-        }));
+        TRY(session.storage_jar->clear_matching(StorageEndpointType::LocalStorage, matches_origin));
         ViewImplementation::for_each_session_storage(session, [&](StorageJar& jar) {
             // Session storage is always transient.
             MUST(jar.clear_matching(StorageEndpointType::SessionStorage, [&](auto const& key) {
-                return matches(key, StorageEndpointType::SessionStorage);
+                return matches(key, IncludePort::No);
             }));
         });
     }
@@ -91,10 +102,10 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
             .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
             .include_private_data = include_private_data,
         };
-        if (data.get_bool("cookies"sv).value() || data.get_bool("localStorage"sv).value()) {
+        if (data.get_bool("cookies"sv).value() || data.get_bool("indexedDB"sv).value() || data.get_bool("localStorage"sv).value()) {
             if (auto result = clear_site_data(data, options.since, include_private_data); result.is_error()) {
-                warnln("Unable to clear Web Storage: {}", result.error());
-                return reply("Could not clear Web Storage"_string, {});
+                warnln("Unable to clear site data: {}", result.error());
+                return reply("Could not clear site data"_string, {});
             }
         }
         Application::the().clear_browsing_data(options)->when_resolved([reply = move(reply)](Empty) { reply({}, {}); });

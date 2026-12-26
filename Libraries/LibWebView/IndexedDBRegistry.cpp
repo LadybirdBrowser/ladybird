@@ -101,11 +101,17 @@ u64 IndexedDBRegistry::usage(BrowsingSession& session, String const& storage_key
     return backend_for_session(session).usage(storage_key);
 }
 
-void IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDateTime since)
+bool IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDateTime since, Function<bool(String const&)> const& matches)
 {
     Vector<String> storage_keys;
-    if (session.indexed_db_store)
-        storage_keys = session.indexed_db_store->storage_keys_written_since(since);
+    if (session.indexed_db_store) {
+        auto keys = session.indexed_db_store->storage_keys_written_since(since);
+        if (keys.is_error()) {
+            warnln("Unable to list the storage keys of IndexedDB databases: {}", keys.error());
+            return false;
+        }
+        storage_keys = keys.release_value();
+    }
 
     if (auto backend = m_backends.get(session.id()); backend.has_value()) {
         for (auto& storage_key : (*backend)->storage_keys_written_since(since)) {
@@ -113,7 +119,9 @@ void IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDate
                 storage_keys.append(move(storage_key));
         }
     }
-    clear_storage_keys(session, storage_keys);
+    if (matches)
+        storage_keys.remove_all_matching([&](auto const& key) { return !matches(key); });
+    return clear_storage_keys(session, storage_keys);
 }
 
 void IndexedDBRegistry::clear_site_data_of(BrowsingSession& session, String const& storage_key)
@@ -121,7 +129,7 @@ void IndexedDBRegistry::clear_site_data_of(BrowsingSession& session, String cons
     clear_storage_keys(session, ReadonlySpan<String> { &storage_key, 1 });
 }
 
-void IndexedDBRegistry::clear_storage_keys(BrowsingSession& session, ReadonlySpan<String> storage_keys)
+bool IndexedDBRegistry::clear_storage_keys(BrowsingSession& session, ReadonlySpan<String> storage_keys)
 {
     // NB: A session that no agent used IndexedDB in yet has no backend, and only rows from earlier runs.
     Vector<String> kept;
@@ -136,12 +144,14 @@ void IndexedDBRegistry::clear_storage_keys(BrowsingSession& session, ReadonlySpa
     }
 
     // Delete unloaded keys too, preserving failed deletions so persisted rows still match the backend.
+    bool success = kept.is_empty();
     if (session.indexed_db_store) {
         for (auto const& storage_key : storage_keys) {
-            if (!kept.contains_slow(storage_key))
-                session.indexed_db_store->delete_storage_key(storage_key);
+            if (!kept.contains_slow(storage_key) && !session.indexed_db_store->delete_storage_key(storage_key))
+                success = false;
         }
     }
+    return success;
 }
 
 void IndexedDBRegistry::deliver_events(Web::IndexedDB::Backend& backend)

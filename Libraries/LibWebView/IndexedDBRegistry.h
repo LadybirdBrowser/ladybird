@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/ByteBuffer.h>
+#include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
@@ -46,7 +47,7 @@ public:
     void remove_owner(IndexedDBClientOwner&);
     void remove_session(u64 session_id);
 
-    void clear_site_data_since(BrowsingSession&, UnixDateTime);
+    bool clear_site_data_since(BrowsingSession&, UnixDateTime, Function<bool(String const& storage_key)> const& matches = {});
     void clear_site_data_of(BrowsingSession&, String const& storage_key);
 
     u64 usage(BrowsingSession&, String const& storage_key);
@@ -54,7 +55,7 @@ public:
 private:
     IndexedDBRegistry() = default;
 
-    void clear_storage_keys(BrowsingSession&, ReadonlySpan<String> storage_keys);
+    bool clear_storage_keys(BrowsingSession&, ReadonlySpan<String> storage_keys);
 
     struct Client {
         u64 session_id { 0 };

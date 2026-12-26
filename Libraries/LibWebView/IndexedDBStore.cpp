@@ -238,18 +238,16 @@ bool IndexedDBStore::end_write(bool durable)
     return true;
 }
 
-Vector<String> IndexedDBStore::storage_keys_written_since(UnixDateTime since) const
+ErrorOr<Vector<String>> IndexedDBStore::storage_keys_written_since(UnixDateTime since) const
 {
     Vector<String> storage_keys;
-    auto result = m_database->try_execute_statement(
+    TRY(m_database->try_execute_statement(
         m_statements.select_storage_keys_written_since,
         [&](auto statement_id) -> ErrorOr<void> {
             storage_keys.append(m_database->result_column<String>(statement_id, 0));
             return {};
         },
-        since.milliseconds_since_epoch());
-    if (result.is_error())
-        warnln("Unable to list the storage keys of IndexedDB databases: {}", result.error());
+        since.milliseconds_since_epoch()));
     return storage_keys;
 }
 

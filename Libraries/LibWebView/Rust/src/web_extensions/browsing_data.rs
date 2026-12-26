@@ -21,7 +21,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     for (name, value) in selected {
         if !matches!(
             name.as_str(),
-            "cache" | "cookies" | "downloads" | "history" | "localStorage"
+            "cache" | "cookies" | "downloads" | "history" | "indexedDB" | "localStorage"
         ) || value != true
         {
             return Err(format!("Unsupported browsing data type: {name}"));
@@ -88,6 +88,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
             "cookies": selected.contains_key("cookies"),
             "downloads": downloads,
             "history": history,
+            "indexedDB": selected.contains_key("indexedDB"),
             "localStorage": local_storage,
             "since": since,
             "hostnames": hosts,

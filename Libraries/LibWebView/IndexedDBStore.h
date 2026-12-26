@@ -44,7 +44,7 @@ public:
     virtual void delete_database() override;
     virtual bool end_write(bool durable) override;
 
-    Vector<String> storage_keys_written_since(UnixDateTime) const;
+    ErrorOr<Vector<String>> storage_keys_written_since(UnixDateTime) const;
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
     bool delete_storage_key(StringView storage_key);
