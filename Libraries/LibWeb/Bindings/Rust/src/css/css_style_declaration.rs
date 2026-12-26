@@ -108,8 +108,12 @@ impl DeclaredDeclarations {
     }
 
     fn in_quirks_mode(&self) -> bool {
-        self.owner_node()
-            .is_some_and(|element| inline_style::in_quirks_mode(on_main_thread(), element))
+        if let Some(element) = self.owner_node() {
+            return inline_style::in_quirks_mode(on_main_thread(), element);
+        }
+        self.parent_rule()
+            .and_then(|rule| rule.parent_sheet())
+            .is_some_and(|sheet| sheet.in_quirks_mode())
     }
 
     pub(crate) fn parse_value(
