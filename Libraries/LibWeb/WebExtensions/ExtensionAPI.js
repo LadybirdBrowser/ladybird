@@ -4251,6 +4251,8 @@
                     checkIndex(index);
                     return [args[0], { parentId, index }];
                 }),
+                remove: bookmarksFunction("remove", args => args, nothing),
+                removeTree: bookmarksFunction("removeTree", args => args, nothing),
                 get: bookmarksFunction("get"),
                 getChildren: bookmarksFunction("getChildren"),
                 getRecent: bookmarksFunction("getRecent"),

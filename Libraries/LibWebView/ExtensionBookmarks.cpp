@@ -129,14 +129,8 @@ static ErrorOr<JsonObject, String> move_bookmark(BookmarkStore& store, JsonObjec
     return edited_item(store, id);
 }
 
-static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
+static ErrorOr<JsonObject, String> create_bookmark(BookmarkStore& store, JsonObject const& edit)
 {
-    if (edit.get_string("operation"sv) == "move"sv)
-        return move_bookmark(store, edit);
-    if (edit.get_string("operation"sv) == "update"sv)
-        return update_bookmark(store, edit);
-    if (edit.get_string("operation"sv) != "create"sv)
-        return "Unknown bookmark operation"_string;
     // The parent could have disappeared by the time the UI gets the request. Do not fall back to the toolbar.
     auto parent = edit.get_string("parentId"sv);
     if (parent.has_value() && parent->is_empty())
@@ -155,6 +149,28 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
         return edited_item(store, store.add_bookmark(url.release_value(), move(title), {}, parent, false, index));
     }
     return edited_item(store, store.add_folder(move(title), parent, index));
+}
+
+static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
+{
+    auto operation = edit.get_string("operation"sv).value_or({});
+    if (operation == "create"sv)
+        return create_bookmark(store, edit);
+    if (operation == "update"sv)
+        return update_bookmark(store, edit);
+    if (operation == "move"sv)
+        return move_bookmark(store, edit);
+    if (operation == "remove"sv || operation == "removeTree"sv) {
+        auto id = edit.get_string("id"sv).value_or({});
+        auto item = store.find_item_by_id(id);
+        if (!item.has_value())
+            return "Bookmark not found"_string;
+        if (operation == "remove"sv && item->is_folder() && !item->folder().children.is_empty())
+            return "Cannot remove a non-empty bookmark folder"_string;
+        store.remove_item(id);
+        return JsonObject {};
+    }
+    return "Unknown bookmark operation"_string;
 }
 
 String edit_bookmarks(BookmarkStore& store, String const& edit_json)
