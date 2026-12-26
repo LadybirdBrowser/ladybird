@@ -72,7 +72,13 @@ pub const REVALIDATION_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAXIMUM_RESPONSE_HEADER_COUNT: usize = 1000;
 /// How much of a response body is kept for a client that reads slower than the server sends, before the transfer is
 /// paused until the client has caught up with half of it.
-const MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE: usize = 16 * 1024 * 1024;
+pub const MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE: usize = 16 * 1024 * 1024;
+
+#[cfg(test)]
+thread_local! {
+    /// How much of a response body was waiting for its client when this thread last paused a transfer for that reason.
+    pub static BUFFERED_SIZE_AT_LAST_PAUSE: Cell<Option<usize>> = const { Cell::new(None) };
+}
 
 /// The number of bytes that MIME sniffing reads as the resource header.
 pub const MAXIMUM_RESPONSE_BODY_PREFIX_SIZE: usize = 1445;
@@ -970,6 +976,8 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         && request.response_buffer.len() >= MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE
     {
         request.is_transfer_paused_for_client = true;
+        #[cfg(test)]
+        BUFFERED_SIZE_AT_LAST_PAUSE.set(Some(request.response_buffer.len()));
         return CURL_WRITEFUNC_PAUSE;
     }
 

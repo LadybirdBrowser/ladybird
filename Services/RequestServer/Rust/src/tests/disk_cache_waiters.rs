@@ -20,6 +20,7 @@ use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, Requests_CertificateError,
     request_server, request_server_control, request_server_control_client,
 };
+use crate::request::{BUFFERED_SIZE_AT_LAST_PAUSE, MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE};
 use crate::server::Options;
 
 /// How long the service waits for a cache entry and for a background revalidation in a test, in place of what it waits
@@ -304,13 +305,17 @@ fn response_that_is_not_stored_stays_with_the_server_while_its_client_does_not_r
             Some(chunked_http_response("no-store", &body, 1024 * 1024, Duration::ZERO))
         });
 
+        BUFFERED_SIZE_AT_LAST_PAUSE.set(None);
         client.never_read_response_of(1);
         start(&client, 1, &http_server.url("/resource"));
         client.wait_for_headers(1).await;
 
-        // NB: Far longer than the server would need to send all of it.
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        assert_eq!(http_server.connection_count_when_finished(0), None);
+        // NB: How much the server has sent wouldn't tell, as the kernel can buffer any amount between the two.
+        client
+            .read_messages_until(|_| BUFFERED_SIZE_AT_LAST_PAUSE.get().is_some())
+            .await;
+        let buffered_size = BUFFERED_SIZE_AT_LAST_PAUSE.get().expect("the transfer is paused");
+        assert!(buffered_size < MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE + 1024 * 1024);
 
         client.start_reading_response_of(1);
         assert!(client.read_whole_body(1).await == expected_body);
