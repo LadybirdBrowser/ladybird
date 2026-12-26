@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.createElement("div");
+        for (const [type, value] of [
+            ["datetime-local", "02004-02-29 12:34:00.500"],
+            ["datetime-local", "00001-01-02T03:04"],
+            ["datetime-local", "00020040-01-02T03:04"],
+            ["datetime-local", "12345-01-02T03:04"],
+            ["datetime-local", "0000-01-02T03:04"],
+            ["datetime-local", "001-01-02T03:04"],
+            ["date", "02004-02-29"],
+            ["month", "02004-02"],
+        ]) {
+            container.innerHTML = `<input type="${type}" value="${value}">`;
+            const input = container.firstElementChild;
+            const parsed = input.value;
+            input.value = "";
+            input.value = value;
+            const assigned = input.value;
+            input.type = "text";
+            input.value = value;
+            input.type = type;
+            println(`${type} ${value} -> ${JSON.stringify([parsed, assigned, input.value])}`);
+        }
+    });
+</script>
