@@ -133,7 +133,7 @@ pub(crate) use computed::{
 };
 pub(crate) use process_style::ProcessStyle;
 pub(crate) use publication::RecordDemand;
-pub(crate) use transition_baselines::{FfiTransitionBaseline, InheritedAnimatedValue, TransitionBaselines};
+pub(crate) use transition_baselines::{InheritedAnimatedValue, TransitionBaseline, TransitionBaselines};
 pub mod input_types;
 pub mod selector;
 pub mod selector_evaluation;

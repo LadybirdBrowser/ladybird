@@ -7,7 +7,6 @@
 //! The before-change styles a style stabilization epoch decides CSS transitions against.
 
 use super::boundary::StyleChange;
-use super::bridge::retain_host_record;
 use super::computed::FinalStyleRecordID;
 use super::pipeline::Record;
 use super::tree::StyleNodeID;
@@ -29,13 +28,11 @@ pub(crate) struct TransitionBaselines {
     baselines: crate::cow_map::CowMap<StyleNodeID, SmallVec<[TargetBaseline; 1]>>,
 }
 
-/// The before-change style the host names for a transition target: the element's style node above the byte of its
-/// pseudo-element kind, and the record the target held, or null where it held no style.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiTransitionBaseline {
-    pub target: u64,
-    pub before_change_style: *const std::ffi::c_void,
+/// The before-change style of a transition target, or none where the target held no style.
+pub(crate) struct TransitionBaseline {
+    pub(crate) node: StyleNodeID,
+    pub(crate) pseudo_kind: u8,
+    pub(crate) before_change_style: Option<Arc<Record>>,
 }
 
 /// The baseline of a transition target, by its pseudo-element kind.
@@ -49,17 +46,14 @@ impl TransitionBaselines {
     }
 
     /// The baselines the first pass named, in its order, as the first one named for a target is the one it keeps.
-    ///
-    /// # Safety
-    /// The host must hold a reference to every record of `first_pass` for the call.
-    pub(crate) unsafe fn of_first_pass(first_pass: &[FfiTransitionBaseline]) -> Self {
+    pub(crate) fn of_first_pass(first_pass: &[TransitionBaseline]) -> Self {
         let mut baselines = Self::default();
         for baseline in first_pass {
-            if let Some(node) = StyleNodeID::from_raw((baseline.target >> 8) as u32) {
-                // SAFETY: The host holds a reference to the record for the call.
-                let record = unsafe { retain_host_record(baseline.before_change_style) };
-                baselines.insert(node, baseline.target as u8, record.as_ref());
-            }
+            baselines.insert(
+                baseline.node,
+                baseline.pseudo_kind,
+                baseline.before_change_style.as_ref(),
+            );
         }
         baselines
     }
@@ -106,7 +100,7 @@ impl TransitionBaselines {
     pub(crate) fn follow(&mut self, change: &StyleChange) {
         match *change {
             StyleChange::RecordTransitionBaseline {
-                node: Some(node),
+                node,
                 pseudo_kind,
                 ref style_record,
             } => self.insert(node, pseudo_kind, style_record.record()),

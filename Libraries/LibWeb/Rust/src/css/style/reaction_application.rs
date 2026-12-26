@@ -199,9 +199,14 @@ fn request_document_repaint(_: &mut MainThread<'_>, document: NodeRef, invalidat
     unsafe { web_css_request_document_repaint(document, invalidate) };
 }
 
-fn is_in_style_stabilization_epoch(document: NodeRef) -> bool {
+pub(crate) fn is_in_style_stabilization_epoch(document: NodeRef) -> bool {
     // SAFETY: The document is live.
     unsafe { web_css_is_in_style_stabilization_epoch(document.cell()) }
+}
+
+pub(crate) fn is_in_style_stabilization_feedback_epoch(document: NodeRef) -> bool {
+    // SAFETY: The document is live.
+    unsafe { web_css_is_in_style_stabilization_feedback_epoch(document.cell()) }
 }
 
 fn apply_element_style_invalidation_after_style_change(
@@ -453,7 +458,11 @@ impl StyleSwapsInOrder<'_> {
                 {
                     let target = AbstractElement::of_pseudo_element(element, pseudo_element);
                     let held_before = target.held_style(main_thread);
-                    style_computer::record_transition_baseline_for_later_passes(target, held_before.as_deref());
+                    style_computer::record_transition_baseline_for_later_passes(
+                        main_thread,
+                        target,
+                        held_before.clone(),
+                    );
                 }
                 swap_in_style_record(
                     main_thread,
@@ -472,7 +481,11 @@ impl StyleSwapsInOrder<'_> {
                 let moved = target.installed_style(main_thread).map(std::ptr::from_ref)
                     != held_before.as_ref().map(Arc::as_ptr);
                 if moved {
-                    style_computer::record_transition_baseline_for_later_passes(target, held_before.as_deref());
+                    style_computer::record_transition_baseline_for_later_passes(
+                        main_thread,
+                        target,
+                        held_before.clone(),
+                    );
                 }
             }
         }
@@ -531,11 +544,10 @@ impl Application<'_> {
         let Self {
             document, host, read, ..
         } = self;
-        let may_have_later_passes = is_in_style_stabilization_epoch(document)
-            // SAFETY: The document is live.
-            || unsafe { web_css_is_in_style_stabilization_feedback_epoch(document.cell()) };
+        let may_have_later_passes =
+            is_in_style_stabilization_epoch(document) || is_in_style_stabilization_feedback_epoch(document);
         if may_have_later_passes {
-            style_computer::make_room_for_transition_baselines(document, installation.swaps.len());
+            style_computer::make_room_for_transition_baselines(document, host, installation.swaps.len());
         }
         let mut swaps = StyleSwapsInOrder {
             application: self,
@@ -661,8 +673,8 @@ impl Application<'_> {
                 if in_style_stabilization_epoch {
                     style_computer::record_transition_stabilization_baseline(
                         main_thread,
-                        element,
-                        held_before_swaps.as_deref(),
+                        abstract_element,
+                        held_before_swaps.clone(),
                     );
                 }
 

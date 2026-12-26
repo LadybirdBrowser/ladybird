@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
 #include <AK/Utf16String.h>
@@ -128,15 +127,6 @@ public:
 
     [[nodiscard]] AnimationWorkingSet compute_style_for_animation_commit(Layout::BegunRead const&, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>) const;
 
-    // https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
-    // Keeps `before_change_style` as the style a later pass of the stabilization epoch decides the element's
-    // transitions against, unless a pass already kept one.
-    void record_transition_stabilization_baseline(StyleNodeID, Optional<PseudoElement>, InstalledStyle const& before_change_style) const;
-    // Keeps `before_change_style` that way for a later pass of the stabilization epoch, should one run.
-    void record_transition_baseline_for_later_passes(StyleNodeID, Optional<PseudoElement>, InstalledStyle const& before_change_style) const;
-    void make_room_for_transition_baselines(size_t count) const;
-    void record_first_pass_transition_baselines() const;
-    void forget_first_pass_transition_baselines() const;
     // Decide the transitions over the installed record and return a sample only if it changes the style.
     [[nodiscard]] Optional<SampledAnimationOverlay> sample_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
     void commit_transition_stabilization_epoch();
@@ -196,14 +186,6 @@ private:
     mutable Optional<MediaEnvironmentSnapshot> m_style_update_media_environment;
     mutable Optional<Parser::ValueParserFFI::FfiMediaEnvironment> m_style_update_ffi_media_environment;
     u64 m_viewport_environment_version { 0 };
-    // Whether the engine keeps a before-change style the current stabilization epoch recorded.
-    mutable bool m_transition_baselines_recorded { false };
-    // The before-change styles of the epoch's first pass in the order it named them, of which the first of a target is
-    // its baseline, and where that one is, for as many as a transition of the pass has had indexed.
-    mutable Vector<TransitionBaseline> m_first_pass_transition_baselines;
-    mutable HashMap<u64, size_t> m_first_pass_transition_baseline_indices;
-    mutable size_t m_indexed_first_pass_transition_baseline_count { 0 };
-
     CSSPixelRect m_viewport_rect;
 
     mutable StyleEngine m_style_engine;
