@@ -194,21 +194,29 @@ impl FetchCall {
             .expect("the controller of the fetch() call is set")
     }
 
-    /// Has the signal of the Request object, which can outlive the fetch() call by far, let go of this once the abort
-    /// steps have nothing left to do but to abort the bodies.
-    fn let_go_of_signal_if_over(&self, vm: &Vm) {
-        if self.fetch_ended.get() && self.response_object.get().is_some() {
-            self.let_go_of_signal(vm);
+    /// Whether the abort steps still cancel a request body that script made the stream of, which is the only place the
+    /// bytes of such a body are. Script can observe that even if it does not hold the stream.
+    fn has_request_stream_to_cancel(&self) -> bool {
+        self.request_body()
+            .is_some_and(|body| !body.has_source() && body.stream().is_readable())
+    }
+
+    /// Has the signal of the Request object and the Response object, which can both outlive the fetch() call by far, let
+    /// go of this once the abort steps have nothing left to do but to abort the bodies.
+    fn let_go_if_over(&self, vm: &Vm) {
+        if !self.fetch_ended.get() || self.response_object.get().is_none() || self.has_request_stream_to_cancel() {
+            return;
         }
+        self.let_go_of_signal(vm);
+        // NB: The body of the response keeps the controller alive.
+        self.controller().let_go_of_request();
     }
 
     fn let_go_of_signal(&self, vm: &Vm) {
-        // NB: Script can observe that a stream it made, which is the only place the bytes of such a body are, is
-        //     canceled, even if it does not hold the stream.
-        let request_body = self.request_body();
-        if request_body.is_some_and(|body| !body.has_source() && body.stream().is_readable()) {
+        if self.has_request_stream_to_cancel() {
             return;
         }
+        let request_body = self.request_body();
         let Some(id) = self.abort_algorithm_id.take() else {
             return;
         };
@@ -415,7 +423,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         // 5. Resolve p with responseObject.
         let response_value = with_call_context(vm, relevant_realm, |cx| wrap(cx, response_object));
         promise.resolve(vm, Value::from_object(response_value));
-        fetch_call.let_go_of_signal_if_over(vm);
+        fetch_call.let_go_if_over(vm);
     });
 }
 
@@ -429,7 +437,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_did_end_fetch(fetch_call: NonNull
     // SAFETY: Guaranteed by the caller.
     let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
     fetch_call.fetch_ended.set(true);
-    fetch_call.let_go_of_signal_if_over(Vm::of_this_thread());
+    fetch_call.let_go_if_over(Vm::of_this_thread());
 }
 
 /// Runs once script has read the response's body to its end, or if there is none.
@@ -446,7 +454,7 @@ pub unsafe extern "C" fn web_rust_fetch_method_did_read_body_to_end(fetch_call: 
         return;
     }
     fetch_call.fetch_ended.set(true);
-    fetch_call.let_go_of_signal_if_over(Vm::of_this_thread());
+    fetch_call.let_go_if_over(Vm::of_this_thread());
 }
 
 /// A new ReadableStream in the relevant realm of the fetch() call, for a body of its response.

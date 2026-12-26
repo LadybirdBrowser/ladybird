@@ -1,0 +1,7 @@
+read response: collected 5 of 5 request bodies, bodyUsed: true
+read response of a fetch with a signal: collected 5 of 5 request bodies, bodyUsed: true
+unread response: collected 5 of 5 request bodies, bodyUsed: false
+unread response is still readable: 1000
+unread response of a fetch with a signal: collected 5 of 5 request bodies, bodyUsed: false
+response that is read later: collected 5 of 5 request bodies, bodyUsed: false
+canceled after its request was let go of: true

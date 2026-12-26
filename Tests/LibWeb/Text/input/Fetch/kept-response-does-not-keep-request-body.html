@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script can hold on to a Response for long, which must not keep what its request sent alive.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = await server.createEcho("POST", "/kept-response-does-not-keep-request-body", {
+            status: 200,
+            headers: { "Access-Control-Allow-Origin": "*", "Content-Type": "text/plain" },
+            body: "x".repeat(1000),
+        });
+        const signal = new AbortController().signal;
+
+        async function check(name, init, use) {
+            const responses = [];
+            const weakStreams = [];
+            await (async () => {
+                for (let i = 0; i < 5; ++i) {
+                    const body = new ReadableStream({
+                        start(controller) {
+                            controller.enqueue(new Uint8Array(10));
+                            controller.close();
+                        },
+                    });
+                    weakStreams.push(new WeakRef(body));
+                    const response = await fetch(url, { method: "POST", body, duplex: "half", ...init });
+                    await use(response);
+                    responses.push(response);
+                }
+            })();
+            await collectGarbageUntilCleared(weakStreams);
+            const collected = weakStreams.filter(weakStream => weakStream.deref() === undefined).length;
+            println(`${name}: collected ${collected} of 5 request bodies, bodyUsed: ${responses[0].bodyUsed}`);
+            return responses;
+        }
+
+        await check("read response", {}, response => response.text());
+        await check("read response of a fetch with a signal", { signal }, response => response.text());
+        const responses = await check("unread response", {}, () => {});
+        println(`unread response is still readable: ${(await responses[0].text()).length}`);
+        await check("unread response of a fetch with a signal", { signal }, () => {});
+        const canceled = await check("response that is read later", {}, () => {});
+        await canceled[0].body.cancel();
+        println(`canceled after its request was let go of: ${canceled[0].bodyUsed}`);
+    });
+</script>
