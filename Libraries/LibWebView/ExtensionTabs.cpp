@@ -1702,9 +1702,16 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             auto muted_by = function_name == "duplicate"sv ? view_of_tab(action.tab_id)->last_mute_extension_id().value_or(String {}) : extension.id();
             view->set_page_mute_state(Web::HTML::MuteState::Muted, muted_by);
         }
-        view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
-            return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
-        }));
+        bool restored_history = false;
+        if (function_name == "duplicate"sv) {
+            auto history = view_of_tab(action.tab_id)->session_history_snapshot();
+            restored_history = !view->restore_session_history_from_snapshot(move(history)).is_error();
+        }
+        if (!restored_history) {
+            view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
+                return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
+            }));
+        }
         when_ready(*view, action.active == true, [call, opens_window = action.opens_window, window_key = action.window_key, pinned = action.pinned.value_or(false), moves = move(action.moves)](ViewImplementation const& view) {
             auto placement = placement_of(view);
             if (opens_window && placement.has_value())
