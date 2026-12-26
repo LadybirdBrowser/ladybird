@@ -90,6 +90,9 @@ fn state_and_bounds(object: &Map<String, Value>) -> Result<(Option<WindowState>,
         };
     }
     for size in &mut bounds[2..] {
+        if size.is_some_and(|size| size < 0) {
+            return Err("Window dimensions must not be negative".to_owned());
+        }
         *size = size.map(|size| size.max(MIN_WINDOW_SIZE));
     }
     if let Some(state) = state

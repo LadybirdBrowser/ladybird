@@ -160,6 +160,8 @@ const answer = answer => {
     report(`create a popup: type ${popup.type}, tabs ${popup.tabs.length}`);
     report(`create in private: ${await describe(browser.windows.create({ incognito: true }))}`);
     report(`create too far: ${await describe(browser.windows.create({ left: 1 << 22 }))}`);
+    report(`negative width: ${await describe(browser.windows.create({ width: -1 }))}`);
+    report(`negative height: ${await describe(browser.windows.update(secondId, { height: -10 }))}`);
 
     // A window changes and closes.
     const updated = await play(
