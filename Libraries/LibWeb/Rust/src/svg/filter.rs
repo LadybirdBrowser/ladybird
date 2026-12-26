@@ -510,10 +510,8 @@ fn filter_primitive(element: Element<'_>, dest_width: i32, dest_height: i32) -> 
             number_optional_number_attribute(element, ak::fly_string_raw!("radius"), 0.0);
     } else if class_id == NodeClassId::SVGFEOffsetElement {
         values.kind = Kind::Offset;
-        // NB: Each of dx and dy is read as a number followed by an optional second number, of which dx is the first
-        //     number of its attribute and dy the second of its own.
-        values.dx = number_optional_number_attribute(element, ak::fly_string_raw!("dx"), 0.0).0;
-        values.dy = number_optional_number_attribute(element, ak::fly_string_raw!("dy"), 0.0).1;
+        values.dx = number_attribute(element, ak::fly_string_raw!("dx"), 0.0);
+        values.dy = number_attribute(element, ak::fly_string_raw!("dy"), 0.0);
     } else if class_id == NodeClassId::SVGFEDropShadowElement {
         values.kind = Kind::DropShadow;
         // The initial value for stdDeviation is 2.

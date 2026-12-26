@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const offset = document.createElementNS("http://www.w3.org/2000/svg", "feOffset");
+        for (const [dx, dy] of [
+            ["10", "-8"],
+            ["10 20", "10,20"],
+            ["10, 20", "-8"],
+            ["10", "-8 2"],
+        ]) {
+            offset.setAttribute("dx", dx);
+            offset.setAttribute("dy", dy);
+            println(`dx="${dx}" dy="${dy}": ${offset.dx.baseVal}, ${offset.dy.baseVal}`);
+        }
+
+        offset.dx.baseVal = 3;
+        offset.dy.baseVal = 7;
+        println(`Updated attributes: ${offset.getAttribute("dx")}, ${offset.getAttribute("dy")}`);
+    });
+</script>
