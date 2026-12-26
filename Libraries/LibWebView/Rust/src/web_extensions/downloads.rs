@@ -740,7 +740,9 @@ impl ExtensionDownloads {
             );
             item.redirected_url = redirected_url.map(str::to_owned);
         }
-        if !mime_type.is_empty() && item.mime_type != mime_type {
+        // HTTP downloads report the last whole response's type on every update, including an
+        // empty type if a new response omitted it. Blob and data URLs get their type at creation.
+        if item.mime_type != mime_type && (item.url.starts_with("https:") || item.url.starts_with("http:")) {
             change("mime", json!(item.mime_type), json!(mime_type));
             item.mime_type = mime_type.to_owned();
         }
@@ -981,6 +983,27 @@ mod tests {
 
     fn start(options: Value) -> Result<Outcome, String> {
         ExtensionDownloads::default().handle("download", &[options], &|_| false)
+    }
+
+    #[test]
+    fn a_replacement_response_can_clear_the_mime_type() {
+        let mut downloads = ExtensionDownloads::default();
+        downloads.created(1, "https://example.test/a", "/d/a", "", None, None, 0.0);
+        let mut headers = progress(State::InProgress, "/d/a", 0, Some(10));
+        headers.mime_type = "text/plain";
+        downloads.changed(1, &headers, 0.0);
+        // A restart from zero got a response without a Content-Type.
+        headers.mime_type = "";
+        let delta = downloads.changed(1, &headers, 0.0).unwrap();
+        assert_eq!(delta["mime"], json!({ "previous": "text/plain", "current": "" }));
+        assert_eq!(downloads.item(1).unwrap().mime_type, "");
+
+        // A local download has no HTTP response. It keeps the type supplied on creation.
+        downloads.created(2, "data:text/plain,x", "/d/b", "text/plain", Some(1), None, 0.0);
+        let finished = progress(State::Complete, "/d/b", 1, Some(1));
+        let delta = downloads.changed(2, &finished, 0.0).unwrap();
+        assert!(!delta.as_object().unwrap().contains_key("mime"));
+        assert_eq!(downloads.item(2).unwrap().mime_type, "text/plain");
     }
 
     #[test]
