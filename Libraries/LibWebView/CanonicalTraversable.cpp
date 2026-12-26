@@ -1345,6 +1345,17 @@ HistoryOperation* CanonicalTraversable::find_history_operation(Web::HTML::CrossP
     return operation->value.ptr();
 }
 
+// The oldest of the current step and the target of every history step that's being applied.
+i32 CanonicalTraversable::oldest_step_in_use() const
+{
+    auto step = m_session_history.current_step();
+    for (auto const& [_, operation] : m_history_operations) {
+        if (operation->algorithm)
+            step = min(step, operation->algorithm->target_step());
+    }
+    return step;
+}
+
 ApplyHistoryStep* CanonicalTraversable::find_history_step_run(Web::HTML::CrossProcessId operation_id)
 {
     auto* operation = find_history_operation(operation_id);
@@ -2631,6 +2642,7 @@ void CanonicalTraversable::finalize_a_same_document_navigation(HistoryOperation&
         // 5.2. Set targetEntry's step to entryToReplace's step.
         auto replaced = m_session_history.replace_session_history_entry(*target_navigable, **entry_to_replace, *target_entry);
         VERIFY(replaced);
+        m_session_history.remove_the_oldest_steps_past_the_maximum_size(oldest_step_in_use());
 
         // AD-HOC: A traversal that runs while this replacement waits can move targetNavigable away from
         //         entryToReplace. Applying the history step would then move targetNavigable to targetEntry, so
@@ -2908,6 +2920,7 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
             finish_history_operation(operation.operation_id);
             return;
         }
+        m_session_history.remove_the_oldest_steps_past_the_maximum_size(oldest_step_in_use());
 
         // 3. If historyEntry's document state's origin is same origin with entryToReplace's document state's origin,
         //    then set historyEntry's navigation API key to entryToReplace's navigation API key.

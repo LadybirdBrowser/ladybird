@@ -765,6 +765,109 @@ TEST_CASE(cross_document_push_clears_forward_history_at_finalization)
     expect_nested_entry(first_entry->document_state->nested_histories[0], 1, 1, "https://frame.example/b"sv);
 }
 
+TEST_CASE(push_past_the_maximum_size_removes_the_oldest_steps)
+{
+    WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+    traversable.set_id({ 9, 1 });
+    give_active_document(traversable);
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+    history.set_maximum_size_in_bytes_for_testing(1000);
+
+    auto entry_with_state = [](i32 step, StringView url, size_t size) {
+        auto result = entry(step, url);
+        result.navigation_api_state = Web::HTML::StorageSerializationRecord { MUST(ByteBuffer::create_zeroed(size)) };
+        return result;
+    };
+    auto push = [&](Web::HTML::SessionHistoryEntryDescriptor descriptor) {
+        auto step = finalize_cross_document_navigation_for_testing(history, traversable, pending_entry(move(descriptor)), Web::HTML::HistoryHandlingBehavior::Push);
+        history.set_current_session_history_step(step.value());
+    };
+
+    EXPECT(history.initialize_for_testing({ entry_with_state(0, "https://a.example/"sv, 300) }, { 0 }, 0));
+    push(entry_with_state(1, "https://b.example/"sv, 300));
+    push(entry_with_state(2, "https://c.example/"sv, 300));
+    EXPECT_EQ(history.size(), 3uz);
+
+    push(entry_with_state(3, "https://d.example/"sv, 300));
+    EXPECT_EQ(history.size(), 3uz);
+    expect_entry(history, 0, 1, "https://b.example/"sv);
+    expect_current_entry(history, 3, "https://d.example/"sv);
+
+    auto step = finalize_cross_document_navigation_for_testing(history, traversable, pending_entry(entry_with_state(4, "https://e.example/"sv, 2000)), Web::HTML::HistoryHandlingBehavior::Push);
+    EXPECT_EQ(step, 4);
+    EXPECT_EQ(history.size(), 2uz);
+    expect_current_entry(history, 3, "https://d.example/"sv);
+    auto target = history.traversal_target_for_step(4);
+    VERIFY(target.has_value());
+    EXPECT(target->changes_top_level_entry);
+
+    history.set_current_session_history_step(4);
+    push(entry_with_state(5, "https://f.example/"sv, 300));
+    EXPECT_EQ(history.size(), 2uz);
+    expect_entry(history, 0, 4, "https://e.example/"sv);
+    expect_current_entry(history, 5, "https://f.example/"sv);
+}
+
+TEST_CASE(maximum_size_counts_a_shared_document_state_for_each_entry)
+{
+    WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+    traversable.set_id({ 9, 1 });
+    give_active_document(traversable);
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+    history.set_maximum_size_in_bytes_for_testing(1000);
+
+    auto entry_with_body = [](i32 step, StringView url) {
+        auto result = entry(step, url, 1, {});
+        result.document_state.resource = Web::HTML::POSTResource { .request_body = MUST(ByteBuffer::create_zeroed(400)) };
+        return result;
+    };
+    EXPECT(history.initialize_for_testing({ entry_with_body(0, "https://a.example/#0"sv), entry_with_body(1, "https://a.example/#1"sv) }, { 0, 1 }, 1));
+    EXPECT_EQ(history.entry_at(0)->document_state.ptr(), history.entry_at(1)->document_state.ptr());
+
+    auto pushed_entry = canonical_entry(entry(2, "https://a.example/#2"sv));
+    pushed_entry->document_state = history.entry_at(1)->document_state;
+    history.set_current_session_history_step(history.push_session_history_entry(traversable, pushed_entry));
+
+    EXPECT_EQ(history.size(), 2uz);
+    expect_entry(history, 0, 1, "https://a.example/#1"sv);
+    expect_current_entry(history, 2, "https://a.example/#2"sv);
+}
+
+TEST_CASE(maximum_size_keeps_every_step_from_the_one_to_keep_on)
+{
+    WebView::CanonicalTraversable traversable { {}, initial_history_entry() };
+    traversable.set_id({ 9, 1 });
+    WebView::TraversableSessionHistory history { initial_history_entry() };
+    history.set_maximum_size_in_bytes_for_testing(1000);
+
+    EXPECT(history.initialize_for_testing({
+                                              entry(0, "https://a.example/"sv),
+                                              entry(1, "https://b.example/"sv),
+                                              entry(2, "https://c.example/"sv),
+                                              entry(3, "https://d.example/"sv),
+                                          },
+        { 0, 1, 2, 3 }, 2));
+
+    auto large_entry = [](i32 step, StringView url) {
+        auto result = canonical_entry(entry(step, url));
+        result->classic_history_api_state = Web::HTML::StorageSerializationRecord { MUST(ByteBuffer::create_zeroed(2000)) };
+        return result;
+    };
+
+    EXPECT(history.replace_session_history_entry(traversable, *history.entry_at(1), large_entry(1, "https://e.example/"sv)));
+    EXPECT_EQ(history.size(), 4uz);
+    history.remove_the_oldest_steps_past_the_maximum_size(1);
+    EXPECT_EQ(history.size(), 3uz);
+    expect_entry(history, 0, 1, "https://e.example/"sv);
+    expect_current_entry(history, 2, "https://c.example/"sv);
+
+    EXPECT(history.replace_session_history_entry(traversable, *history.entry_at(2), large_entry(3, "https://f.example/"sv)));
+    history.remove_the_oldest_steps_past_the_maximum_size(2);
+    EXPECT_EQ(history.size(), 2uz);
+    expect_current_entry(history, 2, "https://c.example/"sv);
+    expect_entry(history, 1, 3, "https://f.example/"sv);
+}
+
 TEST_CASE(history_log_entries_marks_current_entries_steps_and_reload_pending)
 {
     WebView::TraversableSessionHistory history { initial_history_entry() };
