@@ -214,27 +214,19 @@ fn br_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
     );
 }
 
-pub(crate) const DIV: ElementSteps = ElementSteps {
+pub(crate) const DIV_OR_PARAGRAPH: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| name == ak::fly_string_raw!("align")),
-    presentational_hints: Some(div_presentational_hints),
+    presentational_hints: Some(div_or_paragraph_presentational_hints),
     ..ElementSteps::NONE
 };
 
 // https://html.spec.whatwg.org/multipage/rendering.html#flow-content-3
-fn div_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    keyword_hints(
-        element,
-        hints,
-        ak::fly_string_raw!("align"),
-        property_id::TEXT_ALIGN,
-        Case::Insensitive,
-        &[
-            ("left", keyword::_WEBKIT_LEFT),
-            ("right", keyword::_WEBKIT_RIGHT),
-            ("center", keyword::_WEBKIT_CENTER),
-            ("justify", keyword::JUSTIFY),
-        ],
-    );
+fn div_or_paragraph_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
+    for (name, value) in attributes(element) {
+        if name == ak::fly_string_raw!("align") {
+            legacy_text_align_hint(element, hints, value);
+        }
+    }
 }
 
 pub(crate) const FONT: ElementSteps = ElementSteps {
@@ -623,29 +615,6 @@ fn olist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
     }
 }
 
-pub(crate) const PARAGRAPH: ElementSteps = ElementSteps {
-    is_presentational_hint: Some(|_, name| name == ak::fly_string_raw!("align")),
-    presentational_hints: Some(paragraph_presentational_hints),
-    ..ElementSteps::NONE
-};
-
-// https://html.spec.whatwg.org/multipage/rendering.html#tables-2
-fn paragraph_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    keyword_hints(
-        element,
-        hints,
-        ak::fly_string_raw!("align"),
-        property_id::TEXT_ALIGN,
-        Case::Insensitive,
-        &[
-            ("left", keyword::LEFT),
-            ("right", keyword::RIGHT),
-            ("center", keyword::CENTER),
-            ("justify", keyword::JUSTIFY),
-        ],
-    );
-}
-
 pub(crate) const PRE: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| name == ak::fly_string_raw!("wrap")),
     presentational_hints: Some(pre_presentational_hints),
@@ -872,14 +841,21 @@ fn table_child_align_hint(element: Element<'_>, hints: &mut PresentationalHints,
     // The thead, tbody, tfoot, tr, td, and th elements, when they have an align attribute whose value is an ASCII
     // case-insensitive match for the string "justify", are expected to full-justify text within themselves, as if they
     // had their 'text-align' property set to 'justify' in a presentational hint, and to align descendants to the left.
+    // INTEROP: In tables, absmiddle centers text without centering block descendants.
+    if value.eq_ignore_ascii_case("absmiddle") {
+        hints.set(property_id::TEXT_ALIGN, keyword_value(keyword::CENTER));
+    } else {
+        legacy_text_align_hint(element, hints, value);
+    }
+}
+
+fn legacy_text_align_hint(element: Element<'_>, hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
     if let Some(keyword) = keyword_for(
         value,
         Case::Insensitive,
         &[
             ("center", keyword::_WEBKIT_CENTER),
             ("middle", keyword::_WEBKIT_CENTER),
-            // INTEROP: absmiddle centers text without centering block descendants.
-            ("absmiddle", keyword::CENTER),
             ("left", keyword::_WEBKIT_LEFT),
             ("right", keyword::_WEBKIT_RIGHT),
             ("justify", keyword::JUSTIFY),
