@@ -42,6 +42,8 @@ addEventListener("message", async ({ data: url }) => {
         const tab = await create({ title: "Saved tab" });
         lines.push(`created: ${tab.title}, discarded ${tab.discarded}, active ${tab.active}, status ${tab.status}`);
         if (!tab.discarded) return;
+        const frame = await browser.webNavigation.getFrame({ tabId: tab.id, frameId: 0 });
+        lines.push(`frame before first load: ${frame}`);
         const same = other => other.id === tab.id && other.discarded && other.title === tab.title && other.url === url;
         lines.push(`onCreated: ${same(await created)}, get: ${same(await tabs.get(tab.id))}`);
         const contains = async discarded => (await tabs.query({ discarded })).some(other => other.id === tab.id);
