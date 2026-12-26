@@ -942,15 +942,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             if !function.strict {
                 let slow = *call.slow.get_or_insert_with(|| self.masm.new_label());
                 let bound = self.masm.new_label();
-                let not_nullish = self.masm.new_label();
+                self.branch_on_tag(Condition::Equal, aux, value::OBJECT_TAG, temp, bound);
                 self.masm.shr64_imm(temp, aux, 48);
                 self.masm.or32_imm(temp, temp, 1);
                 self.masm
-                    .branch32_imm(Condition::NotEqual, temp, i32::from(value::NULL_TAG), not_nullish);
+                    .branch32_imm(Condition::NotEqual, temp, i32::from(value::NULL_TAG), slow);
                 self.move_value(aux, self.boxed_object(function.global_this));
-                self.masm.jump(bound);
-                self.masm.bind(not_nullish);
-                self.branch_on_tag(Condition::NotEqual, aux, value::OBJECT_TAG, temp, slow);
                 self.masm.bind(bound);
             }
         }
