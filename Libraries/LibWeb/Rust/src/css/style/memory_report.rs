@@ -117,6 +117,9 @@ impl super::StyleEngine {
         if let Some(live) = self.retained.live_style.as_mut() {
             live.trim_scratch();
         }
+        if let (Some(cache), Some(resolver)) = (&mut self.retained.font_resolution, &self.host.font_resolver) {
+            cache.trim_unused(resolver);
+        }
     }
 
     /// What the engine holds on the heap, by owner, with the layout arena's style columns, past what `report` has counted
