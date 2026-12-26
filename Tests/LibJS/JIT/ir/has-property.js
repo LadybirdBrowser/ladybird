@@ -139,3 +139,21 @@ jit.compile(hasSeventh);
 // CHECK: ProbeHasOwnProperty ({{v[0-9]+}}, #7)
 
 if (!hasSeventh({ 7: true }) || hasSeventh({ "07": true })) throw new Error("index key");
+
+// A hole or an index past the end of an array can still name an inherited property.
+const packed = [0, 1];
+if (has(packed, "2")) throw new Error("unexpected third element");
+Object.prototype[2] = 2;
+if (!has(packed, "2")) throw new Error("missing third element");
+delete Object.prototype[2];
+if (has(packed, "2")) throw new Error("stale third element");
+
+const holey = [0, , 2];
+holey[10] = 10;
+if (!has(holey, "0") || has(holey, "1") || !has(holey, "10") || has(holey, "11")) throw new Error("wrong index");
+if (has(holey, "00") || has(holey, "-0")) throw new Error("non-canonical index");
+Array.prototype[1] = 1;
+if (!has(holey, "1")) throw new Error("missing inherited element");
+Array.prototype.length = 0;
+Object.setPrototypeOf(holey, new Proxy({}, { has: () => true }));
+if (!has(holey, "11")) throw new Error("skipped proxy prototype");
