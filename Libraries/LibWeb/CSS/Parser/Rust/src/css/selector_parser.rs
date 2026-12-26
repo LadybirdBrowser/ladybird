@@ -315,13 +315,19 @@ impl NameCache {
     }
 }
 
+#[derive(Clone, Copy)]
+struct CompoundPseudoElement {
+    kind: PseudoElementType,
+    is_alias: bool,
+}
+
 struct SelectorParser<'a> {
     is_ua_style_sheet: bool,
     declared_namespaces: Option<&'a [TokenizerInput<'a>]>,
     name_cache: Option<&'a std::cell::RefCell<NameCache>>,
     pseudo_class_context: Vec<PseudoClassType>,
     nesting_limit_exceeded: bool,
-    compound_pseudo_element: Option<PseudoElementType>,
+    compound_pseudo_element: Option<CompoundPseudoElement>,
     in_compound_selector_argument: bool,
     bare_current_allowed: bool,
     /// A reference to each name the parse interned, which keeps its atom live until the selector
@@ -810,6 +816,11 @@ impl<'a> SelectorParser<'a> {
         })))
     }
 
+    fn follows_search_text(&self) -> bool {
+        self.compound_pseudo_element
+            .is_some_and(|element| element.kind == PseudoElementType::SearchText)
+    }
+
     fn parse_pseudo_class(&mut self, stream: &mut Values<'_>) -> Result<SimpleSelector, ()> {
         if !stream.next().is_some_and(|value| value.is_colon()) {
             return Err(());
@@ -826,10 +837,7 @@ impl<'a> SelectorParser<'a> {
             if !pseudo_class.metadata().is_valid_as_identifier {
                 return Err(());
             }
-            if pseudo_class == PseudoClassType::Current
-                && self.compound_pseudo_element != Some(PseudoElementType::SearchText)
-                && !self.bare_current_allowed
-            {
+            if pseudo_class == PseudoClassType::Current && !self.follows_search_text() && !self.bare_current_allowed {
                 return Err(());
             }
             return Ok(SimpleSelector::PseudoClass(Box::new(pseudo_class_selector(
@@ -851,10 +859,8 @@ impl<'a> SelectorParser<'a> {
             return Err(());
         }
 
-        let bare_current_allowed = std::mem::replace(
-            &mut self.bare_current_allowed,
-            pseudo_class == PseudoClassType::Not && self.compound_pseudo_element == Some(PseudoElementType::SearchText),
-        );
+        let bare_current_allowed = self.bare_current_allowed;
+        self.bare_current_allowed = pseudo_class == PseudoClassType::Not && self.follows_search_text();
         self.pseudo_class_context.push(pseudo_class);
         let result = self.parse_pseudo_class_function(pseudo_class, metadata.parameter_type, function_values);
         self.pseudo_class_context.pop();
@@ -1196,7 +1202,7 @@ impl<'a> SelectorParser<'a> {
     }
 
     // https://drafts.csswg.org/selectors-4/#pseudo-element-states
-    fn allows_selector_after_pseudo_element(pseudo_element: PseudoElementType, selector: &SimpleSelector) -> bool {
+    fn allows_selector_after_pseudo_element(pseudo_element: CompoundPseudoElement, selector: &SimpleSelector) -> bool {
         let pseudo_class = match selector {
             SimpleSelector::PseudoClass(selector) => Some(selector.pseudo_class),
             _ => None,
@@ -1208,7 +1214,7 @@ impl<'a> SelectorParser<'a> {
             return true;
         }
 
-        match pseudo_element {
+        match pseudo_element.kind {
             // INTEROP: Browsers only allow logical combinations of selectors that are themselves valid
             //          in this position. :is() and :where() have forgiving lists.
             PseudoElementType::Before
@@ -1232,7 +1238,8 @@ impl<'a> SelectorParser<'a> {
             | PseudoElementType::WebkitSearchCancelButton => match pseudo_class {
                 Some(PseudoClassType::Hover | PseudoClassType::Active | PseudoClassType::Focus) => true,
                 Some(PseudoClassType::FocusVisible | PseudoClassType::FocusWithin) => {
-                    pseudo_element != PseudoElementType::Placeholder
+                    // INTEROP: Chromium and WebKit allow both states after ::-webkit-input-placeholder.
+                    pseudo_element.kind != PseudoElementType::Placeholder || pseudo_element.is_alias
                 }
                 _ => false,
             },
@@ -1289,7 +1296,9 @@ impl<'a> SelectorParser<'a> {
         let inherit_restrictions = match self.pseudo_class_context.last() {
             Some(PseudoClassType::Not) => true,
             // NB: Ladybird allows forgiving selector lists on ::part() to match the exposed element itself.
-            Some(PseudoClassType::Is | PseudoClassType::Where) => outer_pseudo_element != Some(PseudoElementType::Part),
+            Some(PseudoClassType::Is | PseudoClassType::Where) => {
+                outer_pseudo_element.is_none_or(|element| element.kind != PseudoElementType::Part)
+            }
             _ => false,
         };
         if !inherit_restrictions {
@@ -1318,7 +1327,11 @@ impl<'a> SelectorParser<'a> {
                 return Err(());
             }
             if let SimpleSelector::PseudoElement(pseudo_element) = &simple_selector {
-                self.compound_pseudo_element = Some(pseudo_element.pseudo_element);
+                self.compound_pseudo_element = Some(CompoundPseudoElement {
+                    kind: pseudo_element.pseudo_element,
+                    is_alias: pseudo_element.serialized_name.is_some()
+                        && pseudo_element.pseudo_element != PseudoElementType::UnknownWebKit,
+                });
             } else if let Some(pseudo_element) = self.compound_pseudo_element
                 && !Self::allows_selector_after_pseudo_element(pseudo_element, &simple_selector)
             {
