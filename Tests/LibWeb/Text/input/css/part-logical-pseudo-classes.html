@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "::part(tab):not(.active)",
+            "::part(tab):not(button)",
+            "::part(tab):not(:last-child)",
+            "::part(tab):not(:disabled, [selected])",
+            "::part(tab):not(:disabled, :hover)",
+            "::part(tab):not(:not([selected]))",
+            "::part(tab):not(:nth-of-type(3))",
+            "::part(tab):not(:is(:hover, :focus))",
+            "button:not(.active)::part(tab)",
+        ]) {
+            sheet.replaceSync(`${selector} {}`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>
