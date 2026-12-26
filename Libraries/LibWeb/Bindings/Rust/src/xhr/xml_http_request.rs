@@ -1637,9 +1637,10 @@ impl XMLHttpRequest {
             }
 
             // 7. Report timing for this’s fetch controller given the current global object.
-            // AD-HOC: A request that timed out before its fetch set up the report timing steps has no timing to report.
+            // AD-HOC: A request that timed out or was stopped before its fetch set up the report timing steps has no
+            //         timing to report.
             //         Spec issue: https://github.com/whatwg/xhr/issues/412
-            if !this.timed_out.get() || fetch_controller.has_report_timing_steps() {
+            if fetch_controller.has_report_timing_steps() {
                 fetch_controller.report_timing(&current_settings_object(vm));
             }
 
@@ -1822,8 +1823,9 @@ impl XMLHttpRequest {
         response: CppResponseView,
         null_or_failure_or_bytes: NullOrFailureOrBytes<'_>,
     ) {
-        // AD-HOC: Leave this's response and received bytes alone once send() returned for a timeout.
-        if sync_send.did_time_out.get() {
+        // AD-HOC: Leave this's response and received bytes alone once send() returned for a timeout or a stopped fetch,
+        //         since the fetch's body can still be read to its end.
+        if sync_send.is_over() {
             return;
         }
 

@@ -304,6 +304,9 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
         return;
     }
 
+    if (is_top_level_traversable() && user_involvement == Web::HTML::UserNavigationInvolvement::BrowserUI)
+        traversable.drop_waiting_browser_ui_traversals();
+
     // AD-HOC: While the navigable is handed to another page, continue against the document activated next.
     if (m_handoff.has_value()) {
         auto blob_url = BlobURLHandle::for_url(blob_url_store(), url);
@@ -2353,6 +2356,11 @@ void CanonicalNavigable::cancel_navigations_waiting_for_handoff()
 {
     if (auto navigation = uncommitted_navigation(); navigation && navigation->state.has<CanonicalNavigation::WaitingForWorker>())
         cancel_uncommitted_navigation(*navigation);
+    cancel_navigations_that_have_not_begun();
+}
+
+void CanonicalNavigable::cancel_navigations_that_have_not_begun()
+{
     if (!m_handoff.has_value())
         return;
     auto waiting_navigations = move(m_handoff->waiting_navigations);
@@ -2363,10 +2371,26 @@ void CanonicalNavigable::cancel_navigations_waiting_for_handoff()
         webdriver_bidi->navigation_failed(*this, { .id = waiting.navigation.navigation_id, .status = WebDriverBiDi::NavigationStatusType::Canceled, .url = waiting.navigation.url });
 }
 
+bool CanonicalNavigable::cancel_navigations_being_finalized()
+{
+    Vector<NonnullRefPtr<CanonicalNavigation>> navigations;
+    for (auto const& navigation : m_navigations) {
+        if (navigation->is_finalizing())
+            navigations.append(*navigation);
+    }
+    for (auto& navigation : navigations)
+        cancel_navigation(*navigation);
+    return !navigations.is_empty();
+}
+
 void CanonicalNavigable::cancel_uncommitted_navigation(CanonicalNavigation& navigation)
 {
     VERIFY(!navigation.is_finalizing());
+    cancel_navigation(navigation);
+}
 
+void CanonicalNavigable::cancel_navigation(CanonicalNavigation& navigation)
+{
     // AD-HOC: A navigation canceled before its document is populated is reported as failed, as navigate's own exits are.
     auto loader = navigation.loader();
     auto* webdriver_bidi = WebDriverBiDi::the();

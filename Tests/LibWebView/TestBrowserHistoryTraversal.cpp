@@ -6,10 +6,12 @@
 
 #include "HeadlessTest.h"
 #include "PageServer.h"
+#include <AK/Array.h>
 #include <AK/LexicalPath.h>
 #include <AK/String.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -19,14 +21,17 @@
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
+#include <LibWebCommon/WebView/ConsoleOutput.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+#include <signal.h>
 #include <stdlib.h>
 
 namespace {
@@ -658,7 +663,7 @@ static void test_consecutive_back_presses(bool use_mouse, FirstBack first_back =
         auto& client = static_cast<WebContentClientPageStub&>(view->page());
         client.did_finish_handling_input_event(reply->event_id(), reply->event_result(), reply->scrolling_navigable_id());
     }
-    if (first_back == FirstBack::FinishBeforeSecondReply) {
+    if (first_back == FirstBack::FinishBeforeSecondReply && !destination_loaded) {
         NonnullRefPtr page_of_c { view->page() };
         auto reply = page_of_c->client().wait_for_specific_endpoint_message_until<Messages::WebContentClient::DidFinishHandlingInputEvent>(MonotonicTime::now() + AK::Duration::from_seconds(5));
         VERIFY(reply || !page_of_c->is_open());
@@ -1028,4 +1033,451 @@ TEST_CASE(pending_back_key_after_browser_forward)
 TEST_CASE(pending_back_mouse_button_after_browser_forward)
 {
     test_pending_same_document_back(true, InterveningAction::GoForward);
+}
+
+namespace {
+
+class CrashRecoveringApplication final : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(CrashRecoveringApplication)
+
+public:
+    explicit CrashRecoveringApplication(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser_options, WebView::RequestServerOptions&, WebView::WebContentOptions& web_content_options) override
+    {
+        browser_options.headless_mode = WebView::HeadlessMode::Manual;
+        browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
+        web_content_options.is_test_mode = WebView::IsTestMode::Yes;
+    }
+};
+
+// A tab that went from /a to /b to /c. While the server holds its answer to /wait, /c, or the frame in it, is unloading.
+class UnloadingPageTest {
+public:
+    struct Options {
+        StringView host_of_b { "127.0.0.1"sv };
+        StringView event { "pagehide"sv };
+        Optional<StringView> host_of_frame {};
+        bool reloads_crashed_page { false };
+        // Keeps the handler busy for a while, rather than until finish_unloading().
+        bool unloads_on_its_own { false };
+    };
+
+    explicit UnloadingPageTest(Options options)
+        : m_environment("UnloadingPage"sv)
+        , m_app(create_application(options))
+        , m_server([this](StringView path) { return respond(path); })
+        , m_server_of_b([this](StringView path) { return respond(path); })
+        , m_options(options)
+    {
+        auto steps = m_options.unloads_on_its_own
+            ? R"(
+                console.log("unloading");
+                const start = performance.now();
+                while (performance.now() - start < 500) { }
+            )"sv
+            : R"(
+                const request = new XMLHttpRequest();
+                request.open("GET", "/wait", false);
+                request.send();
+            )"sv;
+        auto handler = MUST(String::formatted("<script>addEventListener('{}', () => {{ {} }});</script>", m_options.event, steps));
+        if (m_options.host_of_frame.has_value()) {
+            m_frame = move(handler);
+            m_c = MUST(String::formatted("<title>c</title><iframe src='{}'></iframe>", m_server.url(*m_options.host_of_frame, "/frame"sv)));
+        } else {
+            m_c = MUST(String::formatted("<title>c</title>{}", handler));
+        }
+
+        auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+        m_view = WebView::HeadlessWebView::create(MUST(Gfx::load_system_theme(theme_path.string())), { 800, 600 });
+        m_view->on_load_finish = [this](auto const&) { ++m_loads; };
+        spin_until([&] { return m_loads == 1; });
+        for (auto page : { 'a', 'b', 'c' }) {
+            auto before = m_loads;
+            m_view->load_from_browser_ui(url(page));
+            spin_until([&] { return m_loads > before; });
+        }
+        m_view->on_console_message = [this](WebView::ConsoleOutput) { m_is_unloading = true; };
+        m_view->start_sending_console_output(true, false);
+    }
+
+    WebView::HeadlessWebView& view() { return *m_view; }
+    unsigned times_requested(char page) const { return m_requests[page - 'a']; }
+
+    URL::URL url(char page) const
+    {
+        auto path = ByteString::formatted("/{}", page);
+        return page == 'b' ? m_server_of_b.url(m_options.host_of_b, path) : m_server.url("127.0.0.1"sv, path);
+    }
+
+    void go_back_and_wait_until_unloading()
+    {
+        m_view->traverse_the_history_by_delta(-1);
+        wait_until_unloading();
+    }
+
+    void wait_until_unloading()
+    {
+        spin_until([&] { return m_is_unloading; });
+    }
+
+    void finish_unloading() { m_server.send_held_responses(); }
+
+    void hold_page_a() { m_holds_page_a = true; }
+    void release_page_a()
+    {
+        m_holds_page_a = false;
+        m_server.send_held_responses();
+    }
+
+    void spin_until(Function<bool()> condition)
+    {
+        bool timed_out = false;
+        auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [&] { timed_out = true; });
+        timer->start();
+        Core::EventLoop::current().spin_until([&] { return timed_out || condition(); });
+        VERIFY(!timed_out);
+    }
+
+    void wait_until_traversals_are_over()
+    {
+        bool over = false;
+        m_view->traversable().append_history_queue_steps([&](auto promise) {
+            over = true;
+            promise->resolve({});
+        });
+        spin_until([&] { return over; });
+    }
+
+    // The address, the page that runs script in the tab, and the history's current step all have to name the page.
+    void expect_page(char page)
+    {
+        EXPECT_EQ(m_view->url(), url(page));
+        m_page_in_tab = {};
+        m_view->run_javascript("{ const request = new XMLHttpRequest(); request.open('GET', '/at' + location.pathname); request.send(); }"_string);
+        spin_until([&] { return m_page_in_tab.has_value(); });
+        EXPECT_EQ(*m_page_in_tab, page);
+        if (page > 'c')
+            return;
+        // Step 0 is the initial about:blank, which the load of /a replaces.
+        auto step = static_cast<size_t>(page - 'a');
+        EXPECT_EQ(m_view->traversable().session_history().current_used_step_index(), step);
+        EXPECT_EQ(m_view->can_navigate_back(), step > 0);
+        EXPECT_EQ(m_view->can_navigate_forward(), step < 2);
+    }
+
+private:
+    NonnullOwnPtr<Test::HeadlessApplication> create_application(Options const& options)
+    {
+        if (options.reloads_crashed_page)
+            return MUST(m_environment.create_application<CrashRecoveringApplication>());
+        return MUST(m_environment.create_application());
+    }
+
+    Test::PageResponse respond(StringView path)
+    {
+        if (path == "/wait"sv) {
+            // Only the first unload waits.
+            if (exchange(m_is_unloading, true))
+                return { .body = ""sv };
+            return { .hold = true };
+        }
+        if (path.starts_with("/at/"sv)) {
+            m_page_in_tab = path[4];
+            return { .body = ""sv };
+        }
+        if (path == "/frame"sv)
+            return { .body = m_frame };
+        if (path.length() == 2 && path[1] >= 'a' && path[1] <= 'd')
+            ++m_requests[path[1] - 'a'];
+        if (path == "/a"sv && m_holds_page_a)
+            return { .body = "<title>page</title>"sv, .hold = true };
+        return { .body = path == "/c"sv ? m_c.bytes_as_string_view() : "<title>page</title>"sv };
+    }
+
+    Test::HeadlessTestEnvironment m_environment;
+    NonnullOwnPtr<Test::HeadlessApplication> m_app;
+    Test::PageServer m_server;
+    Test::PageServer m_server_of_b;
+    Options m_options;
+    String m_c;
+    String m_frame;
+    OwnPtr<WebView::HeadlessWebView> m_view;
+    unsigned m_loads { 0 };
+    Array<unsigned, 4> m_requests {};
+    bool m_is_unloading { false };
+    bool m_holds_page_a { false };
+    Optional<char> m_page_in_tab;
+};
+
+}
+
+static void test_back_while_unloading(UnloadingPageTest::Options options)
+{
+    UnloadingPageTest test { options };
+    test.go_back_and_wait_until_unloading();
+    test.view().traverse_the_history_by_delta(-1);
+    test.finish_unloading();
+    test.wait_until_traversals_are_over();
+    test.expect_page('a');
+}
+
+TEST_CASE(back_while_a_page_is_unloading)
+{
+    test_back_while_unloading({});
+}
+
+TEST_CASE(back_while_a_page_runs_its_unload_handler)
+{
+    test_back_while_unloading({ .event = "unload"sv });
+}
+
+TEST_CASE(back_while_a_page_is_unloading_for_another_site)
+{
+    test_back_while_unloading({ .host_of_b = "localhost"sv });
+}
+
+TEST_CASE(back_while_a_frame_is_unloading)
+{
+    test_back_while_unloading({ .host_of_frame = "127.0.0.1"sv });
+}
+
+TEST_CASE(back_while_a_frame_is_unloading_for_another_site)
+{
+    test_back_while_unloading({ .host_of_b = "localhost"sv, .host_of_frame = "127.0.0.1"sv });
+}
+
+TEST_CASE(back_while_a_frame_of_another_site_is_unloading)
+{
+    test_back_while_unloading({ .host_of_frame = "localhost"sv });
+}
+
+TEST_CASE(forward_while_a_page_is_unloading)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        UnloadingPageTest test { { .host_of_b = host_of_b } };
+        test.go_back_and_wait_until_unloading();
+        test.view().traverse_the_history_by_delta(1);
+        test.finish_unloading();
+        test.wait_until_traversals_are_over();
+        test.expect_page('c');
+    }
+}
+
+TEST_CASE(history_menu_while_a_page_is_unloading)
+{
+    UnloadingPageTest test { {} };
+    auto first_step = test.view().traversable().session_history().used_steps().first();
+    test.go_back_and_wait_until_unloading();
+    test.view().traverse_the_history_to_step(first_step);
+    test.finish_unloading();
+    test.wait_until_traversals_are_over();
+    test.expect_page('a');
+}
+
+TEST_CASE(traversals_after_waiting_ones_keep_their_order)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        for (bool use_history_menu : { false, true }) {
+            UnloadingPageTest test { { .host_of_b = host_of_b } };
+            auto first_step = test.view().traversable().session_history().used_steps().first();
+            auto requests_for_a = test.times_requested('a');
+            test.hold_page_a();
+            test.go_back_and_wait_until_unloading();
+            test.view().traverse_the_history_by_delta(-1);
+            test.view().traverse_the_history_by_delta(1);
+            test.finish_unloading();
+            test.spin_until([&] { return test.times_requested('a') > requests_for_a; });
+            if (use_history_menu)
+                test.view().traverse_the_history_to_step(first_step);
+            else
+                test.view().traverse_the_history_by_delta(-1);
+            test.release_page_a();
+            test.wait_until_traversals_are_over();
+            test.expect_page('a');
+        }
+    }
+}
+
+TEST_CASE(more_backs_than_entries_while_a_page_is_unloading)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        UnloadingPageTest test { { .host_of_b = host_of_b } };
+        test.go_back_and_wait_until_unloading();
+        for (int i = 0; i < 4; ++i)
+            test.view().traverse_the_history_by_delta(-1);
+        test.finish_unloading();
+        test.wait_until_traversals_are_over();
+        test.expect_page('a');
+    }
+}
+
+TEST_CASE(stop_while_a_page_is_unloading)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        for (auto backs : { 1, 2 }) {
+            UnloadingPageTest test { { .host_of_b = host_of_b, .unloads_on_its_own = true } };
+            auto requests_for_a = test.times_requested('a');
+            test.go_back_and_wait_until_unloading();
+            if (backs == 2)
+                test.view().traverse_the_history_by_delta(-1);
+            test.view().stop_loading();
+            test.wait_until_traversals_are_over();
+            test.expect_page('b');
+            EXPECT_EQ(test.times_requested('a'), requests_for_a);
+        }
+    }
+}
+
+TEST_CASE(navigation_while_a_back_waits_for_a_page_to_unload)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        UnloadingPageTest test { { .host_of_b = host_of_b } };
+        auto requests_for_a = test.times_requested('a');
+        test.go_back_and_wait_until_unloading();
+        test.view().traverse_the_history_by_delta(-1);
+        test.view().load_from_browser_ui(test.url('d'));
+        test.finish_unloading();
+        test.spin_until([&] { return test.times_requested('d') == 1; });
+        test.spin_until([&] { return !test.view().traversable().has_uncommitted_navigation(); });
+        test.wait_until_traversals_are_over();
+        test.expect_page('d');
+        EXPECT_EQ(test.times_requested('a'), requests_for_a);
+    }
+}
+
+TEST_CASE(back_after_a_navigation_while_a_page_is_unloading)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        for (auto host_of_frame : { Optional<StringView> {}, Optional<StringView> { "127.0.0.1"sv } }) {
+            // There's no page 5 steps back, so the tab stays on /b.
+            for (auto delta : { -1, -5 }) {
+                UnloadingPageTest test { { .host_of_b = host_of_b, .host_of_frame = host_of_frame } };
+                test.go_back_and_wait_until_unloading();
+                test.view().load_from_browser_ui(test.url('d'));
+                test.view().traverse_the_history_by_delta(delta);
+                test.finish_unloading();
+                test.wait_until_traversals_are_over();
+                test.spin_until([&] { return !test.view().traversable().has_uncommitted_navigation(); });
+                test.wait_until_traversals_are_over();
+                test.expect_page(delta == -1 ? 'a' : 'b');
+                // A navigation can't begin while the tab changes processes, so the traversal cancels it before that.
+                if (host_of_b == "localhost"sv)
+                    EXPECT_EQ(test.times_requested('d'), 0u);
+            }
+        }
+    }
+}
+
+TEST_CASE(back_before_a_navigation_is_finalized)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        // There's no page 5 steps back, so the tab stays on /c.
+        for (auto delta : { -1, -5 }) {
+            UnloadingPageTest test { { .host_of_b = host_of_b, .unloads_on_its_own = true } };
+            auto& traversable = test.view().traversable();
+            RefPtr<Core::Promise<Empty>> earlier_steps;
+            traversable.append_history_queue_steps([&](auto promise) { earlier_steps = move(promise); });
+            test.spin_until([&] { return !!earlier_steps; });
+
+            test.view().load_from_browser_ui(test.url('d'));
+            test.view().traverse_the_history_by_delta(delta);
+            test.spin_until([&] { return !!traversable.navigation_being_finalized(); });
+            earlier_steps->resolve({});
+            test.wait_until_traversals_are_over();
+            test.expect_page(delta == -1 ? 'b' : 'c');
+        }
+    }
+}
+
+TEST_CASE(crash_while_a_back_waits_for_a_page_to_unload)
+{
+    UnloadingPageTest test { { .reloads_crashed_page = true } };
+    test.go_back_and_wait_until_unloading();
+    test.view().traverse_the_history_by_delta(-1);
+    MUST(Core::System::kill(test.view().page().client().pid(), SIGKILL));
+    test.spin_until([&] { return test.view().url() == test.url('b'); });
+    test.wait_until_traversals_are_over();
+    test.expect_page('b');
+    test.view().traverse_the_history_by_delta(-1);
+    test.wait_until_traversals_are_over();
+    test.expect_page('a');
+}
+
+TEST_CASE(close_while_a_back_waits_for_a_page_to_unload)
+{
+    UnloadingPageTest test { {} };
+    bool closed = false;
+    test.view().on_close = [&] { closed = true; };
+    test.go_back_and_wait_until_unloading();
+    test.view().traverse_the_history_by_delta(-1);
+    test.view().traversable().definitely_close_top_level_traversable(false);
+    // The page never finishes unloading. Send a check, and then time it out.
+    WebView::ResponsivenessWatch::check();
+    WebView::ResponsivenessWatch::check();
+    test.spin_until([&] { return closed; });
+}
+
+TEST_CASE(backs_within_a_few_milliseconds)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        for (int milliseconds : { 0, 1, 2, 4 }) {
+            UnloadingPageTest test { { .host_of_b = host_of_b, .event = "none"sv } };
+            for (int i = 0; i < 2; ++i) {
+                test.view().traverse_the_history_by_delta(-1);
+                bool elapsed = false;
+                auto timer = Core::Timer::create_single_shot(AK::Duration::from_milliseconds(milliseconds), [&] { elapsed = true; });
+                timer->start();
+                test.spin_until([&] { return elapsed; });
+            }
+            test.wait_until_traversals_are_over();
+            test.expect_page('a');
+        }
+    }
+}
+
+TEST_CASE(back_key_while_a_page_is_unloading)
+{
+    for (auto host_of_b : { "127.0.0.1"sv, "localhost"sv }) {
+        UnloadingPageTest test { { .host_of_b = host_of_b } };
+        for (int i = 0; i < 2; ++i)
+            press_history_traversal_key(test.view(), Web::UIEvents::Key_Left);
+        test.wait_until_unloading();
+        test.finish_unloading();
+        test.spin_until([&] { return test.view().traversable().session_history().current_used_step_index() == 0; });
+        test.wait_until_traversals_are_over();
+        test.expect_page('a');
+    }
+}
+
+TEST_CASE(stop_before_the_page_answers_a_back_key)
+{
+    UnloadingPageTest test { { .event = "keydown"sv } };
+    press_history_traversal_key(test.view(), Web::UIEvents::Key_Left);
+    test.wait_until_unloading();
+    test.view().stop_loading();
+    test.finish_unloading();
+
+    // The page answers its input in order.
+    bool answered = false;
+    test.view().on_finish_handling_key_event = [&](auto const&) { answered = true; };
+    test.view().enqueue_input_event(Web::KeyEvent {
+        .type = Web::KeyEvent::Type::KeyUp,
+        .key = Web::UIEvents::Key_A,
+        .modifiers = Web::UIEvents::Mod_None,
+        .code_point = 'a',
+        .browser_data = nullptr,
+    });
+    test.spin_until([&] { return answered; });
+    test.wait_until_traversals_are_over();
+    test.expect_page('c');
+
+    press_history_traversal_key(test.view(), Web::UIEvents::Key_Left);
+    test.spin_until([&] { return test.view().url() == test.url('b'); });
+    test.wait_until_traversals_are_over();
+    test.expect_page('b');
 }

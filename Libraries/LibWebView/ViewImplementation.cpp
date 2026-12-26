@@ -1335,6 +1335,8 @@ void ViewImplementation::reload_for_webdriver_bidi(BypassCache bypass_cache, Utf
 
 void ViewImplementation::stop_loading()
 {
+    traversable().drop_waiting_browser_ui_traversals();
+    m_first_history_input_id = m_next_input_event_id;
     if (!m_is_loading)
         return;
     // Only a stopped navigation that never activated its document needs reissuing on reload; a stopped

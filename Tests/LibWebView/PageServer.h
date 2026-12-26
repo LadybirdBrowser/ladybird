@@ -26,6 +26,8 @@ struct PageResponse {
     StringView headers {};
     StringView body {};
     bool hold { false };
+    // How many bytes of the body the server announces, but never sends.
+    size_t missing_body_bytes { 0 };
 };
 
 class PageServer {
@@ -65,10 +67,10 @@ public:
         }
     }
 
-    // Whether the client closed every connection whose response is held.
+    // Whether the client closed every connection whose response is held, or misses a part of its body.
     bool held_requests_were_cancelled() const
     {
-        return all_of(m_connections, [](auto const& connection) { return !connection->held_response.has_value() || connection->closed; });
+        return all_of(m_connections, [](auto const& connection) { return connection->closed || (!connection->held_response.has_value() && !connection->misses_body_bytes); });
     }
 
 private:
@@ -78,6 +80,7 @@ private:
         NonnullOwnPtr<Core::TCPSocket> socket;
         ByteBuffer data {};
         Optional<ByteString> held_response {};
+        bool misses_body_bytes { false };
         bool closed { false };
     };
 
@@ -95,7 +98,7 @@ private:
             connection.closed = true;
             return;
         }
-        if (connection.held_response.has_value())
+        if (connection.held_response.has_value() || connection.misses_body_bytes)
             return;
         connection.data.append(received.value());
 
@@ -106,9 +109,14 @@ private:
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
         auto response = m_respond(path, data);
         auto response_text = ByteString::formatted("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
-            response.status, response.content_type, response.body.length(), response.headers, response.body);
+            response.status, response.content_type, response.body.length() + response.missing_body_bytes, response.headers, response.body);
         if (response.hold) {
             connection.held_response = move(response_text);
+            return;
+        }
+        if (response.missing_body_bytes > 0) {
+            MUST(connection.socket->write_until_depleted(response_text.bytes()));
+            connection.misses_body_bytes = true;
             return;
         }
         connection.socket->on_ready_to_read = nullptr;

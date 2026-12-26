@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/AnyOf.h>
 #include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
@@ -164,6 +165,11 @@ public:
     // The run goes on once its continuations are processed again.
     void end_changing_navigable_job(ChangingNavigable&);
     void process_changing_navigable_continuations();
+    // From then on, a displayed document may be unloading, which nothing takes back.
+    bool has_begun_to_apply_continuations() const
+    {
+        return any_of(m_changing_navigables, [](auto const& changing_navigable) { return changing_navigable->continuation.has_value(); });
+    }
 
 private:
     void continue_after_unload_check();

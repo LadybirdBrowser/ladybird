@@ -224,6 +224,10 @@ HTML::IPCSerializationRecord& FetchController::reset_serialized_abort_reason()
 // https://fetch.spec.whatwg.org/#fetch-controller-terminate
 void FetchController::terminate()
 {
+    // NB: A stopped fetch has given up the algorithms that the response of a terminated one is handed to.
+    if (m_control_block->is_stopped())
+        return;
+
     // To terminate a fetch controller controller, set controller’s state to "terminated".
     m_control_block->set_state(State::Terminated);
     WebDriver::BiDi::network_fetch_stopped(*this, "Fetch was terminated"sv);
