@@ -7,6 +7,8 @@ request: activate, tab A
 highlight: active A
 request: activate, tab C
 highlight without a report: settled with window W2
+highlight without a report: active A
+highlight with populate false: tabs false
 highlight of two tabs: error: The browser highlights only one tab in a window
 request: pin, tab B, pinned true
 pin: pinned true
