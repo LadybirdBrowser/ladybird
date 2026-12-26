@@ -294,6 +294,8 @@ void PageDialogs::connect_javascript_dialogs()
 void PageDialogs::connect_questions()
 {
     m_view.on_request_paste_confirmation = [this](IPC::Reply<bool> reply) {
+        if (on_open)
+            on_open();
         if (!m_paste_popover)
             m_paste_popover = new PastePopover(&m_view);
         m_paste_popover->close();
@@ -354,7 +356,7 @@ void PageDialogs::connect_questions()
 
 bool PageDialogs::is_asking_user() const
 {
-    return m_javascript_dialog->is_open() || m_external_url_confirmation_dialog || m_file_picker_dialog;
+    return m_javascript_dialog->is_open() || m_external_url_confirmation_dialog || m_file_picker_dialog || (m_paste_popover && m_paste_popover->isVisible());
 }
 
 void PageDialogs::open_modal_dialog(QDialog& dialog)
@@ -375,6 +377,7 @@ void PageDialogs::connect_pickers()
 
         auto& dialog = *m_color_picker_dialog;
         dialog.setAttribute(Qt::WA_DeleteOnClose);
+        dialog.setProperty(PAGE_INPUT_DIALOG_PROPERTY, true);
         dialog.setWindowTitle(BROWSER_NAME);
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
         QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this, picker_id](QColor const& color) {
@@ -439,6 +442,7 @@ void PageDialogs::connect_pickers()
         dialog->setStyleSheet(ChromeStyle::panel_button_style_sheet("QDialogButtonBox QPushButton", ":default")
             + ChromeStyle::panel_field_style_sheet("QTimeEdit"));
         m_date_picker_dialog = dialog;
+        dialog->setProperty(PAGE_INPUT_DIALOG_PROPERTY, true);
         dialog->setWindowTitle(BROWSER_NAME);
         auto* layout = new QVBoxLayout(dialog);
 

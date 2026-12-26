@@ -410,7 +410,12 @@ static u64 verify_user(FFI::RequestId request_id, FFI::WaitId wait, FFI::FfiByte
             ask_for_pin(request_id, reason, rp_id, move(on_pin));
         };
     }
-    return platform_backend()->verify_user(string(action), move(request_browser_pin), [wait](bool is_verified) {
+    auto has_system_prompt = !platform_backend()->verifies_user_with_pin();
+    if (has_system_prompt)
+        Application::the().did_open_system_prompt();
+    return platform_backend()->verify_user(string(action), move(request_browser_pin), [wait, has_system_prompt](bool is_verified) {
+        if (has_system_prompt)
+            Application::the().did_close_system_prompt();
         did_happen(wait, FFI::FfiEventKind::VerifiedUser, is_verified ? 1 : 0);
     });
 }

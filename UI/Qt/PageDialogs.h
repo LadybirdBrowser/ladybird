@@ -29,6 +29,9 @@ class PageCover;
 class PastePopover;
 class WebContentView;
 
+// Set on the dialogs that a page opens from its own date and color inputs.
+static constexpr auto PAGE_INPUT_DIALOG_PROPERTY = "LadybirdPageInputDialog";
+
 // The dialogs that a page opens over itself, in whichever window shows it: those of alert(), confirm(), prompt(),
 // beforeunload and HTTP authentication, the pickers of colors, dates and files, and the questions whether the page may
 // paste and whether it may open another application. As the page may ask the user about it, closing the page goes
@@ -42,7 +45,7 @@ public:
     JavaScriptDialog& javascript_dialog() { return *m_javascript_dialog; }
     Function<bool()> prepare_to_open = [] { return true; };
 
-    // Called before a JavaScript dialog, the question about an external URL or the file picker opens.
+    // Called before a JavaScript dialog, the file picker, or the question about an external URL or a paste opens.
     Function<void()> on_open;
     bool is_asking_user() const;
     Function<void(QDialog&)> on_open_modal_dialog;
