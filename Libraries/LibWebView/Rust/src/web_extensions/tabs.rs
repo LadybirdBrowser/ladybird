@@ -1094,7 +1094,8 @@ impl TabAccess {
             }
             Ok(find(tab_id_of(id)?)?.id)
         };
-        // The tabs that a function names with an ID or with a list of IDs, each once.
+        // A repeated ID in tabs.move() is another move, relative to the preceding
+        // moves. Other operations such as tabs.remove() handle each tab once.
         let tab_ids_of = |ids: &Value| -> Result<Vec<u64>, String> {
             let ids = match ids {
                 Value::Array(ids) if ids.len() <= MAX_TAB_IDS => {
@@ -1110,7 +1111,7 @@ impl TabAccess {
             for id in ids {
                 if let Err(error) = find(id) {
                     first_error.get_or_insert(error);
-                } else if !tab_ids.contains(&id) {
+                } else if function == "move" || !tab_ids.contains(&id) {
                     tab_ids.push(id);
                 }
             }

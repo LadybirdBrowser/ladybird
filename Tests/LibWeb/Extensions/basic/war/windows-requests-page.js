@@ -109,6 +109,9 @@ const answer = answer => {
         }
         for (const key of changed) await reportWindow(key, { moved: request.moves[0].tab });
     };
+    // A tab named twice moves twice and both results show its final position.
+    const repeated = await play(browser.tabs.move([a, b, a], { index: 1 }), doMoves);
+    report(`move again: ${describeTabs(repeated)}`);
     report(`move within: ${describeTabs(await play(browser.tabs.move(b, { index: 0 }), doMoves))}`);
     report(
         `move to another window: ${describeTabs(await play(browser.tabs.move([a], { windowId: secondId, index: -1 }), doMoves))}`
