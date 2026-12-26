@@ -1,0 +1,2 @@
+about:blank: removed and gone: true
+default: removed and gone: true
