@@ -1,0 +1,16 @@
+background: 0 0 no-repeat / cover -> false, unset
+background: center none / 50% -> false, unset
+background: top left content-box / 20px auto -> false, unset
+background: left / cover, right repeat / contain -> false, unset
+background: no-repeat 0 0 / cover -> true, cover
+background: 0 0 / cover no-repeat -> true, cover
+background: top left / 20px auto content-box -> true, 20px auto
+background: left / cover, repeat right / contain -> true, cover, contain
+mask: 0 0 no-repeat / cover -> false, unset
+mask: center none / 50% -> false, unset
+mask: top left content-box / 20px auto -> false, unset
+mask: left / cover, right repeat / contain -> false, unset
+mask: no-repeat 0 0 / cover -> true, cover
+mask: 0 0 / cover no-repeat -> true, cover
+mask: top left / 20px auto content-box -> true, 20px auto
+mask: left / cover, repeat right / contain -> true, cover, contain

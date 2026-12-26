@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const property of ["background", "mask"]) {
+            for (const value of [
+                "0 0 no-repeat / cover",
+                "center none / 50%",
+                "top left content-box / 20px auto",
+                "left / cover, right repeat / contain",
+                "no-repeat 0 0 / cover",
+                "0 0 / cover no-repeat",
+                "top left / 20px auto content-box",
+                "left / cover, repeat right / contain",
+            ]) {
+                style.cssText = "";
+                style.setProperty(property, value);
+                const size = style.getPropertyValue(property + "-size");
+                println(`${property}: ${value} -> ${CSS.supports(property, value)}, ${size || "unset"}`);
+            }
+        }
+    });
+</script>
