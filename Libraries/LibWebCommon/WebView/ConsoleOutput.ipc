@@ -1,0 +1,44 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/ConsoleOutput.h>
+
+[ExistingCpp]
+struct WebView::ConsoleLog {
+    WebView::ConsoleLogLevel level;
+    Vector<JsonValue> arguments;
+    WebView::ConsoleLogType type;
+    Optional<WebView::StackFrame> location;
+    Optional<Vector<WebView::StackFrame>> stacktrace;
+}
+
+[ExistingCpp]
+struct WebView::StackFrame {
+    Optional<String> function;
+    Optional<String> file;
+    Optional<size_t> line;
+    Optional<size_t> column;
+}
+
+[ExistingCpp]
+struct WebView::ConsoleError {
+    String name;
+    String message;
+    Vector<WebView::StackFrame> trace;
+    bool inside_promise;
+}
+
+[ExistingCpp]
+struct WebView::ConsoleTrace {
+    String label;
+    Vector<WebView::StackFrame> stack;
+}
+
+[ExistingCpp]
+struct WebView::ConsoleGroupEnd {
+}
+
+[ExistingCpp]
+struct WebView::ConsoleOutput {
+    UnixDateTime timestamp;
+    Variant<WebView::ConsoleLog, WebView::ConsoleError, WebView::ConsoleTrace, WebView::ConsoleGroupEnd> output;
+}

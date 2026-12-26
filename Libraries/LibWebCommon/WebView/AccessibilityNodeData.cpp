@@ -226,27 +226,3 @@ ErrorOr<WebView::AccessibilityNodeData> IPC::decode(Decoder& decoder)
     node.text_geometry = TRY(decode_shared<WebView::AccessibilityTextGeometry>(decoder));
     return node;
 }
-
-template<>
-ErrorOr<void> IPC::encode(Encoder& encoder, WebView::EncodedAccessibilityTree const& encoded)
-{
-    return encoder.encode(encoded.buffer);
-}
-
-template<>
-ErrorOr<WebView::EncodedAccessibilityTree> IPC::decode(Decoder& decoder)
-{
-    return WebView::EncodedAccessibilityTree { TRY(decoder.decode<Core::AnonymousBuffer>()) };
-}
-
-template<>
-ErrorOr<void> IPC::encode(Encoder& encoder, WebView::EncodedAccessibilityTreeDelta const& encoded)
-{
-    return encoder.encode(encoded.buffer);
-}
-
-template<>
-ErrorOr<WebView::EncodedAccessibilityTreeDelta> IPC::decode(Decoder& decoder)
-{
-    return WebView::EncodedAccessibilityTreeDelta { TRY(decoder.decode<Core::AnonymousBuffer>()) };
-}

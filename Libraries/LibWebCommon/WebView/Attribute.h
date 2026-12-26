@@ -8,7 +8,6 @@
 
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
@@ -21,12 +20,4 @@ struct WEBCOMMON_API Attribute {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::Attribute const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::Attribute> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebView/AttributeCodecs.h>

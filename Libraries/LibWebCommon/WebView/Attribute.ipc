@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/Attribute.h>
+
+[ExistingCpp]
+struct WebView::Attribute {
+    Utf16FlyString name;
+    Utf16String value;
+}

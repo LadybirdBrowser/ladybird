@@ -11,7 +11,6 @@
 #include <AK/Optional.h>
 #include <AK/StringView.h>
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/WebDriver/Response.h>
 
@@ -67,12 +66,4 @@ WEBCOMMON_API Error create_annotated_unexpected_alert_open_error(Optional<Utf16S
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::WebDriver::PromptHandlerConfiguration const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::WebDriver::PromptHandlerConfiguration> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebDriver/UserPromptCodecs.h>

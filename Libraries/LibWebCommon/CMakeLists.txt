@@ -102,15 +102,9 @@ set(SOURCES
     WebDriver/UserPrompt.cpp
     WebExtensions/MatchPatternSet.cpp
     WebView/AccessibilityNodeData.cpp
-    WebView/Attribute.cpp
-    WebView/BrowsingBehavior.cpp
-    WebView/ConsoleOutput.cpp
     WebAuthentication/AuthenticatorMessages.cpp
     WebView/ConsoleOutputBuffer.cpp
-    WebView/DOMNodeProperties.cpp
-    WebView/Geolocation.cpp
     WebView/HostDisplay.cpp
-    WebView/Mutation.cpp
     WebView/Utilities.cpp
 )
 
@@ -157,9 +151,16 @@ compile_ipc(UIEvents/KeyCode.ipc UIEvents/KeyCodeCodecs.h)
 compile_ipc(UIEvents/MouseButton.ipc UIEvents/MouseButtonCodecs.h)
 compile_ipc(UpgradeInsecureRequests/InsecureRequestsPolicy.ipc UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h)
 compile_ipc(WebView/AccessibilityNodeData.ipc WebView/AccessibilityNodeDataCodecs.h)
+compile_ipc(WebView/Attribute.ipc WebView/AttributeCodecs.h)
+compile_ipc(WebView/BrowsingBehavior.ipc WebView/BrowsingBehaviorCodecs.h)
+compile_ipc(WebView/ConsoleOutput.ipc WebView/ConsoleOutputCodecs.h)
+compile_ipc(WebView/DOMNodeProperties.ipc WebView/DOMNodePropertiesCodecs.h)
 compile_ipc(WebView/Debugger.ipc WebView/DebuggerCodecs.h)
 compile_ipc(WebView/DictionaryLookup.ipc WebView/DictionaryLookupCodecs.h)
+compile_ipc(WebView/Geolocation.ipc WebView/GeolocationCodecs.h)
+compile_ipc(WebView/Mutation.ipc WebView/MutationCodecs.h)
 compile_ipc(WebDriver/BiDi.ipc WebDriver/BiDiCodecs.h)
+compile_ipc(WebDriver/UserPrompt.ipc WebDriver/UserPromptCodecs.h)
 compile_ipc(WebExtensions/ContentScripts.ipc WebExtensions/ContentScriptsCodecs.h)
 
 # NB: The renderer, Hub and the ScreenCaptureServer share these types, which C++ only has from here. Only Rust speaks the

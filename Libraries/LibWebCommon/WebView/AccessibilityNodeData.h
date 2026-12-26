@@ -309,18 +309,6 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::AccessibilityNodeData cons
 template<>
 WEBCOMMON_API ErrorOr<WebView::AccessibilityNodeData> decode(Decoder&);
 
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::EncodedAccessibilityTree const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::EncodedAccessibilityTree> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::EncodedAccessibilityTreeDelta const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::EncodedAccessibilityTreeDelta> decode(Decoder&);
-
 }
 
 #include <LibWebCommon/WebView/AccessibilityNodeDataCodecs.h>

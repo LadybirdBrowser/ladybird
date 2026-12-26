@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebDriver/UserPrompt.h>
+
+[ExistingCpp]
+struct Web::WebDriver::PromptHandlerConfiguration {
+    Web::WebDriver::PromptHandler handler;
+    Web::WebDriver::PromptHandlerConfiguration::Notify notify;
+}
