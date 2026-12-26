@@ -18,6 +18,7 @@ use super::Gpr;
 use super::GprSet;
 use super::Label;
 use super::NewCell;
+use super::Scale;
 use super::StoreAddress;
 use super::relocation::CellConstant;
 use super::relocation::CompressedCell;
@@ -217,6 +218,10 @@ pub trait PortableMacroAssembler: Sized {
     fn add32_to_memory_imm(&mut self, address: &StoreAddress, imm: i32);
     /// Adds `imm` to the 64-bit value at `address`.
     fn add64_to_memory_imm(&mut self, address: &StoreAddress, imm: i32);
+    /// `[base + index * scale + displacement]` for the low 32 bits of `index`, zero-extended. Clobbers `temp`, which may
+    /// be `index` but not `base`, if the machine has no such operands. The address is good until `index` or `temp`
+    /// changes.
+    fn address_with_index32(&mut self, base: Gpr, index: Gpr, temp: Gpr, scale: Scale, displacement: i32) -> Address;
     fn load_effective_address(&mut self, dst: Gpr, address: &Address);
     fn load_double(&mut self, dst: Fpr, address: &Address);
     fn store_double(&mut self, address: &StoreAddress, src: Fpr);

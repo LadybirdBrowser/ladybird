@@ -156,7 +156,7 @@ impl Assembler<'_> {
         let (x, b) = match rm {
             Rm::Reg(register) => (false, register & 8 != 0),
             Rm::Mem(address) => (
-                address.index.is_some_and(|(index, _)| index.0 & 8 != 0),
+                address.index.is_some_and(|index| index.register.0 & 8 != 0),
                 address.base.0 & 8 != 0,
             ),
             Rm::Rip(_) => (false, false),

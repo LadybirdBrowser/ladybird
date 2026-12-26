@@ -251,8 +251,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     .load64(temp, &Address::new(storage, layout.object_indexed_elements as i32));
                 match index {
                     InputValue::Register(index) => {
-                        self.masm.move32(scratch, index);
-                        Address::indexed(temp, scratch, Scale::Eight, 0)
+                        self.masm.address_with_index32(temp, index, scratch, Scale::Eight, 0)
                     }
                     InputValue::Constant(index) => {
                         let offset = u64::from(index as u32) << Scale::Eight.log2();
@@ -271,8 +270,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 match index {
                     // NB: Stores use the scratch register for their values.
                     InputValue::Register(index) => {
-                        self.masm.move32(temp, index);
-                        Address::indexed(storage, temp, scale(element), 0)
+                        self.masm.address_with_index32(storage, index, temp, scale(element), 0)
                     }
                     InputValue::Constant(index) => {
                         let offset = u64::from(index as u32) << scale(element).log2();

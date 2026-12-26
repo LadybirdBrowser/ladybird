@@ -17,11 +17,14 @@ use super::super::Fpr;
 use super::super::FprSet;
 use super::super::Gpr;
 use super::super::GprSet;
+use super::super::Index;
+use super::super::IndexWidth;
 use super::super::JumpPatch;
 use super::super::Label;
 use super::super::MachineFrame;
 use super::super::NewCell;
 use super::super::PortableMacroAssembler;
+use super::super::Scale;
 use super::super::StoreAddress;
 use super::super::Width;
 use super::super::Width::W32;
@@ -102,6 +105,14 @@ fn condition_code(condition: Condition) -> Cond {
         Condition::AboveOrEqual => Cond::Hs,
         Condition::Negative => Cond::Mi,
         Condition::PositiveOrZero => Cond::Pl,
+    }
+}
+
+/// The extension that makes 64 bits of the index of an address.
+fn index_extend(width: IndexWidth) -> Extend {
+    match width {
+        IndexWidth::Low32 => Extend::Uxtw,
+        IndexWidth::All64 => Extend::Uxtx,
     }
 }
 
@@ -205,7 +216,12 @@ impl MacroAssembler<'_> {
         let base = address.base;
         let displacement = address.displacement;
         let size = 1 << size_log2;
-        let Some((index, scale)) = address.index else {
+        let Some(Index {
+            register: index,
+            width,
+            scale,
+        }) = address.index
+        else {
             let scaled = displacement >= 0 && displacement % size == 0 && displacement / size < 4096;
             if scaled || (-256..256).contains(&displacement) {
                 return MemOperand::Offset(base, displacement);
@@ -218,20 +234,21 @@ impl MacroAssembler<'_> {
                 shifted: false,
             };
         };
+        let extend = index_extend(width);
         let scale = u32::from(scale.log2());
         let index_fits = scale == 0 || scale == size_log2;
         if displacement == 0 && index_fits {
             return MemOperand::Register {
                 base,
                 index,
-                extend: Extend::Uxtx,
+                extend,
                 shifted: scale != 0,
             };
         }
         if displacement == 0 {
             // The extended form accepts SP as the base.
             self.assembler
-                .add_extended(W64, ADDRESS_SCRATCH, base, index, Extend::Uxtx, scale as u8);
+                .add_extended(W64, ADDRESS_SCRATCH, base, index, extend, scale as u8);
             return MemOperand::Offset(ADDRESS_SCRATCH, 0);
         }
         self.assembler.mov_imm(W64, ADDRESS_SCRATCH, displacement as i64 as u64);
@@ -241,12 +258,12 @@ impl MacroAssembler<'_> {
             return MemOperand::Register {
                 base: ADDRESS_SCRATCH,
                 index,
-                extend: Extend::Uxtx,
+                extend,
                 shifted: scale != 0,
             };
         }
         self.assembler
-            .add(W64, ADDRESS_SCRATCH, ADDRESS_SCRATCH, index, Shift::Lsl, scale as u8);
+            .add_extended(W64, ADDRESS_SCRATCH, ADDRESS_SCRATCH, index, extend, scale as u8);
         MemOperand::Offset(ADDRESS_SCRATCH, 0)
     }
 
@@ -828,11 +845,25 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.add_to_memory_imm(W64, address, imm);
     }
 
+    fn address_with_index32(&mut self, base: Gpr, index: Gpr, temp: Gpr, scale: Scale, displacement: i32) -> Address {
+        assert_ne!(temp, base, "x86-64 would overwrite the base with a copy of the index");
+        Address {
+            base,
+            index: Some(Index {
+                register: index,
+                width: IndexWidth::Low32,
+                scale,
+            }),
+            displacement,
+        }
+    }
+
     fn load_effective_address(&mut self, dst: Gpr, address: &Address) {
         let mut base = address.base;
-        if let Some((index, scale)) = address.index {
+        if let Some(index) = address.index {
+            let extend = index_extend(index.width);
             self.assembler
-                .add_extended(W64, dst, address.base, index, Extend::Uxtx, scale.log2());
+                .add_extended(W64, dst, address.base, index.register, extend, index.scale.log2());
             base = dst;
         }
         if address.displacement != 0 {

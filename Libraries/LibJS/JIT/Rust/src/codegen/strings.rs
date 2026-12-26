@@ -242,28 +242,28 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             wide,
         );
         let units = layout.utf16_string_data_storage as i32;
-        self.masm.move32(scratch, index);
-        self.masm
-            .load8(code_unit, &Address::indexed(code_unit, scratch, Scale::One, units));
+        let unit = self
+            .masm
+            .address_with_index32(code_unit, index, scratch, Scale::One, units);
+        self.masm.load8(code_unit, &unit);
         self.masm.jump(done);
         self.masm.bind(wide);
-        self.masm.move32(scratch, index);
-        self.masm
-            .load16(code_unit, &Address::indexed(code_unit, scratch, Scale::Two, units));
+        let unit = self
+            .masm
+            .address_with_index32(code_unit, index, scratch, Scale::Two, units);
+        self.masm.load16(code_unit, &unit);
         self.masm.jump(done);
 
         // The bytes of inline strings are in the cell.
         self.masm.bind(inline);
-        self.masm.move32(scratch, index);
-        self.masm.load8(
-            code_unit,
-            &Address::indexed(
-                string,
-                scratch,
-                Scale::One,
-                layout.primitive_string_inline_storage as i32,
-            ),
+        let unit = self.masm.address_with_index32(
+            string,
+            index,
+            scratch,
+            Scale::One,
+            layout.primitive_string_inline_storage as i32,
         );
+        self.masm.load8(code_unit, &unit);
         self.masm.jump(done);
 
         // The data of static strings is in the table of static strings, at the offset in 8-byte words above their tag
@@ -288,9 +288,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
 
         // The bytes of short strings follow their count in the storage word.
-        self.masm.move32(scratch, index);
-        self.masm
-            .load8(code_unit, &Address::indexed(string, scratch, Scale::One, storage + 1));
+        let unit = self
+            .masm
+            .address_with_index32(string, index, scratch, Scale::One, storage + 1);
+        self.masm.load8(code_unit, &unit);
         self.masm.bind(done);
     }
 
