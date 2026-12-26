@@ -26,7 +26,7 @@ use crate::css::calc::CanonicalNumericType;
 use crate::css::cascaded_properties::parse_substituted_value;
 use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_tokenizer::{CssNumberType, ParserString, ParserTokenKind, TokenizerInput, tokenize_for_parser};
-use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
+use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc, ascii_lowercase};
 use crate::css::function_signature::FunctionSignature;
 use crate::css::parser::arbitrary_substitution::{
     AttrSyntax, AttrSyntaxParseFailure, arbitrary_substitution_function, arguments_are_valid,
@@ -4037,7 +4037,7 @@ fn replace_attr_function(
                 return attr_fallback(store, registry, arguments, comma, false, context, recursion_depth);
             };
             let mut source = serialize_tokens(&number);
-            source.extend_from_slice(&unit);
+            source.extend(unit.into_iter().map(ascii_lowercase));
             parse_substitution_values(&source).expect("serialized number and unit form a component value")
         }
         AttrSyntax::Syntax(syntax) => {
