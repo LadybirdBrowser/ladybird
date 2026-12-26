@@ -91,6 +91,10 @@ private:
         Started,
     };
     SessionState m_session_state { SessionState::Closed };
+    // The portal keeps the user's answer, so only the first session to start can show its dialog.
+    void set_may_be_asking_user(bool);
+    bool m_may_be_asking_user { false };
+    bool m_has_answer_of_user { false };
     // Bumped whenever the session closes, so the replies about a session closed since are told apart.
     u64 m_session_generation { 0 };
     u64 m_next_token { 0 };

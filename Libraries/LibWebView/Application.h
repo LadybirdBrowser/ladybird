@@ -13,6 +13,7 @@
 #include <AK/HashTable.h>
 #include <AK/JsonValue.h>
 #include <AK/LexicalPath.h>
+#include <AK/Noncopyable.h>
 #include <AK/NonnullRawPtr.h>
 #include <AK/Optional.h>
 #include <AK/Variant.h>
@@ -96,6 +97,18 @@ namespace WebView {
 struct ApplicationSettingsObserver;
 enum class InstalledExtensionChange : u8;
 struct ApplicationPermissionManagerObserver;
+
+// Stands for a prompt that the browser process has the operating system show, for as long as it may be open.
+class WEBVIEW_API SystemPromptScope {
+    AK_MAKE_NONCOPYABLE(SystemPromptScope);
+    AK_MAKE_NONMOVABLE(SystemPromptScope);
+
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    SystemPromptScope();
+    ~SystemPromptScope();
+};
 
 class WEBVIEW_API Application : public DevTools::DevToolsDelegate {
     AK_MAKE_NONCOPYABLE(Application);
@@ -513,6 +526,9 @@ public:
     virtual void display_error_dialog(StringView error_message) const;
     // Tells the user that Ladybird has to be rebuilt against the OpenSSL that the system's curl uses.
     virtual void display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const&) { }
+    // Called right before the browser process makes the operating system ask the user something, and after the answer.
+    virtual void did_open_system_prompt() { }
+    virtual void did_close_system_prompt() { }
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     virtual void display_update_check_result(UpdateCheckResult const&, UpdateCheckTrigger) { }
     virtual void finish_update_download(String const&, Optional<ByteString>) { }

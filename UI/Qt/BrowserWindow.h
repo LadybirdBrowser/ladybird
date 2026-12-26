@@ -107,6 +107,8 @@ public:
 
     // A page asking to leave names its tab, so a tab that already lost fullscreen can't end another tab's.
     void exit(ExitInitiatedBy, Tab const* requesting_tab = nullptr);
+    // Whether nothing over the window asks the user something, for which the address of the page has to stay in view.
+    bool may_enter() const;
     void enter(Tab* tab);
     // Called after a window change event that has identifed the current window state to be fullscreen. Tells the tab
     // that asked for fullscreen that it has it.

@@ -361,6 +361,17 @@ Application::ExitingHelpers::~ExitingHelpers()
 }
 #endif
 
+SystemPromptScope::SystemPromptScope()
+{
+    Application::the().did_open_system_prompt();
+}
+
+SystemPromptScope::~SystemPromptScope()
+{
+    if (Application::is_initialized())
+        Application::the().did_close_system_prompt();
+}
+
 Application::~Application()
 {
     close_all_extension_popups();
