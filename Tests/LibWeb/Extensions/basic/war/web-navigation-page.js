@@ -129,6 +129,7 @@
 
     report(`getFrame(): ${path(found.url)}, parent ${found.parentFrameId === first.parentFrameId}`);
     report(`getAllFrames(): ${all.some(each => each.frameId === first.frameId && path(each.url) === "pushed#hash")}`);
+    report(`tab IDs: ${found.tabId === first.tabId && all.every(frame => frame.tabId === first.tabId)}`);
     report(`missing frame: ${await browser.webNavigation.getFrame({ tabId: first.tabId, frameId: 1e9 })}`);
     try {
         await browser.webNavigation.getAllFrames({ tabId: 1e9 });
