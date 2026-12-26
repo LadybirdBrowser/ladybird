@@ -402,6 +402,7 @@ pub extern "C" fn compositor_connection_name_screenshot_frame(
     context_id: u64,
     size: IntSize,
     origin: IntPoint,
+    relative_to_document: bool,
 ) -> bool {
     if !connection.can_reach_compositor() {
         // A transport that has closed may not have told the page yet.
@@ -413,6 +414,7 @@ pub extern "C" fn compositor_connection_name_screenshot_frame(
         context_id: CompositorContextId(context_id),
         size,
         origin,
+        relative_to_document,
     });
     true
 }

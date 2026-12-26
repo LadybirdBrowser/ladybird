@@ -321,10 +321,14 @@ public:
     bool take_recording_in_flight_in(TakeIn);
     bool has_recording_in_flight() const { return m_recording_in_flight; }
 
-    // Paints the frame of the screenshot the Browser asked for, which is of the area of the given size whose top left
-    // corner is at origin, in device pixels from the viewport's. Calls the callback once the frame has been named to the
-    // compositor, or once it won't be, which the Browser is told of.
-    void render_screenshot(Compositing::ScreenshotRequestId, Gfx::IntSize, PaintConfig, Function<void(Compositor::ScreenshotResult)>&& callback, Gfx::IntPoint origin = {});
+    enum class ScreenshotCoordinateSpace : u8 {
+        Viewport,
+        Document,
+    };
+    // Paints the frame of the screenshot the Browser asked for, with the origin and size in device pixels.
+    // Calls the callback once the frame has been named to the compositor, or once it won't be, which the Browser
+    // is told of.
+    void render_screenshot(Compositing::ScreenshotRequestId, Gfx::IntSize, PaintConfig, Function<void(Compositor::ScreenshotResult)>&& callback, Gfx::IntPoint origin = {}, ScreenshotCoordinateSpace = ScreenshotCoordinateSpace::Viewport);
 
     // Tells the clock lanes of the active document whether a task begins or the event loop goes idle: a task that begins
     // lets them sample the animations they held, at once. Answers whether the navigable still has lanes to tell.
@@ -425,6 +429,7 @@ private:
         Gfx::IntSize size;
         PaintConfig paint_config;
         Gfx::IntPoint origin;
+        ScreenshotCoordinateSpace coordinate_space;
     };
     void render_screenshot_frame(ScreenshotFrame, Function<void(Compositor::ScreenshotResult)>);
     void commit_screenshot_frame(ScreenshotFrame const&, Function<void(Compositor::ScreenshotResult)>);

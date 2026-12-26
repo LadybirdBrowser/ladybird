@@ -49,6 +49,7 @@ struct ScreenshotFrame {
     context_id: CompositorContextId,
     size: IntSize,
     origin: IntPoint,
+    relative_to_document: bool,
     waits_since: MonotonicTime,
     /// Each sink is caught up once, as one that isn't ticking falls behind its clock again as soon as it plays on.
     sinks_caught_up: HashSet<VideoSinkOfClient>,
@@ -170,6 +171,7 @@ impl CompositorCore {
             context_id,
             size,
             origin,
+            relative_to_document,
         } = message;
         if !self.client_is_to_name_frame_of_screenshot(client, request_id) {
             return;
@@ -185,6 +187,7 @@ impl CompositorCore {
                 context_id,
                 size,
                 origin,
+                relative_to_document,
                 waits_since: now,
                 sinks_caught_up: HashSet::new(),
             });
@@ -268,7 +271,18 @@ impl CompositorCore {
         let surface = self
             .raster
             .create_surface_over_pixels(frame.size, pixels.map_read_write().ok()?);
-        if !self.paint_screenshot(frame.context_id, &surface, frame.origin, now) {
+        // The viewport can move while waiting for remote frames, images or video. Locate a
+        // document rectangle using the same scroll offsets as the layers we're about to paint.
+        let mut origin = frame.origin;
+        if frame.relative_to_document {
+            let offset = self
+                .context_if_present(frame.context_id)?
+                .borrow()
+                .viewport_scroll_offset();
+            origin.x = origin.x.saturating_sub(offset.x.floor() as i32);
+            origin.y = origin.y.saturating_sub(offset.y.floor() as i32);
+        }
+        if !self.paint_screenshot(frame.context_id, &surface, origin, now) {
             return None;
         }
         bitmap_of_pixels(pixels, frame.size)

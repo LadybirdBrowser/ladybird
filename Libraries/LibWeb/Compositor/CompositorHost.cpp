@@ -191,11 +191,11 @@ void CompositorContextHandle::prepare_remote_descendants_for_screenshot(Composit
     RustFFI::compositor_connection_prepare_remote_descendants_for_screenshot(connection, request_id.value(), m_context_id.value(), answer_receiver([callback = move(callback)](bool) { callback(); }));
 }
 
-bool CompositorContextHandle::name_screenshot_frame(Compositing::ScreenshotRequestId request_id, Gfx::IntSize size, Gfx::IntPoint origin)
+bool CompositorContextHandle::name_screenshot_frame(Compositing::ScreenshotRequestId request_id, Gfx::IntSize size, Gfx::IntPoint origin, bool relative_to_document)
 {
     m_host.flush_canvas_2d_stream();
     auto* connection = m_host.compositor_connection();
-    return connection && RustFFI::compositor_connection_name_screenshot_frame(connection, request_id.value(), m_context_id.value(), size, origin);
+    return connection && RustFFI::compositor_connection_name_screenshot_frame(connection, request_id.value(), m_context_id.value(), size, origin, relative_to_document);
 }
 
 Optional<Gfx::FloatRect> CompositorContextHandle::drag_image_for_testing(Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color)

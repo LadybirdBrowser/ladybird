@@ -2976,9 +2976,10 @@ void ConnectionFromClient::take_tab_screenshot(Web::PageId page_id, Compositing:
     }
     reply(fill.translated(-area.location()));
 
-    // The extension's rectangle is in the document. The compositor measures from the viewport.
+    // An explicit rectangle is in the document. Otherwise capture the visible viewport.
+    using Space = Web::HTML::LocalNavigable::ScreenshotCoordinateSpace;
     Web::HTML::PaintConfig paint_config { .canvas_fill_rect = area };
-    navigable.render_screenshot(request_id, area.size(), paint_config, [](auto) { }, area.location() - viewport.location());
+    navigable.render_screenshot(request_id, area.size(), paint_config, [](auto) { }, rect.has_value() ? area.location() : Gfx::IntPoint {}, rect.has_value() ? Space::Document : Space::Viewport);
 }
 
 void ConnectionFromClient::take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::UniqueNodeID node_id)
