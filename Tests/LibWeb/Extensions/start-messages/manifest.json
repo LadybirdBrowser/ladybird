@@ -1,0 +1,17 @@
+{
+    "manifest_version": 2,
+    "name": "Messages at start test extension",
+    "version": "1.0",
+    "permissions": ["storage"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "content_scripts": [
+        {
+            "matches": ["*://*/*start-messages-*"],
+            "js": ["war/send.js"],
+            "all_frames": true
+        }
+    ],
+    "web_accessible_resources": ["war/*"]
+}

@@ -1,0 +1,67 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // What the pages and content scripts of an extension send to its background page while that page is still starting
+    // waits for it, keeps its order, and gets its answers, also if that page stops its own load. The messages of a
+    // document that is gone by then still arrive, but its ports don't open.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const contentURL = await server.createEcho("GET", `/start-messages-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: "<!doctype html>",
+        });
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("start-messages"));
+
+        const answers = new Map();
+        const waiters = new Map();
+        addEventListener("message", ({ data: { sender, what, value } }) => {
+            const key = `${sender}, ${what}`;
+            answers.set(key, value);
+            waiters.get(key)?.();
+        });
+        const answer = async key => {
+            if (!answers.has(key)) await new Promise(resolve => waiters.set(key, resolve));
+            return answers.get(key);
+        };
+        const load = async (url, sender) => {
+            const frame = document.createElement("iframe");
+            frame.src = url;
+            document.body.append(frame);
+            await answer(`${sender}, sent`);
+            return frame;
+        };
+        const loadPage = sender => load(`moz-extension://${uuid}/war/page.html#${encodeURIComponent(sender)}`, sender);
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        const gone = await loadPage("gone");
+        gone.remove();
+        const page = await loadPage("page");
+        const content = await load(`${contentURL}?id=${encodeURIComponent(id)}`, "content script");
+        println(`answers before the start: ${answers.size - 3}`);
+        println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+        const printAnswers = async sender => {
+            for (const what of ["message 1", "port 1", "message 2", "port 2"])
+                println(`${sender}, ${what}: ${await answer(`${sender}, ${what}`)}`);
+        };
+        await printAnswers("page");
+        await printAnswers("content script");
+        page.contentWindow.postMessage("list", "*");
+        for (const received of (await answer("page, list")).split(", ")) println(`received: ${received}`);
+        page.contentWindow.postMessage("stop the next start", "*");
+        await answer("page, stop the next start");
+        page.remove();
+        content.remove();
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        const stopped = await loadPage("stopped");
+        println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+        await printAnswers("stopped");
+        stopped.remove();
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        const last = await loadPage("last");
+        println(`unload before the start: "${await internals.unloadExtension(id)}"`);
+        last.remove();
+    });
+</script>

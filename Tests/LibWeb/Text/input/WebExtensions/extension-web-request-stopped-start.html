@@ -1,0 +1,49 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A background page that stops its own load ends the wait of messages, but not that of the requests that a blocking
+    // listener of the last session matches. And the next start still knows that listener.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const echo = name =>
+            server.createEcho("GET", `/stopped-start-${name}-${token}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                body: name,
+            });
+        const blockedURL = await echo("blocked");
+        const freeURL = await echo("free");
+        const load = url =>
+            fetch(url).then(
+                () => "loaded",
+                () => "failed"
+            );
+
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("stopped-start"));
+        println(`request: ${await load(blockedURL)}`);
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        load(blockedURL);
+        println(`held: "${await internals.extensionRequestHeldAtStart()}"`);
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/war/send.html`;
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", ({ data }) => resolve(data), { once: true }));
+        const sent = nextMessage();
+        document.body.append(frame);
+        println(`before the start: ${await sent}`);
+        const message = nextMessage();
+        println(`start that stops: "${await internals.startExtensionBackgroundPage(id)}"`);
+        println(`message: ${await message}`);
+        frame.remove();
+        println(`still held: "${await internals.extensionRequestHeldAtStart()}"`);
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        const blockedAgain = load(blockedURL);
+        await load(freeURL);
+        println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+        println(`request: ${await blockedAgain}`);
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

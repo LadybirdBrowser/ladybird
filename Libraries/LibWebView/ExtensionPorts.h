@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
@@ -34,7 +35,11 @@ struct PortEnd {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/connect
 // Opens a port with the name, as JSON, from the end to the other pages of the extension, and resolves the request
 // with the ID of the port.
-WEBVIEW_API void connect(Extension const&, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, String const& name_json);
+WEBVIEW_API void connect(Extension&, PortEnd opener, String const& sender_json, ExtensionAPIReply reply, String const& name_json);
+
+// Calls the callback with the ID of each port that waits for the background page of the extension with the UUID to start.
+WEBVIEW_API void for_each_port_waiting_for_background_page(String const& extension_uuid, Function<void(u64 port_id)> const&);
+void open_waiting_port(Extension const&, u64 port_id);
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
 // Opens a port with the name, as JSON, from the end to the documents that ExtensionContentScripts::
@@ -59,6 +64,6 @@ void page_did_close(WebContentPage&);
 
 // The extension with the UUID unloaded, so its ports close, and the documents at their ends that stay learn that.
 void extension_did_unload(String const& extension_uuid);
-void user_scripts_revoked(String const& context_id);
+WEBVIEW_API void user_scripts_revoked(String const& context_id);
 
 }

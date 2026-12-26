@@ -211,6 +211,10 @@ public:
     // Sends the message, as JSON, from the document of the extension to the documents that ExtensionContentScripts::
     // for_each_message_target() finds, and answers the request with the first answer.
     void send_extension_message_to_tab(Extension const&, Web::HTML::CrossProcessId sender_document_id, String const& sender_json, ExtensionAPIReply reply, CanonicalTraversable const&, ExtensionTabsAction const&);
+    // Calls the callback with the ID of each message that waits for the background page of the extension with the UUID to
+    // start.
+    static void for_each_extension_message_waiting_for_background_page(String const& extension_uuid, Function<void(u64 token)> const&);
+    static void deliver_waiting_extension_message(Extension const&, u64 token);
     // The extension with the UUID unloaded, so the messages of its documents and content scripts that wait for an answer
     // fail, and the documents they went to wait for nothing.
     static void extension_did_unload(String const& extension_uuid);
@@ -397,7 +401,7 @@ private:
     void did_send_content_script_api_request(Web::HTML::CrossProcessId document_id, String const& extension_uuid, ExtensionAPIReply reply, String const& namespace_name, String const& function_name, String const& arguments_json);
     virtual void did_control_extension_response_filter(Web::HTML::CrossProcessId document_id, u64 filter_id, u8 command, u64 argument, ByteBuffer data) override;
     virtual void did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error) override;
-    void send_extension_message(Extension const&, Web::HTML::CrossProcessId sender_document_id, Optional<String> const& sender_content_script_extension_uuid, JsonObject const& sender, ExtensionAPIReply reply, String const& message_json);
+    void send_extension_message(Extension&, Web::HTML::CrossProcessId sender_document_id, Optional<String> const& sender_content_script_extension_uuid, JsonObject const& sender, ExtensionAPIReply reply, String const& message_json);
     static void fire_storage_changed(Extension const&, String const& changes_json);
     virtual void did_request_file_for_webdriver(u64 command_id, ByteString path, IPC::Reply<i32, Optional<IPC::File>> reply) override;
     virtual void did_request_color_picker(u64 request_id, Color current_color) override;

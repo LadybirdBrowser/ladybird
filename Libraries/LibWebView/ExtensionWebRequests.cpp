@@ -596,6 +596,17 @@ static Vector<Function<void()>>& on_request_held_for_testing()
     return *callbacks;
 }
 
+static bool must_wait_for_start_of(Extension const& extension, StringView event_name, ExtensionWebRequest const& request)
+{
+    auto is_private = request.is_private ? IsPrivate::Yes : IsPrivate::No;
+    return extension.may_run_in(is_private) && extension.web_request_holds_at_start(event_name, request.url, request.resource_type, is_private);
+}
+
+bool is_holding_request_for(Extension const& extension)
+{
+    return any_of(held_dispatches(), [&](auto const& held) { return must_wait_for_start_of(extension, held.event_name, held.request); });
+}
+
 void when_request_held_for_testing(Function<void()> callback)
 {
     if (!held_dispatches().is_empty()) {
@@ -632,7 +643,7 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
     auto is_private = request.is_private ? IsPrivate::Yes : IsPrivate::No;
     if (!is_of_extension_page && !request.is_of_background_page) {
         for (auto const& extension : Application::extension_registry().extensions()) {
-            if (extension->may_run_in(is_private) && extension->web_request_holds_at_start(event_name, request.url, request.resource_type, is_private)) {
+            if (must_wait_for_start_of(*extension, event_name, request)) {
                 held_dispatches().append({ event_name, request, web_request_id, move(on_decided), requester });
                 if (auto* background_page = extension->background_page())
                     background_page->request_waits_for_start();

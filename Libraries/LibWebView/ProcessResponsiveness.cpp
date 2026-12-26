@@ -80,6 +80,11 @@ ResponsivenessWatch::~ResponsivenessWatch()
     watches().remove_first_matching([&](auto* watch) { return watch == this; });
 }
 
+u64 ResponsivenessWatch::check_count()
+{
+    return s_check_interval;
+}
+
 void ResponsivenessWatch::check()
 {
     if (watches().is_empty()) {
