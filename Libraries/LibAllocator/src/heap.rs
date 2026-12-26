@@ -137,13 +137,16 @@ pub struct Statistics {
 // using neighboring bins do not slow each other down.
 #[repr(align(64))]
 struct Lock<T> {
-    // Unlocked, locked, or locked with a thread waiting in the OS.
+    // Unlocked, locked, or locked with a thread waiting in the OS. On macOS,
+    // this is an os_unfair_lock, which is also unlocked if zero.
     state: AtomicU32,
     value: UnsafeCell<T>,
 }
 
 const UNLOCKED: u32 = 0;
+#[cfg(not(target_os = "macos"))]
 const LOCKED: u32 = 1;
+#[cfg(not(target_os = "macos"))]
 const CONTENDED: u32 = 2;
 
 // SAFETY: Only the thread holding the lock can access the value.
@@ -154,31 +157,74 @@ impl<T> Lock<T> {
     // only happens while a process exits. See os::is_exiting().
     #[inline]
     fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
-        struct Guard<'a>(&'a AtomicU32);
-        impl Drop for Guard<'_> {
+        struct Guard<'a, T>(&'a Lock<T>);
+        impl<T> Drop for Guard<'_, T> {
             #[inline]
             fn drop(&mut self) {
-                if self.0.swap(UNLOCKED, Ordering::Release) == CONTENDED {
-                    os::wake_one(self.0);
-                }
+                self.0.unlock();
             }
         }
-        if self
-            .state
-            .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
-            .is_err()
-            && !self.lock_contended()
-        {
+        if !self.try_lock() && !self.lock_contended() {
             return None;
         }
-        let _guard = Guard(&self.state);
+        let _guard = Guard(self);
         // SAFETY: Exclusively held until the guard drops.
         Some(f(unsafe { &mut *self.value.get() }))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[inline]
+    fn try_lock(&self) -> bool {
+        self.state
+            .compare_exchange(UNLOCKED, LOCKED, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[inline]
+    fn unlock(&self) {
+        if self.state.swap(UNLOCKED, Ordering::Release) == CONTENDED {
+            os::wake_one(&self.state);
+        }
+    }
+
+    // The kernel knows which thread holds an unfair lock. It lends that thread
+    // the priority of those that wait, which may otherwise wait for a thread
+    // that does not get to run.
+    #[cfg(target_os = "macos")]
+    #[inline]
+    fn try_lock(&self) -> bool {
+        // SAFETY: The state is only used as an unfair lock, and does not move
+        // while one is held, as that borrows this lock.
+        unsafe { libc::os_unfair_lock_trylock(self.state.as_ptr().cast()) }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[inline]
+    fn unlock(&self) {
+        // SAFETY: As above. This thread holds the lock.
+        unsafe { libc::os_unfair_lock_unlock(self.state.as_ptr().cast()) };
+    }
+
+    // Spin briefly, as below, but let the kernel wait for the holder.
+    #[cfg(target_os = "macos")]
+    #[cold]
+    fn lock_contended(&self) -> bool {
+        for _ in 0..128 {
+            if self.state.load(Ordering::Relaxed) == UNLOCKED && self.try_lock() {
+                return true;
+            }
+            core::hint::spin_loop();
+        }
+        // SAFETY: As above. This thread does not hold the lock.
+        unsafe { libc::os_unfair_lock_lock(self.state.as_ptr().cast()) };
+        true
     }
 
     // Spin briefly, as critical sections are short. A thread that keeps
     // spinning would take a core from the holder, which may be in the
     // kernel, so wait in the OS until the holder releases the lock.
+    #[cfg(not(target_os = "macos"))]
     #[cold]
     fn lock_contended(&self) -> bool {
         let mut spins = 0;
