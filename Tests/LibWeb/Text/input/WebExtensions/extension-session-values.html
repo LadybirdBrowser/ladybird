@@ -66,7 +66,15 @@
         const tab = await call("tabs.create", { active: false, url: "about:blank" });
         println(`other tab: ${await call("getTabValue", tab.id, "")}`);
         await call("setTabValue", tab.id, "", 123);
+        await otherExtension("setTabValue", tab.id, "", { value: "other" });
+        const copy = await call("tabs.duplicate", tab.id, { active: false });
+        println(`duplicate: ${await call("getTabValue", copy.id, "")}`);
+        println(`other extension in duplicate: ${JSON.stringify(await otherExtension("getTabValue", copy.id, ""))}`);
+        await call("setTabValue", copy.id, "", 456);
+        println(`original: ${await call("getTabValue", tab.id, "")}`);
         await call("tabs.remove", tab.id);
         println(`closed tab: ${await rejected("getTabValue", tab.id, "")}`);
+        println(`after closing original: ${await call("getTabValue", copy.id, "")}`);
+        await call("tabs.remove", copy.id);
     });
 </script>

@@ -1702,6 +1702,11 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             auto muted_by = function_name == "duplicate"sv ? view_of_tab(action.tab_id)->last_mute_extension_id().value_or(String {}) : extension.id();
             view->set_page_mute_state(Web::HTML::MuteState::Muted, muted_by);
         }
+        if (function_name == "duplicate"sv) {
+            // Each extension keeps its own values on a tab, regardless of which one duplicates it.
+            for (auto const& owner : Application::extension_registry().extensions())
+                owner->duplicate_tab_values(action.tab_id, view->view_id());
+        }
         view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
             return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
         }));

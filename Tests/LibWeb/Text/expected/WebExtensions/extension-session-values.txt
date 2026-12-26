@@ -14,4 +14,8 @@ invalid window: true
 invalid key: true
 missing value: true
 other tab: undefined
+duplicate: 123
+other extension in duplicate: {"value":"other"}
+original: 123
 closed tab: true
+after closing original: 456

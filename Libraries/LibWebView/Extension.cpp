@@ -411,6 +411,12 @@ void Extension::register_side_panel(u64 window_id, u64 tab_id)
     m_side_panel_tabs.set(tab_id);
 }
 
+void Extension::duplicate_tab_values(u64 source, u64 destination)
+{
+    if (m_extension)
+        FFI::web_extensions_extension_duplicate_tab_values(m_extension, source, destination);
+}
+
 void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
 {
     using Kind = FFI::FfiPlacementEventKind;

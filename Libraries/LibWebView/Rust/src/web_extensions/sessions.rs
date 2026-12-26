@@ -34,6 +34,18 @@ pub(super) struct Values {
 }
 
 impl Values {
+    pub(super) fn duplicate_tab(&mut self, source: u64, destination: u64) {
+        let Some(items) = self.items.get(&Target::Tab(source)) else {
+            return;
+        };
+        // Do not partially copy an extension's values if the copy would put it over quota.
+        let bytes = items.iter().map(|(key, value)| key.len() + value.len()).sum::<usize>();
+        if self.bytes + bytes <= SESSION_QUOTA_BYTES {
+            self.items.insert(Target::Tab(destination), items.clone());
+            self.bytes += bytes;
+        }
+    }
+
     pub(super) fn forget(&mut self, target: Target) {
         if let Some(items) = self.items.remove(&target) {
             for (key, value) in items {

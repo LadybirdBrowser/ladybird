@@ -4017,6 +4017,19 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
     });
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_duplicate_tab_values(
+    extension: &mut FfiExtension,
+    source: u64,
+    destination: u64,
+) {
+    abort_on_panic(|| {
+        if let Some(values) = &mut extension.tabs.session_values {
+            values.duplicate_tab(source, destination);
+        }
+    });
+}
+
 /// Drop an extension's session values when a tab or window goes away, even if it listens for no events.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_extension_forget_session_values(
