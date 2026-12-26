@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	WebAssembly module global values should be unwrapped when importing in ESM integration
+Pass	WebAssembly mutable global values should be unwrapped when importing in ESM integration
+Pass	WebAssembly local global values should be unwrapped when exporting in ESM integration
+Pass	WebAssembly module globals from imported WebAssembly modules should be unwrapped
+Pass	WebAssembly should properly handle all global types

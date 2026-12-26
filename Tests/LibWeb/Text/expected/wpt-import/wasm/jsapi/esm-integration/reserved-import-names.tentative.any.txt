@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	wasm: reserved import names should cause WebAssembly.LinkError
+Pass	wasm-js: reserved import names should cause WebAssembly.LinkError
+Pass	wasm: reserved export names should cause WebAssembly.LinkError
+Pass	wasm-js: reserved export names should cause WebAssembly.LinkError
+Pass	wasm-js: reserved module names should cause WebAssembly.LinkError
