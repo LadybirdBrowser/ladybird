@@ -483,6 +483,8 @@ endpoint HubClient
     translator_translate(u64 session_id, Web::TranslationUnit unit) => async (Optional<Vector<Web::TranslationRun>> runs)
     translator_open_language_download_settings() =|
     capture_request_authorization(WebView::CaptureDevice device) => async (WebView::CaptureAuthorization authorization)
+    system_prompt_did_open() =|
+    system_prompt_did_close() =|
     default_browser_make_default() => async (WebView::MakeDefaultBrowserResult result)
     gamepad_start(bool ignore_system_gamepads) =|
     gamepad_set_polling(bool polling) =|

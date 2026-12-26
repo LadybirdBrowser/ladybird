@@ -57,6 +57,8 @@ public:
     void did_change_authorization();
 
 private:
+    void ask_for_authorization();
+
     struct PositionRequest {
         SuccessCallback on_success;
         ErrorCallback on_error;
@@ -195,7 +197,7 @@ ErrorOr<GeolocationProvider::RequestId, GeolocationError> GeolocationProviderCor
     m_current_position_requests.set(request_id, PositionRequest { move(on_success), move(on_error) });
 
     if (m_location_manager.authorizationStatus == kCLAuthorizationStatusNotDetermined)
-        [m_location_manager requestWhenInUseAuthorization];
+        ask_for_authorization();
     else if (should_request_location)
         [m_location_manager requestLocation];
 
@@ -225,7 +227,7 @@ ErrorOr<GeolocationProvider::WatchId, GeolocationError> GeolocationProviderCoreL
     m_watchers.set(watch_id, PositionRequest { move(on_success), move(on_error) });
 
     if (authorization_status == kCLAuthorizationStatusNotDetermined)
-        [m_location_manager requestWhenInUseAuthorization];
+        ask_for_authorization();
     else if (should_start_updating_location)
         [m_location_manager startUpdatingLocation];
     return watch_id;
@@ -283,8 +285,17 @@ GeolocationAuthorization GeolocationProviderCoreLocation::authorization() const
     return location_access_authorized() ? GeolocationAuthorization::Authorized : GeolocationAuthorization::Denied;
 }
 
+void GeolocationProviderCoreLocation::ask_for_authorization()
+{
+    if (on_system_prompt_change)
+        on_system_prompt_change(true);
+    [m_location_manager requestWhenInUseAuthorization];
+}
+
 void GeolocationProviderCoreLocation::did_change_authorization()
 {
+    if (on_system_prompt_change && authorization() != GeolocationAuthorization::NotDetermined)
+        on_system_prompt_change(false);
     if (on_authorization_change)
         on_authorization_change();
 

@@ -495,6 +495,18 @@ void Application::display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const&
         FFI::hub_display_openssl_mismatch(&ui->service(), facts.curl_version.has_value() ? facts.curl_version->bytes() : ReadonlyBytes {}, facts.linked_version.bytes());
 }
 
+void Application::did_open_system_prompt()
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::SystemPromptDidOpen>();
+}
+
+void Application::did_close_system_prompt()
+{
+    if (auto* ui = ConnectionFromUI::the())
+        ui->send<Messages::HubClient::SystemPromptDidClose>();
+}
+
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
 void Application::display_update_check_result(WebView::UpdateCheckResult const& result, WebView::UpdateCheckTrigger trigger)
 {

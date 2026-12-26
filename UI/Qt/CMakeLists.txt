@@ -83,6 +83,7 @@ add_library(ladybird_impl STATIC
     SuggestionProvider.cpp
     SystemAppearance.cpp
     SystemIdleTime.cpp
+    SystemPrompt.cpp
     Tab.cpp
     TabBar.cpp
     Theme.cpp

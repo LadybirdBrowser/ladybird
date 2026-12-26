@@ -126,6 +126,12 @@ static Optional<ByteString> object_path_from_reply(DBusMessage& reply)
     return ByteString { path };
 }
 
+void GeolocationProviderPortal::set_may_be_asking_user(bool may_be_asking_user)
+{
+    if (exchange(m_may_be_asking_user, may_be_asking_user) != may_be_asking_user && on_system_prompt_change)
+        on_system_prompt_change(may_be_asking_user);
+}
+
 bool GeolocationProviderPortal::start_session()
 {
     VERIFY(m_session_state == SessionState::Closed);
@@ -224,6 +230,8 @@ void GeolocationProviderPortal::did_start_session(u64 session_generation, ByteSt
     }
     // A portal older than handle tokens makes up its own name for the request.
     m_start_request_handle = request_handle.release_value();
+    if (m_session_state == SessionState::Starting && !m_has_answer_of_user)
+        set_may_be_asking_user(true);
 }
 
 void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
@@ -317,6 +325,9 @@ void GeolocationProviderPortal::did_respond_to_start(DBusMessage& message)
     }
 
     m_start_request_handle = {};
+    if (response == response_success || response == response_cancelled_by_user)
+        m_has_answer_of_user = true;
+    set_may_be_asking_user(false);
     if (response == response_success) {
         m_session_state = SessionState::Started;
         if (auto coordinates = m_last_coordinates; coordinates.has_value())
@@ -519,6 +530,7 @@ void GeolocationProviderPortal::close_session()
         dbus_message_unref(message);
     }
     m_session_state = SessionState::Closed;
+    set_may_be_asking_user(false);
     ++m_session_generation;
     m_session_handle = {};
     m_start_request_handle = {};

@@ -20,6 +20,7 @@
 #include <LibWebView/DesktopPortal.h>
 #include <UI/Qt/ExternalURLActivationToken.h>
 #include <UI/Qt/ExternalURLHandler.h>
+#include <UI/Qt/SystemPrompt.h>
 #include <gio/gdesktopappinfo.h>
 #include <gio/gio.h>
 
@@ -253,8 +254,12 @@ public:
 
     virtual void launch(URL::URL const& url, LaunchCallback callback) const override
     {
-        request_external_url_activation_token({}, [url, callback = move(callback)](Optional<String> activation_token) mutable {
-            WebView::open_uri_through_portal(url, activation_token, move(callback));
+        // The desktop can ask the user which application to open.
+        request_external_url_activation_token({}, [url, callback = move(callback), prompt = OwnPtr<SystemPrompt> { make<SystemPrompt>() }](Optional<String> activation_token) mutable {
+            WebView::open_uri_through_portal(url, activation_token, [callback = move(callback), prompt = move(prompt)](bool taken) mutable {
+                prompt = nullptr;
+                callback(taken);
+            });
         });
     }
 };
