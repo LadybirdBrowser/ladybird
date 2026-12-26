@@ -221,6 +221,9 @@ region. It starts with the smallest size bucket that could fit the
 request and checks alignment. From 1 KiB up to but excluding 32 KiB,
 each possible run length has its own free list. Starting at 32 KiB,
 holes share eight lists per doubling of length.
+After a few holes that are too short or badly aligned, it only considers
+those long enough to fit at any offset. A region that cannot grow searches
+them all before a request fails.
 The allocator splits off unused space on either side of a new run and
 merges adjacent holes on free. A fragment smaller than the minimum
 1 KiB run can rejoin a neighbor when that neighbor is freed.

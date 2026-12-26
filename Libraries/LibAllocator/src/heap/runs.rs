@@ -61,6 +61,11 @@ const EXACT: usize = 512;
 const BUCKETS: usize = EXACT + 8 * (u32::BITS - EXACT.ilog2()) as usize;
 const _: () = assert!(BUCKETS.div_ceil(64) <= 64);
 
+// A search looks at no more than this many holes that may turn out not to fit.
+// Any number of them can be too short or badly aligned, and the search holds
+// the region's lock.
+const SEARCH_LIMIT: usize = 16;
+
 #[inline]
 fn bucket(units: u32) -> usize {
     let units = units as usize;
@@ -433,26 +438,44 @@ impl Runs {
         }
     }
 
-    fn find(&self, r: &Region, units: u32, multiple: u32) -> u32 {
-        let i = bucket(units);
+    // The first bucket with a hole, starting at bucket i.
+    #[inline]
+    fn occupied_bucket(&self, i: usize) -> Option<usize> {
+        if i >= BUCKETS {
+            return None;
+        }
         let mut word = i / 64;
         let mut mask = self.available[word] & (u64::MAX << (i % 64));
-        loop {
-            if mask == 0 {
-                let later = self.active & ((u64::MAX - 1) << word);
-                if later == 0 {
-                    return 0;
-                }
-                word = later.trailing_zeros() as usize;
-                mask = self.available[word];
+        if mask == 0 {
+            let later = self.active & ((u64::MAX - 1) << word);
+            if later == 0 {
+                return None;
             }
-            let k = word * 64 + mask.trailing_zeros() as usize;
+            word = later.trailing_zeros() as usize;
+            mask = self.available[word];
+        }
+        Some(word * 64 + mask.trailing_zeros() as usize)
+    }
+
+    // After `limit` holes that do not fit, only consider those that are long
+    // enough wherever they start.
+    fn find(&self, r: &Region, units: u32, multiple: u32, mut limit: usize) -> u32 {
+        let i = bucket(units);
+        let mut from = i;
+        while let Some(k) = self.occupied_bucket(from) {
             let mut start = self.heads[k];
             // Every run in an exact or later bucket is long enough.
             if multiple == 1 && (k < EXACT || k > i) {
                 return start;
             }
             while start != 0 {
+                if limit == 0 {
+                    let long = bucket(units + multiple - 1);
+                    // A shared bucket can also have shorter runs.
+                    let long = if long < EXACT { long } else { long + 1 };
+                    return self.occupied_bucket(long).map_or(0, |k| self.heads[k]);
+                }
+                limit -= 1;
                 // SAFETY: Reached a listed run via a locked list.
                 unsafe {
                     if r.length(start, false) >= r.aligned(start, multiple) - start + units {
@@ -461,8 +484,9 @@ impl Runs {
                     start = (*r.links(start)).next;
                 }
             }
-            mask &= mask - 1;
+            from = k + 1;
         }
+        0
     }
 
     pub fn allocate(&mut self, r: &Region, bytes: usize, alignment: usize) -> *mut u8 {
@@ -480,10 +504,14 @@ impl Runs {
         } else {
             required
         };
-        let mut hole = self.find(r, units, multiple);
-        if hole == 0 && multiple > required && r.aligned(self.end.max(1), multiple) + units > r.limit() {
-            multiple = required;
-            hole = self.find(r, units, multiple);
+        let mut hole = self.find(r, units, multiple, SEARCH_LIMIT);
+        if hole == 0 {
+            // If the region cannot grow, any hole that fits will do.
+            let end = r.aligned(self.end.max(1), multiple) + units;
+            if end > r.limit() || !r.extend(&mut self.dumped, end) {
+                multiple = required;
+                hole = self.find(r, units, multiple, usize::MAX);
+            }
         }
         let first = if hole == 0 { self.end.max(1) } else { hole };
         let start = r.aligned(first, multiple);
@@ -758,6 +786,117 @@ mod tests {
             assert!(!p.is_null());
             // SAFETY: The successful retry returned one live run.
             unsafe { runs.free(r, p) };
+        });
+    }
+
+    #[test]
+    fn a_search_gives_up_on_holes_that_do_not_fit() {
+        let heap = crate::Allocator::new();
+        let state = heap.state().unwrap();
+        state.runs(0, |runs, r| {
+            let page = r.page;
+            // Leave holes that are longer than a page but contain no whole one,
+            // and one hole after them that has room for one anywhere.
+            let allocate = |runs: &mut Runs, size| {
+                let p = runs.allocate(r, size, UNIT);
+                assert!(!p.is_null());
+                p
+            };
+            let mut holes = std::vec::Vec::new();
+            for _ in 0..4 * SEARCH_LIMIT {
+                let start = runs.end.max(1);
+                let padding = (r.aligned(start, (page / UNIT) as u32) - start) as usize * UNIT;
+                allocate(runs, padding + page + 2 * MIN as usize * UNIT + UNIT);
+                holes.push(allocate(runs, page + MIN as usize * UNIT));
+            }
+            allocate(runs, page + UNIT);
+            let long = allocate(runs, 2 * page + UNIT);
+            allocate(runs, page + UNIT);
+            // SAFETY: Each run is live and freed once.
+            unsafe {
+                runs.free(r, long);
+                for p in holes {
+                    runs.free(r, p);
+                }
+            }
+            let units = (page / UNIT) as u32;
+            let hole = runs.find(r, units, units, SEARCH_LIMIT);
+            assert_eq!(hole as usize - 1, (long.addr() - r.data.addr()) / UNIT);
+            assert_eq!(runs.find(r, units, units, usize::MAX), hole);
+
+            // Without that hole, only a new page at the end of the region fits.
+            assert_eq!(runs.allocate(r, page, UNIT).addr() % page, 0);
+            assert_eq!(runs.find(r, units, units, SEARCH_LIMIT), 0);
+            let end = runs.end;
+            let p = runs.allocate(r, page, UNIT);
+            assert!(p.addr().is_multiple_of(page) && runs.end > end);
+        });
+    }
+
+    #[test]
+    fn a_region_that_cannot_commit_more_searches_all_holes() {
+        use core::sync::atomic::Ordering;
+
+        let heap = crate::Allocator::new();
+        let state = heap.state().unwrap();
+        state.runs(0, |runs, r| {
+            // As below, one hole fits, after many shorter ones in its bucket.
+            let holes: std::vec::Vec<_> = (0..=2 * SEARCH_LIMIT)
+                .map(|i| {
+                    let p = runs.allocate(r, if i == 0 { 34 * 1024 } else { 33 * 1024 }, UNIT);
+                    assert!(!runs.allocate(r, UNIT, UNIT).is_null());
+                    p
+                })
+                .collect();
+            // Use up what is committed.
+            while (runs.end as usize - 1) * UNIT + 1024 <= runs.dumped {
+                assert!(!runs.allocate(r, 1024, UNIT).is_null());
+            }
+            // SAFETY: Each run is live and freed once.
+            unsafe {
+                for &p in &holes {
+                    runs.free(r, p);
+                }
+            }
+            let next = r.data.wrapping_add(runs.dumped);
+            state.fail_commit_at.store(next, Ordering::Relaxed);
+            assert_eq!(runs.allocate(r, 34 * 1024, UNIT), holes[0]);
+            assert!(runs.allocate(r, 34 * 1024, UNIT).is_null());
+            state.fail_commit_at.store(null_mut(), Ordering::Relaxed);
+            assert!(!runs.allocate(r, 34 * 1024, UNIT).is_null());
+        });
+    }
+
+    #[test]
+    fn a_full_region_searches_all_holes() {
+        let heap = crate::Allocator::new();
+        let state = heap
+            .initialize(Layout {
+                slab_stride: 512 * 1024,
+            })
+            .unwrap();
+        state.runs(0, |runs, r| {
+            // One hole fits. It is at the end of a list of shorter ones that
+            // share its bucket.
+            const FITS: usize = 34 * 1024;
+            const SHORT: usize = 33 * 1024;
+            assert_eq!(bucket((FITS / UNIT) as u32), bucket((SHORT / UNIT) as u32));
+            let mut holes = std::vec::Vec::new();
+            for i in 0..=2 * SEARCH_LIMIT {
+                holes.push(runs.allocate(r, if i == 0 { FITS } else { SHORT }, UNIT));
+                assert!(!runs.allocate(r, UNIT, UNIT).is_null());
+            }
+            // Use up the rest of the region.
+            while !runs.allocate(r, 1024, UNIT).is_null() {}
+            // SAFETY: Each run is live and freed once.
+            unsafe {
+                for &p in &holes {
+                    assert!(!p.is_null());
+                    runs.free(r, p);
+                }
+            }
+            assert_eq!(runs.allocate(r, FITS, UNIT), holes[0]);
+            assert!(runs.allocate(r, FITS, UNIT).is_null());
         });
     }
 
