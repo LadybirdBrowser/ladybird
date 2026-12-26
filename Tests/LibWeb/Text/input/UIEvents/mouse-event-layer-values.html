@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<style>
+body {
+    margin: 0;
+    height: 2000px;
+}
+.row {
+    height: 50px;
+    margin-left: 30px;
+}
+.box {
+    width: 80px;
+    border: 5px solid black;
+    padding: 2px;
+}
+.target {
+    width: 40px;
+    height: 20px;
+    background: gray;
+}
+.tall {
+    height: 200px;
+}
+#control {
+    display: block;
+    position: relative;
+    left: 100px;
+    margin: 0;
+    border: 0;
+    padding: 0;
+    width: 20px;
+    height: 10px;
+}
+</style>
+<script src="../include.js"></script>
+<div class="row"><div class="box"><div class="target" id="without-layer"></div></div></div>
+<div class="row"><div class="box"><div class="box" id="positioned-target" style="position: relative; height: 10px"></div></div></div>
+<div class="row"><div class="box" style="position: relative"><div class="target" id="in-positioned"></div></div></div>
+<div class="row"><div class="box" style="opacity: 0.5"><div class="target" id="in-stacking-context"></div></div></div>
+<div class="row" style="display: flex"><div class="box" style="z-index: 1; height: 20px"><div class="target" id="in-flex-item-with-z-index"></div></div></div>
+<div class="row"><div class="box" id="scroller" style="overflow: hidden; height: 20px"><div class="target tall" id="in-scroller"></div></div></div>
+<div class="row"><div class="box" id="positioned-scroller" style="overflow: hidden; height: 20px; position: relative"><div class="target tall" id="in-positioned-scroller"></div></div></div>
+<div class="row"><div class="box" style="transform: scale(2, 1); transform-origin: 0 0"><div class="target" id="in-scaled"></div></div></div>
+<div class="row"><div class="box" style="position: fixed; left: 200px; top: 10px"><div class="target" id="in-fixed"></div></div></div>
+<div class="row"><div class="box" style="position: relative"><div class="target" id="capturing"></div></div></div>
+<div class="row"><label class="target" id="label" style="display: block"><input id="control"></label></div>
+<script>
+    function layerOf(event) {
+        return `layer=(${event.layerX}, ${event.layerY}) page=(${event.pageX}, ${event.pageY})`;
+    }
+
+    asyncTest(async done => {
+        const constructed = new MouseEvent("click", { clientX: 10.7, clientY: -3.5 });
+        println(`constructed: layer=(${constructed.layerX}, ${constructed.layerY})`);
+        const created = document.createEvent("MouseEvent");
+        println(`created: layer=(${created.layerX}, ${created.layerY})`);
+
+        const targets = [...document.querySelectorAll("#positioned-target, .target:not(#capturing)")];
+        for (const target of [...targets, control]) {
+            for (const type of ["mouseenter", "click"]) {
+                target.addEventListener(type, event => {
+                    if (event.target === target)
+                        println(`${target.id} ${type}: ${layerOf(event)}`);
+                });
+            }
+        }
+
+        capturing.addEventListener("pointerdown", event => capturing.setPointerCapture(event.pointerId));
+        capturing.addEventListener("pointermove", event => {
+            if (capturing.hasPointerCapture(event.pointerId))
+                println(`capturing pointermove: ${layerOf(event)}`);
+        });
+
+        window.scrollTo(0, 5);
+        scroller.scrollTop = 30;
+        document.getElementById("positioned-scroller").scrollTop = 30;
+        await animationFrame();
+        await animationFrame();
+
+        for (const target of targets) {
+            const { x, y } = target.getBoundingClientRect();
+            const visibleY = target.classList.contains("tall") ? y + 40 : y + 5;
+            internals.mouseMove(x + 10, visibleY);
+            internals.click(x + 10, visibleY);
+        }
+
+        const { x, y } = capturing.getBoundingClientRect();
+        internals.mouseDown(x + 10, y + 5);
+        internals.mouseMove(x + 200, y + 50);
+        internals.mouseUp(x + 200, y + 50);
+        done();
+    });
+</script>

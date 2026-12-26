@@ -64,6 +64,8 @@ pub(crate) struct MouseEventData {
     pub(super) offset_y: f64,
     pub(super) movement_x: f64,
     pub(super) movement_y: f64,
+    pub(super) layer_x: i32,
+    pub(super) layer_y: i32,
     pub(super) button: i16,
     pub(super) buttons: u16,
     pub(super) modifiers: u16,
@@ -109,6 +111,8 @@ impl MouseEventInit {
         // For a newly constructed event, pageX/pageY default to clientX/clientY (scrollX/scrollY are 0).
         // https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
         // For a newly constructed event with no target, offsetX/offsetY default to clientX/clientY.
+        // https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
+        // NB: An event with no target is in no layer but the page, so layerX/layerY are pageX/pageY.
         MouseEventData {
             screen_x: self.screen_x,
             screen_y: self.screen_y,
@@ -120,6 +124,8 @@ impl MouseEventInit {
             offset_y: self.client_y,
             movement_x: self.movement_x,
             movement_y: self.movement_y,
+            layer_x: self.client_x.floor() as i32,
+            layer_y: self.client_y.floor() as i32,
             button: self.button,
             buttons: self.buttons,
             modifiers: flags
@@ -164,6 +170,10 @@ impl MouseEvent {
         Field::new(Self::DATA + offset_of!(MouseEventData, movement_x), FieldKind::Float64);
     pub(crate) const MOVEMENT_Y_GETTER: Field =
         Field::new(Self::DATA + offset_of!(MouseEventData, movement_y), FieldKind::Float64);
+    pub(crate) const LAYER_X_GETTER: Field =
+        Field::new(Self::DATA + offset_of!(MouseEventData, layer_x), FieldKind::Int32);
+    pub(crate) const LAYER_Y_GETTER: Field =
+        Field::new(Self::DATA + offset_of!(MouseEventData, layer_y), FieldKind::Int32);
     pub(crate) const CTRL_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_CTRL);
     pub(crate) const SHIFT_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_SHIFT);
     pub(crate) const ALT_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_ALT);
@@ -338,6 +348,16 @@ impl MouseEvent {
 
     pub(crate) fn movement_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
         Ok(self.data.get().movement_y)
+    }
+
+    /// https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
+    pub(crate) fn layer_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+        Ok(self.data.get().layer_x)
+    }
+
+    /// https://w3c.github.io/pointerevents/#dom-mouseevent-layery
+    pub(crate) fn layer_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+        Ok(self.data.get().layer_y)
     }
 
     pub(crate) fn button(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i16> {
@@ -534,13 +554,15 @@ pub(crate) extern "C" fn web_ui_events_mouse_event_move_to_target(event: &EventC
     );
     let vm = Vm::of_this_thread();
     let document = DomNode::from(dom_bindings::node_document(on_main_thread(vm), target));
-    let Some(offset) = with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| {
-        geometry.offset(target, viewport_position)
+    let Some(position) = with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| {
+        geometry.position_in_target(target, viewport_position)
     }) else {
         return;
     };
     let mut data = event.data.get();
-    data.offset_x = offset.x.round().to_double();
-    data.offset_y = offset.y.round().to_double();
+    data.offset_x = position.offset.x.round().to_double();
+    data.offset_y = position.offset.y.round().to_double();
+    data.layer_x = position.layer.x.floor().to_int();
+    data.layer_y = position.layer.y.floor().to_int();
     event.data.set(data);
 }
