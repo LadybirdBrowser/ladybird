@@ -1,0 +1,12 @@
+When script changes the page while a style update runs beside it, the
+transitions which that update starts are decided as if the change came
+after the update. Chrome 159, Firefox 151 and WebKit 26.5 give the same
+opacity and number of transitions as Ladybird in each of the 20 cases in
+starting-style-beside-a-style-drain-that-publishes.html, run with the
+change made right after a style update. They compute style in step, so
+no change can arrive in the middle of an update there.
+
+Letting the @starting-style read go past the pending change, as
+fa5305f91ac does for an ancestor’s input, stopped the crash too. But the
+finishing update still took in the next one’s changes, so an element
+whose class was removed meanwhile lost its transition for good.
