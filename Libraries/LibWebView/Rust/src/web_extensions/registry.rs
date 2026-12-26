@@ -752,7 +752,8 @@ impl Extension {
         // The files of the background are loaded when the background page is, but a missing one is reported now.
         match &manifest.background {
             Some(Background::Page { page, .. }) => {
-                read_text(&resolve_file(&files, page, "background.page")?, page, "background.page")?;
+                let (path, _) = resource_path::split_page_path(page);
+                read_text(&resolve_file(&files, path, "background.page")?, path, "background.page")?;
             }
             Some(Background::Scripts { scripts, .. }) => {
                 for (index, script) in scripts.iter().enumerate() {
@@ -852,9 +853,12 @@ impl Extension {
                 files.iter_mut().for_each(resolve_file);
             }
         };
+        let background_path = self.background_page_url_path();
         if let Some(background) = self.manifest_json.get_mut("background") {
-            if let Some(page) = background.get_mut("page") {
-                resolve_file(page);
+            if let Some(page) = background.get_mut("page")
+                && let Some(url) = background_path.as_deref().and_then(resolve)
+            {
+                *page = url;
             }
             resolve_files(background, "scripts");
         }
@@ -934,7 +938,12 @@ impl Extension {
     /// The path of the extension URL that the background page has, if the extension has one.
     pub fn background_page_url_path(&self) -> Option<String> {
         match self.manifest.background.as_ref()? {
-            Background::Page { page, .. } => url_path_of(page),
+            Background::Page { page, .. } => {
+                let (path, suffix) = resource_path::split_page_path(page);
+                let mut url = url_path_of(path)?;
+                url.push_str(suffix);
+                Some(url)
+            }
             Background::Scripts { .. } => Some(GENERATED_BACKGROUND_PAGE_PATH.to_owned()),
         }
     }
@@ -3012,7 +3021,7 @@ mod tests {
         );
 
         let directory = extension_directory(
-            r#"{ "manifest_version": 2, "name": "T", "version": "1", "background": { "page": "page#1.html" },
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "background": { "page": "page%231.html" },
                  "content_scripts": [{ "matches": ["<all_urls>"], "js": ["a#b.js", "c%23d.js"] }] }"#,
         );
         directory.write("page#1.html", "page");

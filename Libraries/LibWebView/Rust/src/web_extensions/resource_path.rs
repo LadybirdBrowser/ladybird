@@ -38,6 +38,11 @@ pub enum ResourcePathError {
 /// The longest file of an extension that the browser reads.
 pub const MAX_RESOURCE_LENGTH: u64 = 64 * 1024 * 1024;
 
+/// Only the path of a page URL identifies its file. Keep any query and fragment for navigation.
+pub(super) fn split_page_path(url: &str) -> (&str, &str) {
+    url.split_at(url.find(['?', '#']).unwrap_or(url.len()))
+}
+
 /// The decoded segments of the path of an extension URL, such as ["js", "main.js"] for "/js/main.js".
 pub fn decode_url_path(url_path: &str) -> Result<Vec<String>, ResourcePathError> {
     let Some(relative_path) = url_path.strip_prefix('/') else {

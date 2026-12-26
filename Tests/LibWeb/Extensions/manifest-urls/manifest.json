@@ -2,6 +2,6 @@
     "manifest_version": 2,
     "name": "Manifest URL test extension",
     "version": "1",
-    "background": { "page": "./background.html" },
+    "background": { "page": "./background.html?section=two/three#background-page" },
     "web_accessible_resources": ["background.html", "background.js"]
 }

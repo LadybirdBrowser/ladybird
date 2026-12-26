@@ -1,1 +1,2 @@
 background page recognizes its URL: true
+background page query and fragment: ?section=two/three#background-page

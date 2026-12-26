@@ -8,7 +8,9 @@
             const iframe = document.createElement("iframe");
             iframe.src = `moz-extension://${uuid}/background.html`;
             document.body.appendChild(iframe);
-            println(`background page recognizes its URL: ${await report}`);
+            const { matches, search, hash } = await report;
+            println(`background page recognizes its URL: ${matches}`);
+            println(`background page query and fragment: ${search}${hash}`);
         } finally {
             await internals.unloadExtension(id);
         }
