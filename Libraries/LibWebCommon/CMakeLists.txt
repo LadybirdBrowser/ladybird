@@ -27,17 +27,14 @@ set(SOURCES
     HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/OpenerPolicy.cpp
     HTML/CrossOrigin/OpenerPolicyEnforcement.cpp
-    HTML/CrossProcessId.cpp
     HTML/DocumentLoading.cpp
     HTML/EmbedderPolicy.cpp
     HTML/FileFilter.cpp
     HTML/HistoryOperation.cpp
-    HTML/NavigationParamsDescriptor.cpp
     HTML/NavigationPopulationRequest.cpp
     HTML/NavigationSourceSnapshot.cpp
     HTML/PolicyContainers.cpp
     HTML/POSTResource.cpp
-    HTML/PreparedNavigationDescriptor.cpp
     HTML/RegistrableDomainSuffix.cpp
     HTML/RendererSeed.cpp
     HTML/ReplicatedNavigableState.cpp
@@ -122,13 +119,20 @@ compile_ipc(Clipboard/SystemClipboard.ipc Clipboard/SystemClipboardCodecs.h)
 compile_ipc(ContentSecurityPolicy/Directives/SerializedDirective.ipc ContentSecurityPolicy/Directives/SerializedDirectiveCodecs.h)
 compile_ipc(ContentSecurityPolicy/RemoteViolationDirective.ipc ContentSecurityPolicy/RemoteViolationDirectiveCodecs.h)
 compile_ipc(ContentSecurityPolicy/SerializedPolicy.ipc ContentSecurityPolicy/SerializedPolicyCodecs.h)
+compile_ipc(DOM/AncestorOrigins.ipc DOM/AncestorOriginsCodecs.h)
 compile_ipc(Fetch/Engine/NetworkActivity.ipc Fetch/Engine/NetworkActivityCodecs.h)
 compile_ipc(Gamepad/GamepadSnapshot.ipc Gamepad/GamepadSnapshotCodecs.h)
 compile_ipc(HTML/BroadcastChannelMessage.ipc HTML/BroadcastChannelMessageCodecs.h)
 compile_ipc(HTML/CORSSettingAttribute.ipc HTML/CORSSettingAttributeCodecs.h)
+compile_ipc(HTML/CrossProcessId.ipc HTML/CrossProcessIdCodecs.h)
 compile_ipc(HTML/FileFilter.ipc HTML/FileFilterCodecs.h)
-compile_ipc(HTML/NavigationResponse.ipc HTML/NavigationResponseCodecs.h)
+compile_ipc(HTML/NavigationParamsDescriptor.ipc HTML/NavigationParamsDescriptorCodecs.h)
+compile_ipc(HTML/NavigationPopulationRequest.ipc HTML/NavigationPopulationRequestCodecs.h)
+compile_ipc(HTML/NavigationSourceSnapshot.ipc HTML/NavigationSourceSnapshotCodecs.h)
+compile_ipc(HTML/POSTResource.ipc HTML/POSTResourceCodecs.h)
 compile_ipc(HTML/PostedMessageDescriptor.ipc HTML/PostedMessageDescriptorCodecs.h)
+compile_ipc(HTML/PreparedNavigationDescriptor.ipc HTML/PreparedNavigationDescriptorCodecs.h)
+compile_ipc(HTML/ReplicatedNavigableState.ipc HTML/ReplicatedNavigableStateCodecs.h)
 compile_ipc(HTML/ResourceRequestSettings.ipc HTML/ResourceRequestSettingsCodecs.h)
 compile_ipc(HTML/Scripting/ScriptRegistryTypes.ipc HTML/Scripting/ScriptRegistryTypesCodecs.h)
 compile_ipc(HTML/Scripting/SerializedEnvironmentSettingsObject.ipc HTML/Scripting/SerializedEnvironmentSettingsObjectCodecs.h)

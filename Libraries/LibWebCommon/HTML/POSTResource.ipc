@@ -1,0 +1,16 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/POSTResource.h>
+
+[ExistingCpp]
+struct Web::HTML::POSTResource::Directive {
+    Utf16String type;
+    Utf16String value;
+}
+
+[ExistingCpp]
+struct Web::HTML::POSTResource {
+    Optional<ByteBuffer> request_body;
+    Web::HTML::POSTResource::RequestContentType request_content_type;
+    Vector<Web::HTML::POSTResource::Directive> request_content_type_directives;
+}

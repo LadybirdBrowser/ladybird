@@ -133,37 +133,9 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationStartRequest c
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::NavigationStartRequest> decode(Decoder&);
 
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseLoadsADocument const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseLoadsADocument> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationErrorPage const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationErrorPage> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPDFViewer const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationPDFViewer> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationDocument const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationDocument> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationPopulation const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationPopulation> decode(Decoder&);
-
 }
 
 GC_UNTRACED_CAPTURE(Web::HTML::NavigationErrorPage);
 GC_UNTRACED_CAPTURE(Web::HTML::NavigationResponseLoadsADocument);
+
+#include <LibWebCommon/HTML/NavigationPopulationRequestCodecs.h>

@@ -8,7 +8,6 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
-#include <AK/Error.h>
 #include <AK/JsonValue.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
@@ -18,12 +17,10 @@
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibHTTP/Header.h>
 #include <LibIPC/ChannelEnd.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/PerformanceNavigationTiming.h>
 #include <LibWebCommon/DOM/AncestorOrigins.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/Fetch/Infrastructure/ConnectionTimingInfo.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestReferrer.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/ResponseCacheState.h>
@@ -183,60 +180,4 @@ using NavigationParamsNullOrError = Optional<Utf16String>;
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::OpenerPolicy const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::OpenerPolicy> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseBodyHandle const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseBodyHandle> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseBodyStream const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseBodyStream> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationResponseDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationResponseDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Fetch::Infrastructure::ConnectionTimingInfo const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Fetch::Infrastructure::ConnectionTimingInfo> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NavigationFetchTimingInfoDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NavigationFetchTimingInfoDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::ReusedWindow const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::ReusedWindow> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::NewWindow const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::NewWindow> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::DocumentInitialization const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/NavigationParamsDescriptorCodecs.h>

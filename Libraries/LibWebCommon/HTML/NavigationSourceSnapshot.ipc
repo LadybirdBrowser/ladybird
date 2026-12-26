@@ -1,0 +1,14 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/NavigationSourceSnapshot.h>
+
+[ExistingCpp]
+struct Web::HTML::NavigationSourceSnapshot {
+    bool has_transient_activation;
+    Web::HTML::SandboxingFlagSet sandboxing_flags;
+    bool allows_downloading;
+    Optional<Web::HTML::SerializedEnvironmentSettingsObject> fetch_client;
+    Web::HTML::SerializedPolicyContainer source_policy_container;
+    bool browsing_context_group_has_multiple_contexts;
+    bool browsing_context_group_has_remote_contexts;
+}

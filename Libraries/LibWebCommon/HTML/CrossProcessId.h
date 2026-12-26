@@ -13,8 +13,6 @@
 #include <AK/Traits.h>
 #include <AK/Types.h>
 #include <LibGC/HoldsNoCellEdges.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web::HTML {
 
@@ -59,20 +57,6 @@ struct AK::Traits<Web::HTML::CrossProcessId> : public DefaultTraits<Web::HTML::C
     }
 };
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::CrossProcessId const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::CrossProcessId> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::CrossProcessIdAllocator const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::CrossProcessIdAllocator> decode(Decoder&);
-
-}
-
 template<>
 struct AK::Formatter<Web::HTML::CrossProcessId> : Formatter<FormatString> {
     ErrorOr<void> format(FormatBuilder& builder, Web::HTML::CrossProcessId const& id)
@@ -82,3 +66,5 @@ struct AK::Formatter<Web::HTML::CrossProcessId> : Formatter<FormatString> {
 };
 
 GC_UNTRACED_CAPTURE(Web::HTML::CrossProcessId);
+
+#include <LibWebCommon/HTML/CrossProcessIdCodecs.h>

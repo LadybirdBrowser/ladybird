@@ -143,9 +143,6 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::ReplicatedNavigableState
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::ReplicatedNavigableState> decode(Decoder&);
 
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::RemoteNavigableDescriptor const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::RemoteNavigableDescriptor> decode(Decoder&);
-
 }
+
+#include <LibWebCommon/HTML/ReplicatedNavigableStateCodecs.h>

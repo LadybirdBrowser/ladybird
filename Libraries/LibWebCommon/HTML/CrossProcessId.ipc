@@ -1,0 +1,15 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/CrossProcessId.h>
+
+[ExistingCpp]
+struct Web::HTML::CrossProcessId {
+    u64 namespace_id;
+    u64 local_id;
+}
+
+[ExistingCpp]
+struct Web::HTML::CrossProcessIdAllocator {
+    u64 namespace_id;
+    u64 next_local_id;
+}

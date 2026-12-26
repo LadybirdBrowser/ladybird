@@ -13,7 +13,6 @@
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibGC/Forward.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 
 namespace Web::HTML {
@@ -53,20 +52,6 @@ WEBCOMMON_API String request_content_type_header_value(POSTResource const&);
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::POSTResource::Directive const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::POSTResource::Directive> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::POSTResource const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::POSTResource> decode(Decoder&);
-
-}
-
 GC_UNTRACED_CAPTURE(Web::HTML::POSTResource);
+
+#include <LibWebCommon/HTML/POSTResourceCodecs.h>
