@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 # Turn the records record.py made into CMake custom commands that build the same as cargo would, without cargo.
 #   generate.py <records.jsonl> <invocations dir> <out.cmake> <scripts dir> <driver> [--file-variable name]...
+#               [--rustc-wrapper program]
 #
 # The outputs of the commands of each package are in ${CARGO_REPLAY_OUTPUTS_<package>}, the packages in
 # ${CARGO_REPLAY_PACKAGE_NAMES}. The commands of the package an invocation builds depend on the files the invocation
 # names, and a build script run depends on the file that each variable --file-variable names holds in its environment,
-# since it reads that file.
+# since it reads that file. The driver runs rustc through the --rustc-wrapper program, as cargo runs it through
+# RUSTC_WRAPPER, which recording takes the place of; see the driver's rustc_wrapper().
 import argparse
 import hashlib
 import json
@@ -61,6 +63,7 @@ def main():
     parser.add_argument("scripts")
     parser.add_argument("driver")
     parser.add_argument("--file-variable", action="append", default=[])
+    parser.add_argument("--rustc-wrapper", default="")
     options = parser.parse_args()
 
     invocations = [
@@ -228,6 +231,9 @@ def main():
         f.write(f"set(CARGO_REPLAY_PACKAGE_NAMES {' '.join(sorted(packages))})\n\n")
         f.write("\n".join(cmake))
     os.replace(options.out + ".tmp", options.out)
+    # NB: Beside the driver, rather than in the commands, which a change of the wrapper alone would run again: cargo
+    #     doesn't build again for one either.
+    write_if_changed(os.path.join(os.path.dirname(options.driver), "rustc-wrapper"), options.rustc_wrapper)
 
     # Only once the new graph is written, which the old scripts are no longer of.
     for f in os.listdir(options.scripts):
