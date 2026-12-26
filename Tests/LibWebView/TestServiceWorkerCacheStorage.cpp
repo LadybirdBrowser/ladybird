@@ -69,7 +69,7 @@ static CachedRequest request(StringView request_url, Vector<HTTP::Header> header
         .method = method,
         .url_list = { url(request_url) },
         .header_list = move(headers),
-        .description = description_bytes(description),
+        .description = MUST(description_bytes(description)),
     };
 }
 
@@ -79,7 +79,7 @@ static CachedResponse response(StringView body, Vector<HTTP::Header> headers = {
     description.type = type;
     description.header_list = headers;
     return {
-        .description = description_bytes(description),
+        .description = MUST(description_bytes(description)),
         .body = MUST(ByteBuffer::copy(body.bytes())),
     };
 }

@@ -8,6 +8,7 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibCore/BrowserVersion.h>
+#include <LibIPC/Limits.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
@@ -572,6 +573,10 @@ void PageDialogs::connect_pickers()
                         selected_files.append(file.release_value());
                 }
             }
+
+            // The page gets every file as an attachment of a single message.
+            if (selected_files.size() > IPC::MAX_MESSAGE_FD_COUNT)
+                selected_files.clear();
 
             if (m_file_picker_dialog == dialog)
                 m_file_picker_dialog = nullptr;

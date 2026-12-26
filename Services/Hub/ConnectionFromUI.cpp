@@ -78,10 +78,22 @@ ConnectionFromUI* ConnectionFromUI::the()
     return s_the;
 }
 
-void ConnectionFromUI::post(IPC::MessageBuffer message)
+// NB: The Hub can't go on without the UI, so it doesn't close the connection over a message that's too big to send.
+bool ConnectionFromUI::can_send(IPC::MessageBuffer const& message)
 {
+    if (!message.is_too_big_to_send())
+        return true;
+    warnln("Not sending a message to the UI, as it's too big");
+    return false;
+}
+
+bool ConnectionFromUI::post(IPC::MessageBuffer message)
+{
+    if (!can_send(message))
+        return false;
     auto attachments = IPC::release_raw_attachments(message.take_attachments());
     FFI::hub_post_event(&m_service, message.data().span(), attachments);
+    return true;
 }
 
 static DownloadState state_of_download(WebView::FileDownloader::Download const& download)

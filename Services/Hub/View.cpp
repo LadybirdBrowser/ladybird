@@ -570,6 +570,8 @@ void View::push_state_to_ui()
         return;
 
     auto event = MUST(Messages::HubClient::ViewStateChanged::static_encode(view_id(), current_state()));
+    if (!ConnectionFromUI::can_send(event))
+        return;
     auto attachments = IPC::release_raw_attachments(event.take_attachments());
     FFI::hub_send_view_state(&ui->service(), view_id(), event.data().span(), attachments);
 }

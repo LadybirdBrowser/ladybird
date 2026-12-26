@@ -251,7 +251,8 @@ public:
 
     Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> session_history_traversal_items(int direction) const;
     Vector<SessionHistoryTraversalMenuItem> session_history_traversal_menu_items(int direction) const;
-    WebView::SessionHistorySnapshot session_history_snapshot() const;
+    // None if the history is too big to send.
+    Optional<WebView::SessionHistorySnapshot> session_history_snapshot() const;
     ErrorOr<void> restore_session_history_from_snapshot(WebView::SessionHistorySnapshot);
     Optional<u64> keep_state_for_discarding();
     void restore_state_of_discarded_tab(u64 discarded_tab_state_id);

@@ -1544,12 +1544,19 @@ void BrowserWindow::discard_tab(Tab& tab)
     if (!discarded_tab_state_id.has_value())
         return;
 
+    auto history = tab.view().session_history_snapshot();
+    if (!history.has_value()) {
+        WebContentView::forget_state_of_discarded_tab(*discarded_tab_state_id);
+        tab.view().decline_discard();
+        return;
+    }
+
     DeferredTab deferred_tab {
         .session_tab_id = *tab.session_tab_id(),
         .url = tab.url(),
         .title = tab.title(),
         .favicon = tab.favicon(),
-        .history = tab.view().session_history_snapshot(),
+        .history = history.release_value(),
         .discarded_tab_state_id = discarded_tab_state_id,
         .first_load = {},
     };

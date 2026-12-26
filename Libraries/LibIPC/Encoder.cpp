@@ -29,7 +29,10 @@ namespace IPC {
 
 ErrorOr<void> Encoder::encode_size(size_t size)
 {
-    VERIFY(size <= NumericLimits<u32>::max());
+    if (size > NumericLimits<u32>::max()) {
+        m_buffer.set_too_big_to_send();
+        return {};
+    }
     return encode(static_cast<u32>(size));
 }
 

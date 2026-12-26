@@ -12,6 +12,7 @@
 #include <AK/Vector.h>
 #include <LibIPC/Attachment.h>
 #include <LibIPC/Forward.h>
+#include <LibIPC/Limits.h>
 #include <LibIPC/Transport.h>
 
 namespace IPC {
@@ -21,6 +22,9 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     MessageBuffer();
+
+    // A buffer for shared memory, which can hold more than the payload of a message.
+    static MessageBuffer for_shared_memory();
 
     MessageBuffer(MessageDataType data, Vector<Attachment> attachments)
         : m_data(move(data))
@@ -32,10 +36,23 @@ public:
 
     ErrorOr<void> append_attachment(Attachment);
 
+    // What is encoded is lost once it's too big.
+    void set_too_big_to_send() { m_is_too_big_to_send = true; }
+    bool is_too_big_to_send() const;
+
+    // Closes the transport if the message is too big to send.
     ErrorOr<void> transfer_message(Transport& transport);
 
-    MessageDataType const& data() const { return m_data; }
-    MessageDataType take_data() { return move(m_data); }
+    MessageDataType const& data() const
+    {
+        VERIFY(!m_is_too_big_to_send);
+        return m_data;
+    }
+    MessageDataType take_data()
+    {
+        VERIFY(!m_is_too_big_to_send);
+        return move(m_data);
+    }
 
     Vector<Attachment> const& attachments() const { return m_attachments; }
     Vector<Attachment> take_attachments() { return move(m_attachments); }
@@ -43,6 +60,8 @@ public:
 private:
     MessageDataType m_data;
     Vector<Attachment> m_attachments;
+    size_t m_maximum_data_size { MAX_MESSAGE_PAYLOAD_SIZE };
+    bool m_is_too_big_to_send { false };
 };
 
 enum class ErrorCode : u32 {

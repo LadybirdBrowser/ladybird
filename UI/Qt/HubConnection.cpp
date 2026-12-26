@@ -9,6 +9,7 @@
 #include <AK/JsonValue.h>
 #include <LibCore/Process.h>
 #include <LibGamepad/SDLGamepadSource.h>
+#include <LibIPC/Limits.h>
 #include <LibWebView/AutocompleteService.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
@@ -513,7 +514,11 @@ void HubConnection::app_read_clipboard_text(u64 request_id, WebView::Application
 
 void HubConnection::app_read_clipboard_item(u64 request_id)
 {
-    async_answer_clipboard_item(request_id, Application::the().clipboard_item());
+    auto item = Application::the().clipboard_item();
+    // Each file is an attachment of a single message.
+    if (item.system_clipboard_representations.size() > IPC::MAX_MESSAGE_FD_COUNT)
+        item = {};
+    async_answer_clipboard_item(request_id, move(item));
 }
 
 void HubConnection::app_ask_user_for_download_path(u64 request_id, ByteString file)
