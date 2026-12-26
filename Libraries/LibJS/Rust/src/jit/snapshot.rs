@@ -499,6 +499,7 @@ impl SnapshotBuilder<'_> {
         // NB: The interpreter caches the properties strings, numbers and booleans get from their prototypes as
         //     properties of those prototypes. JIT code speculating on such entries would check for an object and exit
         //     for every primitive, so caches with them are left to the fast paths, which look these up themselves.
+        //     Entries for lookups on such a prototype itself, like in `String.prototype.slice.call(value)`, are not.
         let mut sees_primitives = false;
         let mut primitive_method = None;
         let entries = self.snapshot.begin();
@@ -521,6 +522,7 @@ impl SnapshotBuilder<'_> {
             }
             let shape = entry.shape.map(|key| key.shape);
             if let Some(shape) = shape
+                && !entry.base_is_object
                 && primitive_prototypes
                     .iter()
                     .flatten()

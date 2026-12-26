@@ -10,6 +10,7 @@
 //! installed.
 
 use crate::bytecode::executable::Executable;
+use crate::bytecode::executable::PropertyLookupCache;
 use crate::bytecode::feedback::{
     ExecutableFeedback, KeyedSite, are_closures_of_one_function, call_feedback_flags, keyed_feedback_bits,
 };
@@ -59,6 +60,19 @@ pub fn record_value(vm: &Vm, slot: u16, value: Value) {
 pub fn record_cache_value(vm: &Vm, cache: u16, value: Value) {
     record_for_running_executable(vm, |feedback| {
         feedback.record_cache_value(u32::from(cache), value.0);
+    });
+}
+
+/// Like `record_cache_value()`, for a value that `lookup_cache` had for a primitive base, which it remembers too.
+#[inline]
+pub fn record_cache_value_of_primitive(vm: &Vm, cache: u16, value: Value, lookup_cache: &PropertyLookupCache) {
+    record_for_running_executable(vm, |feedback| {
+        feedback.record_cache_value(u32::from(cache), value.0);
+        // NB: A lookup on the prototype itself may have made the entry. Only the entries of the prototypes of
+        //     primitives use this, so there is no need to find the right one.
+        for entry in lookup_cache.entries() {
+            entry.base_is_object.set(false);
+        }
     });
 }
 

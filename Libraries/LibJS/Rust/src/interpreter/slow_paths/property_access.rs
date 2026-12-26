@@ -1816,7 +1816,7 @@ pub fn try_get_by_id_cache_on_primitive(
         return false;
     }
     values.dst = value;
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
+    feedback::record_cache_value_of_primitive(vm, instruction.cache, values.dst, cache);
     true
 }
 
