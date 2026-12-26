@@ -10,9 +10,6 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
-#include <LibURL/URL.h>
-#include <LibWebCommon/WebExtensions/DocumentId.h>
-#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionNativeApplication.h>
@@ -129,21 +126,17 @@ void connect(Extension const& extension, PortEnd opener, String const& sender_js
     open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", name_json, sender_json)));
 }
 
-void connect_to_tab(Extension const& extension, PortEnd opener, URL::URL const& sender_url, ExtensionAPIReply const& reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
+void connect_to_tab(Extension const& extension, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
 {
     if (auto result = check_port_limits(extension, opener); result.is_error()) {
         reply(result.release_error(), {});
         return;
     }
-    JsonObject sender;
-    sender.set("id"sv, extension.id());
-    sender.set("url"sv, sender_url.serialize());
-    sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(opener.document_id));
     Vector<PortEnd> receivers;
     ExtensionContentScripts::for_each_message_target(extension, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, String const& context_id) {
         receivers.append({ page, document_id, context_id });
     });
-    open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", action.string, sender.serialized())));
+    open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", action.string, sender_json)));
 }
 
 static void close_native_port(u64 port_id, Optional<StringView> error)

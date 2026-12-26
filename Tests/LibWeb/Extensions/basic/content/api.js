@@ -13,6 +13,7 @@
         }
     };
 
+    const extensionOrigin = new URL(browser.runtime.getURL("")).origin;
     browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         if (message?.answerFrom !== (isTop ? "top" : "frame")) return;
         sendResponse({
@@ -20,6 +21,7 @@
             fromExtensionPage: sender.url.startsWith(browser.runtime.getURL("")),
             senderId: sender.id === browser.runtime.id,
             senderDocumentId: typeof sender.documentId,
+            senderOrigin: sender.origin === extensionOrigin,
         });
     });
 
@@ -31,6 +33,7 @@
                 name: port.name,
                 fromExtensionPage: port.sender.url.startsWith(browser.runtime.getURL("")),
                 senderDocumentId: typeof port.sender.documentId,
+                senderOrigin: port.sender.origin === extensionOrigin,
             })
         );
     });

@@ -21,9 +21,11 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibThreading/ThreadPool.h>
+#include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibUnicode/Locale.h>
 #include <LibWebCommon/Page/Screenshot.h>
+#include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -2483,23 +2485,23 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
-    case ExtensionTabsAction::Kind::DeliverMessage: {
-        auto* view = view_of_tab(action.tab_id);
-        if (!view->has_traversable()) {
-            reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
-            return;
-        }
-        page.send_extension_message_to_content_scripts(extension, document_id, sender_url, move(call->reply), view->traversable(), action);
-        return;
-    }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
+    case ExtensionTabsAction::Kind::DeliverMessage:
     case ExtensionTabsAction::Kind::Connect: {
         auto* view = view_of_tab(action.tab_id);
         if (!view->has_traversable()) {
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
             return;
         }
-        ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, sender_url, call->reply, view->traversable(), action);
+        JsonObject message_sender;
+        message_sender.set("id"sv, extension.id());
+        message_sender.set("url"sv, sender_url.serialize());
+        message_sender.set("origin"sv, extension.base_url().origin().serialize());
+        message_sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(document_id));
+        if (action.kind == ExtensionTabsAction::Kind::Connect)
+            ExtensionPorts::connect_to_tab(extension, { page, document_id, {} }, message_sender.serialized(), call->reply, view->traversable(), action);
+        else
+            page.send_extension_message_to_content_scripts(extension, document_id, message_sender.serialized(), move(call->reply), view->traversable(), action);
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript

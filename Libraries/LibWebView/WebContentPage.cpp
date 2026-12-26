@@ -2404,17 +2404,13 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     pending_extension_messages().set(token, move(message));
 }
 
-void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, URL::URL const& sender_url, ExtensionAPIReply reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
+void WebContentPage::send_extension_message_to_content_scripts(Extension const& extension, Web::HTML::CrossProcessId sender_document_id, String const& sender_json, ExtensionAPIReply reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
 {
     if (!may_send_one_more_extension_message(*this, reply))
         return;
 
     auto token = Extension::allocate_event_token();
-    JsonObject sender;
-    sender.set("id"sv, extension.id());
-    sender.set("url"sv, sender_url.serialize());
-    sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(sender_document_id));
-    auto arguments_json = MUST(String::formatted("[{},{}]", action.string, sender.serialized()));
+    auto arguments_json = MUST(String::formatted("[{},{}]", action.string, sender_json));
 
     PendingExtensionMessage message { extension.uuid(), this, sender_document_id, move(reply), {}, {}, false };
     ExtensionContentScripts::for_each_message_target(extension, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, String const& context_id) {
