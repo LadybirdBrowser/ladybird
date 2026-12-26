@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<link rel="match" href="../../../../../expected/wpt-import/css/css-grid/grid-items/../../reference/ref-filled-green-100px-square.xht">
+<link rel="help" href="https://drafts.csswg.org/css-grid-2/#algo-overview">
+<link rel="help" href="https://github.com/w3c/csswg-drafts/issues/6356#issuecomment-862800005">
+<meta name="assert" content="Tests the min-content contribution is re-resolved during a 2nd pass.">
+<!--
+
+"
+ Then, if the min-content contribution of any grid item has changed based on
+ the row sizes and alignment calculated in step 2, re-resolve the sizes of the
+ grid columns with the new min-content and max-content contributions (once
+ only).
+"
+
+In this testcase initially the row size is indefinite, then resolves to 100px.
+Using this information we re-resolve the columns, resulting in 100px for the
+first column.
+
+-->
+<p>Test passes if there is a filled green square and <strong>no red</strong>.</p>
+<div style="display: grid; width: 0; grid-template: auto / auto auto;">
+  <div style="background: green;"> <!-- Has stretch alignment which the child should resolve against. -->
+    <canvas width="10" height="10" style="height: 100%;">
+  </div>
+  <div>
+    <div style="height: 100px;"></div>
+  </div>
+</div>
