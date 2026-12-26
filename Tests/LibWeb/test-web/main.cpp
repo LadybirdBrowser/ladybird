@@ -1197,9 +1197,9 @@ static void set_ui_callbacks_for_tests(TestWebView& view, TestRunContext& contex
         view.file_picker_closed(move(selected_files));
     };
 
-    view.on_request_color_picker = [&](auto) {
-        view.color_picker_update(Color(255, 0, 0), Web::HTML::ColorPickerUpdateState::Update);
-        view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+    view.on_request_color_picker = [&](u64 picker_id, auto) {
+        view.color_picker_update(picker_id, Color(255, 0, 0), Web::HTML::ColorPickerUpdateState::Update);
+        view.color_picker_update(picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
     };
 
     view.on_request_alert = [&](auto const&, auto const&) {

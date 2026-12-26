@@ -392,7 +392,7 @@ public:
     void add_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
     void remove_unloading_canceled_check(Badge<HTML::CheckUnloadingCanceledState>, GC::Ref<HTML::CheckUnloadingCanceledState>);
 
-    void color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUpdateState state);
+    void color_picker_update(u64 request_id, Optional<Color> picked_color, HTML::ColorPickerUpdateState state);
 
     // Has the client show the items below the element, in the drop-down box that already shows if the ID is 0.
     CSSPixelRect request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, u64 request_id);
@@ -925,7 +925,7 @@ public:
     virtual void page_did_reply_to_extension_event([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] Optional<String> content_script_extension_uuid, [[maybe_unused]] u64 token, [[maybe_unused]] bool has_listeners, [[maybe_unused]] bool has_response, [[maybe_unused]] Optional<String> response_json, [[maybe_unused]] Optional<String> error) { }
 
     // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-    virtual void page_did_request_color_picker([[maybe_unused]] Color current_color) { }
+    virtual void page_did_request_color_picker([[maybe_unused]] u64 request_id, [[maybe_unused]] Color current_color) { }
     virtual void page_did_request_date_picker([[maybe_unused]] Utf16String input_type, [[maybe_unused]] Utf16String value, [[maybe_unused]] Utf16String minimum, [[maybe_unused]] Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) { }
     virtual void page_did_request_file_picker([[maybe_unused]] HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles, GC::Ref<GC::Function<void(Vector<Web::HTML::SelectedFile>)>>) { }
     virtual void page_did_withdraw_picker() { }

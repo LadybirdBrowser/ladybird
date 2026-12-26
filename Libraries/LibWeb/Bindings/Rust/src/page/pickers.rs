@@ -34,8 +34,9 @@ unsafe extern "C" {
         anchor: &mut [f64; 4],
     );
     fn web_page_client_close_select_dropdown(document: *mut c_void);
-    /// Has the client show the color picker with the color, as Color::from_bgra() takes it.
-    fn web_page_client_request_color_picker(input: *mut c_void, color: u32);
+    /// Has the client show the color picker with the color, as Color::from_bgra() takes it. The client answers with the
+    /// ID of the request.
+    fn web_page_client_request_color_picker(input: *mut c_void, request_id: u64, color: u32);
     fn web_page_client_request_date_picker(input: *mut c_void, input_type: usize, value: usize);
     fn web_page_client_request_file_picker(input: *mut c_void);
     /// Has the client close the color, date, or file picker that shows.
@@ -43,7 +44,7 @@ unsafe extern "C" {
 }
 
 enum Picker {
-    Color { value_before: Utf16String },
+    Color { request_id: u64, value_before: Utf16String },
     Date { input_type: Utf16FlyString },
     File,
     Select,
@@ -84,6 +85,7 @@ pub(super) struct Pickers {
     /// Where the last drop-down box was asked for, in CSS pixels.
     select_anchor: Cell<[f64; 4]>,
     select_request_id: Cell<u64>,
+    color_picker_request_id: Cell<u64>,
 }
 
 impl Pickers {
@@ -129,8 +131,19 @@ impl PageState {
             }
             InputPicker::Color => {
                 let value_before = dom_bindings::input_value(cx, input.cell());
-                self.pickers.set_shown(vm, Picker::Color { value_before }, input);
-                unsafe { web_page_client_request_color_picker(input.as_ptr(), pickers::color(cx, input.cell())) };
+                // A color picked in a picker that has since closed must not reach the next input.
+                let request_id = self.pickers.color_picker_request_id.get() + 1;
+                self.pickers.color_picker_request_id.set(request_id);
+                self.pickers.set_shown(
+                    vm,
+                    Picker::Color {
+                        request_id,
+                        value_before,
+                    },
+                    input,
+                );
+                let color = pickers::color(cx, input.cell());
+                unsafe { web_page_client_request_color_picker(input.as_ptr(), request_id, color) };
             }
             InputPicker::Date => {
                 let input_type = pickers::type_keyword(cx, input.cell());
@@ -340,13 +353,21 @@ pub extern "C" fn web_page_select_dropdown_closed(page: PageStateRef, request_id
 ///
 /// `color` must refer to the raw word of a string, which passes to Rust.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_page_color_picker_update(page: PageStateRef, color: Option<&usize>, closed: bool) {
+pub unsafe extern "C" fn web_page_color_picker_update(
+    page: PageStateRef,
+    request_id: u64,
+    color: Option<&usize>,
+    closed: bool,
+) {
     // SAFETY: Guaranteed by the caller.
     let color = color.map(|color| unsafe { Utf16String::from_raw_owned(*color) });
     let shown = &page.pickers.shown;
     let (target, value_before) = match &*shown.borrow() {
         Some(picker) => match &picker.picker {
-            Picker::Color { value_before } => (picker.target(), value_before.clone()),
+            Picker::Color {
+                request_id: id,
+                value_before,
+            } if *id == request_id => (picker.target(), value_before.clone()),
             _ => return,
         },
         None => return,
