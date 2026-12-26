@@ -636,7 +636,7 @@ public:
     void authentication_closed(AuthenticationRequestId, Optional<AuthenticationStore::Credentials>);
     // Nothing unless the page is covered, which it stays for as long as anything keeps this.
     RefPtr<PageCoverHold> page_cover_hold() const { return m_page_cover_hold.strong_ref(); }
-    void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
+    void color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
     void date_picker_closed(Optional<Utf16String> picked_value);
     void file_picker_closed(Vector<Web::HTML::SelectedFile> selected_files);
     void select_dropdown_closed(Optional<u32> const& selected_item_id);
@@ -852,7 +852,7 @@ public:
     // go of the pointer as the lock ends. The host of the document that locks the pointer, which the UI names to the
     // user, is empty for an opaque origin.
     Function<void(bool locked, String const& host)> on_pointer_lock_change;
-    Function<void(Color current_color)> on_request_color_picker;
+    Function<void(u64 picker_id, Color current_color)> on_request_color_picker;
     Function<void(Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum)> on_request_date_picker;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id, IPC::Reply<WebView::GeolocationPositionData, Optional<u16>>)> on_request_geolocation_position;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_start_geolocation_position_watch;
@@ -920,7 +920,7 @@ public:
     void did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, WebContentPage::NavigationFromPage, bool image_can_be_copied, Optional<WebContentPage::NavigationFromPage> link_navigation, Optional<ByteString> link_download_filename, Optional<String> image_mime_type, Web::HTML::ResourceRequestSettings const&);
     void did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu, Optional<WebContentPage::NavigationFromPage>, Web::HTML::ResourceRequestSettings const&);
 
-    void did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color);
+    void did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Color current_color);
     void did_withdraw_color_picker(Badge<WebContentPage>, WebContentPage&);
     void did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>>);
     void did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles, IPC::Reply<Vector<Web::HTML::SelectedFile>>);
@@ -1508,6 +1508,9 @@ protected:
     Web::ViewportIsFullscreen m_is_fullscreen { Web::ViewportIsFullscreen::No };
 
     RefPtr<WebContentPage> m_color_picker_page;
+    // The ID that the page gave its request, and the one that the UI answers with, which no two pickers of the view share.
+    u64 m_color_picker_request_id { 0 };
+    u64 m_color_picker_id { 0 };
     RefPtr<WebContentPage> m_date_picker_page;
     Optional<IPC::Reply<Optional<Utf16String>>> m_date_picker_reply;
     RefPtr<WebContentPage> m_file_picker_page;

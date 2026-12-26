@@ -1955,9 +1955,9 @@ void PageClient::page_did_request_set_prompt_text(Utf16String const& text)
     client().async_did_request_set_prompt_text(m_id, text);
 }
 
-void PageClient::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+void PageClient::color_picker_update(u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
-    page().color_picker_update(picked_color, state);
+    page().color_picker_update(request_id, picked_color, state);
 }
 
 void PageClient::toggle_media_play_state()
@@ -2523,9 +2523,9 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> PageClient::page_did_request_blob
     return response->take_entry();
 }
 
-void PageClient::page_did_request_color_picker(Color current_color)
+void PageClient::page_did_request_color_picker(u64 request_id, Color current_color)
 {
-    client().async_did_request_color_picker(m_id, current_color);
+    client().async_did_request_color_picker(m_id, request_id, current_color);
 }
 
 void PageClient::page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)

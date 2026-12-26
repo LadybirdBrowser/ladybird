@@ -1514,10 +1514,10 @@ void Page::run_steps_after_dialog_closed()
         on_closed->function()();
 }
 
-void Page::color_picker_update(Optional<Color> picked_color, HTML::ColorPickerUpdateState state)
+void Page::color_picker_update(u64 request_id, Optional<Color> picked_color, HTML::ColorPickerUpdateState state)
 {
     auto color = picked_color.map([](auto const& color) { return color.to_utf16_string_without_alpha().into_raw(); });
-    web_page_color_picker_update(m_state, color.has_value() ? &color.value() : nullptr, state == HTML::ColorPickerUpdateState::Closed);
+    web_page_color_picker_update(m_state, request_id, color.has_value() ? &color.value() : nullptr, state == HTML::ColorPickerUpdateState::Closed);
 }
 
 CSSPixelRect Page::request_select_dropdown(HTML::HTMLElement& target, Vector<HTML::SelectItem> items, u64 request_id)
@@ -2305,7 +2305,7 @@ void web_page_client_request_translation(PageClient&, ReadonlySpan<TranslationRu
 void web_page_client_request_page_translation_for_testing(PageClient&, FlatPtr target_language);
 void web_page_client_close_select_dropdown(DOM::Node&);
 void web_page_client_withdraw_picker(DOM::Node&);
-void web_page_client_request_color_picker(DOM::Node& input, u32 color);
+void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color);
 void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value);
 
 bool web_page_translation_viewport_rect(DOM::Node const* document, CSSPixelRect* rect)
@@ -2542,9 +2542,9 @@ void web_page_client_withdraw_picker(DOM::Node& document)
     document.document().page().client().page_did_withdraw_picker();
 }
 
-void web_page_client_request_color_picker(DOM::Node& input, u32 color)
+void web_page_client_request_color_picker(DOM::Node& input, u64 request_id, u32 color)
 {
-    input.document().page().client().page_did_request_color_picker(Color::from_bgra(color));
+    input.document().page().client().page_did_request_color_picker(request_id, Color::from_bgra(color));
 }
 
 void web_page_client_request_date_picker(DOM::Node& input, FlatPtr input_type, FlatPtr value)

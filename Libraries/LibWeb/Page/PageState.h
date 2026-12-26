@@ -75,7 +75,7 @@ bool web_page_request_select_dropdown(DOM::Node* element, ReadonlySpan<DOM::Rust
 void web_page_close_select_dropdown(DOM::Node* element);
 void web_page_close_picker_of_destroyed_document(DOM::Node&);
 void web_page_select_dropdown_closed(GC::ForeignCell&, u64 request_id, u32 const* chosen_id);
-void web_page_color_picker_update(GC::ForeignCell&, FlatPtr const* color, bool closed);
+void web_page_color_picker_update(GC::ForeignCell&, u64 request_id, FlatPtr const* color, bool closed);
 void web_page_date_picker_closed(GC::ForeignCell&, FlatPtr const* value);
 DOM::Node* web_page_take_file_picker_target(GC::ForeignCell&);
 

@@ -3906,10 +3906,10 @@ void ConnectionFromClient::did_open_dialog_in_another_process(Web::PageId page_i
         page->page().did_open_dialog_in_another_process(dialog, message);
 }
 
-void ConnectionFromClient::color_picker_update(Web::PageId page_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+void ConnectionFromClient::color_picker_update(Web::PageId page_id, u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().color_picker_update(picked_color, state);
+        page->page().color_picker_update(request_id, picked_color, state);
 }
 
 void ConnectionFromClient::set_spell_checking_available(Web::PageId page_id, bool available)

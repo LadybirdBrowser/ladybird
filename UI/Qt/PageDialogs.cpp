@@ -358,9 +358,9 @@ void PageDialogs::open_modal_dialog(QDialog& dialog)
 
 void PageDialogs::connect_pickers()
 {
-    m_view.on_request_color_picker = [this](Color current_color) {
+    m_view.on_request_color_picker = [this](u64 picker_id, Color current_color) {
         if (m_color_picker_dialog || !prepare_to_open()) {
-            m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+            m_view.color_picker_update(picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
             return;
         }
         m_color_picker_dialog = new QColorDialog(QColor(current_color.red(), current_color.green(), current_color.blue()), &m_view);
@@ -369,16 +369,16 @@ void PageDialogs::connect_pickers()
         dialog.setAttribute(Qt::WA_DeleteOnClose);
         dialog.setWindowTitle(BROWSER_NAME);
         dialog.setOption(QColorDialog::ShowAlphaChannel, false);
-        QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this](QColor const& color) {
-            m_view.color_picker_update(Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
+        QObject::connect(&dialog, &QColorDialog::currentColorChanged, this, [this, picker_id](QColor const& color) {
+            m_view.color_picker_update(picker_id, Color(color.red(), color.green(), color.blue()), Web::HTML::ColorPickerUpdateState::Update);
         });
 
-        QObject::connect(m_color_picker_dialog, &QDialog::finished, this, [this](auto result) {
+        QObject::connect(m_color_picker_dialog, &QDialog::finished, this, [this, picker_id](auto result) {
             if (result == QDialog::Accepted) {
                 auto& dialog = *m_color_picker_dialog;
-                m_view.color_picker_update(Color(dialog.selectedColor().red(), dialog.selectedColor().green(), dialog.selectedColor().blue()), Web::HTML::ColorPickerUpdateState::Closed);
+                m_view.color_picker_update(picker_id, Color(dialog.selectedColor().red(), dialog.selectedColor().green(), dialog.selectedColor().blue()), Web::HTML::ColorPickerUpdateState::Closed);
             } else {
-                m_view.color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+                m_view.color_picker_update(picker_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
             }
 
             m_color_picker_dialog = nullptr;

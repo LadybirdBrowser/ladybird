@@ -2446,9 +2446,9 @@ void WebContentPage::did_request_file_for_webdriver(u64 command_id, ByteString p
         reply(0, file.release_value());
 }
 
-void WebContentPage::did_request_color_picker(Color current_color)
+void WebContentPage::did_request_color_picker(u64 request_id, Color current_color)
 {
-    view().did_request_color_picker({}, *this, current_color);
+    view().did_request_color_picker({}, *this, request_id, current_color);
 }
 
 void WebContentPage::did_withdraw_color_picker()

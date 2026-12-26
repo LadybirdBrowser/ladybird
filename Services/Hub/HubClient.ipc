@@ -609,7 +609,7 @@ endpoint HubClient
     view_fullscreen_window(u64 view_id) =|
     view_exit_fullscreen_window(u64 view_id) =|
     view_pointer_lock_change(u64 view_id, bool locked, String host) =|
-    view_request_color_picker(u64 view_id, Color current_color) =|
+    view_request_color_picker(u64 view_id, u64 picker_id, Color current_color) =|
     view_withdraw_color_picker(u64 view_id) =|
     // Asks the user of the tab to choose a monitor or a window of a kind that the options offer, in the browser's own
     // picker. The tab may embed the document whose origin the Hub supplies.

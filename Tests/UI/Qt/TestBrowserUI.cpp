@@ -1639,7 +1639,7 @@ TEST_CASE(extension_popup_dialog_requests_after_dismissal_are_canceled)
     expect_canceled_popup_request(make<Messages::HubClient::ViewRequestFilePicker>(id, Web::HTML::FileFilter {}, Web::HTML::AllowMultipleFiles::No), [](auto& reply) { return reply.selected_files().is_empty(); });
     expect_canceled_popup_request(make<Messages::HubClient::ViewRequestDatePicker>(id, "date"_utf16, Utf16String {}, Utf16String {}, Utf16String {}), [](auto& reply) { return !reply.picked_value().has_value(); });
     expect_canceled_popup_request(make<Messages::HubClient::ViewRequestConfirm>(id, view->url().origin(), "Continue?"_utf16), [](auto& reply) { return !reply.accepted(); });
-    view->on_request_color_picker(Color::Black);
+    view->on_request_color_picker(1, Color::Black);
     EXPECT(!view->findChild<QDialog*>());
     EXPECT(view->findChild<QWidget*>("LadybirdJavaScriptDialogOverlay")->isHidden());
     EXPECT(popover->windowType() == Qt::Popup);
@@ -3425,15 +3425,15 @@ TEST_CASE(a_page_shows_one_color_picker_at_a_time)
     auto cleanup = delete_after_test(window);
     auto& view = window.current_tab()->view();
 
-    view.on_request_color_picker(Color::Red);
+    view.on_request_color_picker(1, Color::Red);
     QPointer picker = view.findChild<QColorDialog*>();
     VERIFY(picker && QTest::qWaitForWindowExposed(picker));
-    view.on_request_color_picker(Color::Blue);
+    view.on_request_color_picker(2, Color::Blue);
     EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
 
     static_cast<QDialog&>(*picker).accept();
     EXPECT(QTest::qWaitFor([&] { return !picker; }));
-    view.on_request_color_picker(Color::Blue);
+    view.on_request_color_picker(3, Color::Blue);
     EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
 }
 

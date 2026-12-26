@@ -3989,15 +3989,16 @@ static bool another_page_awaits(RefPtr<WebContentPage> const& owner, WebContentP
     return owner && owner->is_open() && owner.ptr() != &requesting_page;
 }
 
-void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)
+void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Color current_color)
 {
     // That goes for the page that opened the picker, too: The UI would refuse it, and we'd forget whose picker is open.
     if ((m_color_picker_page && m_color_picker_page->is_open()) || !on_request_color_picker) {
-        requesting_page.async_color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+        requesting_page.async_color_picker_update(request_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
         return;
     }
     m_color_picker_page = requesting_page;
-    on_request_color_picker(current_color);
+    m_color_picker_request_id = request_id;
+    on_request_color_picker(++m_color_picker_id, current_color);
 }
 
 void ViewImplementation::did_withdraw_color_picker(Badge<WebContentPage>, WebContentPage& page)
@@ -4013,12 +4014,15 @@ void ViewImplementation::withdraw_color_picker()
         on_withdraw_color_picker();
 }
 
-void ViewImplementation::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+void ViewImplementation::color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
-    NonnullRefPtr<WebContentPage> target = m_color_picker_page ? *m_color_picker_page : page();
+    // The UI may answer for a picker that was withdrawn before it heard so.
+    if (!m_color_picker_page || picker_id != m_color_picker_id)
+        return;
+    NonnullRefPtr<WebContentPage> target = *m_color_picker_page;
     if (state == Web::HTML::ColorPickerUpdateState::Closed)
         m_color_picker_page.clear();
-    target->async_color_picker_update(picked_color, state);
+    target->async_color_picker_update(m_color_picker_request_id, picked_color, state);
 }
 
 void ViewImplementation::did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
