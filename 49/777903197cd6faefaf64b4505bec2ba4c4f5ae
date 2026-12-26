@@ -1,0 +1,9 @@
+When a document has no host, as with a data: URL or a blob: URL with an
+opaque origin, Ladybird treats every request it makes as third-party,
+and matches no domain= filter for it. So a page’s own data: iframe can
+have requests to the page’s own site blocked by third-party filters.
+From reading their source, not from running them: uBlock Origin and
+Brave’s ad blocker both treat such a frame’s requests as third-party,
+with no source host. The adblock crate, which is Brave’s, did the same
+for these URLs up to 0.13.5, as measured by running 0.13.5 and 0.14.0
+side by side.
