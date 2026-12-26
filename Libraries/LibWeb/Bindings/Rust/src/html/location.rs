@@ -10,6 +10,7 @@
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
 
 use core::ffi::c_void;
+use std::rc::Rc;
 
 use libjs_rust::api::{
     ForeignCellSlot, Gc, JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
@@ -142,11 +143,11 @@ impl Location {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-location-url
-    fn url(&self) -> Url {
+    fn url(&self) -> Rc<Url> {
         // A Location object has an associated url, which is this Location object's relevant Document's URL, if this
         // Location object's relevant Document is non-null, and about:blank otherwise.
         self.relevant_document()
-            .map_or_else(about_blank, |document| document.url())
+            .map_or_else(|| Rc::new(about_blank()), |document| document.shared_url())
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#location-object-navigate
@@ -266,7 +267,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. Let possibleFailure be the result of basic URL parsing the given value, followed by ":", with copyURL as url
         //    and scheme start state as state override.
@@ -329,7 +330,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. If copyURL has an opaque path, then return.
         if copy_url.has_opaque_path() {
@@ -373,7 +374,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. If copyURL has an opaque path, then return.
         if copy_url.has_opaque_path() {
@@ -416,7 +417,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. If copyURL cannot have a username/password/port, then return.
         if copy_url.cannot_have_a_username_or_password_or_port() {
@@ -460,7 +461,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. If copyURL has an opaque path, then return.
         if copy_url.has_opaque_path() {
@@ -507,7 +508,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. If the given value is the empty string, set copyURL's query to null.
         if value.units().is_empty() {
@@ -559,7 +560,7 @@ impl Location {
         throw_if_not_same_origin_domain_with_entry_settings_object(cx.vm(), &relevant_document)?;
 
         // 3. Let copyURL be a copy of this's url.
-        let mut copy_url = self.url();
+        let mut copy_url = Url::clone(&self.url());
 
         // 4. Let thisURLFragment be copyURL's fragment if it is non-null; otherwise the empty string.
         let this_url_fragment = copy_url.fragment().unwrap_or_default().to_string();
