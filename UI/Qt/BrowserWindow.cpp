@@ -623,7 +623,7 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
 
 BrowserWindow::~BrowserWindow()
 {
-    Theme::clear_extension_colors(*this);
+    Theme::clear_extension_theme(*this);
     qApp->removeEventFilter(this);
     clear_resize_cursor();
 

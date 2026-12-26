@@ -15,6 +15,7 @@
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
 #include <LibDevTools/StorageHelpers.h>
+#include <LibGfx/Bitmap.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/Transport.h>
@@ -47,6 +48,7 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionTheme.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
@@ -1289,10 +1291,23 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(result.is_error() ? result.release_error() : String {});
             return;
         }
-        if (action.is_one_of("click-action"sv, "action-state"sv, "omnibox"sv)) {
+        if (action.is_one_of("click-action"sv, "action-state"sv, "omnibox"sv, "theme-images"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
                 answer("The page has no view"_string);
+                return;
+            }
+            if (action == "theme-images"sv) {
+                JsonArray sizes;
+                if (auto window_id = ExtensionTabs::window_id_of(*view); window_id.has_value()) {
+                    for (auto const& image : ExtensionTheme::images_for(*window_id)) {
+                        if (image.is_valid())
+                            sizes.must_append(MUST(String::formatted("{}x{}", image.bitmap()->width(), image.bitmap()->height())));
+                        else
+                            sizes.must_append(JsonValue {});
+                    }
+                }
+                answer(sizes.serialized());
                 return;
             }
             if (action == "omnibox"sv) {

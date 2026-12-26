@@ -664,10 +664,10 @@ void HubConnection::extension_default_suggestion_changed(u64 load_serial, String
     }
 }
 
-void HubConnection::extension_theme_changed(u64 window_key, String colors_json)
+void HubConnection::extension_theme_changed(u64 window_key, String colors_json, String properties_json, Vector<Gfx::ShareableBitmap> images)
 {
     if (auto* window = as_if<BrowserWindow>(Application::window_with_hub_key(window_key))) {
-        if (Theme::set_extension_colors(*window, colors_json))
+        if (Theme::set_extension_theme(*window, colors_json, properties_json, move(images)))
             SystemAppearance::notify_widgets_of_palette_change(window);
     }
 }

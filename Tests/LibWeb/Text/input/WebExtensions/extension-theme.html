@@ -29,10 +29,19 @@
                 for (const line of (await nextMessage(message => message.lines)).lines) println(line);
             };
         };
+        const decodedImages = async () => {
+            for (let i = 0; i < 200; ++i) {
+                const layers = JSON.parse(await internals.extensionThemeImagesForTesting());
+                if (layers.length) return JSON.stringify(layers);
+                await timeout(25);
+            }
+            return "timed out";
+        };
         try {
             const runOwner = await connect(owner);
             const runOther = await connect(otherExtension);
             await runOwner("exercise");
+            println(`Decoded images: ${await decodedImages()}`);
 
             // The new tab belongs to the window with the red override, not the global blue theme.
             await internals.holdTabPlacementForTesting();
@@ -48,11 +57,13 @@
 
             await runOther("tryReset");
             await runOwner("resetGlobal");
+            println(`Override images after global reset: ${await decodedImages()}`);
         } finally {
             await internals.unloadExtension(otherExtension.id);
             await internals.unloadExtension(owner.id);
             await internals.reportWindowForTesting(JSON.stringify({ window: other.window, tabs: [], closing: true }));
         }
+        println(`Images after unload: ${await internals.extensionThemeImagesForTesting()}`);
         observer.contentWindow.postMessage("unloaded", "*");
         for (const line of (await nextMessage(message => message.final)).final) println(line);
     }

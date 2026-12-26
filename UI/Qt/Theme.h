@@ -9,10 +9,13 @@
 #include <AK/Optional.h>
 #include <AK/StringView.h>
 #include <AK/Types.h>
+#include <AK/Vector.h>
+#include <LibGfx/ShareableBitmap.h>
 
 #include <QColor>
 #include <QPalette>
 
+class QPainter;
 class QWidget;
 
 namespace WebView {
@@ -105,9 +108,10 @@ ChromeColors const& chrome();
 // A private window's chrome is violet-dark in either appearance, so it never looks like a normal window. The chrome
 // inside a window marked as private takes its colors from a palette marked as private.
 void mark_private_window(QWidget& window);
-bool set_extension_colors(QWidget& window, StringView colors_json);
+bool set_extension_theme(QWidget& window, StringView colors_json, StringView properties_json, Vector<Gfx::ShareableBitmap>);
+void clear_extension_theme(QWidget& window);
+void paint_extension_background(QPainter&, QWidget const&);
 void refresh_extension_colors();
-void clear_extension_colors(QWidget& window);
 QPalette base_chrome_palette(QWidget const&);
 QPalette chrome_palette(QWidget const&);
 bool is_private(QPalette const&);

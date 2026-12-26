@@ -609,13 +609,13 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
         EXPECT(actual.toImage() == expected.toImage());
     };
     auto dark_strip = R"({"frame":[0,0,0,255],"toolbar":[255,255,255,255],"icons":[0,0,0,255],"tab_background_text":[255,255,255,255],"tab_text":[0,0,0,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, dark_strip));
+    VERIFY(Theme::set_extension_theme(window, dark_strip, {}, {}));
     check_icon(ChromeIcon::Globe, QIcon::Normal, Qt::white);
     check_icon(ChromeIcon::Globe, QIcon::Selected, Qt::black);
     check_icon(ChromeIcon::WindowMinimize, QIcon::Active, Theme::panel().text);
 
     auto dark_tab = R"({"frame":[255,255,255,255],"tab_background_text":[196,43,28,255],"tab_selected":[0,0,0,255],"tab_text":[255,255,255,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, dark_tab));
+    VERIFY(Theme::set_extension_theme(window, dark_tab, {}, {}));
     check_icon(ChromeIcon::WindowClose, QIcon::Active, Qt::white);
     check_icon(ChromeIcon::Volume, QIcon::Selected, Qt::white);
     QToolButton badge(&window);
@@ -632,7 +632,7 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
 
     // With everything in the sidebar, the toolbar buttons still need the background their icons were drawn for.
     auto colors = R"({"toolbar":[255,255,255,255],"sidebar":[0,0,0,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, colors));
+    VERIFY(Theme::set_extension_theme(window, colors, {}, {}));
     SystemAppearance::notify_widgets_of_palette_change(&window);
     auto themed = background(*column);
     EXPECT_EQ(themed.pixelColor(12, column->height() / 2), QColor(Qt::black));
@@ -641,6 +641,16 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
         VERIFY(row);
         EXPECT_EQ(themed.pixelColor(row->mapTo(column, row->rect().center())), QColor(Qt::white));
     }
+
+    // A missing image must leave the size and position of the next background alone.
+    auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
+    bitmap->set_pixel(0, 0, Gfx::Color::Red);
+    auto properties = R"({"additional_backgrounds_alignment":["right top","left center"],"additional_backgrounds_size":["auto","50% 20px"]})"sv;
+    VERIFY(Theme::set_extension_theme(window, colors, properties, { {}, {}, bitmap->to_shareable_bitmap() }));
+    SystemAppearance::notify_widgets_of_palette_change(&window);
+    auto painted = background(*column);
+    EXPECT_EQ(painted.pixelColor(column->width() / 4, column->height() / 2), QColor(Qt::red));
+    EXPECT_EQ(painted.pixelColor(3 * column->width() / 4, column->height() / 2), QColor(Qt::black));
 }
 
 TEST_CASE(ladybird_button_keeps_its_place_as_the_sidebar_toggles)
@@ -741,7 +751,7 @@ TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
     EXPECT_EQ(focused.pixelColor(top), focused.pixelColor(inside));
 
     auto colors = R"({"toolbar":[255,255,255,255],"icons":[0,0,0,255],"toolbar_field":[0,0,0,255],"toolbar_field_text":[255,255,255,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, colors));
+    VERIFY(Theme::set_extension_theme(window, colors, {}, {}));
     auto palette = Theme::chrome_palette(field);
     auto icon = create_chrome_icon(ChromeIcon::StarFilled, palette);
     auto white_star = create_chrome_icon(ChromeIcon::StarFilled, QColor(Qt::white)).pixmap(16, 16).toImage();
@@ -751,13 +761,13 @@ TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
 
     // The icon would be readable on the idle field, but disappear once it gets focus.
     colors = R"({"toolbar":[255,255,255,255],"icons":[50,50,50,255],"toolbar_field":[255,255,255,255],"toolbar_field_focus":[118,118,118,255],"toolbar_field_text":[0,0,0,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, colors));
+    VERIFY(Theme::set_extension_theme(window, colors, {}, {}));
     auto const& chrome = Theme::chrome(field);
     EXPECT_EQ(chrome.field_focused, QColor(118, 118, 118));
     EXPECT_EQ(chrome.field_icon, QColor(Qt::black));
 
     auto check_suggestions = [&](StringView theme, QColor title, bool dark_field) {
-        VERIFY(Theme::set_extension_colors(window, theme));
+        VERIFY(Theme::set_extension_theme(window, theme, {}, {}));
         for (auto hovered : { false, true }) {
             auto suggestions = Theme::suggestion_colors(Theme::chrome_palette(field), hovered);
             EXPECT_EQ(suggestions.text, title);
@@ -770,7 +780,7 @@ TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
     // The title and icons switch as soon as the current tab changes. With opposite
     // foreground colors, the selected fill has to switch in the same frame.
     auto dark_tab = R"({"frame":[255,255,255,255],"toolbar":[255,255,255,255],"tab_background_text":[0,0,0,255],"tab_selected":[0,0,0,255],"tab_text":[255,255,255,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, dark_tab));
+    VERIFY(Theme::set_extension_theme(window, dark_tab, {}, {}));
     SystemAppearance::notify_widgets_of_palette_change(&window);
     window.create_new_tab(Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
     auto fill = [&](int index) { return render(bar).pixelColor(bar.tabRect(index).center().x(), bar.height() - 3); };
@@ -1780,7 +1790,7 @@ TEST_CASE(extension_toolbar_button_shows_its_svg_icon)
     EXPECT(shows(QColor(0x11, 0x22, 0x44)));
 
     // The toolbar still follows the interface theme when an extension only changes the frame.
-    VERIFY(Theme::set_extension_colors(window, R"({"frame":[20,40,60,255]})"sv));
+    VERIFY(Theme::set_extension_theme(window, R"({"frame":[20,40,60,255]})"sv, {}, {}));
     SystemAppearance::notify_widgets_of_palette_change(&window);
     appearance.apply_interface_theme(WebView::ThemePreference::Dark);
     EXPECT(shows(QColor(0xff, 0xaa, 0xbb)));
@@ -2983,7 +2993,7 @@ TEST_CASE(unhandled_external_address_without_search_keeps_the_current_page)
 
     auto unthemed = notification()->grab().toImage();
     auto colors = R"({"toolbar":[255,255,255,255],"toolbar_field":[0,0,0,255],"toolbar_field_text":[255,255,255,255]})"sv;
-    VERIFY(Theme::set_extension_colors(window, colors));
+    VERIFY(Theme::set_extension_theme(window, colors, {}, {}));
     SystemAppearance::notify_widgets_of_palette_change(&window);
     EXPECT(notification()->grab().toImage() == unthemed);
 

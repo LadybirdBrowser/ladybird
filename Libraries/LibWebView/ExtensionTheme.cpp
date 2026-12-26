@@ -8,9 +8,14 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Weakable.h>
+#include <LibGfx/Bitmap.h>
+#include <LibURL/Parser.h>
+#include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionImageDecoder.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionTheme.h>
@@ -18,20 +23,54 @@
 
 namespace WebView::ExtensionTheme {
 
-// getCurrent() and onUpdated keep the extension's spelling of colors, while the UI receives only the parsed colors.
+// Load one at a time. An update, reset or unload drops the pending images with the old theme.
+class Backgrounds final : public Weakable<Backgrounds> {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit Backgrounds(JsonObject const& images)
+    {
+        // The frame is the topmost layer. Leave its slot empty if the theme has only additional backgrounds.
+        auto frame = images.get_string("theme_frame"sv);
+        m_urls.append(frame.has_value() ? *frame : images.get_string("headerURL"sv).value_or({}));
+        if (auto additional = images.get_array("additional_backgrounds"sv); additional.has_value()) {
+            for (auto const& url : additional->values()) {
+                if (m_urls.size() == 16)
+                    break;
+                m_urls.append(url.is_string() ? url.as_string() : String {});
+            }
+        }
+    }
+
+    void load_next(Extension const&);
+    Vector<Gfx::ShareableBitmap> images() const { return m_images.size() == m_urls.size() ? m_images : Vector<Gfx::ShareableBitmap> {}; }
+
+private:
+    void decode(Extension const&, ReadonlyBytes);
+    void did_decode(Extension const&, RefPtr<Gfx::Bitmap const>);
+
+    Vector<String> m_urls;
+    Vector<Gfx::ShareableBitmap> m_images;
+    // Bound the memory retained by a theme, including one with many layers.
+    size_t m_pixels_remaining { 4 * 1024 * 1024 };
+};
+
+// Keep the extension's spelling for getCurrent() and onUpdated. The UI gets parsed colors and decoded images.
 struct Theme {
     u64 load_serial;
     String details;
     String colors;
+    String properties;
+    OwnPtr<Backgrounds> backgrounds;
 };
 
 static NeverDestroyed<Optional<Theme>> s_global;
 static NeverDestroyed<HashMap<u64, Theme>> s_overrides;
-static NeverDestroyed<SetColors> s_set_colors;
+static NeverDestroyed<ApplyTheme> s_apply_theme;
 
-void set_ui(SetColors set_colors)
+void set_ui(ApplyTheme apply_theme)
 {
-    *s_set_colors = move(set_colors);
+    *s_apply_theme = move(apply_theme);
 }
 
 static Theme const* current(Optional<u64> window_id)
@@ -43,14 +82,81 @@ static Theme const* current(Optional<u64> window_id)
     return s_global->has_value() ? &s_global->value() : nullptr;
 }
 
+Vector<Gfx::ShareableBitmap> images_for(u64 window_id)
+{
+    auto theme = current(window_id);
+    if (!theme || !theme->backgrounds)
+        return {};
+    return theme->backgrounds->images();
+}
+
 static void apply(u64 window_id)
 {
-    if (!*s_set_colors)
+    if (!*s_apply_theme)
         return;
     if (auto key = ExtensionTabs::window_key_of(window_id); key.has_value()) {
         auto theme = current(window_id);
-        (*s_set_colors)(*key, theme ? theme->colors : String {});
+        (*s_apply_theme)(*key, theme ? theme->colors : String {}, theme ? theme->properties : String {}, images_for(window_id));
     }
+}
+
+void Backgrounds::load_next(Extension const& extension)
+{
+    if (m_images.size() == m_urls.size()) {
+        for (auto id : ExtensionTabs::window_ids(IsPrivate::No)) {
+            if (auto theme = current(id); theme && theme->backgrounds.ptr() == this)
+                apply(id);
+        }
+        return;
+    }
+
+    static constexpr size_t maximum_file_size = 4 * MiB;
+    auto& source = m_urls[m_images.size()];
+    if (m_pixels_remaining == 0 || source.is_empty() || source.bytes().size() > maximum_file_size)
+        return did_decode(extension, {});
+    auto url = URL::Parser::basic_parse(source);
+    if (!url.has_value())
+        return did_decode(extension, {});
+    if (url->scheme() == "data"sv) {
+        auto data = Web::Fetch::Infrastructure::process_data_url(*url);
+        if (data.is_error() || !data.value().mime_type.essence().is_one_of("image/png"sv, "image/jpeg"sv))
+            return did_decode(extension, {});
+        return decode(extension, data.value().body.bytes());
+    }
+    if (url->scheme() != extension.base_url().scheme() || !url->origin().is_same_origin(extension.base_url().origin()))
+        return did_decode(extension, {});
+    auto on_read = [weak_this = make_weak_ptr(), extension = NonnullRefPtr { extension }](Optional<ExtensionResource> resource) {
+        if (!weak_this)
+            return;
+        if (!resource.has_value() || resource->data.is_empty() || resource->data.size() > maximum_file_size)
+            return weak_this->did_decode(extension, {});
+        weak_this->decode(extension, resource->data);
+    };
+    extension.read_resource_in_background(url->serialize_path(), ExtensionResourceAccess::All, {}, move(on_read), maximum_file_size);
+}
+
+void Backgrounds::decode(Extension const& extension, ReadonlyBytes data)
+{
+    decode_extension_image(data, {}, [weak_this = make_weak_ptr(), extension = NonnullRefPtr { extension }](RefPtr<Gfx::Bitmap const> bitmap) {
+        if (weak_this)
+            weak_this->did_decode(extension, move(bitmap));
+    });
+}
+
+void Backgrounds::did_decode(Extension const& extension, RefPtr<Gfx::Bitmap const> bitmap)
+{
+    Gfx::ShareableBitmap image;
+    if (bitmap) {
+        auto pixels = static_cast<u64>(bitmap->width()) * bitmap->height();
+        if (pixels <= m_pixels_remaining) {
+            image = bitmap->to_shareable_bitmap();
+            if (image.is_valid())
+                m_pixels_remaining -= pixels;
+        }
+    }
+    // A missing image must not change the alignment and tiling of subsequent layers.
+    m_images.append(move(image));
+    load_next(extension);
 }
 
 void window_created(u64 window_id)
@@ -73,7 +179,7 @@ static void changed(Optional<u64> window_id, Theme const* theme)
             return;
         is_private = *privacy;
         apply(*window_id);
-    } else if (*s_set_colors) {
+    } else if (*s_apply_theme) {
         for (auto id : ExtensionTabs::window_ids(IsPrivate::No))
             apply(id);
     }
@@ -153,14 +259,21 @@ ErrorOr<Optional<String>, String> handle_request(Extension const& extension, Opt
     if (update) {
         if (!args.at(1).is_object() || !args.at(2).is_object())
             return "Invalid arguments"_string;
-        Theme theme { extension.load_serial(), args.at(1).serialized(), args.at(2).serialized() };
+        auto const& details = args.at(1).as_object();
+        auto properties = details.get_object("properties"sv);
+        Theme theme { extension.load_serial(), details.serialized(), args.at(2).serialized(), properties.has_value() ? properties->serialized() : String {}, {} };
+        if (auto images = details.get_object("images"sv); images.has_value())
+            theme.backgrounds = make<Backgrounds>(*images);
         if (window_id.has_value()) {
             s_overrides->set(*window_id, move(theme));
         } else {
             *s_global = move(theme);
             s_overrides->clear();
         }
-        changed(window_id, current(window_id));
+        auto* updated = current(window_id);
+        changed(window_id, updated);
+        if (updated->backgrounds)
+            updated->backgrounds->load_next(extension);
     } else if (function == "reset"sv) {
         // An extension can replace the current theme, but cannot reset a theme installed by another extension.
         auto theme = current(window_id);

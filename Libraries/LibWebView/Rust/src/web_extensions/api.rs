@@ -662,7 +662,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("browsingData", "remove") => Some(SMALL_ARGUMENTS_LENGTH),
         ("history", "deleteAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("theme", "getCurrent" | "reset") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("theme", "update") => Some(64 * 1024),
+        // A theme can include data URLs for its background images.
+        ("theme", "update") => Some(1024 * 1024),
         ("topSites", "get") => Some(SMALL_ARGUMENTS_LENGTH),
         ("bookmarks", "create" | "update" | "move") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent" | "remove" | "removeTree") => {

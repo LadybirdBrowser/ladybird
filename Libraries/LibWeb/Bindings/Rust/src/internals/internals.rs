@@ -2665,6 +2665,13 @@ impl Internals {
         ))
     }
 
+    pub(crate) fn extension_theme_images_for_testing<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(ask(cx, "theme-images", Utf16String::default()))
+    }
+
     pub(crate) fn report_window_for_testing<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,

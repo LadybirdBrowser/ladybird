@@ -4466,6 +4466,11 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
         }
     }
 
+    if (watched == m_tab_bar_row && event->type() == QEvent::Paint) {
+        QPainter painter(m_tab_bar_row);
+        Theme::paint_extension_background(painter, *m_tab_bar_row);
+    }
+
     if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Paint) {
         paint_vertical_tabs_column();
         return true;
@@ -5491,6 +5496,7 @@ void TabWidget::paint_vertical_tabs_column()
     QStyleOption option;
     option.initFrom(m_vertical_tab_bar_column);
     m_vertical_tab_bar_column->style()->drawPrimitive(QStyle::PE_Widget, &option, &painter, m_vertical_tab_bar_column);
+    Theme::paint_extension_background(painter, *m_vertical_tab_bar_column);
 
     auto const& chrome = Theme::chrome(*this);
     auto column_rect = m_vertical_tab_bar_column->rect();

@@ -5131,23 +5131,75 @@
                 normalized.colors[key] = value;
             }
         }
-        // An update with an unsupported background must not replace the visible theme.
-        if (images != null) invalid();
+        const optional = (value, convert) => (value == null ? null : convert(value));
+        const list = (values, convert) => {
+            if (values == null) return null;
+            if (!ArrayIsArray(values) || values.length > 15) invalid();
+            return mapArgumentArray(values, convert);
+        };
+        if (images != null) {
+            if (!object(images)) invalid();
+            const image = value => {
+                if (typeof value !== "string") invalid();
+                if (call(RegExpPrototypeExec, /^data:image\/(?:png|jpeg);base64,/, value)) return value;
+                if (call(RegExpPrototypeExec, /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i, value)) invalid();
+                const url = resolveExtensionPageURL(value);
+                if (!call(StringPrototypeStartsWith, url, bootstrap.baseURL)) invalid();
+                return url;
+            };
+            const { additional_backgrounds, headerURL, theme_frame, ...others } = images;
+            const keys = ObjectKeys(others);
+            for (let i = 0; i < keys.length; ++i) others[keys[i]] = image(others[keys[i]]);
+            normalized.images = {
+                additional_backgrounds: list(additional_backgrounds, image),
+                headerURL: optional(headerURL, image),
+                theme_frame: optional(theme_frame, image),
+                ...others,
+            };
+        }
         if (properties != null) {
             if (!object(properties)) invalid();
-            const scheme = value => {
-                if (value == null) return null;
-                if (!call(ArrayPrototypeIncludes, ["dark", "light", "system", "auto"], value)) invalid();
-                return value;
-            };
-            const { color_scheme, content_color_scheme, ...extra } = properties;
+            const oneOf = values => value => (call(ArrayPrototypeIncludes, values, value) ? value : invalid());
+            const scheme = oneOf(["dark", "light", "system", "auto"]);
+            const alignment = oneOf([
+                "bottom",
+                "center",
+                "left",
+                "right",
+                "top",
+                "center bottom",
+                "center center",
+                "center top",
+                "left bottom",
+                "left center",
+                "left top",
+                "right bottom",
+                "right center",
+                "right top",
+            ]);
+            const tiling = oneOf(["no-repeat", "repeat", "repeat-x", "repeat-y"]);
+            const {
+                additional_backgrounds_alignment,
+                additional_backgrounds_size,
+                additional_backgrounds_tiling,
+                backgrounds_area,
+                color_scheme,
+                content_color_scheme,
+                ...extra
+            } = properties;
             const keys = ObjectKeys(extra);
             for (let i = 0; i < keys.length; ++i) {
                 if (typeof extra[keys[i]] !== "string") invalid();
             }
             normalized.properties = {
-                color_scheme: scheme(color_scheme),
-                content_color_scheme: scheme(content_color_scheme),
+                additional_backgrounds_alignment: list(additional_backgrounds_alignment, alignment),
+                additional_backgrounds_size: list(additional_backgrounds_size, value =>
+                    typeof value === "string" ? value : invalid()
+                ),
+                additional_backgrounds_tiling: list(additional_backgrounds_tiling, tiling),
+                backgrounds_area: optional(backgrounds_area, oneOf(["auto", "window", "top_toolbars"])),
+                color_scheme: optional(color_scheme, scheme),
+                content_color_scheme: optional(content_color_scheme, scheme),
                 ...extra,
             };
             if (color_scheme === "dark" || color_scheme === "light") parsed.color_scheme = color_scheme;

@@ -10,11 +10,14 @@
 #include <AK/Math.h>
 #include <LibWebView/Settings.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/Icon.h>
 #include <UI/Qt/Theme.h>
 
 #include <QAccessibilityHints>
 #include <QGuiApplication>
 #include <QHash>
+#include <QImage>
+#include <QPainter>
 #include <QPalette>
 #include <QStyleHints>
 #include <QWidget>
@@ -416,18 +419,28 @@ void mark_private_window(QWidget& window)
     window.setProperty(PRIVATE_WINDOW_PROPERTY, true);
 }
 
+struct BackgroundLayer {
+    QImage image;
+    String alignment;
+    String size;
+    bool repeat_x { false };
+    bool repeat_y { false };
+};
+
 // Keep the colors with the window. A copy of the palette lets paint functions that take just a palette
 // recover those colors even for a child widget with its own style sheet.
 struct ExtensionTheme {
     QPalette palette;
     ChromeColors colors;
     String json;
+    String properties;
+    Vector<BackgroundLayer> layers;
     bool dark { false };
 };
 
 static QHash<QWidget const*, ExtensionTheme> s_extension_themes;
 
-void clear_extension_colors(QWidget& window)
+void clear_extension_theme(QWidget& window)
 {
     s_extension_themes.remove(&window);
 }
@@ -442,6 +455,102 @@ static QColor readable(QColor ink, QColor const& background, float ratio = 4.5f)
     if (contrast_ratio(adjusted, background) < ratio)
         return dark ? Qt::white : Qt::black;
     return adjusted;
+}
+
+// On an image even a title that contrasts well with the strip can disappear.
+// Let as much of the image through as we can while keeping the title readable,
+// even on a white pixel behind light text or a black pixel behind dark text.
+static QColor tab_background_over_image(QColor strip, QColor const& text, QColor const& hover)
+{
+    // QPainter rounds the two contributions separately. A difference of one in a channel can
+    // put the title below the contrast threshold, especially after a second fill for hover.
+    auto painted_over = [](QColor const& fill, QColor background) {
+        background.setAlpha(255 - fill.alpha());
+        return QColor::fromRgb(qPremultiply(fill.rgba()) + qPremultiply(background.rgba()));
+    };
+    auto worst_case = relative_luminance(text) > relative_luminance(strip) ? Qt::white : Qt::black;
+    for (int alpha = 240; alpha > 0; alpha -= 15) {
+        auto candidate = strip;
+        candidate.setAlpha(alpha);
+        auto background = painted_over(candidate, worst_case);
+        if (contrast_ratio(text, background) < 4.5f || contrast_ratio(text, painted_over(hover, background)) < 4.5f)
+            break;
+        strip = candidate;
+    }
+    return strip;
+}
+
+// An additional background can specify a width and an optional height. An auto dimension
+// keeps the aspect ratio. Leave unrecognized CSS sizes at the intrinsic size.
+static QSizeF background_size(StringView size, QSizeF image, QSizeF area)
+{
+    if (size.is_empty() || size.length() > 128 || size == "auto"sv)
+        return image;
+    if (size == "contain"sv || size == "cover"sv)
+        return image.scaled(area, size == "contain"sv ? Qt::KeepAspectRatio : Qt::KeepAspectRatioByExpanding);
+    auto dimension = [](StringView value, double available) -> Optional<double> {
+        if (value == "auto"sv)
+            return {};
+        if (value.ends_with("px"sv))
+            return value.substring_view(0, value.length() - 2).to_number<double>();
+        if (value.ends_with('%')) {
+            if (auto percent = value.substring_view(0, value.length() - 1).to_number<double>(); percent.has_value())
+                return available * *percent / 100;
+        }
+        return {};
+    };
+    auto parts = size.split_view(' ');
+    if (parts.is_empty() || parts.size() > 2)
+        return image;
+    auto width = dimension(parts[0], area.width());
+    auto height = parts.size() == 2 ? dimension(parts[1], area.height()) : Optional<double> {};
+    if ((!width.has_value() && parts[0] != "auto"sv) || (!height.has_value() && parts.size() == 2 && parts[1] != "auto"sv))
+        return image;
+    if (!width.has_value() && !height.has_value())
+        return image;
+    if (!width.has_value())
+        width = *height * image.width() / image.height();
+    if (!height.has_value())
+        height = *width * image.height() / image.width();
+    if (!(*width >= 0 && *height >= 0 && *width <= 65536 && *height <= 65536))
+        return image;
+    return { *width, *height };
+}
+
+void paint_extension_background(QPainter& painter, QWidget const& strip)
+{
+    auto theme = s_extension_themes.constFind(strip.window());
+    if (theme == s_extension_themes.cend() || theme->layers.is_empty() || has_increased_contrast())
+        return;
+
+    // Firefox paints the frame on top, then the additional backgrounds in list order.
+    auto area = QRectF(strip.rect());
+    for (auto const& layer : theme->layers.in_reverse()) {
+        auto const& image = layer.image;
+        auto size = background_size(layer.size, image.size(), area.size());
+        if (size.isEmpty())
+            continue;
+        auto alignment = layer.alignment.bytes_as_string_view();
+        auto dx = area.width() - size.width();
+        auto dy = area.height() - size.height();
+        auto x = alignment.starts_with("left"sv) ? 0 : alignment.starts_with("right"sv) ? dx
+                                                                                        : dx / 2;
+        auto y = alignment.ends_with("top"sv) ? 0 : alignment.ends_with("bottom"sv) ? dy
+                                                                                    : dy / 2;
+        if (!layer.repeat_x && !layer.repeat_y) {
+            painter.drawImage(QRectF(QPointF(x, y), size), image);
+            continue;
+        }
+
+        // Let the rasterizer tile the image even for very small tiles.
+        QBrush brush(image);
+        auto transform = QTransform::fromTranslate(x, y);
+        transform.scale(size.width() / image.width(), size.height() / image.height());
+        brush.setTransform(transform);
+        QRectF target(layer.repeat_x ? 0 : x, layer.repeat_y ? 0 : y,
+            layer.repeat_x ? area.width() : size.width(), layer.repeat_y ? area.height() : size.height());
+        painter.fillRect(target, brush);
+    }
 }
 
 static void update_palette(QWidget const& window, ExtensionTheme& theme, JsonObject const& values)
@@ -476,7 +585,9 @@ static void update_palette(QWidget const& window, ExtensionTheme& theme, JsonObj
     if (contrast_ratio(colors.sidebar_active_tab, colors.sidebar) < 1.25f)
         colors.active_tab_edge = ChromeStyle::mix(colors.sidebar_active_tab, colors.tab_text, 0.5);
     colors.tab_background_text = readable(color("tab_background_text"sv, colors.toolbar_text), colors.strip);
-    if (contrast_ratio(colors.tab_background_text, colors.sidebar) < 4.5f)
+    if (!theme.layers.is_empty())
+        colors.tab_background = tab_background_over_image(colors.strip, colors.tab_background_text, colors.strip_hover);
+    else if (contrast_ratio(colors.tab_background_text, colors.sidebar) < 4.5f)
         colors.tab_background = colors.strip;
 
     // The tab strip's buttons can also appear on the toolbar, including in the sidebar's footer.
@@ -522,20 +633,50 @@ static void update_palette(QWidget const& window, ExtensionTheme& theme, JsonObj
     theme.dark = dark;
 }
 
-bool set_extension_colors(QWidget& window, StringView colors_json)
+bool set_extension_theme(QWidget& window, StringView colors_json, StringView properties_json, Vector<Gfx::ShareableBitmap> images)
 {
     if (window.property(PRIVATE_WINDOW_PROPERTY).toBool())
         return false;
     auto old = s_extension_themes.constFind(&window);
-    if (old != s_extension_themes.cend() && old->json == colors_json)
+    if (old != s_extension_themes.cend() && old->json == colors_json && old->properties == properties_json && old->layers.is_empty() && images.is_empty())
         return false;
 
     auto parsed = JsonValue::from_string(colors_json);
-    if (parsed.is_error() || !parsed.value().is_object() || parsed.value().as_object().is_empty())
+    if (parsed.is_error() || !parsed.value().is_object())
+        return s_extension_themes.remove(&window);
+
+    JsonObject properties;
+    if (auto value = JsonValue::from_string(properties_json); !value.is_error() && value.value().is_object())
+        properties = value.value().as_object();
+    Vector<BackgroundLayer> layers;
+    for (size_t i = 0; i < images.size(); ++i) {
+        if (!images[i].is_valid())
+            continue;
+        auto image = image_from_bitmap(*images[i].bitmap());
+        if (image.isNull())
+            continue;
+        auto property = [&](StringView name, String fallback) {
+            auto values = properties.get_array(name);
+            if (i == 0 || !values.has_value() || i > values->size() || !values->at(i - 1).is_string())
+                return fallback;
+            return values->at(i - 1).as_string();
+        };
+        auto tiling = property("additional_backgrounds_tiling"sv, {});
+        layers.append(BackgroundLayer {
+            .image = move(image),
+            .alignment = property("additional_backgrounds_alignment"sv, "right top"_string),
+            .size = property("additional_backgrounds_size"sv, {}),
+            .repeat_x = tiling.is_one_of("repeat"sv, "repeat-x"sv),
+            .repeat_y = tiling.is_one_of("repeat"sv, "repeat-y"sv),
+        });
+    }
+    if (parsed.value().as_object().is_empty() && layers.is_empty())
         return s_extension_themes.remove(&window);
 
     auto& theme = s_extension_themes[&window];
     theme.json = MUST(String::from_utf8(colors_json));
+    theme.layers = move(layers);
+    theme.properties = MUST(String::from_utf8(properties_json));
     update_palette(window, theme, parsed.value().as_object());
     return true;
 }

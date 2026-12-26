@@ -492,7 +492,7 @@ endpoint HubClient
     new_tab_page_override_changed(Optional<URL::URL> url) =|
     extension_suggestions_changed(u64 view_id, u64 load_serial, u64 query_id, Vector<WebView::ExtensionOmnibox::Suggestion> suggestions) =|
     extension_default_suggestion_changed(u64 load_serial, String description) =|
-    extension_theme_changed(u64 window_key, String colors_json) =|
+    extension_theme_changed(u64 window_key, String colors_json, String properties_json, Vector<Gfx::ShareableBitmap> images) =|
     extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts, Vector<Hub::ExtensionKeyword> keywords) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
     extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|

@@ -17,7 +17,7 @@ addEventListener("message", async ({ data: { otherTab, step } }) => {
             const local = (await theme.getCurrent(one)).colors?.frame;
             const global = (await theme.getCurrent(two)).colors?.frame;
             lines.push(`another extension tried to reset: ${local} ${global}`);
-            await theme.update(one, { colors: { frame: "green" } });
+            await theme.update(one, { colors: { frame: "green" }, images: { headerURL: "img.png" } });
             parent.postMessage({ lines }, "*");
             return;
         }
@@ -38,6 +38,7 @@ addEventListener("message", async ({ data: { otherTab, step } }) => {
         };
         const red = {
             colors: { frame: "red", custom: "#ccddee" },
+            images: { theme_frame: "img.png" },
             properties: { color_scheme: "dark", example: "custom" },
         };
 
@@ -58,7 +59,9 @@ addEventListener("message", async ({ data: { otherTab, step } }) => {
         await state("global");
         const current = await theme.getCurrent(two);
         lines.push(`additional properties: ${current.colors.custom}, ${current.properties.example}`);
-        lines.push(`color scheme: ${current.properties.color_scheme}`);
+        lines.push(
+            `theme: ${current.images.theme_frame === browser.runtime.getURL("img.png")}, ${current.properties.color_scheme}`
+        );
         await theme.update(one, yellow);
         await state("override");
         await theme.reset(browser.windows.WINDOW_ID_CURRENT);
@@ -87,7 +90,24 @@ addEventListener("message", async ({ data: { otherTab, step } }) => {
         }
         await state("invalid calls");
         await theme.update({ colors: { frame: "blue" }, toJSON: () => ({}) });
+        // Fill all 15 slots. The missing background must keep its place,
+        // and the different widths make the order of the other layers visible.
+        const canvas = document.createElement("canvas");
+        canvas.height = 2;
+        const backgrounds = ["missing.png"];
+        for (let width = 1; width <= 14; ++width) {
+            canvas.width = width;
+            backgrounds.push(canvas.toDataURL());
+        }
+        red.images.additional_backgrounds = backgrounds;
         await theme.update(browser.windows.WINDOW_ID_CURRENT, red);
+
+        // A 16th background must be rejected without replacing the current theme.
+        backgrounds.push("img.png");
+        try {
+            await theme.update(browser.windows.WINDOW_ID_CURRENT, red);
+            lines.push("too many backgrounds accepted");
+        } catch {}
         await state("current window");
     } catch (error) {
         lines.push(String(error));

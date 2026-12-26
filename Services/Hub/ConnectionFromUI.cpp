@@ -43,8 +43,8 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         .set_default_suggestion = [this](u64 serial, String const& description) { send<Messages::HubClient::ExtensionDefaultSuggestionChanged>(serial, description); },
         .show_suggestions = [this](u64 view_id, u64 serial, u64 query_id, auto suggestions) { send<Messages::HubClient::ExtensionSuggestionsChanged>(view_id, serial, query_id, move(suggestions)); },
     });
-    WebView::ExtensionTheme::set_ui([this](u64 window_key, String const& colors) {
-        send<Messages::HubClient::ExtensionThemeChanged>(window_key, colors);
+    WebView::ExtensionTheme::set_ui([this](u64 window_key, String const& colors, String const& properties, Vector<Gfx::ShareableBitmap> images) {
+        send<Messages::HubClient::ExtensionThemeChanged>(window_key, colors, properties, move(images));
     });
     WebView::ExtensionPlaces::set_ui({
         .search_history = [this](auto const& search, auto on_done) { FFI::async_extension_history_search(m_service, search, m_extension_requests.track(move(on_done))); },

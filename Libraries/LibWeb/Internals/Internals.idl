@@ -533,6 +533,8 @@ interface Internals {
     // Pins the extension's button to the toolbar or unpins it, as the user would.
     Promise<DOMString> setExtensionPinned(DOMString id, boolean pinned);
     Promise<DOMString> extensionOmniboxForTesting(DOMString action, DOMString query);
+    // The sizes of the decoded theme images for this window, in layer order, as JSON. Failed layers are null.
+    Promise<DOMString> extensionThemeImagesForTesting();
     // Resolves with what the toolbar button of the extension with the ID shows for the tab of this page, as JSON.
     Promise<DOMString> extensionActionState(DOMString id);
     // Resolves with the empty string once the background page of the loaded extension with the ID has loaded, or with

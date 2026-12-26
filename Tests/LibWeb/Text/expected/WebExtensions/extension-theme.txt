@@ -9,15 +9,18 @@ second: #fbee10 rgb(12, 14, 16) #fbee10, event: two rgb(12, 14, 16)
 reset without global: #fbee10 rgb(12, 14, 16) #fbee10, event: -
 global: red red red, event: global red
 additional properties: #ccddee, custom
-color scheme: dark
+theme: true, dark
 override: #fbee10 red #fbee10, event: one #fbee10
 fallback: red red red, event: one reset
 reset: - - -, event: two #fbee10, global reset
 invalid calls: - - -, event: -
 current window: red blue red, event: global blue, one red
+Decoded images: ["3x3",null,"1x2","2x2","3x2","4x2","5x2","6x2","7x2","8x2","9x2","10x2","11x2","12x2","13x2","14x2"]
 before placement: pending, pending
 after placement: red, red
 another extension tried to reset: red blue
 global reset keeps another extension's override: green -
+Override images after global reset: ["3x3"]
+Images after unload: []
 reader saw: window #fbee10, window rgb(12, 14, 16), global red, window #fbee10, window reset, window #fbee10, global reset, global blue, window red, window green, global reset, window reset
 after unload: {"colors":null,"images":null,"properties":null}
