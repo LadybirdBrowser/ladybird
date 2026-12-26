@@ -159,6 +159,38 @@ TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
     EXPECT_EQ(app->session_for_request_server_client(b.client->client_id()).ptr(), &session);
 }
 
+TEST_CASE(only_the_visited_site_sets_an_hsts_policy)
+{
+    Test::HeadlessTestEnvironment environment { "TestFirstPartyHSTS"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& manager = WebView::Application::request_server_manager();
+    auto& session = WebView::Application::default_session();
+    auto& hsts_store = *session.hsts_store;
+
+    auto http_site = "http://visited.example"_utf16;
+    auto client = MUST(WebView::PartitionedRequestServerClient::connect(session, WebView::NavigationRequestSites { .top_level_site = http_site, .frame_site = http_site }, {}));
+    auto instance = MUST(manager.instance_for_site(session, http_site));
+    auto browser_instance = MUST(manager.browser_instance(session));
+
+    auto respond = [&](WebView::RequestServerInstance& instance, int client_id, StringView host, Optional<HTTP::Cookie::PartitionContext> context) {
+        auto url = URL::Parser::basic_parse(ByteString::formatted("https://{}/", host)).release_value();
+        HTTP::HSTS::ParsedHSTSPolicy policy { .max_age = AK::Duration::from_seconds(1000), .include_sub_domains = false };
+        instance.control_client().on_store_response_cookies_and_hsts_policy(client_id, url, context, HTTP::Cookie::SameSiteContext::same_site(), {}, policy);
+        return hsts_store.is_known_hsts_host(MUST(String::from_utf8(host)));
+    };
+    HTTP::Cookie::PartitionContext visited { .top_level_site = http_site };
+    HTTP::Cookie::PartitionContext other { .top_level_site = "https://other.example"_utf16 };
+
+    EXPECT(respond(*instance, client->client_id(), "visited.example"sv, visited));
+    EXPECT(respond(*instance, client->client_id(), "static.visited.example"sv, visited));
+    EXPECT(!respond(*instance, client->client_id(), "third-party.example"sv, visited));
+    EXPECT(!respond(*instance, client->client_id(), "other.example"sv, other));
+
+    auto browser_client_id = browser_instance->ui_client().request_server_client_id();
+    EXPECT(!respond(*browser_instance, browser_client_id, "other.example"sv, {}));
+    EXPECT(!respond(*browser_instance, browser_client_id, "other.example"sv, other));
+}
+
 TEST_CASE(a_request_server_reports_the_network_use_of_its_own_clients_alone)
 {
     Test::HeadlessTestEnvironment environment { "TestRequestServerNetworkUse"sv };

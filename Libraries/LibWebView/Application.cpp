@@ -3733,6 +3733,13 @@ static Optional<Utf16String> authentication_partition(Optional<HTTP::Cookie::Par
     return partition_context.map([](auto const& context) { return context.top_level_site; });
 }
 
+// Whether the URL is of a serialized site, leaving aside the scheme: The page of a site may still be an insecure one.
+static bool is_of_site(URL::URL const& url, Utf16String const& site)
+{
+    auto site_url = URL::Parser::basic_parse(site.to_utf8());
+    return site_url.has_value() && url.origin().is_schemelessly_same_site(site_url->origin());
+}
+
 void Application::configure_request_server_control_client(Requests::RequestControlClient& control_client, RequestServerInstance& instance)
 {
     // NB: Each RequestServer counts the IDs of its webRequest decisions from its own start.
@@ -3760,13 +3767,18 @@ void Application::configure_request_server_control_client(Requests::RequestContr
             return;
 
         // NB: The client must be bound to the context that it names before the Hub may give it another one.
-        if (the().request_server_client_may_use_cookies_in(client_id, partition_context)) {
+        auto is_bound_to_context = the().request_server_client_may_use_cookies_in(client_id, partition_context);
+        auto is_first_party = is_bound_to_context && is_of_site(url, partition_context->top_level_site);
+        if (is_bound_to_context) {
             use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context);
             for (auto const& cookie : cookies)
                 session->cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, partition_context, same_site_context);
         }
 
-        if (hsts_policy.has_value() && url.host().has_value() && url.host()->is_domain())
+        // https://www.rfc-editor.org/rfc/rfc6797#section-8.1
+        // AD-HOC: The RFC has the UA note the host of any response with a valid header field as a Known HSTS Host. We
+        //         do so only for the site that the user is visiting, so that no site decides how another one is loaded.
+        if (is_first_party && hsts_policy.has_value() && url.host().has_value() && url.host()->is_domain())
             session->hsts_store->store_policy(url.host()->get<String>(), *hsts_policy);
     };
 
