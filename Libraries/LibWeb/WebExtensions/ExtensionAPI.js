@@ -272,6 +272,7 @@
     const onOmniboxInputChanged = makeEvent();
     const onOmniboxInputCancelled = makeEvent();
     const onOmniboxInputEntered = makeEvent();
+    const onDeleteSuggestion = makeEvent();
     const onActionClicked = makeEvent();
     const onPanelOpened = makeEvent();
     const onPanelClosed = makeEvent();
@@ -1648,6 +1649,10 @@
             callListeners(onOmniboxInputChanged.snapshot(), () => [change[0], items => suggest(change[1], items)]);
             return;
         }
+        if (text === "omnibox.onDeleteSuggestion") {
+            dispatchJSONEvent(onDeleteSuggestion, json);
+            return;
+        }
         if (text === "omnibox.onInputEntered") {
             dispatchClick(id, onOmniboxInputEntered, JSONParse(json));
             return;
@@ -1982,7 +1987,7 @@
             const content = item?.content;
             const description = item?.description;
             if (typeof content !== "string" || typeof description !== "string") continue;
-            call(ArrayPrototypePush, suggestions, { content, description });
+            call(ArrayPrototypePush, suggestions, { content, description, deletable: item.deletable === true });
         }
         if (suggestions.length !== 0)
             call(PromisePrototypeThen, request("omnibox", "suggest", [token, suggestions]), undefined, error =>
@@ -3555,7 +3560,7 @@
                 onInputChanged: onOmniboxInputChanged.event,
                 onInputEntered: onOmniboxInputEntered.event,
                 onInputCancelled: onOmniboxInputCancelled.event,
-                onDeleteSuggestion: makeEvent().event,
+                onDeleteSuggestion: onDeleteSuggestion.event,
             };
         }
 

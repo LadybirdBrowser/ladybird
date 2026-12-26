@@ -35,8 +35,15 @@
             };
             const [old] = await change("a");
             const [beforeReopen] = await change("ab");
-            const [afterReopen] = await change("ab");
+            const [afterReopen, removable] = await change("ab");
             println(`Fresh suggestions when reopened: ${beforeReopen.id !== afterReopen.id}`);
+            const remove = row => input("delete", "books " + row.id);
+            println(`Kept fixed row: ${(await remove(afterReopen)) === ""}`);
+            if ((await remove(removable)) === id) {
+                println(`Deleted: ${JSON.stringify((await nextMessage(m => m.deleted)).deleted)}`);
+                println(`Second deletion ignored: ${(await remove(removable)) === ""}`);
+            }
+            println(`Rows left: ${(await rows()).map(row => row.content).join(", ")}`);
             await change("");
             await input("cancel", "books ");
             const cancelled = await nextMessage(m => m.cancelled);

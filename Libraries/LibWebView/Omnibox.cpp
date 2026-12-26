@@ -753,6 +753,23 @@ bool Omnibox::select_adjacent_suggestion(StepDirection direction)
     return true;
 }
 
+bool Omnibox::delete_selected_suggestion()
+{
+    if (!m_popup_visible || !m_selection.has_value() || m_popup_query_id != m_active_query_id)
+        return false;
+    auto index = m_selection->index;
+    auto const& row = m_suggestions[index];
+    if (row.source != AutocompleteSuggestionSource::Extension || !row.extension_suggestion_id)
+        return false;
+    if (row.is_deletable) {
+        // Keep the following row selected, or the preceding one for the last row. The first
+        // row is always the user's own input and cannot be deleted.
+        m_provider->delete_extension_suggestion(row.extension_suggestion_id);
+        highlight_suggestion(index + 1 < m_suggestions.size() ? index + 1 : index - 1, Selection::Origin::ExplicitChoice);
+    }
+    return true;
+}
+
 void Omnibox::suggestion_clicked(size_t popup_row_index)
 {
     if (!m_is_editing || popup_row_index >= m_popup.suggestions.size())

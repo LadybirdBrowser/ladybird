@@ -33,6 +33,7 @@ public:
     virtual void cancel() = 0;
     // Extension keywords do not navigate or contribute to autocomplete rankings.
     virtual bool accept_extension_input(String const&, Optional<u64>, u64) { return false; }
+    virtual void delete_extension_suggestion(u64) { }
     virtual void record_engagement(OmniboxEngagement) { }
 };
 
@@ -99,6 +100,7 @@ public:
     bool select_next_suggestion();
     bool select_previous_suggestion();
     // The index is that of a row in the popup.
+    bool delete_selected_suggestion();
     void suggestion_clicked(size_t popup_row_index);
     void navigate_directly_to_query(String text);
 

@@ -19,7 +19,7 @@ chrome.omnibox.onInputChanged.addListener(async (text, suggest) => {
     } else if (text === "ab") {
         suggest([{ content: "abc", description: "Next" }]);
         await browser.tabs.getCurrent();
-        suggest([{ content: "abcd", description: "Even more" }]);
+        suggest([{ content: "abcd", description: "Even\nmore", deletable: true }]);
     } else if (text === "many") {
         suggest(Array.from({ length: 20 }, (_, i) => ({ content: String(i), description: "Book " + i })));
     } else if (text === "pick") {
@@ -30,6 +30,7 @@ chrome.omnibox.onInputChanged.addListener(async (text, suggest) => {
     // The title request follows the calls to suggest() into the Hub.
     parent.postMessage({ changed: events.splice(0), title: await title() }, "*");
 });
+browser.omnibox.onDeleteSuggestion.addListener(description => parent.postMessage({ deleted: description }, "*"));
 browser.omnibox.onInputCancelled.addListener(async () => {
     previous?.([{ content: "late", description: "After cancel" }]);
     parent.postMessage({ cancelled: true, title: await title() }, "*");

@@ -82,6 +82,7 @@ void SuggestionProvider::suggestions_changed(u64 view_id, u64 load_serial, u64 q
             .highlight_input = {},
             .extension_load_serial = load_serial,
             .extension_suggestion_id = suggestion.id,
+            .is_deletable = suggestion.deletable,
         });
     }
     s_active_input->on_suggestions(query_id, input.suggestions, WebView::AutocompleteResultKind::Final);
@@ -134,6 +135,12 @@ void SuggestionProvider::cancel()
 {
     end_extension_input();
     m_autocomplete.cancel_pending_query();
+}
+
+void SuggestionProvider::delete_extension_suggestion(u64 suggestion_id)
+{
+    if (m_extension_input.has_value())
+        HubConnection::the().async_view_delete_extension_suggestion(m_extension_input->view_id, m_extension_input->load_serial, suggestion_id);
 }
 
 bool SuggestionProvider::accept_extension_input(String const& query, Optional<u64> expected_load_serial, u64 suggestion_id)

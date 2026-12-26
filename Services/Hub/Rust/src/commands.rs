@@ -488,6 +488,7 @@ impl Handler for Rc<Service> {
     view_commands! { tab {
         extension_command_activated => ExtensionCommandActivated,
         view_extension_omnibox_query => ViewExtensionOmniboxQuery,
+        view_delete_extension_suggestion => ViewDeleteExtensionSuggestion,
         view_extension_omnibox_entered => ViewExtensionOmniboxEntered,
     } }
 

@@ -1208,6 +1208,10 @@ void LocationEdit::apply_text_editing_command(Web::TextEditingCommand const& com
 
 void LocationEdit::keyPressEvent(QKeyEvent* event)
 {
+    if (event->key() == Qt::Key_Delete && event->modifiers() == Qt::ShiftModifier && m_omnibox.delete_selected_suggestion()) {
+        event->accept();
+        return;
+    }
     if (handle_native_text_editing_key(*event))
         return;
 #ifdef AK_OS_MACOS

@@ -604,6 +604,11 @@ void hub_view_extension_omnibox_query(View* view, u64 load_serial, u64 query_id,
     WebView::ExtensionOmnibox::change(*view, load_serial, query_id, arguments.query);
 }
 
+void hub_view_delete_extension_suggestion(View* view, u64 load_serial, u64 suggestion_id)
+{
+    WebView::ExtensionOmnibox::delete_suggestion(*view, load_serial, suggestion_id);
+}
+
 void hub_view_extension_omnibox_entered(View* view, u64 load_serial, u64 suggestion_id, Arguments::ViewExtensionOmniboxEntered& arguments)
 {
     WebView::ExtensionOmnibox::enter(*view, load_serial, arguments.query, arguments.disposition, suggestion_id);

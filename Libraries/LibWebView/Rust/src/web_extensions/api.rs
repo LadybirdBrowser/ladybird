@@ -264,7 +264,9 @@ fn omnibox_suggestions(arguments: &[Value]) -> Result<Answer, String> {
             Some(json!({
                 "content": content,
                 "display": sanitize_ui_text(content, MAX_TEXT_LENGTH),
-                "description": sanitize_ui_text(description, MAX_TITLE_LENGTH),
+                "description": description,
+                "label": sanitize_ui_text(description, MAX_TITLE_LENGTH),
+                "deletable": item.get("deletable").and_then(Value::as_bool).unwrap_or_default(),
             }))
         })
         .collect();
