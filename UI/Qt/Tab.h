@@ -77,6 +77,7 @@ struct DeferredTab {
     // A tab that the user just opened has no history yet, so it goes to its URL, or starts the navigation that opened
     // it, instead.
     Variant<Empty, URL::URL, Web::HTML::PreparedNavigationDescriptor> first_load;
+    RefPtr<SavedSessionValues> extension_values {};
 };
 
 class Popover;
@@ -105,6 +106,7 @@ public:
     }
 
     bool is_loaded() const { return m_view != nullptr; }
+    RefPtr<SavedSessionValues> deferred_extension_values() const { return m_deferred_tab.has_value() ? m_deferred_tab->extension_values : nullptr; }
     bool is_pointer_over_link() const { return !m_hover_text.isEmpty(); }
     // Builds the tab's view and toolbar, and restores its history, if it hasn't loaded yet.
     void ensure_loaded();
