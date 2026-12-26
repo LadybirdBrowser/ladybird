@@ -1,0 +1,6 @@
+M0 0 H10.: CSS false, SVG length 0
+M0 0 H10.e1: CSS false, SVG length 0
+M0 0 L3 4 L6. 8: CSS false, SVG length 5
+M0 0 L3 4 L6 8. Z: CSS false, SVG length 5
+Long path: CSS false, SVG length 5
+M0 0 L.5 0 H10.5: CSS true, SVG length 10.5

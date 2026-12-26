@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><path id="path"/></svg>
+<script>
+    test(() => {
+        for (const data of [
+            "M0 0 H10.",
+            "M0 0 H10.e1",
+            "M0 0 L3 4 L6. 8",
+            "M0 0 L3 4 L6 8. Z",
+            "M0 0 L3 4 L6. 8" + " L6 8".repeat(16),
+            "M0 0 L.5 0 H10.5",
+        ]) {
+            path.setAttribute("d", data);
+            const label = data.length > 64 ? "Long path" : data;
+            println(`${label}: CSS ${CSS.supports("d", `path("${data}")`)}, SVG length ${path.getTotalLength()}`);
+        }
+    });
+</script>
