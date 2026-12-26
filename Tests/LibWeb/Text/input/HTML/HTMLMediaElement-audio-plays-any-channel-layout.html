@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>internals.setAutoplayPolicy("allow-audio-and-video");</script>
+<script>
+    function wav(channelCount, channelMask) {
+        const sampleRate = 8000;
+        const frameCount = 4000;
+        const extensible = channelMask !== undefined;
+        const formatSize = extensible ? 40 : 16;
+        const dataSize = frameCount * channelCount * 2;
+        const view = new DataView(new ArrayBuffer(12 + 8 + formatSize + 8 + dataSize));
+        let offset = 0;
+        const fourCC = string => { for (const character of string) view.setUint8(offset++, character.charCodeAt(0)); };
+        const u16 = value => { view.setUint16(offset, value, true); offset += 2; };
+        const u32 = value => { view.setUint32(offset, value, true); offset += 4; };
+        fourCC("RIFF"); u32(view.byteLength - 8); fourCC("WAVE");
+        fourCC("fmt "); u32(formatSize);
+        u16(extensible ? 0xFFFE : 1); u16(channelCount); u32(sampleRate); u32(sampleRate * channelCount * 2);
+        u16(channelCount * 2); u16(16);
+        if (extensible) {
+            u16(22); u16(16); u32(channelMask);
+            // KSDATAFORMAT_SUBTYPE_PCM
+            for (const byte of [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71]) view.setUint8(offset++, byte);
+        }
+        fourCC("data"); u32(dataSize);
+        for (let frame = 0; frame < frameCount; frame++)
+            for (let channel = 0; channel < channelCount; channel++)
+                u16(Math.round(Math.sin(frame / 8 + channel) * 8000) & 0xFFFF);
+        return URL.createObjectURL(new Blob([view.buffer], { type: "audio/wav" }));
+    }
+
+    async function play(name, url) {
+        const audio = new Audio(url);
+        const ended = new Promise(resolve => audio.addEventListener("ended", resolve));
+        const failed = new Promise(resolve => audio.addEventListener("error", () => resolve(`error ${audio.error.code}`)));
+        await audio.play().catch(() => {});
+        await new Promise(resolve => setTimeout(resolve, 100));
+        if (audio.audioTracks.length > 0) {
+            audio.audioTracks[0].enabled = false;
+            audio.audioTracks[0].enabled = true;
+        }
+        const result = await Promise.race([ended.then(() => "ended"), failed]);
+        println(`${name}: ${result}`);
+    }
+
+    asyncTest(async done => {
+        await play("3 channels", wav(3));
+        await play("5 channels", wav(5));
+        await play("7 channels", wav(7));
+        await play("9 channels", wav(9));
+        await play("21 channels", wav(21));
+        await play("22 channels", wav(22));
+        await play("3 channels, with a stereo mask", wav(3, 0x3));
+        await play("3 channels, with a 5.1 mask", wav(3, 0x3F));
+        await play("5 channels, with one back speaker", wav(5, 0x1F));
+        await play("2 channels, with back speakers only", wav(2, 0x30));
+        await play("2 channels, with side speakers only", wav(2, 0x600));
+        await play("2 channels, with left and center speakers", wav(2, 0x5));
+        await play("stereo", wav(2));
+        done();
+    });
+</script>
