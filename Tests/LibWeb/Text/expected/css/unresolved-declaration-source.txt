@@ -1,0 +1,14 @@
+width = ["var(   --x   )","var(   --x   )","var(   --x   )"]
+width = ["var(--x, 0.0000em)","var(--x, 0.0000em)","var(--x, 0.0000em)"]
+width = ["var(--x)","var(--x)","var(--x)"]
+width = ["var(--x,5/*hi*/px)","var(--x,5/*hi*/px)","var(--x,5/*hi*/px)"]
+width = ["calc(1.00px    +   var(--x))","calc(1.00px    +   var(--x))","calc(1.00px    +   var(--x))"]
+width = ["var(--x,\\33 .14px)","var(--x,\\33 .14px)","var(--x,\\33 .14px)"]
+margin = ["var(--x)   2px","var(--x)   2px","var(--x)   2px"]
+content = ["attr(    foo    )","attr(    foo    )","attr(    foo    )"]
+content = ["'hello'  var(--x)","'hello'  var(--x)","'hello'  var(--x)"]
+fill = ["url(#a) var(--x)","url(#a) var(--x)","url(#a) var(--x)"]
+color = ["VAR(--x,  rgba( 10,  20,  30,  0.25))","VAR(--x,  rgba( 10,  20,  30,  0.25))","VAR(--x,  rgba( 10,  20,  30,  0.25))"]
+5px
+21px
+calc(1.00px    +   var(--x, 4px))
