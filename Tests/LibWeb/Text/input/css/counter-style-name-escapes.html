@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<li id="target"></li>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = target.style;
+        const copy = document.createElement("li").style;
+        for (const name of ["two words", "1abc", "a,b", "a.b", "a\\b"]) {
+            const identifier = CSS.escape(name);
+            for (const [property, input] of [
+                ["list-style-type", identifier],
+                ["list-style", `inside ${identifier}`],
+                ["content", `counter(test, ${identifier})`],
+                ["content", `counters(test, ".", ${identifier})`],
+            ]) {
+                style.cssText = "";
+                style.setProperty(property, input);
+                const serialized = style.getPropertyValue(property);
+                copy.cssText = "";
+                copy.setProperty(property, serialized);
+                const longhand = property === "list-style" ? "list-style-type" : property;
+                const computed = getComputedStyle(target).getPropertyValue(longhand);
+                const preserved = copy.getPropertyValue(longhand) === style.getPropertyValue(longhand);
+                println(`${property}: ${serialized}, computed ${computed}, round trip ${preserved}`);
+            }
+        }
+    });
+</script>
