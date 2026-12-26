@@ -1475,14 +1475,14 @@ impl TabAccess {
             //        that loads later as a new tab.
             ("discard", [ids]) => {
                 let ids = tab_ids_of(ids)?;
-                if !ids.is_empty()
-                    && ids
-                        .iter()
-                        .all(|id| tabs.iter().any(|tab| tab.id == *id && tab.discarded))
+                // Discarding an active tab or one that is already discarded has no effect.
+                if tabs
+                    .iter()
+                    .any(|tab| !tab.active && !tab.discarded && ids.contains(&tab.id))
                 {
-                    return Ok(Action::Result("null".to_owned()));
+                    return Err("tabs.discard() is not supported".to_owned());
                 }
-                Err("tabs.discard() is not supported".to_owned())
+                Ok(Action::Result("null".to_owned()))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/duplicate
             // The new tab restores the session history of the original, falling back to loading its current URL.

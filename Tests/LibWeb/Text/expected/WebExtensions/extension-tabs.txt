@@ -41,7 +41,9 @@ ungroup: undefined
 ungroup several: undefined
 ungroup empty: error: At least one tab ID is required
 ungroup missing: error: Invalid tab ID: 999999
-discard: error: tabs.discard() is not supported, warmup: undefined
+discard none: undefined
+discard missing: error: Invalid tab ID: 999999
+discard active: undefined, discarded: false, warmup: undefined
 language of second page: und
 language after going back: es
 history length after loadReplace: 2
