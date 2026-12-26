@@ -1269,6 +1269,8 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .pinned = tab.pinned,
         .audible = tab.audible,
         .muted = tab.muted,
+        .has_mute_reason = tab.last_mute_extension_id.has_value(),
+        .mute_extension_id = tab.last_mute_extension_id.has_value() ? bytes_of(*tab.last_mute_extension_id) : FFI::FfiBytes {},
         .camera = tab.sharing_state.camera,
         .microphone = tab.sharing_state.microphone,
         .screen = ffi_shared_screen(tab.sharing_state.screen),

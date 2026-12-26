@@ -141,6 +141,12 @@ impl ScreenQuery {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub enum MuteReason<'a> {
+    User,
+    Extension(&'a str),
+}
+
 /// A tab, as the Hub describes it.
 #[derive(Clone, Debug, Default)]
 pub struct Tab<'a> {
@@ -155,6 +161,7 @@ pub struct Tab<'a> {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub mute_reason: Option<MuteReason<'a>>,
     pub camera: bool,
     pub microphone: bool,
     pub screen: Option<SharedScreen>,
@@ -175,6 +182,15 @@ pub struct Tab<'a> {
 }
 
 impl Tab<'_> {
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/MutedInfo
+    fn muted_info(&self) -> Value {
+        match self.mute_reason {
+            None => json!({ "muted": self.muted }),
+            Some(MuteReason::User) => json!({ "muted": self.muted, "reason": "user" }),
+            Some(MuteReason::Extension(id)) => json!({ "muted": self.muted, "reason": "extension", "extensionId": id }),
+        }
+    }
+
     fn sharing_state(&self) -> Value {
         let mut state = json!({ "camera": self.camera, "microphone": self.microphone });
         if let Some(screen) = self.screen {
@@ -771,7 +787,7 @@ impl TabAccess {
         object.insert("highlighted".to_owned(), json!(tab.active));
         object.insert("pinned".to_owned(), json!(tab.pinned));
         object.insert("audible".to_owned(), json!(tab.audible));
-        object.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
+        object.insert("mutedInfo".to_owned(), tab.muted_info());
         object.insert("sharingState".to_owned(), tab.sharing_state());
         for (key, value) in SHARED_TAB_FLAGS {
             object.insert(key.to_owned(), json!(value));
@@ -816,7 +832,7 @@ impl TabAccess {
             change_info.insert("audible".to_owned(), json!(tab.audible));
         }
         if changes.muted {
-            change_info.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
+            change_info.insert("mutedInfo".to_owned(), tab.muted_info());
         }
         if changes.sharing_state {
             change_info.insert("sharingState".to_owned(), tab.sharing_state());

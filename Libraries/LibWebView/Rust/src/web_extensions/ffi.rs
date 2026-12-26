@@ -3334,6 +3334,8 @@ pub struct FfiTab {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub has_mute_reason: bool,
+    pub mute_extension_id: FfiBytes,
     pub camera: bool,
     pub microphone: bool,
     pub screen: FfiSharedScreen,
@@ -3352,6 +3354,7 @@ pub struct FfiTab {
 
 /// The strings of a tab that the C++ side lends.
 struct TabStrings {
+    mute_extension_id: String,
     url: String,
     title: String,
     fav_icon_url: String,
@@ -3364,6 +3367,7 @@ impl FfiTab {
         // SAFETY: The caller lends the bytes.
         unsafe {
             TabStrings {
+                mute_extension_id: self.mute_extension_id.to_string_lossy(),
                 url: self.url.to_string_lossy(),
                 title: tabs::bounded_title(&self.title.to_string_lossy()).to_owned(),
                 fav_icon_url: self.fav_icon_url.to_string_lossy(),
@@ -3381,6 +3385,11 @@ impl FfiTab {
             pinned: self.pinned,
             audible: self.audible,
             muted: self.muted,
+            mute_reason: match (self.has_mute_reason, strings.mute_extension_id.as_str()) {
+                (false, _) => None,
+                (true, "") => Some(tabs::MuteReason::User),
+                (true, id) => Some(tabs::MuteReason::Extension(id)),
+            },
             camera: self.camera,
             microphone: self.microphone,
             screen: self.screen.shared_screen(),

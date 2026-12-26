@@ -171,13 +171,21 @@ addEventListener("message", async event => {
     listen("wrong tab for url", { urls: [second], tabId: current.id });
     listen("combined", { tabId: tab.id, windowId: tab.windowId, properties: ["mutedInfo"] });
     listen("wrong property", { tabId: tab.id, properties: ["status"] });
+    const unchanged = await browser.tabs.update(tab.id, { muted: false });
+    report(`no change in mute state: ${JSON.stringify(unchanged.mutedInfo)}`);
     const muted = await browser.tabs.update(tab.id, { muted: true });
     const mutedTabs = await browser.tabs.query({ muted: true });
     report(`muted: ${muted.mutedInfo.muted}, query ${mutedTabs.some(each => each.id === tab.id)}`);
     const mutedUpdate = await waitFor(
         (name, tabId, details) => name === "onUpdated" && tabId === tab.id && "mutedInfo" in details.changeInfo
     );
-    report(`onUpdated mutedInfo: ${JSON.stringify(mutedUpdate.changeInfo.mutedInfo)}`);
+    const mutedByUs = info => info.reason === "extension" && info.extensionId === browser.runtime.id;
+    report(
+        `onUpdated mutedInfo: muted ${mutedUpdate.changeInfo.mutedInfo.muted}, by us ${mutedByUs(mutedUpdate.changeInfo.mutedInfo)}`
+    );
+    report(
+        `muted by us: ${[muted, mutedUpdate.tab, mutedTabs.find(each => each.id === tab.id)].every(each => mutedByUs(each.mutedInfo))}`
+    );
 
     report(
         `onUpdated properties: complete ${statusUpdates.some(change => change.status === "complete")}, only status ${statusUpdates.every(change => Object.keys(change).join() === "status")}`
@@ -203,6 +211,10 @@ addEventListener("message", async event => {
         }
         browser.tabs.onUpdated.removeListener(onStatus);
     }
+
+    await browser.tabs.update(tab.id, { muted: false });
+    const unmuted = (await browser.tabs.get(tab.id)).mutedInfo;
+    report(`unmuted: muted ${unmuted.muted}, by us ${mutedByUs(unmuted)}`);
 
     const copy = await browser.tabs.duplicate(tab.id, { active: false });
     ownTabs.add(copy.id);

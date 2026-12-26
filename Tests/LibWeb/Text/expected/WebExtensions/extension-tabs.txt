@@ -16,8 +16,10 @@ zoom keeps the tab size: true
 zoom: 1,1.5,1, out of range: error: Zoom value 9 out of range (must be between 0.3 and 5)
 onZoomChange: 1 to 1.5, per-origin
 zoom settings: {"mode":"automatic","scope":"per-origin","defaultZoomFactor":1}, manual: error: Unsupported zoom settings: {"mode":"manual"}
+no change in mute state: {"muted":false}
 muted: true, query true
-onUpdated mutedInfo: {"muted":true}
+onUpdated mutedInfo: muted true, by us true
+muted by us: true
 onUpdated properties: complete true, only status true
 onUpdated current window: true
 onUpdated filters: combined, store, tab, url, window
@@ -26,6 +28,7 @@ onUpdated invalid URL: TypeError, registered false
 onUpdated empty properties: TypeError, registered false
 onUpdated empty URLs: TypeError, registered false
 onUpdated unknown key: TypeError, registered false
+unmuted: muted false, by us true
 duplicate: true, ID second
 discard: error: tabs.discard() is not supported, warmup: undefined
 detectLanguage: und

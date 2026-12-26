@@ -667,8 +667,10 @@ public:
     void set_input_method_state(Badge<WebContentPage>, InputMethodState);
 
     Web::HTML::MuteState page_mute_state() const { return m_mute_state; }
+    // Absent if the mute state never changed, and empty if the user last changed it.
+    Optional<String> const& last_mute_extension_id() const { return m_last_mute_extension_id; }
     void toggle_page_mute_state();
-    void set_page_mute_state(Web::HTML::MuteState);
+    void set_page_mute_state(Web::HTML::MuteState, String const& extension_id = {});
 
     // The tab plays audio while the AudioServer has recently heard any page of it.
     void update_audibility(Badge<WebContentPage>) { update_audibility(); }
@@ -1082,6 +1084,7 @@ protected:
     void send_geolocation_emulated_position(WebContentPage&);
     WebContentPage& focused_navigable_host() const;
     void reset_page_media_state();
+    void apply_page_mute_state();
     void update_audibility();
     void update_capture(CaptureDevice);
 
@@ -1455,6 +1458,7 @@ protected:
     Web::ScreenWakeLockState m_screen_wake_lock_state { Web::ScreenWakeLockState::Released };
 
     Web::HTML::MuteState m_mute_state { Web::HTML::MuteState::Unmuted };
+    Optional<String> m_last_mute_extension_id;
 
     CanonicalTraversable* m_top_level_traversable { nullptr };
     bool m_reports_session_history { false };

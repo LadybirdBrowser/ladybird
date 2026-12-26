@@ -266,6 +266,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .pinned = state.pinned,
         .audible = state.audible,
         .muted = state.muted,
+        .last_mute_extension_id = view.last_mute_extension_id(),
         .sharing_state = state.sharing_state,
         .loading = state.loading,
         .zoom = state.zoom,
@@ -1763,7 +1764,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         if (action.url.has_value())
             view->load_from_browser_ui(*action.url);
         if (action.muted.has_value())
-            view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted);
+            view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted, extension.id());
         // NB: The UI pins the tab after it showed it, if the call asks for both, as its messages arrive in order.
         if (action.pinned.has_value()) {
             if (action.active == true && !placement_of(*view)->active && view->on_activate_tab)
