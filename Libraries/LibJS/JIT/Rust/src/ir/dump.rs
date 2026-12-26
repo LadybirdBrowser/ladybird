@@ -244,8 +244,8 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::StrictlyEquals { equal: false } => inputs.after(f, format_args!("StrictlyInequals")),
         Op::StringsEqual { equal: true } => inputs.after(f, format_args!("StringsEqual")),
         Op::StringsEqual { equal: false } => inputs.after(f, format_args!("StringsNotEqual")),
-        Op::StringEqualsValue { equal: true } => inputs.after(f, format_args!("StringEqualsValue")),
-        Op::StringEqualsValue { equal: false } => inputs.after(f, format_args!("StringNotEqualsValue")),
+        Op::StringEqualsValue { equal: true, .. } => inputs.after(f, format_args!("StringEqualsValue")),
+        Op::StringEqualsValue { equal: false, .. } => inputs.after(f, format_args!("StringNotEqualsValue")),
         Op::TaggedEquals { equal: true } => inputs.after(f, format_args!("TaggedEquals")),
         Op::TaggedEquals { equal: false } => inputs.after(f, format_args!("TaggedNotEquals")),
         Op::Generic {

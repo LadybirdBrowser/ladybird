@@ -1506,6 +1506,10 @@ impl SnapshotBuilder<'_> {
                 }
                 self.list(executable.constants().iter().map(|constant| constant.0))
             },
+            string_constants_are_interned: executable
+                .constants()
+                .iter()
+                .all(|constant| !constant.is_string() || constant.as_string().is_interned()),
             exception_handlers: self.list(executable.exception_handlers().iter().map(|handler| ExceptionHandler {
                 start_offset: handler.start_offset,
                 end_offset: handler.end_offset,

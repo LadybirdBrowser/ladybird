@@ -42,6 +42,7 @@ use crate::CompileFailure;
 use crate::bytecode::Instruction;
 use crate::bytecode::Label;
 use crate::bytecode::Operand;
+use crate::bytecode::SlotKind;
 use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
@@ -826,6 +827,7 @@ impl<'a> GraphBuilder<'a, '_> {
             let result = self.emit(Op::TaggedEquals { equal }, &[lhs, rhs], Some(Repr::Bool));
             return self.finish_comparison(result, outcome).map(Some);
         }
+        let (lhs_operand, rhs_operand) = (lhs, rhs);
         let lhs = self.read(lhs)?;
         let rhs = self.read(rhs)?;
         // NB: Constants that are compared by identity need no check.
@@ -837,12 +839,19 @@ impl<'a> GraphBuilder<'a, '_> {
         // A non-string is never strictly equal to a string. In particular, a switch on string
         // literals needs no generic comparison path for every case.
         if !constant_compares_by_identity && (self.is_constant_string(lhs) || self.is_constant_string(rhs)) {
-            let (string, other) = if self.is_constant_string(lhs) {
-                (lhs, rhs)
+            let (string, string_operand, other) = if self.is_constant_string(lhs) {
+                (lhs, lhs_operand, rhs)
             } else {
-                (rhs, lhs)
+                (rhs, rhs_operand, lhs)
             };
-            let result = self.emit(Op::StringEqualsValue { equal }, &[string, other], Some(Repr::Bool));
+            let executable = &self.function.executable;
+            let interned = executable.string_constants_are_interned
+                && matches!(self.function.layout.slot_kind(string_operand), SlotKind::Constant(_));
+            let result = self.emit(
+                Op::StringEqualsValue { equal, interned },
+                &[string, other],
+                Some(Repr::Bool),
+            );
             return self.finish_comparison(result, outcome).map(Some);
         }
         let lhs = if constant_compares_by_identity {
