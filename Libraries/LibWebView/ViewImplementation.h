@@ -829,6 +829,7 @@ public:
     Function<void(bool)> on_loading_state_change;
     Function<void()> on_top_level_navigation_commit;
     Function<void()> on_browser_history_traversal_complete;
+    Function<void(u64 request_id, ExtensionMenu const&)> on_refresh_extension_menu;
     Function<void(DictionaryLookup const&, Gfx::IntPoint)> on_request_dictionary_lookup;
     Function<void(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url)> on_favicon_change;
     Function<void(Gfx::Cursor const&)> on_cursor_change;

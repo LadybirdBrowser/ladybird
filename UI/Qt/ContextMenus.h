@@ -12,12 +12,14 @@ class QMenu;
 
 namespace Ladybird {
 
+class RemoteView;
 class WebContentView;
 
 // Makes the menu for what the user asked a context menu on in a view.
 QMenu& create_context_menu(WebContentView&, WebView::ContextMenuRequest const&);
 
-// Adds the items of an extension to the menu, whose clicks name them to the Hub for the view.
-void add_extension_menu_items(QMenu&, u64 view_id, Vector<WebView::ExtensionMenuItem> const&);
+// Include the extensions' items and keep them up to date while the menu is open.
+// A request ID of zero is for the menu of a toolbar button.
+void add_extension_menus(QMenu&, RemoteView&, u64 request_id, Vector<WebView::ExtensionMenu> const&);
 
 }

@@ -31,6 +31,9 @@ Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&, 
 // items of the browser, which the view keeps as those of its last context menu.
 WEBVIEW_API Vector<ExtensionMenu> button_menu_for(ViewImplementation&, StringView extension_id);
 
+// Rebuild the extension's part of an open menu for menus.refresh().
+void refresh(Extension const&);
+
 // The user clicked the item with the ID in the last context menu of the view, with the keyboard modifiers as the bits of
 // Web::UIEvents::KeyModifier, which fires menus.onClicked in the pages of its extension.
 WEBVIEW_API void click(ViewImplementation&, u64 item_id, u32 modifiers);
