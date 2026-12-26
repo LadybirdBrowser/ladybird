@@ -2131,8 +2131,6 @@
     }
 
     function downloadQuery(input) {
-        if (input === null || typeof input !== "object" || ArrayIsArray(input))
-            throw new TypeErrorConstructor("The details are not an object");
         const query = { ...input };
         // A non-finite number would turn into null in JSON, dropping a filter even for erase().
         const keys = ObjectKeys(query);
@@ -2152,8 +2150,8 @@
         return query;
     }
 
-    async function queryDownloads(args, erase) {
-        const query = downloadQuery(args[0]);
+    async function queryDownloads(input, erase) {
+        const query = downloadQuery(input);
         const filename = downloadPattern(query.filenameRegex, "filenameRegex");
         const url = downloadPattern(query.urlRegex, "urlRegex");
         delete query.filenameRegex;
@@ -3525,12 +3523,22 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads
         if (hasPermission("downloads")) {
             const downloadsFunction = hubFunctions("downloads");
+            // Copying a Map or Date into an object would give an empty query, which matches every download.
+            const queryFunction = method =>
+                promiseFunction(
+                    takesCallbacks,
+                    atMostArguments(method, 1, args => {
+                        if (!isPlainObject(args[0]))
+                            throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+                        return queryDownloads(args[0], method === "downloads.erase");
+                    })
+                );
             const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
             api.downloads = {
                 download: downloadsFunction("download"),
-                search: promiseFunction(takesCallbacks, args => queryDownloads(args, false)),
+                search: queryFunction("downloads.search"),
                 cancel: downloadsFunction("cancel", firstArgument, nothing),
-                erase: promiseFunction(takesCallbacks, args => queryDownloads(args, true)),
+                erase: queryFunction("downloads.erase"),
                 pause: downloadsFunction("pause", firstArgument, nothing),
                 resume: downloadsFunction("resume", firstArgument, nothing),
                 open: downloadsNotSupported("open"),

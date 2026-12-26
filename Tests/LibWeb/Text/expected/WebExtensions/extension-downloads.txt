@@ -68,6 +68,9 @@ invalid danger: error: Invalid enumeration value "bad" for danger
 invalid error: error: Invalid enumeration value "bad" for error
 search non-finite limit: error: The limit is not a number
 erase non-finite size: error: The totalBytes is not a number
+search with a Date: error: Incorrect argument types for downloads.search.
+erase with a Map: error: Incorrect argument types for downloads.erase.
+erase with extra argument: error: Incorrect argument types for downloads.erase.
 search with limit 0: 1
 erase: true
 onErased: true
