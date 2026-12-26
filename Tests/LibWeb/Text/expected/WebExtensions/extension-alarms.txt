@@ -4,7 +4,13 @@ get() of a repeating alarm: period: 5
 get() of a missing alarm: undefined
 getAll(): later, repeating
 create() without a time: The alarm info needs when, delayInMinutes or periodInMinutes
-create() with a time that is not a number: when is not a finite number
+create() with a string: when is not a finite number
+create() with a NaN period: periodInMinutes is not a finite number
+create() with an infinite time: when is not a finite number
+create() with an infinite delay: delayInMinutes is not a finite number
+create() with an unknown key: Type error for parameter alarmInfo (Unexpected property "period") for alarms.create.
+create() with extra arguments: Incorrect argument types for alarms.create.
+period after failed replacements: 5
 chrome callback: later, lastError: undefined
 clear(): true
 clear() again: false

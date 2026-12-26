@@ -51,6 +51,7 @@
     const MapPrototypeHas = Map.prototype.has;
     const MapPrototypeSet = Map.prototype.set;
     const WeakMapPrototypeSet = WeakMap.prototype.set;
+    const NumberIsFinite = Number.isFinite;
     const NumberIsInteger = Number.isInteger;
     const NumberMaxSafeInteger = Number.MAX_SAFE_INTEGER;
     const ObjectCreate = Object.create;
@@ -1797,8 +1798,28 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/alarms/create
     // The arguments are ([name,] alarmInfo).
     function normalizeAlarmCreateArguments(args) {
-        if (args.length === 1 || (typeof args[0] === "object" && args[0] !== null)) return [null, args[0] ?? null];
-        return [args[0] ?? null, args[1] ?? null];
+        const name = args.length === 2 ? args[0] : null;
+        const info = args[args.length - 1];
+        if (
+            args.length > 2 ||
+            (name != null && typeof name !== "string") ||
+            info === null ||
+            typeof info !== "object" ||
+            ArrayIsArray(info)
+        )
+            throw new TypeErrorConstructor("Incorrect argument types for alarms.create.");
+        const keys = ["when", "delayInMinutes", "periodInMinutes"];
+        checkPropertyNames(info, keys, "alarmInfo", "alarms.create");
+        // JSON would turn NaN and infinities into null, which the Hub treats as an omitted time.
+        const times = ObjectCreate(null);
+        for (let i = 0; i < keys.length; ++i) {
+            const key = keys[i];
+            const value = info[key];
+            if (value == null) continue;
+            if (!NumberIsFinite(value)) throw new TypeErrorConstructor(`${key} is not a finite number`);
+            times[key] = value;
+        }
+        return [name, times];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
