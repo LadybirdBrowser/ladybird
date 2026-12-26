@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const xmlns = "http://www.w3.org/2000/xmlns/";
+        const xml = new DOMParser().parseFromString('<root xmlns="urn:default"/>', "application/xml");
+        const root = xml.documentElement;
+        const context = xml.createElementNS("urn:element", "p:context");
+        root.appendChild(context);
+
+        function check(description) {
+            const markup = '<p:item id="first"/><plain/><p:item xmlns:p="urn:local"/><p:item/>';
+            function namespaces(node) {
+                return Array.from(node.children, child => child.namespaceURI).join(", ");
+            }
+            context.innerHTML = markup;
+            println(`${description} innerHTML: ${namespaces(context)}`);
+            const range = xml.createRange();
+            range.selectNodeContents(context);
+            println(`${description} range: ${namespaces(range.createContextualFragment(markup))}`);
+        }
+
+        root.setAttributeNS(xmlns, "xmlns:p", "urn:ancestor");
+        check("inherited declaration");
+        root.removeAttributeNS(xmlns, "p");
+        context.setAttributeNS(xmlns, "xmlns:p", "urn:context");
+        check("local declaration");
+        println(`context: ${context.namespaceURI}`);
+    });
+</script>

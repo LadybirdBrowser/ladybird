@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const xmlns = "http://www.w3.org/2000/xmlns/";
+        for (const binding of ["ancestor", "context"]) {
+            const xml = new DOMParser().parseFromString('<root xmlns="urn:default"/>', "application/xml");
+            const root = xml.documentElement;
+            const context = xml.createElementNS("urn:element", "p:context");
+            root.appendChild(context);
+            const element = binding === "context" ? context : root;
+            element.setAttributeNS(xmlns, "xmlns:p", "");
+
+            const markup = '<plain/><p:item xmlns:p="urn:local"/>';
+            const namespaces = node => Array.from(node.children, child => child.namespaceURI).join(", ");
+            context.innerHTML = markup;
+            println(`${binding} innerHTML: ${namespaces(context)}`);
+
+            const range = xml.createRange();
+            range.selectNodeContents(context);
+            println(`${binding} range: ${namespaces(range.createContextualFragment(markup))}`);
+        }
+    });
+</script>

@@ -1,0 +1,5 @@
+inherited declaration innerHTML: urn:ancestor, urn:default, urn:local, urn:ancestor
+inherited declaration range: urn:ancestor, urn:default, urn:local, urn:ancestor
+local declaration innerHTML: urn:context, urn:default, urn:local, urn:context
+local declaration range: urn:context, urn:default, urn:local, urn:context
+context: urn:element
