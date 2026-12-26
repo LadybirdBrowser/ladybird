@@ -19,6 +19,7 @@
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <LibCore/Forward.h>
+#include <LibGfx/Size.h>
 #include <LibHTTP/Header.h>
 #include <LibScreenCapture/ScreenCaptureTypes.h>
 #include <LibURL/URL.h>
@@ -285,6 +286,7 @@ struct ExtensionTab {
     bool loading { false };
     double zoom { 1 };
     double default_zoom { 1 };
+    Gfx::IntSize size;
     ByteString url;
     ByteString title;
     // Empty if the tab has no favicon.

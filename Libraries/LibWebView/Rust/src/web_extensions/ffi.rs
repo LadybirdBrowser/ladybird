@@ -3340,6 +3340,8 @@ pub struct FfiTab {
     pub loading: bool,
     pub zoom: f64,
     pub default_zoom: f64,
+    pub width: i32,
+    pub height: i32,
     pub url: FfiBytes,
     pub title: FfiBytes,
     /// Empty if the tab has no favicon.
@@ -3384,6 +3386,8 @@ impl FfiTab {
             loading: self.loading,
             zoom: self.zoom,
             default_zoom: self.default_zoom,
+            width: self.width,
+            height: self.height,
             url: &strings.url,
             title: &strings.title,
             fav_icon_url: (!strings.fav_icon_url.is_empty()).then_some(strings.fav_icon_url.as_str()),

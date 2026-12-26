@@ -1,7 +1,7 @@
 // Opens, loads, reloads and closes tabs, with the URLs that the page that embeds this one gives, and reports what it
 // sees of them.
 addEventListener("message", async event => {
-    const { id, first, second, hidden } = event.data;
+    const { id, first, second, hidden, width, height } = event.data;
     const lines = [];
     const report = line => lines.push(line);
     const describe = async promise => {
@@ -51,6 +51,7 @@ addEventListener("message", async event => {
 
     const current = await browser.tabs.getCurrent();
     report(`getCurrent: tab ${typeof current.id}, url ${"url" in current ? "seen" : "hidden"}`);
+    report(`tab size matches the viewport: ${current.width === width && current.height === height}`);
     const activeTabs = await browser.tabs.query({ active: true, currentWindow: true });
     report(`active in the current window: ${current.active}, ${activeTabs.some(each => each.id === current.id)}`);
 
@@ -129,6 +130,12 @@ addEventListener("message", async event => {
     const zooms = [await browser.tabs.getZoom(zoomTab.id)];
     for (const zoom of [1.5, 0]) {
         await browser.tabs.setZoom(zoomTab.id, zoom);
+        if (zoom === 1.5) {
+            const zoomed = await browser.tabs.get(zoomTab.id);
+            report(
+                `zoom keeps the tab size: ${zoomed.width > 0 && zoomed.width === zoomTab.width && zoomed.height === zoomTab.height}`
+            );
+        }
         zooms.push(await browser.tabs.getZoom(zoomTab.id));
     }
     report(`zoom: ${zooms}, out of range: ${await describe(browser.tabs.setZoom(zoomTab.id, 9))}`);
