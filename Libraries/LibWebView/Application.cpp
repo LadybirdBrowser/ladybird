@@ -1046,6 +1046,26 @@ ErrorOr<NonnullRefPtr<Extension>, String> Application::load_extension_with_new_i
     return extension;
 }
 
+ErrorOr<void, String> Application::disable_extension(StringView id)
+{
+    // Capture the manifest while the extension is still loaded.
+    auto info = management_info(id);
+    TRY(unload_extension(id));
+    if (info.has_value()) {
+        info->set("enabled"sv, false);
+        info->set("disabledReason"sv, "unknown"sv);
+        fire_management_event("management.onDisabled"_string, move(info));
+    }
+    return {};
+}
+
+ErrorOr<void, String> Application::enable_extension_for_testing(StringView id)
+{
+    auto extension = TRY(m_extension_registry->load_again(id));
+    did_load_extension(extension, ExtensionLoadEvent::Enabled);
+    return {};
+}
+
 ErrorOr<void, String> Application::unload_extension(StringView id)
 {
     auto extension = m_extension_registry->find_by_id(id);
@@ -1250,8 +1270,12 @@ void Application::did_load_extension(NonnullRefPtr<Extension> const& extension, 
     }
     ExtensionWebRequests::listeners_may_have_changed();
     extensions_did_change();
-    if (!m_loads_extensions_at_start && event == ExtensionLoadEvent::Installed)
+    if (m_loads_extensions_at_start)
+        return;
+    if (event == ExtensionLoadEvent::Installed)
         fire_management_event("management.onInstalled"_string, management_info(extension->id()));
+    else if (event == ExtensionLoadEvent::Enabled)
+        fire_management_event("management.onEnabled"_string, management_info(extension->id()));
 }
 
 // NB: The user is told what went wrong in one short sentence. The details, which may name paths and IDs, go to the
@@ -1525,9 +1549,9 @@ void Application::set_installed_extension_enabled(StringView id, bool enabled)
         return;
     }
     if (change.value() == InstalledExtensionChange::LoadNow)
-        load_installed_extension(id, "Couldn’t start extension"_string, ExtensionLoadEvent::None);
+        load_installed_extension(id, "Couldn’t start extension"_string, ExtensionLoadEvent::Enabled);
     else if (change.value() == InstalledExtensionChange::UnloadNow)
-        (void)unload_extension(id);
+        (void)disable_extension(id);
 }
 
 void Application::allow_unsigned_extensions_setting_changed(Badge<ApplicationSettingsObserver>)
@@ -1539,7 +1563,7 @@ void Application::allow_unsigned_extensions_setting_changed(Badge<ApplicationSet
     Core::deferred_invoke([this] {
         auto ids = m_extension_registry->disable_blocked_unsigned();
         for (auto const& id : ids)
-            (void)unload_extension(id);
+            (void)disable_extension(id);
         ExtensionsUI::installed_extensions_changed();
     });
 }

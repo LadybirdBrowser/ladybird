@@ -153,6 +153,8 @@ public:
     // extension that is not loaded. Its pages in frames of other pages stay, as do its content scripts in their
     // documents, but none of them can use its API any more. Its UUID and the storage it keeps stay.
     ErrorOr<void, String> unload_extension(StringView id);
+    ErrorOr<void, String> disable_extension(StringView id);
+    ErrorOr<void, String> enable_extension_for_testing(StringView id);
     ErrorOr<NonnullRefPtr<Extension>, String> forget_extension_and_load_again_for_testing(StringView id);
     // Unloads the extension with the ID and loads it again from where it loaded, as runtime.reload() asks.
     ErrorOr<void, String> reload_extension(StringView id);
@@ -715,6 +717,7 @@ private:
     enum class ExtensionLoadEvent {
         None,
         Installed,
+        Enabled,
     };
     void did_load_extension(NonnullRefPtr<Extension> const&, ExtensionLoadEvent = ExtensionLoadEvent::None);
     void load_installed_extension(StringView id, String const& error_title, ExtensionLoadEvent);

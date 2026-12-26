@@ -1183,8 +1183,8 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(extension ? extension->uninstall_url().value_or({}) : "No loaded extension has the ID"_string);
             return;
         }
-        if (action == "unload"sv) {
-            auto result = Application::the().unload_extension(argument);
+        if (action.is_one_of("unload"sv, "enable"sv)) {
+            auto result = action == "unload"sv ? Application::the().disable_extension(argument) : Application::the().enable_extension_for_testing(argument);
             answer(result.is_error() ? result.release_error() : String {});
             return;
         }

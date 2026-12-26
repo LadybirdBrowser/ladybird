@@ -25,10 +25,16 @@
         await listed();
         await internals.unloadExtension(id);
         println(`gone from getAll: ${(await listed()) === null}`);
+        await internals.enableExtension(id);
+        println(`listed again: ${(await listed())?.id === id}`);
         for (const event of events()) {
             println(`${event.name}: ${event.info.name}, ${event.info.version}, ${event.info.permissions}, ${event.info.installType}`);
-            println(`same as getAll: ${JSON.stringify(event.info) === JSON.stringify(info)}`);
+            if (event.name === "onDisabled")
+                println(`disabled: ${!event.info.enabled}, reason: ${event.info.disabledReason}`);
+            else
+                println(`same as getAll: ${JSON.stringify(event.info) === JSON.stringify(info)}`);
         }
+        await internals.unloadExtension(id);
         await internals.unloadExtension(observer);
     });
 </script>
