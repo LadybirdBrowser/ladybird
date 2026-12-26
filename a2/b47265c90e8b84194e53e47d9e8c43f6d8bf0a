@@ -1,0 +1,15 @@
+Ladybird emits the edges of a span whose space collapses before the
+edges of its empty sibling. Blink builds the level list in logical
+order in LogicalLineBuilder::BidiReorder. Gecko walks sibling frames
+in BidiLineData before BidiEngine::ReorderVisual. WebKit collects run
+levels in computedVisualOrder before calling ubidi_reorderVisual.
+
+With 20px end margins, Ladybird, Chrome 159.0.8154.113, WebKit 26.5
+and Firefox 162.0.2 placed the two spans 0px and 20px from the start
+of the line, in LTR and RTL, when the first span held a space and an
+absolutely positioned box. With a 10px float in place of that box,
+they placed the spans at 10px and 30px.
+
+With an empty span there, WebKit gives the first RTL span a width of
+20px in a 100px line, and places both left edges at 80px. The others
+put zero-width spans at 100px and 80px.
