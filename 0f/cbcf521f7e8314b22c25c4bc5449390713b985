@@ -1,0 +1,8 @@
+Ladybird applies the unitless-length quirk only to properties that
+opt in. Blink’s ShouldAcceptUnitlessLength() checks UnitlessQuirk,
+Gecko’s parse_quirky() takes AllowQuirks and WebKit checks
+CSSProperty::acceptsQuirkyLength().
+
+In the supplied runs, Chrome 159, Firefox 151 and WebKit 26.5 rejected a
+unitless page size and bleed, kept a unitless page margin as pixels and
+threw SyntaxError for the unitless length in registerProperty().
