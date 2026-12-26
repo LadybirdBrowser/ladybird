@@ -14,6 +14,7 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/ExtensionPlaces.h>
+#include <LibWebView/HistoryStore.h>
 #include <LibWebView/NotificationBackend.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/Bookmarks.h>
@@ -410,6 +411,35 @@ void HubConnection::extension_history_search(WebView::ExtensionHistorySearch sea
     });
 }
 
+bool HubConnection::record_history_visit(WebView::ExtensionHistoryVisit const& visit)
+{
+    auto recorded = Application::history_store().record_visit(visit.url, visit.title, visit.time, visit.transition);
+    if (!recorded.entry.has_value())
+        return false;
+    async_history_page_visited(WebView::ExtensionPlaces::history_page(*recorded.entry), recorded.title_changed);
+    return true;
+}
+
+void HubConnection::extension_add_history_visit(WebView::ExtensionHistoryVisit visit, IPC::Reply<bool> reply)
+{
+    reply(record_history_visit(visit));
+}
+
+bool HubConnection::remove_history_entry(URL::URL const& url)
+{
+    // NB: What was typed to reach a bookmarked page stays, so the omnibox keeps offering it.
+    auto remove_engagements = Application::bookmark_store().is_bookmarked(url) ? WebView::RemoveHistoryEntryEngagements::No : WebView::RemoveHistoryEntryEngagements::Yes;
+    auto result = Application::history_store().remove_entry_for_url(url, remove_engagements);
+    if (result == WebView::HistoryStore::Removal::Removed)
+        async_history_pages_removed(false, Vector<String> { url.serialize(URL::ExcludeFragment::Yes) });
+    return result != WebView::HistoryStore::Removal::Failed;
+}
+
+void HubConnection::extension_remove_history_entry(URL::URL url, IPC::Reply<bool> reply)
+{
+    reply(remove_history_entry(url));
+}
+
 // NB: Extensions get only the closed tabs of windows that are not private, and only those that were closed alone, as
 //     the sessions API gives no closed windows.
 void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
@@ -458,20 +488,6 @@ void HubConnection::extension_restore_closed_tab(Optional<u64> closed_tab_id, IP
 }
 
 // NB: Extensions see no favicons of bookmarks, so the items go without them.
-bool HubConnection::record_history_visit(WebView::ExtensionHistoryVisit const& visit)
-{
-    auto recorded = Application::history_store().record_visit(visit.url, visit.title, visit.time, visit.transition);
-    if (!recorded.entry.has_value())
-        return false;
-    async_history_page_visited(WebView::ExtensionPlaces::history_page(*recorded.entry), recorded.title_changed);
-    return true;
-}
-
-void HubConnection::extension_add_history_visit(WebView::ExtensionHistoryVisit visit, IPC::Reply<bool> reply)
-{
-    reply(record_history_visit(visit));
-}
-
 void HubConnection::extension_bookmarks_read(IPC::Reply<String> reply)
 {
     reply(Application::bookmark_store().serialize_items().serialized());

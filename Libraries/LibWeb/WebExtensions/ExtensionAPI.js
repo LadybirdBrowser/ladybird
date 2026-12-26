@@ -4193,6 +4193,11 @@
                     },
                     nothing
                 ),
+                deleteUrl: historyFunction(
+                    "deleteUrl",
+                    args => [queryObject(args, "history.deleteUrl", ["url"], "details").url],
+                    nothing
+                ),
                 onVisited: onHistoryVisited.event,
                 onTitleChanged: onHistoryTitleChanged.event,
                 onVisitRemoved: onHistoryVisitRemoved.event,

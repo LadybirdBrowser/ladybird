@@ -35,6 +35,7 @@ public:
     static HubConnection* the_if_connected();
 
     bool record_history_visit(WebView::ExtensionHistoryVisit const&);
+    bool remove_history_entry(URL::URL const&);
 
     // The Hub has answered initialize(), so from now on the UI cannot go on without it.
     void did_initialize(Optional<URL::URL> new_tab_page_override);
@@ -156,6 +157,7 @@ private:
     virtual void extension_idle_time(IPC::Reply<u64> reply) override;
     virtual void extension_history_search(WebView::ExtensionHistorySearch search, IPC::Reply<Vector<WebView::ExtensionHistoryPage>> reply) override;
     virtual void extension_add_history_visit(WebView::ExtensionHistoryVisit visit, IPC::Reply<bool> reply) override;
+    virtual void extension_remove_history_entry(URL::URL url, IPC::Reply<bool> reply) override;
     virtual void extension_bookmarks_read(IPC::Reply<String> reply) override;
     virtual void extension_read_closed_tabs(IPC::Reply<String> reply) override;
     virtual void extension_restore_closed_tab(Optional<u64> closed_tab_id, IPC::Reply<Optional<String>, u64> reply) override;

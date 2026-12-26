@@ -60,6 +60,7 @@ void handle_request(Extension const&, ExtensionAPIReply reply, StringView namesp
 struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Vector<ExtensionHistoryPage>>)>)> search_history;
     Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;
+    Function<void(URL::URL const&, Function<void(IPC::ReplyOr<bool>)>)> remove_history_entry;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
     Function<void(Optional<u64> closed_tab_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_tab;
