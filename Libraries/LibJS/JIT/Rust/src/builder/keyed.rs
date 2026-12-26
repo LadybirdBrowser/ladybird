@@ -574,6 +574,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let Some(feedback) = self.call_feedback(call_feedback) else {
             return Ok(None);
         };
+        let forwarded = self.snapshot.optional(feedback.forwarded);
         let (object, key) = match (arguments, feedback.monomorphic_intrinsic()) {
             ([key], Some((target, Intrinsic::ObjectPrototypeHasOwnProperty))) => {
                 self.check_callee(callee, target)?;
@@ -581,12 +582,12 @@ impl<'a> GraphBuilder<'a, '_> {
             }
             // NB: `Function.prototype.call` forwarding to hasOwnProperty.
             ([object, key], Some((call, Intrinsic::FunctionPrototypeCall)))
-                if feedback.forwarded.is_some_and(|forwarded| {
+                if forwarded.is_some_and(|forwarded| {
                     forwarded.forwarding == Forwarding::Call
                         && forwarded.target_intrinsic == Some(Intrinsic::ObjectPrototypeHasOwnProperty)
                 }) =>
             {
-                let forwarded = feedback.forwarded.expect("checked above");
+                let forwarded = forwarded.expect("checked above");
                 self.check_callee(callee, call)?;
                 self.check_callee(this_value, forwarded.target)?;
                 (*object, *key)

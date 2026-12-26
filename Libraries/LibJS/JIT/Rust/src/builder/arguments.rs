@@ -383,7 +383,7 @@ impl<'a> GraphBuilder<'a, '_> {
         } else {
             let forwarded_slice = self
                 .call_feedback(*call_feedback)
-                .and_then(|feedback| feedback.forwarded)
+                .and_then(|feedback| self.snapshot.optional(feedback.forwarded))
                 .filter(|forwarded| forwarded.target_intrinsic == Some(Intrinsic::ArrayPrototypeSlice));
             let Some(forwarded_slice) = forwarded_slice else {
                 return Ok(None);

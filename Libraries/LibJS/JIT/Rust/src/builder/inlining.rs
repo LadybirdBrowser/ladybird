@@ -64,6 +64,7 @@ use crate::snapshot::ConstructTarget;
 use crate::snapshot::Forwarding;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
+use crate::snapshot::Snapshot;
 use crate::snapshot::SuperConstructTarget;
 use crate::snapshot::call_feedback_flags;
 use ak::Zone;
@@ -668,7 +669,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let is_construct = matches!(instruction, Instruction::CallConstruct { .. });
         let call = GenericCall {
             native: feedback
-                .and_then(|feedback| feedback.native_call_of_generic_call())
+                .and_then(|feedback| feedback.native_call_of_generic_call(self.snapshot))
                 .filter(|(_, call_function)| !is_construct || call_function.is_none()),
             intrinsic: feedback
                 .filter(|_| !is_construct)
@@ -789,7 +790,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             self.embed(function);
             return Ok(None);
         }
-        let Some(target) = feedback.direct_call else {
+        let Some(target) = self.snapshot.optional(feedback.direct_call) else {
             return self.try_direct_call_of_constant(instruction);
         };
         // NB: The index of an environment template is one in the list of the
@@ -909,8 +910,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         else {
             return Ok(None);
         };
-        let Some(native) = feedback
-            .forwarded
+        let Some(native) = self
+            .snapshot
+            .optional(feedback.forwarded)
             .filter(|forwarded| forwarded.forwarding == Forwarding::Call)
             .and_then(|forwarded| forwarded.native_call)
             .filter(|native| native.entry.is_some())
@@ -1386,7 +1388,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             let callback = self
                 .call_feedback(*call_feedback)
                 .filter(|feedback| feedback.inline_executable == Some(index))
-                .and_then(|feedback| forwarded_callback(&feedback));
+                .and_then(|feedback| forwarded_callback(self.snapshot, &feedback));
             let call = call_site(self, index, callback);
             if let Some(flow) = self.inline_call(call)? {
                 return Ok(Some(flow));
@@ -1418,14 +1420,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         if let Some(index) = feedback.inline_executable {
             let closures = feedback.flags & call_feedback_flags::POLYMORPHIC != 0;
-            return checked_call(self, index, closures, forwarded_callback(&feedback));
+            return checked_call(self, index, closures, forwarded_callback(self.snapshot, &feedback));
         }
-        if feedback.forwarded.is_none()
+        if feedback.forwarded.is_empty()
             && let Some(flow) = self.try_inline_constant_callee(instruction)?
         {
             return Ok(Some(flow));
         }
-        let Some(forwarded) = feedback.forwarded else {
+        let Some(forwarded) = self.snapshot.optional(feedback.forwarded) else {
             return Ok(None);
         };
         let Some(index) = forwarded.inline_executable else {
@@ -3039,9 +3041,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 /// The callback a call of a builtin that takes callbacks passed it, which such builtins record as forwarded calls, as
 /// the feedback of a call site whose single callee it is: the builtin's calls of its callback are built like the calls
 /// of such a site. Callbacks that were closures of one function are its callees like those of a site that saw them.
-fn forwarded_callback(feedback: &CallFeedbackSnapshot) -> Option<CallFeedbackSnapshot> {
-    let forwarded = feedback
-        .forwarded
+fn forwarded_callback(snapshot: &Snapshot, feedback: &CallFeedbackSnapshot) -> Option<CallFeedbackSnapshot> {
+    let forwarded = snapshot
+        .optional(feedback.forwarded)
         .filter(|forwarded| forwarded.forwarding == Forwarding::Callback)?;
     let closures = feedback.flags & call_feedback_flags::FORWARDED_CLOSURES != 0;
     Some(CallFeedbackSnapshot {

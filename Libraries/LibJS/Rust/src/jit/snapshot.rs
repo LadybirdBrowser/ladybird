@@ -572,6 +572,7 @@ impl SnapshotBuilder<'_> {
             let prototype_property = prototype_property_object(&entry);
             let accessor_function = entry_accessor_function(&entry).map(|function| {
                 let cell = self.cell(function);
+                let direct_call = self.method_direct_call(function.upcast::<Object>());
                 AccessorFunctionSnapshot {
                     function: cell,
                     intrinsic: intrinsic_of(self.vm, Some(Value::from_object(function.upcast::<Object>()).as_cell())),
@@ -580,9 +581,10 @@ impl SnapshotBuilder<'_> {
                         caller,
                     ),
                     native: self.native_accessor_target(function, cell),
-                    direct_call: self.method_direct_call(function.upcast::<Object>()),
+                    direct_call: self.snapshot.add_optional(direct_call),
                 }
             });
+            let prototype_property_direct_call = prototype_property.and_then(|object| self.method_direct_call(object));
             let row = PropertyCacheEntrySnapshot {
                 entry_type,
                 property_offset: entry.property_offset,
@@ -608,7 +610,7 @@ impl SnapshotBuilder<'_> {
                 prototype_property_inline_executable: prototype_property.and_then(|object| {
                     self.inline_executable_index(Some(Value::from_object(object).as_cell()), caller)
                 }),
-                prototype_property_direct_call: prototype_property.and_then(|object| self.method_direct_call(object)),
+                prototype_property_direct_call: self.snapshot.add_optional(prototype_property_direct_call),
                 // NB: Watching a slot allocates, which collects no garbage while the snapshot is taken. Slots
                 //     replaced while watched are checked instead, as invalidated code learns nothing, while the
                 //     check learns from its exit.
@@ -634,7 +636,7 @@ impl SnapshotBuilder<'_> {
             kind,
             entries: self.snapshot.end(entries),
             primitive_method,
-            proxy_get: None,
+            proxy_get: List::empty(),
         }
     }
 
@@ -1019,7 +1021,7 @@ impl SnapshotBuilder<'_> {
             bound_arguments_start: 0,
             bound_argument_count: 0,
             native_call: None,
-            direct_call: None,
+            direct_call: List::empty(),
         };
         if forwarding == Forwarding::Callback {
             self.describe_callback(&mut snapshot, call, target, caller);
@@ -1071,7 +1073,8 @@ impl SnapshotBuilder<'_> {
         if let Some(function) = ecmascript_function(Some(target))
             .filter(|function| function.can_inline_call() && !function.function_environment_needed())
         {
-            snapshot.direct_call = Some(self.direct_call_target_snapshot(function, None, closures));
+            let target = self.direct_call_target_snapshot(function, None, closures);
+            snapshot.direct_call = self.snapshot.add(&[target]);
         } else if !closures && let Some((function, entry)) = native_function_call_target(self.vm, target, caller.realm)
         {
             snapshot.native_call = Some(NativeCallTarget {
@@ -1392,7 +1395,8 @@ impl SnapshotBuilder<'_> {
                 snapshot.construct = self.construct_target(target, entry);
             }
             if target.is_some() && !foreign_builtin && flags & call_feedback_flags::FORWARDED_POLYMORPHIC == 0 {
-                snapshot.forwarded = self.forwarded_call(call, entry);
+                let forwarded = self.forwarded_call(call, entry);
+                snapshot.forwarded = self.snapshot.add_optional(forwarded);
             }
         }
         // NB: The environment of a direct call's function environment is the target's, so closures with their own
@@ -1401,7 +1405,8 @@ impl SnapshotBuilder<'_> {
             && let Some(environment) = self.direct_call_environment(function)
             && !(closures && environment.is_some())
         {
-            snapshot.direct_call = Some(self.direct_call_target_snapshot(function, environment, closures));
+            let target = self.direct_call_target_snapshot(function, environment, closures);
+            snapshot.direct_call = self.snapshot.add(&[target]);
         } else if let Some((function, entry)) = native_call_target(self.vm, call, entry.realm) {
             snapshot.native_call = Some(NativeCallTarget {
                 function: self.cell(function),
@@ -1517,7 +1522,8 @@ impl SnapshotBuilder<'_> {
         let property_caches = self.snapshot.begin();
         for cache in executable.property_lookup_caches() {
             let mut row = self.property_cache(cache, entry, construct_this_shape, &primitive_prototypes);
-            row.proxy_get = self.proxy_get(executable, cache);
+            let proxy_get = self.proxy_get(executable, cache);
+            row.proxy_get = self.snapshot.add_optional(proxy_get);
             self.snapshot.push(row);
         }
         let property_caches = self.snapshot.end(property_caches);

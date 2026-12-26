@@ -237,7 +237,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(index) = entry.prototype_property_inline_executable {
                     self.inlinable_functions.insert(bits, index);
                 }
-                if let Some(target) = entry.prototype_property_direct_call {
+                if let Some(target) = self.snapshot.optional(entry.prototype_property_direct_call) {
                     self.direct_call_functions.insert(bits, target);
                 }
                 // NB: While the watchpoint set is valid, the prototype holds
@@ -511,7 +511,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// The ECMAScript function `entries` all call as an accessor, if code may check for it and call it directly.
     fn directly_callable_accessor(&self, entries: &[CacheEntry]) -> Option<DirectCallTarget> {
-        let target = entries[0].accessor_function?.direct_call?;
+        let target = self.snapshot.optional(entries[0].accessor_function?.direct_call)?;
         // NB: The runtime calls ECMAScript functions of another realm (see `RuntimeOffsets::vm_current_realm`).
         (target.function.realm == self.runtime.realm && self.calls_known_accessor(entries)).then_some(target)
     }
@@ -568,7 +568,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     ) -> Result<bool, CompileFailure> {
         let get = self.snapshot[self.function.executable.property_caches]
             .get(cache as usize)
-            .and_then(|cache| cache.proxy_get);
+            .and_then(|cache| self.snapshot.optional(cache.proxy_get));
         let Some(get) = get else {
             return Ok(false);
         };

@@ -2474,8 +2474,9 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: `builtin.call(receiver, ...arguments)` calls the builtin with the first argument as its `this` value and
         //     the other arguments, which the code checks the callee and its `this` value are.
         let through_call = feedback.function_prototype_call_target().and_then(|call_function| {
-            let forwarded = feedback
-                .forwarded
+            let forwarded = self
+                .snapshot
+                .optional(feedback.forwarded)
                 .filter(|forwarded| forwarded.forwarding == Forwarding::Call)?;
             Some((
                 call_function,
