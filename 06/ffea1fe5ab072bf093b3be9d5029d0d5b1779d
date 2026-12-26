@@ -1,0 +1,11 @@
+Ladybird’s hit testing looks at an element’s visibility and
+pointer-events, but never at its opacity, for inline boxes
+and text as for any other box.
+
+Blink does the same, in LayoutObject::VisibleToHitTestRequest(), and
+so does WebKit, in RenderElement::visibleToHitTesting(). Gecko checks
+visibility and pointer-events in nsIFrame::GetCompositorHitTestInfo(),
+and skips a stacking context with zero opacity only when it paints.
+That’s from reading their source. When run, Chrome 159, Firefox
+151 and WebKit 26.5 gave the same answers as Ladybird in all
+14 cases of opacity-zero.html.
