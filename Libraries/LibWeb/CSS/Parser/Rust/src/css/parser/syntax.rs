@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_tokenizer::tokenize_for_parser;
+use crate::css::css_tokenizer::{TokenizerInput, filter_code_points, tokenize_for_parser};
 use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::parser::arbitrary_substitution::{
     SubstitutionFunctionsPresence, collect_arbitrary_substitution_function_presence, declaration_value_is_valid,
@@ -12,6 +12,7 @@ use crate::css::parser::arbitrary_substitution::{
 use crate::css::parser::color_parser::parse_color_value;
 use crate::css::parser::component_value::{ComponentValue, consume_a_list_of_component_values};
 use crate::css::parser::images_gradients_parser::parse_image_value;
+use crate::css::parser::lexer::{Kind, Lexer, flag};
 use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::transforms_effects_parser::{parse_transform, parse_transform_function};
 use crate::css::parser::value_parser::{
@@ -244,10 +245,27 @@ fn parse_component(
 
 // https://drafts.csswg.org/css-values-5/#typedef-syntax
 pub(crate) fn parse_syntax(source: &[u16], limit_ident_to_custom_ident: bool) -> Option<SyntaxNode> {
-    let values = consume_a_list_of_component_values(tokenize_for_parser(
-        crate::css::css_tokenizer::TokenizerInput::Utf16(source),
-    ))
-    .ok()?;
+    // INTEROP: Firefox and WebKit skip comments only before a literal identifier in a registered syntax.
+    //          Check their positions before converting the syntax to component values, which discard comments.
+    if limit_ident_to_custom_ident && source.contains(&u16::from(b'/')) {
+        let filtered = filter_code_points(TokenizerInput::Utf16(source));
+        let TokenizerInput::Utf16(units) = filtered.as_input() else {
+            unreachable!();
+        };
+        let mut lexer = Lexer::new(units);
+        let mut at_start_of_component = true;
+        loop {
+            let token = lexer.next();
+            if token.has(flag::COMMENT_BEFORE) && !(at_start_of_component && token.kind == Kind::Ident) {
+                return None;
+            }
+            if token.kind == Kind::EndOfFile {
+                break;
+            }
+            at_start_of_component = token.kind == Kind::Delim && units[token.start as usize] == u16::from(b'|');
+        }
+    }
+    let values = consume_a_list_of_component_values(tokenize_for_parser(TokenizerInput::Utf16(source))).ok()?;
     parse_syntax_values(&values, limit_ident_to_custom_ident)
 }
 
@@ -391,10 +409,7 @@ fn parse_node(context: &ParseContext, syntax: &SyntaxNode, tokens: &mut TokenStr
 
 // https://drafts.csswg.org/css-values-5/#parse-with-a-syntax
 pub fn parse_with_syntax(context: &ParseContext, source: &[u16], syntax: &SyntaxNode) -> Option<StyleValueData> {
-    let values = consume_a_list_of_component_values(tokenize_for_parser(
-        crate::css::css_tokenizer::TokenizerInput::Utf16(source),
-    ))
-    .ok()?;
+    let values = consume_a_list_of_component_values(tokenize_for_parser(TokenizerInput::Utf16(source))).ok()?;
     parse_with_syntax_component_values(context, &values, syntax, Some(source))
 }
 

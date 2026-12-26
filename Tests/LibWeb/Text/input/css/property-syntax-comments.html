@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        let id = 0;
+        for (const [syntax, initialValue] of [
+            ["/**/*", "foo"],
+            ["*/*", "foo"],
+            ["<length>/**/", "1px"],
+            ["</**/length>", "1px"],
+            ["<length>/**/+", "1px 2px"],
+            ["<length>/* comment */#", "1px, 2px"],
+            ["foo/**/|bar", "foo"],
+            ["/**/foo", "foo"],
+            ["foo | /**/ bar", "bar"],
+            ["/**/<length>", "1px"],
+            ["foo | /**/<length>", "1px"],
+            ["<length> | auto", "auto"],
+            ["<length>+", "1px 2px"],
+            [String.raw`a\/\*`, String.raw`a\/\*`],
+        ]) {
+            const name = `--test-${id++}`;
+            sheet.replaceSync(`@property ${name} {
+                syntax: /**/ ${JSON.stringify(syntax)} /**/;
+                inherits: false;
+                initial-value: ${initialValue};
+            }`);
+            let result = "valid";
+            try {
+                CSS.registerProperty({ name, syntax, inherits: false, initialValue });
+            } catch (error) {
+                result = error.name;
+            }
+            println(`${syntax}: ${sheet.cssRules.length}, ${result}`);
+        }
+    });
+</script>
