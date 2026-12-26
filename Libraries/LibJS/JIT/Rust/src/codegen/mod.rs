@@ -381,7 +381,7 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     deferred_direct_calls: ZoneVec<'a, call::DeferredDirectCall<'a>>,
     deferred_allocations: ZoneVec<'a, allocation::DeferredAllocation<'a>>,
     deferred_storage_growths: ZoneVec<'a, named_storage::DeferredStorageGrowth>,
-    deferred_equality_calls: ZoneVec<'a, (NodeId, Label, Label)>,
+    deferred_equality_calls: ZoneVec<'a, (NodeId, Label, ComparisonUse)>,
     /// The `LoadElementsCapacity` nodes, with where they go without storage and where they go on.
     deferred_missing_elements: ZoneVec<'a, (NodeId, Label, Label)>,
     deferred_large_conversions: ZoneVec<'a, (NodeId, Label, Label)>,
@@ -426,6 +426,10 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     /// emitted, which the probe branches to itself where it finds nothing
     /// (see `fused_probe_branch()`).
     fused_probe_failure: Option<Label>,
+    /// The targets of the branch on the result of the comparison being
+    /// emitted, if the comparison goes to them itself (see
+    /// `fused_comparison_branch()`).
+    fused_comparison: Option<(BlockId, BlockId)>,
     /// The no-ops of `AssumeValid` nodes, with the exits that the jumps
     /// replacing them go to once the code is invalidated.
     invalidation_points: ZoneVec<'a, (usize, Label)>,
@@ -581,6 +585,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         spare_bytes: ZoneVec::new_in(work),
         invalidation_points: ZoneVec::new_in(work),
         fused_probe_failure: None,
+        fused_comparison: None,
         verify: verify || cfg!(debug_assertions),
         emitting: None,
         requested_temps: work.alloc_slice_from_iter(graph.nodes.iter().map(|_| core::cell::Cell::new(0))),
@@ -843,6 +848,43 @@ fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) ->
         _ => return None,
     };
     (!allocation.is_live_in(failure, probe)).then_some((control, failure, success))
+}
+
+/// What the code of a comparison does with its result.
+#[derive(Clone, Copy)]
+enum ComparisonUse {
+    /// Puts it into its output as a `Repr::Bool`, and goes on at `done`.
+    Value { done: Label },
+    /// Goes to one of these blocks, like the branch it fused with.
+    Branch { if_true: BlockId, if_false: BlockId },
+}
+
+/// For a block that ends in a comparison that goes through several steps and
+/// a branch on its result, which nothing else uses: the targets of the
+/// branch where the result is true and where it is false. The comparison goes
+/// to them itself, without producing a value.
+fn fused_comparison_branch(graph: &Graph, allocation: &Allocation, block: BlockId) -> Option<(BlockId, BlockId)> {
+    let data = graph.block(block);
+    let comparison = *data.body.last()?;
+    let control = data.control?;
+    let Op::Branch {
+        condition: BranchCondition::Bool,
+        if_true,
+        if_false,
+    } = graph.node(control).op
+    else {
+        return None;
+    };
+    let is_comparison = matches!(
+        graph.node(comparison).op,
+        Op::StringsEqual { .. } | Op::StringEqualsValue { .. } | Op::SameValue
+    );
+    (is_comparison
+        && graph.node(control).inputs[0] == comparison
+        && ![if_true, if_false]
+            .iter()
+            .any(|target| allocation.is_live_in(*target, comparison)))
+    .then_some((if_true, if_false))
 }
 
 /// Where control that goes to each block lands: blocks that only jump on, like the edges the builder splits off
@@ -1586,17 +1628,24 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             }
         }
         let fused = fused_probe_branch(self.graph, self.allocation, block);
+        let fused_comparison = fused_comparison_branch(self.graph, self.allocation, block);
         for node in &block_data.body {
             if let Some((_, failure, _)) = fused
                 && Some(node) == block_data.body.last()
             {
                 self.fused_probe_failure = Some(self.label(failure));
             }
+            if Some(node) == block_data.body.last() {
+                self.fused_comparison = fused_comparison;
+            }
             self.emit_node(*node)?;
         }
         if let Some((control, _, success)) = fused {
             self.annotate(CodeAnnotation::Node(control));
             self.jump_to(success);
+            return Ok(());
+        }
+        if fused_comparison.is_some() {
             return Ok(());
         }
         let end_moves = self.allocation.block_end_moves(block);
