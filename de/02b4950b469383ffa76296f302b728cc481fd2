@@ -1,0 +1,17 @@
+Ladybird keeps br and wbr inline regardless of the table role their
+display names. Blink creates LayoutBR and LayoutWordBreak in the
+elements’ CreateLayoutObject() methods. WebKit creates RenderLineBreak
+for both. Gecko’s nsCSSFrameConstructor selects NS_NewBRFrame and
+NS_NewWBRFrame by the element name.
+
+Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 all gave wbr
+zero width across the table displays. Chrome and WebKit broke the
+line at a floated br. With unicode-bidi:plaintext, they also took the
+direction of the text after it from that text alone. Firefox did
+neither. Ladybird follows the HTML newline rule, and the rendering
+test for br and wbr.
+
+On a line with room for both neighbors, Chrome and WebKit kept them
+together across a wbr for every table display. Firefox broke the
+line except with inline-table. Ladybird follows the HTML rule that
+wbr gives a break opportunity, so the line needn’t break.
