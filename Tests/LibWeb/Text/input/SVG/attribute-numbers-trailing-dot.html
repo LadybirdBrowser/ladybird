@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="image">
+    <g id="group"></g>
+    <polyline id="line"/>
+    <filter><feComponentTransfer><feFuncR id="red"/></feComponentTransfer></filter>
+</svg>
+<script>
+    test(() => {
+        for (const number of ["2.", "2.e1", ".5", "2.5e1"]) {
+            group.setAttribute("transform", `scale(${number})`);
+            line.setAttribute("points", `0 0 ${number} 1`);
+            red.setAttribute("tableValues", `${number} 1`);
+            image.setAttribute("viewBox", `0 0 ${number} 4`);
+            const transforms = group.transform.baseVal.numberOfItems;
+            const points = line.points.numberOfItems;
+            const values = red.tableValues.baseVal.numberOfItems;
+            const width = image.viewBox.baseVal.width;
+            println(`${number}: ${transforms} transforms, ${points} points, ${values} values, width ${width}`);
+        }
+    });
+</script>

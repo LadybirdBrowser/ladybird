@@ -1,0 +1,4 @@
+2.: 0 transforms, 0 points, 0 values, width 0
+2.e1: 0 transforms, 0 points, 0 values, width 0
+.5: 1 transforms, 2 points, 2 values, width 0.5
+2.5e1: 1 transforms, 2 points, 2 values, width 25

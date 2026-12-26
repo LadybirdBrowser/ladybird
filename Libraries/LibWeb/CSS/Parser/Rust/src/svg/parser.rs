@@ -103,63 +103,27 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn parse_number(&mut self) -> Result<f32, ()> {
-        let sign = match self.current_ascii() {
-            Some(b'-') => {
-                self.consume();
-                -1.0
-            }
-            Some(b'+') => {
-                self.consume();
-                1.0
-            }
-            _ => 1.0,
-        };
-        Ok(sign * self.parse_nonnegative_number()?)
-    }
-
     // https://svgwg.org/svg2-draft/types.html#syntax
-    // A <number> as CSS defines it, which unlike a number in path data does not allow a dot that is not followed by a digit.
-    pub fn parse_css_number(&mut self) -> Result<f32, ()> {
+    pub fn parse_number(&mut self) -> Result<f32, ()> {
         let start = self.position;
-        let number = self.parse_number()?;
-        let dot = u16::from(b'.');
-        let is_digit = |unit: u16| (u16::from(b'0')..=u16::from(b'9')).contains(&unit);
-        for index in start..self.position {
-            if self.input.code_unit_at(index) == dot
-                && (index + 1 == self.position || !is_digit(self.input.code_unit_at(index + 1)))
-            {
-                return Err(());
-            }
-        }
-        Ok(number)
-    }
-
-    // https://www.w3.org/TR/SVG11/paths.html#PathDataBNF
-    pub(crate) fn parse_nonnegative_number(&mut self) -> Result<f32, ()> {
-        let starts_with_digit = self.current_ascii().is_some_and(|unit| unit.is_ascii_digit());
-        let starts_with_fraction =
-            self.current_ascii() == Some(b'.') && self.ascii_at(1).is_some_and(|unit| unit.is_ascii_digit());
-        if !starts_with_digit && !starts_with_fraction {
-            return Err(());
-        }
-        let start = self.position;
-
-        let mut integer_digits = 0;
-        while self.current_ascii().is_some_and(|unit| unit.is_ascii_digit()) {
-            integer_digits += 1;
+        if matches!(self.current_ascii(), Some(b'+' | b'-')) {
             self.consume();
         }
 
-        let mut fractional_digits = 0;
+        let digits_start = self.position;
+        while self.current_ascii().is_some_and(|unit| unit.is_ascii_digit()) {
+            self.consume();
+        }
         if self.current_ascii() == Some(b'.') {
             self.consume();
+            let fraction_start = self.position;
             while self.current_ascii().is_some_and(|unit| unit.is_ascii_digit()) {
-                fractional_digits += 1;
                 self.consume();
             }
-        }
-        if integer_digits == 0 && fractional_digits == 0 {
+            if self.position == fraction_start {
+                return Err(());
+            }
+        } else if self.position == digits_start {
             return Err(());
         }
 
