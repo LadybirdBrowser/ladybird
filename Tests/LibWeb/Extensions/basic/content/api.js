@@ -42,6 +42,7 @@
         report(`chrome: ${Object.keys(chrome).sort().join(", ")}`);
         report(`getURL: ${browser.runtime.getURL("page.html")}`);
         report(`i18n: ${browser.i18n.getMessage("greeting", "content script")}`);
+        report(`i18n.detectLanguage(): ${await describe(browser.i18n.detectLanguage("123"))}`);
         const acceptLanguages = await browser.i18n.getAcceptLanguages();
         report(`i18n.getAcceptLanguages(): ${acceptLanguages.join() === navigator.languages.join()}`);
         report(
