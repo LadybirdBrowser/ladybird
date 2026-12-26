@@ -982,7 +982,7 @@ impl ShapeParams {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct CachedShape {
     glyphs: GlyphBuffer,
     width: f32,
@@ -1028,6 +1028,12 @@ impl SharedShape {
             trailing_ascii_whitespace_advance,
             requires_context_for_breaks: true,
         }))
+    }
+
+    /// The same shape behind a reference count of its own, for a caller that takes many references to it while other
+    /// threads do the same with theirs.
+    pub fn with_own_reference_count(&self) -> Self {
+        Self(Arc::new(CachedShape::clone(&self.0)))
     }
 
     #[inline]

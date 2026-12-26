@@ -209,6 +209,14 @@ impl PreparedItem {
         }
     }
 
+    /// The same item with a shape that shares no reference count with others (see `SharedShape`).
+    pub(super) fn with_own_shape_reference_count(&self) -> Self {
+        Self {
+            shape: self.shape.as_ref().map(SharedShape::with_own_reference_count),
+            ..self.clone()
+        }
+    }
+
     pub(super) fn offset_in_node(&self) -> usize {
         self.offset_in_node as usize
     }

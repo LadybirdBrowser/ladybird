@@ -2763,7 +2763,15 @@ impl<'pass> InlineContentPreparer<'pass> {
             flags,
         );
         if interior_space {
-            text_context.interior_space = Some((chunk.font_index, chunk.bidi_level, item.clone()));
+            // OPTIMIZATION: Every space of a long text takes a reference to this shape, which threads laying out other
+            //               texts would do as well if it was the one from the shape cache.
+            const CHUNKS_WORTH_A_REFERENCE_COUNT: usize = 64;
+            let item = if text_context.chunks.len() >= CHUNKS_WORTH_A_REFERENCE_COUNT {
+                item.with_own_shape_reference_count()
+            } else {
+                item.clone()
+            };
+            text_context.interior_space = Some((chunk.font_index, chunk.bidi_level, item));
         }
         Some(item)
     }
