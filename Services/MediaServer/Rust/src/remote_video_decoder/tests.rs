@@ -613,19 +613,27 @@ impl DecoderSessionThread {
         }
     }
 
+    // Tests tell the decoder that they created last to misbehave. One that an earlier test dropped can still be decoding.
+    fn was_created_last(&self) -> bool {
+        self.decoder_id + 1 == NEXT_DECODER_ID.load(Ordering::Relaxed)
+    }
+
     fn send_frame(&mut self, frame: Arc<VideoFrame>) {
-        let failures = std::mem::take(&mut *FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap());
-        if !failures.is_empty() {
-            for category in failures {
-                self.server.post(video_decoder_client::messages::DecoderFailed {
-                    decoder_id: self.decoder_id,
-                    generation: self.generation,
-                    error: DecoderError::with_description(category, "A failure sent in place of a frame"),
-                });
+        let may_misbehave = self.was_created_last();
+        if may_misbehave {
+            let failures = std::mem::take(&mut *FAILURES_INSTEAD_OF_THE_NEXT_FRAME.lock().unwrap());
+            if !failures.is_empty() {
+                for category in failures {
+                    self.server.post(video_decoder_client::messages::DecoderFailed {
+                        decoder_id: self.decoder_id,
+                        generation: self.generation,
+                        error: DecoderError::with_description(category, "A failure sent in place of a frame"),
+                    });
+                }
+                return;
             }
-            return;
         }
-        if FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.swap(false, Ordering::SeqCst) {
+        if may_misbehave && FAIL_INSTEAD_OF_SENDING_THE_NEXT_FRAME_AS_ABORTED.swap(false, Ordering::SeqCst) {
             self.fail(DecoderError::with_description(
                 DecoderErrorCategory::Aborted,
                 "A failure that only a media stream reports",
@@ -634,7 +642,7 @@ impl DecoderSessionThread {
         }
         let metadata = VideoFrameMetadata::for_frame(&frame);
         let mut pixels = frame.storage().pixels().duplicate().unwrap();
-        if SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS.swap(false, Ordering::SeqCst) {
+        if may_misbehave && SEND_THE_NEXT_FRAME_WITHOUT_ITS_PIXELS.swap(false, Ordering::SeqCst) {
             pixels = VideoFramePixels::SharedMemory(AnonymousBuffer::create(1).unwrap());
         }
 
@@ -2177,8 +2185,13 @@ fn a_server_that_reports_more_failures_than_frames_submitted_is_treated_as_lost(
     decoder.receive_coded_data(&stream[0], DecodeIntent::Output).unwrap();
     let failures = take_failures(&mut *decoder, DecoderErrorCategory::NeedsResubmission, 2);
     assert_eq!(failures, [DecoderErrorCategory::Corrupted; 2]);
+    // No frame after this one is submitted, since the server could still be decoding it when it is told to fail below,
+    // and would then fail for that frame, which the flush discards.
     let mut next_frame_index = 1;
-    assert_eq!(take_frame(&mut *decoder, &stream, &mut next_frame_index), expected[1]);
+    assert_eq!(
+        take_frame(&mut *decoder, &stream[..2], &mut next_frame_index),
+        expected[1]
+    );
     assert_eq!(SERVER_LAUNCH_COUNT.load(Ordering::SeqCst), launches_before);
 
     decoder.flush();
