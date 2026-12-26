@@ -312,10 +312,21 @@
                 }
             }
 
+            function shortcutHash(extension) {
+                return `#shortcuts/${encodeURIComponent(extension.id)}`;
+            }
+
             function makeRow() {
                 const row = template.content.cloneNode(true).querySelector(".extension");
 
                 row.shortcutForms = new Map();
+                const shortcuts = row.querySelector(".extension-shortcuts");
+                shortcuts.addEventListener("toggle", () => {
+                    // Let a second request for the same extension open this section again.
+                    if (!shortcuts.open && shortcuts.isConnected && location.hash === shortcutHash(row.extension))
+                        history.replaceState(null, "", "about:extensions");
+                });
+
                 const enabled = row.querySelector(".extension-enabled");
                 enabled.addEventListener("change", () =>
                     ladybird.sendMessage("setEnabled", { id: row.extension.id, enabled: enabled.checked })
@@ -401,6 +412,19 @@
                 remove.classList.toggle("hidden", !!extension.fromFolder);
             }
 
+            function showRequestedShortcuts() {
+                const row = [...rows.values()].find(
+                    row => row.shortcutForms.size && location.hash === shortcutHash(row.extension)
+                );
+                if (!row) return;
+                const details = row.querySelector(".extension-shortcuts");
+                details.open = true;
+                row.scrollIntoView({ block: "nearest" });
+                details.querySelector("input").focus();
+            }
+
+            window.addEventListener("hashchange", showRequestedShortcuts);
+            let firstLoad = true;
             let renderTimer = null;
 
             function render(extensions) {
@@ -433,6 +457,11 @@
                     updateRow(row, extension);
                     if (row === next) next = next.nextElementSibling;
                     else extensionsElement.insertBefore(row, next);
+                }
+
+                if (firstLoad) {
+                    firstLoad = false;
+                    showRequestedShortcuts();
                 }
 
                 // NB: A row whose controls are all disabled or hidden, as one removed while it runs, gives the focus to

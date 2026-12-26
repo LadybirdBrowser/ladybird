@@ -1888,6 +1888,16 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    if (namespace_name == "commands"sv && function_name == "openShortcutSettings"sv) {
+        auto opener = sender->navigable.top_level_traversable().view();
+        auto result = ExtensionTabs::open_shortcut_settings(*extension, opener);
+        if (result.is_error())
+            reply(result.release_error(), {});
+        else
+            reply({}, {});
+        return;
+    }
+
     if (namespace_name == "commands"sv) {
         auto answer = Application::extension_registry().command_request(extension->id(), function_name, arguments_json);
         if (answer.is_error()) {

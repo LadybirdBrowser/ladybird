@@ -172,6 +172,9 @@ void when_tab_placed(u64 tab_id, Function<void(ViewImplementation const*)>);
 // FIXME: Show an options page that does not ask to open in a tab as part of about:extensions, rather than in a tab.
 ErrorOr<void, String> open_options_page(Extension const&, Optional<ViewImplementation&> opener);
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands/openShortcutSettings
+ErrorOr<void, String> open_shortcut_settings(Extension const&, Optional<ViewImplementation&> opener);
+
 // The JSON of the tab that the page is part of, as the extension sees it, if the page is part of a tab.
 Optional<String> tab_json_of_page(Extension const&, WebContentPage const&);
 

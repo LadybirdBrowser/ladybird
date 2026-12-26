@@ -21,6 +21,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibThreading/ThreadPool.h>
+#include <LibURL/InternalURLs.h>
 #include <LibURL/Origin.h>
 #include <LibURL/Parser.h>
 #include <LibUnicode/Locale.h>
@@ -1403,49 +1404,67 @@ Vector<u64> tab_ids(IsPrivate is_private)
     return ids;
 }
 
-ErrorOr<void, String> open_options_page(Extension const& extension, Optional<ViewImplementation&> opener)
+static ErrorOr<void, String> open_settings_page(URL::URL const& url, Optional<ViewImplementation&> opener)
 {
-    auto url = extension.options_url();
-    if (!url.has_value())
-        return "The extension has no options page"_string;
     // NB: The call answers once the UI was asked to show the tab, as another tab may be shown before this one is.
     // NB: The tab may be the current tab of a window behind the one that the user asked from, which comes forward too.
     auto show = [](ViewImplementation& view) {
         if (view.on_activate_tab_and_window)
             view.on_activate_tab_and_window();
     };
-    // NB: The tab that was opened last for the options page of each extension, which may still load it.
+    // The last tab opened for each URL, which may still be loading it.
     static NeverDestroyed<HashMap<String, WeakPtr<ViewImplementation>>> opened_tabs;
-    // INTEROP: A tab that shows the options page already is shown, rather than another one opened.
+    // INTEROP: Show a tab that already has the settings page open.
     // NB: That is any tab, also one that the UI did not report in a window yet, as one opened by the call before.
-    // NB: Only a tab as private as the opener counts, so that the options page never brings another kind of window
+    // NB: Only a tab as private as the opener counts, so that the settings page never brings another kind of window
     //     forward.
     auto is_private = opener.has_value() ? opener->is_private() : IsPrivate::No;
+    // An options page can change its own fragment. On about:extensions it identifies the section to focus.
+    auto shortcuts = url.equals(URL::about_extensions(), URL::ExcludeFragment::Yes);
     Optional<ViewImplementation&> showing;
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
-        if (!is_tab(view) || view.is_private() != is_private || !view.url().equals(*url, URL::ExcludeFragment::Yes))
+        if (!is_tab(view) || view.is_private() != is_private || !view.url().equals(url, URL::ExcludeFragment::Yes))
             return IterationDecision::Continue;
         showing = view;
         return IterationDecision::Break;
     });
     if (showing.has_value()) {
+        if (shortcuts && showing->url() != url)
+            showing->load_for_extension(url);
         show(*showing);
         return {};
     }
-    // NB: The tab that was opened for the options page shows about:blank until it loads the page, and also once
-    //     something navigates it there. It loads the options page again, so that it never stays blank.
-    if (auto opened = opened_tabs->get(extension.id()).value_or(nullptr); opened && opened->url() == URL::about_blank() && is_tab(*opened) && opened->is_private() == is_private) {
-        opened->load_for_extension(*url);
+    // NB: The tab that was opened for the settings page shows about:blank until it loads the page, and also once
+    //     something navigates it there. It loads the settings page again, so that it never stays blank.
+    auto key = url.serialize(URL::ExcludeFragment::Yes);
+    if (auto opened = opened_tabs->get(key).value_or(nullptr); opened && opened->url() == URL::about_blank() && is_tab(*opened) && opened->is_private() == is_private) {
+        opened->load_for_extension(url);
         show(*opened);
         return {};
     }
     auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(Web::HTML::ActivateTab::Yes, is_private) : Optional<ViewImplementation&> {};
     if (!view.has_value())
         return "The tab could not be opened"_string;
-    opened_tabs->set(extension.id(), view->make_weak_ptr());
-    view->load_from_browser_ui(*url);
+    opened_tabs->set(move(key), view->make_weak_ptr());
+    view->load_from_browser_ui(url);
     show(*view);
     return {};
+}
+
+ErrorOr<void, String> open_options_page(Extension const& extension, Optional<ViewImplementation&> opener)
+{
+    auto url = extension.options_url();
+    if (!url.has_value())
+        return "The extension has no options page"_string;
+    return open_settings_page(*url, opener);
+}
+
+ErrorOr<void, String> open_shortcut_settings(Extension const& extension, Optional<ViewImplementation&> opener)
+{
+    auto url = URL::about_extensions();
+    auto fragment = MUST(String::formatted("shortcuts/{}", URL::percent_encode(extension.id(), URL::PercentEncodeSet::Component)));
+    url.set_fragment(fragment);
+    return open_settings_page(url, opener);
 }
 
 Optional<String> tab_json(Extension const& extension, ViewImplementation const& view)
