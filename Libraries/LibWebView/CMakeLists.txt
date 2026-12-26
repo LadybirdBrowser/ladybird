@@ -39,6 +39,7 @@ set(SOURCES
     ExtensionCookies.cpp
     ExtensionDownloads.cpp
     ExtensionIdentity.cpp
+    ExtensionIdle.cpp
     ExtensionPlaces.cpp
     ExtensionPopup.cpp
     ExtensionPorts.cpp

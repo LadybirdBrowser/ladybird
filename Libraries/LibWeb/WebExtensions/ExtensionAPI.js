@@ -3335,7 +3335,6 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
-        // NB: A stub. Neither the Hub nor the UI knows how long the user has been idle, so the user is always active.
         if (hasPermission("idle")) {
             function detectionInterval(method, args) {
                 atMostArguments(`idle.${method}`, 1, null, method === "queryState")(args);
@@ -3345,10 +3344,7 @@
                 return seconds;
             }
             api.idle = {
-                queryState: promiseFunction(takesCallbacks, args => {
-                    detectionInterval("queryState", args);
-                    return new PromiseConstructor(resolve => resolve("active"));
-                }),
+                queryState: hubFunctions("idle")("queryState", args => [detectionInterval("queryState", args)]),
                 setDetectionInterval(...args) {
                     detectionInterval("setDetectionInterval", args);
                 },
