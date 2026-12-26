@@ -2154,6 +2154,9 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         }
         bool restored_history = false;
         if (function_name == "duplicate"sv) {
+            // Each extension keeps its own values on a tab, regardless of which one duplicates it.
+            for (auto const& owner : Application::extension_registry().extensions())
+                owner->duplicate_tab_values(action.tab_id, view->view_id());
             auto& source = *view_of_tab(action.tab_id);
             if (!source.deferred_first_load().has_value())
                 restored_history = view->copy_session_history_from(source);
