@@ -1,0 +1,15 @@
+::highlight(default): true ::highlight(default)
+::highlight(DeFaUlt): true ::highlight(DeFaUlt)
+::highlight(inherit): true ::highlight(inherit)
+::highlight(initial): true ::highlight(initial)
+::highlight(unset): true ::highlight(unset)
+::highlight(revert): true ::highlight(revert)
+::highlight(revert-layer): true ::highlight(revert-layer)
+::highlight(revert-rule): true ::highlight(revert-rule)
+::highlight(\69 nherit): true ::highlight(inherit)
+::highlight(mark): true ::highlight(mark)
+::highlight(*): true ::highlight(*)
+::highlight(): false invalid
+::highlight("inherit"): false invalid
+::highlight(inherit mark): false invalid
+::highlight(initial, unset): false invalid

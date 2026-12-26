@@ -1115,10 +1115,8 @@ impl<'a> SelectorParser<'a> {
                 let value = if argument.is_delim(b'*') {
                     PseudoElementValue::Universal
                 } else {
+                    // INTEROP: All major browsers accept any identifier here, including CSS-wide keywords and default.
                     let name = argument.ident().ok_or(())?;
-                    if is_css_wide_keyword(&name) || ascii_eq(&name, "default") {
-                        return Err(());
-                    }
                     PseudoElementValue::Identifiers(Box::new([name.as_slice().into()]))
                 };
                 stream.discard_whitespace();
