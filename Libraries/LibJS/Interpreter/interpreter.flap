@@ -2836,7 +2836,25 @@ handler PutByValue(
                 let indexed_elements = object.indexed_elements;
                 guard indexed_elements != 0 else try_holey_array_slow;
                 guard index < indexed_elements.capacity else try_holey_array_slow;
-                guard indexed_elements[index] is not Value<Empty> else try_holey_array_slow;
+                guard indexed_elements[index] is not Value<Empty> else {
+                    # Filling a hole adds an element, which an array does without anything observing it if it is
+                    # extensible and nothing on its prototype chain has indexed elements or interferes with them.
+                    guard flags has OBJECT_FLAG_HAS_MAGICAL_LENGTH else try_holey_array_slow;
+                    guard flags has OBJECT_FLAG_IS_EXTENSIBLE else try_holey_array_slow;
+                    # The array must have writable length and must not be a proxy target (see array_flags).
+                    guard object.class_bits == 0 else try_holey_array_slow;
+                    # The runtime checks whether the last element fills the last hole.
+                    guard index + 1 < object.indexed_array_like_size else try_holey_array_slow;
+                    let mut prototype = object.shape.prototype;
+                    while prototype != 0 {
+                        guard prototype.indexed_array_like_size == 0 else try_holey_array_slow;
+                        guard prototype.flags lacks OBJECT_FLAG_MAY_INTERFERE else try_holey_array_slow;
+                        prototype = prototype.shape.prototype;
+                    }
+                    record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_HOLE);
+                    indexed_elements[index] = load(src);
+                    dispatch_next;
+                };
                 record_keyed_feedback(keyed_feedback, KEYED_FEEDBACK_INT32_INDEX_HOLEY);
                 indexed_elements[index] = load(src);
                 dispatch_next;
