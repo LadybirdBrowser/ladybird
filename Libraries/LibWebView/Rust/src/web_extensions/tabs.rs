@@ -356,6 +356,13 @@ pub enum Action {
         pinned: Option<(bool, u64)>,
     },
     Ui(UiRequest),
+    /// Change the order in which tabs are selected on close without moving them in the strip.
+    MoveInSuccession {
+        tab_ids: Vec<u64>,
+        reference: Option<u64>,
+        append: bool,
+        insert: bool,
+    },
     /// tabs.remove(): closes the tabs.
     Remove(Vec<u64>),
     /// tabs.detectLanguage() asks the page for the language it uses for translation.
@@ -1236,6 +1243,52 @@ impl TabAccess {
                     pinned,
                 })
             }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
+            ("moveInSuccession", [ids, reference, options]) => {
+                let ids = ids
+                    .as_array()
+                    .filter(|ids| !ids.is_empty())
+                    .ok_or("Expected a non-empty list of tab IDs")?;
+                if ids.len() > MAX_TAB_IDS {
+                    return Err("There are too many tab IDs".to_owned());
+                }
+                let empty = Map::new();
+                let options = properties(options, "options")?.unwrap_or(&empty);
+                let append = optional_bool(options, "append")?.unwrap_or(false);
+                let insert = optional_bool(options, "insert")?.unwrap_or(false);
+                let reference = if reference.is_null() || reference.as_i64() == Some(-1) {
+                    None
+                } else {
+                    Some(tab_id_of(reference)?)
+                };
+
+                // Ignore missing tabs and tabs outside the reference window. Without a reference,
+                // the first existing tab chooses the window.
+                let by_id: HashMap<_, _> = tabs.iter().map(|tab| (tab.id, tab.window_id)).collect();
+                let mut window = reference.and_then(|id| by_id.get(&id));
+                let mut seen = HashSet::new();
+                let mut tab_ids = Vec::new();
+                for id in ids {
+                    let id = tab_id_of(id)?;
+                    if !seen.insert(id) {
+                        return Err("IDs must not occur more than once in tabIds".to_owned());
+                    }
+                    if let Some(tab_window) = by_id.get(&id)
+                        && *window.get_or_insert(tab_window) == tab_window
+                    {
+                        tab_ids.push(id);
+                    }
+                }
+                if (append || insert) && reference.is_some_and(|id| seen.contains(&id)) {
+                    return Err("Value of tabId must not occur in tabIds if append or insert is true".to_owned());
+                }
+                Ok(Action::MoveInSuccession {
+                    tab_ids,
+                    reference: reference.filter(|id| by_id.contains_key(id)),
+                    append,
+                    insert,
+                })
+            }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/move
             ("move", [ids, move_properties]) => {
                 let tab_ids = tab_ids_of(ids)?;
@@ -1512,7 +1565,7 @@ impl TabAccess {
                 "query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage"
                 | "executeScript" | "insertCSS" | "removeCSS" | "discard" | "duplicate" | "goBack" | "goForward"
                 | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings" | "warmup" | "detectLanguage" | "move"
-                | "highlight" | "ungroup" | "hide" | "show",
+                | "moveInSuccession" | "highlight" | "ungroup" | "hide" | "show",
                 _,
             ) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("tabs.{function}() is not supported")),

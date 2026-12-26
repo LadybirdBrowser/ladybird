@@ -1931,6 +1931,20 @@
         return [normalized[0], navigationProperties(normalized[1])];
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
+    // The reference tab can be omitted even when the caller provides options.
+    function successionArguments(args) {
+        const ids = args[0];
+        let reference = args[1];
+        let options = args[2];
+        if (isPlainObject(reference) && options == null) {
+            options = reference;
+            reference = null;
+        }
+        if (options != null) queryObject([options], "tabs.moveInSuccession", ["append", "insert"], "options");
+        return [ids, reference ?? null, options ?? null];
+    }
+
     function normalizeTabQuery(args) {
         return [queryObject(args, "tabs.query", bootstrap.tabQueryKeys)];
     }
@@ -3353,9 +3367,12 @@
             },
             printPreview: notSupported(takesCallbacks, "tabs.printPreview"),
             saveAsPDF: stubFunction(takesCallbacks, () => "not_saved"),
-            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
-            // NB: The browser keeps no successor of a tab, which each tab says with its successorTabId.
-            moveInSuccession: notSupported(isChrome, "tabs.moveInSuccession"),
+            moveInSuccession: tabsFunction(
+                "moveInSuccession",
+                atMostArguments("tabs.moveInSuccession", 3, successionArguments),
+                nothing,
+                isChrome
+            ),
             // NB: The browser has no groups of tabs.
             group: notSupported(takesCallbacks, "tabs.group"),
             ungroup: tabsFunction("ungroup", args => args, nothing, isChrome),

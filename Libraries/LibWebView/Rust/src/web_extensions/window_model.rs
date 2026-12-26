@@ -373,10 +373,45 @@ impl WindowModel {
             .map(|id| (id, self.successors.get(&id).copied()))
     }
 
+    /// Link the given tabs before or after a reference tab. With insert, preserve the surrounding
+    /// chain by redirecting the reference's predecessors or keeping its original successor at the end.
+    pub fn move_in_succession(&mut self, tabs: &[u64], reference: Option<u64>, append: bool, insert: bool) {
+        let mut previous = if append { reference } else { None };
+        let mut next = match (append, insert) {
+            (false, _) => reference,
+            (true, false) => None,
+            (true, true) => reference.and_then(|id| self.successor_of(id)),
+        };
+        for &tab in tabs {
+            // The old successor can itself be one of the tabs being inserted.
+            if append && Some(tab) == next {
+                next = self.successor_of(tab);
+            }
+            self.remove_from_succession(tab);
+            if let Some(previous) = previous {
+                self.set_successor(previous, Some(tab));
+            }
+            previous = Some(tab);
+        }
+        if let Some(last) = previous {
+            if insert
+                && !append
+                && let Some(reference) = reference
+            {
+                self.redirect_predecessors(reference, tabs.first().copied());
+            }
+            self.set_successor(last, next);
+        }
+    }
+
     // Closing a tab or moving it to another window leaves its predecessors pointing to its successor.
     fn remove_from_succession(&mut self, tab_id: u64) {
         let successor = self.successor_of(tab_id);
         self.set_successor(tab_id, None);
+        self.redirect_predecessors(tab_id, successor);
+    }
+
+    fn redirect_predecessors(&mut self, tab_id: u64, successor: Option<u64>) {
         self.successors.retain(|&id, target| {
             if *target != tab_id {
                 return true;

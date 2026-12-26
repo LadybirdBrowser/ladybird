@@ -4272,6 +4272,15 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         };
         match &answer {
             Ok(tabs::Action::Result(json)) => action.string = FfiBytes::from_slice(json.as_bytes()),
+            Ok(tabs::Action::MoveInSuccession {
+                tab_ids,
+                reference,
+                append,
+                insert,
+            }) => {
+                model.move_in_succession(tab_ids, *reference, *append, *insert);
+                action.string = FfiBytes::from_slice(b"null");
+            }
             Err(message) => {
                 action.kind = FfiTabsActionKind::Error;
                 action.string = FfiBytes::from_slice(message.as_bytes());
