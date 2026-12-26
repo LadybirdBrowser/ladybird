@@ -418,6 +418,25 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             request.reply({}, "null"_string);
         };
     };
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/deleteAll
+    if (namespace_name == "history"sv && function_name == "deleteAll"sv) {
+        if (!extension.has_api_permission("history"sv))
+            return reject("The extension does not have the history permission"_string);
+        if (arguments_json != "[]"sv)
+            return reject("Expected no arguments"_string);
+        auto done = begin_history_change();
+        if (s_ui->clear_history) {
+            s_ui->clear_history(move(done));
+        } else if (is_test_mode()) {
+            auto success = history_store_for_testing().remove_entries_accessed_since(UnixDateTime::earliest());
+            if (success)
+                history_pages_removed(true, {});
+            done(success);
+        } else {
+            done(IPC::ReplyError::PeerDisconnected);
+        }
+        return;
+    }
     if (namespace_name == "history"sv && function_name == "deleteUrl"sv) {
         auto url = history_url_to_remove(extension, arguments_json);
         if (url.is_error())

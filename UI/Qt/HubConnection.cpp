@@ -435,6 +435,15 @@ void HubConnection::extension_remove_history_entry(URL::URL url, IPC::Reply<bool
     reply(remove_history_entry(url));
 }
 
+void HubConnection::extension_clear_history(IPC::Reply<bool> reply)
+{
+    // history.deleteAll() clears the visit history, leaving recently closed tabs available to restore.
+    auto success = Application::history_store().remove_entries_accessed_since(UnixDateTime::earliest());
+    if (success)
+        async_history_pages_removed(true, {});
+    reply(success);
+}
+
 // NB: Extensions get only the closed tabs of windows that are not private, and only those that were closed alone, as
 //     the sessions API gives no closed windows.
 void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)

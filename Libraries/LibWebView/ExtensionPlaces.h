@@ -74,6 +74,7 @@ struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Optional<Vector<ExtensionHistoryPage>>>)>)> search_history;
     Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;
     Function<void(URL::URL const&, Function<void(IPC::ReplyOr<bool>)>)> remove_history_entry;
+    Function<void(Function<void(IPC::ReplyOr<bool>)>)> clear_history;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
