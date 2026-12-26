@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::rc::Rc;
 
@@ -184,6 +184,15 @@ struct Limits {
     maximum_disk_cache_entry_size: i64,
 }
 
+/// How many cache keys the index holds the entries of in memory. It reads those of any other from the database.
+pub(super) const MAXIMUM_LOADED_CACHE_KEY_COUNT: usize = 512;
+
+/// The entries of a cache key, as the database has them.
+struct LoadedEntries {
+    entries: Vec<Entry>,
+    last_use: u64,
+}
+
 /// Called with the cache key and the vary key of each entry that the index removes.
 pub type OnEntryRemoved<'a> = &'a mut dyn FnMut(&CacheDigest, &CacheDigest);
 
@@ -192,7 +201,13 @@ pub type OnEntryRemoved<'a> = &'a mut dyn FnMut(&CacheDigest, &CacheDigest);
 pub struct CacheIndex {
     statements: Statements,
 
-    entries: HashMap<CacheDigest, Vec<Entry>>,
+    /// The entries of the cache keys used last.
+    loaded_entries: HashMap<CacheDigest, LoadedEntries>,
+    last_use: u64,
+
+    /// The cache key and the vary key of each entry that this session stored with credentials and that was unloaded
+    /// since, which the database does not tell from one of an earlier session.
+    unloaded_entries_with_credentials_of_this_session: HashSet<(CacheDigest, CacheDigest)>,
 
     limits: Limits,
     total_estimated_size: i64,
@@ -385,7 +400,9 @@ impl CacheIndex {
 
         Ok(Self {
             statements,
-            entries: HashMap::new(),
+            loaded_entries: HashMap::new(),
+            last_use: 0,
+            unloaded_entries_with_credentials_of_this_session: HashSet::new(),
             limits,
             total_estimated_size,
             on_total_estimated_size_change: None,
@@ -543,7 +560,8 @@ impl CacheIndex {
                 return;
             }
 
-            self.entries.clear();
+            self.loaded_entries.clear();
+            self.unloaded_entries_with_credentials_of_this_session.clear();
             self.total_estimated_size = 0;
             if let Some(on_total_estimated_size_change) = &mut self.on_total_estimated_size_change {
                 on_total_estimated_size_change();
@@ -727,9 +745,15 @@ impl CacheIndex {
     }
 
     fn entries_for_cache_key(&mut self, cache_key: &CacheDigest) -> &mut Vec<Entry> {
-        let select_entries = &self.statements.select_entries;
+        self.last_use += 1;
+        if !self.loaded_entries.contains_key(cache_key) && self.loaded_entries.len() >= MAXIMUM_LOADED_CACHE_KEY_COUNT {
+            self.unload_least_recently_used_entries();
+        }
 
-        self.entries.entry(*cache_key).or_insert_with(|| {
+        let select_entries = &self.statements.select_entries;
+        let entries_of_this_session = &self.unloaded_entries_with_credentials_of_this_session;
+
+        let loaded = self.loaded_entries.entry(*cache_key).or_insert_with(|| {
             let mut entries = Vec::new();
 
             let result = select_entries.execute(&[Value::Blob(&cache_key.bytes)], |row| {
@@ -753,6 +777,8 @@ impl CacheIndex {
                     return;
                 }
 
+                let is_of_an_earlier_session = !entries_of_this_session.contains(&(*cache_key, vary_key));
+
                 entries.push(Entry {
                     vary_key,
                     url,
@@ -765,7 +791,7 @@ impl CacheIndex {
                     response_time,
                     last_access_time,
                     sent_authorization,
-                    is_of_an_earlier_session: true,
+                    is_of_an_earlier_session,
                 });
             });
             // Entries that can't be read are missed, rather than served partly read.
@@ -773,8 +799,35 @@ impl CacheIndex {
                 entries.clear();
             }
 
-            entries
-        })
+            LoadedEntries { entries, last_use: 0 }
+        });
+        loaded.last_use = self.last_use;
+        &mut loaded.entries
+    }
+
+    /// Unloads the half of the loaded cache keys that were not used for the longest time.
+    fn unload_least_recently_used_entries(&mut self) {
+        let mut uses: Vec<u64> = self.loaded_entries.values().map(|loaded| loaded.last_use).collect();
+        let middle = uses.len() / 2;
+        let (_, &mut first_use_to_keep, _) = uses.select_nth_unstable(middle);
+
+        let entries_of_this_session = &mut self.unloaded_entries_with_credentials_of_this_session;
+        self.loaded_entries.retain(|cache_key, loaded| {
+            if loaded.last_use >= first_use_to_keep {
+                return true;
+            }
+            for entry in &loaded.entries {
+                if entry.sent_authorization && !entry.is_of_an_earlier_session {
+                    entries_of_this_session.insert((*cache_key, entry.vary_key));
+                }
+            }
+            false
+        });
+    }
+
+    #[cfg(test)]
+    pub(super) fn loaded_cache_key_count(&self) -> usize {
+        self.loaded_entries.len()
     }
 
     fn get_entry(&mut self, cache_key: &CacheDigest, vary_key: &CacheDigest) -> Option<&mut Entry> {
@@ -796,7 +849,10 @@ impl CacheIndex {
     }
 
     fn delete_entry(&mut self, cache_key: &CacheDigest, vary_key: &CacheDigest) {
-        let Some(entries) = self.entries.get_mut(cache_key) else {
+        self.unloaded_entries_with_credentials_of_this_session
+            .remove(&(*cache_key, *vary_key));
+
+        let Some(LoadedEntries { entries, .. }) = self.loaded_entries.get_mut(cache_key) else {
             return;
         };
 
@@ -805,7 +861,7 @@ impl CacheIndex {
         }
 
         if entries.is_empty() {
-            self.entries.remove(cache_key);
+            self.loaded_entries.remove(cache_key);
         }
     }
 
