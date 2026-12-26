@@ -14,6 +14,8 @@ highlight with populate false: tabs false
 highlight of two tabs: error: The browser highlights only one tab in a window
 request: pin, tab B, pinned true
 pin: pinned true
+request: move, this to W1:1, B to W1:0
+move to pinned boundary: this in W1:1, B in W1:0
 request: pin, tab C, pinned true
 pin refused: error: No pin
 request: create, tab B
