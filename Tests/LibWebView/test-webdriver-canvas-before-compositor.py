@@ -13,6 +13,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
 from pathlib import Path
@@ -54,6 +55,11 @@ return new Promise((resolve, reject) => {
 
 
 def link_or_copy(source, destination):
+    # On macOS, deleting a hard link to a binary can make a program that's just starting from that binary take the
+    # link's path as its own, and not find its libraries. Other tests start the browser meanwhile, so clone it instead.
+    if sys.platform == "darwin":
+        subprocess.run(["/bin/cp", "-c", source, destination], check=True)
+        return
     try:
         os.link(source, destination)
     except OSError:
