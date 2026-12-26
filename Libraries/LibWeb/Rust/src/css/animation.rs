@@ -346,6 +346,12 @@ impl SampledAnimationEffect {
             (prop::TRANSFORM, from, to) if can_interpolate_matching_transforms(from, to) => {}
             _ => return None,
         }
+        // OPTIMIZATION: A transition starts at its start value, unless interpolating changes a color even there.
+        if self.current_key == 0.0
+            && (!matches!(property, prop::COLOR | prop::BACKGROUND_COLOR) || color_interpolation_starts_at(from, to))
+        {
+            return Some((property, start.value.declared()?.clone_retained()));
+        }
         let value = interpolate_value(None, property, from, to, offset_of_key(self.current_key)).into_value()?;
         Some((property, value))
     }
@@ -2388,6 +2394,14 @@ fn legacy_srgb_components(value: &StyleValueData) -> Option<([f32; 4], [bool; 4]
 /// Whether both values are colors in a legacy sRGB syntax, which interpolate in sRGB whatever their components are.
 pub(crate) fn are_legacy_srgb_colors(from: &StyleValueData, to: &StyleValueData) -> bool {
     legacy_srgb_components(from).is_some() && legacy_srgb_components(to).is_some()
+}
+
+/// Whether the colors interpolate to `from` itself at the start. A color in a modern syntax moves to the color space of
+/// the interpolation, a missing component is that of the other color, and a transparent color loses its components.
+fn color_interpolation_starts_at(from: &StyleValueData, to: &StyleValueData) -> bool {
+    // NB: The conversion to sRGB forgets that a hue is missing, so ask the color as it is.
+    native_color_components(from).is_some_and(|from| from.components[3] > 0.0 && !from.missing.contains(&true))
+        && are_legacy_srgb_colors(from, to)
 }
 
 // How two colors are combined channel-wise: linear interpolation at a given progress, or addition
