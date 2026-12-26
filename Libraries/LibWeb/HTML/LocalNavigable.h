@@ -216,7 +216,7 @@ public:
     bool can_reuse_window_for_population(NavigationPopulation const&) const;
     ErrorOr<GC::Ptr<PendingDocument>> prepare_navigation_population(NavigationPopulation);
 
-    GC::Ptr<PendingDocument> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, Utf16String navigation_id);
+    GC::Ptr<PendingDocument> evaluate_javascript_url(URL::URL const&, URL::Origin const& new_document_origin, TargetSnapshotParams const& target_snapshot_params, Utf16String navigation_id);
 
     virtual void set_has_been_destroyed() override;
     void remove_from_all_local_navigables();

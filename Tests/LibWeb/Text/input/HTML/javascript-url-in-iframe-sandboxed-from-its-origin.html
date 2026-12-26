@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const resultDocument = `<script>parent.postMessage("result document", "*");<\/script>`;
+    const url = `javascript:${encodeURIComponent(`parent.postMessage("script ran", "*"), ${JSON.stringify(resultDocument)}`)}`;
+
+    function loadFrame(attributes) {
+        return new Promise(resolve => {
+            const frame = document.createElement("iframe");
+            Object.assign(frame, attributes);
+            frame.addEventListener("load", () => resolve(frame), { once: true });
+            document.body.append(frame);
+        });
+    }
+
+    function nextMessage(expected) {
+        return new Promise(resolve => {
+            addEventListener("message", function listener({ data }) {
+                if (data === expected) {
+                    removeEventListener("message", listener);
+                    resolve();
+                }
+            });
+        });
+    }
+
+    // Both navigations use the same task source, so the frame's script would run before this one.
+    async function runControl() {
+        const ran = nextMessage("control");
+        const frame = await loadFrame({ srcdoc: "" });
+        frame.contentWindow.location = `javascript:void parent.postMessage("control", "*")`;
+        await ran;
+        frame.remove();
+    }
+
+    promiseTest(async () => {
+        addEventListener("message", ({ data }) => {
+            if (data !== "control") {
+                println(`    ${data}`);
+            }
+        });
+
+        println("Sandboxed after its initial about:blank document was created, src:");
+        let frame = document.createElement("iframe");
+        document.body.append(frame);
+        frame.sandbox = "allow-scripts";
+        frame.src = url;
+        await runControl();
+        println(`    contentDocument: ${frame.contentDocument?.URL}`);
+        frame.remove();
+
+        println("Sandboxed after its document loaded, location:");
+        frame = await loadFrame({ srcdoc: "" });
+        frame.sandbox = "allow-scripts";
+        frame.contentWindow.location = url;
+        await runControl();
+        println(`    contentDocument: ${frame.contentDocument?.URL}`);
+        frame.remove();
+
+        println("Sandboxed when its document loaded, navigates itself:");
+        const started = nextMessage("starting navigation");
+        frame = await loadFrame({
+            sandbox: "allow-scripts",
+            srcdoc: `<script>
+                parent.postMessage("starting navigation", "*");
+                location.replace(${JSON.stringify(url)});
+            <\/script>`,
+        });
+        await started;
+        await runControl();
+        frame.remove();
+
+        println("Sandbox inherited from an ancestor, navigates itself:");
+        const nestedStarted = nextMessage("nested frame loaded");
+        frame = await loadFrame({
+            sandbox: "allow-scripts",
+            srcdoc: `<iframe srcdoc="<script>
+                top.postMessage('nested frame loaded', '*');
+                location.replace(&quot;javascript:void top.postMessage('script ran', '*')&quot;);
+            <\/script>"></iframe>`,
+        });
+        await nestedStarted;
+        await runControl();
+        frame.remove();
+
+        println("Sandboxed when it was inserted, src:");
+        let loadEventCount = 0;
+        frame = document.createElement("iframe");
+        frame.sandbox = "allow-scripts";
+        frame.src = url;
+        frame.addEventListener("load", () => ++loadEventCount);
+        document.body.append(frame);
+        await runControl();
+        println(`    load events: ${loadEventCount}`);
+        frame.remove();
+
+        println("No longer sandboxed after the navigation started:");
+        frame = await loadFrame({ srcdoc: "" });
+        frame.sandbox = "allow-scripts";
+        frame.contentWindow.location = url;
+        frame.removeAttribute("sandbox");
+        await runControl();
+        println(`    contentDocument: ${frame.contentDocument?.URL}`);
+        frame.remove();
+
+        println("Sandboxed after the navigation started:");
+        frame = await loadFrame({ srcdoc: "" });
+        let result = nextMessage("result document");
+        frame.contentWindow.location = url;
+        frame.sandbox = "allow-scripts";
+        await result;
+        println(`    Same-origin access to the result: ${frame.contentDocument !== null}`);
+        frame.remove();
+
+        println("Sandboxed by its Content Security Policy, navigates itself:");
+        const response = await httpTestServer().createEcho("GET", "/javascript-url-csp-sandbox", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Content-Security-Policy": "sandbox allow-scripts" },
+            body: `<script>location.replace(${JSON.stringify(url)});<\/script>`,
+        });
+        result = nextMessage("result document");
+        frame = await loadFrame({ src: response });
+        await result;
+        frame.remove();
+    });
+</script>

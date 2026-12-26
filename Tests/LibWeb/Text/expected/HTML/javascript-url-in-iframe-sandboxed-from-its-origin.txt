@@ -1,0 +1,19 @@
+Sandboxed after its initial about:blank document was created, src:
+    contentDocument: about:blank
+Sandboxed after its document loaded, location:
+    contentDocument: about:srcdoc
+Sandboxed when its document loaded, navigates itself:
+    starting navigation
+Sandbox inherited from an ancestor, navigates itself:
+    nested frame loaded
+Sandboxed when it was inserted, src:
+    load events: 0
+No longer sandboxed after the navigation started:
+    contentDocument: about:srcdoc
+Sandboxed after the navigation started:
+    script ran
+    result document
+    Same-origin access to the result: true
+Sandboxed by its Content Security Policy, navigates itself:
+    script ran
+    result document

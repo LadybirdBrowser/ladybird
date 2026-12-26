@@ -147,7 +147,7 @@ extern "C" {
 void web_html_inform_the_navigation_api_about_aborting_navigation(LocalNavigable*);
 void web_html_local_navigable_navigate_to_a_fragment(LocalNavigable*, URL::FFI::RustUrl const*, HistoryHandlingBehavior, u8 user_involvement, DOM::Element* source_element, ReadonlyBytes const* navigation_api_state, FlatPtr raw_navigation_id, NavigationAPIMethodTracker*, URL::FFI::FfiOrigin const* initiator_origin);
 void web_html_local_navigable_begin_navigation(LocalNavigable*, FfiPreparedNavigation const*);
-void web_html_local_navigable_navigate_to_a_javascript_url_from_hub_process(LocalNavigable*, URL::FFI::RustUrl const*, HistoryHandlingBehavior, URL::FFI::FfiOrigin const* initiator_origin, SourceSnapshotParams*, SandboxingFlagSet source_sandboxing_flags, u8 user_involvement, DOM::RustFFI::CspNavigationType, FlatPtr raw_navigation_id);
+void web_html_local_navigable_navigate_to_a_javascript_url_from_hub_process(LocalNavigable*, URL::FFI::RustUrl const*, HistoryHandlingBehavior, URL::FFI::FfiOrigin const* initiator_origin, SourceSnapshotParams*, SandboxingFlagSet source_sandboxing_flags, TargetSnapshotParams const*, u8 user_involvement, DOM::RustFFI::CspNavigationType, FlatPtr raw_navigation_id);
 }
 
 // AD-HOC: Stopping the network transport of an adopted body is an implementation hook for tearing down a network body
@@ -1570,11 +1570,12 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
         return;
     }
 
+    auto target_snapshot_params = snapshot_target_snapshot_params(*this);
     auto rust_url = url.to_rust();
     auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(source_snapshot);
     URL::RustIntegration::lend_origin_to_ffi(initiator_origin, [&](auto const& initiator_origin) {
         web_html_local_navigable_navigate_to_a_javascript_url_from_hub_process(this, &rust_url, history_handling, &initiator_origin, source_snapshot_params.ptr(),
-            source_snapshot_params->sandboxing_flags, to_underlying(user_involvement), static_cast<DOM::RustFFI::CspNavigationType>(csp_navigation_type), navigation_id.raw_identity());
+            source_snapshot_params->sandboxing_flags, &target_snapshot_params, to_underlying(user_involvement), static_cast<DOM::RustFFI::CspNavigationType>(csp_navigation_type), navigation_id.raw_identity());
     });
 }
 
@@ -1639,7 +1640,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#evaluate-a-javascript:-url
-GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
+GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, TargetSnapshotParams const& target_snapshot_params, Utf16String navigation_id)
 {
     VERIFY(active_window());
 
@@ -1658,8 +1659,10 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     // 4. Let baseURL be settings's API base URL.
     auto base_url = settings.api_base_url();
 
-    // 5. Let script be the result of creating a classic script given scriptSource, settings, baseURL, and the default classic script fetch options.
+    // 5. Let script be the result of creating a classic script given scriptSource, settings, baseURL, and the default script fetch options.
     auto script = HTML::ClassicScript::create("(javascript url)", script_source, settings, base_url);
+
+    auto document_before_evaluation = active_document();
 
     // 6. Let evaluationStatus be the result of running the classic script script.
     // 7. Let result be null.
@@ -1673,7 +1676,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     // AD-HOC: As navigate_to_a_javascript_url() goes on for a navigation that a later one superseded, that one can be the
     //         ongoing navigation here, or one the script itself began. It is what the navigable ends on, so the script's
     //         result makes no document.
-    if (!ongoing_navigation().has<Empty>())
+    if (has_been_destroyed() || active_document() != document_before_evaluation || !ongoing_navigation().has<Empty>())
         return nullptr;
 
     // 10. Let response be a new response with
@@ -1689,11 +1692,8 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     // 11. Let policyContainer be targetNavigable's active document's policy container.
     auto const& policy_container = active_document()->policy_container();
 
-    // AD-HOC: Get the target snapshot params. This is missing from the spec, see https://github.com/whatwg/html/issues/12563
-    auto target_snapshot_params = snapshot_target_snapshot_params(*this);
-
     // 12. Let finalSandboxFlags be policyContainer's CSP list's CSP-derived sandboxing flags.
-    // AD-HOC: Include targetSnapshotParams's sandboxing flags, as every other navigation does.
+    // AD-HOC: Include the target's sandbox at navigation start. See https://github.com/whatwg/html/issues/12563
     auto final_sandbox_flags = target_snapshot_params.sandboxing_flags | policy_container->csp_list.csp_derived_sandboxing_flags();
 
     // 13. Let coop be targetNavigable's active document's opener policy.
@@ -1851,7 +1851,7 @@ void web_html_local_navigable_request_navigation_start(LocalNavigable*, URL::FFI
 void web_html_local_navigable_navigation_population_failed(LocalNavigable*, FlatPtr raw_navigation_id);
 Fetch::Infrastructure::Request* web_html_create_a_javascript_url_request(URL::FFI::RustUrl const*, SourceSnapshotParams*);
 bool web_html_navigation_request_is_blocked_by_content_security_policy(Fetch::Infrastructure::Request*, DOM::RustFFI::CspNavigationType, LocalNavigable*);
-PendingDocument* web_html_evaluate_a_javascript_url(LocalNavigable*, URL::FFI::RustUrl const*, URL::FFI::FfiOrigin const* new_document_origin, FlatPtr raw_navigation_id);
+PendingDocument* web_html_evaluate_a_javascript_url(LocalNavigable*, URL::FFI::RustUrl const*, URL::FFI::FfiOrigin const* new_document_origin, TargetSnapshotParams const* target_snapshot_params, FlatPtr raw_navigation_id);
 bool web_html_pending_document_origin_is(PendingDocument*, URL::FFI::FfiOrigin const*);
 void web_html_finalize_a_javascript_url_navigation(LocalNavigable*, u8 user_involvement, SessionHistoryEntry* history_entry, PendingDocument*, FlatPtr raw_navigation_id, URL::FFI::FfiOrigin const* initiator_origin, SessionHistoryEntry* entry_to_replace);
 }
@@ -1936,7 +1936,7 @@ void web_html_local_navigable_request_navigation_start(LocalNavigable* navigable
 
 void web_html_local_navigable_navigation_population_failed(LocalNavigable* navigable, FlatPtr raw_navigation_id)
 {
-    navigable->active_browsing_context()->page().client().navigation_population_failed(navigable->id(), Utf16String::from_raw(raw_navigation_id), ResponseBodyAdopted::No);
+    navigable->page().client().navigation_population_failed(navigable->id(), Utf16String::from_raw(raw_navigation_id), ResponseBodyAdopted::No);
 }
 
 Fetch::Infrastructure::Request* web_html_create_a_javascript_url_request(URL::FFI::RustUrl const* url, SourceSnapshotParams* source_snapshot_params)
@@ -1954,9 +1954,9 @@ bool web_html_navigation_request_is_blocked_by_content_security_policy(Fetch::In
     return ContentSecurityPolicy::navigation_request_is_blocked(*request, static_cast<ContentSecurityPolicy::Directives::Directive::NavigationType>(navigation_type), navigable->page());
 }
 
-PendingDocument* web_html_evaluate_a_javascript_url(LocalNavigable* navigable, URL::FFI::RustUrl const* url, URL::FFI::FfiOrigin const* new_document_origin, FlatPtr raw_navigation_id)
+PendingDocument* web_html_evaluate_a_javascript_url(LocalNavigable* navigable, URL::FFI::RustUrl const* url, URL::FFI::FfiOrigin const* new_document_origin, TargetSnapshotParams const* target_snapshot_params, FlatPtr raw_navigation_id)
 {
-    return navigable->evaluate_javascript_url(URL::RustIntegration::url_from_ffi(*url), URL::RustIntegration::origin_from_ffi(*new_document_origin), Utf16String::from_raw(raw_navigation_id)).ptr();
+    return navigable->evaluate_javascript_url(URL::RustIntegration::url_from_ffi(*url), URL::RustIntegration::origin_from_ffi(*new_document_origin), *target_snapshot_params, Utf16String::from_raw(raw_navigation_id)).ptr();
 }
 
 bool web_html_pending_document_origin_is(PendingDocument* pending_document, URL::FFI::FfiOrigin const* origin)

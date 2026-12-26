@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function loadFrame(src) {
+        const frame = document.createElement("iframe");
+        frame.src = src;
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        document.body.append(frame);
+        await loaded;
+        return frame;
+    }
+
+    // A second javascript: URL runs on the same task source even if the first one was refused.
+    async function runControl() {
+        const control = await loadFrame("about:blank");
+        await new Promise(resolve => {
+            control.contentWindow.done = resolve;
+            control.contentWindow.location = "javascript:void done()";
+        });
+        control.remove();
+    }
+
+    promiseTest(async () => {
+        const src = await httpTestServer().createEcho("GET", "/javascript-url-ongoing-navigation", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "",
+        });
+
+        for (const action of ["add sandbox", "remove sandbox", "remove iframe"]) {
+            const frame = await loadFrame(src);
+            let ran = false;
+            frame.contentWindow.recordRun = () => (ran = true);
+            if (action === "remove sandbox")
+                frame.sandbox = "allow-scripts";
+
+            const { navigation } = frame.contentWindow;
+            navigation.onnavigate = event => event.intercept({ handler: () => new Promise(() => {}) });
+            navigation.onnavigateerror = () => {
+                if (action === "add sandbox")
+                    frame.sandbox = "allow-scripts";
+                else if (action === "remove sandbox")
+                    frame.removeAttribute("sandbox");
+                else
+                    frame.remove();
+            };
+            navigation.navigate("#fragment").finished.catch(() => {});
+            frame.contentWindow.location = "javascript:void recordRun()";
+
+            await runControl();
+            println(`navigateerror (${action}): script ran: ${ran}`);
+            navigation.onnavigateerror = null;
+            frame.remove();
+        }
+
+        const policyURL = await httpTestServer().createEcho("GET", "/javascript-url-remove-iframe", {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Content-Security-Policy": "require-trusted-types-for 'script'" },
+            body: `<script>
+                trustedTypes.createPolicy("default", { createScript(source) {
+                    frameElement.remove();
+                    return source;
+                }});
+                function navigate() {
+                    location.href = "javascript:void recordRun()";
+                }
+            <\/script>`,
+        });
+        const frame = await loadFrame(policyURL);
+        let ran = false;
+        frame.contentWindow.recordRun = () => (ran = true);
+        frame.contentWindow.navigate();
+        await runControl();
+        println(`Default policy removed the iframe: ${!frame.isConnected}`);
+        println(`Script ran after removal: ${ran}`);
+    });
+</script>
