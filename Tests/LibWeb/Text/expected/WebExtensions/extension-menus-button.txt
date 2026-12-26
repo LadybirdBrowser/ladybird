@@ -48,6 +48,9 @@ button with view filters: Any
     shown: {"menuIds":["Any"],"contexts":["action","all"],"editable":false}
 tab strip with view filters: Any
     shown: {"menuIds":["Any"],"contexts":["tab"],"editable":false}
+invalid remove(): TypeError
+invalid removeAll(): TypeError
+invalid refresh(): TypeError
 add tab view: undefined
 no views: error: viewTypes is not a nonempty list of view types
 unknown view: error: Invalid enumeration value "background" for viewTypes

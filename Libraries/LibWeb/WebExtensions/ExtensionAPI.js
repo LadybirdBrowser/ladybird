@@ -3514,17 +3514,13 @@
                 });
             }),
             // NB: The Hub answers with the IDs of the items that it removed, the item and those under it.
-            remove: menusFunction("remove", firstArgument, removed => {
+            remove: menusFunction("remove", atMostArguments("menus.remove", 1, firstArgument), removed => {
                 for (let i = 0; i < removed.length; ++i) call(MapPrototypeDelete, menuItemOnclicks, removed[i]);
             }),
-            removeAll: menusFunction(
-                "removeAll",
-                () => [],
-                () => {
-                    menuItemOnclicks = new MapConstructor();
-                }
-            ),
-            refresh: menusFunction("refresh", () => [], nothing, isChrome),
+            removeAll: menusFunction("removeAll", atMostArguments("menus.removeAll", 0), () => {
+                menuItemOnclicks = new MapConstructor();
+            }),
+            refresh: menusFunction("refresh", atMostArguments("menus.refresh", 0), nothing, isChrome),
             // NB: No click tells of a target element, so none is found.
             getTargetElement: () => null,
             onShown: onMenuShown.event,
