@@ -249,15 +249,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load64(elements, &Address::new(object, layout.object_indexed_elements as i32));
         self.masm.branch_test64(Condition::Zero, elements, u64::MAX, none);
+        // NB: The runtime allocates no storage whose capacity is not an int32.
         self.masm
             .load32(output, &Address::new(elements, layout.indexed_elements_capacity));
-        // NB: The new number of elements must be an int32 too.
-        self.masm.branch32_imm(Condition::GreaterThanOrEqual, output, 0, done);
-        self.masm.move_imm32(output, i32::MAX as u32);
-        self.masm.jump(done);
-        self.masm.bind(none);
-        self.masm.move_imm32(output, 0);
         self.masm.bind(done);
+        self.deferred_missing_elements.push((node, none, done));
+    }
+
+    /// The capacities of objects without storage, which few arrays that code
+    /// reads elements of are.
+    pub(super) fn emit_deferred_missing_elements(&mut self) {
+        for (node, none, done) in self.deferred_missing_elements.take() {
+            self.annotate(super::CodeAnnotation::Deferred(node));
+            self.masm.bind(none);
+            self.masm.move_imm32(self.output(node), 0);
+            self.masm.jump(done);
+        }
     }
 
     /// `AppendElement`: stores the value at the index of the object's
