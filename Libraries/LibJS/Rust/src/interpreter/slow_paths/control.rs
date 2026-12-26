@@ -23,7 +23,8 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::array_iterator::{
-    ArrayIterator, iterated_array_like_element, iterated_array_like_length, uses_builtin_array_iterator,
+    ArrayIterator, iterated_array_like_element, iterated_array_like_length, makes_builtin_array_iterator,
+    uses_builtin_array_iterator,
 };
 use crate::runtime::async_from_sync_iterator_prototype::create_async_from_sync_iterator;
 use crate::runtime::common_property_names::NAMES;
@@ -347,11 +348,11 @@ pub fn new_type_error(
     SlowPathControl::continue_at(pc + op::NewTypeError::LENGTH)
 }
 
-// NB: In fast array mode, GetIterator makes no iterator for an array whose iteration nothing can observe. The
-//     iterator register holds the index of the next element as a number, and the next register holds the array.
-//     The done register tells when the iteration is done. IteratorNextUnpack, IteratorStep and
-//     IteratorToArray step it like an array iterator, and IteratorClose closes it like one. Other iterator records
-//     always hold an object in the iterator register.
+// NB: In fast array mode, GetIterator makes no iterator for an array or typed array whose iteration nothing can
+//     observe. The iterator register holds the index of the next element as a number, and the next register holds the
+//     array. The done register tells when the iteration is done. IteratorNextUnpack, IteratorStep and IteratorToArray
+//     step it like an array iterator, and IteratorClose closes it like one. Other iterator records always hold an
+//     object in the iterator register.
 
 /// The index of the next element in fast array mode, if the iterator register is in that mode.
 fn fast_array_mode_index(iterator_object: Value) -> Option<f64> {
@@ -365,12 +366,10 @@ fn fast_array_mode_array(vm: &Vm, iterable: Value, method: Gc<FunctionObject>) -
     if !iterable.is_object() {
         return None;
     }
-    let realm = current_realm(vm);
-    if !uses_builtin_array_iterator(vm, realm, method) {
-        return None;
-    }
     let array = iterable.as_object();
-    array.downcast::<Array>().is_some().then_some(array)
+    ((array.downcast::<Array>().is_some() || array.is_typed_array())
+        && makes_builtin_array_iterator(vm, current_realm(vm), &array, method))
+    .then_some(array)
 }
 
 /// The next step of an iteration in fast array mode at `index`, like %ArrayIteratorPrototype%.next ( ): the element
