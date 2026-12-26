@@ -113,7 +113,7 @@ impl NamedTimelines {
                 return;
             };
             let values = style.computed_values().animation();
-            if !crate::css::style_compute::rust_animation_values_declare_timelines(values) {
+            if !crate::css::style_compute::declare_timelines(values) {
                 return;
             }
             let mut declaring_element = DeclaringElement {

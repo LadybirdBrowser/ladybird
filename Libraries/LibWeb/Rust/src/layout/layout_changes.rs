@@ -503,8 +503,7 @@ pub(crate) fn render_state_set_needs_layout_update(host: &DocumentHost, node: No
     queue(host, LayoutChange::SetNeedsLayoutUpdate { node });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_relayout_element_after_style_change(
+pub(crate) fn render_state_relayout_element_after_style_change(
     host: &DocumentHost,
     style_node: u32,
     rebuilds_layout_tree: bool,
@@ -551,8 +550,7 @@ pub(crate) fn verify_reused_layouts(host: &DocumentHost) {
     queue(host, LayoutChange::VerifyReusedLayouts);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_record_partial_relayout_escape(host: &DocumentHost) {
+pub(crate) fn render_state_record_partial_relayout_escape(host: &DocumentHost) {
     queue(host, LayoutChange::RecordPartialRelayoutEscape);
 }
 

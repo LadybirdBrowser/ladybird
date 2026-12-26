@@ -778,6 +778,8 @@ impl LayoutTreeRebuildRoot {
     pub(crate) const PSEUDO_ELEMENTS: Self = Self(0);
     pub(crate) const SELF: Self = Self(1);
     pub(crate) const SELF_UNLESS_DOCUMENT_ELEMENT_OR_BODY: Self = Self(2);
+    /// The principal box appears or disappears while every sibling box keeps its kind.
+    pub(crate) const BOX_PRESENCE_CHANGE: Self = Self(3);
     pub(crate) const PARENT: Self = Self(4);
 
     pub(crate) const fn from_raw(raw: u8) -> Self {

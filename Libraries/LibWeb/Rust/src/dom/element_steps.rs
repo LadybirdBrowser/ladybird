@@ -1361,11 +1361,9 @@ pub(super) fn run_attribute_change_steps(
 }
 
 /// Runs the steps that Rust has for the class of `element`, if any, once the computed properties of `element` changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_run_class_computed_properties_change_steps(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
+pub(super) fn run_class_computed_properties_change_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if let Some(computed_properties_change_steps) = element_steps(element.class_id()).computed_properties_change_steps {
-        computed_properties_change_steps(&mut main_thread, element);
+        computed_properties_change_steps(main_thread, element);
     }
 }
 

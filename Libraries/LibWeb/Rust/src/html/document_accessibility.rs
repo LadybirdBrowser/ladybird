@@ -9,7 +9,6 @@
 //! change could alter it. The document's core allocates a DocumentAccessibility once something asks for one, which most
 //! documents never see.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -652,14 +651,6 @@ fn invalidate_kept_data(
     }
 }
 
-/// Drops what is kept for the accessibility tree that a change to `node` could alter, for a document whose tree an
-/// assistive technology consumes.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_accessibility_invalidate(node: EntryNode<'_>) {
-    let (mut main_thread, node) = node.enter();
-    invalidate_node(&mut main_thread, node);
-}
-
 /// Drops the records of every node of `document`, for a change that could alter any of them.
 pub(crate) fn forget_records(document: NodeRef) {
     if let Some(state) = document.document_core().accessibility().get() {
@@ -669,10 +660,7 @@ pub(crate) fn forget_records(document: NodeRef) {
 
 /// Drops the records that a new style of `element` could alter, for a document whose tree an assistive technology
 /// consumes.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_accessibility_invalidate_after_style_change(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    let main_thread = &mut main_thread;
+pub(crate) fn invalidate_after_style_change(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let Some(state) = element.document_core().accessibility().get() else {
         return;
     };

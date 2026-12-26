@@ -94,7 +94,6 @@ public:
     // The list of the element, or of one of its known pseudo-elements, of the CSS animations and transitions it owns.
     static Optional<RustFFI::AnimationOwnerSlot> owner_slot(Optional<CSS::PseudoElement>);
 
-    bool has_css_animations_or_transitions() const;
     bool has_css_defined_animations(Optional<CSS::PseudoElement>) const;
 
     // Whether the installed style gives any longhand a matching transition-property entry, answered without listing them.

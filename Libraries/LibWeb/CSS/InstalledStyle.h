@@ -84,11 +84,7 @@ public:
     ComputedValuesFFI::StyleRecordGroups const* groups() const { return reinterpret_cast<ComputedValuesFFI::StyleRecordGroups const*>(m_record); }
 
     // Whether the record's own display, beneath any animation, is none, read straight out of its box group payload.
-    bool display_is_none() const;
     bool display_is_none_ignoring_animations() const;
-
-    // Whether the record has a clip path or a mask that may name an SVG resource.
-    bool may_name_svg_resource() const;
 
 private:
     StyleEngineFFI::Record const* m_record { nullptr };

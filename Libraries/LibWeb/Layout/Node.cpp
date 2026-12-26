@@ -361,7 +361,7 @@ void NodeWithStyle::adopt_style_record_installed_by_render_state(CSS::InstalledS
 void NodeWithStyle::did_update_style_record(DOM::Element const* element)
 {
     if (element && (element->has_style(CSS::PseudoElement::Selection) || element->has_style(CSS::PseudoElement::SearchText) || element->has_style(CSS::PseudoElement::SearchTextCurrent) || element->has_style(CSS::PseudoElement::SpellingError) || element->has_custom_highlight_styles()))
-        Painting::push_highlight_pseudo_styles(*element);
+        DOM::RustFFI::rust_dom_element_push_highlight_pseudo_styles(element);
 
     if (style_group<CSS::ComputedValues::MiscInteractionValues>().scroll_snap_strictness_value() != CSS::ScrollSnapStrictness::None)
         document().set_may_have_scroll_snap_areas();

@@ -6,13 +6,14 @@
 
 //! The resources an element's style names, which the layout tree build resolves through the id index of the document.
 
+use crate::css::computed_value_types::MaskValues;
 use crate::css::computed_value_types::{ComputedSvgPaint, SVG_PAINT_URL};
-use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::style::host_atoms;
 use crate::css::style::index::StyleAtomID;
+use crate::css::style::pipeline::Record;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedString, StyleValueData};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::layout_changes::{
@@ -420,29 +421,28 @@ fn css_box_references_differ(old: ComputedValuesView<'_>, new: Option<ComputedVa
         && (clip_path_url(old) != new.and_then(clip_path_url) || mask_layer_urls(Some(old)) != mask_layer_urls(new))
 }
 
+pub(crate) fn may_name_svg_resource(mask: &MaskValues) -> bool {
+    matches!(handle_value(&mask.clip_path), Some(StyleValueData::Url { .. }))
+        || !matches!(handle_value(&mask.mask_image), Some(StyleValueData::Keyword { .. }))
+}
+
 /// Publishes the resources the style of `element` names, and answers whether they differ from those the style it held
 /// before, `old`, named, where it held one.
-///
-/// # Safety
-///
-/// `host` must be the host of the element's document, the element must be a live element, with a style node if it has a
-/// style, `old` must be live for the call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_publish_style_references(
+pub(crate) fn publish_style_references(
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
-    element: EntryNode<'_>,
-    old: Option<&StyleRecordGroups>,
+    element: NodeRef,
+    old: Option<&Record>,
 ) -> bool {
-    let (mut main_thread, element) = element.enter();
     let class_id = element.class_id();
     let is_svg_element = class_id.is_a(NodeClassId::SVGElement);
     if is_svg_element && !class_id.is_a(NodeClassId::SVGGraphicsElement) && class_id != NodeClassId::SVGClipPathElement
     {
         return false;
     }
-    let old = old.map(ComputedValuesView::of_record_groups);
+    let old = old.map(Record::computed_values);
     let differ = {
-        let read = element.read(&main_thread);
+        let read = element.read(main_thread);
         let style = read
             .as_element()
             .and_then(|element| element.installed_style())
@@ -461,47 +461,41 @@ pub unsafe extern "C" fn rust_svg_publish_style_references(
             }
         })
     };
-    let Some(style_node) = element.read(&main_thread).core().style_node_id() else {
+    let Some(style_node) = element.style_node_id() else {
         // NB: The element left the tree, and what was published for its style node left with it.
-        set_referenced_resource_ids(&mut main_thread, element, ReferencingStyle::Element, ResourceIds::new());
+        set_referenced_resource_ids(main_thread, element, ReferencingStyle::Element, ResourceIds::new());
         return false;
     };
     if is_svg_element {
-        publish_svg_element_references(&mut main_thread, host, element, style_node);
+        publish_svg_element_references(main_thread, host, element, style_node);
     } else {
-        publish_css_box_references(&mut main_thread, host, element, style_node);
+        publish_css_box_references(main_thread, host, element, style_node);
     }
     differ
 }
 
 /// Publishes the clip paths that `before` and `after`, the styles of the `::before` and `::after` of `element`, name,
 /// after `old`, the style of one of them, was replaced. An SVG element has no box for them.
-///
-/// # Safety
-///
-/// `host` must be the host of the element's document, the element must be a live element, the styles must be live for the
-/// call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_publish_pseudo_element_clip_paths(
+pub(crate) fn publish_pseudo_element_clip_paths(
+    main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
-    element: EntryNode<'_>,
-    old: Option<&StyleRecordGroups>,
-    before: Option<&StyleRecordGroups>,
-    after: Option<&StyleRecordGroups>,
+    element: NodeRef,
+    old: Option<&Record>,
+    before: Option<&Record>,
+    after: Option<&Record>,
 ) {
-    let [old, before, after] = [old, before, after]
-        .map(|style| style.and_then(|style| clip_path_url(ComputedValuesView::of_record_groups(style))));
+    let [old, before, after] =
+        [old, before, after].map(|style| style.and_then(|style| clip_path_url(style.computed_values())));
     if old.is_none() && before.is_none() && after.is_none() {
         return;
     }
-    let (mut main_thread, element) = element.enter();
     if element.class_id().is_a(NodeClassId::SVGElement) {
         return;
     }
-    let Some(style_node) = element.read(&main_thread).core().style_node_id() else {
+    let Some(style_node) = element.style_node_id() else {
         // NB: The element left the tree, and what was published for its style node left with it.
         set_referenced_resource_ids(
-            &mut main_thread,
+            main_thread,
             element,
             ReferencingStyle::PseudoElements,
             ResourceIds::new(),
@@ -511,12 +505,6 @@ pub unsafe extern "C" fn rust_svg_publish_pseudo_element_clip_paths(
     let urls = SmallVec::from([units_of(before), units_of(after)]);
     let references = local_reference_atoms(host, element, urls).into_inner();
     let references = references.expect("an atom is found for each URL");
-    note_referenced_resource_ids(
-        &mut main_thread,
-        host,
-        element,
-        ReferencingStyle::PseudoElements,
-        references,
-    );
+    note_referenced_resource_ids(main_thread, host, element, ReferencingStyle::PseudoElements, references);
     set_pseudo_element_clip_path_references(host, style_node, references);
 }

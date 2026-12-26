@@ -7,7 +7,7 @@
 //! Container queries, evaluated over the retained container facts: the containers' published
 //! container query inputs, the previous layout's boxes and the containers' style records.
 
-use super::bridge::FfiContainerEffectKind;
+use super::bridge::ContainerEffectKind;
 use super::input_types::TransactionFactSide;
 use super::selector_evaluation::StructuralRead;
 use super::tree::StyleNodeID;
@@ -34,7 +34,7 @@ pub(crate) struct ContainerVerdict {
     /// The containers a query was evaluated against, whose first available font's metrics the
     /// query's `ex`, `cap`, `ch` and `lh` lengths resolve against.
     pub(crate) font_metric_containers: Vec<StyleNodeID>,
-    pub(crate) effects: Vec<(StyleNodeID, FfiContainerEffectKind)>,
+    pub(crate) effects: Vec<(StyleNodeID, ContainerEffectKind)>,
 }
 
 impl ContainerVerdict {
@@ -403,7 +403,7 @@ impl RetainedState {
         if reads_viewport {
             verdict
                 .effects
-                .push((node, FfiContainerEffectKind::SubjectViewportDependency));
+                .push((node, ContainerEffectKind::SubjectViewportDependency));
         }
         for (reads, axis_is_horizontal) in [(reads_width, true), (reads_height, false)] {
             if !reads {
@@ -413,19 +413,18 @@ impl RetainedState {
             match basis.container {
                 Some(container) => verdict
                     .effects
-                    .push((container, FfiContainerEffectKind::SizeContainerUsage)),
+                    .push((container, ContainerEffectKind::SizeContainerUsage)),
                 None => verdict
                     .effects
-                    .push((node, FfiContainerEffectKind::SubjectViewportDependency)),
+                    .push((node, ContainerEffectKind::SubjectViewportDependency)),
             }
             if let Some(boxless_container) = basis.boxless_container {
                 verdict
                     .effects
-                    .push((boxless_container, FfiContainerEffectKind::SizeContainerUsage));
-                verdict.effects.push((
-                    boxless_container,
-                    FfiContainerEffectKind::UnitsNeedEvaluationAfterLayout,
-                ));
+                    .push((boxless_container, ContainerEffectKind::SizeContainerUsage));
+                verdict
+                    .effects
+                    .push((boxless_container, ContainerEffectKind::UnitsNeedEvaluationAfterLayout));
             }
         }
         self.note_container_effects_for_host(node, &std::sync::Arc::new(verdict));
@@ -694,40 +693,39 @@ impl RetainedState {
             {
                 verdict
                     .effects
-                    .push((candidate, FfiContainerEffectKind::SizeContainerUsage));
+                    .push((candidate, ContainerEffectKind::SizeContainerUsage));
             }
             for basis in bases.0 {
                 if let Some(container) = basis.container {
                     verdict
                         .effects
-                        .push((container, FfiContainerEffectKind::SizeContainerUsage));
+                        .push((container, ContainerEffectKind::SizeContainerUsage));
                 }
                 // A container-relative length skipped a container without a box, as it does for the host, which
                 // evaluates it again after layout.
                 if let Some(boxless_container) = basis.boxless_container {
                     verdict
                         .effects
-                        .push((boxless_container, FfiContainerEffectKind::SizeContainerUsage));
-                    verdict.effects.push((
-                        boxless_container,
-                        FfiContainerEffectKind::UnitsNeedEvaluationAfterLayout,
-                    ));
+                        .push((boxless_container, ContainerEffectKind::SizeContainerUsage));
+                    verdict
+                        .effects
+                        .push((boxless_container, ContainerEffectKind::UnitsNeedEvaluationAfterLayout));
                 }
             }
             if requirements & CONTAINER_QUERY_REQUIRES_STYLE != 0 {
                 verdict
                     .effects
-                    .push((candidate, FfiContainerEffectKind::StyleContainerUsage));
+                    .push((candidate, ContainerEffectKind::StyleContainerUsage));
             }
             if requirements & CONTAINER_QUERY_REQUIRES_SCROLL_STATE != 0 {
                 verdict
                     .effects
-                    .push((candidate, FfiContainerEffectKind::ScrollStateContainerUsage));
+                    .push((candidate, ContainerEffectKind::ScrollStateContainerUsage));
             }
             if !snapshot.has_committed_box {
                 verdict
                     .effects
-                    .push((candidate, FfiContainerEffectKind::NeedsEvaluationAfterLayout));
+                    .push((candidate, ContainerEffectKind::NeedsEvaluationAfterLayout));
             }
             // SAFETY: The facts' length context is live for the call.
             let result = unsafe {
@@ -789,7 +787,7 @@ impl RetainedState {
             if resolved_viewport_relative_length {
                 verdict
                     .effects
-                    .push((subject, FfiContainerEffectKind::SubjectViewportDependency));
+                    .push((subject, ContainerEffectKind::SubjectViewportDependency));
             }
             return Some(result == MatchResult::True);
         }

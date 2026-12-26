@@ -14,7 +14,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 
 use super::arrivals;
-use super::boundary::{self, StyleChange};
+use super::boundary::StyleChange;
 use super::bridge::FfiElementArrival;
 use super::dom_inputs::{self, ElementArrivals};
 use super::element_facts;
@@ -978,15 +978,11 @@ fn record_subtree_arrivals_with(
                             let is_queried_container = style_flags & ELEMENT_STYLE_IS_SIZE_QUERY_CONTAINER != 0;
                             let depends_on_container = style_flags & ELEMENT_STYLE_DEPENDS_ON_SIZE_CONTAINER_QUERY != 0;
                             if is_queried_container || depends_on_container {
-                                // SAFETY: The values are plain.
-                                unsafe {
-                                    boundary::set_element_size_container_query_facts(
-                                        host,
-                                        style_node.raw(),
-                                        is_queried_container,
-                                        depends_on_container,
-                                    );
-                                }
+                                host.queue_change(ArenaChange::Style(StyleChange::SetElementSizeContainerQueryFacts {
+                                    node: style_node,
+                                    is_queried_container,
+                                    depends_on_size_container_query: depends_on_container,
+                                }));
                             }
                         } else {
                             let style_node = shadows.next().unwrap();

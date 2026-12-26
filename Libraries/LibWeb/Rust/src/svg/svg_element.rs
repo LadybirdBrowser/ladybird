@@ -10,10 +10,10 @@
 //! The state and the steps that every SVG element has, which run before those of its own class.
 //! https://svgwg.org/svg2-draft/types.html#InterfaceSVGElement
 
-use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::parser::positions_shapes_parser::path_value;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
+use crate::css::style::pipeline::Record;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::element::{Element, as_element};
@@ -543,7 +543,7 @@ pub(crate) fn note_paint_resources_changed(document: NodeRef) {
     unsafe { web_svg_note_paint_resources_changed(document) };
 }
 
-fn note_paint_resource_description_may_have_changed(element: NodeRef) {
+pub(crate) fn note_paint_resource_description_may_have_changed(element: NodeRef) {
     if describes_paint_resource(element) {
         note_paint_resources_changed(element.document());
     }
@@ -567,9 +567,7 @@ pub extern "C" fn rust_svg_element_style_changed(element: EntryNode<'_>) {
 }
 
 /// Whether boxes elsewhere in the document may show `element` while an ancestor of it is display:none.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_element_is_referenceable_in_display_none_subtree(element: EntryNode<'_>) -> bool {
-    let (_, element) = element.enter();
+pub(crate) fn is_referenceable_in_display_none_subtree(element: NodeRef) -> bool {
     if element.class_id().is_a(NodeClassId::SVGGeometryElement)
         && element.element_core().and_then(|core| core.id()).is_some()
     {
@@ -578,6 +576,12 @@ pub extern "C" fn rust_svg_element_is_referenceable_in_display_none_subtree(elem
     core::iter::successors(Some(element), |&element| parent_or_shadow_host_element(element))
         .take_while(|element| element.class_id().is_a(NodeClassId::SVGElement))
         .any(is_resource_element)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_svg_element_is_referenceable_in_display_none_subtree(element: EntryNode<'_>) -> bool {
+    let (_, element) = element.enter();
+    is_referenceable_in_display_none_subtree(element)
 }
 
 /// Notes that the layout subtree of `referencing_element` holds a resource box built from `element`.
@@ -613,24 +617,23 @@ pub extern "C" fn rust_svg_rebuild_resource_boxes(element: EntryNode<'_>) {
 
 /// Updates the boxes that a clip path with `element` in it clips, after the style of the element changed from `old` to
 /// `new`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_update_boxes_clipped_by_enclosing_clip_path(
-    element: EntryNode<'_>,
+pub(crate) fn update_boxes_clipped_by_enclosing_clip_path(
+    _: &mut MainThread<'_>,
+    element: NodeRef,
     read: &BegunRead,
-    old: Option<&StyleRecordGroups>,
-    new: Option<&StyleRecordGroups>,
+    old: Option<&Record>,
+    new: Option<&Record>,
 ) {
     let (Some(old), Some(new)) = (old, new) else {
         return;
     };
-    let clip_inputs = |groups| {
-        let style = ComputedValuesView::of_record_groups(groups);
+    let clip_inputs = |record: &Record| {
+        let style = record.computed_values();
         (style.visibility(), style.inherited_svg().clip_rule)
     };
     if clip_inputs(old) == clip_inputs(new) {
         return;
     }
-    let (_, element) = element.enter();
     for clip_path in
         inclusive_svg_ancestors(element).filter(|element| element.class_id() == NodeClassId::SVGClipPathElement)
     {

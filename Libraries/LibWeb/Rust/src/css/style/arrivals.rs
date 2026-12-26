@@ -51,7 +51,7 @@ unsafe extern "C" {
         document: &NodeCell,
         flush_deferred_geometry_transaction: bool,
     );
-    fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
+    pub(super) fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
     pub(crate) fn web_css_record_element_id_changed(element: &NodeCell);
 }
 
@@ -1067,9 +1067,7 @@ pub extern "C" fn style_engine_record_element_associated_with_animation(element:
 }
 
 /// Notes that whatever waits to arrive below `element` may be revealed.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_waiting_children_may_be_revealed(element: EntryNode<'_>) {
-    let (_, element) = element.enter();
+pub(crate) fn record_waiting_children_may_be_revealed(element: NodeRef) {
     if let Some(host) = tracking_host(&element) {
         note_waiting_children_may_arrive(host, element.document());
     }

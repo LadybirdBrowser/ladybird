@@ -4577,8 +4577,7 @@ pub(crate) enum TimelineScope {
 }
 
 /// Whether `a` and `b` declare the same named timelines, and scope the same timeline names.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animation_values_timeline_declarations_equal(
+pub(crate) fn timeline_declarations_equal(
     a: &crate::css::computed_value_types::AnimationValues,
     b: &crate::css::computed_value_types::AnimationValues,
 ) -> bool {
@@ -4602,10 +4601,7 @@ pub extern "C" fn rust_animation_values_timeline_declarations_equal(
 }
 
 /// Whether `values` declares a named timeline, or scopes timeline names.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animation_values_declare_timelines(
-    values: &crate::css::computed_value_types::AnimationValues,
-) -> bool {
+pub(crate) fn declare_timelines(values: &crate::css::computed_value_types::AnimationValues) -> bool {
     fn declares_name(value: &StyleValueData) -> bool {
         match value {
             StyleValueData::Keyword { keyword } => *keyword != keyword::NONE,

@@ -13,6 +13,8 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::stage::MainThread;
 
+pub(crate) const UPDATE_LAYOUT_DEBUG: bool = false;
+
 /// The reasons of C++'s SetNeedsLayoutReason that Rust uses.
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -30,13 +32,17 @@ pub enum LayoutUpdateReason {
 
 /// The reasons of C++'s SetNeedsLayoutTreeUpdateReason that Rust uses.
 #[repr(u8)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum LayoutTreeUpdateReason {
     CharacterDataReplaceData,
+    KeyframeEffect,
     NodeInsertBefore,
     NodeInsertBeforeWithDisplayContents,
     NodeRemove,
+    PseudoElementChange,
+    SVGResourceReferenceChange,
     StyleChange,
+    StyleRebuild,
     TableCellSpanAttribute,
     WhitespaceTextBoxChange,
 }
@@ -65,7 +71,7 @@ unsafe extern "C" {
 }
 
 /// Whether `node` has a layout box, or may turn out to have one once the frame in flight lands.
-pub(super) fn may_have_layout_box(node: NodeRef) -> bool {
+pub(crate) fn may_have_layout_box(node: NodeRef) -> bool {
     if node.core().has_layout_box() {
         return true;
     }

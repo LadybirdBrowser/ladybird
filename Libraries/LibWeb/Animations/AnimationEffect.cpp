@@ -263,7 +263,7 @@ void AnimationUpdateContext::Samples::publish()
             if (republished)
                 continue;
             auto invalidation = CSS::decode_style_invalidation(animated_property_invalidation.invalidation);
-            target->refresh_computed_style(read, element.pseudo_element(), move(published_styles[i]));
+            DOM::RustFFI::rust_dom_element_refresh_computed_style(target.ptr(), element.pseudo_element().has_value() ? to_underlying(*element.pseudo_element()) : NumericLimits<u8>::max(), read, published_styles[i].record_pointer());
             if (target->is_svg_element() && !element.pseudo_element().has_value())
                 DOM::RustFFI::rust_svg_element_style_changed(target.ptr());
 
@@ -287,7 +287,7 @@ void AnimationUpdateContext::Samples::publish()
                 auto rebuild_root = element.pseudo_element().has_value()
                     ? CSS::LayoutTreeRebuildRoot::Parent
                     : invalidation.layout_tree_rebuild_root();
-                target->set_needs_layout_tree_rebuild(read, DOM::SetNeedsLayoutTreeUpdateReason::KeyframeEffect, rebuild_root);
+                DOM::RustFFI::rust_dom_element_set_needs_layout_tree_rebuild_for_animation(target.ptr(), read, to_underlying(rebuild_root));
             }
             if (invalidation.accumulated_visual_contexts() != CSS::AccumulatedVisualContextInvalidation::None) {
                 auto scope = invalidation.accumulated_visual_contexts() == CSS::AccumulatedVisualContextInvalidation::Rebuild

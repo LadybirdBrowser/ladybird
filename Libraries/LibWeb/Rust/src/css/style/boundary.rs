@@ -147,6 +147,12 @@ impl HeldHostRecord {
     }
 }
 
+impl From<Option<std::sync::Arc<super::pipeline::Record>>> for HeldHostRecord {
+    fn from(record: Option<std::sync::Arc<super::pipeline::Record>>) -> Self {
+        Self(record)
+    }
+}
+
 impl Carried for HeldHostRecord {
     type Ffi = *const std::ffi::c_void;
     type Held = Self;
@@ -169,6 +175,12 @@ impl Carried for HeldHostRecord {
 pub(crate) struct ReleasedHostRecord(
     #[allow(dead_code, reason = "held until the change applies")] Option<std::sync::Arc<super::pipeline::Record>>,
 );
+
+impl From<Option<std::sync::Arc<super::pipeline::Record>>> for ReleasedHostRecord {
+    fn from(record: Option<std::sync::Arc<super::pipeline::Record>>) -> Self {
+        Self(record)
+    }
+}
 
 impl Carried for ReleasedHostRecord {
     type Ffi = *const std::ffi::c_void;
@@ -306,18 +318,21 @@ style_boundary! {
         release_starting_style => ReleaseStartingStyle { node: StyleNodeID };
         begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
         end_style_record_view_epoch => EndStyleRecordViewEpoch;
-        set_element_size_container_query_facts => SetElementSizeContainerQueryFacts {
-            node: StyleNodeID, is_queried_container: bool, depends_on_size_container_query: bool
-        };
         note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
             node: StyleNodeID
         };
         record_size_container_query_dependents => RecordSizeContainerQueryDependents { container: StyleNodeID };
         evaluate_size_containers_needing_evaluation_after_layout => @published
             EvaluateSizeContainersNeedingEvaluationAfterLayout;
-        set_held_style_record => SetHeldStyleRecord { node: StyleNodeID, record: HeldHostRecord }
-            => engine.set_held_style_record(node, record.0);
-        set_held_pseudo_style_record => SetHeldPseudoStyleRecord {
+    }
+
+    // NB: The writes that only Rust makes, which the host has no entry for.
+    rust_writes {
+        SetElementSizeContainerQueryFacts {
+            node: StyleNodeID, is_queried_container: bool, depends_on_size_container_query: bool
+        } => engine.set_element_size_container_query_facts(node, is_queried_container, depends_on_size_container_query);
+        SetHeldStyleRecord { node: StyleNodeID, record: HeldHostRecord } => engine.set_held_style_record(node, record.0);
+        SetHeldPseudoStyleRecord {
             node: StyleNodeID, pseudo_kind: u8, highlight_name: StyleAtomID, style_record: u64, released: ReleasedHostRecord
         } => {
             let target = super::pipeline::PseudoElementTarget {
@@ -327,10 +342,6 @@ style_boundary! {
             engine.set_held_pseudo_style_record(node, target, style_record);
             drop(released);
         };
-    }
-
-    // NB: The writes that only Rust makes, which the host has no entry for.
-    rust_writes {
         SetHighlightObservingElements { kind: u8, nodes: Box<[StyleNodeID]> } =>
             engine.set_highlight_observing_elements(kind, &nodes);
         SetCustomHighlightObservingElements { nodes: Box<[StyleNodeID]>, names: Box<[StyleAtomID]> } =>

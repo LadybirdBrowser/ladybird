@@ -146,11 +146,11 @@ void CommitMessages::apply(Layout::BegunRead const& read, Message const& message
         return;
     case Kind::StyleDependsOnSizeContainerQuery:
         if (auto* element = as_if<Element>(message.identity.resolve(m_document).ptr()))
-            element->set_style_depends_on_size_container_query();
+            RustFFI::rust_dom_element_set_style_depends_on_size_container_query(element);
         return;
     case Kind::SizeQueryContainerResolvedAgainst:
         if (auto* element = as_if<Element>(message.identity.resolve(m_document).ptr()))
-            element->set_is_size_query_container();
+            RustFFI::rust_dom_element_set_is_size_query_container(element);
         return;
     case Kind::ContainerQueryEvaluationNeededAfterLayout:
         if (auto* element = as_if<Element>(message.identity.resolve(m_document).ptr()))

@@ -392,13 +392,6 @@ pub extern "C" fn style_engine_end_flown_style_drain(host: &DocumentHost) -> boo
     queued
 }
 
-/// Whether the render state installed the record `style_record` of the element `style_node` names in its box ahead of
-/// the host, and marked the relayout the move asks for: the host's install of the row marks none then.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_render_state_installed(host: &DocumentHost, style_node: u32, style_record: u64) -> bool {
-    StyleNodeID::from_raw(style_node).is_some_and(|style_node| host.render_state_installed(style_node, style_record))
-}
-
 /// Whether the style update of `host`'s document the host let fly still flies; one that has landed is taken in.
 /// The event loop asks between two tasks, so this never waits.
 #[unsafe(no_mangle)]

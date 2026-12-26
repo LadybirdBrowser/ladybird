@@ -139,7 +139,6 @@ public:
     void forget_first_pass_transition_baselines() const;
     // Decide the transitions over the installed record and return a sample only if it changes the style.
     [[nodiscard]] Optional<SampledAnimationOverlay> sample_transition_step_for_installed_record(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
-    [[nodiscard]] RequiredInvalidationAfterStyleChange publish_transition_steps(Layout::BegunRead const&, Span<SampledAnimationOverlay>) const;
     void commit_transition_stabilization_epoch();
     // AD-HOC: Runs the transitions the hover of the document's clock lane left elements running beside a task, which
     //         the screen showed, in place of those its steps ended, as the rendering update that takes them in begins.
@@ -152,8 +151,6 @@ private:
     virtual void visit_edges(Visitor&) override;
 
 private:
-    [[nodiscard]] static RequiredInvalidationAfterStyleChange install_transition_sample(Layout::BegunRead const&, DOM::AbstractElement, StyleEngineFFI::FfiAnimationOverlayPublication const&);
-
     // Samples over the record the element holds, which the working set was created over.
     ComputedValuesFFI::FfiHostAnimationSampleResult collect_animation_effects_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&) const;
     enum class AnimationSamplePurpose {

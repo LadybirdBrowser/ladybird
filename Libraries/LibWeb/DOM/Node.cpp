@@ -540,15 +540,6 @@ bool Node::needs_layout_tree_update() const
     return identity != 0 && marks && Layout::RustFFI::render_state_needs_layout_tree_update(marks, identity.value());
 }
 
-u8 Node::layout_tree_update_reuse_reasons() const
-{
-    auto identity = style_node_id();
-    auto* marks = layout_tree_update_marks_of(document());
-    if (identity == 0 || !marks)
-        return 0;
-    return Layout::RustFFI::render_state_layout_tree_update_reuse_reasons(marks, identity.value());
-}
-
 // Whether the reason describes a mutation that only affects the node's children and can never
 // change the node's own box kind, so a rebuild on a partial relayout boundary stays confined
 // to its subtree. Reasons not classified here forfeit partial relayout for their mutations.
@@ -1165,14 +1156,22 @@ void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateR
         switch (reason) {
         case LayoutTreeUpdateReason::CharacterDataReplaceData:
             return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
+        case LayoutTreeUpdateReason::KeyframeEffect:
+            return SetNeedsLayoutTreeUpdateReason::KeyframeEffect;
         case LayoutTreeUpdateReason::NodeInsertBefore:
             return SetNeedsLayoutTreeUpdateReason::NodeInsertBefore;
         case LayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents:
             return SetNeedsLayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents;
         case LayoutTreeUpdateReason::NodeRemove:
             return SetNeedsLayoutTreeUpdateReason::NodeRemove;
+        case LayoutTreeUpdateReason::PseudoElementChange:
+            return SetNeedsLayoutTreeUpdateReason::PseudoElementChange;
+        case LayoutTreeUpdateReason::SVGResourceReferenceChange:
+            return SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange;
         case LayoutTreeUpdateReason::StyleChange:
             return SetNeedsLayoutTreeUpdateReason::StyleChange;
+        case LayoutTreeUpdateReason::StyleRebuild:
+            return SetNeedsLayoutTreeUpdateReason::StyleRebuild;
         case LayoutTreeUpdateReason::TableCellSpanAttribute:
             return SetNeedsLayoutTreeUpdateReason::TableCellSpanAttribute;
         case LayoutTreeUpdateReason::WhitespaceTextBoxChange:

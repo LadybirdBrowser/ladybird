@@ -27,28 +27,41 @@ impl PseudoSlot {
     pub(crate) const fn pseudo_element(kind: u8) -> Self {
         Self(kind)
     }
+
+    pub(crate) fn pseudo_kind(self) -> Option<u8> {
+        (self != Self::ELEMENT).then_some(self.0)
+    }
 }
 
 /// A style the main thread swaps in for an element or one of its pseudo-elements: the record the render side installed,
-/// or none where the pseudo-element no longer generates a box. The render side holds the record until the host took
-/// the swap, and the host counts a reference to the record as it stores it, so taking the swap is storing a pointer:
-/// the host asks nothing of the engine to read the record.
+/// or none where the pseudo-element no longer generates a box. The render side holds the record until the main
+/// thread took the swap, which counts a reference to the record as it stores it, so taking the swap is storing a
+/// pointer: the main thread asks nothing of the engine to read the record.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct StyleSwap {
-    style_node: u32,
+    pub(crate) style_node: u32,
     slot: PseudoSlot,
-    highlight_name: u32,
+    pub(crate) highlight_name: u32,
     record: *const Record,
 }
 
-// SAFETY: The pointer only borrows the immutable record the swap installs, which the render side holds until the host
-// took the swap.
+// SAFETY: The pointer only borrows the immutable record the swap installs, which the render side holds until the main
+// thread took the swap.
 unsafe impl Send for StyleSwap {}
 // SAFETY: As above; nothing writes through the pointer.
 unsafe impl Sync for StyleSwap {}
 
 impl StyleSwap {
+    pub(crate) fn pseudo_kind(&self) -> Option<u8> {
+        self.slot.pseudo_kind()
+    }
+
+    pub(crate) fn record(&self) -> Option<Arc<Record>> {
+        // SAFETY: The render side holds the record until the main thread took the swap, and it lives in an Arc.
+        unsafe { crate::css::style::bridge::retain_host_record(self.record.cast()) }
+    }
+
     fn new(
         state: &RetainedState,
         node: StyleNodeID,
@@ -91,11 +104,12 @@ pub(crate) struct StyleInstallation {
     pub(crate) effects: Vec<InstalledElementEffects>,
     pub(crate) document_damage: u32,
     /// The records the elements and their pseudo-elements move away from, which their moves and effects read, pinned
-    /// until the host ends the transaction.
+    /// until the main thread ends the transaction.
     pub(crate) pinned_records: Vec<u64>,
     /// The descendants whose styles the effects of hidden elements clear, in the order of those effects, which name
-    /// theirs. The host clears just these, rather than those its own tree has below each hidden element: a transaction
-    /// that flew decided them from the tree as it was sealed, which the writes made beside it may have moved since.
+    /// theirs. The main thread clears just these, rather than those its own tree has below each hidden element: a
+    /// transaction that flew decided them from the tree as it was sealed, which the writes made beside it may have moved
+    /// since.
     pub(crate) cleared_descendants: Vec<u32>,
 }
 

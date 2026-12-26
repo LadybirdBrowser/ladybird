@@ -6,7 +6,7 @@
 
 //! What installing a style record has the main thread do beside swapping the element's style,
 //! decided on the render side from the element's old record, its new one and the facts the engine
-//! holds of the element, which the host acts on without reading the records itself.
+//! holds of the element, which the main thread acts on without reading the records itself.
 
 use super::super::bridge::{
     FfiStyleInvalidationField, LayoutTreeRebuildRoot, MainEffects, element_adjustment_fact, element_construction_fact,
@@ -25,23 +25,23 @@ use crate::css::table_group_builder::group_index;
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct InstalledElementEffects {
-    style_node: u32,
+    pub(crate) style_node: u32,
     pub(crate) effects: MainEffects,
     /// Where the layout tree rebuild starts, with `MainEffects::REBUILD`.
     pub(crate) rebuild_root: LayoutTreeRebuildRoot,
     /// What the moves of the element and its pseudo-elements damage, merged into one `FfiStyleInvalidationField` word.
     damage: u32,
     /// The record the element moves from, where the main thread held one, which the effects compare the new one with:
-    /// the record the host holds for it, which the installation pins until the host ends the transaction.
+    /// the record the installation pins until the main thread ends the transaction.
     old_record: *const super::Record,
-    /// The pseudo-elements whose records the host composes once it swapped them in, each a bit at its kind: those
-    /// that owe the plan of their animations or the transition step, and those of an element with animations. The
-    /// host applies the plan a record decides as it composes it.
-    pseudo_elements_composed: u16,
-    /// Of those, the ones that owe the transition step, which the host runs against the record each held before.
-    pseudo_element_transition_steps: u16,
-    /// The swaps of the element's styles, which the host performs before its effects, from the first to one past the
-    /// last, by index among the swaps of the installation.
+    /// The pseudo-elements whose records are composed once they are swapped in, each a bit at its kind: those that
+    /// owe the plan of their animations or the transition step, and those of an element with animations. The plan a
+    /// record decides applies as it is composed.
+    pub(crate) pseudo_elements_composed: u16,
+    /// Of those, the ones that owe the transition step, which runs against the record each held before.
+    pub(crate) pseudo_element_transition_steps: u16,
+    /// The swaps of the element's styles, which the main thread performs before its effects, from the first to one past
+    /// the last, by index among the swaps of the installation.
     pub(crate) swaps_begin: u32,
     pub(crate) swaps_end: u32,
     /// The descendants whose styles the element's effects clear, from the first to one past the last, by index among
@@ -49,11 +49,12 @@ pub struct InstalledElementEffects {
     pub(crate) cleared_descendants_begin: u32,
     pub(crate) cleared_descendants_end: u32,
     /// The layout parent if both it and this element take their first style in this installation.
-    /// The render side uses this before handing the effects to the host.
+    /// The render side uses this before handing the effects to the main thread.
     pub(crate) first_style_parent: u32,
 }
 
-// SAFETY: The pointer only borrows the immutable record the installation pins until the host ended the transaction.
+// SAFETY: The pointer only borrows the immutable record the installation pins until the main thread ended the
+// transaction.
 unsafe impl Send for InstalledElementEffects {}
 // SAFETY: As above; nothing writes through the pointer.
 unsafe impl Sync for InstalledElementEffects {}
@@ -68,12 +69,17 @@ impl InstalledElementEffects {
         self.damage
     }
 
+    pub(crate) fn old_record(&self) -> Option<std::sync::Arc<super::Record>> {
+        // SAFETY: The installation pins the record until the main thread ends the transaction, and it lives in an Arc.
+        unsafe { crate::css::style::bridge::retain_host_record(self.old_record.cast()) }
+    }
+
     /// Whether the element moves from a record the main thread held.
     pub(crate) fn moves_from_a_record(&self) -> bool {
         !self.old_record.is_null()
     }
 
-    /// Whether the host has anything to do for the element beside swapping in its styles.
+    /// Whether the main thread has anything to do for the element beside swapping in its styles.
     pub(crate) fn has_host_work(&self) -> bool {
         self.effects != MainEffects::NONE || self.pseudo_elements_composed != 0
     }
@@ -90,13 +96,13 @@ pub(super) struct PseudoElementFacts {
     pub(super) environment_moved: bool,
     /// Whether the record any of them moves from or to holds an image.
     pub(super) holds_images: bool,
-    /// The ones the host composes, each a bit at its kind.
+    /// The ones that are composed, each a bit at its kind.
     pub(super) composed: u16,
     /// The ones that owe the transition step.
     pub(super) transition_steps: u16,
 }
 
-/// What installing the record of a pseudo-element owes the host for its animations and transitions.
+/// What installing the record of a pseudo-element owes the main thread for its animations and transitions.
 #[derive(Clone, Copy, Default)]
 pub(super) struct PseudoElementComposition {
     pub(super) composed_by_the_host: bool,
@@ -110,10 +116,10 @@ pub(super) struct InstallationFacts {
     pub(super) new_record_effects: MainEffects,
     /// The host composes the element's animations over the record.
     pub(super) composed_by_the_host: bool,
-    /// The element owes the plan of its animations, which the host applies before it composes them.
+    /// The element owes the plan of its animations, which applies before they are composed.
     pub(super) owes_an_animation_plan: bool,
-    /// The element owes the transition step, which the host runs against the record it moves from
-    /// once it applied the plan.
+    /// The element owes the transition step, which runs against the record it moves from once
+    /// the plan applied.
     pub(super) owes_a_transition_step: bool,
     /// The animations of the element's parent sample custom properties, which the host composes
     /// into what the element inherits.
@@ -164,7 +170,7 @@ pub(super) fn record_effects(record: StyleRecordView<'_>) -> MainEffects {
         )
         .with(
             MainEffects::TIMELINES,
-            crate::css::style_compute::rust_animation_values_declare_timelines(animation(record)),
+            crate::css::style_compute::declare_timelines(animation(record)),
         )
 }
 
@@ -314,10 +320,7 @@ impl RetainedState {
             record_change |= outgoing;
             if incoming.intersects(MainEffects::TIMELINES)
                 && outgoing.intersects(MainEffects::TIMELINES)
-                && crate::css::style_compute::rust_animation_values_timeline_declarations_equal(
-                    animation(old),
-                    animation(new),
-                )
+                && crate::css::style_compute::timeline_declarations_equal(animation(old), animation(new))
             {
                 record_change = record_change.without(MainEffects::TIMELINES);
             }

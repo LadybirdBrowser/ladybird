@@ -20,12 +20,10 @@ use libgc_api::Trace;
 use libgc_api::member::remember;
 
 use super::element::as_element;
-use super::entry_node::EntryNode;
-use super::entry_node::LentNode;
 use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
 use super::queries::is_before;
-use super::strings::FlyStringField;
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::layout::layout_changes::set_anchor_name_elements;
 use crate::stage::MainThread;
@@ -77,7 +75,7 @@ fn anchor_names_of<'a>(element: &'a NodeRef, tree_root: &'a NodeRef) -> &'a RefC
         .get_or_init(Default::default)
 }
 
-fn register(element: NodeRef, tree_root: NodeRef, name: ak::Utf16FlyString) {
+pub(super) fn register(element: NodeRef, tree_root: NodeRef, name: ak::Utf16FlyString) {
     {
         let mut names = anchor_names_of(&element, &tree_root).borrow_mut();
         let elements = names.entry(name.clone()).or_default();
@@ -101,7 +99,7 @@ fn register(element: NodeRef, tree_root: NodeRef, name: ak::Utf16FlyString) {
     publish(element, tree_root, &name);
 }
 
-fn unregister(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
+pub(super) fn unregister(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
     {
         let mut names = anchor_names_of(&element, &tree_root).borrow_mut();
         let Some(elements) = names.get_mut(name) else {
@@ -144,20 +142,38 @@ fn publish(element: NodeRef, tree_root: NodeRef, name: &ak::Utf16FlyString) {
     set_anchor_name_elements(host, scope_host, name.raw_identity(), style_nodes);
 }
 
-/// Registers the anchor names of `element` again after a move, as the elements with a name are kept in tree order.
-pub(super) fn register_again_after_move(main_thread: &MainThread<'_>, element: NodeRef) {
-    let Some(style) = as_element(main_thread, element).installed_style() else {
-        return;
-    };
-    let names: Vec<_> = style
-        .computed_values()
+pub(super) fn anchor_names(style: ComputedValuesView<'_>) -> Vec<ak::Utf16FlyString> {
+    style
         .anchor()
         .anchor_names
         .raws()
         .iter()
-        // SAFETY: The style of the element keeps its names alive.
+        // SAFETY: The style keeps its names alive.
         .map(|&name| unsafe { ak::Utf16FlyString::from_raw_borrowed(name) })
-        .collect();
+        .collect()
+}
+
+pub(super) fn anchor_names_of_installed_style(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+) -> Vec<ak::Utf16FlyString> {
+    as_element(main_thread, element)
+        .installed_style()
+        .map_or_else(Vec::new, |style| anchor_names(style.computed_values()))
+}
+
+/// Answers whether the style of `element` has any anchor names.
+pub(super) fn unregister_names_of(main_thread: &MainThread<'_>, element: NodeRef, tree_root: NodeRef) -> bool {
+    let names = anchor_names_of_installed_style(main_thread, element);
+    for name in &names {
+        unregister(element, tree_root, name);
+    }
+    !names.is_empty()
+}
+
+/// The elements with a name are kept in tree order, which a move changes.
+pub(super) fn register_again_after_move(main_thread: &MainThread<'_>, element: NodeRef) {
+    let names = anchor_names_of_installed_style(main_thread, element);
     if names.is_empty() {
         return;
     }
@@ -167,33 +183,5 @@ pub(super) fn register_again_after_move(main_thread: &MainThread<'_>, element: N
     }
     for name in names {
         register(element, tree_root, name);
-    }
-}
-
-/// Registers each of `names` on `element`, an element of the tree whose root is `tree_root`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_register_anchor_names(
-    element: EntryNode<'_>,
-    tree_root: &LentNode,
-    names: ak::Span<'_, FlyStringField>,
-) {
-    let (main_thread, element) = element.enter();
-    let tree_root = tree_root.hold(&main_thread);
-    for name in names.as_slice() {
-        register(element, tree_root, name.to_fly_string());
-    }
-}
-
-/// Unregisters each of `names` from `element`, an element of the tree whose root is or was `tree_root`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_unregister_anchor_names(
-    element: EntryNode<'_>,
-    tree_root: &LentNode,
-    names: ak::Span<'_, FlyStringField>,
-) {
-    let (main_thread, element) = element.enter();
-    let tree_root = tree_root.hold(&main_thread);
-    for name in names.as_slice() {
-        unregister(element, tree_root, &name.to_fly_string());
     }
 }

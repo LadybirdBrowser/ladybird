@@ -6,7 +6,7 @@
 
 //! Recording the elements whose style a size query container's new box moves.
 
-use super::bridge::FfiContainerEffectKind;
+use super::bridge::ContainerEffectKind;
 use super::container_queries::ContainerVerdict;
 use super::fast_hash::{FastMap as HashMap, FastSet as HashSet};
 use super::pipeline::Record;
@@ -178,8 +178,7 @@ impl StyleEngine {
         let read_a_box_given_since = verdict.effects.iter().any(|&(container, kind)| {
             matches!(
                 kind,
-                FfiContainerEffectKind::NeedsEvaluationAfterLayout
-                    | FfiContainerEffectKind::UnitsNeedEvaluationAfterLayout
+                ContainerEffectKind::NeedsEvaluationAfterLayout | ContainerEffectKind::UnitsNeedEvaluationAfterLayout
             ) && self
                 .retained
                 .layout_style_snapshot(container)

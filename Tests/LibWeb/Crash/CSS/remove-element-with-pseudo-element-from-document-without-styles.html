@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+    div::before { content: "x"; }
+</style>
+<div></div>
+<div></div>
+<div></div>
+<script>
+    const parents = [
+        document.implementation.createHTMLDocument("").body,
+        new DOMParser().parseFromString("", "text/html").body,
+        document.createElement("template").content,
+    ];
+    for (const element of document.querySelectorAll("div")) {
+        getComputedStyle(element, "::before").content;
+        parents.shift().append(element);
+        element.remove();
+    }
+</script>
