@@ -25,6 +25,7 @@
 #include <LibURL/InternalURLs.h>
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
+#include <LibWebCommon/HTML/URLLength.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/WebDriver/Error.h>
@@ -1085,6 +1086,12 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     }
     if (!source_may_navigate_to_url_of(navigation, held_source))
         return;
+
+    // AD-HOC: See is_url_too_long_to_navigate_to(). The navigation only fails, and the view stays as it is.
+    if (Web::HTML::is_url_too_long_to_navigate_to(navigation.url)) {
+        traversable().begin_navigation(move(navigation));
+        return;
+    }
 
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();

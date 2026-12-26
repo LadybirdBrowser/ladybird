@@ -70,8 +70,10 @@ class BiDiConnection:
         mask = os.urandom(4)
         if len(payload) < 126:
             header = bytes([0x81, 0x80 | len(payload)])
-        else:
+        elif len(payload) < 1 << 16:
             header = bytes([0x81, 0x80 | 126]) + struct.pack("!H", len(payload))
+        else:
+            header = bytes([0x81, 0x80 | 127]) + struct.pack("!Q", len(payload))
         self.socket.sendall(header + mask + bytes(byte ^ mask[index % 4] for index, byte in enumerate(payload)))
         return self.next_id
 
@@ -2416,6 +2418,17 @@ def check_stopped_navigation_ends_navigate(bidi, context, server):
         server.release_held_navigation.set()
 
 
+def check_navigation_to_long_url_fails(bidi, context, server):
+    url = f"http://127.0.0.1:{server.server_port}/reload"
+    bidi.command("browsingContext.navigate", {"context": context, "url": url, "wait": "complete"})
+    long_url = f"{url}?{'a' * 2 * 1024 * 1024}"
+    result = bidi.response(
+        bidi.send("browsingContext.navigate", {"context": context, "url": long_url, "wait": "complete"})
+    )
+    assert result["type"] == "error" and result["error"] == "unknown error", result
+    assert bidi.evaluate(context, "document.URL")["result"]["value"] == url
+
+
 def check_network_abort_before_transport(bidi, context, server):
     # A cross-origin fetch waits for its CORS preflight before its own request starts, so it has no network transport.
     terminal_methods = {"network.responseCompleted", "network.fetchError"}
@@ -3351,6 +3364,7 @@ def run_test(
             check_network_adopted_navigation_events(bidi, context, server)
             check_empty_http_error_navigation(bidi, context, server)
             check_stopped_navigation_ends_navigate(bidi, context, server)
+            check_navigation_to_long_url_fails(bidi, context, server)
             check_network_adopted_frame_events(bidi, context, server)
             check_network_refused_frame_events(bidi, context, server)
             check_network_abort_before_transport(bidi, context, server)
