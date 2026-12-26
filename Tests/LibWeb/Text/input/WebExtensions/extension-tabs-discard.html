@@ -30,6 +30,13 @@
         });
         frame.onload = () => frame.contentWindow.postMessage({ url: url.href, ids: tabs }, "*");
         document.body.appendChild(frame);
+        // The UI accepts both the pin and the unpin.
+        for (const pinned of [true, false]) {
+            const request = JSON.parse(await internals.windowRequestForTesting());
+            if (request.kind !== "pin" || request.tab !== tabs[1] || request.pinned !== pinned)
+                println("unexpected window request");
+            await internals.answerWindowRequestForTesting(JSON.stringify({ id: request.id }));
+        }
         for (const line of await results) println(line);
     });
 </script>

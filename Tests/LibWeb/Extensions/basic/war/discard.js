@@ -30,6 +30,15 @@ addEventListener("message", async ({ data: { url, ids } }) => {
     try {
         for (const id of [first, second]) await load(id, () => tabs.update(id, { url }));
         lines.push(`child frames: ${await run(first, "frames.length")}`);
+        // A pinned tab and a page another window can still reach must both stay loaded.
+        await tabs.update(first, { pinned: true });
+        const opened = await run(second, "!!(window.popup = window.open('about:blank'))");
+        await tabs.discard([first, second]);
+        lines.push(`pinned: ${(await tabs.get(first)).pinned}, popup: ${opened}, discarded: ${await state()}`);
+        await tabs.update(first, { pinned: false });
+        await run(second, "window.popup.close()");
+        while (!(await run(second, "window.popup.closed"))) await new Promise(resolve => setTimeout(resolve, 10));
+
         await run(first, "history.pushState({ number: 42 }, '', location.href); sessionStorage.name = 'first'");
         await run(second, "sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });

@@ -1,4 +1,5 @@
 child frames: 1
+pinned: true, popup: true, discarded: false,false,false
 discarded: false,true,true, requests: 2
 kept: true, Load 1, muted: true, index: 1
 removed: 0
