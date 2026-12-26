@@ -38,6 +38,8 @@ impl CompositorCore {
 
     pub fn canvas_was_destroyed(&self, client: WebContentClientId, canvas: CanvasId) {
         self.canvas_activity.borrow_mut().canvas_was_destroyed(client, canvas);
+        // NB: Skia keeps the surface of the canvas for the surfaces made next, until a flush that may not come.
+        self.raster.purge_unused_gpu_resources_once_idle();
     }
 
     pub fn forget_canvases_of_client(&self, client: WebContentClientId) {

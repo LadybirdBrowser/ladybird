@@ -338,6 +338,7 @@ impl CompositorCore {
         self.schedule_update_of_unpainted_video_sinks_if_needed();
         self.finish_entry(now);
         self.raster.destroy_targets_of_context(context_id);
+        self.raster.purge_unused_gpu_resources_once_idle();
     }
 
     pub fn forget_web_content_client(&mut self, client: WebContentClientId, now: MonotonicTime) {
@@ -363,6 +364,9 @@ impl CompositorCore {
             self.destroy_context(context_id, now);
         }
         self.host.forget_web_content(client);
+        // NB: Skia keeps the surfaces that went away here for the surfaces made next, and what the other clients show may
+        //     not be painted again for a long time.
+        self.raster.purge_unused_gpu_resources_once_idle();
     }
 
     pub fn check_context_owner(
