@@ -851,7 +851,7 @@ fn table_background_hint(hints: &mut PresentationalHints, value: &StringField) {
 }
 
 // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
-fn table_child_align_hint(hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
+fn table_child_align_hint(element: Element<'_>, hints: &mut PresentationalHints, value: Utf16StringUnits<'_>) {
     // The thead, tbody, tfoot, tr, td, and th elements, when they have an align attribute whose value is an ASCII
     // case-insensitive match for either the string "center" or the string "middle", are expected to center text within
     // themselves, as if they had their 'text-align' property set to 'center' in a presentational hint, and to align
@@ -871,12 +871,17 @@ fn table_child_align_hint(hints: &mut PresentationalHints, value: Utf16StringUni
         &[
             ("center", keyword::_WEBKIT_CENTER),
             ("middle", keyword::_WEBKIT_CENTER),
+            // INTEROP: absmiddle centers text without centering block descendants.
+            ("absmiddle", keyword::CENTER),
             ("left", keyword::_WEBKIT_LEFT),
             ("right", keyword::_WEBKIT_RIGHT),
             ("justify", keyword::JUSTIFY),
         ],
     ) {
         hints.set(property_id::TEXT_ALIGN, keyword_value(keyword));
+    } else {
+        // INTEROP: Chromium and WebKit parse other align values as text-align.
+        css_value_hint(element, hints, value, property_id::TEXT_ALIGN);
     }
 }
 
@@ -1004,7 +1009,7 @@ fn table_section_or_row_presentational_hints(element: Element<'_>, hints: &mut P
         let value = field.units();
         match name {
             ak::fly_string_raw!("align") => {
-                table_child_align_hint(hints, value);
+                table_child_align_hint(element, hints, value);
             }
             ak::fly_string_raw!("background") => {
                 table_background_hint(hints, field);
@@ -1057,7 +1062,7 @@ fn table_cell_presentational_hints(element: Element<'_>, hints: &mut Presentatio
                 css_value_hint(element, hints, value, property_id::VERTICAL_ALIGN);
             }
             ak::fly_string_raw!("align") => {
-                table_child_align_hint(hints, value);
+                table_child_align_hint(element, hints, value);
             }
             ak::fly_string_raw!("width") => {
                 dimension_hint(hints, value, parse_nonzero_dimension_value, &[property_id::WIDTH]);
