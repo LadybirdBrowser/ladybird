@@ -138,6 +138,9 @@ const answer = answer => {
     // The UI pins a tab, or refuses to.
     const pinned = await play(browser.tabs.update(b, { pinned: true }), () => {});
     report(`pin: pinned ${pinned.pinned}`);
+    // A move to the boundary after the last pinned tab still counts. The pinned tab stays on its side.
+    const boundary = await play(browser.tabs.move([tab.id, b], { index: 1 }), doMoves);
+    report(`move to pinned boundary: ${describeTabs(boundary)}`);
     report(`pin refused: ${await play(browser.tabs.update(c, { pinned: true }), () => ({ error: "No pin" }))}`);
 
     // A window opens with a tab that moves to it, or with a new tab.
