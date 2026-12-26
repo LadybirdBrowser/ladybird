@@ -1,0 +1,22 @@
+[
+    {
+        "id": 1,
+        "action": { "type": "block" },
+        "condition": { "urlFilter": "/dnr-static-one|" }
+    },
+    {
+        "id": 5,
+        "action": { "type": "redirect", "redirect": { "transform": { "queryTransform": { "removeParams": ["tl"] } } } },
+        "condition": { "urlFilter": "/dnr-static-post?", "resourceTypes": ["xmlhttprequest"] }
+    },
+    {
+        "id": 7,
+        "action": { "type": "redirect", "redirect": { "transform": { "query": "?first7" } } },
+        "condition": { "urlFilter": "/dnr-static-choice?" }
+    },
+    {
+        "id": 6,
+        "action": { "type": "redirect", "redirect": { "transform": { "query": "?first6" } } },
+        "condition": { "urlFilter": "/dnr-static-choice?" }
+    }
+]

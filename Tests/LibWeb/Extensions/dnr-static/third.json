@@ -1,0 +1,20 @@
+[
+    {
+        "id": 2,
+        "action": { "type": "block" },
+        "condition": { "urlFilter": "/dnr-static-three|", "tabIds": [1] }
+    },
+    {
+        "id": 3,
+        "action": {
+            "type": "modifyHeaders",
+            "responseHeaders": [{ "header": "X-Static", "operation": "set", "value": "three" }]
+        },
+        "condition": { "urlFilter": "/dnr-static-three|" }
+    },
+    {
+        "id": 3,
+        "action": { "type": "block" },
+        "condition": { "urlFilter": "/dnr-static-three|" }
+    }
+]

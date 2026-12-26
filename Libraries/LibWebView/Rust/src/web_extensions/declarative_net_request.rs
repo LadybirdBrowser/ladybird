@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+mod static_rules;
 mod transform;
 
 use std::cell::OnceCell;
@@ -24,6 +25,7 @@ use super::manifest::Permissions;
 use super::parse_url;
 use super::profile_files::{self, MissingDirectory};
 use super::web_request::{self, Header};
+use static_rules::{ENABLED_RULESET_LIMIT, RULESET_LIMIT, STATIC_RULE_LIMIT, StaticRuleset};
 use transform::UrlTransform;
 
 const LIMIT: usize = 5000;
@@ -43,9 +45,9 @@ pub fn constants() -> Value {
         "MAX_NUMBER_OF_SESSION_RULES": LIMIT,
         "MAX_NUMBER_OF_DYNAMIC_AND_SESSION_RULES": LIMIT,
         "MAX_NUMBER_OF_REGEX_RULES": REGEX_LIMIT,
-        "GUARANTEED_MINIMUM_STATIC_RULES": 30000,
-        "MAX_NUMBER_OF_STATIC_RULESETS": 100,
-        "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": 20,
+        "GUARANTEED_MINIMUM_STATIC_RULES": STATIC_RULE_LIMIT,
+        "MAX_NUMBER_OF_STATIC_RULESETS": RULESET_LIMIT,
+        "MAX_NUMBER_OF_ENABLED_STATIC_RULESETS": ENABLED_RULESET_LIMIT,
         "MAX_NUMBER_OF_DISABLED_STATIC_RULES": 5000,
     })
 }
@@ -787,12 +789,22 @@ impl Rule {
     }
 }
 
+// Ties between rules with the same priority and action are resolved by ruleset, then rule ID.
+// The order here matches Firefox, including manifest order among static rulesets.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+enum Source {
+    Session,
+    Dynamic,
+    Static(usize),
+}
+
 #[derive(Default)]
 pub struct Rules {
     dynamic: Vec<Rule>,
     session: Vec<Rule>,
+    static_rulesets: Vec<StaticRuleset>,
     file: Option<PathBuf>,
-    order: Vec<usize>,
+    order: Vec<(Source, usize)>,
     observations: OnceCell<Observations>,
 }
 
@@ -878,6 +890,15 @@ impl Rules {
     }
 
     pub fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Value, String> {
+        if function == "getEnabledRulesets" {
+            return Ok(Value::Array(
+                self.static_rulesets.iter().map(|set| json!(set.id)).collect(),
+            ));
+        }
+        if function == "getAvailableStaticRuleCount" {
+            let count: usize = self.static_rulesets.iter().map(|set| set.rules.len()).sum();
+            return Ok(json!(STATIC_RULE_LIMIT - count));
+        }
         if function == "isRegexSupported" {
             return is_regex_supported(arguments);
         }
@@ -957,23 +978,28 @@ impl Rules {
     }
 
     fn all(&self) -> impl Iterator<Item = &Rule> {
-        self.session.iter().chain(&self.dynamic)
+        self.order.iter().map(|&index| self.rule(index))
     }
 
-    fn rule(&self, index: usize) -> &Rule {
-        if index < self.session.len() {
-            &self.session[index]
-        } else {
-            &self.dynamic[index - self.session.len()]
+    fn rule(&self, (source, index): (Source, usize)) -> &Rule {
+        match source {
+            Source::Session => &self.session[index],
+            Source::Dynamic => &self.dynamic[index],
+            Source::Static(set) => &self.static_rulesets[set].rules[index],
         }
     }
 
     // The getters return rules in insertion order. Only evaluation uses priority order.
     fn sort_for_evaluation(&mut self) {
-        let mut order: Vec<_> = (0..self.session.len() + self.dynamic.len()).collect();
-        order.sort_unstable_by_key(|&index| {
-            let rule = self.rule(index);
-            (Reverse(rule.priority), rule.kind, index >= self.session.len(), rule.id)
+        let mut order = Vec::new();
+        order.extend((0..self.session.len()).map(|i| (Source::Session, i)));
+        order.extend((0..self.dynamic.len()).map(|i| (Source::Dynamic, i)));
+        for (set, ruleset) in self.static_rulesets.iter().enumerate() {
+            order.extend((0..ruleset.rules.len()).map(|i| (Source::Static(set), i)));
+        }
+        order.sort_unstable_by_key(|&(source, index)| {
+            let rule = self.rule((source, index));
+            (Reverse(rule.priority), rule.kind, source, rule.id)
         });
         self.order = order;
         self.observations.take();
@@ -1050,10 +1076,11 @@ impl Rules {
             return;
         }
         result.extension += 1;
-        let ordered = || self.order.iter().map(|&index| self.rule(index));
         let mut threshold = 0;
         let mut last_filter = None;
-        if let Some(rule) = ordered().find(|rule| rule.kind != Kind::Headers && rule.matches(request, &mut last_filter))
+        if let Some(rule) = self
+            .all()
+            .find(|rule| rule.kind != Kind::Headers && rule.matches(request, &mut last_filter))
         {
             match rule.kind {
                 Kind::Allow => threshold = rule.priority,
@@ -1083,7 +1110,7 @@ impl Rules {
             } else {
                 "requestHeaders"
             };
-            for rule in ordered().take_while(|rule| rule.priority > threshold) {
+            for rule in self.all().take_while(|rule| rule.priority > threshold) {
                 if rule.kind == Kind::Headers
                     && let Some(ops) = rule.raw["action"][key].as_array()
                     && rule.matches(request, &mut last_filter)
