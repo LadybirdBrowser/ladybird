@@ -1,0 +1,13 @@
+A media element that plays a MediaStream stays alive in Ladybird while
+any of the stream’s tracks is still being added, even if nothing
+references the element. The other engines’ rules, read from source:
+
+Blink’s HTMLMediaElement::HasPendingActivityInternal() keeps the element
+alive while its player’s network state is loading, and WebMediaPlayerMS
+stays in that state until its stream becomes inactive. WebKit’s
+HTMLMediaElement::virtualHasPendingActivity() keeps it alive for as long
+as it has a MediaStream and any event listener. Both last longer than
+Ladybird’s rule, which ends once the tracks are added. Gecko’s
+HTMLMediaElement::AddRemoveSelfReference() has no check for a stream’s
+tracks: It covers delaying the load event, playback, seeking, autoplay,
+and NETWORK_LOADING.
