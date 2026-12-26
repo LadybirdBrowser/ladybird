@@ -508,9 +508,15 @@ pub enum Expression {
     ScrollStateFunction(Box<Expression>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MediaQueryModifier {
+    Not,
+    Only,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MediaQuery {
-    pub negated: bool,
+    modifier: Option<MediaQueryModifier>,
     pub media_type: Option<CssString>,
     pub condition: Option<Expression>,
     pub valid: bool,
@@ -1009,7 +1015,7 @@ where
 
 pub(crate) fn invalid_media_query() -> MediaQuery {
     MediaQuery {
-        negated: true,
+        modifier: Some(MediaQueryModifier::Not),
         media_type: Some(CssString::from_utf16(&"all".encode_utf16().collect::<Vec<_>>())),
         condition: None,
         valid: false,
@@ -1045,7 +1051,7 @@ where
             condition_stream.discard_whitespace();
             if !condition_stream.has_next_token() {
                 return MediaQuery {
-                    negated: false,
+                    modifier: None,
                     media_type: None,
                     condition: Some(condition),
                     valid: true,
@@ -1054,16 +1060,16 @@ where
         }
     }
 
-    let negated = if is_ident(stream.next_token(), b"not") {
+    let modifier = if is_ident(stream.next_token(), b"not") {
         stream.discard_a_token();
         stream.discard_whitespace();
-        true
+        Some(MediaQueryModifier::Not)
     } else if is_ident(stream.next_token(), b"only") {
         stream.discard_a_token();
         stream.discard_whitespace();
-        false
+        Some(MediaQueryModifier::Only)
     } else {
-        false
+        None
     };
     let Some(media_type) = parse_media_type(&mut stream) else {
         return invalid_media_query();
@@ -1071,7 +1077,7 @@ where
     stream.discard_whitespace();
     if !stream.has_next_token() {
         return MediaQuery {
-            negated,
+            modifier,
             media_type: Some(media_type),
             condition: None,
             valid: true,
@@ -1092,7 +1098,7 @@ where
         return invalid_media_query();
     }
     MediaQuery {
-        negated,
+        modifier,
         media_type: Some(media_type),
         condition: Some(condition),
         valid: true,
@@ -1621,7 +1627,7 @@ impl FfiQueryHandle {
     pub const fn new_static_boolean_media_feature(feature_id: u8) -> Self {
         Self {
             tree: QueryTree::MediaQuery(MediaQuery {
-                negated: false,
+                modifier: None,
                 media_type: None,
                 condition: Some(Expression::QueryFeature(QueryFeature::Boolean { id: feature_id })),
                 valid: true,
@@ -1633,7 +1639,7 @@ impl FfiQueryHandle {
     pub fn boolean_media_feature_id(&self) -> Option<u8> {
         match &self.tree {
             QueryTree::MediaQuery(MediaQuery {
-                negated: false,
+                modifier: None,
                 media_type: None,
                 condition: Some(Expression::QueryFeature(QueryFeature::Boolean { id })),
                 valid: true,
@@ -1755,7 +1761,7 @@ impl FfiQueryHandle {
         }
 
         matches!(&self.tree, QueryTree::MediaQuery(query)
-            if !query.negated && query.condition.as_ref().is_some_and(|condition| matches_dark(condition, environment)))
+            if query.modifier != Some(MediaQueryModifier::Not) && query.condition.as_ref().is_some_and(|condition| matches_dark(condition, environment)))
     }
 
     pub fn matches_media(&self, environment: MediaEnvironment<'_>) -> bool {
@@ -2153,15 +2159,18 @@ fn serialize_expression(sink: &mut TextSink, expression: &Expression, kind: Quer
 
 fn serialize_media_query(query: &MediaQuery) -> Vec<u16> {
     let mut sink = TextSink::new();
-    if query.negated {
-        sink.push_ascii("not ");
+    // INTEROP: All major browsers preserve the "only" modifier and its media type.
+    match query.modifier {
+        Some(MediaQueryModifier::Not) => sink.push_ascii("not "),
+        Some(MediaQueryModifier::Only) => sink.push_ascii("only "),
+        None => {}
     }
 
     let media_type_is_all = query
         .media_type
         .as_ref()
         .is_none_or(|media_type| equals_ascii_case_insensitive(media_type.units(), b"all"));
-    if query.negated || !media_type_is_all || query.condition.is_none() {
+    if query.modifier.is_some() || !media_type_is_all || query.condition.is_none() {
         let media_type = query.media_type.as_ref().map(CssString::units).unwrap_or(&[]);
         if equals_ascii_case_insensitive(media_type, b"all") {
             sink.push_ascii("all");
@@ -3071,7 +3080,7 @@ fn evaluate_media_query(query: &MediaQuery, environment: MediaEnvironment<'_>) -
             _ => MatchResult::Unknown,
         };
     }
-    if query.negated {
+    if query.modifier == Some(MediaQueryModifier::Not) {
         result = match result {
             MatchResult::False => MatchResult::True,
             MatchResult::True => MatchResult::False,
