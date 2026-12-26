@@ -335,8 +335,9 @@ pub struct ObjectMethods {
     /// Whether the absence of a property from objects of this object's shape may be cached, for objects that answer
     /// for a few names whatever their shape holds.
     pub is_cacheable_for_absence_of: fn(&Object, &Vm, &PropertyKey) -> bool,
-    pub is_cacheable_for_inherited_property: fn(&Object) -> bool,
-    pub is_cacheable_across_realms: fn(&Object) -> bool,
+    /// None when a property that an object of this class inherits may always be cached.
+    pub is_cacheable_for_inherited_property: Option<fn(&Object) -> bool>,
+    pub is_cacheable_across_realms: bool,
     /// None when the class always supports enumerating its own properties directly.
     pub eligible_for_own_property_enumeration_fast_path: Option<fn(&Object) -> bool>,
     /// The step of a built-in iterator whose next method is the original one, which IteratorStep takes without calling
@@ -383,8 +384,8 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     name_for_call_stack: |_| unreachable!("FunctionObject::name_for_call_stack is pure virtual"),
     native_function: None,
     is_cacheable_for_absence_of: |object, _, _| object.is_cacheable_for_property_absence(),
-    is_cacheable_for_inherited_property: |_| true,
-    is_cacheable_across_realms: |_| true,
+    is_cacheable_for_inherited_property: None,
+    is_cacheable_across_realms: true,
     eligible_for_own_property_enumeration_fast_path: None,
     as_builtin_iterator_if_next_is_not_redefined: |_, _| None,
     error_data: error_data_of_error,
@@ -2727,11 +2728,13 @@ impl Object {
     }
 
     pub fn is_cacheable_for_inherited_property(&self) -> bool {
-        (self.methods().is_cacheable_for_inherited_property)(self)
+        self.methods()
+            .is_cacheable_for_inherited_property
+            .is_none_or(|check| check(self))
     }
 
     pub fn is_cacheable_across_realms(&self) -> bool {
-        (self.methods().is_cacheable_across_realms)(self)
+        self.methods().is_cacheable_across_realms
     }
 
     pub(crate) fn own_property_enumeration_check(&self) -> Option<fn(&Object) -> bool> {

@@ -155,10 +155,10 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
         methods.is_cacheable_for_absence_of = |_, _, property_key| !property_key.is_number();
     }
     if hooks.is_cacheable_for_inherited_property.is_some() {
-        methods.is_cacheable_for_inherited_property = is_cacheable_for_inherited_property_through_hook;
+        methods.is_cacheable_for_inherited_property = Some(is_cacheable_for_inherited_property_through_hook);
     }
     if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS) {
-        methods.is_cacheable_across_realms = |_| false;
+        methods.is_cacheable_across_realms = false;
     }
     // The fast paths read keys, attributes and values straight from the shape and storage and follow the shape's
     // prototype, so they would bypass these hooks.
