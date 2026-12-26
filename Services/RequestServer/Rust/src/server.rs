@@ -115,8 +115,13 @@ struct TransferLease {
     /// The client that has the request now, and what it calls the request.
     owner: Rc<Client>,
     request_id: u64,
-    /// The client that the UI process lets adopt the request, if it has named one.
-    adopter_client_id: Option<i32>,
+    adopter: Option<RequestAdopter>,
+}
+
+#[derive(Clone, Copy)]
+struct RequestAdopter {
+    client_id: i32,
+    body_only: bool,
 }
 
 /// The owner of an easy handle that libcurl is working on.
@@ -600,7 +605,10 @@ impl request_server_control::Handler for Rc<Server> {
         if let Some(lease) = self.transfer_leases.borrow_mut().get_mut(&key)
             && self.clients.borrow().contains_key(&designation.adopter_client_id)
         {
-            lease.adopter_client_id = Some(designation.adopter_client_id);
+            lease.adopter = Some(RequestAdopter {
+                client_id: designation.adopter_client_id,
+                body_only: designation.body_only,
+            });
         }
         reply.send(control::DesignateRequestAdopterResponse);
         Ok(())
@@ -1011,22 +1019,23 @@ impl request_server::Handler for ClientHandler {
         let key = (request.source_client_id, request.source_request_id);
 
         let adopt = || {
-            let (owner, current_request_id, adopter_client_id) = {
+            let (owner, current_request_id, adopter) = {
                 let leases = server.transfer_leases.borrow();
                 let lease = leases.get(&key)?;
-                (lease.owner.clone(), lease.request_id, lease.adopter_client_id)
+                (lease.owner.clone(), lease.request_id, lease.adopter)
             };
 
             // The UI process adopts from the owner it names, or from the lease's owner when it names the client it
             // designated, which has not adopted it. A bound client adopts only what it was designated for.
             let may_adopt = if client.site_binding == RequestServer_SiteBinding::Unrestricted {
                 request.owner_client_id.is_some_and(|owner_client_id| {
-                    owner_client_id == owner.id || adopter_client_id == Some(owner_client_id)
+                    owner_client_id == owner.id || adopter.is_some_and(|a| a.client_id == owner_client_id)
                 })
             } else {
-                adopter_client_id == Some(client.id)
+                adopter.is_some_and(|a| a.client_id == client.id)
             };
-            if !may_adopt {
+            let body_only = adopter.is_some_and(|a| a.client_id == client.id && a.body_only);
+            if !may_adopt || (body_only && request.preserve_transfer_lease) {
                 return None;
             }
 
@@ -1039,7 +1048,7 @@ impl request_server::Handler for ClientHandler {
 
                 let transfer_lease_to_preserve = request.preserve_transfer_lease.then_some(key);
                 if let Err(error) =
-                    adopted_request.transfer_to_client(client, target_request_id, transfer_lease_to_preserve)
+                    adopted_request.transfer_to_client(client, target_request_id, transfer_lease_to_preserve, body_only)
                 {
                     ak::warnln!(
                         "RequestServer: Failed to transfer request {} from client {} to client {}: {error}",
@@ -1061,7 +1070,7 @@ impl request_server::Handler for ClientHandler {
                     if let Some(lease) = leases.get_mut(&key) {
                         lease.owner = client.clone();
                         lease.request_id = target_request_id;
-                        lease.adopter_client_id = None;
+                        lease.adopter = None;
                     }
                 } else {
                     leases.remove(&key);
@@ -1556,7 +1565,7 @@ impl Server {
             TransferLease {
                 owner: client.clone(),
                 request_id,
-                adopter_client_id: None,
+                adopter: None,
             },
         );
         key
@@ -1709,8 +1718,8 @@ impl Server {
 
         self.transfer_leases.borrow_mut().retain(|_, lease| {
             // A designation ends with the client it names.
-            if lease.adopter_client_id == Some(client_id) {
-                lease.adopter_client_id = None;
+            if lease.adopter.is_some_and(|a| a.client_id == client_id) {
+                lease.adopter = None;
             }
             !Rc::ptr_eq(&lease.owner, &client)
         });

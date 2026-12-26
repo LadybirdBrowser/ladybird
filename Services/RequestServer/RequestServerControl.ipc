@@ -33,7 +33,7 @@ endpoint RequestServerControl
     bind_client_to_site(int client_id, ::RequestServer::SiteGrant site) => ()
 
     // A bound client may adopt a leased request once per designation.
-    designate_request_adopter(int source_client_id, u64 source_request_id, int adopter_client_id) => async ()
+    designate_request_adopter(int source_client_id, u64 source_request_id, int adopter_client_id, bool body_only) => async ()
     // Reads the start of a leased request's response body without taking it from the process that adopts the body.
     // prefix: nothing if the request failed first, or no request holds the lease.
     // Timing of a completed request is included when its body is empty.

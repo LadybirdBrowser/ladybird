@@ -4402,7 +4402,11 @@ impl Request {
         client: &Rc<Client>,
         request_id: u64,
         transfer_lease: Option<TransferLeaseKey>,
+        body_only: bool,
     ) -> Result<(), &'static str> {
+        if body_only && !self.sent_response_headers_to_client {
+            return Err("Cannot transfer a body before its response headers");
+        }
         if self.kind == RequestType::BackgroundRevalidation {
             return Err("Cannot transfer background revalidation requests");
         }
@@ -4457,7 +4461,7 @@ impl Request {
             });
         }
 
-        if self.sent_response_headers_to_client {
+        if self.sent_response_headers_to_client && !body_only {
             self.send_headers_to_client();
         }
 

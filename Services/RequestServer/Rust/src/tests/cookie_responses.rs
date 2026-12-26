@@ -161,6 +161,7 @@ pub(super) async fn designate_request_adopter(
         source_client_id: source.id,
         source_request_id,
         adopter_client_id,
+        body_only: false,
     };
     service.call(TIMEOUT, designation).await;
 }
@@ -449,6 +450,57 @@ fn extension_redirect_survives_adoption_after_completion() {
         designate_request_adopter(&mut service, &source, 0, target.id).await;
         adopt(&target, &source, 0, 1, false, None);
         assert!(target.wait_for_headers(1).await.redirected_by_extension);
+    });
+}
+
+#[test]
+fn body_only_adoption_ends_the_lease_without_replaying_headers() {
+    run_test(default_options(), async |mut service| {
+        intercept_start(&mut service).await;
+        let mut source = connect_ui_client(&mut service).await;
+        let mut target = connect(&mut service).await;
+        source.post(request_server::messages::StartRequest {
+            web_request_type: ByteString(b"main_frame".to_vec()),
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            ..request(0, DEFAULT_URL)
+        });
+        redirect_start(&mut service, "https://localhost/").await;
+        source.wait_for_headers(0).await;
+        assert_eq!(source.wait_for_request_finished(0).await.network_error, None);
+        service
+            .call(
+                TIMEOUT,
+                request_server_control::messages::DesignateRequestAdopter {
+                    source_client_id: source.id,
+                    source_request_id: 0,
+                    adopter_client_id: target.id,
+                    body_only: true,
+                },
+            )
+            .await;
+
+        adopt(&target, &source, 0, 1, true, None);
+        assert_eq!(
+            take_request_finished_error(&mut target, 1).await,
+            Some(Requests_NetworkError::Unknown)
+        );
+        adopt(&target, &source, 0, 2, false, None);
+        target
+            .wait_for(|message| match message {
+                request_client::Message::HeadersBecameAvailable(_) => panic!("replayed response headers"),
+                request_client::Message::RequestFinished(finished) => {
+                    assert_eq!(finished.request_id, 2);
+                    assert_eq!(finished.network_error, None);
+                    Some(())
+                }
+                _ => None,
+            })
+            .await;
+        adopt(&target, &source, 0, 3, false, None);
+        assert_eq!(
+            take_request_finished_error(&mut target, 3).await,
+            Some(Requests_NetworkError::Unknown)
+        );
     });
 }
 
