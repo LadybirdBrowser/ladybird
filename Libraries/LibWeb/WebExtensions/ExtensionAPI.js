@@ -4866,26 +4866,42 @@
 
     function buildSidebarAction(isChrome) {
         const hub = hubFunctions("sidebarAction");
-        const change = name =>
-            promiseFunction(isChrome, async () => {
+        const details = (name, keys = [], normalize = firstArgument) =>
+            actionDetails("sidebarAction", name, keys, normalize, isChrome);
+        const panelArguments = details("setPanel", ["panel"], args => {
+            const { panel, tabId, windowId } = args[0];
+            return [{ panel: panel ? resolveExtensionPageURL(panel) : panel, tabId, windowId }];
+        });
+        const iconArguments = details("setIcon", ["path", "imageData"]);
+        const openArguments = atMostArguments(
+            "sidebarAction.isOpen",
+            1,
+            args => {
+                const { windowId } = queryObject(args, "sidebarAction.isOpen", ["windowId"], "details");
+                if (windowId != null && !NumberIsInteger(windowId)) throw new TypeErrorConstructor("Invalid window ID");
+                return [{ windowId }];
+            },
+            isChrome
+        );
+        const change = name => {
+            const changePanel = async () => {
                 if (!handlingClick && !call(isActive, activation))
                     throw new ErrorConstructor(`sidebarAction.${name} may only be called from a user input handler`);
                 await request("sidebarAction", name, []);
-            });
+            };
+            return promiseFunction(isChrome, atMostArguments(`sidebarAction.${name}`, 0, changePanel, isChrome));
+        };
         return {
-            getPanel: hub("getPanel"),
-            setPanel: promiseFunction(isChrome, async args => {
-                const { panel, tabId, windowId } = args[0];
-                const url = panel ? new URLConstructor(panel, globalObject.location.href).href : panel;
-                await request("sidebarAction", "setPanel", [{ panel: url, tabId, windowId }]);
-            }),
-            getTitle: hub("getTitle"),
-            setTitle: hub("setTitle", firstArgument, nothing, isChrome),
+            getPanel: hub("getPanel", details("getPanel"), null, isChrome),
+            setPanel: hub("setPanel", panelArguments, nothing, isChrome),
+            getTitle: hub("getTitle", details("getTitle"), null, isChrome),
+            setTitle: hub("setTitle", details("setTitle", ["title"]), nothing, isChrome),
             setIcon: promiseFunction(isChrome, async args => {
-                if (args[0].imageData != null) throw new ErrorConstructor("imageData isn't supported yet");
-                await request("sidebarAction", "setIcon", [await setIconDetailsForHub(args[0])]);
+                const icon = iconArguments(args)[0];
+                if (icon.imageData != null) throw new ErrorConstructor("imageData isn't supported yet");
+                await request("sidebarAction", "setIcon", [await setIconDetailsForHub(icon)]);
             }),
-            isOpen: hub("isOpen", args => [args[0] ?? {}]),
+            isOpen: hub("isOpen", openArguments, null, isChrome),
             open: change("open"),
             close: change("close"),
             toggle: change("toggle"),

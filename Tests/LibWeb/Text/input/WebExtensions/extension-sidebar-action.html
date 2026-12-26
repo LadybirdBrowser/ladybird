@@ -27,6 +27,7 @@
             const loaded = async () => println((await nextMessage(message => message.panel)).panel);
             const values = await run("values");
             if (!Array.isArray(values)) throw new Error(`Unexpected sidebar values: ${JSON.stringify(values)}`);
+            await run("invalid");
             await run("open", true);
             await loaded();
             await run("override");
