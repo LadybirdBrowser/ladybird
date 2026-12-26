@@ -306,6 +306,9 @@ pub struct RuleStore {
     pub(in crate::css::style) native: native::NativeRuleRegistry,
     /// The custom properties each rule declaring any declares, named in the engine's atoms.
     custom_declarations: HashMap<RuleID, Box<[CustomDeclaration]>>,
+    /// The rules that left their sheets in the transaction under way. They keep their declarations until it ends, as
+    /// finding what their departure moves reads them.
+    departed_rules: Vec<RuleID>,
     sheets: Vec<Sheet>,
     rules: RuleRecordTable,
     rule_children: Vec<Vec<RuleID>>,
@@ -985,7 +988,22 @@ impl RuleStore {
 
             order_axis.remove(order);
         }
+        self.departed_rules.extend_from_slice(&removed);
         removed
+    }
+
+    #[must_use]
+    pub(in crate::css::style) fn has_departed_rules(&self) -> bool {
+        !self.departed_rules.is_empty()
+    }
+
+    /// Let go of what the rules that left their sheets declare. Their identities are never used again, so nothing
+    /// reads it once the transaction they left in ended.
+    pub(in crate::css::style) fn let_go_of_departed_declarations(&mut self) {
+        for rule in std::mem::take(&mut self.departed_rules) {
+            debug_assert!(!self.rules[rule.0 as usize].live);
+            self.set_rule_declarations(rule, RuleDeclarations::default());
+        }
     }
 
     fn collect_subtree(&self, rule: RuleID, out: &mut Vec<RuleID>) {
@@ -1518,6 +1536,38 @@ mod tests {
             second.written_values_of(second_rule)[0].data(),
             crate::css::style_value::StyleValueData::Keyword { keyword: 2 }
         ));
+    }
+
+    #[test]
+    fn a_rule_that_left_its_sheet_keeps_its_declarations_until_they_are_let_go() {
+        let (mut program, sheet) = program_with_sheet();
+        let group = program.append_rule(sheet, None, RuleKind::Media);
+        let leaving = program.append_rule(sheet, Some(group), RuleKind::Style);
+        let staying = program.append_rule(sheet, None, RuleKind::Style);
+        for rule in [leaving, staying] {
+            let block = crate::css::style::pipeline::test_support::declaration_block(&[(
+                crate::css::property_metadata::property_id::COLOR,
+                false,
+                crate::css::style_value::StyleValueData::Keyword { keyword: 1 },
+            )]);
+            let mut declarations = RuleDeclarations::of_block(block, &[]).0;
+            declarations.custom_declarations =
+                Box::new([CustomDeclaration::new(StyleAtomID(1), false, CascadeOperator::Initial)]);
+            program.set_rule_declarations(rule, declarations);
+        }
+        assert!(!program.has_departed_rules());
+
+        program.remove_rule(group);
+        assert!(program.has_departed_rules());
+        assert_eq!(program.declared_properties_of(leaving).len(), 1);
+
+        program.let_go_of_departed_declarations();
+        assert!(!program.has_departed_rules());
+        assert!(program.declared_properties_of(leaving).is_empty());
+        assert!(program.custom_declarations_of(leaving).is_empty());
+        assert_eq!(program.declared_properties_of(staying).len(), 1);
+        assert_eq!(program.custom_declarations_of(staying).len(), 1);
+        assert!(program.any_rule_declares_custom_properties());
     }
 
     fn program_with_sheet() -> (RuleStore, SheetID) {

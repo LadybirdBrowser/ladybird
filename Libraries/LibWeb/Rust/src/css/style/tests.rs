@@ -879,7 +879,9 @@ fn rule_existence_commits_at_the_transaction_barrier() {
     assert!(!engine.current_rule_is_live(rule));
     let transaction = engine.take_transaction();
     assert!(!engine.rules.rule_is_live(rule));
+    assert!(engine.rules.has_departed_rules());
     engine.release_transaction(transaction);
+    assert!(!engine.rules.has_departed_rules());
 }
 
 #[test]

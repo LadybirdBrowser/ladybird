@@ -144,6 +144,9 @@ impl StyleEngine {
         if self.retained.rules.wants_letting_go_of_selectors() {
             self.retained.rules.let_go_of_unnamed_selectors();
         }
+        if self.retained.rules.has_departed_rules() {
+            self.retained.rules.let_go_of_departed_declarations();
+        }
     }
 
     pub(super) fn collect_live_style_atoms(&self) -> (HashSet<StyleAtomID>, u64) {
