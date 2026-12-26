@@ -18,6 +18,9 @@ update ID: TypeError
 unknown update key: TypeError
 extra update argument: TypeError
 extra argument before callback: TypeError
+invalid icons: TypeError
+bad icon size: TypeError
+missing icon path: TypeError
 array: TypeError
 omitted callback: undefined
 without host access: Everywhere
