@@ -190,20 +190,30 @@ impl Target {
 }
 
 impl Request<'_> {
+    fn incorrect_arguments(&self) -> String {
+        format!("Incorrect argument types for {}.{}.", self.namespace, self.function)
+    }
+
     pub(super) fn target(&self, extension: &Extension, details: Option<&Map<String, Value>>) -> Result<Target, String> {
         let Some(details) = details else {
+            if self.namespace == "pageAction" {
+                return Err(self.incorrect_arguments());
+            }
             return Ok(Target::default());
         };
         let tab = details.get("tabId").filter(|id| !id.is_null());
+        if self.namespace == "pageAction" && tab.is_none() {
+            return Err(format!(
+                "Type error for parameter details (Property \"tabId\" is required) for pageAction.{}.",
+                self.function
+            ));
+        }
         if let Some(window) = details.get("windowId").filter(|id| !id.is_null()) {
             if tab.is_some() {
                 return Err("Only one of tabId and windowId can be specified.".to_owned());
             }
             if self.namespace == "pageAction" || matches!(self.function, "enable" | "disable") {
-                return Err(format!(
-                    "Incorrect argument types for {}.{}.",
-                    self.namespace, self.function
-                ));
+                return Err(self.incorrect_arguments());
             }
             let windows = self.model.windows_for(extension.private_browsing_allowed);
             let caller = Caller {
@@ -229,13 +239,18 @@ impl Request<'_> {
         Ok(Target::for_tab(tab, self.model))
     }
 
-    // The target of enable(), disable() and isEnabled(), which take a tab ID or details.
+    // Only the getters accept details. A page action always belongs to a tab, so a missing ID
+    // must not change the default for all tabs as it would for a browser action.
     fn target_argument(&self, extension: &Extension) -> Result<Target, String> {
         match self.arguments {
-            [] | [Value::Null] => Ok(Target::default()),
-            [Value::Object(details)] => self.target(extension, Some(details)),
-            [id] => Ok(Target::for_tab(Some(tab_id_of(id, self.tab_ids)?), self.model)),
-            _ => Err("Wrong number of arguments".to_owned()),
+            [] | [Value::Null] if self.namespace != "pageAction" => Ok(Target::default()),
+            [Value::Object(details)] if matches!(self.function, "isShown" | "isEnabled") => {
+                self.target(extension, Some(details))
+            }
+            [id @ Value::Number(_)] if self.function != "isShown" => {
+                Ok(Target::for_tab(Some(tab_id_of(id, self.tab_ids)?), self.model))
+            }
+            _ => Err(self.incorrect_arguments()),
         }
     }
 }

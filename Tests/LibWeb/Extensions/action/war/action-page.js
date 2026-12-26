@@ -25,6 +25,7 @@ const commands = {
         await browser.action.enable(tabId);
         lines.push(`enabled for this tab: ${await enabled()}`);
         await browser.action.enable();
+        lines.push(`invalid disable: ${await describe(browser.action.disable({}))}`);
         lines.push(`title: ${await describe(browser.action.getTitle({}))}`);
         if (browser.pageAction) {
             await browser.pageAction.show(tabId);
