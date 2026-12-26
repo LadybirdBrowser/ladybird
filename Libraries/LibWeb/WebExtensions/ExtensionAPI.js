@@ -2587,7 +2587,16 @@
     // The Hub forgets a script when its page goes away. Until then its handle can unregister it once, even
     // while the first call is still waiting for the Hub.
     function registerScript(namespace, args, isChrome) {
-        return call(PromisePrototypeThen, request(namespace, "register", firstArgument(args)), id => {
+        let options = args[0] ?? null;
+        if (isPlainObject(options)) {
+            const { js, css, ...rest } = options;
+            options = {
+                ...rest,
+                js: mapArgumentArray(js, injectionSource),
+                css: mapArgumentArray(css, injectionSource),
+            };
+        }
+        return call(PromisePrototypeThen, request(namespace, "register", [options]), id => {
             let isUnregistered = false;
             const unregister = async () => {
                 if (isUnregistered) {
