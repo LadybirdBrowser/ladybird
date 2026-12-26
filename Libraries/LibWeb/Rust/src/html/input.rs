@@ -1148,17 +1148,16 @@ pub(crate) fn value_sanitization_algorithm(
                 let allowed_step = allowed_value_step(main_thread, input).expect("a step mismatch has an allowed step");
                 let step_base = step_base(main_thread, input);
                 let steps = (number_value - step_base) / allowed_step;
-                let step_mismatch = steps - steps.floor();
-                let is_within_range = |number: f64| number >= minimum && (maximum <= minimum || number <= maximum);
-                if step_mismatch >= 0.5 {
-                    let nearest_number = step_base + (allowed_step * steps.ceil());
-                    if is_within_range(nearest_number) {
-                        return utf16_units(&format_f64(nearest_number));
-                    }
-                }
-                if step_mismatch <= 0.5 {
-                    let nearest_number = step_base + (allowed_step * steps.floor());
-                    if is_within_range(nearest_number) {
+                let lower = steps.floor();
+                let upper = steps.ceil();
+                let candidates = if steps - lower >= 0.5 {
+                    [upper, lower]
+                } else {
+                    [lower, upper]
+                };
+                for candidate in candidates {
+                    let nearest_number = step_base + allowed_step * candidate;
+                    if nearest_number >= minimum && (maximum < minimum || nearest_number <= maximum) {
                         return utf16_units(&format_f64(nearest_number));
                     }
                 }
