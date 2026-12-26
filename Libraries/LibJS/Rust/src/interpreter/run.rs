@@ -606,14 +606,7 @@ impl Vm {
         // unwinds it.
         let callee_context = unsafe { callee_context_pointer.as_ref() };
 
-        // Copy the supplied arguments into the callee's argument slots.
-        let callee_argument_values = callee_context.arguments();
-        for (slot, argument) in callee_argument_values.iter().zip(arguments) {
-            slot.set(*argument);
-        }
-        for slot in &callee_argument_values[arguments.len()..] {
-            slot.set(Value::UNDEFINED);
-        }
+        callee_context.set_arguments(arguments);
         callee_context.passed_argument_count.set(passed_argument_count);
 
         // Set up caller linkage so Return can restore the caller frame.
