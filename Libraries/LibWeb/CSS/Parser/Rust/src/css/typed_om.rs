@@ -1078,11 +1078,11 @@ impl RegisteredSyntax {
         self.0
     }
 
-    /// Gives up the strong reference, which the caller hands over to C++.
-    pub fn into_raw(self) -> *const core::ffi::c_void {
+    pub fn into_arc(self) -> Arc<SyntaxNode> {
         let pointer = self.0;
         core::mem::forget(self);
-        pointer
+        // SAFETY: This owned one strong reference to the syntax tree, which the result takes.
+        unsafe { Arc::from_raw(pointer.cast()) }
     }
 }
 

@@ -11,6 +11,7 @@ use super::bridge::{
     FfiDemandedPseudoElement, FfiStyleRecordView, PseudoElementRecordDemand, host_record_identity, retain_host_record,
 };
 use super::computed::{IN_DISPLAY_NONE_SUBTREE, ViewLonghands};
+use super::document_style::{begin_style_stabilization_epoch, end_style_stabilization_epoch};
 use super::engine_calls::answer_pseudo_element_record_demand;
 use super::index::StyleAtomID;
 use super::pipeline::{Record, are_displayed};
@@ -60,8 +61,6 @@ unsafe extern "C" {
     /// Brings the style of `element`, or of its pseudo-element `pseudo_element`, up to date for a read of it.
     /// Answers whether it has a style then.
     fn web_css_update_style_for_element(element: &NodeCell, pseudo_element: u8, mode: FfiStyleUpdateMode) -> bool;
-    fn web_css_begin_style_stabilization_epoch(document: &NodeCell);
-    fn web_css_end_style_stabilization_epoch(document: &NodeCell);
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
     fn web_css_prepare_to_disconnect(node: &NodeCell);
     fn web_css_update_view_transition_pseudo_element_styles(document: &NodeCell);
@@ -354,13 +353,11 @@ impl AbstractElement {
             return;
         };
         let read = host.begun_read_of_script_call(forced_read());
-        // SAFETY: The document is live.
-        unsafe { web_css_begin_style_stabilization_epoch(document.cell()) };
+        begin_style_stabilization_epoch(document);
         for element in elements {
             install_engine_pseudo_element_style(main_thread, host, read, element, pseudo_element);
         }
-        // SAFETY: The document is live.
-        unsafe { web_css_end_style_stabilization_epoch(document.cell()) };
+        end_style_stabilization_epoch(document);
     }
 
     // NB: An element without a layout node may still generate a box whose layout is not up to date yet, so this only
@@ -1256,9 +1253,9 @@ mod ffi_test_stubs {
         true
     }
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_begin_style_stabilization_epoch(_: &NodeCell) {}
+    extern "C" fn web_css_enter_style_stabilization_epoch(_: &NodeCell) {}
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_end_style_stabilization_epoch(_: &NodeCell) {}
+    extern "C" fn web_css_leave_style_stabilization_epoch(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
     #[unsafe(no_mangle)]

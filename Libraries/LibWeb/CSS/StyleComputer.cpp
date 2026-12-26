@@ -25,7 +25,6 @@
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -165,26 +164,22 @@ Optional<Utf16String> StyleComputer::user_agent_style_sheet_source(Utf16View nam
     return {};
 }
 
-static ComputedValuesFFI::FfiEffectiveColorSchemeInput color_scheme_input_of(DOM::Document const& document, Vector<u8>& supported_scheme_codes)
+static ComputedValuesFFI::FfiEffectiveColorSchemeInput color_scheme_input_of(DOM::Document const& document, u8 (&supported_scheme_codes)[4])
 {
-    auto supported_color_schemes = document.supported_color_schemes();
-    if (supported_color_schemes.has_value()) {
-        supported_scheme_codes.ensure_capacity(supported_color_schemes->size());
-        for (auto const& scheme : *supported_color_schemes)
-            supported_scheme_codes.unchecked_append(to_underlying(preferred_color_scheme_from_string(scheme)));
-    }
+    u8 supported_scheme_count = 0;
+    auto has_supported_schemes = StyleEngineFFI::style_engine_supported_color_scheme_codes(&document, &supported_scheme_codes, &supported_scheme_count);
     return {
         .preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme())),
-        .has_document_supported_schemes = supported_color_schemes.has_value(),
-        .document_supported_scheme_codes = supported_scheme_codes.data(),
-        .document_supported_scheme_count = supported_scheme_codes.size(),
+        .has_document_supported_schemes = has_supported_schemes,
+        .document_supported_scheme_codes = supported_scheme_codes,
+        .document_supported_scheme_count = supported_scheme_count,
     };
 }
 
 void StyleEngineFFI::web_css_with_style_computation_environment(DOM::Node const* document_node, void* context, void (*run)(void*, ComputedValuesFFI::FfiStyleComputationEnvironment const*))
 {
     auto const& document = as<DOM::Document>(*document_node);
-    Vector<u8> supported_scheme_codes;
+    u8 supported_scheme_codes[4] {};
     auto document_base_url_bytes = document.serialized_base_url().bytes();
     ComputedValuesFFI::FfiStyleComputationEnvironment const environment {
         .box_type_input = {},
@@ -207,16 +202,6 @@ void StyleEngineFFI::web_css_with_style_computation_environment(DOM::Node const*
         .root_effective_zoom = 0,
     };
     run(context, &environment);
-}
-
-bool StyleEngineFFI::web_css_style_stabilization_has_style_reactions(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).style_stabilization_has_style_reactions();
-}
-
-u64 StyleEngineFFI::web_css_note_animated_custom_properties_moved_in_stabilization_epoch(DOM::Node const* document, u32 style_node)
-{
-    return const_cast<DOM::Document&>(as<DOM::Document>(*document)).note_animated_custom_properties_moved_in_stabilization_epoch(StyleNodeID { style_node });
 }
 
 u64 StyleEngineFFI::web_css_timeline_declarations_generation(DOM::Node const* document)
@@ -353,7 +338,7 @@ CSSPixels StyleComputer::default_user_font_size()
 
 StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read) const
 {
-    Vector<u8> supported_scheme_codes;
+    u8 supported_scheme_codes[4] {};
     ComputedValuesFFI::FfiDocumentLonghandInput const input {
         .color_scheme_input = color_scheme_input_of(document(), supported_scheme_codes),
         .device_pixels_per_css_pixel = m_document->page().client().device_pixels_per_css_pixel(),

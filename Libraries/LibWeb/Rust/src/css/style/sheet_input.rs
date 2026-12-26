@@ -9,6 +9,7 @@
 
 use super::boundary::StyleChange;
 use super::bridge::FfiCascadeOrigin;
+use super::document_style::note_matching_dark_color_scheme_query;
 use super::index::StyleAtomID;
 use super::non_author_sheets::{FfiNonAuthorSheetsKey, FfiPrepareNonAuthorSheets};
 use super::pipeline::rule_store::SheetID;
@@ -67,7 +68,6 @@ unsafe extern "C" {
     /// Takes in the subtrees that wait to arrive in `document`, under a read of its render state.
     fn web_css_take_in_pending_style_arrivals(document: &NodeCell);
     /// Notes that script asked for a dark color scheme with a media query that matches `document`.
-    fn web_css_note_matching_dark_color_scheme_query(document: &NodeCell);
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
     /// style update, while it has a navigable.
     fn web_css_streams_rule_writes(document: &NodeCell) -> bool;
@@ -168,7 +168,7 @@ pub(crate) fn flush_style_engine(document: NodeRef) {
     unsafe { web_css_flush_style_engine(document.cell()) };
 }
 
-fn with_media_environment(
+pub(super) fn with_media_environment(
     document: NodeRef,
     readers: MediaEnvironmentReaders,
     visit: &mut dyn FnMut(FfiMediaEnvironment<'_>),
@@ -212,8 +212,7 @@ pub fn media_queries_match_document(
         );
     });
     if matches_dark_color_scheme {
-        // SAFETY: The document is live.
-        unsafe { web_css_note_matching_dark_color_scheme_query(document.cell()) };
+        note_matching_dark_color_scheme_query(document);
     }
     matches
 }

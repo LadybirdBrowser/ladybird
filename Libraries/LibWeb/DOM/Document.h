@@ -36,7 +36,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/Forward.h>
-#include <LibWeb/CSS/CustomPropertyRegistration.h>
 #include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleUpdateInputs.h>
@@ -348,12 +347,12 @@ public:
     Optional<Color> visited_link_color() const;
     void set_visited_link_color(Optional<Color>);
 
-    Optional<Vector<Utf16FlyString> const&> supported_color_schemes() const;
+    bool has_supported_color_schemes() const;
+    bool supports_color_scheme(Utf16FlyString const&) const;
     // 'only' is a modifier on the scheme list rather than a member of it, so it travels alongside; both setters
     // take it so the two can't drift apart.
-    bool supported_color_schemes_are_only() const { return m_supported_color_schemes_are_only; }
-    void set_supported_color_schemes(Vector<Utf16FlyString>, bool only = false);
-    void set_supported_color_schemes(Optional<Vector<Utf16FlyString>>, bool only = false);
+    bool supported_color_schemes_are_only() const;
+    void set_supported_color_schemes(Optional<Vector<Utf16FlyString>> const&, bool only = false);
     void obtain_supported_color_schemes();
 
     void obtain_theme_color(Layout::BegunRead const& read);
@@ -716,7 +715,7 @@ public:
     CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_query_lists() const { return m_steady_viewport_for_media_query_lists; }
     CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_rules() const { return m_steady_viewport_for_media_rules; }
     bool has_matching_dark_color_scheme_query() const;
-    void note_matching_dark_color_scheme_query();
+    void did_match_dark_color_scheme_query();
     void invalidate_dark_color_scheme_query_cache();
 
     double visual_viewport_scale() const { return m_document_core.visual_viewport.scale; }
@@ -738,11 +737,7 @@ public:
     void unregister_document_observer(Badge<DocumentObserver>, DocumentObserver&);
 
     bool has_completed_style_update() const { return m_has_completed_style_update; }
-    bool has_dirty_style_attributes() const { return !m_elements_with_dirty_style_attributes.is_empty() || !m_elements_with_dirty_svg_presentation_attribute_style.is_empty(); }
-    // Whether a style update would synchronize any dirty style or SVG presentation attributes.
-    bool has_dirty_style_attributes_to_report() const;
-    // Whether a style update would report the style attributes it left out while nothing read them.
-    bool has_unreported_style_attributes_to_report() const;
+    bool has_dirty_style_attributes() const { return CSS::StyleEngineFFI::style_engine_has_dirty_style_attributes(this); }
     // Whether a tree scope's counter styles may have moved since a style update last settled every scope's.
     bool counter_style_scopes_need_update() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE; }
 
@@ -759,9 +754,6 @@ public:
     };
     void settle_elements_whose_assigned_slot_changed(AssignedSlotChanges, Layout::BegunRead const&);
     void set_has_completed_style_update() { m_has_completed_style_update = true; }
-    void mark_style_attribute_dirty(Element&);
-    void mark_svg_presentation_attribute_style_dirty(Element&);
-    void flush_dirty_svg_presentation_attribute_styles();
     void synchronize_dirty_style_attributes();
     void flush_deferred_style_change_event();
     // Whether the style engine may have a deferred style change event to consume, which libweb_rust reads before it
@@ -775,17 +767,6 @@ public:
     // Whether the style engine has noted arrivals it has yet to take in while no children wait in a display:none
     // subtree, which libweb_rust keeps.
     bool style_engine_notes_arrivals_without_waiting_children() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN; }
-    // Once the registrations changed, name again to the style engine what every environment an
-    // element holds hands down, before the transaction that derives records under them.
-    void republish_custom_property_environments_for_style_update(Layout::BegunRead const&);
-    // The style engine resolves substitutions against the Rust registry, whose parse context is
-    // set up by the first sync; a document without registrations syncs once for it.
-    void build_registered_properties_cache_for_style_update()
-    {
-        build_registered_properties_cache();
-        if (!m_rust_custom_property_registry_synced)
-            sync_custom_property_registrations_to_rust();
-    }
     void set_needs_registered_properties_cache_update() { set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, true); }
     void set_needs_container_query_evaluation_after_layout(Element const& query_container);
     [[nodiscard]] bool has_size_containers_needing_evaluation_after_layout(Layout::BegunRead const& read) const;
@@ -1070,20 +1051,13 @@ public:
     void begin_style_stabilization_epoch();
     void record_style_stabilization_pass(Layout::BegunRead const& read);
     [[nodiscard]] bool is_at_style_stabilization_bound(Layout::BegunRead const& read) const;
-    // How many times an element's animated custom properties moved in this style stabilization epoch, counting this one.
-    [[nodiscard]] u64 note_animated_custom_properties_moved_in_stabilization_epoch(CSS::StyleNodeID);
     // Whether the dependents of a size container whose box moved are computed again, as they are for its first few
     // moves in a style stabilization epoch.
     [[nodiscard]] bool note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID);
     void end_style_stabilization_epoch();
-    void note_style_stabilization_has_style_reactions()
-    {
-        VERIFY(is_in_style_stabilization_epoch());
-        m_style_stabilization_has_style_reactions = true;
-    }
-    bool is_in_style_stabilization_epoch() const { return m_style_stabilization_epoch_depth > 0; }
-    bool is_in_style_stabilization_feedback_epoch() const { return is_in_style_stabilization_epoch() && m_style_stabilization_pass_count > 1; }
-    bool style_stabilization_has_style_reactions() const { return is_in_style_stabilization_epoch() && m_style_stabilization_has_style_reactions; }
+    void note_style_stabilization_has_style_reactions();
+    void did_enter_style_stabilization_epoch();
+    void did_leave_style_stabilization_epoch();
 
     // Does document represent an embedded svg img
     [[nodiscard]] bool is_decoded_svg() const { return m_document_core.is_decoded_svg; }
@@ -1190,13 +1164,6 @@ public:
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
-
-    // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
-    HashMap<Utf16FlyString, CSS::CustomPropertyRegistration>& registered_property_set();
-    Optional<CSS::CustomPropertyRegistration const&> get_registered_custom_property(Utf16FlyString const& name) const;
-    size_t custom_property_registration_generation() const { return m_custom_property_registration_generation; }
-    void const* rust_custom_property_registry() const { return m_rust_custom_property_registry; }
-    void did_change_custom_property_registrations();
 
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<Document&>(*this) }; }
 
@@ -1315,9 +1282,6 @@ private:
         }
     }
 
-    void build_registered_properties_cache();
-    void sync_custom_property_registrations_to_rust();
-
     void create_style_computer();
 
     bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
@@ -1381,9 +1345,6 @@ private:
     Optional<Color> m_active_link_color;
     Optional<Color> m_visited_link_color;
 
-    Optional<Vector<Utf16FlyString>> m_supported_color_schemes;
-    bool m_supported_color_schemes_are_only { false };
-
     // https://wicg.github.io/video-rvfc/#video-frame-request-callback-identifier
     u32 m_video_frame_request_callback_identifier { 0 };
 
@@ -1416,9 +1377,6 @@ private:
 
     GC::Ptr<Element> m_active_element;
     GC::Ptr<Element> m_accessibility_focus_target;
-    HashMap<CSS::StyleNodeID, u64> m_animated_custom_property_changes_in_stabilization_epoch;
-    u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };
-    HashMap<CSS::StyleNodeID, u64> m_size_container_moves_in_stabilization_epoch;
     GC::Ptr<Document> m_associated_inert_template_document;
 
     bool m_browsing_context_group_has_remote_contexts { false };
@@ -1435,18 +1393,10 @@ private:
 
     // Viewport axes whose readers have been marked since the last style update.
     StyleEnvironmentChange m_invalidated_viewport_axes {};
-    bool m_script_matched_dark_color_scheme { false };
-    mutable u64 m_dark_color_scheme_query_generation { 0 };
-    mutable Optional<bool> m_style_sheets_match_dark_color_scheme;
 
     bool m_has_completed_style_update { false };
     // NB: Declared beside the flags above, so that they pack without padding.
     bool m_suppresses_attribute_style_invalidation { false };
-    GC::WeakHashSet<Element> m_elements_with_dirty_style_attributes;
-    GC::WeakHashSet<Element> m_elements_with_dirty_svg_presentation_attribute_style;
-    // Elements whose style attribute a style update left out of sync with their inline style, as nothing of the style
-    // engine read it then.
-    GC::WeakHashSet<Element> m_elements_with_unreported_style_attributes;
     GC::WeakHashSet<Element> m_elements_with_viewport_dependent_style;
 
     bool m_is_pdf_viewer { false };
@@ -1537,9 +1487,6 @@ private:
 
     // https://drafts.csswg.org/css-transitions-2/#current-transition-generation
     size_t m_transition_generation { 0 };
-    u64 m_style_stabilization_epoch_depth { 0 };
-    u64 m_style_stabilization_pass_count { 0 };
-    bool m_style_stabilization_has_style_reactions { false };
 
     bool m_needs_scroll_container_resnap { false };
     // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays
@@ -1591,14 +1538,6 @@ private:
 
     // https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
     bool m_rendering_suppression_for_view_transitions { false };
-
-    // https://www.w3.org/TR/css-properties-values-api-1/#dom-window-registeredpropertyset-slot
-    HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> m_registered_property_set;
-    HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> m_cached_registered_properties_from_css_property_rules;
-    size_t m_custom_property_registration_generation { 0 };
-    void const* m_rust_custom_property_registry { nullptr };
-    bool m_rust_custom_property_registry_synced { false };
-    bool m_custom_property_environments_need_republishing { false };
 
     Vector<GC::Ref<GC::Cell>> m_web_extension_contexts;
     ClipboardAccessGrantedByEmbedder m_clipboard_access_granted_by_embedder;

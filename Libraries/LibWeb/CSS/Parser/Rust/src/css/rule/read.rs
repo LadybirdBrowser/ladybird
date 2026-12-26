@@ -102,17 +102,6 @@ pub fn rule_list_has_anonymous_layer(list: &NativeRuleList) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_property(view: &NativeRuleView<'_>) -> *const PropertyRuleData {
-    match view.rule {
-        RuleRef::Materialized(rule) => match &rule.payload {
-            RulePayload::Property(property) => Arc::as_ptr(property),
-            _ => std::ptr::null(),
-        },
-        RuleRef::Shared(rule, _) => rule.property().map_or(std::ptr::null(), std::ptr::from_ref),
-    }
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_view_import(view: &NativeRuleView<'_>) -> *const ImportRuleData {
     match view.rule {
         RuleRef::Shared(rule, _) => Arc::as_ptr(rule.import().unwrap()),
@@ -210,6 +199,16 @@ impl<'a> RuleRef<'a> {
             | NativeRuleType::FontFeatureValues
             | NativeRuleType::FontPaletteValues => false,
             _ => true,
+        }
+    }
+
+    pub fn property(self) -> Option<&'a PropertyRuleData> {
+        match self {
+            Self::Materialized(rule) => match &rule.payload {
+                RulePayload::Property(property) => Some(property),
+                _ => None,
+            },
+            Self::Shared(rule, _) => rule.property(),
         }
     }
 

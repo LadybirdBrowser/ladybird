@@ -43,7 +43,6 @@ void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID
 void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node, u8 facts);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 void style_engine_record_environment_change(DocumentHost const*, u8 changes);
-void style_engine_record_custom_property_registration_change(DocumentHost const*);
 void style_engine_flush(DocumentHost const*);
 void style_engine_end_deferred_geometry_transaction_flush(DocumentHost const*);
 void style_engine_record_derived_element_style_input(DocumentHost const*, StyleNodeID node, u8 reaction, u8 inherited_style_groups);

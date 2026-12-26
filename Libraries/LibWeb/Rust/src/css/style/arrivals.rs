@@ -24,6 +24,7 @@ use std::sync::Arc;
 use super::RelationalArrivalKeys;
 use super::boundary::StyleChange;
 use super::bridge::FfiStateFact;
+use super::document_style::is_in_style_stabilization_epoch;
 use super::engine_calls::with_engine;
 use super::host_atoms;
 use super::input_types::StateFact;
@@ -51,7 +52,6 @@ unsafe extern "C" {
         document: &NodeCell,
         flush_deferred_geometry_transaction: bool,
     );
-    pub(super) fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
     pub(crate) fn web_css_record_element_id_changed(element: &NodeCell);
 }
 
@@ -345,8 +345,7 @@ fn release_waiting_children(arrivals: &Arrivals, element: NodeRef) {
 /// Script records it as it records an insertion, which the transaction a geometry read deferred must not be waiting for.
 fn note_waiting_children_may_arrive(host: &DocumentHost, document: NodeRef) {
     let arrivals = &host.engine_memo().arrivals;
-    // SAFETY: The document is live.
-    if arrivals.taking_in.get() || unsafe { web_css_is_in_style_stabilization_epoch(document.cell()) } {
+    if arrivals.taking_in.get() || is_in_style_stabilization_epoch(document) {
         arrivals.note_waiting_arrivals_may_arrive(host, document);
     } else {
         arrivals.note_pending(host, document);

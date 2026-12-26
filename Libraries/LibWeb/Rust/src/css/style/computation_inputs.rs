@@ -23,6 +23,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastSet;
 use std::ffi::c_void;
+use std::sync::Arc;
 
 unsafe extern "C" {
     /// Fills in the inputs that C++ keeps of `document`, which `inputs` borrows from until the document changes.
@@ -215,6 +216,7 @@ pub extern "C" fn style_engine_gather_computation_inputs(document: EntryNode<'_>
         }
     };
 
+    let style = document.document_core().style().ensure();
     let viewport_size = memo.style_computer.viewport_size();
     let media_features = media_features_for_style_update(document);
 
@@ -249,6 +251,10 @@ pub extern "C" fn style_engine_gather_computation_inputs(document: EntryNode<'_>
         style_sheet_resource_context_count: contexts.entries.len(),
         style_sheet_resource_contexts_version: contexts.version,
         media_features: FfiHostHandle::from_pointer(media_features.cast()),
+        custom_property_registry: FfiHostHandle::from_pointer(
+            Arc::as_ptr(&*style.custom_property_registry.borrow()).cast(),
+        ),
+        custom_property_registration_generation: style.custom_property_registration_generation.get(),
         custom_functions: FfiHostHandle::from_pointer(custom_functions.as_ptr().cast()),
         custom_function_count: custom_functions.len(),
         has_starting_style_rules,

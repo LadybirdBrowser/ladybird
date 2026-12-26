@@ -297,7 +297,6 @@ style_boundary! {
         set_node_dom_paint_facts => SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
         record_environment_change => RecordEnvironmentChange { changes: u8 };
-        record_custom_property_registration_change => RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         flush => Flush => engine.flush_without_document_root();
         end_deferred_geometry_transaction_flush => EndDeferredGeometryTransactionFlush;
         record_derived_element_style_input => RecordDerivedElementStyleInput {
@@ -316,6 +315,7 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();
         EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();
         RecordContainerQueryInput { node: StyleNodeID } => engine.record_container_query_input(node);

@@ -26,7 +26,7 @@ use crate::css::calc::CanonicalNumericType;
 use crate::css::cascaded_properties::parse_substituted_value;
 use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_tokenizer::{CssNumberType, ParserString, ParserTokenKind, TokenizerInput, tokenize_for_parser};
-use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
+use crate::css::ffi_support::{ArcRef, OwnedArc};
 use crate::css::function_signature::FunctionSignature;
 use crate::css::parser::arbitrary_substitution::{
     AttrSyntax, AttrSyntaxParseFailure, ENVIRONMENT_VARIABLES, arbitrary_substitution_function, arguments_are_valid,
@@ -346,17 +346,16 @@ impl CustomPropertyValueToFinalize<'_> {
 const MAX_REGISTERED_VALUE_PARSES: usize = 4096;
 
 #[derive(PartialEq)]
-struct RegisteredCustomProperty {
+pub(crate) struct RegisteredCustomProperty {
     /// The syntax the registration's rule or call parsed, shared with it.
-    syntax: Arc<SyntaxNode>,
-    inherits: bool,
-    initial_source: Option<RetainedString>,
-    /// The initial value as it computes, against the document rather than any element: the host
-    /// computes it, memoizes it on the registration for every reader, and publishes it with the
-    /// registration. The guaranteed-invalid value for a registration without one.
-    computed_initial: RetainedStyleValueData,
+    pub(crate) syntax: Arc<SyntaxNode>,
+    pub(crate) inherits: bool,
+    pub(crate) initial_source: Option<RetainedString>,
+    /// The initial value as it computes, against the document rather than any element. The
+    /// guaranteed-invalid value for a registration without one.
+    pub(crate) computed_initial: RetainedStyleValueData,
     /// The initial value as the registration specified it.
-    specified_initial: Option<RetainedStyleValueData>,
+    pub(crate) specified_initial: Option<RetainedStyleValueData>,
 }
 
 type CustomFunctionIdentity = u64;
@@ -407,27 +406,6 @@ struct FunctionLocalScope<'a> {
     registrations: Rc<HashMap<Utf16FlyString, FunctionLocalRegistration<'a>>>,
 }
 
-#[repr(C)]
-pub struct FfiCustomPropertyRegistration<'a> {
-    pub name: FfiUtf16View<'a>,
-    pub syntax: *const c_void,
-    pub inherits: bool,
-    pub has_initial_value: bool,
-    pub initial_value: FfiUtf16View<'a>,
-    /// The initial value as the host computed it against the document, borrowed for the call.
-    pub computed_initial_value: *const c_void,
-    /// The initial value as the registration specified it, borrowed for the call, or null.
-    pub specified_initial_value: *const c_void,
-}
-
-#[repr(C)]
-pub struct FfiCustomPropertyRegistryContext {
-    pub document_url: *const u8,
-    pub document_url_length: usize,
-    pub document_base_url: *const u8,
-    pub document_base_url_length: usize,
-}
-
 /// One of an element's attributes an `attr()` reads: its local name, and its value's text.
 pub(crate) struct SubstitutionAttribute<'a> {
     pub(crate) name: &'a [u16],
@@ -465,11 +443,19 @@ pub struct SubstitutionFunctionVisibility {
 
 impl CustomPropertyRegistry {
     /// The registry of a document that registers no custom property.
-    fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
+        Self::of_document(&[], &[], FastMap::default())
+    }
+
+    pub(crate) fn of_document(
+        document_url: &[u8],
+        document_base_url: &[u8],
+        registrations: FastMap<Utf16FlyString, RegisteredCustomProperty>,
+    ) -> Self {
         Self {
-            registrations: FastMap::default(),
-            document_url: Vec::new(),
-            document_base_url: Vec::new(),
+            registrations,
+            document_url: document_url.to_vec(),
+            document_base_url: document_base_url.to_vec(),
             parses: Default::default(),
         }
     }
@@ -5043,103 +5029,6 @@ mod tests {
             assert_eq!(count.get(), 2, "each declaration should be computed only once");
         });
     }
-}
-
-/// A document's registry of custom properties, which the document holds a reference to: a style
-/// transaction that read it holds one of its own, so a change makes the registry anew rather than
-/// writing the one a transaction may still read.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_registry_create() -> *const c_void {
-    Arc::into_raw(Arc::new(CustomPropertyRegistry::empty())).cast()
-}
-
-/// Makes the registry of one document anew with its effective registered custom properties,
-/// gives up the document's reference to `registry`, the one it replaces, and answers the new one.
-///
-/// # Safety
-/// `registry` must be the document's live registry from `rust_custom_property_registry_create`
-/// or this function, which it gives up, and `registrations` must point at `registration_count`
-/// valid entries.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_custom_property_registry_update(
-    registry: *const c_void,
-    context: *const FfiCustomPropertyRegistryContext,
-    registrations: *const FfiCustomPropertyRegistration,
-    registration_count: usize,
-) -> *const c_void {
-    let Some(context) = (unsafe { context.as_ref() }) else {
-        return registry;
-    };
-    let registrations = if registration_count == 0 {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(registrations, registration_count) }
-    };
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Arc::from_raw(registry.cast::<CustomPropertyRegistry>()) });
-    let mut registry = CustomPropertyRegistry::empty();
-    registry.document_url = unsafe { crate::bytes_from_raw(context.document_url, context.document_url_length) }
-        .unwrap_or_default()
-        .to_vec();
-    registry.document_base_url =
-        unsafe { crate::bytes_from_raw(context.document_base_url, context.document_base_url_length) }
-            .unwrap_or_default()
-            .to_vec();
-    registry.registrations.reserve(registrations.len());
-    for registration in registrations {
-        let name = registration
-            .name
-            .to_utf16()
-            .expect("invalid registered custom property name");
-        let initial_source = if registration.has_initial_value {
-            let units = registration
-                .initial_value
-                .to_utf16()
-                .expect("invalid registered custom property initial value");
-            Some(RetainedString::from_utf16(&units).expect("invalid registered custom property initial value"))
-        } else {
-            None
-        };
-        if registration.syntax.is_null() {
-            continue;
-        }
-        // SAFETY: The host lends its counted reference to the parsed syntax for the call.
-        let syntax = unsafe {
-            let syntax = registration.syntax.cast::<SyntaxNode>();
-            Arc::increment_strong_count(syntax);
-            Arc::from_raw(syntax)
-        };
-        // SAFETY: The host lends a live style value for the call; the registry keeps a reference of
-        //         its own for as long as it holds the registration.
-        let computed_initial = unsafe {
-            RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(
-                registration.computed_initial_value.cast(),
-            ))
-        };
-        // SAFETY: As above.
-        let specified_initial = (!registration.specified_initial_value.is_null()).then(|| unsafe {
-            RetainedStyleValueData::from_retained_pointer(crate::css::style_value::retain_style_value(
-                registration.specified_initial_value.cast(),
-            ))
-        });
-        registry.registrations.insert(
-            Utf16FlyString::from_utf16(&name),
-            RegisteredCustomProperty {
-                syntax,
-                inherits: registration.inherits,
-                initial_source,
-                computed_initial,
-                specified_initial,
-            },
-        );
-    }
-    Arc::into_raw(Arc::new(registry)).cast()
-}
-
-/// Gives up the document's reference to its registry.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_registry_destroy(registry: OwnedArc<CustomPropertyRegistry>) {
-    drop(registry);
 }
 
 /// Takes a reference of its own to the document registry `registry`, for a style update that

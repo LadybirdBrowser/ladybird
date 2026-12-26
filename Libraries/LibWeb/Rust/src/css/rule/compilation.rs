@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(compiled.get(), 1);
         use crate::css::rule::FfiRuleTraversalOrder;
         use crate::css::rule::function::CompiledFunction;
-        use crate::css::rule::read::{NativeRuleView, rust_rule_view_property, rust_rule_view_type};
+        use crate::css::rule::read::{NativeRuleView, rust_rule_view_type};
         use std::sync::Arc;
         #[derive(Default)]
         struct Definitions {
@@ -1308,7 +1308,7 @@ mod tests {
                 definitions.keyframes.set(definitions.keyframes.get() + 1);
             }),
             NativeRuleType::Property => {
-                assert!(!rust_rule_view_property(rule).is_null());
+                assert!(rule.rule.property().is_some());
                 definitions.properties.set(definitions.properties.get() + 1);
             }
             NativeRuleType::CounterStyle | NativeRuleType::FontFace => {
