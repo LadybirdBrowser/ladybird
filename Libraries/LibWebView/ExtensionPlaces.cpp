@@ -255,31 +255,38 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             return;
         }
         auto const& value = sessions_request.value();
-        if (auto const* forget = value.get_pointer<Extension::ForgetClosedTab>()) {
-            auto window_id = forget->window_id;
-            if (!window_id.has_value()) {
-                auto view = sender.top_level_traversable().view();
-                if (view.has_value())
-                    window_id = ExtensionTabs::window_id_of(*view);
+        if (auto const* forget = value.get_pointer<Extension::ForgetClosedSession>()) {
+            Optional<u64> key;
+            if (!forget->is_window) {
+                auto window_id = forget->window_id;
+                if (!window_id.has_value()) {
+                    auto view = sender.top_level_traversable().view();
+                    if (view.has_value())
+                        window_id = ExtensionTabs::window_id_of(*view);
+                }
+                if (!window_id.has_value())
+                    return reject("There is no current window"_string);
+                key = ExtensionTabs::window_key_of(*window_id);
+                if (!key.has_value())
+                    return reject(MUST(String::formatted("Invalid window ID: {}", *window_id)));
             }
-            if (!window_id.has_value())
-                return reject("There is no current window"_string);
-            auto key = ExtensionTabs::window_key_of(*window_id);
-            if (!key.has_value())
-                return reject(MUST(String::formatted("Invalid window ID: {}", *window_id)));
-            auto done = [request = begin()](IPC::ReplyOr<bool> forgotten) {
+            auto done = [request = begin(), is_window = forget->is_window](IPC::ReplyOr<bool> forgotten) {
                 request.did_receive_reply();
                 if (forgotten.is_error())
                     return request.reply("The closed sessions are not available"_string, {});
                 if (!forgotten.value())
-                    return request.reply("Could not find the closed tab in this window"_string, {});
+                    return request.reply(is_window ? "Could not find the closed window"_string : "Could not find the closed tab in this window"_string, {});
                 request.reply({}, "null"_string);
             };
-            if (s_ui->forget_closed_tab) {
-                s_ui->forget_closed_tab(*key, forget->closed_session_id, move(done));
+            if (s_ui->forget_closed_session) {
+                s_ui->forget_closed_session(key, forget->closed_session_id, move(done));
             } else if (is_test_mode()) {
-                bool removed = s_test_closed_sessions->ensure(extension.load_serial()).remove_first_matching([&](auto const& tab) {
-                    return tab.get_u64("id"sv) == forget->closed_session_id && tab.get_u64("window"sv) == key;
+                bool removed = s_test_closed_sessions->ensure(extension.load_serial()).remove_first_matching([&](auto const& item) {
+                    if (item.get_u64("id"sv) != forget->closed_session_id)
+                        return false;
+                    if (forget->is_window)
+                        return item.has("tabs"sv);
+                    return !item.has("tabs"sv) && item.get_u64("window"sv) == key;
                 });
                 if (removed)
                     fire_sessions_changed(extension);

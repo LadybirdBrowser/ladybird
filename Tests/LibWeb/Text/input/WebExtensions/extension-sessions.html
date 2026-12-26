@@ -130,6 +130,21 @@
         const newest = await call("restore");
         if (!newest.error) await nextMessage(message => message.changed);
         println(`restored latest window: ${newest.result.window.id === otherWindow}`);
+
+        await closeWindow();
+        const [toForget, keep] = (await call("getRecentlyClosed", { maxResults: 2 })).result;
+        const windowSession = toForget.window.sessionId;
+        const forgetWindow = (...args) => call("forgetClosedWindow", ...args);
+        println(`tab as window: ${(await forgetWindow(keep.tab.sessionId)).error}`);
+        println(`unknown window ID: ${(await forgetWindow("missing")).error}`);
+        println(`invalid window ID: ${(await forgetWindow(0)).error}`);
+        println(`extra window ID: ${(await forgetWindow(windowSession, {})).error}`);
+        const forgotWindow = await forgetWindow(windowSession);
+        if (!forgotWindow.error) await nextMessage(message => message.changed);
+        println(`forget window: ${forgotWindow.error ?? forgotWindow.result}`);
+        println(`forget window again: ${(await forgetWindow(windowSession)).error}`);
+        const kept = (await call("getRecentlyClosed", { maxResults: 1 })).result[0];
+        println(`kept individual tab: ${kept.tab.sessionId === keep.tab.sessionId}`);
         await call("tabs.remove", replacement.tabs[1]);
         await call("tabs.remove", other.tabs[0]);
 

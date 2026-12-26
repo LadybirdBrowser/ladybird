@@ -4291,6 +4291,11 @@
                     atMostArguments("sessions.forgetClosedTab", 2),
                     nothing
                 ),
+                forgetClosedWindow: sessionsFunction(
+                    "forgetClosedWindow",
+                    atMostArguments("sessions.forgetClosedWindow", 1),
+                    nothing
+                ),
                 getTabValue: sessionsFunction("getTabValue", allArguments, sessionValue),
                 setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
                 removeTabValue: sessionsFunction("removeTabValue", allArguments, nothing),

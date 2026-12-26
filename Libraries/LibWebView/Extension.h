@@ -577,11 +577,12 @@ public:
     struct RestoreClosedSession {
         Optional<u64> closed_session_id;
     };
-    struct ForgetClosedTab {
+    struct ForgetClosedSession {
         Optional<u64> window_id;
         u64 closed_session_id;
+        bool is_window;
     };
-    using SessionsRequest = Variant<GetRecentlyClosed, RestoreClosedSession, ForgetClosedTab>;
+    using SessionsRequest = Variant<GetRecentlyClosed, RestoreClosedSession, ForgetClosedSession>;
     ErrorOr<SessionsRequest, String> sessions_request(StringView function_name, StringView arguments_json) const;
     // The answer of sessions.getRecentlyClosed() from the JSON of the closed sessions that the UI gave, see ExtensionPlaces.h.
     ExtensionAPIAnswer sessions_recently_closed_result(StringView closed_sessions_json, u64 max_results);

@@ -30,4 +30,11 @@ mixed: Title 2800, same window ID true
 restored window: true, tabs in order true
 entry gone: true
 restored latest window: true
+tab as window: Could not find the closed window
+unknown window ID: Invalid sessionId: missing.
+invalid window ID: Incorrect argument types for sessions.forgetClosedWindow.
+extra window ID: Incorrect argument types for sessions.forgetClosedWindow.
+forget window: undefined
+forget window again: Could not find the closed window
+kept individual tab: true
 gone window: undefined

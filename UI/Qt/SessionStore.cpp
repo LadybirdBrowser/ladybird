@@ -2555,11 +2555,17 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
     return Optional<ClosedSessionUnit> { move(result) };
 }
 
-ErrorOr<bool> SessionStore::forget_closed_tab(SessionWindowId source_window_id, SessionWindowId unit_id)
+ErrorOr<bool> SessionStore::forget_closed_unit(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id)
 {
     auto unit = m_transient_storage.closed_units().first_matching([&](auto const& entry) { return entry.session_id == unit_id; });
-    if (!unit.has_value() || unit->kind != UnitKind::ClosedTab || unit->source_window_id != source_window_id)
+    if (!unit.has_value() || unit->origin != ClosedSessionUnit::Origin::CloseAction)
         return false;
+    if (source_window_id.has_value()) {
+        if (unit->kind != UnitKind::ClosedTab || unit->source_window_id != source_window_id)
+            return false;
+    } else if (unit->kind != UnitKind::ClosedWindow) {
+        return false;
+    }
 
     // Keep the entry available for reopening if deleting its rows fails.
     if (m_persisted_storage.has_value())
