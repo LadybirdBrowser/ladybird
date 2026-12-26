@@ -42,6 +42,10 @@ hidden URL matched an onUpdated filter: false
 hidden query: false
 removed: false,false,false,false
 get removed: error: Invalid tab ID: N
+implicit opener: undefined
+opener at creation: true, event: true
+opener in get: true
+opener after close: undefined
 remove none: undefined
 get not a tab: error: -5 is not a tab ID
 create javascript: error: The extension may not open javascript:void 0

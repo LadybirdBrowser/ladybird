@@ -151,6 +151,7 @@ pub enum MuteReason<'a> {
 #[derive(Clone, Debug, Default)]
 pub struct Tab<'a> {
     pub id: u64,
+    pub opener_tab_id: Option<u64>,
     /// The position of the tab in its window.
     pub index: u32,
     pub window_id: u64,
@@ -305,6 +306,13 @@ fn created_tab_placement(
     })
 }
 
+/// A tab that selects the window for a new tab. Only an explicit opener appears in the new tab's openerTabId.
+#[derive(Debug, PartialEq)]
+pub enum SourceTab {
+    Related(u64),
+    Opener(u64),
+}
+
 /// What a request asks the Hub to do.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -316,7 +324,7 @@ pub enum Action {
     Create {
         url: Option<String>,
         active: bool,
-        source_tab: Option<u64>,
+        source_tab: Option<SourceTab>,
         opens_window: bool,
         placement: Option<CreatedTabPlacement>,
     },
@@ -778,6 +786,9 @@ impl TabAccess {
     pub fn tab_json(&self, tab: &Tab) -> Value {
         let mut object = Map::new();
         object.insert("id".to_owned(), json!(tab.id));
+        if let Some(opener) = tab.opener_tab_id {
+            object.insert("openerTabId".to_owned(), json!(opener));
+        }
         object.insert("index".to_owned(), json!(tab.index));
         object.insert("windowId".to_owned(), json!(tab.window_id));
         object.insert("lastAccessed".to_owned(), json!(tab.last_accessed));
@@ -1037,7 +1048,6 @@ impl TabAccess {
             }
             // NB: The tab opens from its opener, or from a tab of the window that it goes into, so that it is in that
             //     window. Where no UI reports windows, the pin and the index are left out, and the tab tells so.
-            // FIXME: Tell the opener of the tab in its openerTabId.
             ("create", [create_properties]) => {
                 let empty = Map::new();
                 let object = properties(create_properties, "create properties")?.unwrap_or(&empty);
@@ -1066,14 +1076,14 @@ impl TabAccess {
                     (None, None) => None,
                 };
                 let source_tab = match (opener, window_id) {
-                    (Some(opener), _) => Some(opener.id),
-                    (None, Some(window_id)) => Some(
+                    (Some(opener), _) => Some(SourceTab::Opener(opener.id)),
+                    (None, Some(window_id)) => Some(SourceTab::Related(
                         tabs.iter()
                             .filter(|tab| tab.window_id == window_id)
                             .max_by_key(|tab| tab.active)
                             .ok_or_else(|| format!("Window {window_id} has no tab to open a tab from"))?
                             .id,
-                    ),
+                    )),
                     (None, None) => None,
                 };
                 let placement = window_id
@@ -1271,7 +1281,7 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: Some(url),
                     active: active.unwrap_or(true),
-                    source_tab: Some(tab.id),
+                    source_tab: Some(SourceTab::Related(tab.id)),
                     opens_window: false,
                     placement,
                 })
@@ -1929,7 +1939,7 @@ mod tests {
             Ok(Action::Create {
                 url: Some("https://b.example/".to_owned()),
                 active: false,
-                source_tab: Some(2),
+                source_tab: Some(SourceTab::Related(2)),
                 opens_window: false,
                 placement: None,
             })
@@ -2276,17 +2286,23 @@ mod tests {
             pinned: false,
             index: None,
         });
-        assert_eq!(create(json!({ "openerTabId": 4 })), created(4, in_window_2));
-        assert_eq!(create(json!({ "windowId": 2 })), created(4, in_window_2));
+        assert_eq!(
+            create(json!({ "openerTabId": 4 })),
+            created(SourceTab::Opener(4), in_window_2)
+        );
+        assert_eq!(
+            create(json!({ "windowId": 2 })),
+            created(SourceTab::Related(4), in_window_2)
+        );
         // A window that no UI reported gets the tab, without the pin and the index.
         assert_eq!(
             create(json!({ "windowId": 3, "pinned": true, "index": 0 })),
-            created(5, None)
+            created(SourceTab::Related(5), None)
         );
         assert_eq!(
             create(json!({ "windowId": 2, "pinned": true, "index": 0 })),
             created(
-                4,
+                SourceTab::Related(4),
                 Some(CreatedTabPlacement {
                     window_key: 20,
                     pinned: true,
@@ -2298,7 +2314,7 @@ mod tests {
         assert_eq!(
             create(json!({ "index": 99 })),
             created(
-                1,
+                SourceTab::Related(1),
                 Some(CreatedTabPlacement {
                     window_key: 10,
                     pinned: false,
@@ -2306,7 +2322,10 @@ mod tests {
                 })
             )
         );
-        assert_eq!(create(json!({ "openerTabId": 5, "index": 0 })), created(5, None));
+        assert_eq!(
+            create(json!({ "openerTabId": 5, "index": 0 })),
+            created(SourceTab::Opener(5), None)
+        );
         assert!(create(json!({ "openerTabId": 4, "windowId": 1 })).is_err());
         assert!(create(json!({ "openerTabId": 9 })).is_err());
         assert!(create(json!({ "windowId": 9 })).is_err());
