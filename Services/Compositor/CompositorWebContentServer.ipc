@@ -26,7 +26,7 @@ endpoint CompositorWebContentServer
     [RustReceiver] bring_video_sink_up_to_date(Media::VideoSinkHandle video_sink_handle) => deferred ()
 
     // A channel to the image decoder of this WebContent, which decodes the images it registers.
-    connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end) =|
+    [RustReceiver] connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end) =|
     // Whether the compositor waits for that decoder, which WebContent then keeps although it has no use for it itself.
     [RustReceiver] image_decoder_is_in_use() => async (bool is_in_use)
     // Has an animated image that is registered start over from the time, or stay on the frame it shows without one.

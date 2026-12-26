@@ -53,16 +53,17 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     AnimatedImageStateForTestingResponse, ApplyScrollRequests, AttachCanvasCaptureReader, BeginInputTraceForTesting,
     BeginInputTraceForTestingResponse, BringVideoSinkUpToDate, BringVideoSinkUpToDateResponse, CaptureCanvas,
     CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
-    CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse,
-    DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyContext, DestroyWebglContext,
-    DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse, GetPlaceholderCanvasPixels,
-    GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse,
-    InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState,
-    PrepareRemoteDescendantsForScreenshot, PrepareRemoteDescendantsForScreenshotResponse, PresentFrame,
-    RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels,
-    ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink,
-    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
-    RouteFirstWheelStepForTestingResponse, ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
+    CommitPlaceholderCanvas, ConnectToImageDecoder, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext,
+    CreateWebglContextResponse, DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyContext,
+    DestroyWebglContext, DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse,
+    GetPlaceholderCanvasPixels, GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, ImageDecoderIsInUse,
+    ImageDecoderIsInUseResponse, InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse,
+    InvalidateWheelEventListenerState, PrepareRemoteDescendantsForScreenshot,
+    PrepareRemoteDescendantsForScreenshotResponse, PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse,
+    RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas,
+    ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds,
+    ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse,
+    ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
     SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
     StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
     StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
@@ -1306,6 +1307,11 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         }
         self.core
             .set_parent_context(message.context_id, message.parent_context_id, self.now);
+        Ok(())
+    }
+
+    fn connect_to_image_decoder(&mut self, message: ConnectToImageDecoder) -> Result<(), Misbehavior> {
+        self.core.connect_image_decoder_of_client(self.client_id, message.end);
         Ok(())
     }
 

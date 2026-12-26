@@ -16,6 +16,7 @@ use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDevi
 use libcompositing_rust::ipc_types::{
     compositor_control_client, compositor_control_server, compositor_presentation_server, render_clock_server,
 };
+use libimagedecoderclient_rust::ipc_types::image_decoder_client;
 use libipc_rust::Endpoint;
 use libipc_rust::startup_transport::take_over_startup_transport;
 use libmedia_rust::ipc_types::video_presentation_client;
@@ -92,6 +93,21 @@ impl CompositorCore {
             unsafe { &*core }.apply_video_presentation_effect(client_id, effect, MonotonicTime::now());
         });
         self.connect_video_presentation(client_id, transport, effect_receiver);
+    }
+
+    /// The channel replaces the one that the client had before.
+    pub(super) fn connect_image_decoder_of_client(
+        &self,
+        client_id: WebContentClientId,
+        end: <image_decoder_client::Endpoint as Endpoint>::End,
+    ) {
+        let core: *const Self = self;
+        let event_receiver = Rc::new(move |event| {
+            // SAFETY: The core owns the client of the decoder, which tells of its events on turns of the event loop of
+            // their own, and of none once the core is gone.
+            unsafe { &*core }.apply_image_decoder_event(client_id, event, MonotonicTime::now());
+        });
+        self.connect_image_decoder(client_id, end.into_transport(), event_receiver);
     }
 
     /// A new channel replaces the one before it, whose requests were for the contexts the process armed then.

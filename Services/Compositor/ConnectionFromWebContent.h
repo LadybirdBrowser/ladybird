@@ -18,10 +18,7 @@
 #include <LibCompositing/DisplayList/RegisteredTypefaces.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGfx/Size.h>
-#include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ConnectionFromClient.h>
-
-class ImageDecoderClientEndpoint;
 
 namespace Compositor {
 
@@ -43,7 +40,6 @@ private:
     virtual void die() override;
     virtual void did_parse_raw_message(IPC::RawMessage&) override;
 
-    virtual void connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint>) override;
     virtual void register_typeface(Compositing::TypefaceRegistration) override;
     virtual void unregister_typeface(u64 typeface_id) override;
     virtual void register_image_frames(Vector<Compositing::DisplayListImageFrameResource>) override;
