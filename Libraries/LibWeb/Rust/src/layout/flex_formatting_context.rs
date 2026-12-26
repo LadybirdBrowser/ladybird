@@ -2485,10 +2485,18 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
         // NB: Across a horizontal cross axis, only an item in a vertical writing mode, whose baselines run along that
         //     axis, aligns by its last baseline. Other items take its fallback alignment.
-        if self.cross_axis_is_horizontal()
-            && (self.run.pass.frame.is_transposed() || style.writing_mode() == writing_mode::HORIZONTAL_TB)
-        {
-            return false;
+        //     In a transposed frame, that axis is the physical vertical one, along which an item in horizontal-tb has
+        //     its baselines, and where the dominant baseline is central, the other items synthesize theirs.
+        if self.cross_axis_is_horizontal() {
+            let has_baselines_across_cross_axis = if self.run.pass.frame.is_transposed() {
+                style.writing_mode() == writing_mode::HORIZONTAL_TB
+                    || formatting_context::dominant_baseline_is_central(self.style(self.run.box_))
+            } else {
+                style.writing_mode() != writing_mode::HORIZONTAL_TB
+            };
+            if !has_baselines_across_cross_axis {
+                return false;
+            }
         }
         if style.align_self() == align_self::AUTO {
             self.container.style.align_items_is_last_baseline()
@@ -3779,7 +3787,7 @@ impl<'pass> FlexFormattingContext<'pass> {
             //     cross-start edge is moved, as a whole, to that edge.
             // NB: Across a horizontal cross axis, the lines are aligned already, so the start of this one is half its
             //     cross size before its center. Otherwise the items are still placed around the center of their line.
-            let line_start = if self.cross_axis_is_horizontal() && !self.run.pass.frame.is_transposed() {
+            let line_start = if self.cross_axis_is_horizontal() {
                 self.flex_lines[line_index].cross_center - line_cross_size / 2
             } else {
                 -(line_cross_size / 2)
