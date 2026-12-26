@@ -107,7 +107,6 @@ set(SOURCES
     WebView/ConsoleOutput.cpp
     WebAuthentication/AuthenticatorMessages.cpp
     WebView/ConsoleOutputBuffer.cpp
-    WebView/Debugger.cpp
     WebView/DOMNodeProperties.cpp
     WebView/Geolocation.cpp
     WebView/HostDisplay.cpp
@@ -158,6 +157,7 @@ compile_ipc(UIEvents/KeyCode.ipc UIEvents/KeyCodeCodecs.h)
 compile_ipc(UIEvents/MouseButton.ipc UIEvents/MouseButtonCodecs.h)
 compile_ipc(UpgradeInsecureRequests/InsecureRequestsPolicy.ipc UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h)
 compile_ipc(WebView/AccessibilityNodeData.ipc WebView/AccessibilityNodeDataCodecs.h)
+compile_ipc(WebView/Debugger.ipc WebView/DebuggerCodecs.h)
 compile_ipc(WebView/DictionaryLookup.ipc WebView/DictionaryLookupCodecs.h)
 compile_ipc(WebDriver/BiDi.ipc WebDriver/BiDiCodecs.h)
 compile_ipc(WebExtensions/ContentScripts.ipc WebExtensions/ContentScriptsCodecs.h)
