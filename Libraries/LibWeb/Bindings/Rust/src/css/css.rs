@@ -145,7 +145,7 @@ impl CSS {
         let Some((_, property_id)) = typed_om::property_from_name(&property) else {
             return Ok(false);
         };
-        Ok(typed_om::parse_value_for_property(property_id, &value).is_some())
+        Ok(typed_om::parse_declaration_value(property_id, &property, &value, false).is_some())
     }
 
     // https://www.w3.org/TR/css-conditional-3/#dom-css-supports

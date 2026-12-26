@@ -118,7 +118,7 @@ pub(crate) fn parse_values(
     // 3. Attempt to parse cssText according to property’s grammar.
     //    If this fails, throw a TypeError.
     //    Otherwise, let whole value be the parsed result.
-    let Some(whole_value) = typed_om::parse_value_for_property(property_id, &css_text) else {
+    let Some(whole_value) = typed_om::parse_declaration_value(property_id, &property, &css_text, false) else {
         return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
             "Failed to parse '{}' as a value for '{}' property",
             to_rust_string(&css_text),
