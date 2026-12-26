@@ -31,6 +31,7 @@
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebCommon/WebDriver/Error.h>
+#include <LibWebCommon/WebView/PageTitle.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/BlobURLStore.h>
@@ -5079,6 +5080,11 @@ void WebContentPage::did_first_paint(Web::HTML::CrossProcessId document_id, bool
 
 void WebContentPage::did_change_title(Utf16String title)
 {
+    if (title.length_in_code_units() > MAX_PAGE_TITLE_LENGTH) {
+        client().did_misbehave("did_change_title"sv, "title is too long"sv);
+        return;
+    }
+
     if (auto process = WebView::Application::process_manager().find_child(client().child_id()); process.has_value())
         process->set_title(title);
 

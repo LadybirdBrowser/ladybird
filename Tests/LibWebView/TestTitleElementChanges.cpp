@@ -10,8 +10,11 @@
 #include <LibCore/EventLoop.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
+#include <LibWebCommon/WebView/PageTitle.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 
 // The view shows the document's title after a title element is replaced or removed, not the title from before.
 TEST_CASE(title_element_replacement_and_removal)
@@ -53,4 +56,58 @@ TEST_CASE(title_element_replacement_and_removal)
         document.head.append(title);
     )js"_string);
     Core::EventLoop::current().spin_until([&]() { return title == "TITLE_C"sv; });
+}
+
+static NonnullOwnPtr<WebView::HeadlessWebView> create_loaded_view()
+{
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto view = WebView::HeadlessWebView::create(MUST(Gfx::load_system_theme(theme_path.string())), { 800, 600 });
+
+    bool loaded = false;
+    view->on_load_finish = [&](auto const&) { loaded = true; };
+    Core::EventLoop::current().spin_until([&] { return loaded; });
+    view->on_load_finish = nullptr;
+    return view;
+}
+
+TEST_CASE(a_long_title_is_cut)
+{
+    Test::HeadlessTestEnvironment environment { "TestLongTitle"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto view = create_loaded_view();
+
+    Utf16String title;
+    view->on_title_change = [&](Utf16String const& new_title) { title = new_title; };
+
+    // The page still gets all of its title.
+    view->run_javascript(R"js(
+        document.title = "a".repeat(5000);
+        if (document.title.length !== 5000)
+            document.title = "cut";
+    )js"_string);
+    Core::EventLoop::current().spin_until([&] { return title.length_in_code_units() == WebView::MAX_PAGE_TITLE_LENGTH; });
+
+    // The cut never splits a surrogate pair.
+    view->run_javascript(R"js(document.title = "b" + "\u{1f600}".repeat(5000);)js"_string);
+    Core::EventLoop::current().spin_until([&] { return title.length_in_code_units() == WebView::MAX_PAGE_TITLE_LENGTH - 1; });
+
+    EXPECT(view->page().client().is_open());
+    view->on_title_change = nullptr;
+}
+
+TEST_CASE(a_renderer_that_reports_a_title_past_the_limit_misbehaves)
+{
+    Test::HeadlessTestEnvironment environment { "TestTitlePastTheLimit"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto view = create_loaded_view();
+    NonnullRefPtr client = view->page().client();
+
+    auto report_title = [&](size_t length) {
+        auto title = Utf16String::from_utf8(MUST(String::repeated('a', length)));
+        static_cast<WebContentClientStub&>(*client).did_change_title(view->page().id(), move(title));
+    };
+    report_title(WebView::MAX_PAGE_TITLE_LENGTH);
+    EXPECT(client->is_open());
+    report_title(WebView::MAX_PAGE_TITLE_LENGTH + 1);
+    EXPECT(!client->is_open());
 }
