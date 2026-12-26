@@ -538,8 +538,7 @@ fn parse_a_time_component(input: &mut Lexer<'_>) -> Option<HourMinuteSecond> {
     let minute = two_digit_value(minute_string) as i32;
 
     // 5. If minute is not a number in the range 0 ≤ minute ≤ 59, then fail.
-    // FIXME: This checks the hour instead of the minute.
-    if minute < 0 || hour > 59 {
+    if !(0..=59).contains(&minute) {
         return None;
     }
 
@@ -551,11 +550,7 @@ fn parse_a_time_component(input: &mut Lexer<'_>) -> Option<HourMinuteSecond> {
         // 1. Advance position to the next character in input.
         // 2. If position is beyond the end of input, or at the last character in input, or if the next two characters
         //    in input starting at position are not both ASCII digits, then fail.
-        // FIXME: This fails only if neither of the next two characters is an ASCII digit.
-        if input.is_eof()
-            || input.input.len() - input.position == 1
-            || (!is_ascii_digit(input.peek(0)) && !is_ascii_digit(input.peek(1)))
-        {
+        if !is_ascii_digit(input.peek(0)) || !is_ascii_digit(input.peek(1)) {
             return None;
         }
 
@@ -565,7 +560,9 @@ fn parse_a_time_component(input: &mut Lexer<'_>) -> Option<HourMinuteSecond> {
         // If the collected sequence is three characters long, or if it is longer than three characters long and the
         // third character is not a U+002E FULL STOP character, or if it has more than one U+002E FULL STOP character,
         // then fail.
-        if second_string.len() == 3 {
+        // INTEROP: Browsers require a valid time string even for input constraints and step bases.
+        //          The fractional part of a second has at most three digits.
+        if second_string.len() == 3 || second_string.len() > 6 {
             return None;
         }
         if second_string.len() > 3 && second_string[2] != FULL_STOP {
