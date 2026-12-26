@@ -5939,7 +5939,7 @@ impl TreeConstruction {
             // - textarea
             if tag_name_is_one_of!(context_local_name, "title", "textarea") {
                 // Switch the tokenizer to the RCDATA state.
-                tokenizer.switch_to(State::RCDATA);
+                tokenizer.switch_to_rcdata_for_fragment();
             }
             // - style
             // - xmp

@@ -1,0 +1,8 @@
+["title","a\u0000b","ab","ab","a�b"]
+["title","a\u0000&#0;\u0000b","a�b","a�b","a���b"]
+["title","&a\u0000mp;","&amp;","&amp;","&a�mp;"]
+["title","a\r\u0000\nb","a\n\nb","a\n\nb","a\n�\nb"]
+["textarea","a\u0000b","ab","ab","a�b"]
+["textarea","a\u0000&#0;\u0000b","a�b","a�b","a���b"]
+["textarea","&a\u0000mp;","&amp;","&amp;","&a�mp;"]
+["textarea","a\r\u0000\nb","a\n\nb","a\n\nb","a\n�\nb"]
