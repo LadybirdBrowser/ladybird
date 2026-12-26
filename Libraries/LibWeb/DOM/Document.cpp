@@ -1478,12 +1478,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     case RustFFI::DocumentLayoutStep::EndStyleStabilizationEpoch:
         end_style_stabilization_epoch();
         return false;
-    case RustFFI::DocumentLayoutStep::BeginStyleRecordViewEpoch:
-        style_computer().begin_style_record_view_epoch();
-        return false;
-    case RustFFI::DocumentLayoutStep::EndStyleRecordViewEpoch:
-        style_computer().end_style_record_view_epoch();
-        return false;
     case RustFFI::DocumentLayoutStep::RequestWantedFontFaces:
         if (CSS::web_css_request_wanted_pending_faces())
             m_requested_wanted_font_faces = true;
@@ -1654,10 +1648,8 @@ RustFFI::DocumentLayoutState Document::layout_state() const
 
 void Document::update_style_computer_viewport_rect()
 {
-    // A viewport unit is resolved against this.
-    if (style_computer().viewport_rect_for_style_environment() != viewport_rect())
-        style_computer().bump_viewport_environment_version();
-    style_computer().set_viewport_rect({}, viewport_rect());
+    auto viewport_rect = this->viewport_rect();
+    CSS::StyleEngineFFI::style_engine_update_viewport_rect(style_computer().style_engine().host(), &viewport_rect);
     m_invalidated_viewport_axes = {};
 }
 
@@ -4098,7 +4090,7 @@ bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, 
     request.target_inherited_ui_values = target_color_resolution_style.inherited_ui_values;
     request.target_inherited_text_values = target_color_resolution_style.inherited_text_values;
     request.target_style_generation = target.element().animation_style_generation();
-    request.style_environment_version = target.document().style_computer().style_environment_version_for_sharing();
+    request.style_environment_version = CSS::StyleEngineFFI::style_engine_style_environment_version_for_sharing(&target.document());
     if (targets_transform) {
         auto reference_box_size = Painting::transform_reference_box(*layout_node).size();
         request.reference_box_width = reference_box_size.width().to_float();

@@ -16,6 +16,7 @@ use super::index::StyleAtomID;
 use super::pipeline::{Record, are_displayed};
 use super::publication::pseudo_kind;
 use super::reaction_application::FfiStyleUpdateMode;
+use super::sheet_input;
 use super::style_computer::{compose_installed_engine_record, custom_property_registry};
 use crate::animations::timeline_source::row_of;
 use crate::css::computed_color;
@@ -67,8 +68,6 @@ unsafe extern "C" {
     /// Whether the style of the element or pseudo-element, or one it inherits from, depends on the size of a query
     /// container that layout or a style update has yet to settle.
     fn web_css_container_query_style_awaits_layout(element: &NodeCell, pseudo_element: u8) -> bool;
-    /// Moves whenever the style of anything in `document` may have.
-    fn web_css_style_change_generation(document: &NodeCell) -> u64;
 }
 
 /// Lets the event loop take the layout in flight of the document of `node` in, where it has to before something else
@@ -926,9 +925,12 @@ impl ComputedStyleDeclarations {
     }
 }
 
+/// Moves whenever the style of anything in the document of `element` may have.
 fn style_change_generation(element: NodeRef) -> u64 {
-    // SAFETY: The document is live.
-    unsafe { web_css_style_change_generation(element.document().cell()) }
+    sheet_input::host_of(element.document())
+        .engine_memo()
+        .style_computer
+        .style_change_generation()
 }
 
 /// The resolved value of the longhand `property` of `element`.
@@ -1262,10 +1264,6 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_container_query_style_awaits_layout(_: &NodeCell, _: u8) -> bool {
         false
-    }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_style_change_generation(_: &NodeCell) -> u64 {
-        0
     }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_update_view_transition_pseudo_element_styles(_: &NodeCell) {}
