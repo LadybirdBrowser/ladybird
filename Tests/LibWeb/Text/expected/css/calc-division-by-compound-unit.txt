@@ -14,7 +14,7 @@ width: calc(64px / (320px / 1s) * 100px / 1s)
   specified: calc(64px * 100px / (320px / 1s) / 1s)
   computed: 20px
 width: calc(2rem / (16px / 10px))
-  specified: calc(0.625 * 2rem)
+  specified: calc(1.25rem)
   computed: 20px
 transition-duration: min(1s, calc(64px / (320px / 1s)))
   specified: min(1s, 64px / (320px / 1s))

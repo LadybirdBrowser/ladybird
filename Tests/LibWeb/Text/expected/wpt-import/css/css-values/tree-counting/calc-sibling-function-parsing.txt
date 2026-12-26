@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 47 tests
 
-45 Pass
-2 Fail
+47 Pass
 Pass	e.style['left'] = "calc(1px * sibling-index())" should set the property value
 Pass	e.style['left'] = "calc(1px * sibling-index( ))" should set the property value
 Pass	e.style['left'] = "calc(1em * sibling-index())" should set the property value
@@ -16,9 +15,9 @@ Pass	e.style['left'] = "calc(1px * sibling-index(100px))" should not set the pro
 Pass	e.style['left'] = "calc(1px * sibling-index(1))" should not set the property value
 Pass	e.style['left'] = "calc(10 * sibling-index())" should not set the property value
 Pass	e.style['rotate'] = "calc(10deg * sibling-index())" should set the property value
-Fail	e.style['rotate'] = "calc(sibling-index() * 2rad * pi)" should set the property value
+Pass	e.style['rotate'] = "calc(sibling-index() * 2rad * pi)" should set the property value
 Pass	e.style['rotate'] = "calc(1turn * sibling-count())" should set the property value
-Fail	e.style['rotate'] = "calc(sibling-count() * 1rad * pi)" should set the property value
+Pass	e.style['rotate'] = "calc(sibling-count() * 1rad * pi)" should set the property value
 Pass	e.style['rotate'] = "calc(1px * sibling-index())" should not set the property value
 Pass	e.style['rotate'] = "calc(1s * sibling-index())" should not set the property value
 Pass	e.style['z-index'] = "sibling-index()" should set the property value
