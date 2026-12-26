@@ -23,7 +23,8 @@ pub(crate) struct WebGLObject {
     context: ContextRef,
     #[gc(untraced)]
     handle: u32,
-    /// Restoring a lost context starts a new generation, in which the objects of earlier ones are invalid.
+    /// Restoring a lost context starts a new generation, in which the objects of earlier ones are invalid. No object is
+    /// valid while the context is lost.
     #[gc(untraced)]
     context_generation: u64,
     #[gc(untraced)]
@@ -82,7 +83,7 @@ impl WebGLObject {
     }
 
     pub(crate) fn invalidated_for_context(&self, context: &ContextState) -> bool {
-        self.invalidated.get() || self.context_generation != context.context_generation()
+        self.invalidated.get() || self.context_generation != context.context_generation() || context.is_context_lost()
     }
 
     pub(crate) fn invalidate(&self) {

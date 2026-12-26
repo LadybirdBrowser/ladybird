@@ -1,0 +1,74 @@
+--- webgl
+getContextAttributes: null
+getSupportedExtensions: null
+getExtension: null
+getActiveAttrib: null
+getActiveUniform: null
+getAttachedShaders: null
+getBufferParameter: null
+getParameter of an object: null
+getParameter of a string: null
+getFramebufferAttachmentParameter: null
+getProgramParameter: null
+getProgramInfoLog: null
+getRenderbufferParameter: null
+getShaderParameter: null
+getShaderPrecisionFormat: null
+getShaderInfoLog: null
+getShaderSource: null
+getTexParameter: null
+getUniform: null
+getUniformLocation: null
+getVertexAttrib of an object: null
+getVertexAttrib of an array: null
+isBuffer: false
+isTexture: false
+isProgram: false
+isShader: false
+getAttribLocation: -1
+checkFramebufferStatus: true
+getProgramParameter of the completion status: true
+getShaderParameter of the completion status: true
+Error: 0
+--- webgl2
+getContextAttributes: null
+getSupportedExtensions: null
+getExtension: null
+getActiveAttrib: null
+getActiveUniform: null
+getAttachedShaders: null
+getBufferParameter: null
+getParameter of an object: null
+getParameter of a string: null
+getFramebufferAttachmentParameter: null
+getProgramParameter: null
+getProgramInfoLog: null
+getRenderbufferParameter: null
+getShaderParameter: null
+getShaderPrecisionFormat: null
+getShaderInfoLog: null
+getShaderSource: null
+getTexParameter: null
+getUniform: null
+getUniformLocation: null
+getVertexAttrib of an object: null
+getVertexAttrib of an array: null
+isBuffer: false
+isTexture: false
+isProgram: false
+isShader: false
+getAttribLocation: -1
+checkFramebufferStatus: true
+getProgramParameter of the completion status: true
+getShaderParameter of the completion status: true
+getInternalformatParameter: null
+getQuery: null
+getQueryParameter: null
+getSyncParameter: null
+getIndexedParameter: null
+getUniformIndices: null
+getActiveUniforms: null
+getActiveUniformBlockParameter: null
+getActiveUniformBlockName: null
+clientWaitSync: true
+Error: 0
