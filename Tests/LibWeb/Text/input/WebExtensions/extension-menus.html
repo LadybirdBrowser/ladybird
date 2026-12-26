@@ -66,12 +66,16 @@
             const linkItems = await items("link", { linkUrl: "https://a.example/" });
             const { shown } = await nextMessage(message => message.shown);
             println(`onShown page: ${shown.pageUrl === location.href}, link: ${shown.linkUrl}, IDs: ${shown.menuIds.join()}`);
+            const { shownWithoutHosts } = await nextMessage(message => message.shownWithoutHosts);
+            println(`onShown without host access: ${JSON.stringify(shownWithoutHosts)}`);
             println(`click without host access: "${await internals.extensionMenuItemClickForTesting(linkItems.without[0].id)}"`);
             const { clickedWithoutHosts, tabHasUrl, tabHasTitle } = await nextMessage(
                 message => message.clickedWithoutHosts !== undefined
             );
             println(`onClicked without host access: ${JSON.stringify(clickedWithoutHosts)}`);
             println(`tab without host access has url: ${tabHasUrl}, title: ${tabHasTitle}`);
+            const { hiddenWithoutHosts } = await nextMessage(message => message.hiddenWithoutHosts);
+            println(`contextMenus.onHidden: ${hiddenWithoutHosts}`);
             await items("image", { srcUrl: "https://a.example/a.png", mediaType: "image" });
             // NB: A click names an item of the last menu.
             const selectionItems = (await items("selection", { selectionText: "  hello world  ", editable: true })).own;

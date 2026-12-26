@@ -1679,7 +1679,7 @@ fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext)
 /// Calls `on_items` with the JSON of the items that a context menu of a page shows, see menus::shown_items(), for the
 /// JSON of the menu, see menu_context(). An extension without the permission has none, and no page of the browser or of
 /// another extension shows any, see offers_items_on().
-/// For the menus permission, also reports the JSON of the event that the extension sees when the menu opens.
+/// Also reports the JSON of the event that the extension sees when the menu opens.
 ///
 /// # Safety
 /// `extension` must be live, the bytes must be lent for the call, and both callbacks must be safe to call with `ctx`.
@@ -1704,10 +1704,8 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
                     return None;
                 }
                 let items = menus.shown_items(&context);
-                if extension.extension.manifest.permissions.has("menus") {
-                    let info = menus.shown_info(&context, &items, access_to_menu(extension, &json, &context));
-                    report(ctx, on_shown, &info.to_string());
-                }
+                let info = menus.shown_info(&context, &items, access_to_menu(extension, &json, &context));
+                report(ctx, on_shown, &info.to_string());
                 Some(items)
             })
             .unwrap_or_else(|| Value::Array(Vec::new()));

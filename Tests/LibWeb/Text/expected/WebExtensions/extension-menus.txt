@@ -10,9 +10,11 @@ getTargetElement: null
 without host access: Everywhere
 link: Open %s
 onShown page: true, link: https://a.example/, IDs: link
+onShown without host access: {"menuIds":["everywhere"],"contexts":["link","all"],"viewType":"tab","editable":false,"frameId":0}
 click without host access: ""
 onClicked without host access: {"menuItemId":"everywhere","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
 tab without host access has url: false, title: false
+contextMenus.onHidden: true
 without host access: Everywhere
 image: Parent, Child (child)
 without host access: Everywhere
