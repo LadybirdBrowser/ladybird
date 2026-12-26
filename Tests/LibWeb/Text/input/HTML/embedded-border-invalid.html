@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<img>
+<input type="image">
+<object></object>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("img, input, object")) {
+            println(element.tagName);
+            const style = getComputedStyle(element);
+            for (const value of ["", "invalid", "-2", "0", "3px", null]) {
+                if (value === null)
+                    element.removeAttribute("border");
+                else
+                    element.setAttribute("border", value);
+                const border = [style.borderTopStyle, style.borderTopWidth];
+                element.style.borderWidth = "4px";
+                println(JSON.stringify([value, ...border, style.borderTopWidth]));
+                element.style.removeProperty("border-width");
+            }
+        }
+    });
+</script>
