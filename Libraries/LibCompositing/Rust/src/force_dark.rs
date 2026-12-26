@@ -10,6 +10,7 @@
 
 use ak::math;
 use libgfx_rust::Color;
+use libgfx_rust::image_frame::ImageFrameHandle;
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -491,6 +492,51 @@ fn color_buckets_ratio(samples: &[Color], is_colorful: bool) -> f32 {
         seen.insert(bucket);
     }
     seen.len() as f32 / MAX_BUCKETS[is_colorful as usize]
+}
+
+/// What force-dark does with an image, going by its pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageVerdict {
+    /// Whether it inverts the lightness of the image, as it does that of an icon or line art.
+    pub as_image: bool,
+    /// Whether it does when the image is drawn as a background fill: Only a light one.
+    pub as_fill: bool,
+}
+
+impl ImageVerdict {
+    pub fn of(frame: &ImageFrameHandle) -> Self {
+        // Coarse by design: the verdict only must tell line art from photos; a large image shouldn't pay per-pixel to
+        // be asked.
+        const MAX_SAMPLED_PIXELS: f64 = 1000.0;
+
+        let (width, height) = (frame.width() as usize, frame.height() as usize);
+        let step = ((width as f64 * height as f64 / MAX_SAMPLED_PIXELS).sqrt().ceil() as usize).max(1);
+        let mut opaque_samples = Vec::new();
+        let mut sampled_count = 0;
+        for y in (0..height).step_by(step) {
+            for x in (0..width).step_by(step) {
+                let color = frame.pixel(x, y);
+                sampled_count += 1;
+                // A pixel this sheer says something about the image's shape rather than its palette — so it's counted
+                // toward transparency, but kept out of the palette samples.
+                if color.alpha() >= 128 {
+                    opaque_samples.push(color);
+                }
+            }
+        }
+        if opaque_samples.is_empty() {
+            return Self {
+                as_image: false,
+                as_fill: false,
+            };
+        }
+        let transparency_ratio = (sampled_count - opaque_samples.len()) as f32 / sampled_count as f32;
+        let features = features_from_samples(&opaque_samples, transparency_ratio);
+        Self {
+            as_image: should_filter(&features),
+            as_fill: should_filter_fill(&opaque_samples, &features),
+        }
+    }
 }
 
 pub fn features_from_samples(samples: &[Color], transparency_ratio: f32) -> ImageFeatures {

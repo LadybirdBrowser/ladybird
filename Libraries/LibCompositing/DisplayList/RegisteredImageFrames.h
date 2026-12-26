@@ -18,12 +18,9 @@
 namespace Compositing {
 
 struct ImageForceDarkVerdict {
-    // Whether force dark inverts the lightness of an image with these pixels, as it does an icon or line art.
     bool as_image { false };
-    // Whether it does when the image is drawn as a background fill: Only a light one.
     bool as_fill { false };
 };
-COMPOSITING_API ImageForceDarkVerdict classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const&);
 
 // An image frame that a client registered. Whatever draws it holds it, so it outlasts its registration for as long as
 // it is drawn.

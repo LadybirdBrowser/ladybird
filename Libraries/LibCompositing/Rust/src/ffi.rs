@@ -7,48 +7,33 @@
 //! What the compositor process shares with WebContent: the force-dark classification of images, smooth scroll
 //! animations, and the scroll queries of recorded display lists.
 
+use crate::force_dark::ImageVerdict;
 use crate::scrolling::smooth_scroll_animation::SmoothScrollAnimation;
 use crate::scrolling::{DisplayList, FirstWheelStepRouteForTesting, ScrollAnimationKind};
 use ak::time::Duration;
 use libgfx_rust::FloatPoint;
+use libgfx_rust::image_frame::ImageFrameHandle;
+use std::ffi::c_void;
 use std::sync::Arc;
 
-/// Decide if force-dark should invert an image: the caller owns the sampling, this owns the policy. Returns false
-/// for an empty or null buffer, which leaves the image untouched.
+/// Whether force-dark inverts the image.
 ///
 /// # Safety
-/// `samples` must point to `count` packed colors, or be null.
+/// `frame` must point to a live `Gfx::DecodedImageFrame`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_image(
-    samples: *const u32,
-    count: usize,
-    transparency_ratio: f32,
-) -> bool {
-    if samples.is_null() || count == 0 {
-        return false;
-    }
-    // Color is repr(transparent) over u32, so the buffer needs no copy to be read as colors.
-    let colors = unsafe { ak::slice_from_raw_parts(samples.cast::<libgfx_rust::Color>(), count) };
-    let features = crate::force_dark::features_from_samples(colors, transparency_ratio);
-    crate::force_dark::should_filter(&features)
+pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_image(frame: *const c_void) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    ImageVerdict::of(&unsafe { ImageFrameHandle::retain(frame) }).as_image
 }
 
-/// Decide if force-dark should invert an image drawn as a fill; see ladybird_web_force_dark_should_filter_image().
+/// Whether force-dark inverts the image drawn as a fill.
 ///
 /// # Safety
-/// `samples` must point to `count` packed colors, or be null.
+/// `frame` must point to a live `Gfx::DecodedImageFrame`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_fill_image(
-    samples: *const u32,
-    count: usize,
-    transparency_ratio: f32,
-) -> bool {
-    if samples.is_null() || count == 0 {
-        return false;
-    }
-    let colors = unsafe { ak::slice_from_raw_parts(samples.cast::<libgfx_rust::Color>(), count) };
-    let features = crate::force_dark::features_from_samples(colors, transparency_ratio);
-    crate::force_dark::should_filter_fill(colors, &features)
+pub unsafe extern "C" fn ladybird_web_force_dark_should_filter_fill_image(frame: *const c_void) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    ImageVerdict::of(&unsafe { ImageFrameHandle::retain(frame) }).as_fill
 }
 
 #[unsafe(no_mangle)]

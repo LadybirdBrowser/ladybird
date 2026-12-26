@@ -5,6 +5,7 @@
  */
 
 #include <AK/Checked.h>
+#include <AK/Math.h>
 #include <AK/MemoryStream.h>
 #include <AK/Queue.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -21,6 +22,9 @@ void ladybird_gfx_decoded_image_frame_release(void*);
 void* ladybird_gfx_decoded_image_frame_receive(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>, u64 id);
 }
 
+static_assert(to_underlying(Gfx::BitmapFormat::BGRx8888) == 1);
+static_assert(to_underlying(Gfx::BitmapFormat::BGRA8888) == 2);
+static_assert(to_underlying(Gfx::BitmapFormat::RGBx8888) == 3);
 static_assert(to_underlying(Gfx::BitmapFormat::RGBA8888) == 4);
 static_assert(to_underlying(Gfx::AlphaType::Unpremultiplied) == 1);
 
@@ -29,6 +33,8 @@ extern "C" void* ladybird_gfx_decoded_image_frame_retain(void const* frame, Gfx:
     VERIFY(frame);
     VERIFY(out_snapshot);
     auto const& typed_frame = *static_cast<Gfx::DecodedImageFrame const*>(frame);
+    auto const* gain_map = typed_frame.gain_map();
+    bool brightens = gain_map && gain_map->metadata.base_hdr_headroom < gain_map->metadata.alternate_hdr_headroom;
     *out_snapshot = {
         .id = typed_frame.id(),
         .width = typed_frame.width(),
@@ -37,6 +43,7 @@ extern "C" void* ladybird_gfx_decoded_image_frame_retain(void const* frame, Gfx:
         .alpha_type_value = to_underlying(typed_frame.alpha_type()),
         .pixels = typed_frame.pixels().data(),
         .pitch = typed_frame.pitch(),
+        .gain_map_headroom = brightens ? AK::exp2(gain_map->metadata.alternate_hdr_headroom) : 1.f,
     };
     return new Gfx::DecodedImageFrame(typed_frame);
 }

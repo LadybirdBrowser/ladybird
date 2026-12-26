@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::IntSize;
+use crate::{Color, IntSize};
 use libipc_rust::cpp_connection::{RawAttachment, encode_for_cpp};
 use libipc_rust::wire::Encode;
 use std::ffi::c_void;
@@ -36,6 +36,9 @@ pub struct FfiImageFrameSnapshot {
     pub alpha_type_value: i32,
     pub pixels: *const u8,
     pub pitch: usize,
+    /// How many times brighter than SDR white the image gets with its gain map on a display with room for it. 1 for an
+    /// image without a gain map.
+    pub gain_map_headroom: f32,
 }
 
 impl Default for FfiImageFrameSnapshot {
@@ -48,11 +51,15 @@ impl Default for FfiImageFrameSnapshot {
             alpha_type_value: 0,
             pixels: std::ptr::null(),
             pitch: 0,
+            gain_map_headroom: 1.0,
         }
     }
 }
 
 const BYTES_PER_PIXEL: usize = 4;
+const BITMAP_FORMAT_VALUE_OF_BGRX8888: i32 = 1;
+const BITMAP_FORMAT_VALUE_OF_BGRA8888: i32 = 2;
+const BITMAP_FORMAT_VALUE_OF_RGBX8888: i32 = 3;
 const BITMAP_FORMAT_VALUE_OF_RGBA8888: i32 = 4;
 const ALPHA_TYPE_VALUE_OF_UNPREMULTIPLIED: i32 = 1;
 
@@ -180,6 +187,33 @@ impl ImageFrameHandle {
     #[inline]
     pub fn pixels(&self) -> NonNull<u8> {
         NonNull::new(self.0.snapshot.pixels.cast_mut()).expect("a frame has pixels")
+    }
+
+    /// The pixel in its own color space, which is the `Gfx::Bitmap::get_pixel()` of the frame.
+    pub fn pixel(&self, x: usize, y: usize) -> Color {
+        assert!((x + 1) * BYTES_PER_PIXEL <= self.pitch() && y < self.height() as usize);
+        // SAFETY: The pixel is among those that the handle keeps mapped. Whoever shares the memory may write it
+        // meanwhile.
+        let pixel = unsafe {
+            let pixels = self.pixels().as_ptr();
+            pixels
+                .add(y * self.pitch() + x * BYTES_PER_PIXEL)
+                .cast::<u32>()
+                .read_volatile()
+        };
+        let [first, green, third, alpha] = pixel.to_le_bytes();
+        match self.bitmap_format_value() {
+            BITMAP_FORMAT_VALUE_OF_BGRX8888 => Color::from_rgb(third, green, first),
+            BITMAP_FORMAT_VALUE_OF_BGRA8888 => Color::from_rgba(third, green, first, alpha),
+            BITMAP_FORMAT_VALUE_OF_RGBX8888 => Color::from_rgb(first, green, third),
+            BITMAP_FORMAT_VALUE_OF_RGBA8888 => Color::from_rgba(first, green, third, alpha),
+            _ => unreachable!("a frame has a valid format"),
+        }
+    }
+
+    #[inline]
+    pub fn gain_map_headroom(&self) -> f32 {
+        self.0.snapshot.gain_map_headroom
     }
 
     #[inline]

@@ -7,7 +7,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <LibAudio/RecordStream.h>
-#include <LibCompositing/DisplayList/RegisteredImageFrames.h>
+#include <LibCompositing/RustFFI.h>
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGfx/Bitmap.h>
@@ -392,7 +392,7 @@ i8 web_svg_image_classify_for_force_dark(SVGSVGElement& root, i32 css_width, i32
         auto frame = Gfx::DecodedImageFrame::create(*bitmap.value());
         if (frame.is_error())
             return -1;
-        verdict = Compositing::classify_image_frame_for_force_dark(frame.value()).as_image ? 1 : 0;
+        verdict = Compositing::RustFFI::ladybird_web_force_dark_should_filter_image(&frame.value()) ? 1 : 0;
     }
     Layout::RustFFI::render_state_set_vector_image_force_dark(host, &ffi_key, verdict != 0);
     return verdict;
