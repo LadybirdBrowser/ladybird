@@ -719,7 +719,11 @@ impl Value {
         if self.is_string() {
             return Ok(self.as_string().property_key(vm));
         }
+        self.to_property_key_slow_case(vm)
+    }
 
+    #[inline(never)]
+    fn to_property_key_slow_case(self, vm: &Vm) -> ThrowCompletionOr<PropertyKey> {
         // OPTIMIZATION: The names of these values are constant strings, so there is no string to make and intern.
         if self.is_undefined() {
             return Ok(NAMES.undefined.clone());
@@ -952,13 +956,20 @@ impl Value {
 
     // 7.1.17 ToString ( argument ), https://tc39.es/ecma262/#sec-tostring
     pub fn to_utf16_string(self, vm: &Vm) -> ThrowCompletionOr<Utf16String> {
+        // 1. If argument is a String, return argument.
+        if self.is_string() {
+            return Ok(self.as_string().utf16_string());
+        }
+        self.to_utf16_string_slow_case(vm)
+    }
+
+    #[inline(never)]
+    fn to_utf16_string_slow_case(self, vm: &Vm) -> ThrowCompletionOr<Utf16String> {
         if self.is_double() {
             return Ok(number_to_ascii_utf16_string(self.as_f64()));
         }
 
         match self.tag() {
-            // 1. If argument is a String, return argument.
-            nan_box::STRING_TAG => Ok(self.as_string().utf16_string()),
             // 2. If argument is a Symbol, throw a TypeError exception.
             nan_box::SYMBOL_TAG => {
                 vm.throw_completion(ErrorKind::TypeError, ErrorType::Convert, &[&"symbol", &"string"])
