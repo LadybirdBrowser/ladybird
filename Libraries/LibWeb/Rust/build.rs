@@ -1398,6 +1398,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "FfiRecordDemand".to_string(),
         "FfiDemandedPseudoElement".to_string(),
     ];
+    expose_css_pixel_types_as_web_types(&mut style_engine_config);
     // A published effect's composite operation is the one the animation sampler composes with.
     style_engine_config.export.rename.insert(
         "FfiCompositeOperation".to_string(),

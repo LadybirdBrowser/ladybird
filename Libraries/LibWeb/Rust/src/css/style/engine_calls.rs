@@ -735,7 +735,7 @@ impl Default for EngineMemo {
         Self {
             held: Default::default(),
             deferred: Default::default(),
-            style_computer: Default::default(),
+            style_computer: super::style_computer::StyleComputer::new(),
             baselines: Default::default(),
             atoms: Default::default(),
             identities: Default::default(),
