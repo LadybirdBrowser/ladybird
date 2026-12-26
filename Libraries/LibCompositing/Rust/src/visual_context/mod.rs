@@ -18,8 +18,8 @@ use std::collections::HashMap;
 use crate::node_slot_id::NodeSlotId;
 use crate::visual_animation::VisualAnimation;
 use libgfx_rust::{
-    CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntRect, MaskKind,
-    WindingRule, translation_matrix,
+    CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntPoint, IntRect,
+    MaskKind, WindingRule, translation_matrix,
 };
 use libipc_rust::wire::{Decode, Encode};
 use scroll_state::{NO_SCROLL_STATE_SLOT, ScrollStateSlot};
@@ -49,7 +49,10 @@ pub enum TransformDataRole {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
 pub struct TransformData {
+    /// Where the origin of the node's space lies in the space of its parent, before the matrix applies.
+    pub position: IntPoint,
     pub matrix: FloatMatrix4x4,
+    /// The point in the node's space that the matrix applies around.
     pub origin: FloatPoint,
     pub sorting_context_root_index: Option<SpatialNodeIndex>,
     pub flattens_inherited_transform: bool,
@@ -64,10 +67,14 @@ pub struct TransformData {
 impl TransformData {
     pub fn matrix_including_origin(&self) -> FloatMatrix4x4 {
         // A translation moves content alike around every origin, and working it out around one would round it.
+        let (x, y) = (self.position.x as f32, self.position.y as f32);
         if self.matrix.is_2d_affine() && self.matrix.extract_2d_affine().is_identity_or_translation() {
-            return self.matrix;
+            let mut matrix = self.matrix;
+            matrix.elements[0][3] += x;
+            matrix.elements[1][3] += y;
+            return matrix;
         }
-        translation_matrix(self.origin.x, self.origin.y, 0.0)
+        translation_matrix(x + self.origin.x, y + self.origin.y, 0.0)
             .multiplied(self.matrix)
             .multiplied(translation_matrix(-self.origin.x, -self.origin.y, 0.0))
     }

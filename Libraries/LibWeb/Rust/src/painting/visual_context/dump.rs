@@ -241,6 +241,9 @@ impl VisualContextTreeDump for VisualContextTree {
                     TransformDataRole::SvgViewportTransform => "svg-viewport-transform",
                 };
                 push_transform_matrix(&mut text, keyword, &transform.matrix);
+                if transform.position != libgfx_rust::IntPoint::default() {
+                    let _ = write!(text, " position=({},{})", transform.position.x, transform.position.y);
+                }
                 let _ = write!(
                     text,
                     " origin=({},{})",
