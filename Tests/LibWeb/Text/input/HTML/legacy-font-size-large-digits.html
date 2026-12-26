@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="font-size: 53px"><font id="target"></font></div>
+<script>
+    test(() => {
+        const font = document.getElementById("target");
+        function size(value) {
+            font.setAttribute("size", value);
+            return getComputedStyle(font).fontSize;
+        }
+        const sizes = ["1", "2", "3", "4", "5", "6", "7"].map(size);
+        for (const value of [
+            "123456789012",
+            "+123456789012",
+            "-123456789012",
+            "  +123456789012px",
+            "0000000000004",
+            "100",
+            "+100",
+            "-100",
+            "",
+            "+",
+        ]) {
+            const index = sizes.indexOf(size(value));
+            println(`"${value}": ${index === -1 ? "inherited" : index + 1}`);
+        }
+    });
+</script>
