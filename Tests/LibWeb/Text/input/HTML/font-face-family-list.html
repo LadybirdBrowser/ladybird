@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="font-family: parentFont; --family: fromVariable">
+    <font id="target" title="fromAttribute"></font>
+</div>
+<script>
+    test(() => {
+        const font = document.getElementById("target");
+        const style = getComputedStyle(font);
+        for (const face of [
+            "initial",
+            " INITIAL ",
+            String.raw`in\69 tial`,
+            "var(--family)",
+            "var(--missing, fallbackFont)",
+            "var(--family), serif",
+            "env(no-such-variable, fallbackFont)",
+            "attr(title)",
+            "attr(title type(<custom-ident>))",
+            "childFont",
+            "monospace",
+            "childFont, serif",
+        ]) {
+            font.setAttribute("face", face);
+            println(`${face}: ${style.fontFamily}`);
+        }
+        font.style.fontFamily = "var(--family)";
+        println(`Inline style: ${style.fontFamily}`);
+    });
+</script>

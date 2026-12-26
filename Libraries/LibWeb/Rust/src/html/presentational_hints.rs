@@ -21,6 +21,7 @@ use crate::css::css_string::CssString;
 use crate::css::css_string::CssStringList;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::parser::color_parser::make_legacy_color;
+use crate::css::parser::fonts_parser::parse_font_face_attribute;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
 use crate::css::style_compute::em_length_unit;
@@ -267,12 +268,7 @@ fn font_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
             ak::fly_string_raw!("face") => {
                 // When a font element has a face attribute, the user agent is expected to treat the attribute as a
                 // presentational hint setting the element's 'font-family' property to the attribute's value.
-                if let Some(font_family) = parse_attribute_as_css_value(
-                    in_quirks_mode(element),
-                    false,
-                    property_id::FONT_FAMILY,
-                    &code_units(value),
-                ) {
+                if let Some(font_family) = parse_font_face_attribute(value.into()) {
                     hints.set(property_id::FONT_FAMILY, font_family);
                 }
             }
