@@ -146,6 +146,23 @@
     report(`idle.queryState(): ${await settle(browser.idle.queryState(60))}`);
     report(`idle.setDetectionInterval(): ${browser.idle.setDetectionInterval(60)}`);
     report(`idle.onStateChanged: ${isEvent(browser.idle.onStateChanged)}`);
+    report(`idle.queryState() callback: ${await new Promise(resolve => chrome.idle.queryState(15, resolve))}`);
+    for (const method of ["queryState", "setDetectionInterval"]) {
+        const invalid = [[], [null], [14], [15.5], ["60"], [Infinity], [60, true]];
+        if (method === "setDetectionInterval") invalid.push([60, null]);
+        function throws(api, args) {
+            try {
+                api.idle[method](...args);
+            } catch (error) {
+                return error instanceof TypeError;
+            }
+            return false;
+        }
+        report(`idle.${method}() throws: ${invalid.every(args => throws(browser, args) && throws(chrome, args))}`);
+        report(
+            `idle.${method}() large interval: ${throws(chrome, [2 ** 31])}, ${typeof (await browser.idle[method](2 ** 31))}`
+        );
+    }
 
     const self = await browser.management.getSelf();
     report(
