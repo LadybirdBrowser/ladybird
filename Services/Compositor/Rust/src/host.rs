@@ -37,21 +37,19 @@ pub struct WebContentClientId(pub u64);
 pub struct FfiClientWorkQueueHost {
     wake: FfiCppObject,
     wake_client: unsafe extern "C" fn(*mut c_void, u64),
-    stack_preparation_completed: unsafe extern "C" fn(*mut c_void, u64, u64),
     worker_started: extern "C" fn(),
 }
 
 pub struct ClientWorkQueueHost {
     wake: CppObject,
     wake_client: unsafe extern "C" fn(*mut c_void, u64),
-    stack_preparation_completed: unsafe extern "C" fn(*mut c_void, u64, u64),
     pub(crate) worker_started: extern "C" fn(),
 }
 
 // SAFETY: The object is atomically reference counted and its drop can release a reference on any thread.
 unsafe impl Send for ClientWorkQueueHost {}
-// SAFETY: Both callbacks schedule through a thread-safe weak event loop reference. Only the scheduled callbacks
-// read the event-loop state, on its own thread.
+// SAFETY: The callback schedules through a thread-safe weak event loop reference. Only what it schedules reads the
+// event-loop state, on its own thread.
 unsafe impl Sync for ClientWorkQueueHost {}
 
 impl ClientWorkQueueHost {
@@ -63,7 +61,6 @@ impl ClientWorkQueueHost {
             // SAFETY: The wake object and the callbacks come from the host, which relinquishes one reference.
             wake: unsafe { CppObject::adopt(ffi.wake) }.expect("a compositor work queue has a wake object"),
             wake_client: ffi.wake_client,
-            stack_preparation_completed: ffi.stack_preparation_completed,
             worker_started: ffi.worker_started,
         }
     }
@@ -71,11 +68,6 @@ impl ClientWorkQueueHost {
     pub fn wake_client(&self, client: WebContentClientId) {
         // SAFETY: The host holds a reference to the wake object, and the callback is thread-safe.
         unsafe { (self.wake_client)(self.wake.as_ptr(), client.0) };
-    }
-
-    pub fn stack_preparation_completed(&self, client: WebContentClientId, context: CompositorContextId) {
-        // SAFETY: The host holds a reference to the wake object, and the callback is thread-safe.
-        unsafe { (self.stack_preparation_completed)(self.wake.as_ptr(), client.0, context.0) };
     }
 }
 

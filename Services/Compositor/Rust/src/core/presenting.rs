@@ -354,7 +354,7 @@ impl CompositorCore {
         self.schedule_pending_present_frame(context_id, now);
     }
 
-    pub fn stack_preparation_completed(
+    fn stack_preparation_completed(
         &self,
         client: WebContentClientId,
         context_id: CompositorContextId,
@@ -497,10 +497,13 @@ impl CompositorCore {
     }
 
     fn submit_stack_work(&self, client: WebContentClientId, context: CompositorContextId, task: StackPreparationTask) {
-        let host = self.client_work_queue_host.clone();
+        let core = self.on_event_loop.clone();
         self.client_work_queues.submit_detached(client, move || {
             if task() {
-                host.stack_preparation_completed(client, context);
+                core.post(move |core| {
+                    // SAFETY: The core is there, and nothing else uses it on this turn of the event loop.
+                    unsafe { &*core }.stack_preparation_completed(client, context, MonotonicTime::now());
+                });
             }
         });
     }

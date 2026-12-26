@@ -51,14 +51,14 @@ pub unsafe extern "C" fn compositor_core_create(
     };
     // SAFETY: The caller relinquishes one reference to the thread-safe wake object.
     let work_queue_host = unsafe { ClientWorkQueueHost::new(work_queue_host) };
-    Box::into_raw(Box::new(CompositorCore::new(
+    CompositorCore::create(
         work_queue_host,
         host,
         raster_host,
         video_sinks,
         scrollbars_always_shown,
         has_gpu,
-    )))
+    )
 }
 
 /// # Safety
@@ -239,20 +239,6 @@ pub extern "C" fn compositor_core_forget_web_content_client(
     now_nanoseconds: i64,
 ) {
     core.forget_web_content_client(WebContentClientId(web_content_client_id), time(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_stack_preparation_completed(
-    core: &CompositorCore,
-    web_content_client_id: u64,
-    context_id: u64,
-    now_nanoseconds: i64,
-) {
-    core.stack_preparation_completed(
-        WebContentClientId(web_content_client_id),
-        CompositorContextId(context_id),
-        time(now_nanoseconds),
-    );
 }
 
 #[unsafe(no_mangle)]
