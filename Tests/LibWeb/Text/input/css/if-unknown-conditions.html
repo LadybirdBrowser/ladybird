@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<div id="target" style="--present: yes"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        for (const condition of [
+            "future()",
+            "not future()",
+            "not (something new)",
+            "future() or style(--present)",
+            "(unknown) or style(--present)",
+            "style() or style(--present)",
+            "media() or style(--present)",
+            "supports() or style(--present)",
+            "future() and style(--present)",
+            "not (future() and style(--absent))",
+            "not (future() or style(--absent))",
+            "not (style(--present) and future())",
+            "(future() and style(--absent)) or style(--present)",
+        ]) {
+            element.style.removeProperty("--result");
+            element.style.setProperty("--result", `if(${condition}: yes; else: no)`);
+            println(`${condition} -> ${style.getPropertyValue("--result")}`);
+        }
+    });
+</script>

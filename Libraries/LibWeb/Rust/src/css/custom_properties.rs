@@ -2529,13 +2529,14 @@ fn replace_env_function(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ConditionEvaluation {
     Match(bool),
-    Invalid,
+    Unknown,
     Cyclic,
     NotHandled,
 }
 
 #[derive(Debug)]
 enum ParsedBooleanExpression<'a> {
+    GeneralEnclosed,
     Test(&'a [ComponentValue]),
     Not(Box<ParsedBooleanExpression<'a>>),
     And(Vec<ParsedBooleanExpression<'a>>),
@@ -2604,40 +2605,38 @@ fn parse_boolean_group<'a>(
             values,
         } = &value.kind
     {
-        return parse_boolean_expression(values, validate_test);
+        return Some(
+            parse_boolean_expression(values, validate_test).unwrap_or(ParsedBooleanExpression::GeneralEnclosed),
+        );
     }
     validate_test(tokens).then_some(ParsedBooleanExpression::Test(tokens))
 }
 
+// https://drafts.csswg.org/css-values-5/#boolean-logic
+// NB: An unknown operand can still be overridden by a false operand in an
+//     `and` expression or by a true operand in an `or` expression.
 fn evaluate_parsed_boolean_expression(
     expression: &ParsedBooleanExpression<'_>,
     evaluate_test: &mut impl FnMut(&[ComponentValue]) -> ConditionEvaluation,
 ) -> ConditionEvaluation {
     match expression {
+        ParsedBooleanExpression::GeneralEnclosed => ConditionEvaluation::Unknown,
         ParsedBooleanExpression::Test(tokens) => evaluate_test(tokens),
         ParsedBooleanExpression::Not(child) => match evaluate_parsed_boolean_expression(child, evaluate_test) {
             ConditionEvaluation::Match(value) => ConditionEvaluation::Match(!value),
             other => other,
         },
-        ParsedBooleanExpression::And(children) => {
+        ParsedBooleanExpression::And(children) | ParsedBooleanExpression::Or(children) => {
+            let is_and = matches!(expression, ParsedBooleanExpression::And(_));
+            let mut result = ConditionEvaluation::Match(is_and);
             for child in children {
                 match evaluate_parsed_boolean_expression(child, evaluate_test) {
-                    ConditionEvaluation::Match(true) => {}
-                    ConditionEvaluation::Match(false) => return ConditionEvaluation::Match(false),
+                    ConditionEvaluation::Match(value) if value == is_and => {}
+                    ConditionEvaluation::Unknown => result = ConditionEvaluation::Unknown,
                     other => return other,
                 }
             }
-            ConditionEvaluation::Match(true)
-        }
-        ParsedBooleanExpression::Or(children) => {
-            for child in children {
-                match evaluate_parsed_boolean_expression(child, evaluate_test) {
-                    ConditionEvaluation::Match(false) => {}
-                    ConditionEvaluation::Match(true) => return ConditionEvaluation::Match(true),
-                    other => return other,
-                }
-            }
-            ConditionEvaluation::Match(false)
+            result
         }
     }
 }
@@ -2869,7 +2868,7 @@ fn evaluate_style_range(
         right,
     } = range
     else {
-        return ConditionEvaluation::Invalid;
+        return ConditionEvaluation::Unknown;
     };
     let mut value = |operand: &ParsedStyleRangeValue| match evaluate_style_range_value(
         store,
@@ -2933,17 +2932,17 @@ fn evaluate_style_feature(
     if has_comparison(tokens) {
         // A range parses as the query parser has it, as it did when C++ evaluated it.
         let Some(range) = parse_style_range(tokens) else {
-            return ConditionEvaluation::Invalid;
+            return ConditionEvaluation::Unknown;
         };
         return evaluate_style_range(store, registry, &range, context, recursion_depth + 1);
     }
     let colon = tokens.iter().position(ComponentValue::is_colon);
     let name_tokens = trim_whitespace(&tokens[..colon.unwrap_or(tokens.len())]);
     let [name] = name_tokens else {
-        return ConditionEvaluation::Invalid;
+        return ConditionEvaluation::Unknown;
     };
     let Some(name) = name.ident_string() else {
-        return ConditionEvaluation::Invalid;
+        return ConditionEvaluation::Unknown;
     };
     let query = colon.map(|colon| &tokens[colon + 1..]);
     evaluate_named_style_feature(store, registry, name, query, context, recursion_depth)
@@ -3140,7 +3139,7 @@ pub(crate) fn evaluate_retained_container_style_feature(
     match result {
         ConditionEvaluation::Match(true) => MatchResult::True,
         ConditionEvaluation::Match(false) => MatchResult::False,
-        ConditionEvaluation::Invalid | ConditionEvaluation::NotHandled | ConditionEvaluation::Cyclic => {
+        ConditionEvaluation::Unknown | ConditionEvaluation::NotHandled | ConditionEvaluation::Cyclic => {
             MatchResult::Unknown
         }
     }
@@ -3154,25 +3153,11 @@ fn evaluate_style_query(
     recursion_depth: u32,
 ) -> ConditionEvaluation {
     let Some(expression) = parse_boolean_expression(tokens, &mut validate_style_feature) else {
-        return ConditionEvaluation::Invalid;
+        return ConditionEvaluation::Unknown;
     };
     evaluate_parsed_boolean_expression(&expression, &mut |feature| {
         evaluate_style_feature(store, registry, feature, context, recursion_depth + 1)
     })
-}
-
-fn validate_if_test(tokens: &[ComponentValue]) -> bool {
-    let test = trim_whitespace(tokens);
-    let [test] = test else {
-        return false;
-    };
-    let Some((name, values)) = test.function() else {
-        return false;
-    };
-    if name.eq_ignore_ascii_case("style") {
-        return parse_boolean_expression(values, &mut validate_style_feature).is_some();
-    }
-    true
 }
 
 fn evaluate_if_condition(
@@ -3186,8 +3171,11 @@ fn evaluate_if_condition(
     {
         return ConditionEvaluation::Match(true);
     }
-    let Some(expression) = parse_boolean_expression(tokens, &mut validate_if_test) else {
-        return ConditionEvaluation::Invalid;
+    let Some(expression) = parse_boolean_expression(
+        tokens,
+        &mut |tokens| matches!(tokens, [test] if test.function().is_some()),
+    ) else {
+        return ConditionEvaluation::Unknown;
     };
     evaluate_parsed_boolean_expression(&expression, &mut |test| {
         let test = trim_whitespace(test);
@@ -3203,7 +3191,7 @@ fn evaluate_if_condition(
             return match parse_and_evaluate_media_if_condition(&source, environment) {
                 Some(MatchResult::True) => ConditionEvaluation::Match(true),
                 Some(MatchResult::False | MatchResult::Unknown) => ConditionEvaluation::Match(false),
-                None => ConditionEvaluation::Invalid,
+                None => ConditionEvaluation::Unknown,
             };
         }
         if name.eq_ignore_ascii_case("supports") {
@@ -3214,10 +3202,10 @@ fn evaluate_if_condition(
             return match parse_and_evaluate_supports_if_condition(&source, parse_context) {
                 Some(MatchResult::True) => ConditionEvaluation::Match(true),
                 Some(MatchResult::False | MatchResult::Unknown) => ConditionEvaluation::Match(false),
-                None => ConditionEvaluation::Invalid,
+                None => ConditionEvaluation::Unknown,
             };
         }
-        ConditionEvaluation::Match(false)
+        ConditionEvaluation::Unknown
     })
 }
 
@@ -3896,7 +3884,7 @@ fn replace_if_function(
                     .unwrap_or(value.len());
                 return substitute_tokens(store, registry, &value[start..], context, recursion_depth + 1);
             }
-            ConditionEvaluation::Match(false) | ConditionEvaluation::Invalid => {}
+            ConditionEvaluation::Match(false) | ConditionEvaluation::Unknown => {}
             ConditionEvaluation::Cyclic => return TokenResolution::Cyclic,
             ConditionEvaluation::NotHandled => return TokenResolution::NotHandled,
         }
