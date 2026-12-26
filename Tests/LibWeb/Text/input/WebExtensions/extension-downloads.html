@@ -106,6 +106,10 @@
         println(`erase typo: ${await call("erase", { id: first, fileName: undefined })}`);
         const query = { id: first, danger: "safe", startedAfter: new Date(0) };
         println(`search without array iterator: ${await call("searchWithoutIterator", query)}`);
+        println(`search negative ID: ${JSON.stringify(await call("search", { id: -1 }))}`);
+        println(`erase negative ID: ${JSON.stringify(await call("erase", { id: -2 }))}`);
+        println(`search fractional ID: ${await search({ id: -1.5 })}`);
+        println(`erase negative limit: ${await call("erase", { id: first, limit: -1 })}`);
         println(`search with limit 0: ${(await call("search", { id: first, limit: 0 })).length}`);
         const removed = await call("erase", { query: [token, "blob", "-(1).txt"], orderBy: null });
         println(`erase: ${JSON.stringify(removed) === JSON.stringify([first])}`);

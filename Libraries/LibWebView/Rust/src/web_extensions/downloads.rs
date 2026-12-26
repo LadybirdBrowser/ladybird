@@ -332,7 +332,7 @@ fn sort_keys(details: &Map<String, Value>) -> Result<Vec<SortKey>, String> {
 struct Query<'a> {
     terms: Vec<String>,
     order_by: Vec<SortKey>,
-    id: Option<u64>,
+    id: Option<i64>,
     url: Option<&'a str>,
     filename: Option<&'a str>,
     mime_type: Option<&'a str>,
@@ -376,12 +376,12 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         }
         Ok(text)
     };
-    let number = |key| match details.get(key) {
+    let integer = |key| match details.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
-            .as_u64()
+            .as_i64()
             .map(Some)
-            .ok_or_else(|| format!("The {key} is not a number")),
+            .ok_or_else(|| format!("The {key} is not an integer")),
     };
     let size = |key| match details.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -397,7 +397,7 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     Ok(Query {
         terms: terms.into_iter().map(str::to_lowercase).collect(),
         order_by: sort_keys(details)?,
-        id: number("id")?,
+        id: integer("id")?,
         url: text("url")?,
         filename: text("filename")?,
         mime_type: text("mime")?,
@@ -426,9 +426,10 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         paused: optional_bool(details, "paused")?,
         exists: optional_bool(details, "exists")?,
         // A limit of zero asks for all matching downloads.
-        limit: number("limit")?
+        limit: integer("limit")?
             .filter(|&limit| limit != 0)
-            .map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
+            .map(|limit| usize::try_from(limit).map_err(|_| "The limit is not a non-negative integer"))
+            .transpose()?,
     })
 }
 
@@ -554,7 +555,7 @@ impl ExtensionDownloads {
                 break;
             }
             if (include == Include::Ended && item.state == State::InProgress)
-                || query.id.is_some_and(|id| id != item.id)
+                || query.id.is_some_and(|id| u64::try_from(id) != Ok(item.id))
                 || query.url.is_some_and(|url| url != item.url)
                 || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
