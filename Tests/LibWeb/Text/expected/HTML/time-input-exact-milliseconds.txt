@@ -1,0 +1,26 @@
+time 00.2: 200 ms
+valueAsDate: 200 ms
+time 00.25: 250 ms
+valueAsDate: 250 ms
+time 00.251: 251 ms
+valueAsDate: 251 ms
+time 00.253: 253 ms
+valueAsDate: 253 ms
+time 00.511: 511 ms
+valueAsDate: 511 ms
+time 01.022: 1022 ms
+valueAsDate: 1022 ms
+time 32.767: 32767 ms
+valueAsDate: 32767 ms
+time 59.999: 59999 ms
+valueAsDate: 59999 ms
+stepUp: 12:34:00.252
+datetime-local 00.2: 200 ms
+datetime-local 00.25: 250 ms
+datetime-local 00.251: 251 ms
+datetime-local 00.253: 253 ms
+datetime-local 00.511: 511 ms
+datetime-local 01.022: 1022 ms
+datetime-local 32.767: 32767 ms
+datetime-local 59.999: 59999 ms
+stepUp: 1970-01-01T12:34:00.252

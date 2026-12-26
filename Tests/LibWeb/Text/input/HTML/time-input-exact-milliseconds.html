@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const type of ["time", "datetime-local"]) {
+            const input = document.createElement("input");
+            input.type = type;
+            const prefix = type === "time" ? "" : "1970-01-01T";
+            for (const seconds of ["00.2", "00.25", "00.251", "00.253", "00.511", "01.022", "32.767", "59.999"]) {
+                input.value = prefix + "00:00:" + seconds;
+                println(`${type} ${seconds}: ${input.valueAsNumber} ms`);
+                if (type === "time")
+                    println(`valueAsDate: ${input.valueAsDate.getTime()} ms`);
+            }
+            input.step = "0.001";
+            input.value = prefix + "12:34:00.251";
+            input.stepUp();
+            println(`stepUp: ${input.value}`);
+        }
+    });
+</script>
