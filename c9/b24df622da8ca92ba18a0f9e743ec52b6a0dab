@@ -1,0 +1,16 @@
+When the address space is small, Ladybird makes the GC’s primitive
+storage cage smaller, and bounds what the zones and columns of
+its parsers and compilers reserve together. It finds the size from
+RLIMIT_AS, and from the address of the AT_RANDOM bytes.
+
+V8 sizes its sandbox by the address space too, in Sandbox::Initialize():
+It reserves no more than a quarter of what DetermineAddressSpaceLimit()
+returns, and halves that, down to kSandboxMinimumReservationSize,
+for as long as the reservation fails. A sandbox that got less than
+its full size is a partially reserved one. SpiderMonkey compares
+gc::SystemAddressBits() with MinAddressBitsForHugeMemory (47, or 38 on
+some targets), and has WebAssembly memories reserve much less when there
+are fewer bits. WebKit’s Gigacage has a size that’s set when it’s built
+(primitiveGigacageSize), and on Linux, WebKit goes on without the cage
+if the reservation fails (GIGACAGE_ALLOCATION_CAN_FAIL). All of that
+comes from reading the sources.
