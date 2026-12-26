@@ -16,6 +16,7 @@ use std::rc::Rc;
 pub struct DescriptorData {
     pub name: CssString,
     pub id: u8,
+    pub important: bool,
     pub value: StyleValueArc,
 }
 
@@ -65,6 +66,7 @@ impl FfiDescriptorBlock {
         let descriptor = DescriptorData {
             name: CssString::from_utf16(name),
             id,
+            important: false,
             value,
         };
         self.mutate(|data| {
@@ -117,7 +119,12 @@ impl FfiDescriptorBlock {
     pub fn set(&self, descriptor: DescriptorData) -> bool {
         self.mutate(|data| {
             match Self::position(data, descriptor.id, descriptor.name.units()) {
-                Some(index) if data.descriptors[index].value.as_ref() == descriptor.value.as_ref() => return false,
+                Some(index)
+                    if data.descriptors[index].important == descriptor.important
+                        && data.descriptors[index].value.as_ref() == descriptor.value.as_ref() =>
+                {
+                    return false;
+                }
                 Some(index) => data.descriptors[index] = descriptor,
                 None => data.descriptors.push(descriptor),
             }
@@ -159,7 +166,7 @@ pub(crate) fn serialize_descriptors(data: &DescriptorBlockData) -> TextSink {
         if index != 0 {
             sink.push_ascii(" ");
         }
-        // AD-HOC: Descriptors have no shorthand serialization or important flags.
+        // AD-HOC: Descriptors have no shorthand serialization.
         // Escape names consistently with serialize a CSS declaration.
         serialize_an_identifier(&mut sink, &StringUnits::Utf16(descriptor.name.units()));
         sink.push_ascii(": ");
@@ -167,6 +174,9 @@ pub(crate) fn serialize_descriptors(data: &DescriptorBlockData) -> TextSink {
         serialize_style_value(&mut value, &descriptor.value, SerializationMode::Normal);
         if !value.is_ascii_whitespace() {
             sink.push_sink(&value);
+        }
+        if descriptor.important {
+            sink.push_ascii(" !important");
         }
         sink.push_ascii(";");
     }
@@ -185,6 +195,7 @@ mod tests {
         let descriptor = |name: &str, value| DescriptorData {
             name: CssString::from_utf16(&name.encode_utf16().collect::<Vec<_>>()),
             id: CUSTOM_DESCRIPTOR_ID,
+            important: false,
             value: StyleValueArc::new(StyleValueData::Number { value }),
         };
         let data = StaticArc::new(DescriptorBlockData {

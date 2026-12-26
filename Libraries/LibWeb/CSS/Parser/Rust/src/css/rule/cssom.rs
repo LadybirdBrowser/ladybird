@@ -364,6 +364,33 @@ impl NativeRule {
             .map_or_else(|| utf16(&[]), |value| value_text(&value))
     }
 
+    /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-getpropertypriority
+    pub fn descriptor_is_important(&self, at_rule: u8, property: &Utf16String) -> bool {
+        if !matches!(self.payload, RulePayload::Page { .. }) {
+            return false;
+        }
+        let Some(metadata) = descriptor_metadata(at_rule, &property.to_utf16()) else {
+            return false;
+        };
+        let data = self.descriptor_block().data();
+        let is_important = |id| {
+            data.descriptors
+                .iter()
+                .any(|descriptor| descriptor.id == id && descriptor.important)
+        };
+
+        // 1.2. If property is a shorthand property, follow these substeps:
+        let longhands = descriptor_longhands(at_rule, metadata.id);
+        if !longhands.is_empty() {
+            // 3. If all items in list are the string "important", then return the string "important".
+            return longhands.iter().all(|longhand| is_important(longhand.descriptor_id));
+        }
+        // 2. If property is a case-sensitive match for a property name of a CSS declaration in the declarations
+        //    that has the important flag set, return the string "important".
+        // 3. Return the empty string.
+        is_important(metadata.id)
+    }
+
     /// https://drafts.csswg.org/cssom/#dom-cssstyledeclaration-setproperty
     /// Runs steps 2 and 4 to 9, and returns whether the descriptors were updated.
     pub fn set_descriptor_property(
@@ -397,6 +424,7 @@ impl NativeRule {
             block.set(DescriptorData {
                 name: CssString::from_utf16(&name),
                 id,
+                important: matches!(self.payload, RulePayload::Page { .. }) && !priority.is_empty(),
                 value,
             })
         };

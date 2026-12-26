@@ -988,8 +988,8 @@ impl Emitter {
                     &d.value,
                 );
                 format!(
-                    "DescriptorData {{ name: {name}, id: {}, value: StyleValueArc::from_static(&{alloc}) }}",
-                    d.id
+                    "DescriptorData {{ name: {name}, id: {}, important: {}, value: StyleValueArc::from_static(&{alloc}) }}",
+                    d.id, d.important
                 )
             })
             .collect();
