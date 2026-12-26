@@ -359,6 +359,8 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     block_labels: &'a [Label],
     /// Where control that goes to each block lands (see `landing_blocks()`).
     landing_blocks: &'a [BlockId],
+    /// The block whose code follows that of each block (see `code_order()`).
+    next_blocks: &'a [Option<BlockId>],
     exit_stub: Label,
     resume: Label,
     /// Where the prologues resume in the interpreter.
@@ -512,6 +514,11 @@ pub fn generate<'a, M: PortableMacroAssembler>(
     masm.forbid_untyped_cells(embedded);
     let block_labels = work.alloc_slice_from_iter(graph.blocks.iter().map(|_| masm.new_label()));
     let landing_blocks = landing_blocks(graph, allocation, work);
+    let code_order = code_order(graph, landing_blocks, work);
+    let next_blocks = work.alloc_slice_from_iter(graph.blocks.iter().map(|_| None));
+    for pair in code_order.windows(2) {
+        next_blocks[pair[0].index()] = Some(pair[1]);
+    }
     let exit_stub = masm.new_label();
     let resume = masm.new_label();
     let entry_resume = masm.new_label();
@@ -537,6 +544,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         fpr_dump_count,
         block_labels,
         landing_blocks,
+        next_blocks,
         exit_stub,
         resume,
         entry_resume,
@@ -578,12 +586,8 @@ pub fn generate<'a, M: PortableMacroAssembler>(
     };
     codegen.lay_out_frame()?;
     codegen.emit_prologue();
-    for index in 0..graph.blocks.len() {
-        let block = BlockId::from_index(index);
-        // NB: Nothing jumps to a block that only jumps on, nor falls into it.
-        if codegen.landing_blocks[index] == block {
-            codegen.emit_block(block)?;
-        }
+    for block in &code_order {
+        codegen.emit_block(*block)?;
     }
     codegen.emit_deferred_code()?;
     codegen.emit_tails();
@@ -868,6 +872,61 @@ fn landing_blocks<'a>(graph: &Graph, allocation: &Allocation, work: &'a Zone) ->
         }
         BlockId::from_index(index)
     }))
+}
+
+/// The order of the code of the blocks: their own, without the ones that only jump on (nothing jumps to them, nor falls
+/// into them).
+///
+/// OPTIMIZATION: The code of a block that jumps back to the header of a loop comes right before the code of that header,
+///     where it falls into it. This saves a jump in each iteration, for one over that block where the loop is entered.
+///     Only the first such block of a header moves, no cold one does, and none does where that would add a jump to it.
+fn code_order<'a>(graph: &Graph, landing_blocks: &[BlockId], work: &'a Zone) -> ZoneVec<'a, BlockId> {
+    let block_count = graph.blocks.len();
+    let has_code = |block: &BlockId| landing_blocks[block.index()] == *block;
+    let blocks = ZoneVec::from_iter_in((0..block_count).map(BlockId::from_index).filter(has_code), work);
+    let lands_in = |target: &BlockId, block: BlockId| landing_blocks[target.index()] == block;
+    // The block that moves before each header, and whether a block moves.
+    let mut latches = ZoneVec::from_elem_in(None, block_count, work);
+    let mut moves = ZoneVec::from_elem_in(false, block_count, work);
+    for (position, &latch) in blocks.iter().enumerate().skip(1) {
+        let Op::Jump { target } = graph.control(latch).op else {
+            continue;
+        };
+        let header = landing_blocks[target.index()];
+        // NB: The prologue falls into the first block.
+        if header >= latch || header.index() == 0 || graph.block(latch).is_cold || latches[header.index()].is_some() {
+            continue;
+        }
+        // Where the block before the latch goes on to it, it must branch to the latch or to the block after it, so that
+        // it falls into the one that it does not branch to.
+        let previous = graph.successors(blocks[position - 1]);
+        if previous.iter().any(|successor| lands_in(successor, latch)) {
+            let falls_into_next = blocks
+                .get(position + 1)
+                .is_some_and(|next| previous.iter().any(|successor| lands_in(successor, *next)));
+            if previous.len() != 2 || !falls_into_next {
+                continue;
+            }
+        }
+        latches[header.index()] = Some(latch);
+        moves[latch.index()] = true;
+    }
+    let mut order = ZoneVec::with_capacity_in(blocks.len(), work);
+    for &block in &blocks {
+        if moves[block.index()] {
+            continue;
+        }
+        // A block that moves may be the header of another loop, whose latch comes before it.
+        let start = order.len();
+        let mut next = Some(block);
+        while let Some(block) = next {
+            order.push(block);
+            next = latches[block.index()];
+        }
+        order[start..].reverse();
+    }
+    debug_assert_eq!(order.len(), blocks.len());
+    order
 }
 
 fn checked_i32(value: u64) -> Result<i32, CompileFailure> {
@@ -1491,9 +1550,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     /// The block emitted after the one being emitted.
     fn next_block(&self) -> Option<BlockId> {
-        (self.block.index() + 1..self.graph.blocks.len())
-            .map(BlockId::from_index)
-            .find(|block| self.landing_blocks[block.index()] == *block)
+        self.next_blocks[self.block.index()]
     }
 
     fn jump_to(&mut self, target: BlockId) {

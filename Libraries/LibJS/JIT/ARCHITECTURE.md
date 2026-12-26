@@ -550,6 +550,10 @@ blocks, the verifier.
 
 ## 8. Code generation and the runtime interface
 
+The code of blocks is in their linear order, but that of one block that jumps back to a loop header,
+if it is not cold, comes right before the code of the header and falls into it where possible
+(`codegen::code_order()`), which saves a jump in each iteration.
+
 To be written: per-op lowering, slow path calling conventions and the operand record, the call
 stub, cache probes, the allocation contract, the entry and exit stubs.
 
