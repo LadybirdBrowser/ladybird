@@ -232,11 +232,10 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
     }
 
     // 7. If charset is null, then set charset to UTF-8.
-    if (!charset.has_value())
-        charset = "UTF-8"_utf16;
-
     // 8. Set document’s encoding to charset.
-    document->set_encoding(move(charset));
+    // INTEROP: Firefox and WebKit keep the encoding determined by the XML parser for XML responses.
+    if (charset.has_value())
+        document->set_encoding(move(charset));
 
     // 9. Set document’s content type to finalMIME.
     auto final_mime_string = Utf16String::from_raw(final_mime);

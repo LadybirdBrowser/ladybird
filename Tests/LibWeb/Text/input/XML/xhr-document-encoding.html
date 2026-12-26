@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        for (const responseType of ["", "document"]) {
+            for (const [prefix, type] of [
+                ['<?xml version="1.0" encoding="windows-1252"?>', "application/xml"],
+                ['<?xml version="1.0" encoding="UTF-8"?>', "application/xml;charset=windows-1251"],
+                ["\uFEFF", "application/xml;charset=windows-1252"],
+                ["", "text/xml"],
+            ]) {
+                const url = URL.createObjectURL(new Blob([prefix, "<root>é</root>"], { type }));
+                const request = new XMLHttpRequest();
+                request.open("GET", url);
+                request.responseType = responseType;
+                const loaded = new Promise(resolve => request.onload = resolve);
+                request.send();
+                await loaded;
+                const doc = request.responseXML;
+                println(`${responseType || "default"} ${type}: ${doc.characterSet} ${doc.documentElement.textContent}`);
+                URL.revokeObjectURL(url);
+            }
+        }
+        done();
+    });
+</script>
