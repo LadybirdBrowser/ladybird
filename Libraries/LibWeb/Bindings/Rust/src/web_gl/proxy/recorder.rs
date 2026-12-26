@@ -188,6 +188,12 @@ impl<T: Transport> Proxy<T> {
         self.lost.get()
     }
 
+    /// Loses the context and frees it in the replayer, where `restore()` alone would leave it alive.
+    pub(crate) fn destroy_context(&self) {
+        self.set_lost();
+        self.transport().destroy_context();
+    }
+
     pub(crate) fn canvas_id(&self) -> Option<u64> {
         self.transport().canvas_id()
     }

@@ -1,0 +1,54 @@
+--- webgl
+Advertised: true
+Drawn before the loss: 255,0,0,255
+restoreContext() before the loss: INVALID_OPERATION
+Lost after loseContext(): true, event fired: false
+First getError() after the loss: CONTEXT_LOST_WEBGL
+Second getError() after the loss: NO_ERROR
+loseContext() on a lost context: INVALID_OPERATION
+restoreContext() before the lost event: INVALID_OPERATION
+getError() in the lost event: NO_ERROR
+restoreContext() in the lost event: INVALID_OPERATION
+Lost until restoreContext(): true
+restoreContext() twice: NO_ERROR
+Lost after restoreContext(): true
+Lost in the restored event: false
+getError() in the restored event: NO_ERROR
+Binding a buffer from before the loss: INVALID_OPERATION
+Same WEBGL_lose_context object: true
+Same OES_texture_float_linear object: false
+Drawn after the restore: 0,255,0,255
+Lost again: true
+getError() in the lost event: CONTEXT_LOST_WEBGL
+restoreContext() in the lost event: INVALID_OPERATION
+Restored events: 1
+restoreContext() without preventDefault(): INVALID_OPERATION
+Still lost: true
+--- webgl2
+Advertised: true
+Drawn before the loss: 255,0,0,255
+restoreContext() before the loss: INVALID_OPERATION
+Lost after loseContext(): true, event fired: false
+First getError() after the loss: CONTEXT_LOST_WEBGL
+Second getError() after the loss: NO_ERROR
+loseContext() on a lost context: INVALID_OPERATION
+restoreContext() before the lost event: INVALID_OPERATION
+getError() in the lost event: NO_ERROR
+restoreContext() in the lost event: INVALID_OPERATION
+Lost until restoreContext(): true
+restoreContext() twice: NO_ERROR
+Lost after restoreContext(): true
+Lost in the restored event: false
+getError() in the restored event: NO_ERROR
+Binding a buffer from before the loss: INVALID_OPERATION
+Same WEBGL_lose_context object: true
+Same OES_texture_float_linear object: false
+Drawn after the restore: 0,255,0,255
+Lost again: true
+getError() in the lost event: CONTEXT_LOST_WEBGL
+restoreContext() in the lost event: INVALID_OPERATION
+Restored events: 1
+restoreContext() without preventDefault(): INVALID_OPERATION
+Still lost: true
+--- worker
+webglcontextlost true, webglcontextrestored false

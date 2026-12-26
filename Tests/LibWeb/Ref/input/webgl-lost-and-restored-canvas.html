@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/webgl-lost-and-restored-canvas-ref.html">
+<style>
+    canvas {
+        display: block;
+        margin-bottom: 10px;
+    }
+</style>
+<canvas id="lostCanvas" width="100" height="100"></canvas>
+<canvas id="restoredCanvas" width="100" height="100"></canvas>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+
+    function drawAndGetContext(canvas, color) {
+        const gl = canvas.getContext("webgl");
+        gl.clearColor(...color);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        return gl;
+    }
+
+    (async () => {
+        const lostContext = drawAndGetContext(lostCanvas, [1, 0, 0, 1]);
+        const restoredContext = drawAndGetContext(restoredCanvas, [1, 0, 0, 1]);
+        await nextFrame();
+        await nextFrame();
+
+        const loseContextExtension = restoredContext.getExtension("WEBGL_lose_context");
+        restoredCanvas.addEventListener("webglcontextlost", event => {
+            event.preventDefault();
+            setTimeout(() => loseContextExtension.restoreContext(), 0);
+        });
+        const restored = new Promise(resolve => restoredCanvas.addEventListener("webglcontextrestored", resolve));
+        lostContext.getExtension("WEBGL_lose_context").loseContext();
+        loseContextExtension.loseContext();
+        await restored;
+        drawAndGetContext(restoredCanvas, [0, 1, 0, 1]);
+
+        await nextFrame();
+        await nextFrame();
+        document.documentElement.classList.remove("reftest-wait");
+    })();
+</script>
+</html>
