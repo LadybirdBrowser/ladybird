@@ -417,24 +417,21 @@ Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_f
     // 17.4. Queue a task task to run the following substeps:
     // NB: The worker's process queues the task, and runs the steps that follow it.
     auto hub_fetch_event_id = ++m_next_hub_fetch_event_id;
-    m_hub_fetch_events.set(hub_fetch_event_id, HubFetchEvent { .service_worker = active_worker.id, .fetch_id = 0, .reserved_client = reserved_client, .on_complete = move(on_complete) });
-    auto fetch_id = channel->dispatch_fetch_event(
-        move(descriptor),
-        [weak_this = make_weak_ptr(), hub_fetch_event_id](Web::ServiceWorker::FetchEventResult result) {
-            auto* registry = weak_this.ptr();
-            if (!registry)
-                return;
-            if (auto fetch_event = registry->m_hub_fetch_events.take(hub_fetch_event_id); fetch_event.has_value())
-                fetch_event->on_complete(move(result));
-        },
-        [weak_this = make_weak_ptr(), hub_fetch_event_id](Web::ServiceWorker::FetchEventRequest) {
-            // NB: The channel closes as the worker is terminated, so the steps run once that is done.
-            Core::deferred_invoke([weak_this, hub_fetch_event_id] {
-                if (auto* registry = weak_this.ptr())
-                    registry->service_worker_stopped_before_hub_fetch_event_settled(hub_fetch_event_id);
-            });
+    auto on_settled = [weak_this = make_weak_ptr(), hub_fetch_event_id](FetchEventResult result) {
+        if (auto* registry = weak_this.ptr()) {
+            if (auto event = registry->m_hub_fetch_events.take(hub_fetch_event_id); event.has_value())
+                event->on_complete(move(result));
+        }
+    };
+    auto on_closed = [weak_this = make_weak_ptr(), hub_fetch_event_id, on_settled](FetchEventRequest request) {
+        // NB: The channel closes as the worker is terminated, so the steps run once that is done.
+        Core::deferred_invoke([weak_this, hub_fetch_event_id, on_settled, request = move(request)]() mutable {
+            if (auto* registry = weak_this.ptr())
+                registry->service_worker_stopped_before_hub_fetch_event_settled(hub_fetch_event_id, move(request), move(on_settled));
         });
-    m_hub_fetch_events.get(hub_fetch_event_id)->fetch_id = fetch_id;
+    };
+    auto fetch_id = channel->dispatch_fetch_event(move(descriptor), move(on_settled), move(on_closed));
+    m_hub_fetch_events.set(hub_fetch_event_id, HubFetchEvent { .service_worker = active_worker.id, .channel = channel->make_weak_ptr(), .fetch_id = fetch_id, .reserved_client = reserved_client, .on_complete = move(on_complete) });
 
     // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
     // 15.1.1. Let preloadRequest be the result of cloning the request request.
@@ -459,15 +456,28 @@ Optional<ServiceWorkerRegistry::HubFetchEventId> ServiceWorkerRegistry::handle_f
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
-void ServiceWorkerRegistry::service_worker_stopped_before_hub_fetch_event_settled(HubFetchEventId hub_fetch_event_id)
+void ServiceWorkerRegistry::service_worker_stopped_before_hub_fetch_event_settled(HubFetchEventId hub_fetch_event_id, FetchEventRequest request, Function<void(FetchEventResult)> on_settled)
 {
     auto fetch_event = m_hub_fetch_events.take(hub_fetch_event_id);
     if (!fetch_event.has_value())
         return;
 
     // 22.2. Return networkError.
-    // AD-HOC: A request whose service worker stopped with the fetch event unsettled is fetched as if there were no
-    //         service worker, as in other engines. Its reserved client stops using the registration.
+    // AD-HOC: As for subresources, retry a worker script's fetch event once if the service worker stopped.
+    if (request.mode != Web::Fetch::Infrastructure::Request::Mode::Navigate) {
+        auto worker = m_service_workers.get(fetch_event->service_worker);
+        auto channel = worker.has_value() && run_service_worker(**worker) ? fetch_channel_of_hub(**worker) : nullptr;
+        if (!channel) {
+            fetch_event->on_complete(FetchEventNetworkError {});
+            return;
+        }
+        fetch_event->channel = channel->make_weak_ptr();
+        fetch_event->fetch_id = channel->dispatch_fetch_event(move(request), move(on_settled));
+        m_hub_fetch_events.set(hub_fetch_event_id, fetch_event.release_value());
+        return;
+    }
+
+    // AD-HOC: A navigation falls back to the network without its controller.
     cancel_navigation_preload(hub_fetch_event_id);
     handle_service_worker_client_unload(fetch_event->reserved_client);
     fetch_event->on_complete(Web::ServiceWorker::FetchEventFallback {});
@@ -491,9 +501,8 @@ void ServiceWorkerRegistry::cancel_hub_fetch_event(HubFetchEventId hub_fetch_eve
 
     // 17.4.20. If fetchController state is "terminated" or "aborted", then:
     // NB: The worker's process signals abort on abortController once it is told.
-    auto worker = m_service_workers.get(fetch_event->service_worker);
-    if (worker.has_value() && (*worker)->fetch_channel_of_hub)
-        (*worker)->fetch_channel_of_hub->cancel_fetch(fetch_event->fetch_id, {});
+    if (auto channel = fetch_event->channel.strong_ref())
+        channel->cancel_fetch(fetch_event->fetch_id, {});
 }
 
 RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_channel_of_hub(ServiceWorkerRecord& worker)
