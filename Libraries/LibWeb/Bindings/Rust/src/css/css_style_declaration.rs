@@ -523,12 +523,15 @@ impl CSSStyleDeclaration {
         property: Utf16String,
     ) -> WebIdlResult<Utf16String> {
         // NB: Computed style declarations never have the !important flag set.
-        // AD-HOC: It's not valid for descriptors to be !important.
-        let important = self.declared().is_some_and(|declared| {
-            property_from_name(&property)
-                .and_then(|(name, id)| declared.block.cssom_declaration(id, &name))
-                .is_some_and(|(_, important)| important)
-        });
+        let important = if let Self::Descriptors(rule, at_rule) = self {
+            rule.native_rule().descriptor_is_important(*at_rule, &property)
+        } else {
+            self.declared().is_some_and(|declared| {
+                property_from_name(&property)
+                    .and_then(|(name, id)| declared.block.cssom_declaration(id, &name))
+                    .is_some_and(|(_, important)| important)
+            })
+        };
         Ok(if important {
             Utf16String::from_utf8("important")
         } else {
