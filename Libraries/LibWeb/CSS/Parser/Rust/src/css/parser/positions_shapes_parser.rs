@@ -486,17 +486,20 @@ fn parse_single_border_radius(
         NumericRange::NON_NEGATIVE,
     )?;
     tokens.discard_whitespace();
-    if tokens.next_token().is_delim(b'/') {
-        tokens.discard_a_token();
-    }
-    let vertical = parse_length_percentage_from_stream(
-        context,
-        property,
-        &mut tokens,
-        NumericRange::NON_NEGATIVE,
-        NumericRange::NON_NEGATIVE,
-    )
-    .unwrap_or_else(|| horizontal.clone());
+    let vertical = if tokens.has_next_token() {
+        if tokens.next_token().is_delim(b'/') {
+            tokens.discard_a_token();
+        }
+        parse_length_percentage_from_stream(
+            context,
+            property,
+            &mut tokens,
+            NumericRange::NON_NEGATIVE,
+            NumericRange::NON_NEGATIVE,
+        )?
+    } else {
+        horizontal.clone()
+    };
     tokens.discard_whitespace();
     (!tokens.has_next_token()).then(|| border_radius(horizontal, vertical))
 }
