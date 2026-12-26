@@ -1125,8 +1125,6 @@ unsafe extern "C" {
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
-    fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: *mut c_void);
-    fn web_html_navigable_ongoing_navigation_is_navigation_id(navigable: *mut c_void) -> bool;
     fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
 }
 
@@ -1820,14 +1818,10 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // AD-HOC: Inform the navigation API about aborting navigation in document's node navigable first, even when its
     //         ongoing navigation is not a navigation ID, so a same-document navigate event is aborted too.
     //         See https://github.com/whatwg/html/pull/13321
-    if let Some(navigable) = dom_bindings::document_node_navigable(cx, document.cell()) {
-        let navigable = navigable.as_ptr();
-        // SAFETY: The navigable is live, and the bindings run on the main thread.
-        unsafe {
-            web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable);
-            if web_html_navigable_ongoing_navigation_is_navigation_id(navigable) {
-                CppNavigable::from_raw(navigable).stop_loading();
-            }
+    if let Some(navigable) = document_of(cx.vm(), document.cell()).navigable() {
+        navigable.inform_the_navigation_api_about_aborting_navigation(cx.vm());
+        if navigable.has_ongoing_navigation_with_id() {
+            navigable.stop_loading();
         }
     }
 

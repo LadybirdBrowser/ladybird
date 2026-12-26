@@ -28,9 +28,7 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/navigation.rs.
 void web_rust_navigation_for_each_entry(void* navigation, void* context, void (*callback)(void*, SessionHistoryEntry*));
 bool web_rust_navigation_has_entries_and_events_disabled(void* navigation);
-bool web_rust_navigation_has_ongoing_navigate_event(void* navigation);
 void web_rust_navigation_clear_ongoing_navigation(void* navigation);
-void web_rust_navigation_abort_the_ongoing_navigation(void* navigation);
 bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(void* navigation);
 void web_rust_navigation_set_focus_changed_during_ongoing_navigation(void* navigation, bool);
 void web_rust_navigation_set_was_initial_about_blank_opened(void* navigation);
@@ -69,7 +67,6 @@ void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, UR
 SessionHistoryEntry* web_html_navigation_active_session_history_entry(Window*);
 bool web_html_navigation_navigable_is_top_level_traversable(Window*);
 void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*);
-void web_html_navigation_inform_the_navigation_api_about_aborting_navigation(DOM::Document*);
 void web_html_navigation_restore_scroll_position_data(Window*);
 void web_html_navigation_reset_the_focus(Window*);
 }
@@ -103,19 +100,9 @@ bool Navigation::has_entries_and_events_disabled() const
     return web_rust_navigation_has_entries_and_events_disabled(to_abi(this));
 }
 
-bool Navigation::has_ongoing_navigate_event() const
-{
-    return web_rust_navigation_has_ongoing_navigate_event(to_abi(this));
-}
-
 void Navigation::clear_ongoing_navigate_event_and_api_method_tracker()
 {
     web_rust_navigation_clear_ongoing_navigation(to_abi(this));
-}
-
-void Navigation::abort_the_ongoing_navigation()
-{
-    web_rust_navigation_abort_the_ongoing_navigation(to_abi(this));
 }
 
 bool Navigation::suppress_normal_scroll_restoration_during_ongoing_navigation() const
@@ -385,11 +372,6 @@ void web_html_navigation_report_navigation_api_state_update(DOM::Document* docum
         return;
 
     navigable->page().client().page_did_update_session_history_entry_navigation_api_state(navigable->id(), session_history_entry_identity(*entry), entry->navigation_api_state());
-}
-
-void web_html_navigation_inform_the_navigation_api_about_aborting_navigation(DOM::Document* document)
-{
-    document->navigable()->inform_the_navigation_api_about_aborting_navigation();
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#process-scroll-behavior

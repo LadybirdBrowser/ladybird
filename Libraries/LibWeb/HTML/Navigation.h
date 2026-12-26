@@ -37,9 +37,7 @@ public:
 
     bool has_entries_and_events_disabled() const;
 
-    bool has_ongoing_navigate_event() const;
     void clear_ongoing_navigate_event_and_api_method_tracker();
-    void abort_the_ongoing_navigation();
 
     bool suppress_normal_scroll_restoration_during_ongoing_navigation() const;
     void set_focus_changed_during_ongoing_navigation(bool);

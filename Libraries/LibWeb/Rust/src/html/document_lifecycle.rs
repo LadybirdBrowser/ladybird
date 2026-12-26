@@ -164,7 +164,6 @@ unsafe extern "C" {
         context: *mut c_void,
         receive: ReceiveNavigable,
     );
-    fn web_html_local_navigable_stop_ongoing_navigation(navigable: RawLocalNavigableRef);
     fn web_html_request_remote_document_abort(document: RawNodeRef, navigable: RawNavigableRef);
     pub(crate) fn web_html_run_function(function: NonNull<c_void>);
     fn web_html_start_destruction_timeout() -> NonNull<c_void>;
@@ -915,8 +914,7 @@ fn abort_a_document_and_its_descendants(main_thread: &mut MainThread<'_>, docume
 
                 // NOTE: This is not in the spec but we need to abort ongoing navigations in all descendant navigables.
                 //       See https://github.com/whatwg/html/issues/9711
-                // SAFETY: The navigable is live.
-                unsafe { web_html_local_navigable_stop_ongoing_navigation(local_navigable) };
+                local_navigable.stop_ongoing_navigation(main_thread);
 
                 // 1. Abort descendantNavigable's active document.
                 let active_document = local_navigable

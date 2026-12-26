@@ -102,7 +102,6 @@ unsafe extern "C" {
     fn web_html_navigation_active_session_history_entry(window: *mut c_void) -> *mut c_void;
     fn web_html_navigation_navigable_is_top_level_traversable(window: *mut c_void) -> bool;
     fn web_html_navigation_report_navigation_api_state_update(document: *mut c_void, entry: *mut c_void);
-    fn web_html_navigation_inform_the_navigation_api_about_aborting_navigation(document: *mut c_void);
 }
 
 /// The dictionary NavigationUpdateCurrentEntryOptions of HTML/Navigation.idl.
@@ -1109,6 +1108,11 @@ impl Navigation {
         self.navigation_api_method_tracker_derived_result(vm, api_method_tracker)
     }
 
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#ongoing-navigate-event
+    pub(crate) fn has_ongoing_navigate_event(&self) -> bool {
+        self.ongoing_navigate_event.get().is_some()
+    }
+
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#abort-the-ongoing-navigation
     pub(crate) fn abort_the_ongoing_navigation(&self, vm: &Vm, error: Option<Value>) {
         // To abort the ongoing navigation given a Navigation navigation and an optional DOMException error:
@@ -1619,8 +1623,10 @@ impl Navigation {
         //         navigation transition or acting on the ongoing navigate event of a navigation started while aborting.
         //         See https://github.com/whatwg/html/pull/13321
         if event.abort_controller_signal_is_aborted() {
-            // SAFETY: The Document is live.
-            unsafe { web_html_navigation_inform_the_navigation_api_about_aborting_navigation(document.as_ptr()) };
+            document
+                .navigable()
+                .expect("the navigate event was dispatched in a document with a navigable")
+                .inform_the_navigation_api_about_aborting_navigation(vm);
             return true;
         }
 
@@ -1949,8 +1955,10 @@ impl Navigation {
         let document = self.document();
 
         // 2. Inform the navigation API about aborting navigation in document's node navigable.
-        // SAFETY: The Document is live.
-        unsafe { web_html_navigation_inform_the_navigation_api_about_aborting_navigation(document.as_ptr()) };
+        document
+            .navigable()
+            .expect("a navigate event fires in a fully active document")
+            .inform_the_navigation_api_about_aborting_navigation(vm);
 
         // 3. If navigation has entries and events disabled, and apiMethodTracker is not null:
         // NOTE: If navigation has entries and events disabled, then navigate() and reload() calls return promises that
@@ -2249,23 +2257,12 @@ pub extern "C" fn web_rust_navigation_has_entries_and_events_disabled(navigation
     navigation.object::<Navigation>().has_entries_and_events_disabled()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_has_ongoing_navigate_event(navigation: &InterfaceCell) -> bool {
-    navigation.object::<Navigation>().ongoing_navigate_event.get().is_some()
-}
-
 /// Sets the Navigation's ongoing navigate event and its ongoing API method tracker to null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_clear_ongoing_navigation(navigation: &InterfaceCell) {
     let navigation = navigation.object::<Navigation>();
     navigation.ongoing_navigate_event.set(None);
     navigation.ongoing_api_method_tracker.set(None);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_abort_the_ongoing_navigation(navigation: &InterfaceCell) {
-    let vm = navigation.vm();
-    navigation.object::<Navigation>().abort_the_ongoing_navigation(vm, None);
 }
 
 #[unsafe(no_mangle)]
