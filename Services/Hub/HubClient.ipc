@@ -118,6 +118,7 @@ struct WebView::WindowRequest {
     u64 window_key;
     bool pinned;
     Vector<URL::URL> urls;
+    bool allow_scripts_to_close;
     String extension_name;
     Optional<bool> focused;
     Optional<WebView::WindowState> state;

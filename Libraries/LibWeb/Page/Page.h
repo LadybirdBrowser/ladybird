@@ -282,7 +282,7 @@ public:
 
     // The browser keeps script from closing a top-level traversable that it opened for itself, such as the background
     // page of a WebExtension.
-    bool top_level_traversable_is_closable_by_script() const { return m_top_level_traversable_is_closable_by_script; }
+    Optional<bool> top_level_traversable_is_closable_by_script() const { return m_top_level_traversable_is_closable_by_script; }
     void set_top_level_traversable_is_closable_by_script(bool closable) { m_top_level_traversable_is_closable_by_script = closable; }
 
     // The browser never renders some pages that it keeps open for itself, so their documents are hidden for good, and
@@ -634,7 +634,7 @@ private:
     Queue<ScreenshotTask> m_screenshot_tasks;
 
     bool m_is_scripting_enabled { true };
-    bool m_top_level_traversable_is_closable_by_script { true };
+    Optional<bool> m_top_level_traversable_is_closable_by_script;
     bool m_is_never_rendered { false };
     WebExtensions::ExtensionViewType m_extension_view_type { WebExtensions::ExtensionViewType::None };
     Optional<u64> m_extension_tab_id;
