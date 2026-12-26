@@ -21,6 +21,7 @@
         "publicSuffix",
         "scripting",
         "storage",
+        "tabGroups",
         "webNavigation",
         "webRequest",
         "webRequestBlocking",

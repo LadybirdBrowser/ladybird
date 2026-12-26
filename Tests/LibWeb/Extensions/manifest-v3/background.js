@@ -15,6 +15,7 @@ browser.runtime.onMessage.addListener(message => {
             hasImportMeta: typeof import.meta.url === "string",
             popupRan,
             dns: typeof browser.dns,
+            tabGroups: typeof browser.tabGroups,
             contextualIdentities: typeof browser.contextualIdentities,
         });
 });

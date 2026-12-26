@@ -40,6 +40,17 @@
         `contextualIdentities events: ${["onCreated", "onUpdated", "onRemoved"].every(name => isEvent(identities?.[name]))}`
     );
 
+    const groups = browser.tabGroups;
+    report(`tabGroups.query(): ${await settle(groups?.query({}))}`);
+    report(`tabGroups.query(color): ${await settle(chrome.tabGroups?.query({ color: "blue" }))}`);
+    report(`invalid group color: ${await settle(groups?.query({ color: "silver" }))}`);
+    report(`tabGroups.get(): ${await settle(groups?.get(42))}`);
+    report(`tabGroups.move(): ${await settle(groups?.move(42, { index: 0 }))}`);
+    report(`tabGroups.update(): ${await settle(groups?.update(42, { title: "Work" }))}`);
+    report(
+        `tabGroups events: ${["onCreated", "onUpdated", "onRemoved", "onMoved"].every(name => isEvent(groups?.[name]))}`
+    );
+
     const nextClose = () =>
         new Promise(resolve =>
             browser.notifications.onClosed.addListener(function listener(...args) {
@@ -77,6 +88,7 @@
         `windows.WINDOW_ID_NONE: ${browser.windows.WINDOW_ID_NONE}, WINDOW_ID_CURRENT: ${browser.windows.WINDOW_ID_CURRENT}`
     );
     const tab = await browser.tabs.getCurrent();
+    report(`no group: ${groups?.TAB_GROUP_ID_NONE === tab.groupId}, color: ${groups?.Color.BLUE}`);
     report(`chrome.theme.getCurrent(window): ${await settle(chrome.theme?.getCurrent(tab.windowId))}`);
     report(`theme.getCurrent(unknown window): ${await settle(browser.theme?.getCurrent(999999999))}`);
     // NB: Other tests open windows at the same time, so the IDs and the number of windows vary.
