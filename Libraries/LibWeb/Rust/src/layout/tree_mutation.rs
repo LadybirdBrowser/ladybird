@@ -261,11 +261,13 @@ fn tell_shell_of_style_damage(main_thread: &MainThread, facts: crate::layout::ho
 }
 
 impl HostCalls<'_> {
+    #[track_caller]
     pub(super) fn retire_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
         self.0
             .owe(OwedHostCall::Freed(arena.remove_subtree(root, SubtreeRemoval::Detach)));
     }
 
+    #[track_caller]
     pub(super) fn retire_pseudo_element_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
         self.0.owe(OwedHostCall::Freed(
             arena.remove_subtree(root, SubtreeRemoval::DetachPseudoElement),
@@ -274,6 +276,7 @@ impl HostCalls<'_> {
 
     /// Frees the subtree `root` heads, and owes the host the destruction of what its rows held that the host owns the
     /// memory of.
+    #[track_caller]
     pub(crate) fn free_subtree(self, arena: &mut LayoutNodeArena, root: NodeSlotId) {
         self.0.owe(OwedHostCall::Freed(arena.free_subtree(root)));
     }

@@ -1482,10 +1482,12 @@ impl<'a> TreeBuilderHost<'a> {
         self.arena_mut().move_child(child, new_parent, before);
     }
 
+    #[track_caller]
     fn free_unplaced(&mut self, node: UnplacedLayoutNode) {
         self.free_subtree(node.into_slot());
     }
 
+    #[track_caller]
     fn free_subtree(&mut self, node: LayoutNode) {
         self.host_calls().free_subtree(self.arena, node);
     }
@@ -1552,6 +1554,7 @@ impl<'a> TreeBuilderHost<'a> {
         }
     }
 
+    #[track_caller]
     fn remove_nodes(&mut self, nodes: &[LayoutNode]) {
         for &node in nodes {
             let parent = self.parent(node);
