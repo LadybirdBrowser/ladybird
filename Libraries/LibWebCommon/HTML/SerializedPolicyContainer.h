@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/kmalloc.h>
 #include <LibWebCommon/ContentSecurityPolicy/SerializedPolicy.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
@@ -15,6 +16,8 @@
 namespace Web::HTML {
 
 struct SerializedPolicyContainer {
+    AK_ALLOC_WITH_KMALLOC;
+
     Vector<ContentSecurityPolicy::SerializedPolicy> csp_list;
     EmbedderPolicy embedder_policy;
     ReferrerPolicy::ReferrerPolicy referrer_policy { ReferrerPolicy::DEFAULT_REFERRER_POLICY };

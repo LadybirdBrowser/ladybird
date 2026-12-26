@@ -3895,7 +3895,7 @@ void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
 
 void Document::set_latest_entry(RefPtr<HTML::SessionHistoryEntry> entry)
 {
-    m_latest_entry = move(entry);
+    m_document_core.latest_entry = move(entry);
 }
 
 HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>>& Document::shared_resource_requests()
@@ -5565,22 +5565,10 @@ namespace Web::DOM {
 extern "C" {
 
 // Called by Bindings/Rust/src/html/history_step_application.rs.
-HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document*);
-void web_dom_document_set_latest_entry(Document*, HTML::SessionHistoryEntry*);
 void web_dom_document_restore_persisted_state(Document*, HTML::SessionHistoryEntry*, bool suppress_scrolling);
 void web_dom_document_schedule_persisted_state_restoration_retry(Document*, HTML::SessionHistoryEntry*);
 void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document*);
 void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document*);
-
-HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document* document)
-{
-    return document->latest_entry().ptr();
-}
-
-void web_dom_document_set_latest_entry(Document* document, HTML::SessionHistoryEntry* entry)
-{
-    document->set_latest_entry(entry);
-}
 
 void web_dom_document_restore_persisted_state(Document* document, HTML::SessionHistoryEntry* entry, bool suppress_scrolling)
 {

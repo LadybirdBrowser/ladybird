@@ -995,7 +995,7 @@ public:
     bool navigation_parser_was_aborted() const { return has_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED); }
     void set_navigation_parser_is_pending(bool pending) { set_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending, pending); }
 
-    RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_latest_entry; }
+    RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_document_core.latest_entry; }
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
 
     bool design_mode_enabled_state() const { return in_editable_subtree(); }
@@ -1536,9 +1536,6 @@ private:
     bool m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing { false };
 
     bool m_temporary_document_for_fragment_parsing { false };
-
-    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
-    RefPtr<HTML::SessionHistoryEntry> m_latest_entry;
 
     HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> m_shared_resource_requests;
 

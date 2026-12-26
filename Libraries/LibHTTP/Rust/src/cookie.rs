@@ -14,6 +14,13 @@ use ak::time::{Duration, UnixDateTime, days_in_month};
 pub const MAXIMUM_COOKIE_AGE_IN_SECONDS: i64 = 400 * 24 * 60 * 60;
 
 #[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SameSiteStatus {
+    CrossSite = 0,
+    SameSite = 1,
+}
+
+#[repr(u8)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SameSite {
     #[default]

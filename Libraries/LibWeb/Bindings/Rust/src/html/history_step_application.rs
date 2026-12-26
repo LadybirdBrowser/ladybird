@@ -14,14 +14,16 @@
 //! https://html.spec.whatwg.org/multipage/browsing-the-web.html#updating-the-document
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{Value, Vm};
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{FfiOrigin, Url};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_directory::unique_id_of;
 use libweb_rust::html::navigable::UserNavigationInvolvement;
+use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -38,32 +40,28 @@ use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
 use crate::html::navigation_type::NavigationType;
 use crate::html::pop_state_event::{PopStateEvent, PopStateEventInit};
-use crate::html::session_history_entry::SessionHistoryEntry;
 use crate::html::structured_serialize::exports::structured_deserialize_storage_bytes;
 
 unsafe extern "C" {
-    /// The latest entry of the document, or null.
-    fn web_dom_document_latest_entry(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_set_latest_entry(document: *mut c_void, entry: *mut c_void);
-    fn web_dom_document_restore_persisted_state(document: *mut c_void, entry: *mut c_void, suppress_scrolling: bool);
-    fn web_dom_document_schedule_persisted_state_restoration_retry(document: *mut c_void, entry: *mut c_void);
+    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
+    fn web_dom_document_restore_persisted_state(
+        document: *mut c_void,
+        entry: *const SessionHistoryEntry,
+        suppress_scrolling: bool,
+    );
+    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
+    fn web_dom_document_schedule_persisted_state_restoration_retry(
+        document: *mut c_void,
+        entry: *const SessionHistoryEntry,
+    );
     fn web_dom_document_invoke_webdriver_bidi_navigation_committed(document: *mut c_void);
     fn web_dom_document_is_ready_for_webdriver_bidi_scripts(document: *mut c_void);
     fn web_dom_run_content_scripts_whose_time_came(document: *mut c_void);
 }
 
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
-fn latest_entry(document: &CppDocument) -> Option<SessionHistoryEntry> {
-    // SAFETY: The Document is live, and LibWeb returns null or an entry that it keeps alive.
-    unsafe {
-        let entry = web_dom_document_latest_entry(document.as_ptr());
-        (!entry.is_null()).then(|| SessionHistoryEntry::from_raw(entry))
-    }
-}
-
-fn restore_persisted_state(document: &CppDocument, entry: &SessionHistoryEntry, suppress_scrolling: bool) {
+fn restore_persisted_state(document: &CppDocument, entry: &Rc<SessionHistoryEntry>, suppress_scrolling: bool) {
     // SAFETY: The Document and the entry are live.
-    unsafe { web_dom_document_restore_persisted_state(document.as_ptr(), entry.as_ptr(), suppress_scrolling) };
+    unsafe { web_dom_document_restore_persisted_state(document.as_ptr(), Rc::as_ptr(entry), suppress_scrolling) };
 }
 
 fn serialized(url: &Url) -> UsvString {
@@ -79,7 +77,7 @@ fn restore_the_history_object_state(vm: &Vm, document: &CppDocument, entry: &Ses
         // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an
         //    exception, catch it and let state be null.
         let state = with_temporary_execution_context(target_realm, || {
-            entry.with_classic_history_api_state(|state| structured_deserialize_storage_bytes(cx, state))
+            structured_deserialize_storage_bytes(cx, &entry.classic_history_api_state())
         })
         .unwrap_or(Value::NULL);
 
@@ -93,25 +91,27 @@ fn restore_the_history_object_state(vm: &Vm, document: &CppDocument, entry: &Ses
 fn update_document_for_history_step_application(
     vm: &Vm,
     document: &CppDocument,
-    entry: SessionHistoryEntry,
+    entry: Rc<SessionHistoryEntry>,
     do_not_reactivate: bool,
     script_history_length: u64,
     script_history_index: u64,
     navigation_type: Option<NavigationType>,
-    entries_for_navigation_api: Option<&[*mut c_void]>,
-    previous_entry_for_activation: Option<SessionHistoryEntry>,
+    entries_for_navigation_api: Option<&[*const SessionHistoryEntry]>,
+    previous_entry_for_activation: Option<Rc<SessionHistoryEntry>>,
     previous_entry_for_activation_document_is_initial_about_blank: bool,
     initiator_origin: Option<&FfiOrigin>,
     user_involvement: Option<UserNavigationInvolvement>,
 ) {
     let cx = on_main_thread(vm);
-    let latest_entry = latest_entry(document);
+    let latest_entry = dom_bindings::document_latest_entry(cx, document.cell());
 
     // 1. Let documentIsNew be true if document's latest entry is null; otherwise false.
     let document_is_new = latest_entry.is_none();
 
     // 2. Let documentsEntryChanged be true if document's latest entry is not entry; otherwise false.
-    let documents_entry_changed = latest_entry.as_ref() != Some(&entry);
+    let documents_entry_changed = latest_entry
+        .as_ref()
+        .is_none_or(|latest_entry| !Rc::ptr_eq(latest_entry, &entry));
 
     // 3. Set document's history object's index to scriptHistoryIndex.
     document.history().set_index(script_history_index);
@@ -139,23 +139,27 @@ fn update_document_for_history_step_application(
     //       latest entry. The doNotReactivate argument distinguishes between these two cases.
     if documents_entry_changed {
         // 1. Let oldURL be document's latest entry's URL.
-        let old_url = latest_entry.as_ref().map(SessionHistoryEntry::url);
+        let old_url = latest_entry.as_ref().map(|latest_entry| latest_entry.url());
 
         // https://wicg.github.io/scroll-to-text-fragment/#applying-directives-to-a-document
         // 2. If document's latest entry's directive state is not entry's directive state then:
         let text_directive_state_changed = latest_entry
             .as_ref()
             .or(previous_entry_for_activation.as_ref())
-            .is_none_or(|displayed_entry| !displayed_entry.shares_directive_state_with(&entry));
+            .is_none_or(|displayed_entry| !Rc::ptr_eq(&displayed_entry.directive_state(), &entry.directive_state()));
         if text_directive_state_changed {
             // 1. Let fragment directive be entry's directive state's value.
             // 2. Set document's pending text directives to the result of parsing fragment directive.
-            dom_bindings::set_pending_text_directives(cx, document.cell(), &entry.fragment_directive());
+            let fragment_directive = entry.directive_state().value();
+            dom_bindings::set_pending_text_directives(
+                cx,
+                document.cell(),
+                fragment_directive.as_deref().map_or(&[], Vec::as_slice),
+            );
         }
 
         // 2. Set document's latest entry to entry.
-        // SAFETY: The Document and the entry are live.
-        unsafe { web_dom_document_set_latest_entry(document.as_ptr(), entry.as_ptr()) };
+        dom_bindings::set_document_latest_entry(cx, document.cell(), entry.clone());
 
         // 3. Restore the history object state given document and entry.
         restore_the_history_object_state(vm, document, &entry);
@@ -185,7 +189,7 @@ fn update_document_for_history_step_application(
             // NOTE: Not in the spec, but otherwise document's url won't be updated in case of a same-document
             //       back/forward navigation.
             let new_url = entry.url();
-            dom_bindings::set_the_url(cx, document.cell(), new_url.clone());
+            dom_bindings::set_the_url(cx, document.cell(), (*new_url).clone());
 
             // 1. Assert: navigationType is not null.
             let navigation_type = navigation_type.expect("navigationType is not null");
@@ -254,7 +258,7 @@ fn update_document_for_history_step_application(
             if !scrolling_blocked_in_new_document {
                 // SAFETY: The Document and the entry are live.
                 unsafe {
-                    web_dom_document_schedule_persisted_state_restoration_retry(document.as_ptr(), entry.as_ptr());
+                    web_dom_document_schedule_persisted_state_restoration_retry(document.as_ptr(), Rc::as_ptr(&entry));
                 }
             }
 
@@ -274,7 +278,8 @@ fn update_document_for_history_step_application(
     if let Some(previous_entry_for_activation) = previous_entry_for_activation
         && let Some(navigation_type) = navigation_type
         && !navigation.has_entries_and_events_disabled()
-        && (navigation_type == NavigationType::Reload || !previous_entry_for_activation.document_is(document))
+        && (navigation_type == NavigationType::Reload
+            || previous_entry_for_activation.document_id() != Some(unique_id_of(cx, document.cell())))
     {
         // 1. If navigation's activation is null, then set navigation's activation to a new NavigationActivation object
         //    in navigation's relevant realm.
@@ -296,7 +301,10 @@ fn update_document_for_history_step_application(
         //    then set activation's old entry to a new NavigationHistoryEntry in navigation's relevant realm, whose
         //    session history entry is previousEntryForActivation.
         else if navigation_type == NavigationType::Replace
-            && previous_entry_for_activation.origin_is_same_origin_with(document)
+            && previous_entry_for_activation
+                .document_state()
+                .and_then(|document_state| document_state.origin())
+                .is_some_and(|origin| origin.is_same_origin(&dom_bindings::document_origin(cx, document.cell())))
             && !previous_entry_for_activation_document_is_initial_about_blank
         {
             Some(NavigationHistoryEntry::create(
@@ -374,13 +382,13 @@ fn update_document_for_history_step_application(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_update_document_for_history_step_application(
     document: &LentCppCell<cpp_class::Document>,
-    entry: *mut c_void,
+    entry: *const SessionHistoryEntry,
     do_not_reactivate: bool,
     script_history_length: u64,
     script_history_index: u64,
     navigation_type: Option<&u8>,
-    entries_for_navigation_api: Option<&ak::Span<'_, *mut c_void>>,
-    previous_entry_for_activation: *mut c_void,
+    entries_for_navigation_api: Option<&ak::Span<'_, *const SessionHistoryEntry>>,
+    previous_entry_for_activation: *const SessionHistoryEntry,
     previous_entry_for_activation_document_is_initial_about_blank: bool,
     initiator_origin: Option<&FfiOrigin>,
     user_involvement: Option<&UserNavigationInvolvement>,
@@ -389,8 +397,8 @@ pub unsafe extern "C" fn web_rust_update_document_for_history_step_application(
     // SAFETY: Guaranteed by the caller.
     let entry = unsafe { SessionHistoryEntry::from_raw(entry) };
     // SAFETY: Guaranteed by the caller.
-    let previous_entry_for_activation = NonNull::new(previous_entry_for_activation)
-        .map(|entry| unsafe { SessionHistoryEntry::from_raw(entry.as_ptr()) });
+    let previous_entry_for_activation = (!previous_entry_for_activation.is_null())
+        .then(|| unsafe { SessionHistoryEntry::from_raw(previous_entry_for_activation) });
     update_document_for_history_step_application(
         vm,
         &CppDocument::from_lent(document),
@@ -413,7 +421,7 @@ pub unsafe extern "C" fn web_rust_update_document_for_history_step_application(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_restore_the_history_object_state(
     document: &LentCppCell<cpp_class::Document>,
-    entry: *mut c_void,
+    entry: *const SessionHistoryEntry,
 ) {
     // SAFETY: Guaranteed by the caller.
     let entry = unsafe { SessionHistoryEntry::from_raw(entry) };

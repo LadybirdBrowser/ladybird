@@ -153,6 +153,7 @@ set(SOURCES
     HTML/CustomElements/CustomElementRegistry.cpp
     HTML/DecodedImageData.cpp
     HTML/DedicatedWorkerGlobalScope.cpp
+    HTML/DirectiveState.cpp
     HTML/DocumentState.cpp
     HTML/DOMParser.cpp
     HTML/DragDataStore.cpp

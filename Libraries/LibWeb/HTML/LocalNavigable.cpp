@@ -359,22 +359,22 @@ void LocalNavigable::stop_delaying_load_events_for_navigation(Utf16String const&
 
 RefPtr<SessionHistoryEntry> LocalNavigable::active_session_history_entry() const
 {
-    return m_active_session_history_entry;
+    return m_local_core.active_session_history_entry;
 }
 
 void LocalNavigable::set_active_session_history_entry(RefPtr<SessionHistoryEntry> entry)
 {
-    m_active_session_history_entry = move(entry);
+    m_local_core.active_session_history_entry = move(entry);
 }
 
 RefPtr<SessionHistoryEntry> LocalNavigable::current_session_history_entry() const
 {
-    return m_current_session_history_entry;
+    return m_local_core.current_session_history_entry;
 }
 
 void LocalNavigable::set_current_session_history_entry(RefPtr<SessionHistoryEntry> entry)
 {
-    m_current_session_history_entry = move(entry);
+    m_local_core.current_session_history_entry = move(entry);
 }
 
 // The page the Hub selected to host the navigation's document continues it here.
@@ -534,10 +534,10 @@ void LocalNavigable::initialize_navigable(NonnullRefPtr<DocumentState> document_
     document_state->set_document_id(document->unique_id());
 
     // 3. Set navigable's current session history entry to entry.
-    m_current_session_history_entry = entry;
+    m_local_core.current_session_history_entry = entry;
 
     // 4. Set navigable's active session history entry to entry.
-    m_active_session_history_entry = entry;
+    m_local_core.active_session_history_entry = entry;
     m_local_core.active_document = document;
     if (m_scrolling)
         web_navigable_scrolling_set_active_document(*m_scrolling, document.ptr());
@@ -595,7 +595,7 @@ void LocalNavigable::activate_history_entry(NonnullRefPtr<SessionHistoryEntry> e
     // 4. Set navigable's active session history entry to entry.
     // NB: Which also makes newDocument the active document, and records it as entry's document state's document, which
     //     a reconstructed entry only knows by ID.
-    m_active_session_history_entry = entry;
+    m_local_core.active_session_history_entry = entry;
     set_active_document(new_document);
 
     // 5. Make active newDocument.
@@ -914,7 +914,7 @@ OpenerPolicy const& LocalNavigable::active_document_opener_policy() const
 ReplicatedNavigableState LocalNavigable::replicated_state() const
 {
     VERIFY(active_document());
-    VERIFY(m_active_session_history_entry);
+    VERIFY(m_local_core.active_session_history_entry);
     auto& settings = relevant_settings_object(*active_document());
     auto const& browsing_context = *active_document()->browsing_context();
     return {
@@ -1060,11 +1060,11 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
     update_force_dark_for_active_document();
     set_needs_to_record_display_list();
 
-    VERIFY(m_active_session_history_entry);
+    VERIFY(m_local_core.active_session_history_entry);
     Optional<UniqueNodeID> document_id;
     if (document)
         document_id = document->unique_id();
-    m_active_session_history_entry->document_state()->set_document_id(document_id);
+    m_local_core.active_session_history_entry->document_state()->set_document_id(document_id);
 }
 
 static constexpr u32 max_navigation_or_history_updates_in_rate_limit_window = 200;
@@ -2054,7 +2054,7 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
     active_document()->set_url(stripped_url);
 
     // 14. Set navigable's active session history entry to historyEntry.
-    m_active_session_history_entry = history_entry;
+    m_local_core.active_session_history_entry = history_entry;
 
     // AD-HOC: The spec sets a document's latest entry only in "update document for history step application" and in the
     //         URL and history update steps, and an initial about:blank gets one only once something runs the latter on

@@ -16,6 +16,7 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
 use libgc_api::capi::GCVisitor;
@@ -30,6 +31,7 @@ use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::browsing_context::{BrowsingContextRef, RawNullableBrowsingContextRef};
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
+use super::session_history_entry::{SessionHistoryEntry, SessionHistoryEntryField};
 use super::web_view_hints::WebViewHints;
 use super::window_proxy::WindowProxyCore;
 use crate::crypto::crypto::generate_random_uuid;
@@ -422,6 +424,12 @@ pub struct LocalNavigableCore {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     // AD-HOC: Held here rather than by the active session history entry.
     active_document: DocumentMember,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-current-history-entry
+    #[gc(untraced)]
+    current_session_history_entry: SessionHistoryEntryField,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
+    #[gc(untraced)]
+    active_session_history_entry: SessionHistoryEntryField,
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#ongoing-navigation
     #[gc(untraced)]
     ongoing_navigation: OngoingNavigationField,
@@ -809,6 +817,11 @@ impl LocalNavigableRef {
             .active_document
             .get()
             .map(|document| unsafe { NodeRef::from_pointer(document) })
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
+    pub fn active_session_history_entry(self) -> Option<Rc<SessionHistoryEntry>> {
+        self.local_core().active_session_history_entry.get()
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc
