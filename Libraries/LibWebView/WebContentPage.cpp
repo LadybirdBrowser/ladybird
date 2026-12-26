@@ -20,6 +20,7 @@
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibHTTP/Method.h>
+#include <LibURL/InternalURLs.h>
 #include <LibWakeLock/SystemSleepInhibitor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
@@ -866,6 +867,8 @@ void WebContentPage::did_request_navigation_of_navigable(Web::HTML::CrossProcess
     navigation.source_page_id = source_page->id();
 
     auto source_of_this_navigation = source_of_navigation(*source, *source_page, *fetch_client);
+    if (!source_of_this_navigation.has_value() || !source_of_this_navigation->may_navigate_to(navigation.url))
+        return;
     target->begin_navigation(move(navigation), move(source_of_this_navigation));
 }
 
@@ -3668,7 +3671,8 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
         client().did_misbehave("did_request_navigation_start"sv, "navigation ID is taken"sv);
         return;
     }
-    if (start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client())) {
+    if ((start_request.has_value() && url.scheme() == "file"sv && !may_navigate_to_a_local_file(client()))
+        || (source.has_value() && !source->may_navigate_to(url))) {
         async_navigation_ended(navigable_id, navigation_id);
         return;
     }
@@ -3714,6 +3718,16 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
     target_navigable.top_level_traversable().check_if_unloading_is_canceled(target_navigable, move(on_complete), navigation_id);
 }
 
+static bool is_page_of_the_browser(CanonicalNavigable const& navigable)
+{
+    if (!navigable.is_top_level_traversable())
+        return false;
+    if (URL::is_webui_url(navigable.active_document().creation_url()))
+        return true;
+    auto const& entry = navigable.active_session_history_entry();
+    return entry && entry->document_state->is_browser_html;
+}
+
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
     if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client.id || !page.hosts_active_document_of(navigable))
@@ -3732,7 +3746,13 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         .session = page.client().session().make_weak_ptr(),
         .may_read_local_file = page.client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No,
         .hosted_extension = page.client().hosted_extension(),
+        .is_page_of_the_browser = is_page_of_the_browser(navigable),
     };
+}
+
+bool WebContentPage::SourceOfNavigation::may_navigate_to(URL::URL const& url) const
+{
+    return is_page_of_the_browser || !URL::is_webui_url(url);
 }
 
 void WebContentPage::SourceOfNavigation::report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective directive, u64 policy_index, URL::URL const& url) const
@@ -3885,6 +3905,9 @@ void WebContentPage::did_complete_navigation_unload_check(Web::HTML::CrossProces
         navigable->target_name());
     population_request.target_snapshot_params.sandboxing_flags |= navigable->snapshot_target_snapshot_params().sandboxing_flags;
     ongoing_navigation->history_entry = MUST(CanonicalSessionHistoryEntry::create_from_descriptor(Web::HTML::create_session_history_entry_descriptor(population_request.history_entry, 0)));
+    // NB: Only a navigation that a page started has a source.
+    if (auto view = navigable->top_level_traversable().view(); view.has_value() && !source.has_value())
+        ongoing_navigation->history_entry->document_state->is_browser_html = view->is_navigation_to_browser_html(navigation_id);
     ongoing_navigation->history_change = CanonicalNavigation::HistoryChange {
         .history_handling = population_request.history_handling,
         .user_involvement = population_request.user_involvement,

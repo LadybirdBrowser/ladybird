@@ -2040,6 +2040,15 @@ TEST_CASE(page_does_not_get_the_rest_of_a_key_press_that_closed_a_dialog)
     store.remove_item(folder);
 }
 
+TEST_CASE(navigation_error_page_shows_the_input_as_text)
+{
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    window.view().load_navigation_error_page("<script>document.title = 'Script ran'</script>"sv);
+    EXPECT(QTest::qWaitFor([&] { return !window.view().title().is_empty() && window.view().title() != "about:blank"_utf16 && !window.view().is_loading(); }));
+    EXPECT_EQ(window.view().title(), "Error!"_utf16);
+    window.close();
+}
+
 TEST_CASE(alt_mnemonics_in_open_menus)
 {
 #if defined(AK_OS_MACOS)
