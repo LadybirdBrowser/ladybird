@@ -15,6 +15,7 @@ use super::microsyntaxes::integer_digits_value;
 use super::microsyntaxes::is_ascii_digit;
 use super::microsyntaxes::parse_dimension_value;
 use super::microsyntaxes::parse_integer;
+use super::microsyntaxes::parse_integer_units;
 use super::microsyntaxes::parse_legacy_color_value;
 use super::microsyntaxes::parse_non_negative_integer;
 use crate::css::css_enums::keyword;
@@ -341,8 +342,7 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
     //          independently of the CSS color property. An explicit color takes precedence
     //          over noshade even when the value fails to parse.
     let color = attribute(element, ak::fly_string_raw!("color"));
-    let has_color_or_noshade = color.is_some() || has_attribute(element, ak::fly_string_raw!("noshade"));
-    if has_color_or_noshade {
+    if color.is_some() || has_attribute(element, ak::fly_string_raw!("noshade")) {
         for property in BORDER_STYLES {
             hints.set(property, keyword_value(keyword::SOLID));
         }
@@ -375,31 +375,14 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
             }
         }
 
-        // If an hr element has either a color attribute or a noshade attribute, and furthermore also has a size
-        // attribute, and parsing that attribute's value using the rules for parsing non-negative integers doesn't
-        // generate an error, then the user agent is expected to use the parsed value divided by two as a pixel length
-        // for presentational hints for the properties 'border-top-width', 'border-right-width', 'border-bottom-width',
-        // and 'border-left-width' on the element.
-        if name == ak::fly_string_raw!("size") && has_color_or_noshade {
-            if let Some(size) = parse_non_negative_integer(&code_units(value)) {
-                let width = px_value(f64::from(size) / 2.0);
-                for property in BORDER_WIDTHS {
-                    hints.set(property, width.clone());
-                }
-            }
-        } else if name == ak::fly_string_raw!("size") && !has_color_or_noshade {
-            // Otherwise, if an hr element has neither a color attribute nor a noshade attribute, but does have a size
-            // attribute, and parsing that attribute's value using the rules for parsing non-negative integers doesn't
-            // generate an error, then: if the parsed value is one, then the user agent is expected to use the
-            // attribute as a presentational hint setting the element's 'border-bottom-width' to 0; otherwise, if the
-            // parsed value is greater than one, then the user agent is expected to use the parsed value minus two as
-            // a pixel length for presentational hints for the 'height' property on the element.
-            if let Some(size) = parse_non_negative_integer(&code_units(value)) {
-                if size == 1 {
-                    hints.set(property_id::BORDER_BOTTOM_WIDTH, px_value(0.0));
-                } else if size > 1 {
-                    hints.set(property_id::HEIGHT, px_value(f64::from(size - 2)));
-                }
+        // INTEROP: Chromium and WebKit include both borders in the requested size even
+        //          for solid rules. Invalid sizes and sizes below two leave just one border.
+        if name == ak::fly_string_raw!("size") {
+            let size = parse_integer_units(value).unwrap_or(0);
+            if size > 1 {
+                hints.set(property_id::HEIGHT, px_value(f64::from(size - 2)));
+            } else {
+                hints.set(property_id::BORDER_BOTTOM_WIDTH, px_value(0.0));
             }
         }
 
