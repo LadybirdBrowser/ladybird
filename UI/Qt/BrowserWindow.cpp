@@ -1537,6 +1537,19 @@ void BrowserWindow::close_tab_without_keeping_it(int index)
     (void)close_tab(index, SessionStore::KeepForReopening::No);
 }
 
+static RefPtr<SavedTabValues> keep_tab_values(Tab& tab)
+{
+    auto* hub = HubConnection::the_if_connected();
+    if (!hub || !tab.is_loaded() || !has_loaded_extensions())
+        return nullptr;
+    auto source = tab.view().view_id();
+    hub->async_extension_keep_tab_values(source);
+    return adopt_ref(*new SavedTabValues([source](Optional<u64> destination) {
+        if (auto* connection = HubConnection::the_if_connected())
+            connection->async_extension_release_tab_values(source, destination);
+    }));
+}
+
 bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for_reopening, CloseForExtension for_extension)
 {
     // The window's download prompt runs an event loop. Removing its last tab here
@@ -1564,6 +1577,10 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
         return false;
     if (stop_downloads && m_tabs_container->count() == 1)
         stop_downloads();
+    // Save extension values before reporting the removal of the view to the Hub.
+    RefPtr<SavedTabValues> extension_values;
+    if (keep_for_reopening == SessionStore::KeepForReopening::Yes && tab->session_tab_id().has_value())
+        extension_values = keep_tab_values(*tab);
     {
         auto batch = batch_reports_to_hub();
         // An extension can name the tab to select on close. It may have moved or closed since
@@ -1584,6 +1601,7 @@ bool BrowserWindow::close_tab(int index, SessionStore::KeepForReopening keep_for
             .tab_id = *session_tab_id,
             .closed_at = UnixDateTime::now(),
             .keep_for_reopening = keep_for_reopening,
+            .extension_values = AK::move(extension_values),
         };
         if (auto result = session().tab_closed(AK::move(closed)); result.is_error())
             dbgln("Unable to record the closed tab in the session store: {}", result.error());
@@ -3121,6 +3139,13 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             .active_tab_index = active_tab_index,
             .closed_at = UnixDateTime::now(),
         };
+        for (int i = 0; i < m_tabs_container->count(); ++i) {
+            auto* tab = m_tabs_container->tab(i);
+            if (auto id = tab->session_tab_id(); id.has_value()) {
+                if (auto values = keep_tab_values(*tab))
+                    closing.extension_values.set(*id, AK::move(values));
+            }
+        }
         if (auto result = session().window_closing(AK::move(closing)); result.is_error())
             dbgln("Unable to record the closing window in the session store: {}", result.error());
         for (int i = 0; i < m_tabs_container->count(); ++i)

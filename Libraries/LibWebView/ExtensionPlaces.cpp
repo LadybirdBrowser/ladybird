@@ -20,6 +20,7 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView::ExtensionPlaces {
@@ -393,6 +394,20 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         done(IPC::ReplyError::PeerDisconnected);
 }
 
+void keep_tab_values(u64 source)
+{
+    for (auto const& extension : Application::extension_registry().extensions())
+        extension->keep_tab_values(source);
+}
+
+void release_tab_values(u64 source, Optional<u64> destination)
+{
+    if (destination.has_value() && !ViewImplementation::find_view_by_id(*destination).has_value())
+        destination.clear();
+    for (auto const& extension : Application::extension_registry().extensions())
+        extension->release_tab_values(source, destination);
+}
+
 void closed_tabs_changed()
 {
     for (auto const& extension : Application::extension_registry().extensions()) {
@@ -445,6 +460,16 @@ String play_ui_for_testing(StringView action, StringView json)
     if (parsed.is_error() || !parsed.value().is_object())
         return "Invalid JSON"_string;
     auto const& object = parsed.value().as_object();
+    if (action.is_one_of("sessions-keep-tab"sv, "sessions-release-tab"sv)) {
+        auto source = object.get_u64("source"sv);
+        if (!source.has_value())
+            return "Invalid source tab"_string;
+        if (action == "sessions-keep-tab"sv)
+            keep_tab_values(*source);
+        else
+            release_tab_values(*source, object.get_u64("destination"sv));
+        return {};
+    }
     if (action == "bookmarks-set"sv) {
         auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
         auto items = object.get_array("items"sv);

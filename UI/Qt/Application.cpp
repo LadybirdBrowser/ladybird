@@ -1967,7 +1967,11 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
         Optional<SessionStore::ReopenedTab> reopened;
         if (closed_tab.tab_id.has_value())
             reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
+        // An extension may read its saved values from tabs.onCreated.
+        auto batch = window->batch_reports_to_hub();
         auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, move(reopened));
+        if (closed_tab.extension_values)
+            closed_tab.extension_values->restore(tab.view().view_id());
         if (next_insertion_index.has_value())
             ++*next_insertion_index;
 
