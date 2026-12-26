@@ -1,0 +1,18 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const open = async count =>
+            JSON.parse(await internals.reportWindowForTesting(JSON.stringify({ tabs: Array(count).fill("new"), current: 0 })));
+        const first = await open(5);
+        const second = await open(1);
+        const frame = document.createElement("iframe");
+        frame.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/tab-succession.html";
+        const results = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        frame.onload = () => frame.contentWindow.postMessage([...first.tabs, ...second.tabs], "*");
+        document.body.appendChild(frame);
+        for (const line of await results) println(line);
+        for (const { window } of [first, second])
+            await internals.reportWindowForTesting(JSON.stringify({ window, tabs: [], closing: true }));
+    });
+</script>
