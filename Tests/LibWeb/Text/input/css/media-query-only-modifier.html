@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const query of [
+            "ONLY screen",
+            "only ALL and (width >= 0px)",
+            "all and (width >= 0px)",
+            "only print, only all",
+            "only unknown",
+            "not all",
+            "only (color)",
+            "only not screen",
+        ]) {
+            const list = matchMedia(query);
+            sheet.insertRule(`@media ${query} {}`);
+            println(`${query} -> ${list.media} (matches: ${list.matches})`);
+            println(sheet.cssRules[0].media.mediaText);
+        }
+    });
+</script>
