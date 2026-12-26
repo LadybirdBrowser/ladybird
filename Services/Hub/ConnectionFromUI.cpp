@@ -39,6 +39,7 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
     WebView::ExtensionIdle::set_ui([this](auto on_done) { FFI::async_extension_idle_time(m_service, m_extension_requests.track(move(on_done))); });
     WebView::ExtensionPlaces::set_ui({
         .search_history = [this](auto const& search, auto on_done) { FFI::async_extension_history_search(m_service, search, m_extension_requests.track(move(on_done))); },
+        .add_history_visit = [this](auto const& visit, auto on_done) { FFI::async_extension_add_history_visit(m_service, visit, m_extension_requests.track(move(on_done))); },
         .read_bookmarks = [this](auto on_done) { FFI::async_extension_bookmarks_read(m_service, m_extension_requests.track(move(on_done))); },
         .read_closed_tabs = [this](auto on_done) { FFI::async_extension_read_closed_tabs(m_service, m_extension_requests.track(move(on_done))); },
         .restore_closed_tab = [this](auto closed_tab_id, auto on_done) { FFI::async_extension_restore_closed_tab(m_service, closed_tab_id, m_extension_requests.track([on_done = move(on_done)](IPC::ReplyOr<Messages::HubClient::ExtensionRestoreClosedTabResponse> reply) {

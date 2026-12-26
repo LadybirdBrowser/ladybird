@@ -132,6 +132,15 @@ ExtensionHistoryPage history_page(HistoryEntry const& entry)
     };
 }
 
+static bool add_visit_for_testing(ExtensionHistoryVisit const& visit)
+{
+    auto recorded = history_store_for_testing().record_visit(visit.url, visit.title, visit.time, visit.transition);
+    if (!recorded.entry.has_value())
+        return false;
+    history_page_visited(history_page(*recorded.entry), recorded.title_changed);
+    return true;
+}
+
 static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistorySearch const& search)
 {
     auto entries = history_store_for_testing().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
@@ -244,6 +253,24 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
             s_ui->read_closed_tabs(move(done));
         else if (is_test_mode())
             done(read_closed_tabs_for_testing(extension.id()));
+        else
+            done(IPC::ReplyError::PeerDisconnected);
+        return;
+    }
+    if (namespace_name == "history"sv && function_name == "addUrl"sv) {
+        auto visit = extension.history_visit(arguments_json);
+        if (visit.is_error())
+            return reject(visit.release_error());
+        auto done = [request = begin()](IPC::ReplyOr<bool> recorded) {
+            request.did_receive_reply();
+            if (recorded.is_error() || !recorded.value())
+                return request.reply("Could not add the visit to history"_string, {});
+            request.reply({}, "null"_string);
+        };
+        if (s_ui->add_history_visit)
+            s_ui->add_history_visit(visit.value(), move(done));
+        else if (is_test_mode())
+            done(add_visit_for_testing(visit.value()));
         else
             done(IPC::ReplyError::PeerDisconnected);
         return;
@@ -389,9 +416,7 @@ String play_ui_for_testing(StringView action, StringView json)
         auto time = UnixDateTime::from_milliseconds_since_epoch(object.get_i64("time"sv).value_or(0));
         auto title = object.get_string("title"sv);
         auto transition = object.get_bool("typed"sv).value_or(false) ? HistoryVisitTransition::Omnibox : HistoryVisitTransition::Link;
-        auto visit = store.record_visit(*url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition);
-        if (visit.entry.has_value())
-            history_page_visited(history_page(*visit.entry), visit.title_changed);
+        add_visit_for_testing({ *url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition });
         return {};
     }
     if (action == "history-title"sv) {

@@ -25,6 +25,7 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebRequests.h>
+#include <LibWebView/URL.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
 #include <RustFFI.h>
@@ -851,6 +852,50 @@ ErrorOr<ExtensionHistorySearch, String> Extension::history_search(StringView arg
     if (!context.search.has_value())
         return context.error;
     return context.search.release_value();
+}
+
+static HistoryVisitTransition history_transition(FFI::HistoryTransition transition)
+{
+    switch (transition) {
+    case FFI::HistoryTransition::Omnibox:
+        return HistoryVisitTransition::Omnibox;
+    case FFI::HistoryTransition::Link:
+        return HistoryVisitTransition::Link;
+    case FFI::HistoryTransition::Reload:
+        return HistoryVisitTransition::Reload;
+    case FFI::HistoryTransition::Other:
+        return HistoryVisitTransition::Other;
+    }
+    VERIFY_NOT_REACHED();
+}
+
+ErrorOr<ExtensionHistoryVisit, String> Extension::history_visit(StringView arguments_json) const
+{
+    if (!m_extension)
+        return "The extension is not loaded"_string;
+    struct Context {
+        Optional<ExtensionHistoryVisit> visit;
+        String error;
+    } context;
+    FFI::web_extensions_extension_history_visit(
+        m_extension, bytes_of(arguments_json), UnixDateTime::now().milliseconds_since_epoch(), &context,
+        [](void* context, FFI::FfiBytes url_bytes, FFI::FfiBytes title, i64 time, FFI::HistoryTransition transition) {
+            auto url = URL::Parser::basic_parse(string_view_of(url_bytes));
+            if (!url.has_value() || !normalize_url_for_history(*url).has_value()) {
+                static_cast<Context*>(context)->error = "Invalid URL for history"_string;
+                return;
+            }
+            static_cast<Context*>(context)->visit = ExtensionHistoryVisit {
+                .url = url.release_value(),
+                .title = title.length ? Optional<String> { string_of(title) } : OptionalNone {},
+                .time = UnixDateTime::from_milliseconds_since_epoch(time),
+                .transition = history_transition(transition),
+            };
+        },
+        [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
+    if (!context.visit.has_value())
+        return context.error;
+    return context.visit.release_value();
 }
 
 String Extension::history_search_result(StringView pages_json, u32 max_results)
