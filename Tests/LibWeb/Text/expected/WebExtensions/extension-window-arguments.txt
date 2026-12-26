@@ -1,0 +1,10 @@
+extra create argument: TypeError
+misspelled url: TypeError
+Map: TypeError
+Chrome option: TypeError
+opened through chrome.windows: 1
+extra update argument: TypeError
+misspelled state: TypeError
+Set: TypeError
+extra remove argument: TypeError
+window kept: true
