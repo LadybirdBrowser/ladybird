@@ -20,7 +20,9 @@
         const worker = registration.installing;
         await waitForCondition(() => worker.state === "activated");
 
-        for (const target of ["?short", "?long"]) {
+        const url = `${new URL("?short", script)}#`;
+        const longFragment = "b".repeat(2 * 1024 * 1024 - url.length);
+        for (const target of ["?short", `?short#${longFragment}`, "?long"]) {
             const frame = document.createElement("iframe");
             const loaded = new Promise(resolve => (frame.onload = resolve));
             frame.src = new URL(target, script);
@@ -28,11 +30,12 @@
             await loaded;
             let query;
             try {
-                query = `${frame.contentWindow.location.search.length} characters in the query`;
+                const { search, hash } = frame.contentWindow.location;
+                query = `${search.length} characters in the query, fragment inherited: ${hash === new URL(target, script).hash}`;
             } catch (e) {
                 query = e.name;
             }
-            println(`${target}: ${query}`);
+            println(`${target.replace(longFragment, "long")}: ${query}`);
             frame.remove();
         }
         await registration.unregister();
