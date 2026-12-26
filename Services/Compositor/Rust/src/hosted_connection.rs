@@ -37,7 +37,7 @@ impl<Local: Endpoint, Peer: Endpoint> HostedConnection<Local, Peer> {
         Rc::new_cyclic(|this: &Weak<Self>| {
             let this = LoopBoundWeak::new(CoreEventLoop::current(), this.clone());
             let (connection, dispatcher) = DispatcherSlot::connect(transport, move || {
-                this.post(|this| (this.take_messages)(this.dispatcher.take_arrived()));
+                this.post(|this| this.take_arrived());
             });
             Self {
                 connection,
@@ -45,6 +45,15 @@ impl<Local: Endpoint, Peer: Endpoint> HostedConnection<Local, Peer> {
                 take_messages: Box::new(take_messages),
             }
         })
+    }
+
+    pub fn connection(&self) -> &Connection<Local, Peer> {
+        &self.connection
+    }
+
+    /// Has the messages that have arrived taken on this turn of the event loop.
+    pub fn take_arrived(&self) {
+        (self.take_messages)(self.dispatcher.take_arrived());
     }
 
     /// A message for a peer that is gone is dropped.

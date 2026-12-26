@@ -7,21 +7,24 @@
 //! What the scroll and input logic of the contexts asks of the process around it. None of these calls comes back into
 //! that logic before it returns.
 
-use crate::cpp_object::{CppObject, FfiCppObject};
+use crate::core::web_content_connection::WebContentConnection;
 use crate::hosted_connection::HostedConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use crate::raster_host::NativeHandle;
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::compositor_control_server::messages::SetFontService;
+use libcompositing_rust::ipc_types::compositor_web_content_client::messages::PaintContextsForScreenshot;
 use libcompositing_rust::ipc_types::{
-    compositor_presentation_client, compositor_presentation_server, render_clock_client, render_clock_server,
+    compositor_presentation_client, compositor_presentation_server, compositor_web_content_client, render_clock_client,
+    render_clock_server,
 };
 use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
 use libgfx_rust::IntRect;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libipc_rust::TransportHandle;
+use libipc_rust::CallId;
 use libipc_rust::cpp_connection::RawAttachment;
+use libipc_rust::transport::ReceivedMessage;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
@@ -29,47 +32,12 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::Rc;
 
+/// How long a screenshot waits for a client to paint. One whose script never yields keeps its connection open without
+/// answering.
+const SCREENSHOT_PAINTING_LIMIT: Duration = Duration::from_seconds(10);
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WebContentClientId(pub u64);
-
-/// One reference to the C++ wake object, handed over by the host.
-#[repr(C)]
-pub struct FfiClientWorkQueueHost {
-    wake: FfiCppObject,
-    wake_client: unsafe extern "C" fn(*mut c_void, u64),
-    worker_started: extern "C" fn(),
-}
-
-pub struct ClientWorkQueueHost {
-    wake: CppObject,
-    wake_client: unsafe extern "C" fn(*mut c_void, u64),
-    pub(crate) worker_started: extern "C" fn(),
-}
-
-// SAFETY: The object is atomically reference counted and its drop can release a reference on any thread.
-unsafe impl Send for ClientWorkQueueHost {}
-// SAFETY: The callback schedules through a thread-safe weak event loop reference. Only what it schedules reads the
-// event-loop state, on its own thread.
-unsafe impl Sync for ClientWorkQueueHost {}
-
-impl ClientWorkQueueHost {
-    /// # Safety
-    ///
-    /// The caller relinquishes a reference to a live, thread-safe wake object with its callbacks.
-    pub unsafe fn new(ffi: FfiClientWorkQueueHost) -> Self {
-        Self {
-            // SAFETY: The wake object and the callbacks come from the host, which relinquishes one reference.
-            wake: unsafe { CppObject::adopt(ffi.wake) }.expect("a compositor work queue has a wake object"),
-            wake_client: ffi.wake_client,
-            worker_started: ffi.worker_started,
-        }
-    }
-
-    pub fn wake_client(&self, client: WebContentClientId) {
-        // SAFETY: The host holds a reference to the wake object, and the callback is thread-safe.
-        unsafe { (self.wake_client)(self.wake.as_ptr(), client.0) };
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PresentationId(pub u64);
@@ -112,6 +80,8 @@ pub enum Timer {
     ScreenshotsMayBeReady,
     /// A screenshot goes ahead without what it waited for.
     ScreenshotWaitedLongEnough,
+    /// A screenshot goes ahead with the frames that a client last handed over, as the client does not answer the call.
+    ClientPaintedLongEnough(WebContentClientId, CallId),
 }
 
 // The host knows a timer by a number of its own, which stays the same for as long as the timer exists.
@@ -186,10 +156,15 @@ pub struct FfiOverlayLabel<'a> {
 #[derive(Clone, Copy)]
 pub struct FfiCompositorCoreHost {
     pub host: *mut c_void,
-    pub post_message_to_web_content:
-        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
-    /// Makes the connection of a client from the end of its channel. Answers false where it cannot.
-    pub connect_web_content: unsafe extern "C" fn(*mut c_void, u64, FfiTransportHandle) -> bool,
+    /// Called on each worker thread that prepares the messages of clients, as it starts.
+    pub worker_started: extern "C" fn(),
+    /// Makes what the host keeps of a client.
+    pub create_web_content_client: unsafe extern "C" fn(*mut c_void, u64),
+    pub destroy_web_content_client: unsafe extern "C" fn(*mut c_void, u64),
+    /// Takes over a message of a client that is not marked [RustReceiver], and answers false if the client misbehaved. This
+    /// is the one entry point that calls into the core.
+    pub handle_message_from_web_content:
+        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>) -> bool,
     /// Arguments: the end of the channel to the font service, and its catalog, whose size and generation follow.
     pub set_font_service: unsafe extern "C" fn(*mut c_void, FfiTransportHandle, NativeHandle, u64, u64),
     /// Makes what a context of a client is painted with, before the core has the context.
@@ -215,11 +190,6 @@ pub struct FfiCompositorCoreHost {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
     ),
-    /// Has a client paint contexts of its own for a screenshot. Arguments: the client, the contexts, each after the one it
-    /// is nested in, and what the host keeps until the client has handed over their frames, or no longer will, and then
-    /// hands to the function given.
-    pub paint_contexts_for_screenshot:
-        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>, *mut c_void, unsafe extern "C" fn(*mut c_void)),
     /// Arguments: the client, the id of an image it registered, the `Gfx::DecodedImageFrame` that the image now shows, or null
     /// for none, whether to forget what was made from the pixels that it had, and what receives the ids of the contexts that
     /// draw the image.
@@ -238,7 +208,11 @@ pub struct Host {
     ffi: FfiCompositorCoreHost,
     display_tick_requests: RefCell<Vec<CompositorContextId>>,
     timer_numbers: RefCell<TimerNumbers>,
+    web_contents: RefCell<HashMap<WebContentClientId, Rc<WebContentConnection>>>,
     render_clocks: RefCell<HashMap<WebContentClientId, Rc<RenderClockConnection>>>,
+    /// What was posted to clients without a connection, encoded.
+    #[cfg(test)]
+    pub(crate) unsent_to_web_content: RefCell<Vec<Vec<u8>>>,
     presentations: RefCell<HashMap<PresentationId, Rc<PresentationConnection>>>,
 }
 
@@ -253,43 +227,119 @@ type PresentationConnection =
 impl Host {
     /// # Safety
     ///
-    /// `ffi.host` must outlive the `Host`, and none of its entry points may call back into the core.
+    /// `ffi.host` must outlive the `Host`, and none of its entry points but `handle_message_from_web_content` may call back
+    /// into the core.
     pub unsafe fn new(ffi: FfiCompositorCoreHost) -> Self {
         Self {
             ffi,
             display_tick_requests: RefCell::new(Vec::new()),
             timer_numbers: RefCell::default(),
+            web_contents: RefCell::default(),
             render_clocks: RefCell::default(),
+            #[cfg(test)]
+            unsent_to_web_content: RefCell::default(),
             presentations: RefCell::default(),
         }
     }
 
-    /// A message for a client that is gone is dropped.
-    pub fn post_to_web_content<M: EndpointMessage>(&self, client_id: WebContentClientId, message: M) {
-        let (bytes, attachments) = message
-            .encode_message()
-            .expect("a message of the compositor fits an IPC message");
-        let raw_attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
-        // SAFETY: The host outlives this, copies the bytes and takes every attachment over.
+    pub fn worker_started(&self) -> extern "C" fn() {
+        self.ffi.worker_started
+    }
+
+    pub fn add_web_content(&self, client_id: WebContentClientId, connection: Rc<WebContentConnection>) {
+        self.web_contents.borrow_mut().insert(client_id, connection);
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.create_web_content_client)(self.ffi.host, client_id.0) };
+    }
+
+    /// Closes the connections to the client.
+    pub fn forget_web_content(&self, client_id: WebContentClientId) {
+        self.web_contents.borrow_mut().remove(&client_id);
+        self.render_clocks.borrow_mut().remove(&client_id);
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.destroy_web_content_client)(self.ffi.host, client_id.0) };
+    }
+
+    fn web_content(&self, client_id: WebContentClientId) -> Option<Rc<WebContentConnection>> {
+        self.web_contents.borrow().get(&client_id).cloned()
+    }
+
+    /// Nothing may borrow the core meanwhile, which handling a message uses.
+    pub fn take_messages_of_web_content(&self, client_id: WebContentClientId) {
+        if let Some(web_content) = self.web_content(client_id) {
+            web_content.take_arrived();
+        }
+    }
+
+    /// Answers false if the client misbehaved. Nothing may borrow the core meanwhile, which the host calls into.
+    #[must_use]
+    pub fn handle_message_from_web_content(&self, client_id: WebContentClientId, message: ReceivedMessage) -> bool {
+        let (bytes, attachments) = message.into_parts();
+        let attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
+        // SAFETY: The host outlives this, and takes every attachment over.
         unsafe {
-            (self.ffi.post_message_to_web_content)(
+            (self.ffi.handle_message_from_web_content)(
                 self.ffi.host,
                 client_id.0,
-                ak::Span::new(&bytes),
-                ak::Span::new(&raw_attachments),
+                ak::Span::new(bytes.as_ref()),
+                ak::Span::new(&attachments),
+            )
+        }
+    }
+
+    /// A message for a client that is gone is dropped.
+    pub fn post_to_web_content<M: EndpointMessage<Endpoint = compositor_web_content_client::Endpoint>>(
+        &self,
+        client_id: WebContentClientId,
+        message: M,
+    ) {
+        let web_contents = self.web_contents.borrow();
+        let Some(web_content) = web_contents.get(&client_id) else {
+            #[cfg(test)]
+            self.unsent_to_web_content
+                .borrow_mut()
+                .push(message.encode_message().unwrap().0);
+            return;
+        };
+        web_content.post(message);
+    }
+
+    /// Drops `kept_until_painted` once the client has handed over the frames of the contexts, or no longer will.
+    pub fn paint_contexts_for_screenshot<T: 'static>(
+        &self,
+        client_id: WebContentClientId,
+        context_ids: Vec<CompositorContextId>,
+        kept_until_painted: Rc<T>,
+    ) {
+        let Some(web_content) = self.web_content(client_id) else {
+            return;
+        };
+        let call = web_content
+            .connection()
+            .call_local(PaintContextsForScreenshot { context_ids }, move |_| {
+                drop(kept_until_painted);
+            });
+        if let Ok(call) = call {
+            self.schedule(
+                Timer::ClientPaintedLongEnough(client_id, call),
+                SCREENSHOT_PAINTING_LIMIT,
             );
         }
     }
 
-    /// Answers false where the end cannot be taken up.
-    #[must_use]
-    pub fn connect_web_content(&self, client_id: WebContentClientId, end: impl Into<TransportHandle>) -> bool {
-        let mut is_connected = false;
-        with_transport_handle_for_cpp(end.into(), |handle| {
-            // SAFETY: The host outlives this, and takes the handle over.
-            is_connected = unsafe { (self.ffi.connect_web_content)(self.ffi.host, client_id.0, handle) };
-        });
-        is_connected
+    pub fn client_painted_long_enough(&self, client_id: WebContentClientId, call: CallId) {
+        self.destroy_timers(|&timer| timer == Timer::ClientPaintedLongEnough(client_id, call));
+        if let Some(web_content) = self.web_content(client_id) {
+            web_content.connection().cancel_call(call);
+        }
+    }
+
+    pub fn set_render_clock_of_web_content(
+        &self,
+        client_id: WebContentClientId,
+        connection: Rc<RenderClockConnection>,
+    ) {
+        self.render_clocks.borrow_mut().insert(client_id, connection);
     }
 
     pub fn set_font_service(&self, message: SetFontService) {
@@ -325,18 +375,6 @@ impl Host {
         if let Some(render_clock) = self.render_clocks.borrow().get(&client_id) {
             render_clock.post(message);
         }
-    }
-
-    pub fn set_render_clock_of_web_content(
-        &self,
-        client_id: WebContentClientId,
-        connection: Rc<RenderClockConnection>,
-    ) {
-        self.render_clocks.borrow_mut().insert(client_id, connection);
-    }
-
-    pub fn forget_render_clock_of_web_content(&self, client_id: WebContentClientId) {
-        self.render_clocks.borrow_mut().remove(&client_id);
     }
 
     /// A message for a presentation that is gone is dropped.
@@ -433,30 +471,6 @@ impl Host {
 
     pub fn timer_of_number(&self, number: u64) -> Option<Timer> {
         self.timer_numbers.borrow().timer_of_number.get(&number).copied()
-    }
-
-    /// Drops `kept_until_painted` once the client has handed over the frames of the contexts, or no longer will.
-    pub fn paint_contexts_for_screenshot<T>(
-        &self,
-        client_id: WebContentClientId,
-        context_ids: &[u64],
-        kept_until_painted: Rc<T>,
-    ) {
-        unsafe extern "C" fn release<T>(kept: *mut c_void) {
-            // SAFETY: The host gives up the reference below.
-            drop(unsafe { Rc::from_raw(kept.cast_const().cast::<T>()) });
-        }
-        let kept = Rc::into_raw(kept_until_painted).cast_mut().cast();
-        // SAFETY: The host outlives this, and takes the reference over.
-        unsafe {
-            (self.ffi.paint_contexts_for_screenshot)(
-                self.ffi.host,
-                client_id.0,
-                ak::Span::new(context_ids),
-                kept,
-                release::<T>,
-            );
-        }
     }
 
     /// Answers which contexts draw the image.

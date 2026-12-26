@@ -138,13 +138,13 @@ impl CompositorCore {
 
         // From the first context of a branch that another process owns on down, each process paints the contexts it owns
         // there, the client's included. Above that point, the client paints its own once they have.
-        let mut contexts_by_painter: HashMap<WebContentClientId, Vec<u64>> = HashMap::new();
+        let mut contexts_by_painter: HashMap<WebContentClientId, Vec<CompositorContextId>> = HashMap::new();
         let mut to_visit = vec![(context_id, false)];
         while let Some((id, is_below_another_process)) = to_visit.pop() {
             let owner = self.contexts[&id].borrow().web_content_client_id();
             let is_painted_by_owner = is_below_another_process || owner != client;
             if is_painted_by_owner {
-                contexts_by_painter.entry(owner).or_default().push(id.0);
+                contexts_by_painter.entry(owner).or_default().push(id);
             }
             for (&child_id, child) in &self.contexts {
                 // A loop of contexts comes back to the one that the walk started from.
@@ -155,7 +155,7 @@ impl CompositorCore {
         }
         for (painter, context_ids) in contexts_by_painter {
             self.host
-                .paint_contexts_for_screenshot(painter, &context_ids, reply.clone());
+                .paint_contexts_for_screenshot(painter, context_ids, reply.clone());
         }
     }
 

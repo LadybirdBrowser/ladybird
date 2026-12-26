@@ -18,7 +18,7 @@ endpoint CompositorWebContentClient
     // The compositor has an image to decode, and no channel to the image decoder, or one whose decoder is gone.
     [RustSender] request_image_decoder_channel() =|
     // Answer once the frames have been handed to the compositor.
-    paint_contexts_for_screenshot(Vector<Web::CompositorContextId> context_ids) => async ()
+    [RustSender] paint_contexts_for_screenshot(Vector<Web::CompositorContextId> context_ids) => async ()
     [RustSender] did_lose_compositor() =|
     [RustSender] placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean) =|
 }

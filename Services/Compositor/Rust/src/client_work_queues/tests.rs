@@ -49,11 +49,11 @@ fn concurrent_submitters_keep_each_clients_jobs_in_order() {
                     let sequence = *next;
                     *next += 1;
                     let finished = finished.clone();
-                    queues.submit(client, move || {
+                    queues.submitter(client)(Box::new(move || {
                         thread::yield_now();
                         finished.send((index, sequence)).unwrap();
                         sequence
-                    });
+                    }));
                 }
             });
         }
@@ -165,10 +165,10 @@ fn forget_client_discards_queued_work_and_in_flight_results() {
     let queues = queues(1);
     let (started, running) = mpsc::channel();
     let (finish, resume) = mpsc::channel();
-    queues.submit(CLIENT, move || {
+    queues.submitter(CLIENT)(Box::new(move || {
         started.send(()).unwrap();
         resume.recv_timeout(TIMEOUT).unwrap();
-    });
+    }));
     running.recv_timeout(TIMEOUT).unwrap();
     queues.submit_detached(CLIENT, || panic!("forgotten job ran"));
     queues.forget_client(CLIENT);
