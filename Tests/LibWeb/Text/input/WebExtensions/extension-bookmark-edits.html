@@ -56,6 +56,27 @@
         println(`toolbar: ${await children(toolbar)}`);
         println(`folder: ${await children(parentId)}`);
 
+        const update = (node, changes) => call("update", node.id, changes);
+        const changed = await update(page, { title: "New title", url: "https://UPDATED.test/path#part" });
+        println(`updated: ${changed.title}, ${changed.url}, same id and date: ${changed.id === page.id && changed.dateAdded === page.dateAdded}`);
+        println(`onChanged: ${JSON.stringify(await event("onChanged", page.id))}`);
+        println(`onChanged: ${JSON.stringify(await event("onChanged", page.id))}`);
+        const renamed = await update(page, { title: "" });
+        println(`cleared title: "${renamed.title}", kept URL: ${renamed.url === changed.url}`);
+        println(`onChanged: ${JSON.stringify(await event("onChanged", page.id))}`);
+        await update(page, { url: renamed.url });
+        const renamedFolder = await update(folder, { title: "Articles" });
+        println(`renamed folder: ${renamedFolder.title}, onChanged: ${JSON.stringify(await event("onChanged", folder.id))}`);
+        await reject("missing item", "update", "missing", { title: "Missing" });
+        await reject("root folder", "update", toolbar, { title: "Changed" });
+        await reject("URL for folder", "update", parentId, { url: "https://example.test/" });
+        await reject("bad URL", "update", page.id, { url: "bad", title: "Wrong" });
+        await reject("empty changes", "update", page.id, {});
+        await reject("unexpected change", "update", page.id, { index: 0 });
+        const [stored] = await call("get", page.id);
+        println(`unchanged after invalid updates: ${same(stored, renamed)}`);
+        println(`redundant update: ${messages.some(message => message.event === "onChanged" && message.id === page.id)}`);
+
         await internals.unloadExtension(id);
     });
 </script>

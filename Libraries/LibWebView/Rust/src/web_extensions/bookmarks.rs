@@ -451,10 +451,25 @@ fn create(arguments: &[Value]) -> Result<Value, String> {
     Ok(json!({ "operation": "create", "parentId": parent, "index": index, "title": title, "url": url }))
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks/update
+fn update(arguments: &[Value]) -> Result<Value, String> {
+    let [Value::String(id), Value::Object(changes)] = arguments else {
+        return Err("bookmarks.update() takes an ID and a changes object".to_owned());
+    };
+    expect_properties(changes, &["title", "url"])?;
+    let title = optional_string(changes, "title")?;
+    let url = optional_string(changes, "url")?;
+    if title.is_none() && url.is_none() {
+        return Err("Expected a title or a URL".to_owned());
+    }
+    Ok(json!({ "operation": "update", "id": id, "title": title, "url": url }))
+}
+
 /// Checks a call before asking the UI for the bookmark tree. For a write, returns the edit to send instead.
 pub fn request(function: &str, arguments: &[Value]) -> Result<Option<Value>, String> {
     match function {
         "create" => return create(arguments).map(Some),
+        "update" => return update(arguments).map(Some),
         "getTree" => Ok(()),
         "getSubTree" | "getChildren" => id_argument(arguments).map(|_| ()),
         "get" => ids_of(arguments).map(|_| ()),

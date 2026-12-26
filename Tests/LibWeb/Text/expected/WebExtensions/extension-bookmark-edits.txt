@@ -15,3 +15,17 @@ root: rejected
 unexpected property: rejected
 toolbar: News, Other
 folder: First, Home, Nested
+updated: New title, https://updated.test/path#part, same id and date: true
+onChanged: {"title":"New title"}
+onChanged: {"url":"https://updated.test/path#part"}
+cleared title: "", kept URL: true
+onChanged: {"title":""}
+renamed folder: Articles, onChanged: {"title":"Articles"}
+missing item: rejected
+root folder: rejected
+URL for folder: rejected
+bad URL: rejected
+empty changes: rejected
+unexpected change: rejected
+unchanged after invalid updates: true
+redundant update: false
