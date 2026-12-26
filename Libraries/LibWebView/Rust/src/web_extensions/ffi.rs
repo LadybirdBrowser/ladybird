@@ -5787,6 +5787,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_sessions_recently_closed_result(
     extension: &mut FfiExtension,
+    model: &WindowModel,
     closed_tabs_json: FfiBytes,
     max_results: u64,
     ctx: *mut c_void,
@@ -5799,7 +5800,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_recently_closed_resul
             // SAFETY: The caller lends the bytes.
             let closed_tabs_json = unsafe { closed_tabs_json.to_string_lossy() };
             let FfiExtension { tabs, session_ids, .. } = extension;
-            sessions::recently_closed_result(&closed_tabs_json, max_results, session_ids, |url| {
+            sessions::recently_closed_result(&closed_tabs_json, max_results, session_ids, model.windows(), |url| {
                 tabs.sees_closed_tab_url(url)
             })
             .map(|result| result.to_string())
