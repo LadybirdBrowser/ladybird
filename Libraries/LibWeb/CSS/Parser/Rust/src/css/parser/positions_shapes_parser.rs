@@ -435,6 +435,11 @@ fn parse_border_radius_rect(
     {
         return None;
     }
+    // INTEROP: In -webkit-border-radius, Chromium and WebKit interpret two values without a slash
+    //          as the horizontal and vertical radii of every corner.
+    if horizontal.len() == 2 && vertical.is_empty() && context.is_parsing_property_named(b"-webkit-border-radius") {
+        vertical.push(horizontal.pop()?);
+    }
     let horizontal = expanded_four(&horizontal)?;
     let vertical = if vertical.is_empty() {
         horizontal.clone()
