@@ -1,0 +1,21 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/SelectItem.h>
+
+[ExistingCpp]
+struct Web::HTML::SelectItemOptionGroup {
+    Utf16String label;
+    Vector<Web::HTML::SelectItemOption> items;
+}
+
+[ExistingCpp]
+struct Web::HTML::SelectItemSeparator {
+}
+
+[ExistingCpp]
+struct Web::HTML::DataListSuggestion {
+    u32 id;
+    Utf16String value;
+    Utf16String label;
+    bool highlighted;
+}

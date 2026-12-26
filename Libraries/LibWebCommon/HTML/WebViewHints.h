@@ -9,8 +9,6 @@
 #include <AK/Optional.h>
 #include <AK/Types.h>
 #include <LibGfx/Size.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/PixelUnits.h>
 
@@ -33,18 +31,4 @@ struct WebViewHints {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::PictureInPictureWindowHints const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::PictureInPictureWindowHints> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::WebViewHints const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::WebViewHints> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/WebViewHintsCodecs.h>

@@ -1,0 +1,14 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Clipboard/SystemClipboard.h>
+
+[ExistingCpp]
+struct Web::Clipboard::SystemClipboardRepresentation {
+    String name;
+    Variant<ByteString, Web::HTML::SelectedFile> data;
+}
+
+[ExistingCpp]
+struct Web::Clipboard::SystemClipboardItem {
+    Vector<Web::Clipboard::SystemClipboardRepresentation> system_clipboard_representations;
+}

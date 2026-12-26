@@ -1,0 +1,15 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/NotificationsAPI/NotificationData.h>
+
+[ExistingCpp]
+struct Web::NotificationsAPI::NotificationData {
+    Utf16String title;
+    Utf16String body;
+    Utf16String tag;
+    Utf16String language;
+    Web::Bindings::NotificationDirection direction;
+    Optional<bool> silent;
+    bool require_interaction;
+    bool renotify;
+}

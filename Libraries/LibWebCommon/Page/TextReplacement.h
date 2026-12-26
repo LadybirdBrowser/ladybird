@@ -8,8 +8,6 @@
 
 #include <AK/Types.h>
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web {
 
@@ -22,12 +20,4 @@ struct TextReplacement {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TextReplacement const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::TextReplacement> decode(Decoder&);
-
-}
+#include <LibWebCommon/Page/TextReplacementCodecs.h>

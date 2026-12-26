@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Page/SpellingError.h>
+
+[ExistingCpp]
+struct Web::SpellingError {
+    u32 offset;
+    u32 length;
+}

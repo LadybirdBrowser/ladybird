@@ -1,0 +1,18 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/FileFilter.h>
+
+[ExistingCpp]
+struct Web::HTML::FileFilter::MimeType {
+    Utf16String value;
+}
+
+[ExistingCpp]
+struct Web::HTML::FileFilter::Extension {
+    Utf16String value;
+}
+
+[ExistingCpp]
+struct Web::HTML::FileFilter {
+    Vector<Web::HTML::FileFilter::FilterType> filters;
+}
