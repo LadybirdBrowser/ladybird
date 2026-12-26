@@ -35,7 +35,7 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, CreateRemoteLayer,
     CreateRemoteLayerResponse, DestroyRemoteLayer, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
     SetDisplayMetadata, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays,
-    SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
+    SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -52,20 +52,21 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse, GetPlaceholderCanvasPixels,
     GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse,
     InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState,
-    PresentFrame, RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply,
-    ReadBackCanvas2dPixels, ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot,
-    ReleaseVideoFrameHold, RemoveVideoSink, RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse,
-    RouteFirstWheelStepForTesting, RouteFirstWheelStepForTestingResponse, ScrollStateForTesting,
-    ScrollStateForTestingResponse, SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime,
-    SetParentContext, ShowDragImage, StillImagePixelsForTesting, StillImagePixelsForTestingResponse,
-    StillImagesAwaitPixelsForTesting, StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture,
-    StopPresentingToClient, TakeInputTraceForTesting, TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates,
-    TakePendingAsyncScrollUpdatesResponse, TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse,
-    UpdateCanvas2dStream, UpdateDisplayList, UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer,
-    WebglCommands, WebglCommandsFromSharedBuffer, WebglDrainCommandBuffer, WebglDrainCommandBufferResponse,
-    WebglPresentCanvas, WebglReadBackDrawingBuffer, WebglReadBackDrawingBufferResponse, WebglReadBufferSubData,
-    WebglReadBufferSubDataResponse, WebglReadPixels, WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall,
-    WebglSyncCallResponse, WheelEventCanceled, WheelEventLetThrough, WheelEventLetThroughResponse,
+    PrepareRemoteDescendantsForScreenshot, PrepareRemoteDescendantsForScreenshotResponse, PresentFrame,
+    RasterizeDisplayList, RasterizeDisplayListResponse, RasterizeDisplayListWithoutReply, ReadBackCanvas2dPixels,
+    ReadBackCanvas2dPixelsResponse, ReleasePlaceholderCanvas, ReleaseSnapshot, ReleaseVideoFrameHold, RemoveVideoSink,
+    RequestRenderingOpportunity, ReserveCanvasIds, ReserveCanvasIdsResponse, RouteFirstWheelStepForTesting,
+    RouteFirstWheelStepForTestingResponse, ScreenshotFrameReady, ScrollStateForTesting, ScrollStateForTestingResponse,
+    SetDelayBeforeDecodingStillImagesSmallerForTesting, SetImageAnimationStartTime, SetParentContext, ShowDragImage,
+    StillImagePixelsForTesting, StillImagePixelsForTestingResponse, StillImagesAwaitPixelsForTesting,
+    StillImagesAwaitPixelsForTestingResponse, StopCanvasCapture, StopPresentingToClient, TakeInputTraceForTesting,
+    TakeInputTraceForTestingResponse, TakePendingAsyncScrollUpdates, TakePendingAsyncScrollUpdatesResponse,
+    TakeWheelEventFromMainThread, TakeWheelEventFromMainThreadResponse, UpdateCanvas2dStream, UpdateDisplayList,
+    UpdateScrollState, UpdateVisualContextTree, WebglClearDrawingBuffer, WebglCommands, WebglCommandsFromSharedBuffer,
+    WebglDrainCommandBuffer, WebglDrainCommandBufferResponse, WebglPresentCanvas, WebglReadBackDrawingBuffer,
+    WebglReadBackDrawingBufferResponse, WebglReadBufferSubData, WebglReadBufferSubDataResponse, WebglReadPixels,
+    WebglReadPixelsResponse, WebglSetCommandBuffer, WebglSyncCall, WebglSyncCallResponse, WheelEventCanceled,
+    WheelEventLetThrough, WheelEventLetThroughResponse,
 };
 use libcompositing_rust::ipc_types::render_clock_server::messages::{
     RequestClockTick, RequestWorkerDisplayTick, RequestWorkerDisplayTickResponse,
@@ -1354,6 +1355,25 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         }
         Ok(())
     }
+
+    fn prepare_remote_descendants_for_screenshot(
+        &mut self,
+        message: PrepareRemoteDescendantsForScreenshot,
+        reply: libipc_rust::Reply<PrepareRemoteDescendantsForScreenshotResponse>,
+    ) -> Result<(), Misbehavior> {
+        self.core.prepare_remote_descendants_for_screenshot(
+            self.client_id,
+            message.request_id,
+            message.context_id,
+            reply,
+        );
+        Ok(())
+    }
+
+    fn screenshot_frame_ready(&mut self, message: ScreenshotFrameReady) -> Result<(), Misbehavior> {
+        self.core.screenshot_frame_ready(self.client_id, message, self.now);
+        Ok(())
+    }
 }
 
 impl render_clock_server::Stub for MessagesFromWebContent<'_> {
@@ -1472,6 +1492,16 @@ pub struct MessagesFromControl<'a> {
 }
 
 impl compositor_control_server::Stub for MessagesFromControl<'_> {
+    fn take_screenshot(
+        &mut self,
+        message: TakeScreenshot,
+        reply: libipc_rust::Reply<TakeScreenshotResponse>,
+    ) -> Result<(), Misbehavior> {
+        let client = WebContentClientId(message.web_content_connection_id as u64);
+        self.core.request_screenshot(client, message.request_id, reply);
+        Ok(())
+    }
+
     fn create_remote_layer(&mut self, message: CreateRemoteLayer) -> Result<CreateRemoteLayerResponse, Misbehavior> {
         let host_handle = self
             .core

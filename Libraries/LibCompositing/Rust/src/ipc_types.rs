@@ -15,7 +15,7 @@ use crate::display_list::chunks::ChunkId;
 use crate::display_list::commands::{CanvasId, CompositorContextId, ImageFrameResourceId, UniqueNodeId};
 use crate::display_list::storage::PackedChunkSize;
 use crate::visual_context::VisualContextTree;
-use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
+use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File};
 use std::sync::Arc;
 
 pub type Web_CompositorContextId = CompositorContextId;
@@ -38,6 +38,22 @@ pub type Compositing_ScrollStateSnapshot = crate::scrolling::ScrollStateSnapshot
 pub type Compositing_DisplayList = SharedDisplayList;
 pub type Compositing_VideoFramePresentationPage = crate::video_frame_presentation_page::VideoFramePresentationPage;
 pub type Media_VideoSinkHandle = crate::display_list::commands::VideoSinkHandle;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Encode, Decode)]
+pub struct Compositing_ScreenshotRequestId(pub u64);
+
+/// Goes as whether it is valid, and as a bitmap if it is.
+pub type Gfx_ShareableBitmap = Option<SharedBitmap>;
+
+#[derive(Debug, Encode, Decode)]
+pub struct SharedBitmap {
+    pub pixels: File,
+    pub size: Gfx_IntSize,
+    /// The number of a `Gfx::BitmapFormat`.
+    pub format: u32,
+    /// The number of a `Gfx::AlphaType`.
+    pub alpha_type: u32,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Web_DevicePixelPoint {

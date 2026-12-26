@@ -91,14 +91,6 @@ public:
     IPC::RawMessage::OutcomeInRust handle_message_from_render_clock(WebContentClientId, IPC::RawMessage&);
     void did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval);
     void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility);
-    // A screenshot for the Browser of a context of the client, which names the context and area once it has handed over
-    // their frames.
-    void request_screenshot(Compositing::ScreenshotRequestId, ConnectionFromWebContent& client, IPC::Reply<Optional<Gfx::ShareableBitmap>>);
-    // Has each process that owns a descendant of the context in another process paint it, along with whatever lies below
-    // it, and tells the client once every one of them has handed over its frames, or gone away. Only a screenshot that
-    // the Browser asked the client for, of a context the client owns, has them paint.
-    void prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId, Web::CompositorContextId, IPC::Reply<>);
-    void screenshot_frame_ready(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId, Web::CompositorContextId, Gfx::IntSize, Gfx::IntPoint origin);
     Optional<Gfx::ShareableBitmap> take_frame_snapshot(Web::CompositorContextId);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
@@ -187,21 +179,6 @@ private:
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 
-    // The context and area of a screenshot, as named by the client the Browser asked for it.
-    struct ScreenshotFrame {
-        WebContentClientId client;
-        Compositing::ScreenshotRequestId request_id;
-        Web::CompositorContextId context_id;
-        Gfx::IntSize size;
-        Gfx::IntPoint origin;
-    };
-    void take_screenshot_of_frame(ScreenshotFrame);
-    void cancel_screenshot(Compositing::ScreenshotRequestId);
-    void finish_screenshot(Compositing::ScreenshotRequestId, Optional<Gfx::ShareableBitmap>);
-    HashMap<Compositing::ScreenshotRequestId, IPC::Reply<Optional<Gfx::ShareableBitmap>>> m_screenshot_replies;
-    // The screenshots waiting for their clients to name their frames.
-    HashMap<Compositing::ScreenshotRequestId, WebContentClientId> m_requested_screenshots;
-    u64 m_next_web_content_client_id { 1 };
     HashMap<WebContentClientId, ConnectionFromWebContent*> m_web_content_clients;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
 
@@ -218,20 +195,6 @@ private:
 
     u64 m_next_presentation_id { 1 };
     HashMap<PresentationId, ConnectionFromPresentation*> m_presentations_by_id;
-
-    // A screenshot that waits for the video sinks it draws to catch up to their clocks, ticking or not, and for the still
-    // images it draws to be decoded.
-    struct PendingScreenshot {
-        ScreenshotFrame frame;
-        Gfx::ShareableBitmap target_bitmap;
-        MonotonicTime waits_since;
-        RefPtr<Core::Timer> deadline;
-    };
-    void paint_screenshots_whose_content_is_ready();
-    void paint_pending_screenshot(u64 screenshot_id);
-    HashMap<u64, PendingScreenshot> m_pending_screenshots;
-    bool m_screenshot_check_is_scheduled { false };
-    u64 m_next_pending_screenshot_id { 1 };
 
     RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
 

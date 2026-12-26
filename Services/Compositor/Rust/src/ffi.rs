@@ -18,7 +18,7 @@ use crate::host::{
 use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use crate::surfaces::painting_surface::PaintingSurface;
-use ak::time::{Duration, MonotonicTime};
+use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility, compositor_control_server, compositor_presentation_server,
@@ -26,7 +26,7 @@ use libcompositing_rust::ipc_types::{
 };
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{FloatRect, IntPoint, IntSize};
+use libgfx_rust::{FloatRect, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
 use std::ffi::c_void;
@@ -97,20 +97,6 @@ pub extern "C" fn compositor_core_create_context(
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_destroy_context(core: &mut CompositorCore, context_id: u64, now_nanoseconds: i64) {
     core.destroy_context(CompositorContextId(context_id), time(now_nanoseconds));
-}
-
-/// Answers whether the context is nested in another, which is written through `parent_context_id`.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_parent_context(
-    core: &CompositorCore,
-    context_id: u64,
-    parent_context_id: &mut u64,
-) -> bool {
-    let Some(parent) = core.parent_context(CompositorContextId(context_id)) else {
-        return false;
-    };
-    *parent_context_id = parent.0;
-    true
 }
 
 /// Answers whether the context is bound to a presentation, which is written through `presentation_id`.
@@ -194,29 +180,6 @@ pub extern "C" fn compositor_core_gpu_work_finished(core: &CompositorCore, token
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_frame_ready_for_hand_off(core: &CompositorCore, token: u64, now_nanoseconds: i64) {
     core.frame_ready_for_hand_off(token, time(now_nanoseconds));
-}
-
-/// Paints a screenshot of the context into the surface, answering false for a context with nothing to paint yet.
-///
-/// # Safety
-///
-/// `surface` must be a live surface.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_paint_screenshot(
-    core: &CompositorCore,
-    context_id: u64,
-    surface: *const PaintingSurface,
-    origin_x: i32,
-    origin_y: i32,
-    now_nanoseconds: i64,
-) -> bool {
-    // SAFETY: The caller lends a live surface, which the painting holds while it lasts.
-    let surface = unsafe { PaintingSurface::retained_from_ffi(surface) };
-    let origin = IntPoint {
-        x: origin_x,
-        y: origin_y,
-    };
-    core.paint_screenshot(CompositorContextId(context_id), &surface, origin, time(now_nanoseconds))
 }
 
 /// The surface that holds the frame on screen as a whole, with one reference that the caller takes over, and the size
@@ -446,6 +409,7 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
     core.forget_canvases_of_client(client);
     core.forget_snapshots_of_client(client);
     core.forget_video_sinks_of_client(client);
+    core.fail_screenshots_of_client(client);
 }
 
 /// Takes over the presentation-client end of the video presentation channel of the client.
@@ -500,30 +464,6 @@ pub unsafe extern "C" fn compositor_core_connect_image_decoder(
     });
     // SAFETY: The caller passes the core, which is alive.
     unsafe { &*core }.connect_image_decoder(client, transport, event_receiver);
-}
-
-/// How many nanoseconds longer a screenshot of the context, which has waited for the ones given, waits for what it draws to be
-/// ready, or 0 if it does not. The caller numbers its screenshots, and tells of the end of each.
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_time_left_to_wait_for_screenshot(
-    core: &CompositorCore,
-    screenshot_id: u64,
-    context_id: u64,
-    waited_nanoseconds: i64,
-    now_nanoseconds: i64,
-) -> i64 {
-    core.time_left_to_wait_for_screenshot(
-        screenshot_id,
-        CompositorContextId(context_id),
-        Duration::from_nanoseconds(waited_nanoseconds),
-        time(now_nanoseconds),
-    )
-    .to_nanoseconds()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_screenshot_no_longer_waits(core: &CompositorCore, screenshot_id: u64) {
-    core.screenshot_no_longer_waits(screenshot_id);
 }
 
 /// The rect of the drag image that the client shows over the outermost context that the context is nested in, and its

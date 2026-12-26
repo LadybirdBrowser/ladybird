@@ -1076,7 +1076,14 @@ mod tests {
         _: unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
     ) {
     }
-    unsafe extern "C" fn screenshots_may_be_ready(_: *mut c_void) {}
+    unsafe extern "C" fn paint_contexts_for_screenshot(
+        _: *mut c_void,
+        _: u64,
+        _: ak::Span<'_, u64>,
+        _: *mut c_void,
+        _: unsafe extern "C" fn(*mut c_void),
+    ) {
+    }
     unsafe extern "C" fn replace_pixels_of_image(
         _: *mut c_void,
         _: u64,
@@ -1114,7 +1121,7 @@ mod tests {
                     cancel_timer,
                     destroy_timer,
                     shape_overlay_label,
-                    screenshots_may_be_ready,
+                    paint_contexts_for_screenshot,
                     replace_pixels_of_image,
                 })
             };

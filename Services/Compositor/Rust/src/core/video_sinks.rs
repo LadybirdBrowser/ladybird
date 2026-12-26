@@ -14,6 +14,7 @@ use crate::video_frame_holds::VideoFrameHolds;
 use crate::video_presentation::{EffectReceiver, HostedClient};
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::{CompositorContextId, VideoSinkHandle};
+use libcompositing_rust::ipc_types::Compositing_ScreenshotRequestId as ScreenshotRequestId;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::BringVideoSinkUpToDateResponse;
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::video_frame_presentation_page::VideoFramePresentationPage;
@@ -25,17 +26,11 @@ use libmedia_rust::video_presentation::video_presentation_client_connection::{
 };
 use libmedia_rust::video_sink_handle::VideoSinkHandle as MediaVideoSinkHandle;
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
-/// How long a screenshot waits for the video sinks it draws to catch up to their clocks, after which it shows the frames they
-/// have.
-const SCREENSHOT_VIDEO_SINK_LIMIT: Duration = Duration::from_seconds(2);
-/// How long it waits for the still images it draws to be decoded, after which it goes without those that are not.
-const SCREENSHOT_STILL_IMAGE_LIMIT: Duration = Duration::from_seconds(10);
 
 #[derive(Default)]
 struct VideoSinkState {
@@ -72,7 +67,7 @@ impl VideoSinksOfClient {
     }
 }
 
-type VideoSinkOfClient = (WebContentClientId, VideoSinkHandle);
+pub(super) type VideoSinkOfClient = (WebContentClientId, VideoSinkHandle);
 
 #[derive(Default)]
 pub struct VideoSinks {
@@ -80,7 +75,6 @@ pub struct VideoSinks {
     /// Each edge gets a sender ID that is unique in the process, which tells the surfaces of its frames apart.
     last_sender_id: Arc<AtomicU64>,
     update_of_unpainted_sinks_is_scheduled: Cell<bool>,
-    sinks_caught_up_for_screenshots: RefCell<HashMap<u64, HashSet<VideoSinkOfClient>>>,
 }
 
 impl VideoSinks {
@@ -157,7 +151,7 @@ impl CompositorCore {
         if let Some(reply) = removed_state.and_then(|state| state.up_to_date_reply) {
             reply.send(BringVideoSinkUpToDateResponse {});
         }
-        self.host.screenshots_may_be_ready();
+        self.check_waiting_screenshots_soon();
     }
 
     pub fn forget_video_sinks_of_client(&self, client: WebContentClientId) {
@@ -284,7 +278,7 @@ impl CompositorCore {
 
     fn publish_video_sink_freshness(&self, client: WebContentClientId, handle: VideoSinkHandle) {
         // Whatever changed the sink's frame may also have finished a screenshot's wait for it.
-        self.host.screenshots_may_be_ready();
+        self.check_waiting_screenshots_soon();
 
         let reply = {
             let mut clients = self.video_sinks.clients.borrow_mut();
@@ -426,39 +420,15 @@ impl CompositorCore {
         }
     }
 
-    /// How much longer a screenshot of the context that has waited for `waited` waits for what it draws to be ready, which it
-    /// does not where the answer is zero.
-    pub fn time_left_to_wait_for_screenshot(
-        &self,
-        screenshot_id: u64,
-        context_id: CompositorContextId,
-        waited: Duration,
-        now: MonotonicTime,
-    ) -> Duration {
-        self.keep_still_images_for_screenshot(screenshot_id, context_id);
-        if waited < SCREENSHOT_VIDEO_SINK_LIMIT
-            && !self.catch_up_video_sinks_for_screenshot(screenshot_id, context_id, now)
-        {
-            return SCREENSHOT_VIDEO_SINK_LIMIT - waited;
-        }
-        if waited < SCREENSHOT_STILL_IMAGE_LIMIT && self.still_images_of_screenshot_await_pixels(context_id) {
-            return SCREENSHOT_STILL_IMAGE_LIMIT - waited;
-        }
-        Duration::zero()
-    }
-
     /// Has the video sinks that a screenshot of the context draws catch up to their clocks, ticking or not, and answers
     /// whether all of them have. The sinks are those that the context and the contexts nested in it draw now, which can
-    /// change while the screenshot waits. Each is caught up once, as a sink that isn't ticking falls behind its clock
-    /// again as soon as it plays on.
-    fn catch_up_video_sinks_for_screenshot(
+    /// change while the screenshot waits.
+    pub(super) fn catch_up_video_sinks_for_screenshot(
         &self,
-        screenshot_id: u64,
+        request_id: ScreenshotRequestId,
         context_id: CompositorContextId,
         now: MonotonicTime,
     ) -> bool {
-        let _entered = self.enter();
-
         let mut drawn_sinks: HashMap<VideoSinkOfClient, VideoPresentationSink> = HashMap::new();
         for (&id, context) in &self.contexts {
             if id != context_id && !self.is_nested_in(context_id, context) {
@@ -479,31 +449,15 @@ impl CompositorCore {
         }
         for (&(client, handle), sink) in &drawn_sinks {
             // A sink found before its ticking was decided is caught up once it can be.
-            let is_caught_up_now = sink.ticking_is_decided()
-                && self
-                    .video_sinks
-                    .sinks_caught_up_for_screenshots
-                    .borrow_mut()
-                    .entry(screenshot_id)
-                    .or_default()
-                    .insert((client, handle));
+            let is_caught_up_now =
+                sink.ticking_is_decided() && self.sink_is_first_caught_up_for_screenshot(request_id, (client, handle));
             if is_caught_up_now && !sink.frame_is_up_to_date() {
                 for effect in sink.catch_up_to_clock() {
                     self.apply_video_sink_effect(client, handle, effect, now);
                 }
             }
         }
-        self.finish_entry(now);
         // A catch-up that waits for data keeps the last frame shown until the data arrives, so it is not waited for.
         drawn_sinks.values().all(|sink| !sink.is_catching_up())
-    }
-
-    /// The screenshot is about to be painted, or was cancelled.
-    pub fn screenshot_no_longer_waits(&self, screenshot_id: u64) {
-        self.video_sinks
-            .sinks_caught_up_for_screenshots
-            .borrow_mut()
-            .remove(&screenshot_id);
-        self.no_longer_keep_still_images_for_screenshot(screenshot_id);
     }
 }

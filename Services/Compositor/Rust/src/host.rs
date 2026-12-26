@@ -18,6 +18,7 @@ use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct WebContentClientId(pub u64);
@@ -106,6 +107,9 @@ pub enum Timer {
     StillImagesAreDue,
     /// An animated image moves on to another frame, or has other frames decoded.
     AnimatedImagesAreDue,
+    ScreenshotsMayBeReady,
+    /// A screenshot goes ahead without what it waited for.
+    ScreenshotWaitedLongEnough,
 }
 
 // The host knows a timer by a number of its own, which stays the same for as long as the timer exists.
@@ -205,8 +209,11 @@ pub struct FfiCompositorCoreHost {
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiOverlayLabel<'_>),
     ),
-    /// Has the host look, on a later turn, for screenshots that no longer wait for what they draw.
-    pub screenshots_may_be_ready: unsafe extern "C" fn(*mut c_void),
+    /// Has a client paint contexts of its own for a screenshot. Arguments: the client, the contexts, each after the one it
+    /// is nested in, and what the host keeps until the client has handed over their frames, or no longer will, and then
+    /// hands to the function given.
+    pub paint_contexts_for_screenshot:
+        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>, *mut c_void, unsafe extern "C" fn(*mut c_void)),
     /// Arguments: the client, the id of an image it registered, the `Gfx::DecodedImageFrame` that the image now shows, or null
     /// for none, whether to forget what was made from the pixels that it had, and what receives the ids of the contexts that
     /// draw the image.
@@ -353,9 +360,28 @@ impl Host {
         self.timer_numbers.borrow().timer_of_number.get(&number).copied()
     }
 
-    pub fn screenshots_may_be_ready(&self) {
-        // SAFETY: The host outlives this.
-        unsafe { (self.ffi.screenshots_may_be_ready)(self.ffi.host) };
+    /// Drops `kept_until_painted` once the client has handed over the frames of the contexts, or no longer will.
+    pub fn paint_contexts_for_screenshot<T>(
+        &self,
+        client_id: WebContentClientId,
+        context_ids: &[u64],
+        kept_until_painted: Rc<T>,
+    ) {
+        unsafe extern "C" fn release<T>(kept: *mut c_void) {
+            // SAFETY: The host gives up the reference below.
+            drop(unsafe { Rc::from_raw(kept.cast_const().cast::<T>()) });
+        }
+        let kept = Rc::into_raw(kept_until_painted).cast_mut().cast();
+        // SAFETY: The host outlives this, and takes the reference over.
+        unsafe {
+            (self.ffi.paint_contexts_for_screenshot)(
+                self.ffi.host,
+                client_id.0,
+                ak::Span::new(context_ids),
+                kept,
+                release::<T>,
+            );
+        }
     }
 
     /// Answers which contexts draw the image.

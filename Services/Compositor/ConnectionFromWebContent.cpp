@@ -163,14 +163,4 @@ Messages::CompositorWebContentServer::DragImageForTestingResponse ConnectionFrom
     return { rect, pixel_color };
 }
 
-void ConnectionFromWebContent::prepare_remote_descendants_for_screenshot(Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, IPC::Reply<> reply)
-{
-    m_compositor_state->prepare_remote_descendants_for_screenshot(*this, request_id, context_id, move(reply));
-}
-
-void ConnectionFromWebContent::screenshot_frame_ready(Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, Gfx::IntSize size, Gfx::IntPoint origin)
-{
-    m_compositor_state->screenshot_frame_ready(*this, request_id, context_id, size, origin);
-}
-
 }

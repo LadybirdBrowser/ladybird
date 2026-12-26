@@ -1,0 +1,296 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The screenshots that the Browser asks for. The WebContent process it asks one of names the context and the area that the
+//! screenshot shows, once it has handed over their frames. The screenshot then waits until what it draws is ready.
+
+use super::video_sinks::VideoSinkOfClient;
+use super::{CompositorCore, ContextOwnerCheckResult};
+use crate::host::{Timer, WebContentClientId};
+use ak::time::{Duration, MonotonicTime};
+use libcompositing_rust::ipc_types::compositor_control_server::messages::TakeScreenshotResponse;
+use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
+    PrepareRemoteDescendantsForScreenshotResponse, ScreenshotFrameReady,
+};
+use libcompositing_rust::ipc_types::{Compositing_ScreenshotRequestId as ScreenshotRequestId, SharedBitmap};
+use libcompositing_rust::scrolling::CompositorContextId;
+use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libgfx_rust::{IntPoint, IntSize};
+use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat};
+use libipc_rust::Reply;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+/// `Web::maximum_screenshot_dimension`.
+const MAXIMUM_SCREENSHOT_LENGTH: i32 = 16384;
+
+/// How long a screenshot waits for the video sinks it draws to catch up to their clocks, after which it shows the frames they
+/// have.
+const VIDEO_SINK_LIMIT: Duration = Duration::from_seconds(2);
+/// How long it waits for the still images it draws to be decoded, after which it goes without those that are not.
+const STILL_IMAGE_LIMIT: Duration = Duration::from_seconds(10);
+
+pub(super) struct Screenshot {
+    client: WebContentClientId,
+    reply: Reply<TakeScreenshotResponse>,
+    /// None until the client names it.
+    frame: Option<ScreenshotFrame>,
+}
+
+struct ScreenshotFrame {
+    context_id: CompositorContextId,
+    size: IntSize,
+    origin: IntPoint,
+    waits_since: MonotonicTime,
+    /// Each sink is caught up once, as one that isn't ticking falls behind its clock again as soon as it plays on.
+    sinks_caught_up: HashSet<VideoSinkOfClient>,
+}
+
+/// The reply to a client that waits for other processes, which goes once none of them holds this any longer.
+struct ReplyOncePainted(Option<Reply<PrepareRemoteDescendantsForScreenshotResponse>>);
+
+impl Drop for ReplyOncePainted {
+    fn drop(&mut self) {
+        if let Some(reply) = self.0.take() {
+            reply.send(PrepareRemoteDescendantsForScreenshotResponse);
+        }
+    }
+}
+
+fn is_valid_size(size: IntSize) -> bool {
+    let is_valid_length = |length| (1..=MAXIMUM_SCREENSHOT_LENGTH).contains(&length);
+    is_valid_length(size.width) && is_valid_length(size.height)
+}
+
+impl CompositorCore {
+    pub(super) fn request_screenshot(
+        &self,
+        client: WebContentClientId,
+        request_id: ScreenshotRequestId,
+        reply: Reply<TakeScreenshotResponse>,
+    ) {
+        // NB: The Browser waits on for a request that is let go of, so every screenshot that fails is answered.
+        if !self.display_list_chunk_stores.has_client(client) {
+            reply.send(TakeScreenshotResponse { screenshot: None });
+            return;
+        }
+        let core: *const Self = self;
+        reply.on_cancelled_local(move || {
+            // SAFETY: The process ends with the connection of the Browser, so the core is there for all its requests.
+            unsafe { &*core }.fail_screenshot(request_id);
+        });
+        let screenshot = Screenshot {
+            client,
+            reply,
+            frame: None,
+        };
+        // The Browser asks for each screenshot once, and again only of a Compositor that has replaced the one it asked.
+        let replaced = self.screenshots.borrow_mut().insert(request_id, screenshot);
+        assert!(replaced.is_none());
+    }
+
+    fn client_is_to_name_frame_of_screenshot(
+        &self,
+        client: WebContentClientId,
+        request_id: ScreenshotRequestId,
+    ) -> bool {
+        let screenshots = self.screenshots.borrow();
+        let screenshot = screenshots.get(&request_id);
+        screenshot.is_some_and(|screenshot| screenshot.client == client && screenshot.frame.is_none())
+    }
+
+    /// Has each process that owns a descendant of the context in another process paint it, along with whatever lies below
+    /// it, and tells the client once every one of them has handed over its frames, or gone away.
+    pub(super) fn prepare_remote_descendants_for_screenshot(
+        &self,
+        client: WebContentClientId,
+        request_id: ScreenshotRequestId,
+        context_id: CompositorContextId,
+        reply: Reply<PrepareRemoteDescendantsForScreenshotResponse>,
+    ) {
+        let reply = Rc::new(ReplyOncePainted(Some(reply)));
+        if !self.client_is_to_name_frame_of_screenshot(client, request_id)
+            || self.check_context_owner(context_id, client) != ContextOwnerCheckResult::OwnedByClient
+        {
+            return;
+        }
+
+        // From the first context of a branch that another process owns on down, each process paints the contexts it owns
+        // there, the client's included. Above that point, the client paints its own once they have.
+        let mut contexts_by_painter: HashMap<WebContentClientId, Vec<u64>> = HashMap::new();
+        let mut to_visit = vec![(context_id, false)];
+        while let Some((id, is_below_another_process)) = to_visit.pop() {
+            let owner = self.contexts[&id].borrow().web_content_client_id();
+            let is_painted_by_owner = is_below_another_process || owner != client;
+            if is_painted_by_owner {
+                contexts_by_painter.entry(owner).or_default().push(id.0);
+            }
+            for (&child_id, child) in &self.contexts {
+                // A loop of contexts comes back to the one that the walk started from.
+                if child_id != context_id && child.borrow().parent_context_id() == Some(id) {
+                    to_visit.push((child_id, is_painted_by_owner));
+                }
+            }
+        }
+        for (painter, context_ids) in contexts_by_painter {
+            self.host
+                .paint_contexts_for_screenshot(painter, &context_ids, reply.clone());
+        }
+    }
+
+    pub(super) fn screenshot_frame_ready(
+        &self,
+        client: WebContentClientId,
+        message: ScreenshotFrameReady,
+        now: MonotonicTime,
+    ) {
+        let ScreenshotFrameReady {
+            request_id,
+            context_id,
+            size,
+            origin,
+        } = message;
+        if !self.client_is_to_name_frame_of_screenshot(client, request_id) {
+            return;
+        }
+        if self.check_context_owner(context_id, client) != ContextOwnerCheckResult::OwnedByClient
+            || !is_valid_size(size)
+        {
+            self.fail_screenshot(request_id);
+            return;
+        }
+        if let Some(screenshot) = self.screenshots.borrow_mut().get_mut(&request_id) {
+            screenshot.frame = Some(ScreenshotFrame {
+                context_id,
+                size,
+                origin,
+                waits_since: now,
+                sinks_caught_up: HashSet::new(),
+            });
+        }
+        self.update_still_images_drawn_in_tree_of(context_id);
+        self.check_waiting_screenshots_soon();
+    }
+
+    /// The contexts that screenshots are to show once what they draw is ready.
+    pub(super) fn contexts_of_waiting_screenshots(&self) -> Vec<CompositorContextId> {
+        let screenshots = self.screenshots.borrow();
+        let frames = screenshots.values().filter_map(|screenshot| screenshot.frame.as_ref());
+        frames.map(|frame| frame.context_id).collect()
+    }
+
+    pub(super) fn sink_is_first_caught_up_for_screenshot(
+        &self,
+        request_id: ScreenshotRequestId,
+        sink: VideoSinkOfClient,
+    ) -> bool {
+        let mut screenshots = self.screenshots.borrow_mut();
+        let frame = screenshots.get_mut(&request_id).and_then(|it| it.frame.as_mut());
+        frame.is_some_and(|frame| frame.sinks_caught_up.insert(sink))
+    }
+
+    /// Painting may update the sinks, so it waits until whatever found them caught up is done with them.
+    pub(super) fn check_waiting_screenshots_soon(&self) {
+        if !self.contexts_of_waiting_screenshots().is_empty() {
+            self.host.schedule(Timer::ScreenshotsMayBeReady, Duration::zero());
+        }
+    }
+
+    pub(super) fn check_waiting_screenshots(&self, now: MonotonicTime) {
+        let waiting: Vec<_> = self
+            .screenshots
+            .borrow()
+            .iter()
+            .filter_map(|(&request_id, screenshot)| {
+                let frame = screenshot.frame.as_ref()?;
+                Some((request_id, frame.context_id, now - frame.waits_since))
+            })
+            .collect();
+        let (ready, waiting): (Vec<_>, Vec<_>) = waiting
+            .into_iter()
+            .map(|(request_id, context_id, waited)| {
+                let time_left = self.time_left_to_wait_for_screenshot(request_id, context_id, waited, now);
+                (request_id, time_left)
+            })
+            .partition(|(_, time_left)| time_left.is_zero());
+        if let Some(time_left) = waiting.into_iter().map(|(_, time_left)| time_left).min() {
+            self.host.schedule(Timer::ScreenshotWaitedLongEnough, time_left);
+        }
+        for (request_id, _) in ready {
+            let Some(screenshot) = self.screenshots.borrow_mut().remove(&request_id) else {
+                continue;
+            };
+            let frame = screenshot.frame.as_ref();
+            let picture = frame.and_then(|frame| self.paint_frame_of_screenshot(frame, now));
+            self.finish_screenshot(screenshot, picture);
+        }
+    }
+
+    fn time_left_to_wait_for_screenshot(
+        &self,
+        request_id: ScreenshotRequestId,
+        context_id: CompositorContextId,
+        waited: Duration,
+        now: MonotonicTime,
+    ) -> Duration {
+        if waited < VIDEO_SINK_LIMIT && !self.catch_up_video_sinks_for_screenshot(request_id, context_id, now) {
+            return VIDEO_SINK_LIMIT - waited;
+        }
+        if waited < STILL_IMAGE_LIMIT && self.still_images_of_screenshot_await_pixels(context_id) {
+            return STILL_IMAGE_LIMIT - waited;
+        }
+        Duration::zero()
+    }
+
+    fn paint_frame_of_screenshot(&self, frame: &ScreenshotFrame, now: MonotonicTime) -> Option<SharedBitmap> {
+        let (width, height) = (frame.size.width as usize, frame.size.height as usize);
+        let pixels = AnonymousBuffer::create(width * height * size_of::<u32>()).ok()?;
+        let surface = self
+            .raster
+            .create_surface_over_pixels(frame.size, pixels.map_read_write().ok()?);
+        if !self.paint_screenshot(frame.context_id, &surface, frame.origin, now) {
+            return None;
+        }
+        Some(SharedBitmap {
+            pixels: pixels.shared_memory?.1.into(),
+            size: frame.size,
+            format: BitmapFormat::BGRA8888 as u32,
+            alpha_type: AlphaType::Premultiplied as u32,
+        })
+    }
+
+    fn fail_screenshot(&self, request_id: ScreenshotRequestId) {
+        let screenshot = self.screenshots.borrow_mut().remove(&request_id);
+        if let Some(screenshot) = screenshot {
+            self.finish_screenshot(screenshot, None);
+        }
+    }
+
+    fn finish_screenshot(&self, screenshot: Screenshot, picture: Option<SharedBitmap>) {
+        // The images that the context draws may have kept their pixels only for the screenshot.
+        if let Some(frame) = screenshot.frame {
+            self.update_still_images_drawn_in_tree_of(frame.context_id);
+        }
+        screenshot.reply.send(TakeScreenshotResponse {
+            screenshot: picture.map(Some),
+        });
+    }
+
+    /// The client paints nothing more, and is told of nothing.
+    pub fn fail_screenshots_of_client(&self, client: WebContentClientId) {
+        let failed: Vec<_> = self
+            .screenshots
+            .borrow()
+            .iter()
+            .filter(|(_, screenshot)| screenshot.client == client)
+            .map(|(&request_id, _)| request_id)
+            .collect();
+        for request_id in failed {
+            self.fail_screenshot(request_id);
+        }
+        self.check_waiting_screenshots_soon();
+    }
+}

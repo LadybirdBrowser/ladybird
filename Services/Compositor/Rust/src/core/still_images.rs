@@ -347,8 +347,6 @@ pub(super) struct StillImages {
     clients: RefCell<HashMap<WebContentClientId, StillImagesOfClient>>,
     /// The contexts that may draw their images at another scale since the core last looked.
     contexts_painted: RefCell<HashSet<CompositorContextId>>,
-    /// The contexts that screenshots are to show, by the number of each screenshot.
-    contexts_of_waiting_screenshots: RefCell<HashMap<u64, CompositorContextId>>,
     /// When the timer of the images fires, if it runs.
     timer_deadline: Cell<Option<MonotonicTime>>,
 }
@@ -376,7 +374,7 @@ impl CompositorCore {
             images.start_decodes(client, &self.host, &self.image_decoders);
         }
         self.schedule_update_of_still_images();
-        self.host.screenshots_may_be_ready();
+        self.check_waiting_screenshots_soon();
     }
 
     fn schedule_update_of_still_images(&self) {
@@ -440,38 +438,16 @@ impl CompositorCore {
     }
 
     /// Whether the images that the display list of the context draws need their pixels. Those of a hidden context do not
-    /// once there is nothing left of its last frame, as it is painted anew when it is shown again.
+    /// once there is nothing left of its last frame, as it is painted anew when it is shown again, unless a screenshot
+    /// is to show the context.
     fn context_needs_pixels_of_images(&self, context_id: CompositorContextId) -> bool {
         let root = self.context_if_present(self.root_context_id_of(context_id));
         if !root.is_some_and(|root| root.borrow().released_surfaces_while_hidden()) {
             return true;
         }
-        let contexts_of_screenshots = self.still_images.contexts_of_waiting_screenshots.borrow();
-        contexts_of_screenshots
-            .values()
-            .any(|&context_of_screenshot| self.is_in_tree_of(context_of_screenshot, context_id))
-    }
-
-    /// Has the images that the screenshot shows decoded and keep their pixels, also when the context is hidden while the
-    /// screenshot waits for them.
-    pub(super) fn keep_still_images_for_screenshot(&self, screenshot_id: u64, context_id: CompositorContextId) {
-        let _entered = self.enter();
-
-        let contexts_of_screenshots = &self.still_images.contexts_of_waiting_screenshots;
-        let kept_already = contexts_of_screenshots.borrow_mut().insert(screenshot_id, context_id);
-        if kept_already.is_none() {
-            self.update_still_images_drawn_in_tree_of(context_id);
-        }
-    }
-
-    pub(super) fn no_longer_keep_still_images_for_screenshot(&self, screenshot_id: u64) {
-        let _entered = self.enter();
-
-        let contexts_of_screenshots = &self.still_images.contexts_of_waiting_screenshots;
-        let context_id = contexts_of_screenshots.borrow_mut().remove(&screenshot_id);
-        if let Some(context_id) = context_id {
-            self.update_still_images_drawn_in_tree_of(context_id);
-        }
+        self.contexts_of_waiting_screenshots()
+            .into_iter()
+            .any(|context_of_screenshot| self.is_in_tree_of(context_of_screenshot, context_id))
     }
 
     pub(super) fn update_still_images_drawn_by(&self, context_id: CompositorContextId) {
