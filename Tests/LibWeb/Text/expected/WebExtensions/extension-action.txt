@@ -46,6 +46,7 @@ other tab: "<base>/war/action-page.html?other"
 after navigation: ""
 after close: error: No tab with ID <id>
 options tabs: 1
+unexpected options argument: TypeError
 options page again in its tab: true
 options tabs: 1
 chrome.action: undefined, chrome.browserAction: undefined

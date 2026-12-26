@@ -2999,7 +2999,7 @@
         if (!isContentScript) {
             runtime.getPlatformInfo = runtimeFunction("getPlatformInfo", args => args);
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
-            runtime.openOptionsPage = runtimeFunction("openOptionsPage", () => []);
+            runtime.openOptionsPage = runtimeFunction("openOptionsPage", atMostArguments("runtime.openOptionsPage", 0));
             runtime.getContexts = stubFunction(takesCallbacks, atMostArguments("runtime.getContexts", 1, getContexts));
             runtime.onInstalled = onInstalled.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
@@ -3026,18 +3026,21 @@
             // NB: The Hub checks the URL, and opens it once the user removes the extension.
             // NB: The type is checked here, as serializing an object could turn it into a string. Lone surrogates become
             //     U+FFFD, as URL parsing does.
-            runtime.setUninstallURL = promiseFunction(takesCallbacks, args => {
-                const url = args[0] ?? "";
-                if (typeof url !== "string")
-                    return new PromiseConstructor((_, reject) =>
-                        reject(new TypeErrorConstructor("The URL is not a string"))
+            runtime.setUninstallURL = promiseFunction(
+                takesCallbacks,
+                atMostArguments("runtime.setUninstallURL", 1, args => {
+                    const url = args[0] ?? "";
+                    if (typeof url !== "string")
+                        return new PromiseConstructor((_, reject) =>
+                            reject(new TypeErrorConstructor("The URL is not a string"))
+                        );
+                    return call(
+                        PromisePrototypeThen,
+                        request("runtime", "setUninstallURL", [call(StringPrototypeToWellFormed, url)]),
+                        nothing
                     );
-                return call(
-                    PromisePrototypeThen,
-                    request("runtime", "setUninstallURL", [call(StringPrototypeToWellFormed, url)]),
-                    nothing
-                );
-            });
+                })
+            );
             if (bootstrap.nativeMessaging === true) {
                 runtime.connectNative = name => connectNative(name, isChrome);
                 runtime.sendNativeMessage = promiseFunction(takesCallbacks, args => sendNativeMessage(args, isChrome));
