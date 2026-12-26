@@ -21,6 +21,16 @@ File File::adopt_file(NonnullOwnPtr<Core::File> file)
 
 #if defined(AK_OS_WINDOWS)
 
+extern "C" Core::Handle::NativeType ipc_windows_create_immutable_file(ReadonlyBytes);
+
+ErrorOr<File> File::create_immutable(ReadonlyBytes bytes)
+{
+    auto* handle = ipc_windows_create_immutable_file(bytes);
+    if (!handle)
+        return Error::from_string_literal("Could not create an immutable file");
+    return adopt_handle(Core::Handle::adopt(handle));
+}
+
 File File::adopt_handle(Core::Handle handle)
 {
     return File(Attachment::from_handle(move(handle)));
