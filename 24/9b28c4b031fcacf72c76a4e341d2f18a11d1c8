@@ -1,0 +1,12 @@
+Ladybird computes the offsets of the pointer and mouse events of a hover
+before it dispatches them, from the layout the hit test used. A listener
+of an earlier event can have changed the page by then, so everything the
+computation asks for has to work with layout that’s known to be stale.
+
+Blink, WebKit, and Gecko compute an offset only when a script reads it.
+Blink’s MouseEvent::ComputeRelativePosition() and WebKit’s
+MouseRelatedEvent::computeRelativePosition() bring layout up to date
+first, and Gecko’s Event::GetOffsetCoords() flushes it — so in those
+engines, a stale layout is never read there, but the offset can differ
+from the one at the time of the hit test. That’s from reading their
+source. Ladybird’s offsets are unaffected by this change.
