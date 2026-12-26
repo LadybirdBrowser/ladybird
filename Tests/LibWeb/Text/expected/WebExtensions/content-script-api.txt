@@ -20,6 +20,11 @@ port and message from same document: true
 frame sender: url true, frameId true
 distinct documents: true
 new document after navigation: true
+missing message: true
+string tab ID: true
+misspelled frame: true
+Map as options: true
+extra options: true
 to the top frame: {"answer":"top","fromExtensionPage":true,"senderId":true,"senderDocumentId":"string","senderOrigin":true}
 to the frame: {"answer":"frame","fromExtensionPage":true,"senderId":true,"senderDocumentId":"string","senderOrigin":true}
 to the frame, only to frame 0: undefined

@@ -1889,6 +1889,15 @@
         return [target || null, args[1], null];
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
+    function tabMessageArguments(args) {
+        if (args.length < 2 || !NumberIsInteger(args[0]) || args[0] < 0)
+            throw new TypeErrorConstructor("Incorrect argument types for tabs.sendMessage.");
+        const options = args[2] ?? null;
+        if (options !== null) queryObject([options], "tabs.sendMessage", ["frameId", "documentId"], "options");
+        return [args[0], args[1], options];
+    }
+
     function isPlainObject(value) {
         return (
             value !== null && typeof value === "object" && call(ObjectPrototypeToString, value) === "[object Object]"
@@ -3896,7 +3905,11 @@
             ungroup: byTabId("ungroup", ungroupArguments, nothing, isChrome),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: (...args) => connectToTab(args, isChrome),
-            sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
+            sendMessage: messageFunction(
+                "tabs",
+                takesCallbacks,
+                atMostArguments("tabs.sendMessage", 3, tabMessageArguments)
+            ),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
