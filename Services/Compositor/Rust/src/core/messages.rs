@@ -599,7 +599,7 @@ impl MessagesFromWebContent<'_> {
     }
 }
 
-impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
+impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
     fn add_video_sink(&mut self, message: AddVideoSink) -> Result<(), Misbehavior> {
         self.core
             .add_video_sink(self.client_id, message.video_sink_handle, message.presentation_page);

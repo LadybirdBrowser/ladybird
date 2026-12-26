@@ -5,20 +5,20 @@
 
 endpoint CompositorWebContentClient
 {
-    [RustSender] mouse_event(u64 page_id, Web::MouseEvent event) =|
-    [RustSender] did_finish_keyboard_scroll(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll) =|
-    [RustSender] pinch_event(u64 page_id, Web::PinchEvent event) =|
-    [RustSender] request_rendering_update() =|
-    [RustSender] rendering_opportunity(Web::CompositorContextId context_id, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind) =|
-    [RustSender] async_scroll_updates(Web::CompositorContextId context_id, Compositing::PendingAsyncScrollUpdates updates) =|
+    mouse_event(u64 page_id, Web::MouseEvent event) =|
+    did_finish_keyboard_scroll(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll) =|
+    pinch_event(u64 page_id, Web::PinchEvent event) =|
+    request_rendering_update() =|
+    rendering_opportunity(Web::CompositorContextId context_id, i64 frame_time_nanoseconds, double frame_interval_milliseconds, double display_interval_milliseconds, Compositing::RenderingOpportunityFrameTime frame_time_kind) =|
+    async_scroll_updates(Web::CompositorContextId context_id, Compositing::PendingAsyncScrollUpdates updates) =|
     // A frame of a transform animation the compositor runs moved content under the pointer at rest, or away from it,
     // as of the frame's time.
-    [RustSender] animated_content_moved_under_pointer(Web::CompositorContextId context_id, i64 frame_time_nanoseconds) =|
-    [RustSender] overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility> visibilities) =|
+    animated_content_moved_under_pointer(Web::CompositorContextId context_id, i64 frame_time_nanoseconds) =|
+    overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility> visibilities) =|
     // The compositor has an image to decode, and no channel to the image decoder, or one whose decoder is gone.
-    [RustSender] request_image_decoder_channel() =|
+    request_image_decoder_channel() =|
     // Answer once the frames have been handed to the compositor.
-    [RustSender] paint_contexts_for_screenshot(Vector<Web::CompositorContextId> context_ids) => async ()
-    [RustSender] did_lose_compositor() =|
-    [RustSender] placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean) =|
+    paint_contexts_for_screenshot(Vector<Web::CompositorContextId> context_ids) => async ()
+    did_lose_compositor() =|
+    placeholder_canvas_committed(Compositing::CanvasId canvas_id, Gfx::IntSize size, bool origin_clean) =|
 }
