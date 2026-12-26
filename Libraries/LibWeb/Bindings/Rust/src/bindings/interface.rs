@@ -354,20 +354,7 @@ pub(crate) fn this_object(
     identifier: &str,
     check_type: SecurityCheckType,
 ) -> ThrowCompletionOr<(Gc<Object>, Gc<Realm>)> {
-    let mut this_value = vm.this_value();
-    if this_value.is_nullish() {
-        let current_realm = vm.current_realm().expect("a native function runs in a realm");
-        this_value = Value::from_object(current_realm.global_object());
-    }
-    if this_value.is_object() {
-        let object = this_value.as_object();
-        if is_host_instance_of(&object, wrapper_class) {
-            return Ok((object, object.shape().realm()));
-        }
-    }
-    // NB: This runs after the check above, which no Window passes.
-    perform_a_security_check(vm, this_value, identifier, check_type)?;
-    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&interface_name])
+    this_object_of_host_class(vm, wrapper_class, interface_name, identifier, check_type)
 }
 
 /// The object an attribute or an operation of an interface implemented in C++ runs on, if it is a wrapper of an object
@@ -392,9 +379,7 @@ pub(crate) fn this_cpp_object(
             return Ok((object, object.shape().realm()));
         }
     }
-    // NB: This runs after the check above, which no Window or Location object passes.
-    perform_a_security_check(vm, this_value, identifier, check_type)?;
-    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
+    this_is_no_object_of_the_interface(vm, this_value, name, identifier, check_type)
 }
 
 /// The wrapper that a member of an interface implemented in C++ runs on, if the this value is one of the host class, which
@@ -408,30 +393,49 @@ pub(crate) fn this_object_of_host_class(
     identifier: &str,
     check_type: SecurityCheckType,
 ) -> ThrowCompletionOr<(Gc<Object>, Gc<Realm>)> {
+    if let Some(object) = as_object_of_host_class(vm.this_value(), host_class) {
+        return Ok((object, object.shape().realm()));
+    }
+    this_object_of_host_class_slow_case(vm, host_class, name, identifier, check_type)
+}
+
+#[inline(always)]
+fn as_object_of_host_class(value: Value, host_class: &'static JSHostClass) -> Option<Gc<Object>> {
+    value
+        .is_object()
+        .then(|| value.as_object())
+        .filter(|object| is_host_instance_of(object, host_class))
+}
+
+#[inline(never)]
+fn this_object_of_host_class_slow_case(
+    vm: &Vm,
+    host_class: &'static JSHostClass,
+    name: &str,
+    identifier: &str,
+    check_type: SecurityCheckType,
+) -> ThrowCompletionOr<(Gc<Object>, Gc<Realm>)> {
     let mut this_value = vm.this_value();
     if this_value.is_nullish() {
         let current_realm = vm.current_realm().expect("a native function runs in a realm");
         this_value = Value::from_object(current_realm.global_object());
-    }
-    if this_value.is_object() {
-        let object = this_value.as_object();
-        if is_host_instance_of(&object, host_class) {
+        if let Some(object) = as_object_of_host_class(this_value, host_class) {
             return Ok((object, object.shape().realm()));
         }
     }
-    this_is_no_object_of_host_class(vm, this_value, name, identifier, check_type)
+    this_is_no_object_of_the_interface(vm, this_value, name, identifier, check_type)
 }
 
 #[cold]
 #[inline(never)]
-fn this_is_no_object_of_host_class(
+fn this_is_no_object_of_the_interface(
     vm: &Vm,
     this_value: Value,
     name: &str,
     identifier: &str,
     check_type: SecurityCheckType,
 ) -> ThrowCompletionOr<(Gc<Object>, Gc<Realm>)> {
-    // NB: This runs after the check above, which no Window or Location object passes.
+    // NB: This runs after the checks of the callers, which no Window or Location object passes.
     perform_a_security_check(vm, this_value, identifier, check_type)?;
     vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&name])
 }
