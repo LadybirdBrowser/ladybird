@@ -1032,6 +1032,9 @@ pub struct FrozenFontList {
     invisible_variants: std::sync::Mutex<std::collections::HashMap<FontId, FontHandle>>,
     /// The first available font, as an ASCII cache answer is remembered.
     first_available: std::sync::atomic::AtomicU64,
+    /// The fill generation the ideographic advance was found at, above its bits, which are those of a NaN if no font has
+    /// the glyph.
+    ideographic_advance: std::sync::atomic::AtomicU64,
     /// Made on the first answer the ASCII cache does not take.
     beyond_ascii_answers: std::sync::OnceLock<Box<BeyondAsciiAnswers>>,
     /// How many times loads filled pending faces in, so a memo of what the cascade answered can
@@ -1389,6 +1392,8 @@ impl FontCascadeListBuilder {
             ascii_code_points_resolved_by_first_font: FirstFontAsciiCodePointsMemo::default(),
             invisible_variants: std::sync::Mutex::new(std::collections::HashMap::new()),
             first_available: std::sync::atomic::AtomicU64::new(0),
+            // NB: No list has loads fill it in this often.
+            ideographic_advance: std::sync::atomic::AtomicU64::new(u64::MAX),
             beyond_ascii_answers: std::sync::OnceLock::new(),
             fill_generation: std::sync::atomic::AtomicU32::new(0),
         }
@@ -1957,7 +1962,19 @@ impl FrozenFontList {
     /// The advance of the CJK water ideograph (U+6C34) in the first font of the cascade that has a glyph for it,
     /// skipping faces still waiting on their loads, as a render pass sees the cascade. None if no font has one.
     pub fn ideographic_advance(&self) -> Option<f32> {
-        self.ideographic_advance_of(|entry| entry.font())
+        // OPTIMIZATION: The font metrics of every style name the advance, though few lengths read it.
+        use std::sync::atomic::Ordering::Relaxed;
+        let generation = self.fill_generation();
+        let remembered = self.ideographic_advance.load(Relaxed);
+        let advance = if (remembered >> 32) as u32 == generation {
+            f32::from_bits(remembered as u32)
+        } else {
+            let advance = self.ideographic_advance_of(|entry| entry.font()).unwrap_or(f32::NAN);
+            self.ideographic_advance
+                .store((u64::from(generation) << 32) | u64::from(advance.to_bits()), Relaxed);
+            advance
+        };
+        (!advance.is_nan()).then_some(advance)
     }
 
     /// [`Self::ideographic_advance`] as the document sees the cascade now, where a face that waits on its load counts
