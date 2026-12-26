@@ -1922,6 +1922,16 @@
         return { ...rest, url: resolveExtensionPageURL(url) };
     }
 
+    function windowGetArguments(method) {
+        const takesId = method === "get";
+        const name = `windows.${method}`;
+        return atMostArguments(name, takesId ? 2 : 1, args => {
+            const info = args[takesId ? 1 : 0];
+            if (info != null) queryObject([info], name, ["populate", "windowTypes"], "getInfo");
+            return takesId ? firstTwoArguments(args) : firstArgument(args);
+        });
+    }
+
     function windowCreateArguments(isChrome) {
         const keys = [
             "allowScriptsToClose",
@@ -3516,10 +3526,10 @@
         api.windows = {
             WINDOW_ID_NONE: -1,
             WINDOW_ID_CURRENT: windowIdCurrent,
-            get: windowsFunction("get", firstTwoArguments),
-            getCurrent: windowsFunction("getCurrent"),
-            getLastFocused: windowsFunction("getLastFocused"),
-            getAll: windowsFunction("getAll"),
+            get: windowsFunction("get", windowGetArguments("get")),
+            getCurrent: windowsFunction("getCurrent", windowGetArguments("getCurrent")),
+            getLastFocused: windowsFunction("getLastFocused", windowGetArguments("getLastFocused")),
+            getAll: windowsFunction("getAll", windowGetArguments("getAll")),
             create: windowsFunction("create", windowCreateArguments(isChrome)),
             update: windowsFunction("update", atMostArguments("windows.update", 2, windowUpdateArguments)),
             remove: windowsFunction("remove", atMostArguments("windows.remove", 1, firstArgument), nothing),
