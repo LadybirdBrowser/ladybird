@@ -1,15 +1,18 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
 <script>
     // Clearing the HTTP cache affects all the tests that are checking for a cache hit.
     promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
 
     async function runTest() {
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("browsing-data"));
-        const previous = internals.setHttpMemoryCacheEnabled(true);
+        await internals.setExtensionPrivateBrowsingAllowed(id, true);
+        const { nextMessage } = messageQueue();
+        const regular = await loadBrowsingDataExtension(nextMessage);
+        const previous = internals.setHttpMemoryCacheEnabled(false);
         try {
-            const { nextMessage } = messageQueue();
             const frame = document.createElement("iframe");
             frame.src = `moz-extension://${uuid}/page.html`;
             document.body.appendChild(frame);
@@ -19,6 +22,12 @@
                 for (const line of (await nextMessage(message => message.lines)).lines) println(line);
             };
 
+            // The broad request listeners of concurrent tests bypass the HTTP memory cache
+            // in normal windows. They can't observe the requests of this private tab.
+            const { tabs: [privateTab] } = JSON.parse(
+                await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
+            );
+            await run({ privateTab });
             const server = httpTestServer();
             const make = async () => await server.createEcho("GET", `/clear-${crypto.randomUUID()}`, {
                 status: 200,
@@ -29,9 +38,7 @@
             const disk = await make();
             const count = async url => await (await fetch(server.recordedRequestCountURL(url), { cache: "no-store" })).json();
             const load = async () => {
-                internals.setHttpMemoryCacheEnabled(true);
-                await (await fetch(memory)).text();
-                internals.setHttpMemoryCacheEnabled(false);
+                await run({ memory });
                 await (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
                 println(`server requests: memory ${await count(memory)}, disk ${await count(disk)}`);
             };
@@ -46,8 +53,12 @@
             await load();
             await run("remove");
             await load();
+            println(`normal windows only: ${await regular.remove("removeCache", {})}`);
+            await load();
+            await run({ closeTab: privateTab });
         } finally {
             internals.setHttpMemoryCacheEnabled(previous);
+            await internals.unloadExtension(regular.id);
             await internals.unloadExtension(id);
         }
     }
