@@ -1,0 +1,22 @@
+covered on mousedown: Caret from text:5, focused BODY
+covered on pointerdown: Caret from text:5, focused BODY
+covered by selectable text: Caret from text:5, focused BODY
+covered beside the text: Caret from text:13, focused BODY
+covered over an empty block: Caret from space:0, focused BODY
+covered from a shadow tree: Caret from text:5, focused BODY
+covered on the second press of a double click: "two" from text:4, focused BODY
+covered until the pointer moves: "wo th" from text:5, focused BODY
+moved away: Caret from text:5, focused BODY
+scrolled away: Caret from text:5, focused BODY
+filled with text: Caret from added:13, focused BODY
+filled with unselectable text: Caret from space:0, focused BODY
+covered in a rebuilt layout: Caret from text:5, focused BODY
+shortened and covered: Caret from text:3, focused BODY
+removed and covered: "selected" from selected:0, focused BODY
+made unselectable: "selected" from selected:0, focused BODY
+unselectable text covered by selectable text: "selected" from selected:0, focused BODY
+covered text field: caret at 13-13 in the focused field
+covered focusable text: Caret from text:5, focused text
+covered by a focusable element: Caret from text:5, focused BODY
+covered selected text: Caret from text:5, focused BODY
+covered text field with all text selected: caret at 13-13 in the focused field

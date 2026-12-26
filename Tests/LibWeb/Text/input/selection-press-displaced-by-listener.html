@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+        font: 20px/30px monospace;
+    }
+
+    #layer {
+        position: relative;
+        width: 600px;
+        height: 150px;
+        overflow: hidden;
+    }
+
+    #field {
+        display: block;
+        padding: 0;
+        border: none;
+        font: inherit;
+    }
+
+    #cover {
+        display: none;
+        position: absolute;
+        inset: 0;
+        user-select: none;
+    }
+</style>
+<div id="selected">selected</div>
+<div id="layer"></div>
+<script>
+    const layer = document.getElementById("layer");
+    const content = `
+        <div id="text">one two three</div>
+        <input id="field" value="one two three">
+        <div id="unselectable" style="user-select: none">four five</div>
+        <div id="space" style="height: 300px"></div>
+        <div id="cover">COVER</div>`;
+
+    const showCover = () => (cover.style.display = "block");
+    const showSelectableCover = () => {
+        cover.style.userSelect = "text";
+        showCover();
+    };
+
+    function pointIn(rect, x = 1) {
+        return { x: rect.left + x, y: rect.top + rect.height / 2 };
+    }
+
+    function overSixthCharacterOf(element) {
+        const range = document.createRange();
+        range.setStart(element.firstChild, 5);
+        range.setEnd(element.firstChild, 6);
+        return pointIn(range.getBoundingClientRect());
+    }
+
+    const overText = () => overSixthCharacterOf(text);
+    const besideText = () => pointIn(text.getBoundingClientRect(), 400);
+    const overSpace = () => ({ x: 400, y: space.getBoundingClientRect().top + 10 });
+
+    function press(name, { at = overText, prepare, eventType = "mousedown", listener, clickCount = 1, dragBy = 0 }) {
+        document.activeElement.blur();
+        layer.scrollTop = 0;
+        layer.innerHTML = content;
+        getSelection().selectAllChildren(selected);
+        prepare?.();
+
+        const { x, y } = at();
+        for (let click = 1; click < clickCount; ++click) {
+            internals.mouseDown(x, y, click);
+            internals.mouseUp(x, y);
+        }
+        layer.addEventListener(eventType, listener, { once: true });
+        internals.mouseDown(x, y, clickCount);
+        if (dragBy) {
+            internals.mouseMove(x + dragBy / 2, y, 0, 1);
+            internals.mouseMove(x + dragBy, y, 0, 1);
+        }
+
+        const { type, anchorNode, anchorOffset } = getSelection();
+        const selection = type === "Range" ? JSON.stringify(getSelection().toString()) : type;
+        const focused = document.activeElement;
+        if (focused === field)
+            println(`${name}: caret at ${field.selectionStart}-${field.selectionEnd} in the focused field`);
+        else
+            println(`${name}: ${selection} from ${anchorNode?.id || anchorNode?.parentNode.id}:${anchorOffset}, focused ${focused.id || focused.nodeName}`);
+        internals.mouseUp(x + dragBy, y);
+    }
+
+    test(() => {
+        press("covered on mousedown", { listener: showCover });
+        press("covered on pointerdown", { eventType: "pointerdown", listener: showCover });
+        press("covered by selectable text", { listener: showSelectableCover });
+        press("covered beside the text", { at: besideText, listener: showCover });
+        press("covered over an empty block", { at: overSpace, listener: showCover });
+        press("covered from a shadow tree", {
+            listener() {
+                layer.appendChild(document.createElement("div")).attachShadow({ mode: "open" }).innerHTML =
+                    `<div style="position: absolute; inset: 0; user-select: none">COVER</div>`;
+            },
+        });
+        press("covered on the second press of a double click", { clickCount: 2, listener: showCover });
+        press("covered until the pointer moves", {
+            dragBy: 60,
+            listener() {
+                showCover();
+                addEventListener("mousemove", () => (cover.style.display = "none"), { once: true });
+            },
+        });
+        press("moved away", { listener: () => (text.style.transform = "translateY(60px)") });
+        press("scrolled away", { listener: () => (layer.scrollTop = 60) });
+
+        // Text that the listener puts into the pressed element is not a cover, unless it is unselectable.
+        press("filled with text", {
+            at: overSpace,
+            listener: () => (space.innerHTML = `<div id="added">one two three</div>`),
+        });
+        press("filled with unselectable text", {
+            at: overSpace,
+            listener: () => (space.innerHTML = `<div style="user-select: none">one two three</div>`),
+        });
+
+        // The layout from before the listener is gone.
+        press("covered in a rebuilt layout", {
+            listener() {
+                document.body.style.display = "none";
+                document.body.offsetWidth;
+                document.body.style.display = "";
+                showCover();
+            },
+        });
+        press("shortened and covered", {
+            listener() {
+                text.firstChild.data = "one";
+                showCover();
+            },
+        });
+        press("removed and covered", {
+            listener() {
+                text.remove();
+                showCover();
+            },
+        });
+
+        // What the press hit decides whether it may select, with the style that it has after the listener.
+        press("made unselectable", { listener: () => (text.style.userSelect = "none") });
+        press("unselectable text covered by selectable text", {
+            at: () => overSixthCharacterOf(unselectable),
+            listener: showSelectableCover,
+        });
+
+        // The press focuses what it hit as well.
+        press("covered text field", { at: () => pointIn(field.getBoundingClientRect(), 200), listener: showCover });
+        press("covered focusable text", { prepare: () => (text.tabIndex = 0), listener: showCover });
+        press("covered by a focusable element", { prepare: () => (cover.tabIndex = 0), listener: showCover });
+
+        // A press on selected text does not wait for a drag of it.
+        press("covered selected text", { prepare: () => getSelection().selectAllChildren(text), listener: showCover });
+        press("covered text field with all text selected", {
+            at: () => pointIn(field.getBoundingClientRect(), 200),
+            prepare: () => field.select(),
+            listener: showCover,
+        });
+    });
+</script>
