@@ -1274,7 +1274,7 @@ ErrorOr<void, String> open_options_page(Extension const& extension, Optional<Vie
     // NB: The tab that was opened for the options page shows about:blank until it loads the page, and also once
     //     something navigates it there. It loads the options page again, so that it never stays blank.
     if (auto opened = opened_tabs->get(extension.id()).value_or(nullptr); opened && opened->url() == URL::about_blank() && is_tab(*opened) && opened->is_private() == is_private) {
-        opened->load_from_browser_ui(*url);
+        opened->load_for_extension(*url);
         show(*opened);
         return {};
     }
@@ -1741,7 +1741,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab could not be opened"_string);
             return;
         }
-        view->load_from_browser_ui(*url);
+        view->load_for_extension(*url);
         resolve({});
         return;
     }
@@ -1768,7 +1768,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     case ExtensionTabsAction::Kind::Update: {
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
-            view->load_from_browser_ui(*action.url);
+            view->load_for_extension(*action.url);
         if (action.muted.has_value())
             view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted);
         // NB: The UI pins the tab after it showed it, if the call asks for both, as its messages arrive in order.
