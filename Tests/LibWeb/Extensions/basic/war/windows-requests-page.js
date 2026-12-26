@@ -1,21 +1,15 @@
 // Asks the browser to move tabs and to open, change and close windows, while the page that embeds this one hands it each
 // request that the browser makes of the UI. This page then does what a UI would: it reports the windows that changed,
 // and then answers the request.
-const requests = [];
 const waiters = { request: [], reported: [], answered: [] };
 addEventListener("message", event => {
     for (const type of ["request", "reported", "answered"]) {
         if (!(type in event.data)) continue;
         const waiter = waiters[type].shift();
-        if (waiter) waiter(event.data[type]);
-        else if (type === "request") requests.push(event.data.request);
+        waiter(event.data[type]);
     }
 });
-const next = type =>
-    new Promise(resolve => {
-        if (type === "request" && requests.length) resolve(requests.shift());
-        else waiters[type].push(resolve);
-    });
+const next = type => new Promise(resolve => waiters[type].push(resolve));
 const sendReport = report => {
     parent.postMessage({ report }, "*");
     return next("reported");
@@ -69,6 +63,7 @@ const answer = answer => {
     // Each call hands the UI one request, which `handle` does before it is answered.
     const play = async (call, handle) => {
         const settled = describe(call);
+        parent.postMessage({ request: true }, "*");
         const request = await next("request");
         const fields = [`${request.kind}`];
         if (request.moves.length)
