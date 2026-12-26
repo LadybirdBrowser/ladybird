@@ -181,7 +181,7 @@ pub fn spaces_place_alike(first: &VisualContextTree, second: &VisualContextTree)
             .zip(&second.spatial_nodes)
             .all(|(first, second)| match (&first.data, &second.data) {
                 (SpatialData::Transform(first), SpatialData::Transform(second)) => {
-                    first.matrix == second.matrix && first.origin == second.origin
+                    first.position == second.position && first.matrix == second.matrix && first.origin == second.origin
                 }
                 (first, second) => std::mem::discriminant(first) == std::mem::discriminant(second),
             })

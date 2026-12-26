@@ -121,7 +121,9 @@ impl TransformsInMotion {
                 continue;
             };
             if before.parent != after.parent
-                || (transform_before.matrix == transform.matrix && transform_before.origin == transform.origin)
+                || (transform_before.position == transform.position
+                    && transform_before.matrix == transform.matrix
+                    && transform_before.origin == transform.origin)
             {
                 continue;
             }

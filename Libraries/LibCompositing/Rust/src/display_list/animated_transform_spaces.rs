@@ -789,7 +789,7 @@ impl SweepsOfTransformAnimations {
         else {
             return Some(bounds);
         };
-        let origin = transform.origin;
+        let (origin, position) = (transform.origin, transform.position);
         let content_bounds_around_origin = content_bounds.translated(-origin.x, -origin.y);
         for swept_operations in swept_operations_of_animations {
             let swept_around_origin = swept_operations
@@ -799,7 +799,8 @@ impl SweepsOfTransformAnimations {
                 .try_fold(content_bounds_around_origin, |swept, &operation| {
                     swept_through(operation, swept).if_finite()
                 })?;
-            bounds = bounds.united(swept_around_origin.translated(origin.x, origin.y));
+            bounds = bounds
+                .united(swept_around_origin.translated(position.x as f32 + origin.x, position.y as f32 + origin.y));
         }
         Some(bounds)
     }

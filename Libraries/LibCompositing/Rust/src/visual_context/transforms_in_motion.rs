@@ -156,6 +156,7 @@ impl VisualContextTree {
                     match [self, published].map(|tree| &tree.spatial_nodes[node.0 as usize].data) {
                         [SpatialData::Transform(planned), SpatialData::Transform(current)] => {
                             let only_moved = TransformData {
+                                position: current.position,
                                 matrix: current.matrix,
                                 origin: current.origin,
                                 ..*planned
