@@ -19,6 +19,8 @@ request: create, urls https://a.example/, top 20, width 100, prefix "[1] ", popu
 create a popup: type popup, tabs 1
 create in private: error: Extension does not have permission for incognito mode
 create too far: error: left is not a coordinate on the screens
+negative width: error: Window dimensions must not be negative
+negative height: error: Window dimensions must not be negative
 request: update, window W2, state maximized, prefix "[2] ", drawAttention
 update: state maximized
 request: update, window W2, prefix ""
