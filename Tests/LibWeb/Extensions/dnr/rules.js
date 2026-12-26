@@ -44,6 +44,19 @@ async function checkRules() {
     }
     const dynamic = await api.getDynamicRules({ ruleIds: [1, 2] });
     lines.push(`retained: ${ids(dynamic)}, priority: ${dynamic[0].priority}`);
+    const { requestHeaders, responseHeaders } = dynamic[0].action;
+    lines.push(`removed headers: ${requestHeaders[2].value}, ${responseHeaders[2].value}`);
+    const redirect = {
+        id: 4,
+        action: { type: "redirect", redirect: { extensionPath: "/rules.html" } },
+        condition: { urlFilter: `/unused-${token}|` },
+    };
+    await api.updateSessionRules({ addRules: [redirect] });
+    const [saved] = await api.getSessionRules();
+    const target = saved.action.redirect;
+    lines.push(`redirect: ${target.extensionPath}, ${target.url}, ${target.transform}, ${target.regexSubstitution}`);
+    await api.updateSessionRules({ removeRuleIds: [4], addRules: [saved] });
+    await api.updateSessionRules({ removeRuleIds: [4] });
     const block = { id: 2, action: { type: "block" }, condition: { urlFilter: `/dnr-block-*-${token}|` } };
     await api.updateSessionRules({
         addRules: [
