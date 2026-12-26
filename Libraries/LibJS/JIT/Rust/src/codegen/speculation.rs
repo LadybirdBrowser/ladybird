@@ -19,6 +19,7 @@ use crate::ir::BinaryOp;
 use crate::ir::Comparison;
 use crate::ir::NodeId;
 use crate::ir::value;
+use core::cmp::Ordering;
 
 const BOOLEAN_SHIFTED: u64 = (value::BOOLEAN_TAG as u64) << 48;
 
@@ -140,6 +141,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                         let exit = self.exit_site(node);
                         self.masm.branch_sub32_imm_overflow(output, lhs, imm as i32, exit);
                     }
+                    BinaryOp::Mul => {
+                        let exit = self.exit_site(node);
+                        let factor = imm.cast_signed();
+                        // A zero product is -0 if one operand is negative and the other one is zero.
+                        match factor.cmp(&0) {
+                            Ordering::Less => self.masm.branch32_imm(Condition::Equal, lhs, 0, exit),
+                            Ordering::Equal => self.masm.branch32_imm(Condition::LessThan, lhs, 0, exit),
+                            Ordering::Greater => {}
+                        }
+                        self.masm.branch_mul32_imm_overflow(output, lhs, factor, exit);
+                    }
                     BinaryOp::BitwiseAnd => self.masm.and32_imm(output, lhs, imm),
                     BinaryOp::BitwiseOr => self.masm.or32_imm(output, lhs, imm),
                     BinaryOp::BitwiseXor => self.masm.xor32_imm(output, lhs, imm),
@@ -151,9 +163,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                         self.masm.shr32_imm(output, lhs, (imm & 31) as u8);
                         self.masm.branch32_imm(Condition::LessThan, output, 0, exit);
                     }
-                    BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
-                        unreachable!("only additive, bitwise and shift operations take immediates")
-                    }
+                    BinaryOp::Div | BinaryOp::Mod => unreachable!("not lowered here"),
                 }
                 return;
             }

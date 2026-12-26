@@ -931,6 +931,11 @@ mod macro_assembler {
             "ldr x16, [x1, #0x8]; cmp x16, #0x7; b.ne 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_memory_imm(Condition::NotEqual, &base(X1, 8), 7, l));
             "ldr w16, [x1]; cmn w16, #0x2; b.ge 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch32_memory_imm(Condition::GreaterThanOrEqual, &base(X1, 0), -2, l));
             "smull x17, w1, w2; cmp x17, w17, sxtw; b.ne 0x0; mov w0, w17" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_overflow(X0, X1, X2, l));
+            "lsl w0, w1, #0x2; cmp w1, w0, asr #0x2; b.ne 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_imm_overflow(X0, X1, 4, l));
+            "lsl w17, w0, #0x1e; cmp w0, w17, asr #0x1e; b.ne 0x0; mov w0, w17" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_imm_overflow(X0, X0, 1 << 30, l));
+            // The sign bit alone is a power of two, but a negative factor.
+            "mov w16, #-0x80000000; smull x17, w1, w16; cmp x17, w17, sxtw; b.ne 0x0; mov w0, w17" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_imm_overflow(X0, X1, i32::MIN, l));
+            "mov w16, #0x3; smull x17, w1, w16; cmp x17, w17, sxtw; b.ne 0x0; mov w0, w17" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_mul32_imm_overflow(X0, X1, 3, l));
             "subs w0, w0, #0x1; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_add32_imm_overflow(X0, X0, -1, l));
             "ldr x17, [x1, #0x8]; cmp sp, x17; b.lo 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_if_stack_pointer_below(&base(X1, 8), l));
             "fcmp d0, d1; b.eq 0x0; b.vs 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_double(DoubleCondition::EqualOrUnordered, D0, D1, l));

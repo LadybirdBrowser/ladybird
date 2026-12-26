@@ -1066,6 +1066,23 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b_cond(Cond::Vs, overflow);
     }
 
+    fn branch_mul32_imm_overflow(&mut self, dst: Gpr, lhs: Gpr, imm: i32, overflow: Label) {
+        if imm > 1 && imm.cast_unsigned().is_power_of_two() {
+            // The shift lost nothing if shifting back gives the operand again.
+            let amount = imm.trailing_zeros() as u8;
+            let shifted = if dst == lhs { VALUE_SCRATCH } else { dst };
+            self.assembler.lsl_imm(W32, shifted, lhs, amount);
+            self.assembler.subs(W32, XZR, lhs, shifted, Shift::Asr, amount);
+            self.assembler.b_cond(Cond::Ne, overflow);
+            if shifted != dst {
+                self.assembler.mov(W32, dst, shifted);
+            }
+            return;
+        }
+        self.mov_imm(W32, ADDRESS_SCRATCH, u64::from(imm.cast_unsigned()));
+        self.branch_mul32_overflow(dst, lhs, ADDRESS_SCRATCH, overflow);
+    }
+
     fn branch_mul32_overflow(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr, overflow: Label) {
         self.assembler.smull(VALUE_SCRATCH, lhs, rhs);
         self.assembler.check_smull_overflow(VALUE_SCRATCH);
