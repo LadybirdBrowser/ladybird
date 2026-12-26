@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::action;
 use super::alarms::{self, ExtensionAlarms};
@@ -221,21 +221,49 @@ fn notification_request(function: &str, arguments: &[Value]) -> Result<Answer, S
     let request = match (function, arguments) {
         ("getAll", []) => json!({}),
         ("clear", [Value::String(id)]) => json!({ "id": id }),
-        ("create", [id, Value::Object(options)]) if id.is_null() || id.is_string() => {
+        ("create" | "update", [id, Value::Object(options)])
+            if id.is_string() || (function == "create" && id.is_null()) =>
+        {
+            // Only keep the known options, so updates can't indefinitely grow the set of fields retained for getAll().
+            expect_properties(
+                options,
+                &[
+                    "type",
+                    "iconUrl",
+                    "appIconMaskUrl",
+                    "title",
+                    "message",
+                    "contextMessage",
+                    "priority",
+                    "eventTime",
+                    "buttons",
+                    "imageUrl",
+                    "items",
+                    "progress",
+                    "isClickable",
+                    "requireInteraction",
+                    "silent",
+                ],
+            )?;
             match tabs::optional_string(options, "type")? {
                 Some("basic" | "image" | "list" | "progress") => {}
+                None if function == "update" => {}
                 _ => return Err("Invalid notification type".to_owned()),
             }
-            let title = tabs::optional_string(options, "title")?.ok_or("Missing notification title")?;
-            let message = tabs::optional_string(options, "message")?.ok_or("Missing notification message")?;
+            let title = tabs::optional_string(options, "title")?;
+            let message = tabs::optional_string(options, "message")?;
+            if function == "create" {
+                title.ok_or("Missing notification title")?;
+                message.ok_or("Missing notification message")?;
+            }
             // Keep the original options for getAll(). Only the display text goes to the platform.
             json!({
                 "id": id,
                 "options": options,
-                "title": sanitize_ui_text(title, MAX_TITLE_LENGTH),
-                "message": sanitize_ui_text(message, MAX_TEXT_LENGTH),
+                "title": title.map(|text| sanitize_ui_text(text, MAX_TITLE_LENGTH)),
+                "message": message.map(|text| sanitize_ui_text(text, MAX_TEXT_LENGTH)),
                 "silent": tabs::optional_bool(options, "silent")?,
-                "requireInteraction": tabs::optional_bool(options, "requireInteraction")?.unwrap_or(false),
+                "requireInteraction": tabs::optional_bool(options, "requireInteraction")?,
             })
         }
         _ => return Err(format!("Incorrect arguments for notifications.{function}")),
@@ -532,7 +560,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("notifications", "create" | "clear") => Some(64 * 1024),
+        ("notifications", "create" | "update" | "clear") => Some(64 * 1024),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: An item may have many URL patterns.
@@ -626,6 +654,17 @@ pub fn read_arguments(namespace: &str, function: &str, arguments_json: &str) -> 
     match parse_json(arguments_json, "The arguments are")? {
         Value::Array(arguments) => Ok(arguments),
         _ => Err("The arguments are not a list".to_owned()),
+    }
+}
+
+/// Checks that the details have only the properties, as other browsers check them against their schema.
+pub(super) fn expect_properties(details: &Map<String, Value>, properties: &[&str]) -> Result<(), String> {
+    match details.keys().find(|key| !properties.contains(&key.as_str())) {
+        Some(key) => Err(format!(
+            "Unexpected property \"{}\"",
+            key.chars().take(64).collect::<String>()
+        )),
+        None => Ok(()),
     }
 }
 
