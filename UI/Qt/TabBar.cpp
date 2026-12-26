@@ -427,6 +427,50 @@ static QPainterPath horizontal_selected_tab_path(QRectF const& body)
     return path;
 }
 
+static void paint_selected_horizontal_tab(QPainter& painter, QPalette const& palette, QRectF const& body, QPainterPath const& path, bool dragging)
+{
+    auto const& chrome = Theme::chrome(palette);
+    if (Theme::has_increased_contrast()) {
+        painter.fillPath(path, chrome.toolbar);
+        painter.strokePath(path.translated(0, -0.5), QPen(chrome.divider, 1));
+        return;
+    }
+
+    auto dark = Theme::is_dark(palette);
+    if (!dragging) {
+        // Approximate a 3 px blur with concentric strokes. Only the outside half shows beyond the opaque tab.
+        auto shadow = dark ? QColor(0, 0, 0) : QColor(21, 23, 40);
+        auto outline = path.translated(0, 1);
+        constexpr Array<double, 4> weights { 0.25, 0.16, 0.07, 0.02 };
+        for (size_t i = 0; i < weights.size(); ++i) {
+            shadow.setAlphaF((dark ? 0.53 : 0.17) * weights[i]);
+            painter.strokePath(outline, QPen(shadow, 2 * i + 1));
+        }
+    }
+    painter.fillPath(path, ChromeStyle::horizontal_toolbar_top(palette));
+
+    // The silver edge and the shading under it fade to nothing before the corners.
+    auto edge = body.adjusted(HORIZONTAL_SELECTED_TAB_RADIUS, 0, -HORIZONTAL_SELECTED_TAB_RADIUS, 0);
+    if (edge.isEmpty())
+        return;
+    QLinearGradient fade(edge.topLeft(), edge.topRight());
+    auto paint_row = [&](int row, QColor color) {
+        // The rows don't overlap, so applying the highlight opacity here avoids an intermediate layer.
+        color.setAlphaF(color.alphaF() * 0.5);
+        fade.setColorAt(0.5, color);
+        color.setAlpha(0);
+        fade.setColorAt(0, color);
+        fade.setColorAt(1, color);
+        painter.fillRect(QRectF(edge.left(), edge.top() + row, edge.width(), 1), fade);
+    };
+    paint_row(0, dark ? QColor(252, 253, 255, 133) : QColor(148, 155, 169, 128));
+    for (int row = 1; row < 6; ++row) {
+        auto shade = dark ? QColor(242, 244, 255) : QColor(226, 228, 234);
+        shade.setAlphaF((dark ? 0.07 : 0.44) * (6 - row) / 5);
+        paint_row(row, shade);
+    }
+}
+
 // The hovered horizontal tab's outline: the selected tab's body, with its rounded top corners but without its feet.
 static QPainterPath horizontal_hovered_tab_path(QRectF const& body)
 {
@@ -1466,9 +1510,7 @@ void TabBar::paintEvent(QPaintEvent*)
             if (is_vertical) {
                 paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
             } else {
-                painter.setPen(Qt::NoPen);
-                painter.setBrush(ChromeStyle::chrome_active_tab_surface(Theme::chrome_palette(*this)));
-                painter.drawPath(tab_path);
+                paint_selected_horizontal_tab(painter, Theme::chrome_palette(*this), horizontal_body_rect, tab_path, m_rendering_drag_image);
             }
             painter.restore();
         }
@@ -2480,7 +2522,7 @@ qreal TabBar::tab_drag_card_radius() const
     VERIFY_NOT_REACHED();
 }
 
-QPixmap TabBar::render_tab_drag_pixmap(int index) const
+QPixmap TabBar::render_tab_drag_pixmap(int index)
 {
     auto tab_rect = tab_drag_card_rect(index);
     auto radius = tab_drag_card_radius();
@@ -2498,7 +2540,9 @@ QPixmap TabBar::render_tab_drag_pixmap(int index) const
         shape.addRoundedRect(QRectF(QPointF(), tab_rect.size()), radius, radius);
         painter.setClipPath(shape);
         painter.fillPath(shape, Theme::chrome(*this).toolbar);
-        const_cast<TabBar&>(*this).render(&painter, QPoint(), QRegion(tab_rect), QWidget::DrawChildren);
+        m_rendering_drag_image = true;
+        render(&painter, QPoint(), QRegion(tab_rect), QWidget::DrawChildren);
+        m_rendering_drag_image = false;
         painter.setClipping(false);
         painter.setPen(QPen(dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 36), 1));
         painter.setBrush(Qt::NoBrush);
@@ -4511,6 +4555,13 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
 
     if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Paint) {
         paint_vertical_tabs_column();
+        return true;
+    }
+
+    // The tab bar paints the selected tab and its feet over this line.
+    if (watched == m_tab_bar_row && event->type() == QEvent::Paint) {
+        QPainter painter(m_tab_bar_row);
+        painter.fillRect(0, m_tab_bar_row->height() - 1, m_tab_bar_row->width(), 1, Theme::chrome(*this).divider);
         return true;
     }
 

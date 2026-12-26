@@ -42,6 +42,7 @@
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
+#include <UI/Qt/Theme.h>
 #include <UI/Qt/VerticalTextCursor.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WindowControlButton.h>
@@ -535,6 +536,47 @@ TEST_CASE(extension_new_tab_page_at_startup_in_new_windows_and_on_home)
     auto& private_window = application.open_new_window(WebView::IsPrivate::Yes);
     auto close_private_window = delete_after_test(private_window);
     EXPECT(QTest::qWaitFor([&] { return private_window.view().url() == URL::about_newtab(); }));
+}
+
+TEST_CASE(horizontal_tab_joins_the_toolbar_and_the_address_field_is_recessed)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    window.resize(1200, 720);
+    auto& tabs = window.tab_widget();
+    tabs.set_vertical_tabs_enabled(false);
+    auto& field = window.current_tab()->location_edit();
+    auto* panel = window.findChild<QWidget*>("LadybirdFieldPanel");
+    auto* toolbar = window.findChild<QWidget*>("LadybirdToolbarContainer");
+    VERIFY(panel && toolbar);
+    VERIFY(QTest::qWaitFor([&] { return window.isActiveWindow() && field.isVisible(); }));
+    field.clearFocus();
+
+    auto render = [](QWidget& widget) {
+        QImage image(widget.size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        widget.render(&image);
+        return image;
+    };
+    auto& bar = *tabs.tab_bar();
+    auto tab = render(bar);
+    auto row = render(*toolbar);
+    auto center = bar.tabRect(0).center().x();
+    EXPECT_EQ(tab.pixelColor(center, bar.height() - 1), row.pixelColor(0, 0));
+    if (Theme::has_increased_contrast())
+        return;
+
+    EXPECT_NE(row.pixelColor(0, 0), row.pixelColor(0, toolbar->height() - 2));
+    auto idle = render(*panel);
+    auto top = field.mapTo(panel, QPoint(field.width() / 2, 0));
+    auto inside = top + QPoint(0, 6);
+    EXPECT(idle.pixelColor(top).lightness() < idle.pixelColor(inside).lightness());
+    EXPECT(idle.pixelColor(inside).lightness() < idle.pixelColor(0, inside.y()).lightness());
+
+    field.setFocus(Qt::MouseFocusReason);
+    auto focused = render(*panel);
+    EXPECT_EQ(focused.pixelColor(inside), Theme::chrome(field).field_focused);
+    EXPECT_EQ(focused.pixelColor(top), focused.pixelColor(inside));
 }
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)

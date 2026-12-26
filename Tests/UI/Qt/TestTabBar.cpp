@@ -9,6 +9,7 @@
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/TabBar.h>
+#include <UI/Qt/Theme.h>
 
 #include <QAbstractAnimation>
 #include <QApplication>
@@ -29,6 +30,38 @@ static void populate_tab_bar(Ladybird::TabBar& bar, int tab_count)
         bar.setTabToolTip(index, title);
     }
     bar.show();
+}
+
+static void check_tab_highlight(QImage const& image, int center, int top, QColor surface, bool dark)
+{
+    // At the center, the silver edge peaks at 25% in light mode and 26% in dark mode.
+    auto check_row = [&](int row, int red, double opacity) {
+        auto expected = surface.red() + (red - surface.red()) * opacity;
+        EXPECT(abs(image.pixelColor(center, top + row).red() - expected) < 2);
+    };
+    check_row(0, dark ? 252 : 148, dark ? 0.26 : 0.25);
+    check_row(1, dark ? 242 : 226, dark ? 0.035 : 0.22);
+}
+
+TEST_CASE(horizontal_tab_has_a_silver_top_and_an_open_bottom)
+{
+    Ladybird::TabBar bar(nullptr);
+    populate_tab_bar(bar, 2);
+    bar.setTabText(0, {});
+    auto center = bar.tabRect(0).center().x();
+    QImage image(bar.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    bar.render(&image, {}, {}, {});
+
+    auto surface = image.pixelColor(center, 20);
+    EXPECT_EQ(surface.alpha(), 255);
+    EXPECT_EQ(image.pixelColor(center, bar.height() - 1), surface);
+    EXPECT_NE(image.pixelColor(center, 5), surface);
+    EXPECT_EQ(image.pixelColor(center, 11), surface);
+    if (!Ladybird::Theme::has_increased_contrast()) {
+        check_tab_highlight(image, center, 5, surface, Ladybird::Theme::is_dark(bar));
+        EXPECT(image.pixelColor(center, 4).alpha() > 0);
+    }
 }
 
 static String tab_at_position(Ladybird::TabBar const& bar, QPoint point)

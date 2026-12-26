@@ -192,7 +192,7 @@ private:
     QRectF horizontal_tab_contents_rect(int index, QRect const& tab_rect) const;
     QRect tab_drag_card_rect(int index) const;
     qreal tab_drag_card_radius() const;
-    QPixmap render_tab_drag_pixmap(int index) const;
+    QPixmap render_tab_drag_pixmap(int index);
     void toggle_window_maximized();
     bool start_window_move();
     void start_tab_drag(int index);
@@ -297,6 +297,7 @@ private:
     };
     Optional<ClosingTab> m_closing_tab;
     // The tab painted as if it were not selected, while a picture of it is taken as it closes.
+    bool m_rendering_drag_image { false };
     int m_tab_painted_unselected { -1 };
     QRect closing_tab_rect() const;
     HashMap<Tab const*, QRect> m_layout_animation_start_rects;

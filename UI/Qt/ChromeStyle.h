@@ -75,6 +75,7 @@ QColor chrome_surface_recessed(QPalette const&);
 QColor chrome_surface_hover(QPalette const&);
 QColor chrome_surface_pressed(QPalette const&);
 QColor chrome_control_border(QPalette const&);
+QColor horizontal_toolbar_top(QPalette const&);
 QColor chrome_active_tab_surface(QPalette const&);
 QColor chrome_border(QPalette const&);
 QColor chrome_separator(QPalette const&);
