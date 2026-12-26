@@ -21,8 +21,7 @@ use crate::html::script::web_dom_document_schedule_html_parser_end_check;
 unsafe extern "C" {
     fn web_dom_document_did_change_number_of_things_delaying_the_load_event(document: RawNodeRef, number: usize);
     pub(super) fn web_dom_document_report_navigable_state_to_remote_container(document: RawNodeRef);
-    fn web_dom_document_increment_number_of_pending_style_sheet_requests(document: RawNodeRef);
-    fn web_dom_document_decrement_number_of_pending_style_sheet_requests(document: RawNodeRef);
+    fn web_dom_document_did_change_number_of_pending_style_sheet_requests(document: RawNodeRef);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,8 +47,7 @@ impl DocumentLoadEventDelayer {
 
     pub(crate) fn for_style_sheet_request(document: NodeRef) -> Self {
         start_delaying_the_load_event(document);
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_increment_number_of_pending_style_sheet_requests(document) };
+        increment_number_of_pending_style_sheet_requests(document);
         Self {
             document: WeakNode::new(document),
             reason: DocumentLoadEventDelayerReason::StyleSheetRequest,
@@ -73,8 +71,7 @@ impl Drop for DocumentLoadEventDelayer {
                 .has_lifecycle_flag(DocumentLifecycleFlag::HasBeenDestroyed)
         {
             if self.reason == DocumentLoadEventDelayerReason::StyleSheetRequest {
-                // SAFETY: The document is live.
-                unsafe { web_dom_document_decrement_number_of_pending_style_sheet_requests(document) };
+                decrement_number_of_pending_style_sheet_requests(document);
             }
             stop_delaying_the_load_event(document);
         }
@@ -107,6 +104,25 @@ fn stop_delaying_the_load_event(document: NodeRef) {
         web_dom_document_did_change_number_of_things_delaying_the_load_event(document, number.get() as usize);
         web_dom_document_schedule_html_parser_end_check(document.cell().into());
     }
+}
+
+fn increment_number_of_pending_style_sheet_requests(document: NodeRef) {
+    let number = document.document_core().number_of_pending_style_sheet_requests();
+    number.set(number.get() + 1);
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_did_change_number_of_pending_style_sheet_requests(document) };
+}
+
+fn decrement_number_of_pending_style_sheet_requests(document: NodeRef) {
+    let number = document.document_core().number_of_pending_style_sheet_requests();
+    number.set(
+        number
+            .get()
+            .checked_sub(1)
+            .expect("the document has a pending style sheet request"),
+    );
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_did_change_number_of_pending_style_sheet_requests(document) };
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#delay-the-load-event
@@ -147,6 +163,18 @@ pub extern "C" fn rust_dom_document_stop_delaying_the_load_event(document: Entry
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_increment_number_of_pending_style_sheet_requests(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    increment_number_of_pending_style_sheet_requests(document);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_document_decrement_number_of_pending_style_sheet_requests(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    decrement_number_of_pending_style_sheet_requests(document);
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_document_anything_is_delaying_the_load_event(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
     anything_is_delaying_the_load_event(document)
@@ -163,8 +191,5 @@ mod ffi_test_stubs {
     extern "C" fn web_dom_document_report_navigable_state_to_remote_container(_: RawNodeRef) {}
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_dom_document_increment_number_of_pending_style_sheet_requests(_: RawNodeRef) {}
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_dom_document_decrement_number_of_pending_style_sheet_requests(_: RawNodeRef) {}
+    extern "C" fn web_dom_document_did_change_number_of_pending_style_sheet_requests(_: RawNodeRef) {}
 }

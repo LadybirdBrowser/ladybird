@@ -34,14 +34,19 @@ use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::bindings::OnMainThreadByContract;
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::bindings::node;
 use crate::dom::cssom_view;
 use crate::dom::dispatch::ERROR;
 use crate::dom::dispatch::LOAD;
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document::add_render_blocking_element;
 use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
+use crate::dom::element::block_rendering;
+use crate::dom::element::is_render_blocking;
+use crate::dom::element::unblock_rendering;
 use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -73,8 +78,6 @@ use crate::html::style_element;
 use crate::html::style_element::LOADING_STATE_ERROR;
 use crate::html::style_element::LOADING_STATE_LOADED;
 use crate::html::style_element::LOADING_STATE_LOADING;
-use crate::html::style_element::is_render_blocking;
-use crate::html::style_element::unblock_rendering;
 use crate::stage::MainThread;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
@@ -90,8 +93,6 @@ unsafe extern "C" {
     fn web_html_link_element_stop_fetch(controller: NonNull<c_void>);
     /// Whether the event loop has updated the rendering of `document`.
     fn web_html_link_element_document_has_been_rendered(document: RawNodeRef) -> bool;
-    /// Adds `link` to the render-blocking element set of its node document, even where that has a body element.
-    fn web_html_link_element_hold_first_rendering(link: RawNodeRef);
     /// Decodes `bytes` as an icon whose MIME type is `mime_type`, or empty where it has none. Calls
     /// rust_html_link_element_icon_decoded() with the icon and `fetch_generation`.
     fn web_html_link_element_decode_icon(
@@ -638,7 +639,7 @@ pub(crate) fn attribute_change_steps(
 
         // NB: A link that no longer represents a stylesheet will not run stylesheet completion steps.
         if old_relationship & LINK_TYPE_STYLESHEET != 0 && relationship & LINK_TYPE_STYLESHEET == 0 {
-            cancel_pending_style_sheet_processing(link, UnblockRendering::Yes);
+            cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::Yes);
         }
 
         // NB: Only the rel attribute in no namespace gives the link types.
@@ -811,8 +812,14 @@ pub fn associated_css_style_sheet(cx: impl OnMainThread, link: &NodeCell) -> *co
 }
 
 /// The removing steps of a link element.
-pub(crate) fn removing_steps(_: &mut MainThread<'_>, link: NodeRef, _: IsSubtreeRoot, _: NodeRef, _: NodeRef) {
-    cancel_pending_style_sheet_processing(link, UnblockRendering::Yes);
+pub(crate) fn removing_steps(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+    _: IsSubtreeRoot,
+    _: NodeRef,
+    _: NodeRef,
+) {
+    cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::Yes);
 
     let core = link_core(&link);
     core.style_sheet_kept_while_disabled.set(None);
@@ -881,11 +888,6 @@ pub(super) fn is_potentially_render_blocking(main_thread: &mut MainThread<'_>, e
             .is_some_and(|tokens| blocking_tokens_contain_render(tokens.units()))
 }
 
-fn block_rendering(element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { script::web_dom_element_block_rendering(element.cell().into()) };
-}
-
 /// https://html.spec.whatwg.org/multipage/links.html#process-internal-resource-link
 fn process_internal_resource_link(main_thread: &mut MainThread<'_>, link: NodeRef) {
     // AD-HOC: A link that is also a style sheet link blocks rendering on its style sheet, and stops once processing
@@ -898,7 +900,7 @@ fn process_internal_resource_link(main_thread: &mut MainThread<'_>, link: NodeRe
     if should_block_rendering_on_expect_link(main_thread, link) {
         block_rendering(link);
     } else {
-        unblock_rendering(link);
+        unblock_rendering(main_thread, link);
     }
 }
 
@@ -1122,7 +1124,7 @@ fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link:
     core.set(LINK_PRELOAD_NOT_OBTAINED_DUE_TO_MEDIA, false);
 
     // NB: Replacing a pending stylesheet must preserve its render-blocking entry even after the body was inserted.
-    cancel_pending_style_sheet_processing(link, UnblockRendering::No);
+    cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::No);
     if let Some(fetch_controller) = core.fetch_controller.get() {
         // SAFETY: The element keeps its fetch controller alive.
         unsafe { web_html_link_element_stop_fetch(fetch_controller) };
@@ -1163,7 +1165,7 @@ fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link:
             || !(is_potentially_render_blocking(main_thread, link) || holds_first_rendering(link))
             || !media_attribute_matches_environment(main_thread, link))
     {
-        unblock_rendering(link);
+        unblock_rendering(main_thread, link);
     }
 }
 
@@ -1354,8 +1356,7 @@ pub fn stylesheet_linked_resource_fetch_setup_steps(
     //         whichever way the link was created and whether the body element exists or not. A page whose script
     //         links its style sheet would otherwise be rendered without it first, however fast the sheet loads.
     if media_matches_environment && holds_first_rendering(link) {
-        // SAFETY: The link is live.
-        unsafe { web_html_link_element_hold_first_rendering(link) };
+        add_render_blocking_element(link.document(), link);
     }
 
     link_core(&link).start_delaying_document_load_event(link.document());
@@ -1578,7 +1579,7 @@ fn style_sheet_parsed(
     // NB: An inactive document's element tasks cannot run. Release its result here.
     if link.document() != loaded_document || !is_fully_active(loaded_document) {
         script::script_blocking_style_sheet_set_remove(loaded_document, link);
-        cancel_pending_style_sheet_processing(link, UnblockRendering::Yes);
+        cancel_pending_style_sheet_processing(main_thread, link, UnblockRendering::Yes);
         return;
     }
 
@@ -1667,7 +1668,7 @@ fn finish_processing_the_linked_stylesheet_resource(
     }
 
     // 7. Unblock rendering on element.
-    unblock_rendering(link);
+    unblock_rendering(main_thread, link);
 
     core.set(LINK_STYLE_SHEET_PROCESSING_PENDING, false);
 
@@ -1714,28 +1715,32 @@ enum UnblockRendering {
     Yes,
 }
 
-fn cancel_pending_style_sheet_processing(link: NodeRef, unblocks_rendering: UnblockRendering) {
+fn cancel_pending_style_sheet_processing(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+    unblocks_rendering: UnblockRendering,
+) {
     let core = link_core(&link);
     core.fetch_generation_waiting_for_critical_subresources.set(None);
     if !core.has(LINK_STYLE_SHEET_PROCESSING_PENDING) && core.document_load_event_delayer.borrow().is_none() {
         return;
     }
     core.set(LINK_STYLE_SHEET_PROCESSING_PENDING, false);
-    stop_blocking_on_style_sheet(link, unblocks_rendering);
+    stop_blocking_on_style_sheet(main_thread, link, unblocks_rendering);
 }
 
-fn stop_blocking_on_style_sheet(link: NodeRef, unblocks_rendering: UnblockRendering) {
+fn stop_blocking_on_style_sheet(main_thread: &mut MainThread<'_>, link: NodeRef, unblocks_rendering: UnblockRendering) {
     script::script_blocking_style_sheet_set_remove(link.document(), link);
     if unblocks_rendering == UnblockRendering::Yes {
-        unblock_rendering(link);
+        unblock_rendering(main_thread, link);
     }
     link_core(&link).stop_delaying_document_load_event();
 }
 
 pub fn did_stop_fetch(cx: impl OnMainThread, link: &NodeCell) {
-    let link = node(cx, link);
+    let (mut main_thread, link) = main_thread_and_node(cx, link);
     link_core(&link).fetch_controller.clear();
-    stop_blocking_on_style_sheet(link, UnblockRendering::Yes);
+    stop_blocking_on_style_sheet(&mut main_thread, link, UnblockRendering::Yes);
 }
 
 #[unsafe(no_mangle)]

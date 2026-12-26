@@ -2158,13 +2158,6 @@ pub(crate) fn active_parser(document: NodeRef) -> Option<NonNull<HtmlParser>> {
     })
 }
 
-/// https://html.spec.whatwg.org/multipage/dom.html#active-parser
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_active_parser(document: EntryNode<'_>) -> Option<NonNull<HtmlParser>> {
-    let (_, document) = document.enter();
-    active_parser(document)
-}
-
 pub(crate) fn set_document_encoding(document: NodeRef, encoding: &str) {
     document
         .document_core()

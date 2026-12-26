@@ -1019,6 +1019,9 @@ pub struct DocumentCore {
     picture_in_picture_element: ElementMember,
     /// See document_load_event_delayer.rs.
     number_of_things_delaying_the_load_event: Cell<u32>,
+    number_of_pending_style_sheet_requests: Cell<u32>,
+    /// https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
+    render_blocking_elements: NodeListField,
     /// The potentially named elements of the document, in tree order, see html/named_properties.rs.
     potentially_named_elements: NodeListField,
     /// The selector queries made of the document, and their results, see selector_query.rs.
@@ -1103,6 +1106,8 @@ pub struct DocumentCore {
     created_for_a_history_traversal: Cell<bool>,
     window_is_taken_over_after_unload: Cell<bool>,
     needs_to_call_page_did_load: Cell<bool>,
+    /// Whether the document had a body element as the children of its html element last changed.
+    had_body_element: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) internal_ancestor_origin_objects_list: OptionalOriginListField,
@@ -1125,7 +1130,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 720);
+const _: () = assert!(size_of::<DocumentCore>() == 744);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1208,6 +1213,8 @@ impl DocumentCore {
             style_scope: StyleScopeField::new(),
             picture_in_picture_element: ElementMember::new(None),
             number_of_things_delaying_the_load_event: Cell::new(0),
+            number_of_pending_style_sheet_requests: Cell::new(0),
+            render_blocking_elements: NodeListField::new(),
             potentially_named_elements: NodeListField::new(),
             selector_queries: SelectorQueryCacheField::empty(),
             highlights: DocumentHighlightsField::null(),
@@ -1245,6 +1252,7 @@ impl DocumentCore {
             created_for_a_history_traversal: Cell::new(false),
             window_is_taken_over_after_unload: Cell::new(false),
             needs_to_call_page_did_load: Cell::new(false),
+            had_body_element: Cell::new(false),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
@@ -1436,6 +1444,19 @@ impl DocumentCore {
         &self.needs_to_call_page_did_load
     }
 
+    pub(crate) fn had_body_element(&self) -> &Cell<bool> {
+        &self.had_body_element
+    }
+
+    pub(crate) fn number_of_pending_style_sheet_requests(&self) -> &Cell<u32> {
+        &self.number_of_pending_style_sheet_requests
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#render-blocking-element-set
+    pub(crate) fn render_blocking_elements(&self) -> &NodeListField {
+        &self.render_blocking_elements
+    }
+
     pub(crate) fn is_decoded_svg(&self) -> bool {
         self.is_decoded_svg.get()
     }
@@ -1488,6 +1509,7 @@ impl DocumentCore {
         // SAFETY: Nothing reads the editing state of a document that is being destroyed.
         unsafe { self.editing.release() };
         self.parser_end_state.set(None);
+        self.render_blocking_elements.free();
         self.potentially_named_elements.free();
         self.selector_queries.release();
         // SAFETY: Nothing reads the highlights of a document that is being destroyed.

@@ -24,6 +24,8 @@ use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::document_element;
 use crate::dom::editability;
 use crate::dom::element::as_element;
+use crate::dom::element::is_render_blocking;
+use crate::dom::element::unblock_rendering;
 use crate::dom::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
@@ -62,8 +64,6 @@ use crate::html::popover::ThrowExceptions;
 use crate::html::popover::hide_popover;
 use crate::html::popover::not_thrown;
 use crate::html::presentational_hints::attribute;
-use crate::html::style_element::is_render_blocking;
-use crate::html::style_element::unblock_rendering;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
@@ -947,7 +947,7 @@ pub(crate) fn attribute_change_steps(
         && !is_potentially_render_blocking(main_thread, element)
         && old_value.is_some_and(blocking_tokens_contain_render)
     {
-        unblock_rendering(element);
+        unblock_rendering(main_thread, element);
     }
 
     // 9. If localName is id, then reset the form owners with a form attribute given element's root and

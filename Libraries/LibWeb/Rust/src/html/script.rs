@@ -13,6 +13,9 @@
 //! An HTML script element keeps its state in its payload, and an SVG script element in its rare extras. C++ keeps the
 //! scripts themselves, and fetches, creates and runs them, for which the steps here call into HTML/HTMLScriptElement.cpp.
 
+use crate::dom::element::block_rendering;
+use crate::dom::element::is_render_blocking;
+use crate::dom::element::unblock_rendering;
 use crate::dom::entry_node::EntryNode;
 use crate::html::html_or_svg_element::nonce;
 use core::cell::Cell;
@@ -122,13 +125,6 @@ unsafe extern "C" {
     fn web_html_script_element_run_the_module_script(script: NonNull<c_void>);
     /// Registers an import map given the relevant global object of `element` and `result`.
     fn web_html_script_element_register_an_import_map(element: NonNull<NodeCell>, result: NonNull<c_void>);
-
-    /// Whether `element` is in the render-blocking element set of its node document.
-    pub(crate) fn web_dom_element_is_render_blocking(element: NonNull<NodeCell>) -> bool;
-    /// https://html.spec.whatwg.org/multipage/dom.html#block-rendering
-    pub(crate) fn web_dom_element_block_rendering(element: NonNull<NodeCell>);
-    /// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
-    pub(crate) fn web_dom_element_unblock_rendering(element: NonNull<NodeCell>);
 
     /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
     /// sheet no longer blocks scripts.
@@ -1052,8 +1048,7 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
 
     // 7. If el is potentially render-blocking, then block rendering on el.
     if is_potentially_render_blocking(main_thread, element) {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_block_rendering(element.cell().into()) };
+        block_rendering(element);
     }
 
     // 8. Set el's delaying the load event to true.
@@ -1063,8 +1058,7 @@ fn fetch_external_script(main_thread: &mut MainThread<'_>, element: NodeRef, cor
     );
 
     // 9. If el is currently render-blocking, then set options's render-blocking to true.
-    // SAFETY: The element is live.
-    if unsafe { web_dom_element_is_render_blocking(element.cell().into()) } {
+    if is_render_blocking(element) {
         options.is_render_blocking = true;
     }
 
@@ -1129,8 +1123,7 @@ fn fetch_inline_module_script(main_thread: &mut MainThread<'_>, element: NodeRef
     // 2. If el is potentially render-blocking:
     if is_potentially_render_blocking(main_thread, element) {
         // 1. Block rendering on el.
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_block_rendering(element.cell().into()) };
+        block_rendering(element);
 
         // 2. Set options's render-blocking to true.
         options.is_render_blocking = true;
@@ -1653,8 +1646,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
             );
 
             // 2. Block rendering on el.
-            // SAFETY: The element is live.
-            unsafe { web_dom_element_block_rendering(element.cell().into()) };
+            block_rendering(element);
 
             // 3. Set el's steps to run when the result is ready to the following: set el's ready to be
             //    parser-executed to true. (The parser will handle executing the script.)
@@ -1706,8 +1698,7 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
     }
 
     // 3. Unblock rendering on el.
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_unblock_rendering(element.cell().into()) };
+    unblock_rendering(main_thread, element);
 
     // 3. If el's result is null, then fire an event named error at el, and return.
     let result = core.result();

@@ -45,6 +45,7 @@ use crate::dom::document::did_change_whether_it_delays_its_container;
 use crate::dom::document::invalidate_full_activity;
 use crate::dom::document::is_fully_active;
 use crate::dom::document::release_held_parser_start;
+use crate::dom::element::unblock_rendering;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
@@ -122,7 +123,6 @@ pub enum DocumentLifecycleOperation {
 
     // Aborting.
     InvokeWebDriverBiDiNavigationAborted,
-    UnblockRendering,
 }
 
 /// See DOM::Document::answer_lifecycle_query().
@@ -873,7 +873,10 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     }
 
     // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.
-    run(main_thread, document, Operation::UnblockRendering);
+    let render_blocking_elements = core.render_blocking_elements();
+    while !render_blocking_elements.is_empty() {
+        unblock_rendering(main_thread, render_blocking_elements.get(0));
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document-and-its-descendants

@@ -785,7 +785,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_elements_with_pending_top_layer_membership_change);
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
-    visitor.visit(m_render_blocking_elements);
 }
 
 bool Document::content_blocking_enabled() const
@@ -2407,14 +2406,18 @@ void RustFFI::web_dom_document_report_navigable_state_to_remote_container(Node* 
         navigable->report_state_to_remote_container();
 }
 
-void RustFFI::web_dom_document_increment_number_of_pending_style_sheet_requests(Node* document)
+void RustFFI::web_dom_document_did_change_number_of_pending_style_sheet_requests(Node* node)
 {
-    as<Document>(*document).increment_number_of_pending_style_sheet_requests();
+    auto& document = as<Document>(*node);
+    set_rendering_pending(document, RenderingPendingReason::StyleSheetLoads, document.number_of_pending_style_sheets());
+    web_dom_document_request_rendering_update(node);
 }
 
-void RustFFI::web_dom_document_decrement_number_of_pending_style_sheet_requests(Node* document)
+void RustFFI::web_dom_document_request_rendering_update(Node* node)
 {
-    as<Document>(*document).decrement_number_of_pending_style_sheet_requests();
+    auto& document = as<Document>(*node);
+    set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    document.page().client().request_frame_for(document);
 }
 
 void Document::update_active_element()
@@ -3034,23 +3037,6 @@ void Document::unregister_document_observer(Badge<DocumentObserver>, DocumentObs
     VERIFY(was_removed);
 }
 
-void Document::increment_number_of_pending_style_sheet_requests()
-{
-    ++m_number_of_pending_style_sheet_requests;
-    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, m_number_of_pending_style_sheet_requests + m_pending_css_import_rules.size());
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
-}
-
-void Document::decrement_number_of_pending_style_sheet_requests()
-{
-    VERIFY(m_number_of_pending_style_sheet_requests);
-    --m_number_of_pending_style_sheet_requests;
-    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, m_number_of_pending_style_sheet_requests + m_pending_css_import_rules.size());
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
-}
-
 void Document::schedule_html_parser_end_check()
 {
     if (has_html_parser_end_state())
@@ -3437,12 +3423,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
                 WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationAborted"sv, m_document_core.navigation_id, url());
         }
         return;
-    case UnblockRendering:
-        while (!m_render_blocking_elements.is_empty()) {
-            auto element = *m_render_blocking_elements.begin();
-            element->unblock_rendering();
-        }
-        return;
     }
     VERIFY_NOT_REACHED();
 }
@@ -3581,12 +3561,6 @@ void Document::report_container_state_of_child_navigables()
 void Document::abort_a_document_and_its_descendants()
 {
     RustFFI::rust_html_abort_a_document_and_its_descendants(this);
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#active-parser
-GC::Ptr<HTML::HTMLParser> Document::active_parser() const
-{
-    return HTML::Parser::rust_html_active_parser(*this);
 }
 
 void Document::set_browsing_context(GC::Ptr<HTML::BrowsingContext> browsing_context)
@@ -4636,85 +4610,15 @@ HTML::HTMLParser::AllowDeclarativeShadowRoots Document::allow_declarative_shadow
     return has_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots) ? HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes : HTML::HTMLParser::AllowDeclarativeShadowRoots::No;
 }
 
-bool Document::is_render_blocking_element(GC::Ref<Element> element) const
-{
-    return m_render_blocking_elements.contains(element);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#render-blocked
 bool Document::is_render_blocked() const
 {
-    // A Document document is render-blocked if both of the following are true:
-    // - document's render-blocking element set is non-empty, or document allows adding render-blocking elements.
-    // - The current high resolution time given document's relevant global object has not exceeded an implementation-defined timeout value.
-
-    // NOTE: This timeout is implementation-defined.
-    //       Other browsers are willing to wait longer, but let's start with 30 seconds.
-    static constexpr auto max_time_to_block_rendering_in_ms = 30000.0;
-
-    auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
-    if (now > max_time_to_block_rendering_in_ms)
-        return false;
-
-    if (!m_render_blocking_elements.is_empty())
-        return true;
-
-    // AD-HOC: HTML blocks a bodyless document even after parsing. Removing the body while deferred scripts are
-    //         pending shouldn't stop rendering once the parser has stopped.
-    if (!allows_adding_render_blocking_elements())
-        return false;
-    if (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending))
-        return true;
-    auto parser = active_parser();
-    return parser && !parser->stopped();
+    return RustFFI::rust_dom_document_is_render_blocked(this);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#allows-adding-render-blocking-elements
-bool Document::allows_adding_render_blocking_elements() const
+double RustFFI::web_dom_document_current_high_resolution_time(Node* document)
 {
-    // A document allows adding render-blocking elements if document's content type is "text/html" and the body element of document is null.
-    return content_type() == u"text/html"sv && !body();
-}
-
-// The container of a render-blocked document paints nothing for it, and leaves the wheel events over it to the main
-// thread, so it paints again once the document is no longer render-blocked.
-void Document::repaint_container()
-{
-    if (auto navigable = this->navigable()) {
-        if (auto container = navigable->container())
-            container->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
-    }
-}
-
-void Document::body_element_may_have_changed(bool has_body)
-{
-    if (exchange(m_had_body_element, has_body) || !has_body)
-        return;
-    // NB: A document without a body allows adding render-blocking elements, which has it render-blocked while it is parsed.
-    if (m_render_blocking_elements.is_empty())
-        repaint_container();
-}
-
-void RustFFI::web_dom_document_body_element_may_have_changed(Node* document, bool has_body)
-{
-    as<Document>(*document).body_element_may_have_changed(has_body);
-}
-
-void Document::add_render_blocking_element(GC::Ref<Element> element)
-{
-    m_render_blocking_elements.set(element);
-}
-
-void Document::remove_render_blocking_element(GC::Ref<Element> element)
-{
-    m_render_blocking_elements.remove(element);
-    if (!m_render_blocking_elements.is_empty())
-        return;
-
-    repaint_container();
-
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
+    return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
 }
 
 static_assert(to_underlying(HTML::VisibilityState::Visible) == RustFFI::DOCUMENT_VISIBILITY_STATE_VISIBLE);
@@ -5557,13 +5461,13 @@ Utf16View to_string(PartialRelayoutEscapeReason reason)
 void Document::add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport> rule)
 {
     m_pending_css_import_rules.set(rule);
-    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, m_number_of_pending_style_sheet_requests + m_pending_css_import_rules.size());
+    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, number_of_pending_style_sheets());
 }
 
 void Document::remove_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport> rule)
 {
     m_pending_css_import_rules.remove(rule);
-    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, m_number_of_pending_style_sheet_requests + m_pending_css_import_rules.size());
+    set_rendering_pending(*this, RenderingPendingReason::StyleSheetLoads, number_of_pending_style_sheets());
     if (m_pending_css_import_rules.is_empty()) {
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);

@@ -34,6 +34,9 @@ use crate::dom::dispatch::fire_an_event;
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
+use crate::dom::element::block_rendering;
+use crate::dom::element::is_render_blocking;
+use crate::dom::element::unblock_rendering;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
@@ -190,16 +193,6 @@ impl StyleCore {
     }
 }
 
-pub(crate) fn is_render_blocking(element: NodeRef) -> bool {
-    // SAFETY: The element is live.
-    unsafe { script::web_dom_element_is_render_blocking(element.cell().into()) }
-}
-
-pub(crate) fn unblock_rendering(element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { script::web_dom_element_unblock_rendering(element.cell().into()) };
-}
-
 pub(super) fn loading_state(sheet: &NativeStyleSheet) -> u8 {
     // SAFETY: The element holds the state of its sheet.
     unsafe { web_html_style_element_sheet_loading_state(sheet.companion()) }
@@ -269,7 +262,7 @@ fn update_a_style_block(main_thread: &mut MainThread<'_>, element: NodeRef, upda
     let keep_render_blocking =
         create_the_associated_css_style_sheet(main_thread, element, core, update_source, replaced_sheet_and_scope);
     if !keep_render_blocking && is_render_blocking(element) {
-        unblock_rendering(element);
+        unblock_rendering(main_thread, element);
     }
 }
 
@@ -386,8 +379,7 @@ fn create_the_associated_css_style_sheet(
     //    block rendering on element.
     let mut keep_render_blocking = false;
     if core.has(STYLE_SHEET_MEDIA_MATCHES_ENVIRONMENT) && is_potentially_render_blocking(main_thread, element) {
-        // SAFETY: The element is live.
-        unsafe { script::web_dom_element_block_rendering(element.cell().into()) };
+        block_rendering(element);
         keep_render_blocking = true;
     }
 
@@ -466,7 +458,7 @@ fn critical_subresources_task(
         core.set(STYLE_SHEET_IS_BLOCKING_SCRIPTS, false);
     }
     // 4. Unblock rendering on element.
-    unblock_rendering(element);
+    unblock_rendering(main_thread, element);
     core.set(STYLE_SHEET_LOAD_IS_PENDING_FOR_SCRIPT_BLOCKING, false);
 }
 
