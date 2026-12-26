@@ -12,6 +12,7 @@
         "alarms",
         "browserSettings",
         "contextMenus",
+        "contextualIdentities",
         "declarativeNetRequest",
         "dns",
         "idle",

@@ -30,6 +30,16 @@
     report(`theme.onUpdated: ${isEvent(browser.theme?.onUpdated)}`);
     report(`theme.update without permission: ${typeof browser.theme?.update}`);
 
+    const identities = browser.contextualIdentities;
+    report(`contextualIdentities.query(): ${await settle(identities?.query({}))}`);
+    report(`query by name: ${await settle(chrome.contextualIdentities?.query({ name: "work" }))}`);
+    report(`get default store: ${await settle(identities?.get("firefox-default"))}`);
+    report(`remove unknown container: ${await settle(identities?.remove("firefox-container-1"))}`);
+    report(`create container: ${await settle(identities?.create({ name: "work", icon: "briefcase", color: "blue" }))}`);
+    report(
+        `contextualIdentities events: ${["onCreated", "onUpdated", "onRemoved"].every(name => isEvent(identities?.[name]))}`
+    );
+
     const nextClose = () =>
         new Promise(resolve =>
             browser.notifications.onClosed.addListener(function listener(...args) {

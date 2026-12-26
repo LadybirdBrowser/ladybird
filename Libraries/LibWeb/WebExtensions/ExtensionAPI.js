@@ -2542,6 +2542,35 @@
             onUpdated: makeEvent().event,
         };
 
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities
+        // Neither the default nor the private cookie store is a container. Extensions such as Sidebery
+        // and Simple Tab Groups enumerate containers even when there are none.
+        if (hasPermission("contextualIdentities")) {
+            const missingIdentity = stubFunction(isChrome, args => {
+                throw new ErrorConstructor(`Invalid contextual identity: ${args[0]}`);
+            });
+            api.contextualIdentities = {
+                query: stubFunction(isChrome, args => {
+                    const details = args[0];
+                    if (args.length !== 1 || details === null || typeof details !== "object" || ArrayIsArray(details))
+                        throw new TypeErrorConstructor("Incorrect argument types for contextualIdentities.query.");
+                    checkPropertyNames(details, ["name"], "details", "contextualIdentities.query");
+                    if (details.name != null && typeof details.name !== "string")
+                        throw new TypeErrorConstructor("The name is not a string");
+                    return [];
+                }),
+                get: missingIdentity,
+                update: missingIdentity,
+                remove: missingIdentity,
+                create: stubFunction(isChrome, () => {
+                    throw new ErrorConstructor("Contextual identities are currently disabled");
+                }),
+                onCreated: makeEvent().event,
+                onUpdated: makeEvent().event,
+                onRemoved: makeEvent().event,
+            };
+        }
+
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
         // INTEROP: No notification is shown, so each one closes at once, as in a browser on a system that shows none:
         //          onClosed fires for it once the call resolved, and it is never one of the notifications that are
