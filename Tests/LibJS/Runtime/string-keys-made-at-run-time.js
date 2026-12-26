@@ -13,6 +13,7 @@ function makeKeys() {
     const digits = "0123456789".split("");
     const unicode = "äöüåæø中文\u{1f600}";
     return {
+        decimal: digits.map(digit => "x" + (Number(digit) + 10.125)),
         inline: digits.map(digit => "inline_key_" + digit),
         rope: digits.map(digit => "a_rope_that_is_too_long_for_a_cell_" + digit),
         unicodeRope: digits.map(digit => unicode + "_rope_" + digit),
