@@ -48,6 +48,22 @@
             browser.storage.local.get(keys({ a: undefined, x: undefined, y: { u: undefined } }))
         )}`
     );
+    for (const [method, argument] of [
+        ["get", NaN],
+        ["get", [key("b"), 2]],
+        ["getBytesInUse", Infinity],
+        ["getBytesInUse", {}],
+        ["remove", null],
+        ["remove", [key("a"), 2]],
+    ]) {
+        const label = `${method} with ${Array.isArray(argument) ? "mixed keys" : String(argument)}`;
+        try {
+            await describe(browser.storage.local[method](argument));
+            report(`${label}: returned a promise`);
+        } catch (error) {
+            report(`${label}: ${error.name}`);
+        }
+    }
     report(`getBytesInUse("a"): ${await describe(browser.storage.local.getBytesInUse(key("a")))}`);
     const ownKeys = async area => {
         const keys = await area.getKeys();
