@@ -1,0 +1,21 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Page/Translation.h>
+
+[ExistingCpp]
+struct Web::TranslationRun {
+    Utf16String text;
+    u32 token;
+    bool keep_as_is;
+}
+
+[ExistingCpp]
+struct Web::TranslationUnit {
+    Vector<Web::TranslationRun> runs;
+}
+
+[ExistingCpp]
+struct Web::TranslationLanguageSample {
+    Optional<String> declared_language;
+    Utf16String text;
+}

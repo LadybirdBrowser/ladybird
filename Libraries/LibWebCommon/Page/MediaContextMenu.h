@@ -6,9 +6,7 @@
 
 #pragma once
 
-#include <LibIPC/Forward.h>
 #include <LibURL/URL.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web {
 
@@ -29,12 +27,4 @@ struct MediaContextMenu {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::MediaContextMenu const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::MediaContextMenu> decode(Decoder&);
-
-}
+#include <LibWebCommon/Page/MediaContextMenuCodecs.h>

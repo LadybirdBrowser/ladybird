@@ -43,27 +43,11 @@ using SelectItem = Variant<SelectItemOption, SelectItemOptionGroup, SelectItemSe
 namespace IPC {
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::DataListSuggestion const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::DataListSuggestion> decode(Decoder&);
-
-template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SelectItemOption const&);
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::SelectItemOption> decode(Decoder&);
 
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SelectItemOptionGroup const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SelectItemOptionGroup> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SelectItemSeparator const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SelectItemSeparator> decode(Decoder&);
-
 }
+
+#include <LibWebCommon/HTML/SelectItemCodecs.h>

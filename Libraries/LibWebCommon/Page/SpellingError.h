@@ -7,8 +7,6 @@
 #pragma once
 
 #include <AK/Types.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web {
 
@@ -30,12 +28,4 @@ enum class SpellingMenuActionForTesting : u8 {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::SpellingError const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::SpellingError> decode(Decoder&);
-
-}
+#include <LibWebCommon/Page/SpellingErrorCodecs.h>

@@ -1,0 +1,18 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Page/MediaContextMenu.h>
+
+[ExistingCpp]
+struct Web::MediaContextMenu {
+    Optional<URL::URL> media_url;
+    bool is_video;
+    bool is_playing;
+    bool is_muted;
+    bool has_user_agent_controls;
+    bool is_looping;
+    bool is_showing_statistics;
+    bool is_fullscreen;
+    bool is_picture_in_picture;
+    bool can_enter_picture_in_picture;
+    Optional<double> playback_rate;
+}

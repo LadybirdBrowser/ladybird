@@ -11,8 +11,6 @@
 #include <AK/Types.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web {
 
@@ -43,24 +41,4 @@ struct TranslationLanguageSample {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TranslationRun const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::TranslationRun> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TranslationUnit const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::TranslationUnit> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::TranslationLanguageSample const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::TranslationLanguageSample> decode(Decoder&);
-
-}
+#include <LibWebCommon/Page/TranslationCodecs.h>

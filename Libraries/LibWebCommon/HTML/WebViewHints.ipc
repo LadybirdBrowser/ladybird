@@ -1,0 +1,19 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/WebViewHints.h>
+
+[ExistingCpp]
+struct Web::HTML::PictureInPictureWindowHints {
+    Web::HTML::CrossProcessId navigable_id;
+    Gfx::IntSize video_size;
+}
+
+[ExistingCpp]
+struct Web::HTML::WebViewHints {
+    bool popup;
+    Optional<Web::HTML::PictureInPictureWindowHints> picture_in_picture_window;
+    Optional<Web::DevicePixels> width;
+    Optional<Web::DevicePixels> height;
+    Optional<Web::DevicePixels> screen_x;
+    Optional<Web::DevicePixels> screen_y;
+}

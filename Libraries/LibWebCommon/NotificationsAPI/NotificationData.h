@@ -8,9 +8,7 @@
 
 #include <AK/Optional.h>
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Bindings/Notification.h>
-#include <LibWebCommon/Export.h>
 
 namespace Web::NotificationsAPI {
 
@@ -30,12 +28,4 @@ struct NotificationData {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::NotificationsAPI::NotificationData const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::NotificationsAPI::NotificationData> decode(Decoder&);
-
-}
+#include <LibWebCommon/NotificationsAPI/NotificationDataCodecs.h>

@@ -11,7 +11,6 @@
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibGC/Forward.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 
@@ -49,20 +48,6 @@ WEBCOMMON_API void apply_paste_mode(SystemClipboardItem&, PasteMode);
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Clipboard::SystemClipboardRepresentation const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Clipboard::SystemClipboardRepresentation> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Clipboard::SystemClipboardItem const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Clipboard::SystemClipboardItem> decode(Decoder&);
-
-}
-
 GC_UNTRACED_CAPTURE(Web::Clipboard::SystemClipboardItem);
+
+#include <LibWebCommon/Clipboard/SystemClipboardCodecs.h>

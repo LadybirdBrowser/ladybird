@@ -1,0 +1,10 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Page/TextReplacement.h>
+
+[ExistingCpp]
+struct Web::TextReplacement {
+    u32 start;
+    u32 length;
+    Utf16String text;
+}

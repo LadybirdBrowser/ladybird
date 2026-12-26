@@ -1,0 +1,10 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Page/WritingSuggestion.h>
+
+[ExistingCpp]
+struct Web::WritingSuggestion {
+    u32 replacement_start;
+    u32 replacement_length;
+    Utf16String text;
+}
