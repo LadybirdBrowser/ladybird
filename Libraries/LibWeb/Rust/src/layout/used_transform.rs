@@ -8,7 +8,7 @@ use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
-use crate::css::transform_functions::multiply_transform_functions;
+use crate::css::transform_functions::{multiply_transform_functions, resolved_transform_to_matrix};
 use crate::layout::svg_formatting_context::{SvgGeometry, css_pixel_rect_of};
 use libgfx_rust::{
     AffineTransform, FloatMatrix4x4, FloatPoint, affine_to_matrix, translated_then_multiplied, translation_matrix,
@@ -120,6 +120,24 @@ pub(crate) fn transform_about_origin(
     // NB: The resolved transform list carries translate, rotate, scale, and the
     //     transform functions pre-lowered in exactly that order.
     let resolved_transforms = transform_values.resolved_transforms.as_slice();
+    let origin = FloatPoint {
+        x: (reference_box.x.to_double() + origin_x) as f32,
+        y: (reference_box.y.to_double() + origin_y) as f32,
+    };
+    // OPTIMIZATION: For a single function such as an SVG translate(), both surrounding
+    //               matrices are identity when the Z origin is zero. Keep the XY origin
+    //               separate as usual so layout and paint apply the same rounding.
+    if let [transform] = resolved_transforms
+        && origin_z == 0.0
+        && !transform_values.has_offset_path
+        && additional_transform.is_none_or(AffineTransform::is_identity)
+    {
+        return UsedTransform {
+            matrix: resolved_transform_to_matrix(transform, reference_box.width, reference_box.height),
+            origin,
+        };
+    }
+
     let mut matrix = translation_matrix(0.0, 0.0, origin_z);
     if transform_values.has_offset_path {
         let individual_transform_count = [
@@ -148,11 +166,5 @@ pub(crate) fn transform_about_origin(
 
     // 8. Translate by the negated computed X, Y and Z values of transform-origin.
     matrix = matrix.multiplied(translation_matrix(0.0, 0.0, -origin_z));
-    UsedTransform {
-        matrix,
-        origin: FloatPoint {
-            x: (reference_box.x.to_double() + origin_x) as f32,
-            y: (reference_box.y.to_double() + origin_y) as f32,
-        },
-    }
+    UsedTransform { matrix, origin }
 }

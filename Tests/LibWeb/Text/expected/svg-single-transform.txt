@@ -1,0 +1,5 @@
+45,35 40x20 hit rect
+50,35 40x20 hit rect
+10,20 80x40 hit rect
+110,70 80x40 hit rect
+20,40 20x20 hit use
