@@ -11,6 +11,7 @@ use ak::Utf16StringUnits;
 
 use super::microsyntaxes::Dimension;
 use super::microsyntaxes::code_units;
+use super::microsyntaxes::integer_digits_value;
 use super::microsyntaxes::is_ascii_digit;
 use super::microsyntaxes::parse_dimension_value;
 use super::microsyntaxes::parse_integer;
@@ -337,17 +338,15 @@ pub(crate) fn parse_legacy_font_size(input: &[u16]) -> Option<u16> {
     }
 
     // 8. Interpret digits as a base-ten integer. Let value be the resulting number.
-    // NB: Digits that do not fit into an i32 give no presentational hint.
-    let mut value: i32 = 0;
-    for &digit in digits {
-        value = value.checked_mul(10)?.checked_add(i32::from(digit - u16::from(b'0')))?;
-    }
+    // INTEROP: Chromium and WebKit use zero when the digits do not fit in a signed 32-bit integer.
+    let mut value = integer_digits_value(digits)
+        .and_then(|value| i32::try_from(value).ok())
+        .unwrap_or(0);
 
     // 9. If mode is relative-plus, then increment value by 3. If mode is relative-minus, then let value be the result
     //    of subtracting value from 3.
-    // NB: The increment wraps around.
     match mode {
-        Mode::RelativePlus => value = value.wrapping_add(3),
+        Mode::RelativePlus => value = value.saturating_add(3),
         Mode::RelativeMinus => value = 3 - value,
         Mode::Absolute => {}
     }
