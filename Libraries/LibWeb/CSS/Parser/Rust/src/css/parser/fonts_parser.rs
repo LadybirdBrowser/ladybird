@@ -5,7 +5,7 @@
  */
 
 use super::arbitrary_substitution::contains_arbitrary_substitution_function;
-use super::component_value::{ComponentValue, trim_whitespace};
+use super::component_value::{ComponentValue, consume_a_list_of_component_values, trim_whitespace};
 use super::token_stream::TokenStream;
 use super::value_parser::{
     FontDescriptorKind, NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, is_valid_custom_ident,
@@ -19,6 +19,7 @@ use crate::css::css_enums::{
     keyword_to_numeric_figure_value, keyword_to_numeric_fraction_value, keyword_to_numeric_spacing_value,
 };
 use crate::css::css_string::CssString;
+use crate::css::css_tokenizer::{TokenizerInput, tokenize_for_parser};
 use crate::css::property_metadata::property_id;
 use crate::css::style_value::{FontSourcePayload, FunctionPayload, OpenTypeTaggedPayload, StyleValueBox, UrlPayload};
 use crate::css::style_value::{
@@ -151,6 +152,13 @@ fn font_family_name_can_be_unquoted(name: &[u16]) -> bool {
         };
         valid_start && units.all(|unit| is_ident_start(unit) || matches!(unit, 0x30..=0x39 | 0x2d))
     })
+}
+
+// INTEROP: The HTML font element's face attribute accepts a font family list. CSS-wide keywords
+//          and substitutions like var() are only supported in CSS declarations.
+pub fn parse_font_face_attribute(source: TokenizerInput<'_>) -> Option<StyleValueArc> {
+    let values = consume_a_list_of_component_values(tokenize_for_parser(source)).ok()?;
+    parse_font_family(&values).map(StyleValueArc::new)
 }
 
 fn parse_font_family(values: &[ComponentValue]) -> Option<StyleValueData> {
