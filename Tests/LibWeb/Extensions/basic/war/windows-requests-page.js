@@ -115,7 +115,9 @@ const answer = answer => {
         for (const key of changed) await reportWindow(key, { moved: request.moves[0].tab });
     };
     // A tab named twice moves twice and both results show its final position.
-    const repeated = await play(browser.tabs.move([a, b, a], { index: 1 }), doMoves);
+    const idsToMove = [a, b, a];
+    idsToMove.toJSON = () => [b, a, b];
+    const repeated = await play(browser.tabs.move(idsToMove, { index: 1 }), doMoves);
     report(`move again: ${describeTabs(repeated)}`);
     report(`move within: ${describeTabs(await play(browser.tabs.move(b, { index: 0 }), doMoves))}`);
     report(
@@ -128,7 +130,14 @@ const answer = answer => {
         window.current = window.tabs.indexOf(request.tab);
         await reportWindow(second.window);
     };
-    const highlighted = await play(browser.tabs.highlight({ windowId: secondId, tabs: [1] }), activate);
+    const indices = [1];
+    let converted = false;
+    indices.toJSON = () => {
+        converted = true;
+        return [1];
+    };
+    const highlighted = await play(browser.tabs.highlight({ windowId: secondId, tabs: indices }), activate);
+    report(`highlight called toJSON: ${converted}`);
     report(`highlight: active ${highlighted.tabs?.filter(each => each.active).map(each => tabName(each.id))}`);
     // NB: A UI that answers without a report of the change still settles the call, with the window as it is.
     const unchanged = await play(browser.tabs.highlight({ windowId: secondId, tabs: 0 }), () => {});

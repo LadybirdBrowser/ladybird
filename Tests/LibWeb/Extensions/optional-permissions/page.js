@@ -76,6 +76,21 @@ const run = async command => {
                 await browser.tabs.show(id);
                 return { result: hidden };
             }
+            case "hideArguments": {
+                const results = [];
+                for (const method of ["hide", "show"]) {
+                    for (const args of [[[null]], [[], null], [[], () => {}]]) {
+                        try {
+                            const result = browser.tabs[method](...args);
+                            results.push("returned");
+                            await result?.catch(() => {});
+                        } catch (error) {
+                            results.push(error.name);
+                        }
+                    }
+                }
+                return { result: results };
+            }
             case "hideMissing":
                 return { result: await browser.tabs.hide(999999) };
             case "showMissing":

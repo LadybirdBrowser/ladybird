@@ -2028,15 +2028,46 @@
         });
     }
 
+    function checkedTabId(id) {
+        if (!NumberIsSafeInteger(id) || id < 0) throw new TypeErrorConstructor("Expected a non-negative integer");
+        return id;
+    }
+
+    // Read the sequence before serializing it. An array's toJSON() could name an entirely different
+    // set of tabs to move or close. Validate each element, including holes, before requesting anything.
+    function checkedTabIds(ids) {
+        return ArrayIsArray(ids) ? mapArgumentArray(ids, checkedTabId) : checkedTabId(ids);
+    }
+
+    function tabIdArgument(args) {
+        return [checkedTabId(args[0])];
+    }
+
+    function tabIdsArgument(args) {
+        return [checkedTabIds(args[0])];
+    }
+
+    function ungroupArguments(args) {
+        const ids = checkedTabIds(args[0]);
+        if (ArrayIsArray(ids) && ids.length === 0) throw new TypeErrorConstructor("At least one tab ID is required");
+        return [ids];
+    }
+
     function moveTabArguments(args) {
         const { index, windowId } = queryObject([args[1]], "tabs.move", ["windowId", "index"], "moveProperties");
         if (!NumberIsInteger(index) || index < -1)
             throw new TypeErrorConstructor("index must be an integer of at least -1");
-        return [args[0], { index, windowId }];
+        return [checkedTabIds(args[0]), { index, windowId }];
     }
 
     function highlightTabArguments(args) {
-        return [queryObject(args, "tabs.highlight", ["windowId", "tabs", "populate"], "highlightInfo")];
+        const { windowId, tabs, populate } = {
+            __proto__: null,
+            ...queryObject(args, "tabs.highlight", ["windowId", "tabs", "populate"], "highlightInfo"),
+        };
+        if (!ArrayIsArray(tabs) && !NumberIsSafeInteger(tabs))
+            throw new TypeErrorConstructor("Expected a tab index or list of indices");
+        return [{ windowId, tabs: mapArgumentArray(tabs, checkedTabId), populate }];
     }
 
     function duplicateTabArguments(args) {
@@ -2058,7 +2089,10 @@
             reference = null;
         }
         if (options != null) queryObject([options], "tabs.moveInSuccession", ["append", "insert"], "options");
-        return [ids, reference ?? null, options ?? null];
+        if (!ArrayIsArray(ids) || ids.length === 0)
+            throw new TypeErrorConstructor("Expected a non-empty list of tab IDs");
+        if (reference != null && reference !== -1) checkedTabId(reference);
+        return [checkedTabIds(ids), reference ?? null, options ?? null];
     }
 
     function normalizeTabQuery(args) {
@@ -3684,10 +3718,10 @@
         };
         // Methods whose only argument is a tab ID or list of IDs. A second argument
         // can only be a callback, where supported.
-        const byTabId = (name, normalizeResult, takesCallback = true) =>
+        const byTabId = (name, normalize = firstArgument, normalizeResult, takesCallback = true) =>
             tabsFunction(
                 name,
-                atMostArguments(`tabs.${name}`, 1, firstArgument, takesCallback),
+                atMostArguments(`tabs.${name}`, 1, normalize, takesCallback),
                 normalizeResult,
                 takesCallback
             );
@@ -3695,13 +3729,13 @@
             TAB_ID_NONE: -1,
             SPLIT_VIEW_ID_NONE: -1,
             query: tabsFunction("query", atMostArguments("tabs.query", 1, normalizeTabQuery)),
-            get: byTabId("get"),
+            get: byTabId("get", tabIdArgument),
             getCurrent: tabsFunction("getCurrent", atMostArguments("tabs.getCurrent", 0), undefinedForNull),
             create: tabsFunction("create", tabNavigationArguments("create", isChrome)),
             update: tabsFunction("update", tabNavigationArguments("update", isChrome)),
-            remove: byTabId("remove"),
+            remove: byTabId("remove", tabIdsArgument),
             reload: tabsFunction("reload", atMostArguments("tabs.reload", 2, reloadArguments)),
-            discard: byTabId("discard", nothing, isChrome),
+            discard: byTabId("discard", tabIdsArgument, nothing, isChrome),
             move: tabsFunction("move", atMostArguments("tabs.move", 2, moveTabArguments)),
             highlight: tabsFunction("highlight", atMostArguments("tabs.highlight", 1, highlightTabArguments)),
             duplicate: tabsFunction("duplicate", atMostArguments("tabs.duplicate", 2, duplicateTabArguments)),
@@ -3715,7 +3749,7 @@
                 atMostArguments("tabs.setZoomSettings", 2, zoomSettingsArguments),
                 nothing
             ),
-            warmup: byTabId("warmup", nothing, isChrome),
+            warmup: byTabId("warmup", tabIdArgument, nothing, isChrome),
             detectLanguage: byTabId("detectLanguage"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
             captureVisibleTab: tabsFunction("captureVisibleTab", captureArguments("captureVisibleTab", isChrome)),
@@ -3741,7 +3775,7 @@
             ),
             // NB: The browser has no groups of tabs.
             group: notSupported(takesCallbacks, "tabs.group"),
-            ungroup: tabsFunction("ungroup", args => args, nothing, isChrome),
+            ungroup: byTabId("ungroup", ungroupArguments, nothing, isChrome),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: (tabId, info) => connectToTab(tabId, info, isChrome),
             sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
@@ -3754,8 +3788,8 @@
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
         if (hasPermission("tabHide")) {
-            tabs.hide = tabsFunction("hide", args => args);
-            tabs.show = tabsFunction("show", args => args, nothing, isChrome);
+            tabs.hide = byTabId("hide", tabIdsArgument, null, isChrome);
+            tabs.show = byTabId("show", tabIdsArgument, nothing, isChrome);
         }
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, hubEvents, `tabs.${tabsEventNames[i]}`).event;
