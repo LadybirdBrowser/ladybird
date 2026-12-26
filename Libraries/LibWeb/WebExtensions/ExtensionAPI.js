@@ -4779,6 +4779,17 @@
                 )
             );
         const iconArguments = actionDetails(namespaceName, "setIcon", ["path", "imageData"]);
+        const openMethod = `${namespaceName}.openPopup`;
+        const openArguments = atMostArguments(
+            openMethod,
+            namespaceName === "pageAction" ? 0 : 1,
+            args => {
+                if (args[0] == null) return [null];
+                const { windowId } = queryObject(args, openMethod, ["windowId"], "options");
+                return [windowId == null ? null : { windowId }];
+            },
+            isChrome
+        );
         const action = {
             getTitle: getter("getTitle"),
             setTitle: propertySetter("setTitle", "title", firstArgument, isChrome || namespaceName !== "pageAction"),
@@ -4798,7 +4809,7 @@
                     )
                 )
             ),
-            openPopup: hubFunction("openPopup", args => [args[0] ?? null], nothing),
+            openPopup: hubFunction("openPopup", openArguments, nothing, isChrome),
             onClicked: onActionClicked.event,
         };
         if (namespaceName === "pageAction") {

@@ -7,10 +7,13 @@ addEventListener("message", async event => {
         channel.postMessage(event.data);
         return;
     }
-    const result = await browser.browserAction.openPopup().then(
-        () => "opened",
-        error => error.message
-    );
+    let result;
+    try {
+        await browser.browserAction.openPopup(...(event.data.args ?? []));
+        result = "opened";
+    } catch (error) {
+        result = error.message;
+    }
     parent.postMessage({ type: "open popup result", token: event.data.token, result }, "*");
 });
 parent.postMessage({ type: "relay ready", processId: internals.webContentProcessId() }, "*");
