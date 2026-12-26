@@ -931,10 +931,9 @@ impl TabAccess {
             if changes.title {
                 change_info.insert("title".to_owned(), json!(tab.title));
             }
-            if changes.fav_icon_url
-                && let Some(fav_icon_url) = tab.fav_icon_url
-            {
-                change_info.insert("favIconUrl".to_owned(), json!(fav_icon_url));
+            if changes.fav_icon_url {
+                // Firefox reports a removed icon as null in the change, and omits it from the tab.
+                change_info.insert("favIconUrl".to_owned(), json!(tab.fav_icon_url));
             }
         }
         if change_info.is_empty() {
