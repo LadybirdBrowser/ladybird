@@ -222,7 +222,7 @@ static TabState state_of(ViewImplementation const& view)
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
         .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
-        .discarded = view.deferred_first_load().has_value(),
+        .discarded = view.is_discarded(),
         .auto_discardable = view.is_auto_discardable(),
         .sharing_state = sharing_state_of(view),
         .zoom = view.zoom_level(),
@@ -911,6 +911,16 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
                 tab_ids.must_append(*view_id);
             else
                 tab_ids.must_append(JsonValue {});
+        }
+    }
+    // A test that exercises real background activity can also model the visibility changes from the UI.
+    if (object.get_bool("updateVisibility"sv).value_or(false)) {
+        for (size_t i = 0; i < report.view_ids.size(); ++i) {
+            if (auto tab = ViewImplementation::find_view_by_id(report.view_ids[i].value_or(0)); tab.has_value()) {
+                auto selected = report.current_index == i;
+                tab->set_current_tab_of_window(selected);
+                tab->set_system_visibility_state(selected ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
+            }
         }
     }
     JsonObject reported;
@@ -2084,6 +2094,29 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         when_ready(*view, true, [call](ViewImplementation const& view) {
             call->answer_with_tab(view);
         });
+        return;
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard
+    case ExtensionTabsAction::Kind::Discard: {
+        // The call finishes after every tab has saved its page state and either unloaded or declined.
+        struct Batch : RefCounted<Batch> {
+            size_t pending;
+            NonnullRefPtr<PendingCall> call;
+            Batch(size_t count, NonnullRefPtr<PendingCall> call)
+                : pending(count)
+                , call(move(call))
+            {
+            }
+            void complete()
+            {
+                if (--pending == 0)
+                    call->respond({});
+            }
+        };
+        auto batch = make_ref_counted<Batch>(action.tab_ids.size() + 1, call);
+        for (auto tab_id : action.tab_ids)
+            view_of_tab(tab_id)->discard_for_extension([batch] { batch->complete(); });
+        batch->complete();
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
