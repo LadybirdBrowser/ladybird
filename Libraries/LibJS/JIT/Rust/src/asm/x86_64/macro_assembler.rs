@@ -194,6 +194,23 @@ impl<'a> MacroAssembler<'a> {
         }
     }
 
+    /// `dst = lhs + rhs`, leaving no particular flags.
+    fn add(&mut self, width: Width, dst: Gpr, lhs: Gpr, rhs: Gpr) {
+        if dst == lhs || dst == rhs {
+            self.commutative(AluOp::Add, width, dst, lhs, rhs);
+            return;
+        }
+        // NB: RBP and R13 as the base take a displacement, with which LEA is slower on many processors, and
+        //     RSP cannot be the index.
+        let (base, index) = if matches!(lhs, RBP | R13) || rhs == RSP {
+            (rhs, lhs)
+        } else {
+            (lhs, rhs)
+        };
+        self.assembler
+            .lea(width, dst, &Address::indexed(base, index, Scale::One, 0));
+    }
+
     /// `dst = lhs - rhs`, leaving the flags of the subtraction.
     fn subtract(&mut self, width: Width, dst: Gpr, lhs: Gpr, rhs: Gpr) {
         if dst == lhs {
@@ -737,7 +754,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn add32(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr) {
-        self.commutative(AluOp::Add, W32, dst, lhs, rhs);
+        self.add(W32, dst, lhs, rhs);
     }
 
     fn add32_imm(&mut self, dst: Gpr, lhs: Gpr, imm: i32) {
@@ -749,7 +766,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn add64(&mut self, dst: Gpr, lhs: Gpr, rhs: Gpr) {
-        self.commutative(AluOp::Add, W64, dst, lhs, rhs);
+        self.add(W64, dst, lhs, rhs);
     }
 
     fn add64_imm(&mut self, dst: Gpr, lhs: Gpr, imm: i64) {
