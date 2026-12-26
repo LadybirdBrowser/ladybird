@@ -1,0 +1,12 @@
+ --x: 3  -> yes
+not (--missing) -> yes
+not --missing -> no
+not (--x: 4) -> yes
+not --x: 4 -> no
+(--x) and --y -> no
+(--x) and (--y) -> yes
+(--missing) or --y -> no
+(--missing) or (--y) -> yes
+(--missing) or --x: 3 -> no
+(--missing) or (--x: 3) -> yes
+(--x) and (not (--missing)) -> yes

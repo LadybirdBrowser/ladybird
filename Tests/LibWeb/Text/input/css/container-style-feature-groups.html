@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style id="queries"></style>
+<section style="--x: 3; --y: yes"><span id="target"></span></section>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const queries = document.getElementById("queries");
+        const style = getComputedStyle(document.getElementById("target"));
+        for (const query of [
+            " --x: 3 ",
+            "not (--missing)",
+            "not --missing",
+            "not (--x: 4)",
+            "not --x: 4",
+            "(--x) and --y",
+            "(--x) and (--y)",
+            "(--missing) or --y",
+            "(--missing) or (--y)",
+            "(--missing) or --x: 3",
+            "(--missing) or (--x: 3)",
+            "(--x) and (not (--missing))",
+        ]) {
+            queries.textContent = `@container style(${query}) { #target { --matched: yes; } }`;
+            println(`${query} -> ${style.getPropertyValue("--matched") || "no"}`);
+        }
+    });
+</script>
