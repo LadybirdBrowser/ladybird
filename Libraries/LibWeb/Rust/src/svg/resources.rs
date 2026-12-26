@@ -88,7 +88,7 @@ fn marker_orientation(element: Element<'_>) -> SvgMarkerOrientation {
         return SvgMarkerOrientation::AutoStartReverse;
     }
     let value = code_units(value.units());
-    match parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_ANGLE, &value).as_deref() {
+    match parse_svg_presentation_attribute_as_css_type(&[VALUE_TYPE_ANGLE], &value).as_deref() {
         Some(angle @ StyleValueData::Angle { .. }) => SvgMarkerOrientation::Angle {
             radians: transform_angle_radians(angle) as f32,
         },

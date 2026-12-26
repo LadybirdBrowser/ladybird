@@ -112,13 +112,9 @@ pub fn parse_svg_length_list(input: ak::Utf16StringUnits<'_>) -> Vec<LengthValue
 /// Parses a CSS number or angle and returns its value and optional angle unit index.
 pub fn parse_svg_angle(input: ak::Utf16StringUnits<'_>) -> Option<(f32, Option<u8>)> {
     let input = code_units(input);
-    if let Some(StyleValueData::Number { value }) =
-        parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_NUMBER, &input).as_deref()
-    {
-        return Some((*value as f32, None));
-    }
     // FIXME: Support math functions, which do not parse to a literal number or angle.
-    match parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_ANGLE, &input).as_deref() {
+    match parse_svg_presentation_attribute_as_css_type(&[VALUE_TYPE_NUMBER, VALUE_TYPE_ANGLE], &input).as_deref() {
+        Some(StyleValueData::Number { value }) => Some((*value as f32, None)),
         Some(StyleValueData::Angle { value, unit }) => Some((*value as f32, Some(*unit))),
         _ => None,
     }

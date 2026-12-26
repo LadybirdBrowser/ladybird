@@ -89,8 +89,7 @@ pub fn parse_css_length_value(value: &[u16]) -> Option<CssLengthValue> {
 
     // FIXME: Respect attribute specific range restrictions (e.g. <circle>/r must be non-negative)
 
-    parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_NUMBER, value)
-        .or_else(|| parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_LENGTH_PERCENTAGE, value))
+    parse_svg_presentation_attribute_as_css_type(&[VALUE_TYPE_NUMBER, VALUE_TYPE_LENGTH_PERCENTAGE], value)
         .map(RetainedStyleValueData::from_arc)
 }
 
