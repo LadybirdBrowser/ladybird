@@ -1,0 +1,11 @@
+Ladybird chains CSS filters in list order, with a limit of 1,024
+functions. Blink appends the operations in FilterEffectBuilder::
+BuildFilterOperations(), and WebKit builds a vector of functions in
+CSSFilterRenderer::buildFilterFunctions(). Gecko limits the chain
+in FilterInstance::BuildWebRenderFiltersImpl().
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all painted
+white for brightness(0) invert(1) and black in the reverse order.
+All three lightened a gray box with 100 brightness(1.01) functions.
+With 4,000 functions, WebKit left the box unchanged. Chrome timed out
+taking the screenshot, and the Firefox page closed before capture.
