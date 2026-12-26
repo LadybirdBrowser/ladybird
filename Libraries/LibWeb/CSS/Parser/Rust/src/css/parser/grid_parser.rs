@@ -16,12 +16,12 @@ use std::collections::HashMap;
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, is_arbitrary_substitution_function,
     is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_flex_value, parse_integer_from_stream,
-    parse_length_percentage_from_stream, parse_tree_counting_value,
+    parse_length_percentage_from_stream,
 };
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_string::CssString;
 use crate::css::math_functions::math_function_from_name;
-use crate::css::parser::component_value::ComponentValue;
+use crate::css::parser::component_value::{ComponentValue, trim_whitespace};
 use crate::css::parser::token_stream::TokenStream;
 use crate::css::property_metadata::property_id;
 use crate::css::style_value::{
@@ -695,50 +695,31 @@ fn parse_grid_track_placement(
     property: u16,
     values: &[ComponentValue],
 ) -> Option<StyleValueData> {
+    // NB: The span keyword can come first or last. Determine the integer range
+    //     before parsing a calculation so it is clamped when it resolves.
+    let is_span_keyword = |value: &ComponentValue| {
+        value
+            .ident()
+            .is_some_and(|name| equals_ascii_case_insensitive(name, b"span"))
+    };
+    let (values, is_span) = match trim_whitespace(values) {
+        [value] if parse_keyword(value, keyword::AUTO).is_some() => return Some(auto_grid_track_placement()),
+        [first, rest @ ..] if is_span_keyword(first) => (rest, true),
+        [rest @ .., last] if is_span_keyword(last) => (rest, true),
+        values => (values, false),
+    };
+    let range = if is_span {
+        NumericRange::new(1.0, i32::MAX.into())
+    } else {
+        NumericRange::INFINITE
+    };
     let mut tokens = TokenStream::new(values);
     tokens.discard_whitespace();
-    if parse_keyword(tokens.next_token(), keyword::AUTO).is_some() {
-        tokens.discard_a_token();
-        tokens.discard_whitespace();
-        if tokens.is_empty() {
-            return Some(StyleValueData::GridTrackPlacement(StyleValueBox::new(
-                GridTrackPlacementPayload {
-                    kind: 0,
-                    value: RetainedStyleValueData::none(),
-                    has_name: false,
-                    name: crate::css::css_string::CssString::none(),
-                    implicit_start_name: crate::css::css_string::CssString::none(),
-                    implicit_end_name: crate::css::css_string::CssString::none(),
-                },
-            )));
-        }
-        return None;
-    }
-
-    let mut is_span = false;
     let mut parsed_name: Option<Vec<u16>> = None;
     let mut parsed_integer = None;
     while tokens.has_next_token() {
-        if tokens
-            .next_token()
-            .ident()
-            .is_some_and(|identifier| equals_ascii_case_insensitive(identifier, b"span"))
-        {
-            if is_span {
-                return None;
-            }
-            tokens.discard_a_token();
-            tokens.discard_whitespace();
-            // NB: span may follow the integer or name only when it is the final token, not when it
-            //     separates the two.
-            if tokens.has_next_token() && (parsed_name.is_some() || parsed_integer.is_some()) {
-                return None;
-            }
-            is_span = true;
-            continue;
-        }
         if let Some(identifier) = tokens.next_token().ident()
-            && is_valid_custom_ident(identifier, &["auto"])
+            && is_valid_custom_ident(identifier, &["auto", "span"])
         {
             if parsed_name.is_some() {
                 return None;
@@ -749,15 +730,7 @@ fn parse_grid_track_placement(
             continue;
         }
         if parsed_integer.is_none()
-            && let Some(integer) = parse_tree_counting_value(context, tokens.next_token(), 1)
-        {
-            parsed_integer = Some(integer);
-            tokens.discard_a_token();
-            tokens.discard_whitespace();
-            continue;
-        }
-        if parsed_integer.is_none()
-            && let Some(integer) = parse_integer_from_stream(context, property, &mut tokens, NumericRange::INFINITE)
+            && let Some(integer) = parse_integer_from_stream(context, property, &mut tokens, range)
         {
             parsed_integer = Some(integer);
             tokens.discard_whitespace();
@@ -797,10 +770,7 @@ fn parse_grid_track_placement(
             },
         )));
     }
-    if is_span
-        && (parsed_integer.is_some() || has_name)
-        && !matches!(parsed_integer, Some(StyleValueData::Integer { value }) if value <= 0)
-    {
+    if is_span && (parsed_integer.is_some() || has_name) {
         return Some(StyleValueData::GridTrackPlacement(StyleValueBox::new(
             GridTrackPlacementPayload {
                 kind: 1,
