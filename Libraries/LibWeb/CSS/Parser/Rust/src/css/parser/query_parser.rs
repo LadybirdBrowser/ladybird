@@ -351,6 +351,23 @@ impl QueryFeatureValue {
         components_from_source(TokenizerInput::Utf16(self.text.units())).unwrap_or_default()
     }
 
+    // https://drafts.csswg.org/mediaqueries-4/#typedef-mq-boolean
+    // <mq-boolean> = <integer [0,1]>
+    fn parsed_media_boolean(&self) -> Option<&StyleValueData> {
+        let integer = self.parsed_as(FeatureValueParse::Integer)?;
+        // INTEROP: Check the rounded value of a calculation when it is known at parse time.
+        match integer {
+            StyleValueData::Integer { value: 0 | 1 } => Some(integer),
+            StyleValueData::Calculated { .. }
+                if crate::css::calc::resolve_calculated_integer_without_context(integer)
+                    .is_none_or(|value| matches!(value, 0 | 1)) =>
+            {
+                Some(integer)
+            }
+            _ => None,
+        }
+    }
+
     /// What the value parses to as `kind`, which it is parsed to the first time it is asked for.
     fn parsed_as(&self, kind: FeatureValueParse) -> Option<&StyleValueData> {
         self.parsed_in(kind, FeatureValueQuery::Media)
@@ -983,7 +1000,7 @@ where
     if inner.has_next_token() {
         return None;
     }
-    // INTEROP: Leave unrecognized keyword values to <general-enclosed>, preserving the original text.
+    // INTEROP: Leave unrecognized values to <general-enclosed>, preserving the original text.
     if let QueryFeature::Plain { id, value, .. } = &feature {
         let metadata = &MEDIA_FEATURES[usize::from(*id)];
         if metadata.accepted_value_types == 0
@@ -991,6 +1008,9 @@ where
                 .keyword
                 .is_none_or(|keyword| !metadata.accepted_keywords.contains(&keyword))
         {
+            return None;
+        }
+        if metadata.accepted_value_types & MEDIA_FEATURE_VALUE_BOOLEAN != 0 && value.parsed_media_boolean().is_none() {
             return None;
         }
     }
@@ -2428,9 +2448,7 @@ fn parse_media_feature_value(
 
     let types = metadata.accepted_value_types;
     if types & MEDIA_FEATURE_VALUE_BOOLEAN != 0
-        && let Some(integer) = value.parsed_as(FeatureValueParse::Integer)
-        && (matches!(integer, StyleValueData::Calculated { .. })
-            || matches!(integer, StyleValueData::Integer { value: 0 | 1 }))
+        && let Some(integer) = value.parsed_media_boolean()
     {
         return resolve_parsed_media_feature_value(integer, length_context, None)
             .unwrap_or(ResolvedFeatureValue::Unknown);
