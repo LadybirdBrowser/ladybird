@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const name of [
+            "Test Sans",
+            "'Test Sans'",
+            "Test 5",
+            "Test, Other",
+            "Test 'Sans'",
+            "'Test' Sans",
+            "'Test' 'Sans'",
+            "'Test',",
+            "Test format(woff2)",
+        ]) {
+            const source = `local(${name})`;
+            sheet.replaceSync(`@font-face { src: ${source}; }`);
+            println(source + ": " + (sheet.cssRules[0].style.getPropertyValue("src") ? "valid" : "invalid"));
+        }
+
+        sheet.replaceSync(`@font-face { src: local(Test 5), local("Fallback"), local('Test' Sans); }`);
+        println(sheet.cssRules[0].style.getPropertyValue("src"));
+    });
+</script>
