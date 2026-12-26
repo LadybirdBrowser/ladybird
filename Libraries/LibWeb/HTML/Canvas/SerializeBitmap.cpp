@@ -19,11 +19,9 @@ extern "C" {
 // What Bindings/Rust/src/html/offscreen_canvas.rs asks of LibWeb.
 bool web_canvas_encode_bitmap(Gfx::DecodedImageFrame const* frame, bool as_jpeg, bool has_jpeg_quality, i32 jpeg_quality, void* receiver, void (*receive)(void*, u8 const*, size_t));
 
-// What Bindings/Rust/src/html/html_canvas_element.rs asks of LibWeb.
-Gfx::DecodedImageFrame* web_canvas_frame_reinterpreted_in_srgb(Gfx::DecodedImageFrame const*);
-
 // What Bindings/Rust/src/html/canvas_bitmap.rs asks of LibWeb.
 Gfx::DecodedImageFrame* web_canvas_transparent_frame(i32 width, i32 height);
+Gfx::DecodedImageFrame* web_canvas_frame_reinterpreted_in_srgb(Gfx::DecodedImageFrame const*);
 }
 
 static ErrorOr<ByteBuffer> encode_bitmap(Gfx::DecodedImageFrame const& frame, bool as_jpeg, Optional<i32> jpeg_quality)

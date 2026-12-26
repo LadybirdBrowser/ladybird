@@ -61,9 +61,6 @@ unsafe extern "C" {
     /// The Web::Compositor::CompositorConnection of the page of the canvas element, or null if it has none.
     fn web_html_canvas_element_compositor_connection(canvas: *mut c_void) -> *mut c_void;
 
-    /// The frame with its pixels taken to be in sRGB, allocated with new.
-    fn web_canvas_frame_reinterpreted_in_srgb(frame: *const c_void) -> *mut c_void;
-
     /// Queues an element task on the canvas blob serialization task source given the canvas element, which runs the
     /// steps with the cell.
     fn web_html_canvas_element_queue_blob_serialization_task(
@@ -285,19 +282,7 @@ pub(crate) fn frame(this: &DomNode, read_in: ReadIn) -> Option<ImageFrameHandle>
         Some(RenderingContext::CanvasRenderingContext2D(context)) => CanvasBitmap::TwoD(context),
         Some(RenderingContext::WebGLRenderingContext(context)) => CanvasBitmap::WebGL(context),
         Some(RenderingContext::WebGL2RenderingContext(context)) => CanvasBitmap::WebGL(context),
-        Some(RenderingContext::ImageBitmapRenderingContext(context)) => {
-            if let Some(frame) = context.valid_output_bitmap() {
-                return match read_in {
-                    ReadIn::ColorSpaceOfContext => frame,
-                    // FIXME: Convert bitmap data that isn't in the sRGB color space.
-                    // SAFETY: The handle keeps the frame live, and LibWeb hands over the one that it returns.
-                    ReadIn::Srgb => frame.map(|frame| unsafe {
-                        ImageFrameHandle::adopt(web_canvas_frame_reinterpreted_in_srgb(frame.as_raw()))
-                    }),
-                };
-            }
-            CanvasBitmap::Nothing
-        }
+        Some(RenderingContext::ImageBitmapRenderingContext(context)) => CanvasBitmap::BitmapRenderer(context),
         None => {
             if mode == CanvasContextMode::Placeholder
                 && !size.is_empty()
