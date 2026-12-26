@@ -45,6 +45,24 @@
         await redirect("\\0", { regexFilter: `^http://.+/${token}/.+$` });
         println(`same URL: ${(await fetch(source)).url === source}`);
 
+        const navigate = async url => {
+            const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            const tab = window.open(url);
+            const target = await result;
+            tab.close();
+            return target;
+        };
+        // A server's 307 inherits the original fragment. An extension supplies the entire destination.
+        const serverRedirect = await httpTestServer().createEcho("GET", `/${token}/server`, {
+            status: 307,
+            headers: { Location: destination },
+        });
+        println(`HTTP redirect: ${(await navigate(serverRedirect + "#before")) === destination + "#before"}`);
+        await redirect(destination, { regexFilter, resourceTypes: ["main_frame"] });
+        println(`extension redirect: ${(await navigate(source + "#before")) === destination}`);
+        await redirect(destination + "#new", { regexFilter, resourceTypes: ["main_frame"] });
+        println(`new fragment: ${(await navigate(source + "#before")) === destination + "#new"}`);
+
         // A subscription link opens an extension page with the original query intact.
         const page = `moz-extension://${uuid}/rules.html`;
         const query = "?name=Blue%20List&url=https%3A%2F%2Fexample.org";
@@ -52,10 +70,8 @@
             regexFilter: `/${token}/subscribe(\\?.*)$`,
             resourceTypes: ["main_frame"],
         });
-        const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
-        const tab = window.open((await echo("subscribe")) + query);
-        println(`extension page and query: ${(await result) === page + query}`);
-        tab.close();
+        const result = await navigate((await echo("subscribe")) + query);
+        println(`extension page and query: ${result === page + query}`);
         await unload();
     });
 </script>
