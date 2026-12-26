@@ -1,0 +1,17 @@
+When Ladybird frees the boxes of a shadow host before building them
+again, it leaves alone a child that’s slotted into a dialog or popover
+in the top layer: That child’s box is inside the dialog’s, which isn’t
+built again. When the dialog closes, the boxes go with it.
+
+Blink keeps that content too, for another reason: When the parent of a
+display:contents host is laid out again, it doesn’t rebuild the host’s
+boxes unless the host itself needs that. When it does,
+Element::DetachLayoutTree() goes through both the host’s shadow root
+and its children, so the dialog and what’s slotted into it are always
+detached and attached together.
+
+Compared by running 60 checks on modal and non-modal dialogs and
+popovers (opening, adding, removing and unassigning slotted nodes,
+closing, and reopening) in Chrome 159.0.8154.113, Firefox 151.0, and
+WebKit 26.5: All three agree, and Ladybird now matches them. Only
+Blink’s source was read, and that part wasn’t traced any further.
