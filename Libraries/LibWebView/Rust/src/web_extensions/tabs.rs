@@ -1457,11 +1457,9 @@ impl TabAccess {
             .map(|urls| MatchPatternSet::parse_documents(urls, &self.uuid))
             .transpose()?;
 
-        let window_type = match optional_string(query_info, "windowType")? {
-            None => None,
-            Some(kind @ ("normal" | "popup" | "panel" | "app" | "devtools" | "custom-tab")) => Some(kind),
-            Some(kind) => return Err(format!("{kind} is not a window type")),
-        };
+        let window_type = optional_string(query_info, "windowType")?
+            .map(windows::window_type)
+            .transpose()?;
         if !matches_shared_tab_properties(query_info)? {
             return Ok(Vec::new());
         }

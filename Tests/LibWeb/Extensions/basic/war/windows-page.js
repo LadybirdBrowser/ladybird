@@ -64,6 +64,10 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     await waitFor((name, details) => name === "windows.onCreated" && details.windowId === firstWindow);
     report(`moved into a window: from position ${detached.oldPosition}, to position ${attached.newPosition}`);
 
+    const filter = { windowTypes: ["normal", "unknown"] };
+    report(`getAll with a bad window type: ${await describe(browser.windows.getAll(filter))}`);
+    report(`get with a bad window type: ${await describe(browser.windows.get(firstWindow, filter))}`);
+
     // A new foreground tab is created, and then activated.
     const beforeSwitch = Date.now();
     const withNew = await sendReport({ window: first.window, tabs: ["this", "new"], current: 1 });

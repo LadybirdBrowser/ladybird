@@ -130,6 +130,13 @@ pub(super) fn find_window<'a>(
     windows.iter().find(|window| window.id == id).ok_or_else(invalid)
 }
 
+pub(super) fn window_type(name: &str) -> Result<&str, String> {
+    match name {
+        "normal" | "popup" | "panel" | "app" | "devtools" | "custom-tab" => Ok(name),
+        _ => Err(format!("{name} is not a window type")),
+    }
+}
+
 /// Whether getInfo asks for the tabs of each window, and which types of windows it asks for, if it names any.
 fn get_info(value: &Value) -> Result<(bool, Option<Vec<&str>>), String> {
     let Some(object) = properties(value, "getInfo")? else {
@@ -141,7 +148,7 @@ fn get_info(value: &Value) -> Result<(bool, Option<Vec<&str>>), String> {
         Some(Value::Array(types)) if types.len() <= MAX_WINDOW_TYPES => Some(
             types
                 .iter()
-                .map(|value| value.as_str().ok_or("windowTypes is not a list of strings"))
+                .map(|value| window_type(value.as_str().ok_or("windowTypes is not a list of strings")?))
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         Some(_) => return Err("windowTypes is not a list of strings".to_owned()),

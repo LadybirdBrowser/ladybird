@@ -1,4 +1,6 @@
 moved into a window: from position 0, to position 0
+getAll with a bad window type: error: unknown is not a window type
+get with a bad window type: error: unknown is not a window type
 new foreground tab: in the window true, index 1, active true
 activated: in the window true, previous tab true, after onCreated true
 highlighted: 1 tab, in the window true
