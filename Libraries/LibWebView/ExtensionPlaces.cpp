@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Base64.h>
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
@@ -23,6 +24,17 @@
 #include <LibWebView/StringFFI.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
+
+namespace WebView {
+
+Vector<HistoryEntry> ExtensionHistorySearch::find_in(HistoryStore& store) const
+{
+    if (order != Order::LastVisit)
+        return store.most_visited_pages(max_results, order == Order::MostVisitsPerDomain, with_favicons);
+    return store.list_entries(text, 0, max_results, { .visited_since = visited_since, .visited_until = visited_until, .with_favicons = false, .match_each_word = true });
+}
+
+}
 
 namespace WebView::ExtensionPlaces {
 
@@ -113,14 +125,21 @@ static JsonObject page_json(ExtensionHistoryPage const& page)
     return object;
 }
 
-ExtensionHistoryPage history_page(HistoryEntry const& entry)
+ExtensionHistoryPage history_page(HistoryEntry const& entry, bool with_favicon)
 {
+    Optional<String> favicon;
+    if (with_favicon && entry.favicon_png.has_value()) {
+        auto data = encode_base64(entry.favicon_png->bytes());
+        if (!data.is_error())
+            favicon = MUST(String::formatted("data:image/png;base64,{}", data.value()));
+    }
     return {
         .url = entry.url,
         .title = entry.title,
         .visit_count = entry.visit_count,
         .typed_count = entry.direct_visit_count,
         .last_visit_time = entry.last_visited_time,
+        .favicon = move(favicon),
     };
 }
 
@@ -143,10 +162,10 @@ static bool remove_history_entry_for_testing(URL::URL const& url)
 
 static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistorySearch const& search)
 {
-    auto entries = history_store_for_testing().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
+    auto entries = search.find_in(history_store_for_testing());
     Vector<ExtensionHistoryPage> pages;
     for (auto const& entry : entries)
-        pages.append(history_page(entry));
+        pages.append(history_page(entry, search.with_favicons));
     return pages;
 }
 
@@ -209,6 +228,39 @@ static ErrorOr<URL::URL, String> history_url_to_remove(Extension const& extensio
     // Use the same key as the store when checking whether the page is bookmarked.
     url->set_fragment({});
     return url.release_value();
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/topSites/get
+static ErrorOr<ExtensionHistorySearch, String> top_sites_query(Extension const& extension, StringView arguments_json)
+{
+    if (!extension.has_api_permission("topSites"sv))
+        return "The extension does not have the topSites permission"_string;
+    auto arguments = JsonValue::from_string(arguments_json);
+    if (arguments.is_error() || !arguments.value().is_array())
+        return "Invalid arguments"_string;
+    auto const& array = arguments.value().as_array();
+    if (array.size() != 1 || !array[0].is_object())
+        return "Expected top site options"_string;
+    auto const& options = array[0].as_object();
+    auto limit = options.get_u32("limit"sv).value_or(0);
+    if (limit == 0 || limit > 100)
+        return "limit must be an integer from 1 to 100"_string;
+    auto group = options.get_bool("onePerDomain"sv).value_or(true);
+    return ExtensionHistorySearch {
+        .max_results = limit,
+        .order = group ? ExtensionHistorySearch::Order::MostVisitsPerDomain : ExtensionHistorySearch::Order::MostVisits,
+        .with_favicons = options.get_bool("includeFavicon"sv).value_or(false),
+    };
+}
+
+static JsonObject top_site_json(ExtensionHistoryPage const& page)
+{
+    JsonObject object;
+    object.set("url"sv, page.url);
+    object.set("title"sv, page.title.value_or(String {}));
+    object.set("type"sv, "url"sv);
+    object.set("favicon"sv, page.favicon.has_value() ? JsonValue(*page.favicon) : JsonValue {});
+    return object;
 }
 
 void handle_request(Extension const& extension, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
@@ -372,23 +424,25 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             done(IPC::ReplyError::PeerDisconnected);
         return;
     }
-    if (namespace_name != "history"sv || function_name != "search"sv) {
+    bool top_sites = namespace_name == "topSites"sv && function_name == "get"sv;
+    if (!top_sites && !(namespace_name == "history"sv && function_name == "search"sv)) {
         reject(MUST(String::formatted("{}.{}() is not supported", namespace_name, function_name)));
         return;
     }
-    auto search = extension.history_search(arguments_json);
+    auto search = top_sites ? top_sites_query(extension, arguments_json) : extension.history_search(arguments_json);
     if (search.is_error()) {
         reject(search.release_error());
         return;
     }
-    auto done = [request = begin(), max_results = search.value().max_results](IPC::ReplyOr<Vector<ExtensionHistoryPage>> pages) {
+    auto done = [request = begin(), max_results = search.value().max_results, top_sites](IPC::ReplyOr<Vector<ExtensionHistoryPage>> pages) {
         request.did_receive_reply();
         if (pages.is_error())
             return request.reply("The history is not available"_string, {});
         JsonArray array;
         for (size_t i = 0; i < pages.value().size() && i < max_results; ++i)
-            array.must_append(page_json(pages.value()[i]));
-        request.reply({}, Extension::history_search_result(array.serialized(), max_results));
+            array.must_append(top_sites ? top_site_json(pages.value()[i]) : page_json(pages.value()[i]));
+        auto json = array.serialized();
+        request.reply({}, top_sites ? move(json) : Extension::history_search_result(json, max_results));
     };
     if (s_ui->search_history)
         s_ui->search_history(search.value(), move(done));

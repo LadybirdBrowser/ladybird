@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("top-sites"));
+        // Other tests can add pages too. Recognize this test's visits by their URL.
+        const token = uniqueID();
+        const host = `sites-${token}.example`;
+        const pages = [
+            [`https://${host}/first`, "Frequent", 5],
+            [`http://${host}/second`, "Another page", 4],
+            [`https://www.${host}/alias`, "With www", 2],
+            [`https://other.${host}/third`, "Most recent", 3],
+            [`https://elsewhere.${host}/fourth`, "Earlier", 3],
+            [`file:///tmp/${token}/local`, "Local", 6],
+        ];
+        try {
+            for (const [url, title, count] of pages) {
+                const time = url.endsWith("/third") ? 8000 : 5000;
+                for (let i = 0; i < count; ++i) {
+                    const visit = JSON.stringify({ url, title, time: time + i });
+                    const error = await internals.changeHistoryForTesting("history-visit", visit);
+                    if (error) throw new Error(error);
+                }
+            }
+            const result = new Promise(resolve =>
+                addEventListener("message", event => resolve(event.data), { once: true })
+            );
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/page.html?${token}`;
+            document.body.appendChild(iframe);
+            for (const line of await result) println(line);
+        } finally {
+            for (const [url] of pages)
+                await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }));
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

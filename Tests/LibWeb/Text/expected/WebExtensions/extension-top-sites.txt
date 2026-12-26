@@ -1,0 +1,16 @@
+history API: undefined
+topSites API: object
+at most twelve by default: true
+/first: Frequent, url, null
+/third: Most recent, url, null
+/fourth: Earlier, url, null
+new tab groups by host: true
+all pages: /first, /second, /third, /fourth, /alias
+no stored icons: true
+limit: 1
+limit must be an integer from 1 to 100
+limit must be an integer from 1 to 100
+limit must be an integer from 1 to 100
+includeFavicon must be a boolean
+Type error for parameter options (Unexpected property "onePerHost") for topSites.get.
+Incorrect argument types for topSites.get.

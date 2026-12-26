@@ -20,6 +20,7 @@
         "windows",
         "idle",
         "management",
+        "topSites",
         "privacy",
         "browserAction",
     ])

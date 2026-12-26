@@ -101,6 +101,7 @@ struct WebView::ExtensionHistoryPage {
     i64 visit_count;
     i64 typed_count;
     UnixDateTime last_visit_time;
+    Optional<String> favicon;
 }
 
 [ExistingCpp]
@@ -117,6 +118,8 @@ struct WebView::ExtensionHistorySearch {
     UnixDateTime visited_since;
     UnixDateTime visited_until;
     u32 max_results;
+    WebView::ExtensionHistorySearch::Order order;
+    bool with_favicons;
 }
 
 [ExistingCpp]

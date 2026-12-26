@@ -284,8 +284,8 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
             h.score_updated_at,
             COALESCE(h.favicon_root_site, '')
         FROM History AS h
-        LEFT JOIN Favicons AS f ON f.hash = h.favicon_hash
-        WHERE h.url = ?;
+        LEFT JOIN Favicons AS f ON ?2 AND f.hash = h.favicon_hash
+        WHERE h.url = ?1;
     )#"sv));
     statements.get_root_favicon = TRY(database.prepare_statement(R"#(
         SELECT f.png_data
@@ -476,6 +476,12 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
         ) AS h
         LEFT JOIN Favicons AS f ON ?7 AND f.hash = h.favicon_hash
         ORDER BY h.last_visited_time DESC, h.url ASC;
+    )#"sv));
+    statements.most_visited_pages = TRY(database.prepare_statement(R"#(
+        SELECT url FROM History
+        WHERE visit_count > 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
+        ORDER BY visit_count DESC, last_visited_time DESC, url ASC
+        LIMIT ? OFFSET ?;
     )#"sv));
     statements.referenced_favicon_hashes = TRY(database.prepare_statement(R"#(
         SELECT DISTINCT favicon_hash
@@ -743,6 +749,50 @@ Vector<HistoryEntry> HistoryStore::autocomplete_entries(StringView query, size_t
         log_history_entries(entries));
 
     return entries;
+}
+
+// Group the two schemes and different ports of a host together. Subdomains can be
+// different sites, so keep them distinct (apart from the conventional www prefix).
+struct HistoryStore::MostVisitedPages {
+    bool accepts(String const& url)
+    {
+        auto parsed = URL::Parser::basic_parse(url);
+        if (!parsed.has_value() || !parsed->scheme().is_one_of("http"sv, "https"sv) || parsed->includes_credentials())
+            return false;
+        if (!one_per_domain)
+            return true;
+        auto host = parsed->serialized_host();
+        if (host.starts_with("www."sv))
+            host = host.substring_view(4);
+        return hosts.set(MUST(String::from_utf8(host))) == HashSetResult::InsertedNewEntry;
+    }
+
+    void append(HistoryEntry entry)
+    {
+        if (entry.favicon_png.has_value()) {
+            if (!with_favicons || entry.favicon_png->size() > remaining_favicon_bytes)
+                entry.favicon_png.clear();
+            else
+                remaining_favicon_bytes -= entry.favicon_png->size();
+        }
+        entries.append(move(entry));
+    }
+
+    size_t limit;
+    bool one_per_domain;
+    bool with_favicons;
+    size_t remaining_favicon_bytes { 4 * MiB };
+    HashTable<String> hosts {};
+    Vector<HistoryEntry> entries {};
+};
+
+Vector<HistoryEntry> HistoryStore::most_visited_pages(size_t limit, bool one_per_domain, bool with_favicons)
+{
+    if (m_is_disabled || limit == 0)
+        return {};
+    MostVisitedPages pages { .limit = limit, .one_per_domain = one_per_domain, .with_favicons = with_favicons };
+    m_storage->find_most_visited_pages(pages);
+    return move(pages.entries);
 }
 
 Vector<HistoryEntry> HistoryStore::list_entries(StringView query, size_t offset, size_t limit, HistoryListRange const& range)
@@ -1041,6 +1091,29 @@ Vector<HistoryEntry> HistoryStore::TransientStorage::list_entries(StringView tit
     return entries;
 }
 
+void HistoryStore::TransientStorage::find_most_visited_pages(MostVisitedPages& pages)
+{
+    Vector<HistoryEntry const*> candidates;
+    for (auto const& entry : m_entries) {
+        if (entry.value.visit_count > 0)
+            candidates.append(&entry.value);
+    }
+    quick_sort(candidates, [](auto const* left, auto const* right) {
+        if (left->visit_count != right->visit_count)
+            return left->visit_count > right->visit_count;
+        if (left->last_visited_time != right->last_visited_time)
+            return left->last_visited_time > right->last_visited_time;
+        return left->url < right->url;
+    });
+
+    for (auto const* entry : candidates) {
+        if (pages.accepts(entry->url))
+            pages.append(*entry);
+        if (pages.entries.size() == pages.limit)
+            break;
+    }
+}
+
 void HistoryStore::TransientStorage::record_omnibox_engagement(OmniboxEngagement const& engagement, UnixDateTime used_at)
 {
     auto normalized_input = normalize_omnibox_input(engagement.input, engagement.destination_kind);
@@ -1240,9 +1313,14 @@ Optional<ByteBuffer> HistoryStore::PersistedStorage::favicon_for_urls_starting_w
 
 Optional<HistoryEntry> HistoryStore::PersistedStorage::entry_for_url(String const& url)
 {
+    return read_entry(url, true);
+}
+
+Optional<HistoryEntry> HistoryStore::PersistedStorage::read_entry(String const& url, bool with_favicon)
+{
     Optional<HistoryEntry> entry;
 
-    m_database->execute_statement(
+    auto outcome = m_database->execute_interruptible_statement(
         m_statements.get_entry,
         [&](auto statement_id) -> ErrorOr<void> {
             auto title = m_database->result_column<String>(statement_id, 0);
@@ -1269,8 +1347,9 @@ Optional<HistoryEntry> HistoryStore::PersistedStorage::entry_for_url(String cons
             };
             return {};
         },
-        url);
-
+        url, with_favicon);
+    if (outcome == Database::Database::StatementExecutionOutcome::Interrupted)
+        return {};
     return entry;
 }
 
@@ -1374,6 +1453,37 @@ Vector<HistoryEntry> HistoryStore::PersistedStorage::list_entries(StringView tit
         entries.clear();
 
     return entries;
+}
+
+void HistoryStore::PersistedStorage::find_most_visited_pages(MostVisitedPages& pages)
+{
+    // Pick the URLs before fetching titles and icons. A single host can have more entries
+    // than the requested number of sites, so keep looking until we have enough distinct hosts.
+    Vector<String> urls;
+    size_t offset = 0;
+    for (size_t batch_size = pages.limit * 2; urls.size() < pages.limit; batch_size *= 2) {
+        auto start = offset;
+        auto outcome = m_database->execute_interruptible_statement(
+            m_statements.most_visited_pages,
+            [&](auto statement_id) -> ErrorOr<void> {
+                ++offset;
+                if (urls.size() < pages.limit) {
+                    auto url = m_database->result_column<String>(statement_id, 0);
+                    if (pages.accepts(url))
+                        urls.append(move(url));
+                }
+                return {};
+            },
+            static_cast<i64>(batch_size), static_cast<i64>(offset));
+        if (outcome == Database::Database::StatementExecutionOutcome::Interrupted)
+            return;
+        if (offset - start < batch_size)
+            break;
+    }
+    for (auto const& url : urls) {
+        if (auto entry = read_entry(url, pages.with_favicons && pages.remaining_favicon_bytes > 0); entry.has_value())
+            pages.append(entry.release_value());
+    }
 }
 
 Vector<String> HistoryStore::PersistedStorage::referenced_favicon_hashes()

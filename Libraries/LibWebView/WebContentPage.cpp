@@ -1919,7 +1919,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     }
 
     // NB: Private sessions keep no history, and the closed tabs that are kept are those outside them.
-    if (namespace_name.is_one_of("history"sv, "bookmarks"sv, "sessions"sv)) {
+    if (namespace_name.is_one_of("history"sv, "bookmarks"sv, "sessions"sv, "topSites"sv)) {
         ExtensionPlaces::handle_request(*extension, sender->navigable, move(reply), namespace_name, function_name, arguments_json);
         return;
     }

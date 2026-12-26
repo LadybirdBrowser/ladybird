@@ -84,6 +84,7 @@ public:
     Optional<ByteBuffer> favicon_for_origin(URL::URL const&);
     Vector<HistoryEntry> autocomplete_entries(StringView query, size_t limit = 8);
     Vector<HistoryEntry> list_entries(StringView query = {}, size_t offset = 0, size_t limit = 50, HistoryListRange const& = {});
+    Vector<HistoryEntry> most_visited_pages(size_t limit, bool one_per_domain, bool with_favicons);
     Vector<String> referenced_favicon_hashes();
 
     void record_omnibox_engagement(OmniboxEngagement const&, UnixDateTime used_at = UnixDateTime::now());
@@ -109,6 +110,7 @@ private:
         Database::StatementID get_favicon_for_urls_in_range { 0 };
         Database::StatementID search_entries { 0 };
         Database::StatementID list_entries { 0 };
+        Database::StatementID most_visited_pages { 0 };
         Database::StatementID referenced_favicon_hashes { 0 };
         Database::StatementID delete_entry { 0 };
         Database::StatementID delete_entries_accessed_since { 0 };
@@ -119,6 +121,8 @@ private:
         Database::StatementID delete_omnibox_engagements_for_url { 0 };
         Database::StatementID delete_omnibox_engagements_used_since { 0 };
     };
+
+    struct MostVisitedPages;
 
     class StorageImpl {
     public:
@@ -137,6 +141,7 @@ private:
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) = 0;
         virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit) = 0;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit, HistoryListRange const&, ReadonlySpan<String> words) = 0;
+        virtual void find_most_visited_pages(MostVisitedPages&) = 0;
         virtual Vector<String> referenced_favicon_hashes() = 0;
 
         virtual void record_omnibox_engagement(OmniboxEngagement const&, UnixDateTime used_at) = 0;
@@ -168,6 +173,7 @@ private:
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) override;
         virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit) override;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit, HistoryListRange const&, ReadonlySpan<String> words) override;
+        virtual void find_most_visited_pages(MostVisitedPages&) override;
         virtual Vector<String> referenced_favicon_hashes() override { return {}; }
 
         virtual void record_omnibox_engagement(OmniboxEngagement const&, UnixDateTime used_at) override;
@@ -199,6 +205,7 @@ private:
         virtual Optional<ByteBuffer> favicon_for_urls_starting_with(String const& prefix) override;
         virtual Vector<HistoryEntry> autocomplete_entries(StringView title_query, ReadonlySpan<String> url_prefix_queries, ReadonlySpan<String> url_contains_queries, size_t limit) override;
         virtual Vector<HistoryEntry> list_entries(StringView title_query, StringView url_query, size_t offset, size_t limit, HistoryListRange const&, ReadonlySpan<String> words) override;
+        virtual void find_most_visited_pages(MostVisitedPages&) override;
         virtual Vector<String> referenced_favicon_hashes() override;
 
         virtual void record_omnibox_engagement(OmniboxEngagement const&, UnixDateTime used_at) override;
@@ -209,6 +216,8 @@ private:
         virtual void remove_entries_accessed_since(UnixDateTime since) override;
 
     private:
+        Optional<HistoryEntry> read_entry(String const& url, bool with_favicon);
+
         NonnullRefPtr<Database::Database> m_database;
         Statements m_statements;
     };
