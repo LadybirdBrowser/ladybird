@@ -1,0 +1,6 @@
+<frameset>: windows-1252, 0 meta elements
+<frameset></frameset>: windows-1252, 0 meta elements
+<body><frameset>: windows-1252, 1 meta elements
+<template><frameset>: windows-1252, 0 meta elements
+<frameset><noframes>: UTF-8, 0 meta elements
+after the first kilobyte: UTF-8, 0 meta elements
