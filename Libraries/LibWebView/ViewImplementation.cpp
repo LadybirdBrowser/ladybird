@@ -5377,6 +5377,10 @@ void ViewImplementation::finish_closing_browsing_context()
     ExtensionIdentity::view_will_close(*this);
     discard_webdriver_input_commands();
 
+    // A response can arrive before the UI releases the view. Stop the navigation now so it
+    // cannot try to place its document in the page whose browsing context just closed.
+    traversable().clear_ongoing_navigation();
+
     // https://html.spec.whatwg.org/multipage/document-sequences.html#destroy-a-top-level-traversable
     // 6. Invoke WebDriver BiDi navigable destroyed with traversable.
     auto* webdriver_bidi = WebDriverBiDi::the();
