@@ -41,6 +41,11 @@ fn parse_units<T: Copy + Into<u16>>(
 ) -> Vec<Utf16String> {
     let is_whitespace = |unit: &T| is_ascii_whitespace((*unit).into());
     if separator == Separator::Whitespace {
+        // INTEROP: Firefox and WebKit expose one empty item for requiredExtensions="".
+        if input.is_empty() {
+            return vec![Utf16String::default()];
+        }
+
         // https://infra.spec.whatwg.org/#split-on-ascii-whitespace
         return input
             .split(is_whitespace)
