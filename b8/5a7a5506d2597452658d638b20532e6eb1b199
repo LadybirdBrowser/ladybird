@@ -1,0 +1,9 @@
+With a proxy set, Ladybird connects directly to localhost, any name
+within .localhost, 127.0.0.0/8, and [::1].
+
+Chrome 159.0.8154.113 and Firefox 162.0.2 did the same for http URLs
+with each of those hosts, and for https and ws URLs with localhost and
+127.0.0.1, in a run with a proxy that logged what reached it. Chrome
+also connected directly to 0.0.0.0, to [::ffff:127.0.0.1], and to the
+link-local address 169.254.1.1. Firefox sent all three to the proxy, as
+Ladybird does.
