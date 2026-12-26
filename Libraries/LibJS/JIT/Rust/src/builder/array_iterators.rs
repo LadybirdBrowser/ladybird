@@ -272,7 +272,7 @@ impl<'a> GraphBuilder<'a, '_> {
         self.block = live;
         let index = self.branch_to_next_case(&mut slow_paths, BranchCondition::NonNegativeInt32, &[iterator], true);
         let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::Object, &[next], true);
-        let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::ElementsKind(kind), &[array], true);
+        let array = self.branch_unless_elements_kind(&mut slow_paths, array, kind);
         let array = self.cell_address(array);
         let array = self.branch_to_slow_path(&mut slow_paths, BranchCondition::MagicalLength, &[array], true);
         let index = self.emit(Op::UnboxInt32, &[index], Some(Repr::Int32));
@@ -375,7 +375,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
         self.block = live;
         let array = self.refine(BranchCondition::Undefined, false, &[array]);
-        let array = self.branch_to_slow_path(slow_paths, BranchCondition::ElementsKind(kind), &[array], true);
+        let array = self.branch_unless_elements_kind(slow_paths, array, kind);
         let array = self.cell_address(array);
         // NB: Array iterators iterate array-likes up to their `length`,
         //     which only arrays keep as the size of their elements.

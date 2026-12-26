@@ -102,10 +102,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let exit = self.exit_site(node);
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let receiver = self.input(node, 0);
-        let (array, prototype) = (self.temp(node, 0), self.temp(node, 1));
+        let (array, prototype) = (self.input(node, 1), self.temp(node, 0));
 
-        self.unbox_object_or_branch(array, receiver, exit);
+        self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
         self.branch_unless_plain_array(array, prototype, exit);
         self.masm
             .load8(scratch, &Address::new(array, layout.array_flags as i32));

@@ -125,9 +125,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     pub(super) fn emit_check_elements(&mut self, node: NodeId, kind: ElementsKind) {
         let exit = self.exit_site(node);
-        let object = self.temp(node, 0);
-        self.unbox_object_input_or_branch(object, node, 0, exit);
-        self.branch_unless_elements_kind(object, kind, exit);
+        self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
+        self.branch_unless_elements_kind(self.input(node, 1), kind, exit);
     }
 
     /// A `CheckTypedArray` node.
@@ -142,8 +141,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// created and never changes, regardless of its elements storage kind.
     pub(super) fn emit_check_array(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
-        let (object, scratch) = (self.temp(node, 0), self.pinned.scratch);
-        self.unbox_object_input_or_branch(object, node, 0, exit);
+        let (object, scratch) = (self.input(node, 1), self.pinned.scratch);
+        self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
         self.masm
             .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
         self.masm.branch_test32(
@@ -163,14 +162,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         target: Label,
         invert: bool,
     ) {
-        let object = self.temp(node, 0);
+        let object = self.input(node, 1);
         if invert {
-            self.unbox_object_input_or_branch(object, node, 0, target);
+            self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, target);
             self.branch_unless_elements_kind(object, kind, target);
             return;
         }
         let other = self.masm.new_label();
-        self.unbox_object_input_or_branch(object, node, 0, other);
+        self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, other);
         self.branch_unless_elements_kind(object, kind, other);
         self.masm.jump(target);
         self.masm.bind(other);

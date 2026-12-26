@@ -360,7 +360,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     pub(super) fn build_checked_array_length(&mut self, dst: Operand, base: Operand) -> Result<(), CompileFailure> {
         let object = self.read(base)?;
-        let array = self.emit_checked(Op::CheckArray, &[object], Some(Repr::Tagged));
+        let address = self.cell_address(object);
+        let array = self.emit_checked(Op::CheckArray, &[object, address], Some(Repr::Tagged));
         let address = self.cell_address(array);
         let length = self.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
         let length = self.emit_checked(Op::CheckNonNegativeInt32, &[length], Some(Repr::Int32));

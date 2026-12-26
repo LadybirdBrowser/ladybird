@@ -26,6 +26,7 @@ use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
+use crate::ir::ElementsKind;
 use crate::ir::FrameStateId;
 use crate::ir::NodeId;
 use crate::ir::Op;
@@ -348,6 +349,19 @@ impl<'a> GraphBuilder<'a, '_> {
         self.refine(condition, continue_when, inputs)
     }
 
+    /// `branch_to_slow_path()` unless `object` is an object with elements of
+    /// `kind`.
+    pub(super) fn branch_unless_elements_kind(
+        &mut self,
+        slow_paths: &mut SlowPaths<'a>,
+        object: NodeId,
+        kind: ElementsKind,
+    ) -> NodeId {
+        let address = self.cell_address(object);
+        let condition = BranchCondition::ElementsKind(kind);
+        self.branch_to_slow_path(slow_paths, condition, &[object, address], true)
+    }
+
     /// Ends the current block with a branch on the truthiness of `value`,
     /// like a `JumpIf` of it, which continues in a new block where it is
     /// truthy, and takes cold edges of `slow_paths` to the instruction's slow
@@ -485,7 +499,8 @@ impl<'a> GraphBuilder<'a, '_> {
     /// what applies where each holds with `build` (with the index of the
     /// condition, and the value refined by it) in a block of its own. Values
     /// for which none holds continue in the current block if `others`, and
-    /// take a slow path otherwise.
+    /// take a slow path otherwise. Conditions on the kind of elements also
+    /// take the address of `value`.
     pub(super) fn branch_on_cases(
         &mut self,
         slow_paths: &mut SlowPaths<'a>,
@@ -495,14 +510,18 @@ impl<'a> GraphBuilder<'a, '_> {
         mut build: impl FnMut(&mut Self, &mut SlowPaths<'a>, usize, NodeId),
     ) {
         for (index, condition) in conditions.iter().enumerate() {
+            let inputs: &[NodeId] = match condition {
+                BranchCondition::ElementsKind(_) => &[value, self.cell_address(value)],
+                _ => &[value],
+            };
             if index + 1 == conditions.len() && !others {
-                let refined = self.branch_to_slow_path(slow_paths, *condition, &[value], true);
+                let refined = self.branch_to_slow_path(slow_paths, *condition, inputs, true);
                 build(self, slow_paths, index, refined);
                 return;
             }
-            let (matched, other) = self.branch_both_ways(*condition, &[value]);
+            let (matched, other) = self.branch_both_ways(*condition, inputs);
             self.block = matched;
-            let refined = self.refine(*condition, true, &[value]);
+            let refined = self.refine(*condition, true, inputs);
             build(self, slow_paths, index, refined);
             self.block = other;
         }

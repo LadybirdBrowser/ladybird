@@ -25,7 +25,7 @@ jit.compile(fill);
 // CHECK: StoreElementAt TypedArray(Int32)
 // CHECK: [[ROW:v[0-9]+]] = LoadElementAt Packed
 // CHECK: CheckNoAlias ({{v[0-9]+}}, [[ROW]])
-// CHECK: BranchElementsKind Holey ([[ROW]])
+// CHECK: BranchElementsKind Holey ([[ROW]], {{v[0-9]+}})
 
 if (fill([3], makeRows(), new Int32Array(4)) !== 12) throw new Error("Wrong sum");
 

@@ -25,7 +25,7 @@ if (find(array, { pos: position }) !== array[1]) throw new Error("wrong match");
 
 // CHECK-FUNCTION: lengthOf
 // CHECK-PASS: graph building
-// CHECK: [[ARRAY:v[0-9]+]] = CheckArray ({{v[0-9]+}})
+// CHECK: [[ARRAY:v[0-9]+]] = CheckArray ({{v[0-9]+}}, {{v[0-9]+}})
 // CHECK-NEXT: [[ADDRESS:v[0-9]+]]:pointer = CellAddress ([[ARRAY]])
 // CHECK-NEXT: [[LENGTH:v[0-9]+]]:int32 = LoadElementsLength ([[ADDRESS]])
 // CHECK-NEXT: [[COUNT:v[0-9]+]]:int32 = CheckNonNegativeInt32 ([[LENGTH]])

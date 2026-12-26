@@ -421,7 +421,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::Int32Compare { .. } | Op::TaggedEquals { .. } => plain.with_immediate(1),
         // The object's address.
-        Op::CheckElements { .. } | Op::CheckTypedArray | Op::CheckArray | Op::CheckDate => plain.with_temps(1),
+        Op::CheckTypedArray | Op::CheckDate => plain.with_temps(1),
         Op::CheckPropertyAbsenceCacheable => plain.with_temps(1),
         Op::CheckNonNegativeInt32
         | Op::CheckUint32IsInt32
@@ -463,7 +463,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             .with_immediate(3)
             .with_temps(1)
             .keeping_view_alive(),
-        Op::CheckNotHole | Op::CheckInitialized | Op::CellAddress => plain,
+        Op::CheckNotHole | Op::CheckInitialized | Op::CellAddress | Op::CheckElements { .. } | Op::CheckArray => plain,
         // The heap and a value.
         Op::AllocateObject { .. } => plain.with_temps(2).saving_registers(),
         // The object's property storage.
@@ -577,7 +577,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::ConcatenateStrings { .. } => plain.with_temps(3).saving_registers(),
         Op::IntegerToString => plain,
         // The array, then its prototypes.
-        Op::CheckAppendableArray => plain.with_temps(2),
+        Op::CheckAppendableArray => plain.with_temps(1),
         Op::LoadElementsLength => plain,
         // The object's elements.
         Op::LoadElementsCapacity | Op::PopElement => plain.with_temps(1),
@@ -626,6 +626,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::Undefined
         | BranchCondition::Object
         | BranchCondition::NonNegativeInt32
+        | BranchCondition::ElementsKind(_)
         | BranchCondition::IndexInBounds
         | BranchCondition::MagicalLength
         | BranchCondition::Extensible
@@ -646,7 +647,7 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         // NB: Comparisons take a constant right-hand side as an immediate.
         BranchCondition::Int32(_) | BranchCondition::TaggedEquals { .. } => plain.with_immediate(1),
         // The address of the object.
-        BranchCondition::ElementsKind(_) | BranchCondition::Date => plain.with_temps(1),
+        BranchCondition::Date => plain.with_temps(1),
         // The array's prototypes.
         BranchCondition::HoleFillableArray => plain.with_temps(1),
         // The tag of an operand, with a bit set.
