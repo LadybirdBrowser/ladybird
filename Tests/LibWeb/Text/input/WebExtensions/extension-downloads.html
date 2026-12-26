@@ -99,6 +99,11 @@
         println(`search with a Date: ${await search(new Date())}`);
         println(`erase with a Map: ${await call("erase", new Map([["id", first]]))}`);
         println(`erase with extra argument: ${await call("erase", { id: first }, {})}`);
+        // JSON drops undefined properties and converts Dates to strings. Reject these
+        // typos before they can turn erase() into a less restrictive query.
+        println(`search typo: ${await search({ fileName: null })}`);
+        println(`wrong time type: ${await search({ startTime: new Date(start) })}`);
+        println(`erase typo: ${await call("erase", { id: first, fileName: undefined })}`);
         const query = { id: first, danger: "safe", startedAfter: new Date(0) };
         println(`search without array iterator: ${await call("searchWithoutIterator", query)}`);
         println(`search with limit 0: ${(await call("search", { id: first, limit: 0 })).length}`);

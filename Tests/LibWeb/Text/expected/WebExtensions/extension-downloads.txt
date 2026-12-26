@@ -71,6 +71,9 @@ erase non-finite size: error: The totalBytes is not a number
 search with a Date: error: Incorrect argument types for downloads.search.
 erase with a Map: error: Incorrect argument types for downloads.erase.
 erase with extra argument: error: Incorrect argument types for downloads.erase.
+search typo: error: Type error for parameter query (Unexpected property "fileName") for downloads.search.
+wrong time type: error: The startTime is not a string
+erase typo: error: Type error for parameter query (Unexpected property "fileName") for downloads.erase.
 search without array iterator: 1
 search with limit 0: 1
 erase: true
