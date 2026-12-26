@@ -87,6 +87,9 @@ private:
         NonnullRefPtr<Extension const> owner;
         String id;
         JsonObject options;
+        Web::NotificationsAPI::NotificationData data;
+
+        void apply(JsonObject const& request);
 
         void fire(String event, Optional<bool> by_user = {}) const;
     };

@@ -56,6 +56,16 @@
             println(`replaced: ${JSON.stringify(await event("onClosed"))}, shown: ${await event("onShown")}`);
             const replacements = await call("shown");
             println(`replacement: ${replacements.length}, same slot: ${replacements[0].replaces === original.id}, ${replacements[0].body}`);
+            println(`updating unknown: ${await call("update", "missing", { title: "Unknown" })}`);
+            println(`other extension updated: ${await third.call("update", "status", { title: "Other" })}`);
+            const updated = await call("update", "status", { message: "New\nmessage", silent: false });
+            println(`updated: ${updated}`);
+            if (updated) await event("onShown");
+            const [current] = await call("shown");
+            println(`updated in place: ${current.replaces === replacements[0].id}, ${current.title}, ${current.body}, silent: ${current.silent}, renotify: ${current.renotify}`);
+            const saved = (await call("getAll")).status;
+            println(`updated options: ${saved.type}, ${saved.title === options.title}, ${saved.message === "New\nmessage"}`);
+            println(`closed by update: ${messages.some(message => message.page === "second" && message.event === "onClosed")}`);
             await call("clear", "status");
             await event("onClosed");
 

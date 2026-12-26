@@ -121,6 +121,22 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
     });
 }
 
+void NotificationManager::ExtensionRecord::apply(JsonObject const& request)
+{
+    request.get_object("options"sv)->for_each_member([&](String const& key, JsonValue const& value) {
+        if (!value.is_null())
+            options.set(key, value);
+    });
+    if (auto title = request.get_string("title"sv); title.has_value())
+        data.title = Utf16String::from_utf8(*title);
+    if (auto message = request.get_string("message"sv); message.has_value())
+        data.body = Utf16String::from_utf8(*message);
+    if (auto silent = request.get_bool("silent"sv); silent.has_value())
+        data.silent = *silent;
+    if (auto require_interaction = request.get_bool("requireInteraction"sv); require_interaction.has_value())
+        data.require_interaction = *require_interaction;
+}
+
 void NotificationManager::ExtensionRecord::fire(String event, Optional<bool> by_user) const
 {
     JsonArray arguments;
@@ -171,20 +187,25 @@ void NotificationManager::handle_extension_request(Extension const& extension, W
 
     // Reply before asking the platform to show the notification. A backend may report success or failure
     // synchronously, and the extension must know the ID by the time the event arrives.
-    reply({}, JsonValue(id).serialized());
-    if (replaces.has_value())
-        m_extension_notifications.take(*replaces)->fire("notifications.onClosed"_string, false);
-    else if (count >= max_live_notifications_per_origin)
-        close_extension_notification(*oldest);
+    bool updating = function == "update"sv;
+    if (updating) {
+        reply({}, replaces.has_value() ? "true"_string : "false"_string);
+        if (!replaces.has_value())
+            return;
+    } else {
+        reply({}, JsonValue(id).serialized());
+        if (replaces.has_value())
+            m_extension_notifications.take(*replaces)->fire("notifications.onClosed"_string, false);
+        else if (count >= max_live_notifications_per_origin)
+            close_extension_notification(*oldest);
+    }
 
-    Web::NotificationsAPI::NotificationData data;
-    data.title = Utf16String::from_utf8(*request.get_string("title"sv));
-    data.body = Utf16String::from_utf8(*request.get_string("message"sv));
-    data.silent = request.get_bool("silent"sv);
-    data.require_interaction = request.get_bool("requireInteraction"sv).value_or(false);
-    data.renotify = true;
+    auto record = updating ? m_extension_notifications.take(*replaces).release_value() : ExtensionRecord { extension, move(id), {}, {} };
+    record.apply(request);
+    record.data.renotify = !updating;
+    auto data = record.data;
     auto platform_id = m_next_id++;
-    m_extension_notifications.set(platform_id, ExtensionRecord { extension, move(id), move(*request.get_object("options"sv)) });
+    m_extension_notifications.set(platform_id, move(record));
     backend().show(PlatformNotification {
         .id = platform_id,
         .page_id = page_id,

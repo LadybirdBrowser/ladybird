@@ -12,6 +12,12 @@ cleared: true, by user: false
 named: status
 replaced: ["status",false], shown: status
 replacement: 1, same slot: true, Changed
+updating unknown: false
+other extension updated: false
+updated: true
+updated in place: true, Test title, New message, silent: false, renotify: false
+updated options: basic, true, true
+closed by update: false
 backend failed: ["unavailable",false], remaining: {}
 evicted: ["0",false], remaining: 1,2,3,4,5,6,7,8
 invalid replacement: Missing notification title

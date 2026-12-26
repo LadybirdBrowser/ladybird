@@ -2707,7 +2707,7 @@
             const notification = hubFunctions("notifications");
             api.notifications = {
                 create: notification("create", args => (args.length === 1 ? [null, args[0]] : args)),
-                update: stubFunction(takesCallbacks, () => false),
+                update: notification("update", args => args),
                 clear: notification("clear", args => args),
                 getAll: notification("getAll", atMostArguments("notifications.getAll", 0)),
                 onClicked: onNotificationClicked.event,
