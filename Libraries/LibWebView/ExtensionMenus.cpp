@@ -73,6 +73,7 @@ struct RequestingDocument {
     Web::PageId page_id;
     URL::URL url;
     Optional<u64> frame_id;
+    String link_text;
 };
 
 static HashMap<u64, RequestingDocument>& requesting_documents()
@@ -81,7 +82,7 @@ static HashMap<u64, RequestingDocument>& requesting_documents()
     return *documents;
 }
 
-void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page, Web::HTML::CrossProcessId navigable_id)
+void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page, Web::HTML::CrossProcessId navigable_id, String link_text)
 {
     // NB: A page names only a document it hosts, so the menu is for one of its own documents, or for none.
     auto navigable = page.hosted_navigable(navigable_id);
@@ -92,7 +93,7 @@ void page_will_request_context_menu(ViewImplementation& view, WebContentPage con
     Optional<u64> frame_id;
     if (!navigable->is_top_level_traversable())
         frame_id = navigable->extension_frame_id();
-    requesting_documents().set(view.view_id(), { .page_id = page.id(), .url = navigable->active_document_url(), .frame_id = frame_id });
+    requesting_documents().set(view.view_id(), { .page_id = page.id(), .url = navigable->active_document_url(), .frame_id = frame_id, .link_text = move(link_text) });
 }
 
 // The URLs of the documents of the view's tab that the page hosts.
@@ -234,8 +235,11 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
         append_document_urls(view, *selection_host, document_urls);
     context.set("documentUrls"sv, move(document_urls));
     context.set("tabId"sv, view.view_id());
-    if (request.link_url.has_value())
+    if (request.link_url.has_value()) {
         context.set("linkUrl"sv, request.link_url->serialize());
+        if (requesting_document.has_value())
+            context.set("linkText"sv, requesting_document->link_text);
+    }
     if (request.kind == ContextMenuKind::Image && request.resource_url.has_value()) {
         context.set("srcUrl"sv, request.resource_url->serialize());
         context.set("mediaType"sv, "image"sv);

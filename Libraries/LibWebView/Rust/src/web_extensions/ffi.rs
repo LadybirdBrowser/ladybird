@@ -1638,6 +1638,7 @@ fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
         frame_url: string("frameUrl"),
         frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),
         link_url: string("linkUrl"),
+        link_text: string("linkText"),
         src_url: string("srcUrl"),
         media_type: string("mediaType").filter(|media_type| ["image", "video", "audio"].contains(media_type)),
         selection_text: string("selectionText"),

@@ -81,7 +81,7 @@ selected link of this page: Open a link, Box (checked), ---
 click Open a link: ""
 onclick: none
 pageUrl is this page: true, tab: true
-onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","selectionText":"a link","modifiers":[],"button":0}
+onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","linkText":"a link","selectionText":"a link","modifiers":[],"button":0}
 text under a link with z-index auto: PASS
 text of a link with z-index auto: PASS
 text under a link with z-index 1: PASS

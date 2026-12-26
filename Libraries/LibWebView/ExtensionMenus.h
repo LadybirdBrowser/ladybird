@@ -20,7 +20,7 @@
 namespace WebView::ExtensionMenus {
 
 // The page is about to ask the view for a context menu for the document of the navigable, see menus_for().
-void page_will_request_context_menu(ViewImplementation&, WebContentPage const&, Web::HTML::CrossProcessId navigable_id);
+void page_will_request_context_menu(ViewImplementation&, WebContentPage const&, Web::HTML::CrossProcessId navigable_id, String link_text = {});
 
 // The items of extensions that the context menu of the view shows, which the view keeps, with what the menu is for,
 // until the next menu opens. The page that last asked for a menu is the one that the menu is for. The selected text is

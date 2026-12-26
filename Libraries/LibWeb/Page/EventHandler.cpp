@@ -697,6 +697,28 @@ private:
     Optional<Utf16String> m_url;
 };
 
+// The label that menus.onShown and menus.onClicked report for a link. Use the same plain text as copying
+// its contents would give, including the alternative text of an image inside the link.
+static String link_text_for_context_menu(DOM::Element& link, URL::URL const& url)
+{
+    auto range = DOM::Range::create(link, 0, link, link.length());
+    auto text = Utf16String::adopt_raw(DOM::RustFFI::rust_editing_serialize_range_as_plain_text_for_clipboard(range.ptr()));
+    auto label = MUST(text.to_utf8().trim_whitespace());
+    if (label.is_empty())
+        label = MUST(link.get_attribute_value(HTML::AttributeNames::title).to_utf8().trim_whitespace());
+    if (label.is_empty())
+        label = MUST(link.get_attribute_value(HTML::AttributeNames::alt).to_utf8().trim_whitespace());
+    if (label.is_empty())
+        label = url.serialize();
+
+    // Never send more than a menu event can carry.
+    constexpr size_t max_link_text_length = 64 * 1024;
+    if (label.byte_count() <= max_link_text_length)
+        return label;
+    auto points = label.code_points();
+    return MUST(String::from_utf8(points.unicode_substring_view(0, min(points.length(), max_link_text_length)).as_string()));
+}
+
 void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers)
 {
     auto document = m_navigable->active_document();
@@ -720,9 +742,12 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
     };
 
     Optional<URL::URL> link_url;
+    String link_text;
     Optional<ByteString> link_download_filename;
     if (link) {
         link_url = document->encoding_parse_url(link->hyperlink_href());
+        if (link_url.has_value())
+            link_text = link_text_for_context_menu(*link, *link_url);
         link_download_filename = link->attribute(HTML::AttributeNames::download).map([](auto const& filename) {
             return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
         });
@@ -752,7 +777,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         auto navigation = HTML::prepare_navigation_from_document(image_element->document(), image_url.release_value(), ReferrerPolicy::ReferrerPolicy::EmptyString);
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Image, .target = *image_element, .position = page_viewport_position, .link_url = move(link_url), .image_mime_type = image_mime_type });
         m_navigable->page().did_request_image_context_menu(image_element->unique_id());
-        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(link_download_filename), move(image_mime_type), HTML::image_request_settings(*image_element));
+        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), move(link_text), modifiers, image_can_be_copied, move(link_navigation), move(link_download_filename), move(image_mime_type), HTML::image_request_settings(*image_element));
     } else if (link) {
         // A selected range is only offered when the click lands within it.
         ContextMenuText text;
@@ -763,7 +788,7 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
             if (text.selected_range)
                 selected_text = m_navigable->selected_text();
             m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Link, .target = *link, .position = page_viewport_position });
-            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), link->get_attribute_value(HTML::AttributeNames::target).to_byte_string(), modifiers, move(selected_text), text_range_for(text), move(link_download_filename));
+            m_navigable->page().client().page_did_request_link_context_menu(local_root_id, m_navigable->id(), page_viewport_position, move(navigation), move(link_text), modifiers, move(selected_text), text_range_for(text), move(link_download_filename));
         }
     } else if (is<HTML::HTMLMediaElement>(*context_menu_node)) {
         auto& media_element = as<HTML::HTMLMediaElement>(*context_menu_node);

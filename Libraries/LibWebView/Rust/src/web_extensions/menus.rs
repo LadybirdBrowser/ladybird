@@ -36,8 +36,8 @@ const MAX_PATTERNS: usize = 256;
 /// The most characters of the selection that a title shows for "%s", as the other browser shows.
 const MAX_TITLE_SELECTION_LENGTH: usize = 64;
 
-/// The most characters of the selection that onClicked tells.
-const MAX_SELECTION_TEXT_LENGTH: usize = 64 * 1024;
+/// The most characters of a selection or link label that a menu event reports.
+const MAX_MENU_TEXT_LENGTH: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
@@ -135,6 +135,7 @@ pub struct MenuContext<'a> {
     pub frame_url: Option<&'a str>,
     pub frame_id: u64,
     pub link_url: Option<&'a str>,
+    pub link_text: Option<&'a str>,
     /// The URL of the image, video or audio.
     pub src_url: Option<&'a str>,
     /// "image", "video" or "audio".
@@ -217,12 +218,16 @@ impl MenuContext<'_> {
             }
             if let Some(link_url) = self.link_url {
                 info.insert("linkUrl".to_owned(), json!(link_url));
+                if let Some(label) = self.link_text {
+                    let text: String = label.chars().take(MAX_MENU_TEXT_LENGTH).collect();
+                    info.insert("linkText".to_owned(), json!(text));
+                }
             }
             if let Some(src_url) = self.src_url {
                 info.insert("srcUrl".to_owned(), json!(src_url));
             }
             if let Some(text) = self.selection_text.filter(|text| !text.is_empty()) {
-                let text: String = text.chars().take(MAX_SELECTION_TEXT_LENGTH).collect();
+                let text: String = text.chars().take(MAX_MENU_TEXT_LENGTH).collect();
                 info.insert("selectionText".to_owned(), json!(text));
             }
         }
@@ -786,6 +791,7 @@ mod tests {
         frame_url: None,
         frame_id: 0,
         link_url: None,
+        link_text: None,
         src_url: None,
         media_type: None,
         selection_text: None,
