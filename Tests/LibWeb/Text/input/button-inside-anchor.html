@@ -91,5 +91,27 @@ promiseTest(async () => {
         println(`Link activated by a button without a form owner: type=${type ?? "missing"}`);
         container.remove();
     }
+
+    for (const [containerName, markup, target] of [
+        ["div", "<button><span>Checkout</span></button>", "span"],
+        ["form", '<input type="submit">', "input"],
+    ]) {
+        const container = document.createElement(containerName);
+        container.innerHTML = `<a href="#checkout">${markup}</a>`;
+        document.body.append(container);
+        const button = container.querySelector("button, input");
+        for (const cancel of [true, false]) {
+            button.disabled = false;
+            button.onclick = event => {
+                button.disabled = true;
+                if (cancel)
+                    event.preventDefault();
+            };
+            container.querySelector(target).click();
+            println(`Disabled during click on ${target}: canceled=${cancel}, link activated=${location.hash === "#checkout"}`);
+            history.replaceState(null, "", location.pathname);
+        }
+        container.remove();
+    }
 });
 </script>
