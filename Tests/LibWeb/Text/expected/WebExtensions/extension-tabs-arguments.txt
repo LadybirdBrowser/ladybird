@@ -4,6 +4,8 @@ Map: TypeError
 misspelled active: TypeError
 extra create argument: TypeError
 invalid reader mode: TypeError
+selected in the browser namespace: TypeError
+invalid selected: TypeError
 missing update: TypeError
 Date: TypeError
 misspelled pinned: TypeError

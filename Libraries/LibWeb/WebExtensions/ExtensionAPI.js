@@ -1959,6 +1959,12 @@
             const details = navigationProperties(properties);
             if (create && details.openInReaderMode != null && typeof details.openInReaderMode !== "boolean")
                 throw new TypeErrorConstructor("openInReaderMode must be a boolean");
+            // The deprecated Chrome name still selects a tab unless active was supplied.
+            if (isChrome && details.selected != null) {
+                if (typeof details.selected !== "boolean") throw new TypeErrorConstructor("selected must be a boolean");
+                details.active ??= details.selected;
+                delete details.selected;
+            }
             return create ? [details] : [normalized[0], details];
         });
     }

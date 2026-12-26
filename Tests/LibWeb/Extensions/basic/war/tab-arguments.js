@@ -19,6 +19,13 @@
         await check("extra create argument", "create", { active: false }, { pinned: true });
         await check("invalid reader mode", "create", { openInReaderMode: "false" });
 
+        await check("selected in the browser namespace", "update", id, { selected: true });
+        try {
+            await chrome.tabs.update(id, { selected: 1, muted: true });
+            lines.push("invalid selected: accepted");
+        } catch (error) {
+            lines.push(`invalid selected: ${error.name}`);
+        }
         await check("missing update", "update", id);
         await check("Date", "update", id, new Date(0));
         await check("misspelled pinned", "update", id, { muted: true, pin: true });

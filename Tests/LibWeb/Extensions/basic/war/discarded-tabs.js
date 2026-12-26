@@ -66,6 +66,14 @@ addEventListener("message", async ({ data: url }) => {
         lines.push(
             `duplicate: ${duplicate.title}, discarded ${duplicate.discarded}, original discarded ${source.discarded}`
         );
+
+        // Chrome still accepts the old name for active. An explicit active takes precedence.
+        const legacy = await chrome.tabs.create({ url, discarded: true, selected: true, active: false });
+        ownTabs.push(legacy.id);
+        lines.push(`create with active: ${legacy.discarded}`);
+        const kept = await chrome.tabs.update(legacy.id, { active: false, selected: true });
+        lines.push(`update with active: ${kept.discarded}`);
+        lines.push(`select: ${await load(legacy.id, () => chrome.tabs.update(legacy.id, { selected: true }))}`);
         lines.push(`requests: ${requests.length}, only intended URL: ${requests.every(request => request === url)}`);
     } finally {
         await tabs.remove(ownTabs);
