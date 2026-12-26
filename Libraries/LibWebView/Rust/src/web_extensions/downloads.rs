@@ -276,7 +276,7 @@ struct Query<'a> {
     url: Option<&'a str>,
     filename: Option<&'a str>,
     cookie_store_id: Option<&'a str>,
-    state: Option<&'a str>,
+    state: Option<State>,
     exists: Option<bool>,
     limit: Option<usize>,
 }
@@ -312,7 +312,14 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         url: text("url")?,
         filename: text("filename")?,
         cookie_store_id: text("cookieStoreId")?,
-        state: text("state")?,
+        state: text("state")?
+            .map(|name| {
+                [State::InProgress, State::Interrupted, State::Complete]
+                    .into_iter()
+                    .find(|state| state.name() == name)
+                    .ok_or_else(|| format!("Invalid enumeration value \"{name}\" for state"))
+            })
+            .transpose()?,
         exists: optional_bool(details, "exists")?,
         // A limit of zero asks for all matching downloads.
         limit: number("limit")?
@@ -398,7 +405,7 @@ impl ExtensionDownloads {
                 || query.url.is_some_and(|url| url != item.url)
                 || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
-                || query.state.is_some_and(|state| state != item.state.name())
+                || query.state.is_some_and(|state| state != item.state)
             {
                 continue;
             }
