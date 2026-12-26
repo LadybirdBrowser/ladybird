@@ -1222,10 +1222,17 @@ impl<'a> SelectorParser<'a> {
             | PseudoElementType::Selection
             | PseudoElementType::SpellingError => false,
             // INTEROP: Only user action pseudo-classes can directly follow these form control pseudo-elements.
-            PseudoElementType::FileSelectorButton | PseudoElementType::Placeholder => match pseudo_class {
+            PseudoElementType::FileSelectorButton
+            | PseudoElementType::Placeholder
+            | PseudoElementType::SliderThumb
+            | PseudoElementType::SliderTrack
+            | PseudoElementType::SliderFill
+            | PseudoElementType::ColorSwatch
+            | PseudoElementType::WebkitColorSwatchWrapper
+            | PseudoElementType::WebkitSearchCancelButton => match pseudo_class {
                 Some(PseudoClassType::Hover | PseudoClassType::Active | PseudoClassType::Focus) => true,
                 Some(PseudoClassType::FocusVisible | PseudoClassType::FocusWithin) => {
-                    pseudo_element == PseudoElementType::FileSelectorButton
+                    pseudo_element != PseudoElementType::Placeholder
                 }
                 _ => false,
             },
