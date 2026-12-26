@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parser = new DOMParser();
+        const parse = markup => parser.parseFromString(markup, "text/html");
+
+        const doc = parse("\0<!doctype html>\0<html>\0<head>\0<title>title</title><noscript>\0<meta name=x></noscript>");
+        println(doc.compatMode);
+        println(`head: ${doc.head.innerHTML}`);
+        println(`body: ${JSON.stringify(doc.body.innerHTML)}`);
+
+        const html = doc.createElement("html");
+        html.innerHTML = "\0<title>fragment</title>";
+        println(html.innerHTML);
+
+        const afterHead = parse("</head> \0\n<body>body</body>\0<!--after body--></html>\0<!--after html-->");
+        println(JSON.stringify(afterHead.documentElement.outerHTML));
+        println(afterHead.lastChild.nodeName);
+
+        const table = parse("<table><colgroup><col>\0<col></colgroup></table>").querySelector("table");
+        println(table.innerHTML);
+        const fragment = parse("<table></table>").querySelector("table");
+        fragment.innerHTML = "<colgroup><col>\0<col>";
+        println(fragment.innerHTML);
+
+        for (const markup of ["<head>&#0;<title>x</title>", "<title>a\0b</title>", "<svg>a\0b</svg>", "<svg><title>a\0b</title></svg>"]) {
+            println(parse(markup).documentElement.outerHTML);
+        }
+    });
+</script>
