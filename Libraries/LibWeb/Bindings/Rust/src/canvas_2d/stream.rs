@@ -18,6 +18,7 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::Upd
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::wire::{Decode, EndpointMessage, MessageHeader};
+use libweb_rust::compositor::registered_resources::register_fonts_and_image_frames;
 
 use super::host::VideoFrameHold;
 use super::pending_segments::PendingSegments;
@@ -131,7 +132,8 @@ pub(crate) fn flush(stream: &RefCell<Canvas2DStream>, connection: CompositorConn
     }
     let fonts: Vec<&FontHandle> = batch.fonts.values().collect();
     let image_frames: Vec<&ImageFrameHandle> = batch.image_frames.values().collect();
-    if !connection.register_fonts_and_image_frames(&fonts, &image_frames) {
+    if !register_fonts_and_image_frames(&poster, &fonts, &image_frames) {
+        connection.lose_compositor();
         stream.borrow_mut().pending.put_back_ahead(batch);
         return;
     }

@@ -30,7 +30,7 @@ endpoint CompositorWebContentServer
     // Whether the compositor waits for that decoder, which WebContent then keeps although it has no use for it itself.
     [RustReceiver] image_decoder_is_in_use() => async (bool is_in_use)
     // Has an animated image that is registered start over from the time, or stay on the frame it shows without one.
-    [RustReceiver] set_image_animation_start_time(Compositing::ImageFrameResourceId image_id, Optional<MonotonicTime> start_time) =|
+    [RustReceiver, RustSender] set_image_animation_start_time(Compositing::ImageFrameResourceId image_id, Optional<MonotonicTime> start_time) =|
     [RustReceiver] animated_image_state_for_testing(Compositing::ImageFrameResourceId image_id) => (bool is_animating, u32 frame_index, u32 shown_frame_index, u32 loops_completed, bool is_open_in_decoder, Gfx::IntSize shown_frame_size)
 
     [RustReceiver] set_parent_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id) =|
@@ -39,17 +39,17 @@ endpoint CompositorWebContentServer
 
     // A font names its typeface by the id the typeface was registered under, until the typeface is unregistered.
     [RustReceiver, RustSender] register_typeface(u64 typeface_id, Gfx::Typeface typeface) =|
-    [RustReceiver] unregister_typeface(u64 typeface_id) =|
+    [RustReceiver, RustSender] unregister_typeface(u64 typeface_id) =|
 
     // A display list, a visual context tree, a canvas 2D stream and a staged rasterization draw the image frames
     // that are registered under the ids they name. An image frame registered under an id that names another one
     // takes its place.
-    [RustReceiver] register_image_frames(Vector<Compositing::DisplayListImageFrameResource> image_frames) =|
-    [RustReceiver] unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
+    [RustReceiver, RustSender] register_image_frames(Vector<Compositing::DisplayListImageFrameResource> image_frames) =|
+    [RustReceiver, RustSender] unregister_image_frame(Compositing::ImageFrameResourceId image_frame_id) =|
     // An encoded image is registered like an image frame. The compositor has it decoded, over the channel to the image
     // decoder, while a display list draws it: a still image at the size its draws need, and the frames of an animated
     // image as their time comes.
-    [RustReceiver] register_encoded_images(Vector<Compositing::EncodedImageResource> images) =|
+    [RustReceiver, RustSender] register_encoded_images(Vector<Compositing::EncodedImageResource> images) =|
     // Answers once the image is decoded, or cannot be. The reduction is for an image that no display list draws yet.
     [RustReceiver] decode_still_image(Compositing::ImageFrameResourceId image_id, u8 reduction_denominator) => async (bool is_decoded)
     // The size of the pixels the image has, which is empty for one that has none.

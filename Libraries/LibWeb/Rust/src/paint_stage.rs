@@ -11,10 +11,11 @@
 //! it, so frames reach the compositor in the order their jobs were handed out, and code that runs anywhere else cannot
 //! present a frame: it has no [`Presenting`] to present with.
 
+use crate::compositor::registered_resources::register_fonts_and_images;
 use crate::painting::display_list::chunks::{Chunk, ChunkId};
 use crate::painting::display_list::commands::CompositorContextId;
 use crate::painting::display_list::storage::{PackedChunkSize, packed_size_of_chunks, write_packed_chunks};
-use crate::painting::drawn_image::{DrawnImage, FfiDrawnImage};
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::presentation::SentDisplayListChunks;
 use crate::render_state::SampledFrame;
 use crate::stage_thread::{InFlight, Relay, Riding, StageThread};
@@ -31,13 +32,6 @@ use std::ptr::NonNull;
 use std::sync::OnceLock;
 
 unsafe extern "C" {
-    fn web_compositor_register_fonts_and_images(
-        poster: *mut c_void,
-        fonts: *const *const c_void,
-        font_count: usize,
-        images: *const FfiDrawnImage,
-        image_count: usize,
-    ) -> bool;
     fn web_compositor_create_shared_buffer(size: usize, out: &mut FfiSharedBuffer) -> bool;
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
     fn web_compositor_post_screenshot_request(poster: *mut c_void, request: *mut c_void) -> bool;
@@ -63,8 +57,7 @@ type RawDescriptor = std::os::windows::io::RawHandle;
 #[cfg(windows)]
 const NO_DESCRIPTOR: RawDescriptor = std::ptr::null_mut();
 
-/// Posts messages to the compositor from the thread that holds it: Rust encodes what it can, and C++ the fonts, image
-/// frames and screenshot targets, which are C++ objects.
+/// Posts messages to the compositor from the thread that holds it.
 pub(crate) struct CompositorPoster(ThreadSafeMessagePoster);
 
 impl CompositorPoster {
@@ -86,22 +79,7 @@ impl CompositorPoster {
     /// Registers the typefaces of `fonts`, and `images`, with the compositor, ahead of the message that names them, and
     /// answers whether the compositor could still be reached. The caller holds them until it has posted that message.
     pub(crate) fn register_fonts_and_images(&self, fonts: &[FontHandle], images: &[DrawnImage]) -> bool {
-        if fonts.is_empty() && images.is_empty() {
-            return true;
-        }
-        let fonts: Vec<*const c_void> = fonts.iter().map(FontHandle::as_raw).collect();
-        let images: Vec<FfiDrawnImage> = images.iter().map(DrawnImage::to_ffi).collect();
-        // SAFETY: This holds a reference to the poster, and the handles keep the fonts and images live for the call, in
-        // which C++ takes references of its own.
-        unsafe {
-            web_compositor_register_fonts_and_images(
-                self.0.as_cpp_poster(),
-                fonts.as_ptr(),
-                fonts.len(),
-                images.as_ptr(),
-                images.len(),
-            )
-        }
+        fonts.is_empty() && images.is_empty() || register_fonts_and_images(&self.0, fonts, images)
     }
 
     /// The display list that names `chunks_in_paint_order` and carries `new_chunks`, the ones the compositor does not
@@ -376,19 +354,8 @@ pub unsafe extern "C" fn paint_stage_request_screenshot(request: NonNull<c_void>
 
 #[cfg(test)]
 mod ffi_test_stubs {
-    use super::{FfiDrawnImage, FfiSharedBuffer};
+    use super::FfiSharedBuffer;
     use std::ffi::c_void;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_compositor_register_fonts_and_images(
-        _: *mut c_void,
-        _: *const *const c_void,
-        _: usize,
-        _: *const FfiDrawnImage,
-        _: usize,
-    ) -> bool {
-        true
-    }
 
     #[unsafe(no_mangle)]
     extern "C" fn web_compositor_create_shared_buffer(_: usize, _: &mut FfiSharedBuffer) -> bool {

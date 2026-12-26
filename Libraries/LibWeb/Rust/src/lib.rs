@@ -36,6 +36,7 @@ use ladybird_test_links as _;
 pub(crate) use libcompositing_rust::fast_hash;
 
 pub(crate) mod animations;
+pub mod compositor;
 pub mod crypto;
 pub(crate) mod css;
 pub mod dom;

@@ -44,9 +44,13 @@ impl AnimatedImage {
         &self.image
     }
 
-    /// The `Web::Compositor::EncodedImage`, which this keeps alive.
+    /// The image for C++ to hand back while this lives.
     pub fn image_as_raw(&self) -> *const c_void {
         self.image.as_raw()
+    }
+
+    pub fn frame_count_and_loop_count(&self) -> (usize, u32) {
+        self.image.frame_count_and_loop_count()
     }
 
     pub fn first_frame(&self) -> &ImageFrameHandle {

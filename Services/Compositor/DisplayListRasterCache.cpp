@@ -17,6 +17,7 @@
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/YUVData.h>
 

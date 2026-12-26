@@ -28,6 +28,7 @@ unsafe extern "C" {
     // The process-wide state this crate is not allowed to hold; see `LibGfx/RustProcessState.cpp`.
     safe fn ladybird_gfx_process_next_typeface_id() -> u64;
     safe fn ladybird_gfx_process_typeface_destroyed(typeface_id: u64);
+    safe fn ladybird_gfx_process_set_typeface_destruction_observer(observer: extern "C" fn(u64));
     fn ladybird_gfx_process_keep_recent_font(font: *const c_void) -> *const c_void;
 }
 
@@ -212,6 +213,11 @@ pub struct Typeface {
 unsafe impl Send for Typeface {}
 // SAFETY: See the Send implementation above.
 unsafe impl Sync for Typeface {}
+
+/// Has the observer hear the id of every typeface of the process as it is destroyed, on whichever thread that happens.
+pub fn set_typeface_destruction_observer(observer: extern "C" fn(u64)) {
+    ladybird_gfx_process_set_typeface_destruction_observer(observer);
+}
 
 impl Drop for Typeface {
     fn drop(&mut self) {

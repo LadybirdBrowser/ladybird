@@ -29,13 +29,6 @@ use crate::compositor_connection::{CompositorConnection, SharedBuffer};
 use super::stream::{Canvas2DStream, flush, shared_stream};
 
 unsafe extern "C" {
-    fn web_canvas_2d_connection_register_fonts_and_image_frames(
-        connection: *mut c_void,
-        fonts: *const *const c_void,
-        font_count: usize,
-        image_frames: *const *const c_void,
-        image_frame_count: usize,
-    ) -> bool;
     fn web_canvas_2d_video_frame_hold_ref(hold: *mut c_void);
     fn web_canvas_2d_video_frame_hold_unref(hold: *mut c_void);
     fn web_canvas_2d_video_frame_hold_note_sent_to_compositor(hold: *mut c_void);
@@ -76,24 +69,6 @@ impl CompositorConnection {
         let canvas_id = ids.next();
         RESERVED_CANVAS_IDS.set(Some(ReservedCanvasIds { connection_serial, ids }));
         canvas_id.map(CanvasId)
-    }
-
-    pub(crate) fn register_fonts_and_image_frames(
-        self,
-        fonts: &[&FontHandle],
-        image_frames: &[&ImageFrameHandle],
-    ) -> bool {
-        let fonts: Vec<*const c_void> = fonts.iter().map(|font| font.as_raw()).collect();
-        let image_frames: Vec<*const c_void> = image_frames.iter().map(|frame| frame.as_raw()).collect();
-        unsafe {
-            web_canvas_2d_connection_register_fonts_and_image_frames(
-                self.as_ptr(),
-                fonts.as_ptr(),
-                fonts.len(),
-                image_frames.as_ptr(),
-                image_frames.len(),
-            )
-        }
     }
 
     fn read_back_pixels(

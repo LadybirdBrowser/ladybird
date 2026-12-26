@@ -13,7 +13,6 @@
 #include <AK/Optional.h>
 #include <Compositor/CompositorWebContentClientEndpoint.h>
 #include <Compositor/CompositorWebContentServerEndpoint.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Types.h>
 #include <LibCore/Handle.h>
 #include <LibGfx/Forward.h>
@@ -50,12 +49,6 @@ enum class RasterizationOutcome : u8;
 
 namespace Web::Compositor {
 
-// An image a display list draws, which Rust holds while C++ reads this. One of the pointers is null.
-struct FfiDrawnImage {
-    Gfx::DecodedImageFrame const* frame;
-    EncodedImage const* encoded_image;
-};
-
 // Shared memory made for a message that Rust writes and posts.
 struct FfiSharedBuffer {
     u8* data;
@@ -66,6 +59,7 @@ struct FfiSharedBuffer {
 };
 
 struct AnimatedImageState {
+    u64 image_id { 0 };
     bool is_animating { false };
     u32 frame_index { 0 };
     u32 shown_frame_index { 0 };
@@ -88,16 +82,15 @@ public:
     void destroy_context(Web::CompositorContextId);
     // Has the Paint thread present frames through this connection from now on.
     void hand_poster_to_paint_thread();
-    AnimatedImageState animated_image_state_for_testing(EncodedImage const&);
+    AnimatedImageState animated_image_state_for_testing(void const* encoded_image);
     void add_video_sink(Compositing::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
     void remove_video_sink(Compositing::VideoSinkHandle);
     void release_video_frame_hold(Compositing::VideoSinkHandle, u64 generation);
     // Waits for the compositor to say that the sink's frame follows its clock, until the deadline if there is one.
     void bring_video_sink_up_to_date(Compositing::VideoSinkHandle, Optional<MonotonicTime> deadline);
     RefPtr<IPC::ThreadSafeMessagePoster> poster_while_compositor_is_reachable();
-    bool register_fonts_and_image_frames(ReadonlySpan<Gfx::Font const*>, ReadonlySpan<Gfx::DecodedImageFrame const*>);
     void did_fail_to_post_canvas_2d_message();
-    bool register_image_frames(ReadonlySpan<Gfx::DecodedImageFrame const*>);
+    bool register_image_frame(Gfx::DecodedImageFrame const&);
     bool can_send_message_to_compositor() const;
     u64 serial() const { return m_serial; }
     void commit_placeholder_canvas(Web::Compositor::PlaceholderCanvasLink, Optional<Compositing::CanvasId> source_canvas_id, Gfx::IntSize, bool origin_clean);
@@ -133,7 +126,7 @@ public:
     // Whether the compositor decodes anything over that channel. A compositor that is lost does not.
     void ask_whether_image_decoder_is_in_use(Function<void(bool is_in_use)> on_answer);
     // Has the compositor decode the image, at the reduction unless a display list draws it, and tells whether it could.
-    void decode_still_image(EncodedImage const&, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
+    void decode_still_image(void const* encoded_image, u8 reduction_denominator, Function<void(bool is_decoded)> on_done);
     Gfx::IntSize still_image_pixels_for_testing(u64 image_id);
     bool still_images_await_pixels_for_testing();
     u64 discard_pixels_of_still_images_for_testing(bool includes_needed_pixels);

@@ -98,8 +98,7 @@ bool CanvasCaptureSource::capture_bitmap_in_compositor(HTML::HTMLCanvasElement& 
     if (!canvas.document().page().has_compositor_host())
         return false;
     auto* compositor = canvas.document().page().compositor_host().compositor_connection();
-    Gfx::DecodedImageFrame const* image_frames[] { &frame.value() };
-    if (!compositor || !compositor->register_image_frames(image_frames))
+    if (!compositor || !compositor->register_image_frame(*frame))
         return false;
     compositor->async_capture_image_frame(m_capture_id, Compositing::ImageFrameResourceId { frame->id() }, maximum_frame_rate(), requested);
     m_compositor = compositor;

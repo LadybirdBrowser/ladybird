@@ -37,7 +37,6 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
-#include <LibWeb/Compositor/EncodedImage.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -1058,19 +1057,18 @@ static WebIDL::ExceptionOr<JsonObject> image_animation_state_for_url(HTML::Windo
 
     JsonObject object;
 
-    auto const& image = *static_cast<Compositor::EncodedImage const*>(facts.image);
     Compositor::AnimatedImageState state;
     if (auto* compositor = compositor_connection_of(document.page()))
-        state = compositor->animated_image_state_for_testing(image);
+        state = compositor->animated_image_state_for_testing(facts.image);
     object.set("isAnimating"sv, state.is_animating);
-    object.set("imageID"sv, static_cast<double>(image.id()));
+    object.set("imageID"sv, static_cast<double>(state.image_id));
     object.set("frameIndex"sv, state.frame_index);
     object.set("shownFrameIndex"sv, state.shown_frame_index);
-    object.set("frameCount"sv, image.animation().frame_durations_in_milliseconds.size());
+    object.set("frameCount"sv, facts.frame_count);
     object.set("loopsCompleted"sv, state.loops_completed);
     object.set("isOpenInDecoder"sv, state.is_open_in_decoder);
     object.set("shownFrameSize"sv, MUST(String::formatted("{}x{}", state.shown_frame_size.width(), state.shown_frame_size.height())));
-    object.set("loopCount"sv, image.animation().loop_count);
+    object.set("loopCount"sv, facts.loop_count);
     object.set("clientCount"sv, facts.client_count);
 
     return object;

@@ -30,6 +30,7 @@ namespace Gfx {
 // NB: Declared in the namespace the definitions below are in, so each has a previous declaration.
 extern "C" {
 u64 ladybird_gfx_process_next_path_identity();
+void ladybird_gfx_process_set_typeface_destruction_observer(void (*)(u64 typeface_id));
 u64 ladybird_gfx_process_next_structural_epoch();
 u64 ladybird_gfx_process_next_display_list_id();
 u64 ladybird_gfx_process_next_font_id();
@@ -55,7 +56,7 @@ Atomic<u64> s_next_display_list_id { 1 };
 
 Atomic<u64> s_next_font_id { 1 };
 Atomic<u64> s_next_typeface_id { 1 };
-Atomic<Typeface::DestructionObserver> s_typeface_destruction_observer { nullptr };
+Atomic<void (*)(u64 typeface_id)> s_typeface_destruction_observer { nullptr };
 
 // The fonts that were made last. Text asks for the same fonts again and again, so a font stays alive for a while after
 // its last holder drops it, and keeps its id and the data of its rasterizer when it comes back.
@@ -101,7 +102,7 @@ extern "C" u64 ladybird_gfx_process_next_typeface_id()
     return s_next_typeface_id.fetch_add(1, AK::memory_order_relaxed);
 }
 
-void Typeface::set_destruction_observer(DestructionObserver observer)
+extern "C" void ladybird_gfx_process_set_typeface_destruction_observer(void (*observer)(u64 typeface_id))
 {
     s_typeface_destruction_observer.store(observer, AK::memory_order_release);
 }
