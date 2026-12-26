@@ -4407,7 +4407,11 @@ fn prepare_element(
     // flags from construction. The plan already writes these and enrolls the
     // row for replaced content sync, including when appearance hides the widget.
     let can_stamp_kind = match box_kind {
-        ElementBoxKind::FromDisplay => flags & NodeFlag::IsReplacedElement as u32 == 0,
+        ElementBoxKind::FromDisplay
+        | ElementBoxKind::SvgGraphics
+        | ElementBoxKind::SvgGeometry
+        | ElementBoxKind::SvgText
+        | ElementBoxKind::SvgTextPath => flags & NodeFlag::IsReplacedElement as u32 == 0,
         ElementBoxKind::InputCheckBox | ElementBoxKind::InputRadioButton => {
             matches!(
                 kind,
