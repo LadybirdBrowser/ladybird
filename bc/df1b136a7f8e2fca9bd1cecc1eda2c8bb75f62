@@ -1,0 +1,11 @@
+Ladybird looks up the original parse record by property name. It
+uses the last source for that name if the value still matches. V8
+reads the source and snapshot from an ObjectTwoHashTable in its
+JsonParseInternalizer::InternalizeJsonProperty(). SpiderMonkey
+sets the property in ParseRecordObject::addEntries() and reads it
+in InternalizeJSONProperty(). JavaScriptCore looks up the key in
+JSONRanges::Object in Walker::walk().
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all kept the
+first position and last source for a duplicate. They omitted the
+source for changed, deleted and added properties, as Ladybird does.
