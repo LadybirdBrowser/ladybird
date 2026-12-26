@@ -1,0 +1,14 @@
+Ladybird uses the fallback style once the repeated symbols of a counter
+representation, or its padding, exceed 150 UTF-16 code units. Gecko has
+the same limit, LENGTH_LIMIT in CounterStyleManager.cpp, for symbolic,
+additive and pad. WebKit limits only the padding to 150 units, in
+CSSRegisteredCounterStyle.cpp. Blink limits the number of symbols and
+the pad length to 120, with kCounterLengthLimit in counter_style.cc.
+
+In runs with a value of 2147483647, Chrome 159 and Firefox 162 rendered
+the decimal fallback for all three. WebKit 26.5 did so only for pad, and
+its page crashed for the symbolic and additive styles.
+
+When an item was inserted before a marker whose cyclic style needed too
+much padding, Chrome 159 and Firefox 162 both renumbered the marker, as
+Ladybird does.
