@@ -151,19 +151,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .get(cache_index as usize)
             .is_some_and(|cache| cache.kind == PropertyCacheKind::Megamorphic);
         self.emit_load_compressed_cell(shape, &Address::new(object, self.runtime.offsets.object_shape as i32));
-        self.masm.move64(scratch, entry);
-        self.masm
-            .and64_imm(entry, entry, layout.property_lookup_cache_data_pointer_mask);
-        // A megamorphic cache already holds the most recent entry in its tables. If the
-        // cache was cleared or stopped caching keys, the tag check takes the miss path.
-        if !was_megamorphic {
+        let tag_mask = !layout.property_lookup_cache_data_pointer_mask;
+        if was_megamorphic {
+            // A megamorphic cache already holds the most recent entry in its tables. If the
+            // cache was cleared or stopped caching keys, the tag check takes the miss path.
+            // OPTIMIZATION: Without the expected tag, the low bits are zero only if they held it.
+            self.masm
+                .sub64_imm(entry, entry, layout.property_lookup_cache_megamorphic_tag as i64);
+            self.masm.branch_test64(Condition::NonZero, entry, tag_mask, miss);
+        } else {
+            self.masm.move64(scratch, entry);
+            self.masm
+                .and64_imm(entry, entry, layout.property_lookup_cache_data_pointer_mask);
             // Empty and generic keyed caches both have a null data pointer.
             self.masm.branch_test64(Condition::Zero, entry, u64::MAX, miss);
             self.branch_if_entry_matches(entry, shape, key, found);
-        }
-        self.masm
-            .and64_imm(scratch, scratch, !layout.property_lookup_cache_data_pointer_mask);
-        if !was_megamorphic {
+            self.masm.and64_imm(scratch, scratch, tag_mask);
             let not_polymorphic = self.masm.new_label();
             self.masm.branch64_imm(
                 Condition::NotEqual,
@@ -178,15 +181,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
             self.masm.jump(miss);
             self.masm.bind(not_polymorphic);
+            self.masm.branch64_imm(
+                Condition::NotEqual,
+                scratch,
+                layout.property_lookup_cache_megamorphic_tag as i64,
+                miss,
+            );
         }
-        self.masm.branch64_imm(
-            Condition::NotEqual,
-            scratch,
-            layout.property_lookup_cache_megamorphic_tag as i64,
-            miss,
-        );
         self.emit_megamorphic_cache_lookup(shape, entry, key, found, miss);
-        self.masm.bind(found);
         self.branch_unless_dictionary_generation_matches(shape, entry, miss);
         Ok(())
     }
@@ -418,12 +420,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             MegamorphicKey::Named,
             vm_cache.unwrap_or(probe),
         )?;
-        let present = self.masm.new_label();
+        let (own, inherited) = (self.masm.new_label(), self.masm.new_label());
+        let entry_type = Address::new(entry, layout.property_lookup_cache_entry_type as i32);
+        self.masm.branch32_memory_imm(
+            Condition::Equal,
+            &entry_type,
+            layout.property_lookup_cache_entry_type_get_own_property as i32,
+            own,
+        );
         self.masm.branch32_memory_imm(
             Condition::NotEqual,
-            &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
+            &entry_type,
             layout.property_lookup_cache_entry_type_get_missing_property as i32,
-            present,
+            inherited,
         );
         let validity = Address::new(
             entry,
@@ -436,14 +445,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // Properties found in a prototype need its chain to be unchanged. An
         // entry of the chain without a prototype is for the value an accessor
         // of the chain keeps on the object.
-        self.masm.bind(present);
-        let own = self.masm.new_label();
-        self.masm.branch32_memory_imm(
-            Condition::NotEqual,
-            &Address::new(entry, layout.property_lookup_cache_entry_type as i32),
-            layout.property_lookup_cache_entry_type_get_property_in_prototype_chain as i32,
-            own,
-        );
+        self.masm.bind(inherited);
         self.masm.load64(
             shape,
             &Address::new(
