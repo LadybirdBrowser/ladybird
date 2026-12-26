@@ -2575,8 +2575,12 @@ impl Internals {
         &self,
         cx: &mut BrandedCallContext<'w>,
         id: Utf16String,
+        button: u32,
+        modifiers: u32,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Ok(ask(cx, "click-action", id))
+        let prefix = text(format_args!("{button} {modifiers} "));
+        let argument = Utf16String::from_units_concatenation([prefix.as_units(), id.as_units()]);
+        Ok(ask(cx, "click-action", argument))
     }
 
     pub(crate) fn set_extension_pinned<'w>(

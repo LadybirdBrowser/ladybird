@@ -45,9 +45,11 @@ Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const&
 
 WEBVIEW_API ErrorOr<void, String> toggle_sidebar(ViewImplementation&, StringView extension_id);
 
-// The user clicked the toolbar button of the extension in the tab: it opens the popup, or fires onClicked in the pages
+JsonArray modifier_names(u32 modifiers);
+
+// A primary click opens the popup, if any. Otherwise a primary or middle click fires onClicked in the pages
 // of the extension, unless the extension disabled the button for the tab.
-WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id);
+WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u32 button = 0, u32 modifiers = 0);
 
 // The user chose the browser's own entry for the options page in the menu of the toolbar button of the extension in the
 // tab: it opens the page as runtime.openOptionsPage() does.
@@ -55,7 +57,7 @@ WEBVIEW_API ErrorOr<void, String> open_options_page(ViewImplementation& tab, Str
 
 // What the test of the tab asked for: a click on the toolbar button of the extension, which answers with the empty string
 // or why it did nothing, and what the button shows for the tab, as JSON.
-String click_for_testing(ViewImplementation& tab, StringView extension_id);
+String click_for_testing(ViewImplementation& tab, StringView argument);
 String state_for_testing(ViewImplementation const& tab, StringView extension_id);
 
 // A document of the extension answered whether it listens for the click on the toolbar button with the token. Returns

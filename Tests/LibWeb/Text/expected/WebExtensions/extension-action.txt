@@ -26,8 +26,12 @@ pin false: ""
 pin true: ""
 onUserSettingsChanged: {"isOnToolbar":true}, current: {"isOnToolbar":true}
 click: ""
-onClicked: tab true, button 0
+onClicked: tab true, button 0, modifiers []
 request: true, error: permissions.request may only be called from a user input handler
+click: ""
+onClicked: tab true, button 0, modifiers ["Shift","Alt"]
+request: error: permissions.request may only be called from a user input handler
+secondary click: "Only a primary or middle click can run an extension action"
 other document: error: permissions.request may only be called from a user input handler
 set: undefined
 with image data: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"2x2","iconFirstPixel":[0,255,0,255]}
@@ -63,11 +67,14 @@ global popup: ""
 outside popup: error: The popup is not a file of the extension
 missing tab: error: No tab with ID 1000000000
 missing window: error: Invalid window ID: 1000000000
+click: ""
+onClicked: tab true, button 1, modifiers ["Shift"]
+request: error: permissions.request may only be called from a user input handler
 click with a popup: ""
 popup opened: ?popup
 popup: ""
 click: ""
-onClicked: tab true, button 0
+onClicked: tab true, button 0, modifiers []
 request: error: permissions.request may only be called from a user input handler
 other tab: "<base>/war/action-page.html?other"
 after navigation: ""
