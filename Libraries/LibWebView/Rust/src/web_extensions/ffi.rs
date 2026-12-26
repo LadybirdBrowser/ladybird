@@ -3327,6 +3327,7 @@ impl FfiSharedScreen {
 #[repr(C)]
 pub struct FfiTab {
     pub id: u64,
+    pub opener_tab_id: u64,
     pub index: u32,
     pub window_id: u64,
     pub active: bool,
@@ -3378,6 +3379,7 @@ impl FfiTab {
     fn tab<'a>(&self, strings: &'a TabStrings) -> tabs::Tab<'a> {
         tabs::Tab {
             id: self.id,
+            opener_tab_id: (self.opener_tab_id != 0).then_some(self.opener_tab_id),
             index: self.index,
             window_id: self.window_id,
             active: self.active,
@@ -3439,6 +3441,7 @@ pub struct FfiWindowReport {
 #[derive(Default)]
 pub struct FfiPlacement {
     pub window_id: u64,
+    pub opener_tab_id: u64,
     pub last_accessed: i64,
     pub index: u32,
     pub active: bool,
@@ -3752,6 +3755,11 @@ pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel)
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel, tab_id: u64, opener: u64) {
+    abort_on_panic(|| model.set_opener(tab_id, opener));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_placement(
     model: &WindowModel,
     tab_id: u64,
@@ -3763,6 +3771,7 @@ pub extern "C" fn web_extensions_window_model_placement(
         };
         *placement = FfiPlacement {
             window_id: found.window_id,
+            opener_tab_id: model.opener_of(tab_id).unwrap_or(0),
             last_accessed: model.last_accessed(tab_id).milliseconds_since_epoch(),
             index: found.index,
             active: found.active,
@@ -3880,6 +3889,8 @@ pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
     /// The tab that Update, Reload and DeliverMessage act on, and that Create copies, or 0.
     pub tab_id: u64,
+    /// The opener explicitly requested for a new tab, or 0.
+    pub opener_tab_id: u64,
     /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
     /// The URL that Create and Update load, or empty.
@@ -4094,6 +4105,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         let mut action = FfiTabsAction {
             kind: FfiTabsActionKind::Result,
             tab_id: 0,
+            opener_tab_id: 0,
             frame_id: -1,
             url: FfiBytes::from_slice(&[]),
             active: -1,
@@ -4191,7 +4203,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 placement,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
-                action.tab_id = source_tab.unwrap_or(0);
+                match source_tab {
+                    Some(tabs::SourceTab::Opener(id)) => {
+                        action.tab_id = *id;
+                        action.opener_tab_id = *id;
+                    }
+                    Some(tabs::SourceTab::Related(id)) => action.tab_id = *id,
+                    None => {}
+                }
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
                 action.opens_window = *opens_window;

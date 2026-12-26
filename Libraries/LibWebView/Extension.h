@@ -272,6 +272,7 @@ struct ExtensionTabSharingState {
 // A tab, as the Hub describes it to the tabs API of extensions.
 struct ExtensionTab {
     u64 id { 0 };
+    u64 opener_tab_id { 0 };
     // The position of the tab in its window.
     u32 index { 0 };
     u64 window_id { 0 };
@@ -345,6 +346,7 @@ struct ExtensionTabsAction {
     // The search engine that Search uses, if not the default one.
     Optional<String> search_engine;
     u64 tab_id { 0 };
+    u64 opener_tab_id { 0 };
     Optional<URL::URL> url;
     Optional<bool> active;
     Optional<bool> muted;

@@ -190,6 +190,8 @@ pub struct WindowModel {
     announced: HashMap<u64, Placement>,
     /// When each inactive tab last stopped being the one its window shows, or opened in the background.
     inactive_since: HashMap<u64, UnixDateTime>,
+    /// The openers that extensions named for tabs, independent of the opener of a browsing context.
+    openers: HashMap<u64, u64>,
     /// The tab of each window that extensions last heard became active.
     announced_active: HashMap<u64, u64>,
     derived: Derived,
@@ -297,6 +299,9 @@ impl WindowModel {
 
     /// The view of a tab closed.
     pub fn tab_closed(&mut self, tab_id: u64, has_ui: bool, now: u64) -> Vec<Event> {
+        // A tab may close before the UI ever reports it.
+        self.openers
+            .retain(|&child, opener| child != tab_id && *opener != tab_id);
         let Some(position) = self.tabs.iter().position(|id| *id == tab_id) else {
             return Vec::new();
         };
@@ -325,6 +330,14 @@ impl WindowModel {
         self.derived
             .placement_of(tab_id)
             .or_else(|| self.announced.get(&tab_id).copied())
+    }
+
+    pub fn set_opener(&mut self, tab_id: u64, opener: u64) {
+        self.openers.insert(tab_id, opener);
+    }
+
+    pub fn opener_of(&self, tab_id: u64) -> Option<u64> {
+        self.openers.get(&tab_id).copied()
     }
 
     /// As in Firefox, an active tab is being accessed now.
@@ -516,6 +529,20 @@ impl WindowModel {
                 .map(|window| window.id),
         );
         let events = self.difference(&derived, closed, hint);
+        // Detaching either tab from its window breaks the relationship, even if the tab later moves back.
+        if !self.openers.is_empty() {
+            let detached: HashSet<_> = events
+                .iter()
+                .filter_map(|event| match event {
+                    Event::TabDetached { tab_id, .. } => Some(*tab_id),
+                    _ => None,
+                })
+                .collect();
+            if !detached.is_empty() {
+                self.openers
+                    .retain(|child, opener| !detached.contains(child) && !detached.contains(opener));
+            }
+        }
         for (id, placement) in &derived.tabs {
             self.announced.insert(*id, *placement);
             if placement.active {

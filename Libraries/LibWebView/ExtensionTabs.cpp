@@ -259,6 +259,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
     auto state = state_of(view);
     return {
         .id = view.view_id(),
+        .opener_tab_id = placement.opener_tab_id,
         .index = placement.index,
         .window_id = placement.window_id,
         .active = placement.active,
@@ -1688,6 +1689,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab could not be opened"_string);
             return;
         }
+        if (action.opener_tab_id != 0)
+            FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), action.opener_tab_id);
         view->load_from_browser_ui(action.url.value_or_lazy_evaluated([&] {
             return Application::extension_registry().new_tab_page_url(view->is_private(), Application::settings().new_tab_page_url());
         }));

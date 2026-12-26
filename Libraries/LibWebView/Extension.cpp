@@ -1262,6 +1262,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
 {
     return {
         .id = tab.id,
+        .opener_tab_id = tab.opener_tab_id,
         .index = tab.index,
         .window_id = tab.window_id,
         .active = tab.active,
@@ -1380,6 +1381,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->search_engine.length > 0)
             action.search_engine = string_of(ffi_action->search_engine);
         action.tab_id = ffi_action->tab_id;
+        action.opener_tab_id = ffi_action->opener_tab_id;
         // NB: The FFI gives a URL that it parsed, or nothing.
         if (ffi_action->url.length > 0)
             action.url = URL::Parser::basic_parse(string_view_of(ffi_action->url));
