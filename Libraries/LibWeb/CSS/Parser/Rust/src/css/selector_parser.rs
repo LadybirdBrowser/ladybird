@@ -321,6 +321,7 @@ struct SelectorParser<'a> {
     pseudo_class_context: Vec<PseudoClassType>,
     nesting_limit_exceeded: bool,
     compound_pseudo_element: Option<PseudoElementType>,
+    in_compound_selector_argument: bool,
     bare_current_allowed: bool,
     /// A reference to each name the parse interned, which keeps its atom live until the selector
     /// naming it leases it.
@@ -336,6 +337,7 @@ impl<'a> SelectorParser<'a> {
             pseudo_class_context: Vec::new(),
             nesting_limit_exceeded: false,
             compound_pseudo_element: None,
+            in_compound_selector_argument: false,
             bare_current_allowed: false,
             names: std::cell::RefCell::default(),
         }
@@ -874,14 +876,7 @@ impl<'a> SelectorParser<'a> {
                     self.parse_selector_list(stream, SelectorType::Standalone, SelectorParsingMode::Standard)?;
             }
             PseudoClassParameterType::CompoundSelector => {
-                let mut stream = values;
-                let mut compound = self.parse_compound_selector(&mut stream)?;
-                stream.discard_whitespace();
-                if !stream.is_empty() || compound.simple_selectors.is_empty() {
-                    return Err(());
-                }
-                compound.combinator = Combinator::None;
-                selector.argument_selector_list = Box::new([CompiledSelector::new(Box::new([compound]))]);
+                selector.argument_selector_list = Box::new([self.parse_compound_selector_argument(values)?]);
             }
             PseudoClassParameterType::ForgivingSelectorList => {
                 selector.argument_selector_list =
@@ -990,10 +985,12 @@ impl<'a> SelectorParser<'a> {
         // https://drafts.csswg.org/selectors-4/#logical-combination
         // Pseudo-elements are not valid within :is(), :where(), :not() or :has(). In the forgiving lists of :is() and
         // :where() that makes the selector an invalid item, which matches nothing and adds no specificity.
-        if matches!(
-            self.pseudo_class_context.last(),
-            Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not | PseudoClassType::Has)
-        ) {
+        if self.in_compound_selector_argument
+            || matches!(
+                self.pseudo_class_context.last(),
+                Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not | PseudoClassType::Has)
+            )
+        {
             return Err(());
         }
         if !stream.next().is_some_and(|value| value.is_colon()) {
@@ -1095,17 +1092,9 @@ impl<'a> SelectorParser<'a> {
                 }
                 Ok(PseudoElementValue::None)
             }
-            PseudoElementParameterType::CompoundSelector => {
-                let mut compound = self.parse_compound_selector(&mut stream)?;
-                stream.discard_whitespace();
-                if !stream.is_empty() || compound.simple_selectors.is_empty() {
-                    return Err(());
-                }
-                compound.combinator = Combinator::None;
-                Ok(PseudoElementValue::CompoundSelector(Arc::new(CompiledSelector::new(
-                    Box::new([compound]),
-                ))))
-            }
+            PseudoElementParameterType::CompoundSelector => Ok(PseudoElementValue::CompoundSelector(Arc::new(
+                self.parse_compound_selector_argument(stream)?,
+            ))),
             // https://drafts.csswg.org/css-pseudo-4/#typedef-highlight-name-selector
             // <highlight-name-selector> = '*' | <custom-ident>
             PseudoElementParameterType::HighlightNameSelector => {
@@ -1250,6 +1239,21 @@ impl<'a> SelectorParser<'a> {
             ),
             _ => true,
         }
+    }
+
+    // https://drafts.csswg.org/selectors-4/#typedef-compound-selector
+    // <compound-selector> = [ <type-selector>? <subclass-selector>* ]!
+    fn parse_compound_selector_argument(&mut self, mut stream: Values<'_>) -> Result<CompiledSelector, ()> {
+        stream.discard_whitespace();
+        let was_in_compound_selector_argument = std::mem::replace(&mut self.in_compound_selector_argument, true);
+        let compound = self.parse_compound_selector(&mut stream);
+        self.in_compound_selector_argument = was_in_compound_selector_argument;
+        let compound = compound?;
+        stream.discard_whitespace();
+        if !stream.is_empty() || compound.simple_selectors.is_empty() {
+            return Err(());
+        }
+        Ok(CompiledSelector::new(Box::new([compound])))
     }
 
     fn parse_compound_selector(&mut self, stream: &mut Values<'_>) -> Result<CompoundSelector, ()> {
