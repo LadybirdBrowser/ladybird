@@ -54,6 +54,7 @@ mod container_queries;
 pub(in crate::css) use libweb_css_parser::css::style::kept_past_release;
 pub(crate) mod selector_analysis;
 pub(crate) use container_queries::ContainerUnitBases;
+mod computation_inputs;
 mod custom_property_cascade;
 pub(crate) mod custom_property_environments;
 pub mod dom_inputs;

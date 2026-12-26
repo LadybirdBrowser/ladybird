@@ -503,21 +503,18 @@ pub extern "C" fn web_css_font_computer_create(
         .cast()
 }
 
-/// Publishes the faces to the style engine of the document, unless it has those of `published_generation` and that is
-/// the current font environment generation. Answers the current one.
+/// Publishes the faces to the style engine of the document, unless it has those of the current font environment
+/// generation.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_font_computer_publish(
-    font_computer: &EmbedderCell<FontComputer>,
-    published_generation: u64,
-) -> u64 {
+pub extern "C" fn web_css_font_computer_publish(font_computer: &EmbedderCell<FontComputer>) {
     let document = font_computer
         .document_cell()
         .expect("only documents have a style engine");
     font_computer
         .state
-        .publish_to_style_engine(main_thread(), document, published_generation, &|table| {
+        .publish_to_style_engine(main_thread(), document, &|table| {
             font_computer.add_font_faces(table);
-        })
+        });
 }
 
 #[unsafe(no_mangle)]
@@ -534,7 +531,7 @@ pub extern "C" fn web_css_font_computer_take_in_resolutions_against_older_tables
         .expect("only documents have a style engine");
     font_computer
         .state
-        .take_in_resolutions_against_older_tables(main_thread(), document, &|table| {
+        .take_in_resolutions_if_engine_is_behind(main_thread(), document, &|table| {
             font_computer.add_font_faces(table);
         });
 }

@@ -66,10 +66,6 @@ public:
     // Calls the callback with each of those sheets, then with each adopted sheet.
     WEB_API void for_each_css_and_adopted_style_sheet(Function<void(StyleSheetState&)> const&) const;
 
-    // What the scope holds that is about the program rather than about any element, which Rust collects and keeps, or
-    // null for nothing.
-    [[nodiscard]] StyleEngineFFI::StyleRuleCache const* rule_cache() const;
-
     void invalidate_style_cache() const;
 
     void invalidate_user_style_sheet() const;
@@ -104,7 +100,6 @@ public:
     static WEB_API void for_each_user_agent_stylesheet(bool include_quirks_mode_stylesheet, NamespaceStyleSheets, Function<void(CSS::StyleSheetState&, StyleSheetIdentifier const&)> const&);
 
     void build_user_style_sheet_if_needed() const;
-    void build_rule_cache_if_needed() const;
 
     [[nodiscard]] TreeScopeID style_engine_tree_scope() const;
 
