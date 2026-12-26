@@ -50,7 +50,6 @@ unsafe extern "C" {
     fn web_dom_document_invoke_webdriver_bidi_navigation_committed(document: *mut c_void);
     fn web_dom_document_is_ready_for_webdriver_bidi_scripts(document: *mut c_void);
     fn web_dom_run_content_scripts_whose_time_came(document: *mut c_void);
-    fn web_dom_document_set_ready_to_run_scripts_unless_parser_start_is_held(document: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#latest-entry
@@ -354,8 +353,7 @@ fn update_document_for_history_step_application(
 
         // 4. At this point scripts may run for the newly-created document document.
         // AD-HOC: Unless the embedder holds the parser start, until it releases it.
-        // SAFETY: The Document is live.
-        unsafe { web_dom_document_set_ready_to_run_scripts_unless_parser_start_is_held(document.as_ptr()) };
+        dom_bindings::document_set_ready_to_run_scripts_unless_parser_start_is_held(cx, document.cell());
     }
     // 10. Otherwise, if documentsEntryChanged is false and doNotReactivate is false:
     // NOTE: This is for bfcache restoration

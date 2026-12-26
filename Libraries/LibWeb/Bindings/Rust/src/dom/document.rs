@@ -1117,7 +1117,6 @@ unsafe extern "C" {
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
         document: *mut c_void,
     );
-    fn web_dom_document_abort_pending_navigation_parser_for_open(document: *mut c_void);
     fn web_dom_document_run_the_url_and_history_update_steps_for_open(
         document: *mut c_void,
         entry_document: *mut c_void,
@@ -1854,8 +1853,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
         // AD-HOC: The parser of a document that a navigation loads is created once there's input for it, rather than
         //         along with the document, so it may not exist yet. Abort it before it exists: Drop its pending start,
         //         and never create it.
-        // SAFETY: The node is a live document, and the bindings run on the main thread.
-        unsafe { web_dom_document_abort_pending_navigation_parser_for_open(document_pointer) };
+        dom_bindings::document_abort_pending_navigation_parser_for_open(cx, document.cell());
     }
 
     // 12. Replace all with null within document.

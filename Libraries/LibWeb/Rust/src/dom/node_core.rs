@@ -408,6 +408,42 @@ pub struct DomStringListMember(WrappableMember);
 #[repr(transparent)]
 pub struct PerformanceNavigationTimingMember(WrappableMember);
 
+/// Laid out as C++'s GC::Member<GC::Cell>.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct ParserStartMember(WrappableMember);
+
+/// Laid out as C++'s GC::Member<Platform::Timer>.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct TimerMember(WrappableMember);
+
+unsafe extern "C" {
+    fn web_platform_timer_start(timer: NonNull<c_void>);
+    fn web_platform_timer_stop(timer: NonNull<c_void>);
+}
+
+impl TimerMember {
+    pub(crate) fn set(&self, timer: NonNull<c_void>) {
+        self.0.set(timer);
+    }
+
+    pub(crate) fn start(&self) {
+        if let Some(timer) = self.0.get() {
+            // SAFETY: The field keeps the timer alive.
+            unsafe { web_platform_timer_start(timer) };
+        }
+    }
+
+    pub(crate) fn stop_and_clear(&self) {
+        if let Some(timer) = self.0.get() {
+            self.0.clear();
+            // SAFETY: The stack keeps the timer alive.
+            unsafe { web_platform_timer_stop(timer) };
+        }
+    }
+}
+
 /// A field that holds the host of the style engine that tracks a document's tree, or null while none tracks it, laid out
 /// as the pointer C++ sees it as. C++ sets it as the engine starts tracking the tree, and the host lives as long as the
 /// document.
@@ -766,6 +802,16 @@ pub enum DocumentLifecycleFlag {
     WillDeclarativelyRefresh = 1 << 4,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum ParserStartHold {
+    None,
+    /// The embedder holds the parser start, which the document has not reached yet.
+    Requested,
+    /// Scripts may run for the document once the embedder releases it.
+    Holding,
+}
+
 #[derive(Clone, Copy)]
 pub enum DocumentCell {
     AncestorOriginsList,
@@ -950,6 +996,9 @@ pub struct DocumentCore {
     view_transitions: ForeignCellMember,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     browsing_context: BrowsingContextMember,
+    deferred_parser_start: ParserStartMember,
+    parser_start_hold_cap: TimerMember,
+    active_refresh_timer: TimerMember,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     #[gc(untraced = "the times hold no cells")]
     load_timing_info: Cell<DocumentLoadTimingInfo>,
@@ -1041,6 +1090,8 @@ pub struct DocumentCore {
     active_sandboxing_flag_set: Cell<SandboxingFlagSet>,
     /// https://html.spec.whatwg.org/multipage/dom.html#was-created-via-cross-origin-redirects
     was_created_via_cross_origin_redirects: Cell<bool>,
+    #[gc(untraced = "a hold holds no cells")]
+    parser_start_hold: Cell<ParserStartHold>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) internal_ancestor_origin_objects_list: OptionalOriginListField,
@@ -1063,7 +1114,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 688);
+const _: () = assert!(size_of::<DocumentCore>() == 704);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1135,6 +1186,9 @@ impl DocumentCore {
             resize_observers: ForeignCellMember::null(),
             view_transitions: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
+            deferred_parser_start: ParserStartMember(WrappableMember::null()),
+            parser_start_hold_cap: TimerMember(WrappableMember::null()),
+            active_refresh_timer: TimerMember(WrappableMember::null()),
             load_timing_info: Cell::default(),
             previous_document_unload_timing: Cell::default(),
             style_sheet_set_generation: Cell::new(0),
@@ -1171,6 +1225,7 @@ impl DocumentCore {
             policy_container: PolicyContainerField::null(),
             active_sandboxing_flag_set: Cell::default(),
             was_created_via_cross_origin_redirects: Cell::new(false),
+            parser_start_hold: Cell::new(ParserStartHold::None),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
@@ -1294,6 +1349,22 @@ impl DocumentCore {
     /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
     pub(crate) fn is_ready_for_post_load_tasks(&self) -> bool {
         self.ready_for_post_load_tasks.get()
+    }
+
+    pub(crate) fn deferred_parser_start(&self) -> &WrappableMember {
+        &self.deferred_parser_start.0
+    }
+
+    pub(crate) fn parser_start_hold(&self) -> &Cell<ParserStartHold> {
+        &self.parser_start_hold
+    }
+
+    pub(crate) fn parser_start_hold_cap(&self) -> &TimerMember {
+        &self.parser_start_hold_cap
+    }
+
+    pub(crate) fn active_refresh_timer(&self) -> &TimerMember {
+        &self.active_refresh_timer
     }
 
     pub(crate) fn is_decoded_svg(&self) -> bool {

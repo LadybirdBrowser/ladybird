@@ -710,7 +710,6 @@ void Document::finalize()
 {
     drop_shared_element_data_cache();
     stop_compositor_animation_timers();
-    cancel_active_refresh();
     if (m_layout_node_arena)
         m_layout_node_arena->stop_reporting_box_presence({});
     tear_down_layout_tree();
@@ -793,8 +792,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
     visitor.visit(m_render_blocking_elements);
-    visitor.visit(m_deferred_parser_start);
-    visitor.visit(m_parser_start_hold_cap);
 }
 
 bool Document::content_blocking_enabled() const
@@ -906,18 +903,6 @@ void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_
 {
     if (auto* window = as_if<HTML::Window>(*m_relevant_global_event_target); window && &window->associated_document() == this)
         window->erase_all_event_listeners_and_handlers();
-}
-
-void Document::abort_pending_navigation_parser_for_open()
-{
-    if (!has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending))
-        return;
-    set_navigation_parser_is_pending(false);
-    set_open_flag(RustFFI::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, true);
-    m_deferred_parser_start = nullptr;
-    // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
-    release_held_parser_start();
-    release_service_worker_jobs_waiting_for_dom_content_loaded();
 }
 
 void Document::run_the_url_and_history_update_steps_for_open(Document const& entry_document)
@@ -2698,14 +2683,6 @@ void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
         navigable->store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::Viewport }, { 0, 0 }, Painting::CompositorScrollRequest::ProgrammaticJump);
 }
 
-// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
-// was aborted never does.
-void Document::release_service_worker_jobs_waiting_for_dom_content_loaded()
-{
-    if (m_has_service_worker_jobs_waiting_for_dom_content_loaded)
-        page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*this).id());
-}
-
 void Document::update_rendering_for_readiness()
 {
     set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness() != HTML::DocumentReadyState::Complete);
@@ -3357,10 +3334,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
     case ReportHostedNavigableState:
         navigable()->page().client().page_did_change_hosted_navigable_state(navigable()->id(), navigable()->hosted_state());
         return;
-    case StartActiveRefreshTimer:
-        if (m_active_refresh_timer)
-            m_active_refresh_timer->start();
-        return;
     case ReportCompletelyFinishedLoading:
         web_page_did_completely_load_document(*this);
         navigable()->page().client().page_did_completely_finish_loading(navigable()->id(), *this);
@@ -3428,11 +3401,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         return;
 
     case TellBrowserDocumentIsGoingAway:
-        // NB: A held parser start of a document that goes away is never released.
-        if (auto cap = exchange(m_parser_start_hold_cap, nullptr))
-            cap->stop();
-        m_parser_start_hold = ParserStartHold::None;
-
         // AD-HOC: The WebExtension API of the document stops working when it goes away.
         WebExtensions::document_is_going_away(*this);
         WebExtensions::document_stopped_being_active(*this);
@@ -3445,7 +3413,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         if (auto find_in_page_session = m_page->find_in_page_session())
             web_page_find_in_page_forget_document(find_in_page_session.ptr(), this);
         stop_compositor_animation_timers();
-        cancel_active_refresh();
         return;
     case TellObserversDocumentBecameInactive:
         tell_observers_document_became_inactive();
@@ -3505,11 +3472,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             }
             m_navigation_id = {};
         }
-        return;
-    case ForgetDeferredParserStart:
-        m_deferred_parser_start = nullptr;
-        // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
-        release_held_parser_start();
         return;
     case DidChangeWhetherItDelaysItsContainer:
         did_change_whether_it_delays_its_container();
@@ -3968,22 +3930,6 @@ bool Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) co
     return m_video_viewport_intersection_observer->target_is_intersecting(const_cast<HTML::HTMLVideoElement&>(video));
 }
 
-void Document::create_active_refresh_timer(AK::Duration time, URL::URL url_record, bool meta_is_given)
-{
-    m_active_refresh_timer = Core::Timer::create_single_shot(time, [this, url_record = move(url_record), meta_is_given] {
-        auto rust_url_record = url_record.to_rust();
-        RustFFI::rust_html_declarative_refresh_came_due(this, &rust_url_record, meta_is_given);
-    });
-}
-
-void Document::cancel_active_refresh()
-{
-    if (!m_active_refresh_timer)
-        return;
-    m_active_refresh_timer->stop();
-    m_active_refresh_timer = nullptr;
-}
-
 bool Document::has_boxes_with_auto_content_visibility() const
 {
     return m_has_paint_state && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
@@ -3994,9 +3940,6 @@ void Document::restore_the_history_object_state(HTML::SessionHistoryEntry& entry
 {
     web_rust_restore_the_history_object_state(this, &entry);
 }
-
-// The longest that a document waits for the embedder to release its held parser start.
-static constexpr auto parser_start_hold_cap = AK::Duration::from_seconds(1);
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application
 void Document::update_for_history_step_application(HTML::SessionHistoryEntry& entry, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> const& entries_for_navigation_api, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, Optional<URL::Origin> const& initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
@@ -4024,55 +3967,15 @@ void Document::update_for_history_step_application(HTML::SessionHistoryEntry& en
         update(nullptr);
 }
 
-void Document::set_ready_to_run_scripts_unless_parser_start_is_held()
-{
-    if (m_parser_start_hold != ParserStartHold::Requested) {
-        set_ready_to_run_scripts();
-        return;
-    }
-
-    m_parser_start_hold = ParserStartHold::Holding;
-    // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one that never
-    //     does. Tests never depend on it.
-    if (!HTML::Window::in_test_mode()) {
-        m_parser_start_hold_cap = Platform::Timer::create_single_shot(heap(), parser_start_hold_cap, GC::create_function(heap(), GC::captures(GC::Weak { *this }), [](auto& document) {
-            if (document)
-                document->release_held_parser_start();
-        }));
-        m_parser_start_hold_cap->start();
-    }
-}
-
-void Document::set_ready_to_run_scripts()
-{
-    set_loading_flag(RustFFI::DocumentLoadingFlag::ReadyToRunScripts, true);
-    // The parser starts in a task of its own: This runs while a history step is being applied, and the parser can
-    // run script.
-    if (m_deferred_parser_start) {
-        HTML::queue_global_task(HTML::Task::Source::Networking, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
-            if (auto callback = exchange(document->m_deferred_parser_start, nullptr))
-                callback->function()();
-        }));
-    }
-}
-
-void Document::hold_parser_start()
-{
-    m_parser_start_hold = ParserStartHold::Requested;
-}
-
 void Document::release_held_parser_start()
 {
-    if (auto cap = exchange(m_parser_start_hold_cap, nullptr))
-        cap->stop();
-    if (exchange(m_parser_start_hold, ParserStartHold::None) == ParserStartHold::Holding)
-        set_ready_to_run_scripts();
+    RustFFI::rust_dom_document_release_held_parser_start(this);
 }
 
 void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
 {
-    VERIFY(!m_deferred_parser_start);
-    m_deferred_parser_start = callback;
+    VERIFY(!m_document_core.deferred_parser_start);
+    m_document_core.deferred_parser_start = callback;
 }
 
 void Document::set_latest_entry(RefPtr<HTML::SessionHistoryEntry> entry)
@@ -5762,7 +5665,6 @@ namespace Web::DOM {
 extern "C" {
 Document* web_dom_document_entry_document();
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document*);
-void web_dom_document_abort_pending_navigation_parser_for_open(Document*);
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_no_quirks_mode(Document*);
@@ -5785,11 +5687,6 @@ Document* web_dom_document_entry_document()
 void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(Document* document)
 {
     document->erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
-}
-
-void web_dom_document_abort_pending_navigation_parser_for_open(Document* document)
-{
-    document->abort_pending_navigation_parser_for_open();
 }
 
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document* document, Document const* entry_document)
@@ -5847,7 +5744,6 @@ void web_dom_document_restore_persisted_state(Document*, HTML::SessionHistoryEnt
 void web_dom_document_schedule_persisted_state_restoration_retry(Document*, HTML::SessionHistoryEntry*);
 void web_dom_document_invoke_webdriver_bidi_navigation_committed(Document*);
 void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document*);
-void web_dom_document_set_ready_to_run_scripts_unless_parser_start_is_held(Document*);
 
 HTML::SessionHistoryEntry* web_dom_document_latest_entry(Document* document)
 {
@@ -5883,11 +5779,6 @@ void web_dom_document_is_ready_for_webdriver_bidi_scripts(Document* document)
 {
     if (WebDriver::BiDi::is_active() && document->navigable())
         WebDriver::BiDi::document_is_ready_for_scripts(*document);
-}
-
-void web_dom_document_set_ready_to_run_scripts_unless_parser_start_is_held(Document* document)
-{
-    document->set_ready_to_run_scripts_unless_parser_start_is_held();
 }
 }
 
@@ -5976,11 +5867,31 @@ void web_dom_document_set_unload_of_replaced_document(Node* document, void* unlo
     };
 }
 
-void web_dom_document_create_active_refresh_timer(Node* document, u32 time, void const* url_record, bool meta_is_given)
+// The longest that a document waits for the embedder to release its held parser start.
+static constexpr auto parser_start_hold_cap = AK::Duration::from_seconds(1);
+
+void* web_dom_document_start_parser_start_hold_cap(Node* document)
+{
+    // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one that never
+    //     does. Tests never depend on it.
+    if (HTML::Window::in_test_mode())
+        return nullptr;
+    auto timer = Platform::Timer::create_single_shot(GC::Heap::the(), parser_start_hold_cap, GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { as<Document>(*document) }), [](auto& document) {
+        if (document)
+            document->release_held_parser_start();
+    }));
+    timer->start();
+    return timer.ptr();
+}
+
+void* web_dom_document_create_active_refresh_timer(Node* document, u32 time, void const* url_record, bool meta_is_given)
 {
     URL::URL url;
     url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(url_record));
-    as<Document>(*document).create_active_refresh_timer(AK::Duration::from_seconds(time), move(url), meta_is_given);
+    return Platform::Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_seconds(time), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { as<Document>(*document) }, move(url), meta_is_given), [](auto& document, auto& url_record, auto& meta_is_given) {
+        auto rust_url_record = url_record.to_rust();
+        RustFFI::rust_html_declarative_refresh_came_due(document.ptr(), &rust_url_record, meta_is_given);
+    })).ptr();
 }
 
 bool web_html_fire_beforeunload(Node* document, bool* return_value_is_empty)
@@ -6027,9 +5938,9 @@ void web_html_request_remote_document_abort(Node* document, HTML::Navigable* nav
     document->document().page().client().page_did_request_remote_document_abort(navigable->id());
 }
 
-void web_html_run_after_all_destruction(void* after_all_destruction)
+void web_html_run_function(void* function)
 {
-    static_cast<GC::Function<void()>*>(after_all_destruction)->function()();
+    static_cast<GC::Function<void()>*>(function)->function()();
 }
 
 void* web_html_start_destruction_timeout()

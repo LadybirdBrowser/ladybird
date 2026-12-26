@@ -13,8 +13,8 @@ namespace Web::Platform {
 
 extern "C" {
 
-// Called by Bindings/Rust/src/platform/timer.rs.
 Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void (*steps)(void*));
+void web_platform_timer_start(Timer*);
 void web_platform_timer_stop(Timer*);
 Timer* web_platform_timer_create_restartable(void* cell, void (*steps)(void* cell, size_t data), size_t data, bool repeating);
 void web_platform_timer_restart(Timer*, i64 nanoseconds);
@@ -124,6 +124,11 @@ Timer* web_platform_timer_create_single_shot(u64 milliseconds, void* cell, void 
     auto timer = Timer::create_single_shot(GC::Heap::the(), AK::Duration::from_milliseconds(static_cast<i64>(milliseconds)), timeout_handler);
     timer->start();
     return timer.ptr();
+}
+
+void web_platform_timer_start(Timer* timer)
+{
+    timer->start();
 }
 
 void web_platform_timer_stop(Timer* timer)

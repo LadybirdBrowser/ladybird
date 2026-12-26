@@ -13,6 +13,7 @@
 //! Declarative refreshes, https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-refresh
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 use liburl_rust::RustUrl;
@@ -20,10 +21,8 @@ use liburl_rust::Url;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
-use super::document_lifecycle::DocumentLifecycleOperation as Operation;
 use super::document_lifecycle::DocumentLifecycleQuery as Query;
 use super::document_lifecycle::query;
-use super::document_lifecycle::run;
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::microsyntaxes::is_ascii_digit;
@@ -40,24 +39,19 @@ use crate::dom::node_ref::RawNodeRef;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Creates the active refresh timer of `document`, which passes `url_record`, a URL::FFI::RustUrl, and
-    /// `meta_is_given` to rust_html_declarative_refresh_came_due().
+    /// Returns a Platform::Timer that passes `url_record`, a URL::FFI::RustUrl, and `meta_is_given` to
+    /// rust_html_declarative_refresh_came_due().
     fn web_dom_document_create_active_refresh_timer(
         document: RawNodeRef,
         time: u32,
         url_record: *const c_void,
         meta_is_given: bool,
-    );
+    ) -> NonNull<c_void>;
     fn web_html_local_navigable_reload(navigable: RawLocalNavigableRef);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
-pub(crate) fn shared_declarative_refresh_steps(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    input: Utf16StringUnits<'_>,
-    meta: Option<NodeRef>,
-) {
+pub(crate) fn shared_declarative_refresh_steps(document: NodeRef, input: Utf16StringUnits<'_>, meta: Option<NodeRef>) {
     let core = document.document_core();
 
     // 1. If document's will declaratively refresh is true, then return.
@@ -222,9 +216,10 @@ pub(crate) fn shared_declarative_refresh_steps(
     //   "replace".
     let url_record = RustUrl::from_url(&url_record);
     // SAFETY: The document is live, and C++ copies the URL.
-    unsafe {
-        web_dom_document_create_active_refresh_timer(document, time, (&raw const url_record).cast(), meta.is_some());
-    }
+    let timer = unsafe {
+        web_dom_document_create_active_refresh_timer(document, time, (&raw const url_record).cast(), meta.is_some())
+    };
+    core.active_refresh_timer().set(timer);
 
     // For the purposes of the previous paragraph, a refresh is said to have come due as soon as the later of the
     // following two conditions occurs:
@@ -240,7 +235,7 @@ pub(crate) fn shared_declarative_refresh_steps(
     //       was inserted, then the document completely finishing loading will _always_ come after inserting the meta
     //       element.
     if meta.is_some() && core.has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded) {
-        run(main_thread, document, Operation::StartActiveRefreshTimer);
+        core.active_refresh_timer().start();
     }
 }
 
