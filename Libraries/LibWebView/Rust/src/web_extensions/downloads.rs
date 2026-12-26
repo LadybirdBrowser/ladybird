@@ -9,6 +9,7 @@
 //! started, which are the only ones it sees.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
@@ -63,8 +64,8 @@ pub enum State {
 
 impl State {
     // The size of the saved file is unknown until it is complete, even if the transfer size is known.
-    fn file_size(self, bytes_received: u64) -> Value {
-        size_json((self == Self::Complete).then_some(bytes_received))
+    fn file_size(self, bytes_received: u64) -> Option<u64> {
+        (self == Self::Complete).then_some(bytes_received)
     }
 
     fn name(self) -> &'static str {
@@ -273,9 +274,55 @@ fn id_argument(arguments: &[Value]) -> Result<u64, String> {
     }
 }
 
+/// A matching download and whether its file exists.
+type Found<'a> = (&'a Item, bool);
+
+struct SortKey {
+    compare: fn(Found<'_>, Found<'_>) -> Ordering,
+    reverse: bool,
+}
+
+fn sort_keys(details: &Map<String, Value>) -> Result<Vec<SortKey>, String> {
+    let mut keys = Vec::new();
+    let mut seen = Vec::new();
+    for field in optional_strings(details, "orderBy")?.unwrap_or_default() {
+        let name = field.strip_prefix('-').unwrap_or(field);
+        // Only the first occurrence of each field can affect the order.
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        let compare: fn(Found<'_>, Found<'_>) -> Ordering = match name {
+            "id" => |a, b| a.0.id.cmp(&b.0.id),
+            "url" => |a, b| a.0.url.cmp(&b.0.url),
+            "filename" => |a, b| a.0.filename.encode_utf16().cmp(b.0.filename.encode_utf16()),
+            "incognito" => |a, b| a.0.private_session.is_some().cmp(&b.0.private_session.is_some()),
+            "cookieStoreId" => |a, b| a.0.cookie_store_id().cmp(b.0.cookie_store_id()),
+            "startTime" => |a, b| a.0.start_time.cmp(&b.0.start_time),
+            "endTime" => |a, b| a.0.end_time.cmp(&b.0.end_time),
+            "state" => |a, b| a.0.state.name().cmp(b.0.state.name()),
+            "error" => |a, b| a.0.error.cmp(&b.0.error),
+            "bytesReceived" => |a, b| a.0.bytes_received.cmp(&b.0.bytes_received),
+            "totalBytes" => |a, b| a.0.total_bytes.cmp(&b.0.total_bytes),
+            "fileSize" => |a, b| a.0.file_size().cmp(&b.0.file_size()),
+            "exists" => |a, b| a.1.cmp(&b.1),
+            // These fields have the same value for every download this extension sees.
+            "referrer" | "danger" | "mime" | "estimatedEndTime" | "paused" | "canResume" | "byExtensionId"
+            | "byExtensionName" => continue,
+            _ => return Err(format!("Invalid orderBy field {name}")),
+        };
+        keys.push(SortKey {
+            compare,
+            reverse: field.starts_with('-'),
+        });
+    }
+    Ok(keys)
+}
+
 /// What a query of search() and erase() matches.
 struct Query<'a> {
     terms: Vec<String>,
+    order_by: Vec<SortKey>,
     id: Option<u64>,
     url: Option<&'a str>,
     filename: Option<&'a str>,
@@ -288,9 +335,7 @@ struct Query<'a> {
 fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     for (key, value) in details {
         let supported = match key.as_str() {
-            "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" | "query" => true,
-            // NB: The default order is the only one, which is the order the downloads started in.
-            "orderBy" => value.as_array().is_some_and(Vec::is_empty),
+            "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" | "query" | "orderBy" => true,
             _ => value.is_null(),
         };
         if !supported {
@@ -317,6 +362,7 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     }
     Ok(Query {
         terms: terms.into_iter().map(str::to_lowercase).collect(),
+        order_by: sort_keys(details)?,
         id: number("id")?,
         url: text("url")?,
         filename: text("filename")?,
@@ -402,11 +448,11 @@ impl ExtensionDownloads {
     }
 
     /// The downloads that the query matches, up to its limit, and as many as MAX_KEPT_BYTES of text hold.
-    fn find(&self, query: &Query, exists: &dyn Fn(&Item) -> bool, include: Include) -> Vec<(&Item, bool)> {
+    fn find(&self, query: &Query, exists: &dyn Fn(&Item) -> bool, include: Include) -> Vec<Found<'_>> {
         let mut found = Vec::new();
-        let mut found_bytes = 0;
+        let limit = query.limit.unwrap_or(usize::MAX);
         for item in self.items.values() {
-            if found.len() >= query.limit.unwrap_or(usize::MAX) {
+            if query.order_by.is_empty() && found.len() >= limit {
                 break;
             }
             if (include == Include::Ended && item.state == State::InProgress)
@@ -435,11 +481,27 @@ impl ExtensionDownloads {
             if query.exists.is_some_and(|wanted| wanted != item_exists) {
                 continue;
             }
-            found_bytes += item.text_length();
-            if found_bytes > MAX_KEPT_BYTES {
-                break;
-            }
             found.push((item, item_exists));
+        }
+        // Keep the order downloads started in for ties. Both limits count matches in the requested order.
+        if !query.order_by.is_empty() {
+            found.sort_by(|&a, &b| {
+                for key in &query.order_by {
+                    let order = (key.compare)(a, b);
+                    if !order.is_eq() {
+                        return if key.reverse { order.reverse() } else { order };
+                    }
+                }
+                Ordering::Equal
+            });
+            found.truncate(limit);
+        }
+        let mut bytes = 0;
+        if let Some(end) = found.iter().position(|(item, _)| {
+            bytes += item.text_length();
+            bytes > MAX_KEPT_BYTES
+        }) {
+            found.truncate(end);
         }
         found
     }
@@ -529,8 +591,8 @@ impl ExtensionDownloads {
         change("totalBytes", size_json(item.total_bytes), size_json(total_bytes));
         change(
             "fileSize",
-            item.state.file_size(item.bytes_received),
-            state.file_size(bytes_received),
+            size_json(item.file_size()),
+            size_json(state.file_size(bytes_received)),
         );
         let end_time = (state != State::InProgress).then(|| item.end_time.clone().unwrap_or_else(|| iso_time(now_ms)));
         change("endTime", json!(item.end_time), json!(end_time));
@@ -587,6 +649,10 @@ enum Include {
 }
 
 impl Item {
+    fn file_size(&self) -> Option<u64> {
+        self.state.file_size(self.bytes_received)
+    }
+
     fn cookie_store_id(&self) -> &'static str {
         cookies::store_id(self.private_session.is_some())
     }
@@ -612,7 +678,7 @@ impl Item {
             "canResume": false,
             "bytesReceived": self.bytes_received,
             "totalBytes": size_json(self.total_bytes),
-            "fileSize": self.state.file_size(self.bytes_received),
+            "fileSize": size_json(self.file_size()),
             "exists": exists,
         });
         if let Some(end_time) = &self.end_time {
