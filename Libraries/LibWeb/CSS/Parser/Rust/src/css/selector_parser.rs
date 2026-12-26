@@ -1274,13 +1274,13 @@ impl<'a> SelectorParser<'a> {
         let outer_pseudo_element = self.compound_pseudo_element;
         // Note: The logical combination pseudo-classes pass any restrictions on validity of selectors at their
         //       position to their arguments.
-        // NB: Selector lists on ::part() match against the exposed element itself.
-        if outer_pseudo_element == Some(PseudoElementType::Part)
-            || !matches!(
-                self.pseudo_class_context.last(),
-                Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not)
-            )
-        {
+        let inherit_restrictions = match self.pseudo_class_context.last() {
+            Some(PseudoClassType::Not) => true,
+            // NB: Ladybird allows forgiving selector lists on ::part() to match the exposed element itself.
+            Some(PseudoClassType::Is | PseudoClassType::Where) => outer_pseudo_element != Some(PseudoElementType::Part),
+            _ => false,
+        };
+        if !inherit_restrictions {
             self.compound_pseudo_element = None;
         }
         let simple_selectors = self.parse_compound_simple_selectors(stream);
