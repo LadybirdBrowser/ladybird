@@ -54,9 +54,13 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
     };
     document.style_scope().for_each_active_css_style_sheet(evaluate_author_sheet);
 
+    bool user_layer_order_changed = false;
     for (auto origin : { CascadeOrigin::UserAgent, CascadeOrigin::User }) {
         document.style_scope().for_each_stylesheet(origin, [&](CSS::StyleSheetState& style_sheet) {
-            auto changed = style_sheet.evaluate_media_queries(document);
+            Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation result {};
+            auto changed = style_sheet.evaluate_media_queries(document, result);
+            if (origin == CascadeOrigin::User && result.layer_order_inputs_changed)
+                user_layer_order_changed = true;
             StyleEngineFFI::rust_sheet_record_rule_conditions(style_sheet.native_sheet().handle(), &document);
 
             if (!changed)
@@ -81,6 +85,8 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
 
     for (auto scope : scopes_with_changed_layer_order)
         StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(scope.ptr());
+    if (user_layer_order_changed && !scopes_with_changed_layer_order.contains(document))
+        StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(&document);
     if (scopes_with_changed_layer_order.contains(document))
         StyleEngineFFI::rust_sheet_fonts_changed(nullptr, &document, StyleEngineFFI::FfiSheetFontsChange::ConnectedFontOrder);
 }

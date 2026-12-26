@@ -1251,6 +1251,7 @@ mod tests {
         crate::css::style_sheet::publish_conditions(&source, host.host(), environment, false);
         assert!(crate::css::style_sheet::publish_layer_order(
             std::slice::from_ref(&source),
+            &[],
             host.host(),
             0,
             false,

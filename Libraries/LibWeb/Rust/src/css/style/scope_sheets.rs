@@ -537,18 +537,33 @@ pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment
     {
         sheets.push(pending.retained());
     }
+    let document = scope.document();
+    // NB: The user sheets rank in the scope of the document, whichever tree an element they style is in.
+    let mut user_sheets = Vec::new();
+    if scope.is_document() {
+        non_author_sheets(document, FfiNonAuthorSheets::User, &mut |sheet| {
+            if sheet.media_matches() && sheet.rule_sheet().may_name_layers() {
+                user_sheets.push(sheet.retained());
+            }
+        });
+    }
     let flags = flags_of(scope);
     let previously_had_layers = flags.get() & STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER != 0;
-    if sheets.is_empty() && !previously_had_layers {
+    if sheets.is_empty() && user_sheets.is_empty() && !previously_had_layers {
         return;
     }
-    let document = scope.document();
     let host = sheet_input::host_of(document);
     let tree_scope = sheet_input::tree_scope_of(host, scope);
-    let has_layers =
-        crate::css::style_sheet::publish_layer_order(&sheets, host, tree_scope.0, previously_had_layers, || {
+    let has_layers = crate::css::style_sheet::publish_layer_order(
+        &sheets,
+        &user_sheets,
+        host,
+        tree_scope.0,
+        previously_had_layers,
+        || {
             sheet_input::flush_deferred_style_change_event(document);
-        });
+        },
+    );
     let others = flags.get() & !STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER;
     flags.set(if has_layers {
         others | STYLE_SCOPE_HAS_PUBLISHED_NAMED_LAYER_ORDER

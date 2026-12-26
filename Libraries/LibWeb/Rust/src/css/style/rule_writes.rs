@@ -184,7 +184,14 @@ impl CompiledRule {
             engine.set_rule_conditions_hold(rule, false);
         }
         if self.in_a_layer {
-            let layer = intern_native_text(engine, &self.layer_name).0;
+            let is_user_rule = sheet
+                .checked_sub(1)
+                .is_some_and(|sheet| engine.rules.sheet_origin(SheetID(sheet)) == super::CascadeOrigin::User);
+            let layer = match is_user_rule {
+                true => intern_native_text(engine, &crate::css::style_sheet::user_layer_name(&self.layer_name)),
+                false => intern_native_text(engine, &self.layer_name),
+            }
+            .0;
             engine.set_rule_layer(rule, CascadeLayerID(layer));
         }
         engine.register_native_rule(

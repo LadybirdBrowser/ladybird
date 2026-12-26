@@ -1003,16 +1003,30 @@ pub(crate) fn font_face_rules_with_layer_ranks(sheets: &[Rc<NativeStyleSheet>]) 
     rules
 }
 
-/// Publishes the layer order of `sheets`, the ordered, active author sheets of `tree_scope`, and answers whether they
-/// name layers. `prepare` flushes what the host defers, without the engine borrowed.
+/// The name the engine knows the layer `name` of a user style sheet by. Each origin has layers of its own, so it is none
+/// an author style sheet can give a layer: no CSS identifier holds a null.
+pub(crate) fn user_layer_name(name: &[u16]) -> Vec<u16> {
+    std::iter::once(0).chain(name.iter().copied()).collect()
+}
+
+/// Publishes the layer order of `sheets`, the ordered, active author sheets of `tree_scope`, and of `user_sheets`, the
+/// user sheets that rank their layers there, and answers whether they name layers. `prepare` flushes what the host
+/// defers, without the engine borrowed.
 pub(crate) fn publish_layer_order(
     sheets: &[Rc<NativeStyleSheet>],
+    user_sheets: &[Rc<NativeStyleSheet>],
     host: &crate::render_state::DocumentHost,
     tree_scope: u32,
     previously_had_layers: bool,
     prepare: impl FnOnce(),
 ) -> bool {
-    let names = cascade_layer_order(sheets.iter().map(|sheet| sheet.rule_sheet()));
+    // NB: Only layers of one origin are ever compared, so where those of another rank among them does not matter.
+    let mut names: Vec<_> = cascade_layer_order(user_sheets.iter().map(|sheet| sheet.rule_sheet()))
+        .into_iter()
+        .filter(|name| !name.is_empty())
+        .map(|name| user_layer_name(&name))
+        .collect();
+    names.extend(cascade_layer_order(sheets.iter().map(|sheet| sheet.rule_sheet())));
     let has_layers = names.len() > 1;
     // Unlayered attachment needs no topology transaction, but removing the last named layer
     // must clear the engine's old ranks.
