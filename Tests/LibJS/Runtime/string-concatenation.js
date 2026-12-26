@@ -68,6 +68,14 @@ test("adding strings with non-strings", () => {
     );
 });
 
+test("adding strings to a number with a 25-character decimal representation", () => {
+    const number = -0.0000010000000000000002;
+    for (const text of ["", "abcdefg", "abcdefgh", "é"]) {
+        expect(number + text).toBe("-0.0000010000000000000002" + text);
+        expect(text + number).toBe(text + "-0.0000010000000000000002");
+    }
+});
+
 test("adding strings with dangling surrogates", () => {
     expect("\ud834" + "").toBe("\ud834");
     expect("" + "\udf06").toBe("\udf06");
