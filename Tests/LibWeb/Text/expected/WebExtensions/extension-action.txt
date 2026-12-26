@@ -1,6 +1,7 @@
 initial toolbar state: false
 default enabled: false, false
 enabled for this tab: false, true
+invalid disable: error: Incorrect argument types for action.disable.
 title: "Action"
 page title: Page, shown: false
 invalid tab: error: A non-finite number cannot be sent
@@ -87,6 +88,12 @@ setTitle without an array iterator: undefined
 chrome.action: undefined, chrome.browserAction: undefined
 badge: undefined
 shown: false
+no tab: error: Incorrect argument types for pageAction.show.
+shown after invalid show(): false
+no tab in details: error: Type error for parameter details (Property "tabId" is required) for pageAction.setTitle.
+no tab in getter: error: Type error for parameter details (Property "tabId" is required) for pageAction.getTitle.
+no details: error: Incorrect argument types for pageAction.isShown.
+object instead of tab ID: error: Incorrect argument types for pageAction.hide.
 shown after show(): true
 title: "Page action"
 page action request: true
