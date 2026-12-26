@@ -1330,6 +1330,12 @@ fn parse_style_feature<R>(stream: &mut TokenStream<'_>, resolve_feature: &R) -> 
 where
     R: Fn(QueryKind, &[u16]) -> Option<(u8, bool)>,
 {
+    // https://drafts.csswg.org/css-conditional-5/#typedef-style-query
+    // NB: A bare feature must fill the entire style query or parenthesized
+    //     group. A feature after a logical operator needs its own parentheses.
+    if !trim_whitespace(&stream.values[..stream.position]).is_empty() {
+        return None;
+    }
     let original_values = &stream.values[stream.position..];
     let values = trim_whitespace(original_values);
     if values.is_empty() {
