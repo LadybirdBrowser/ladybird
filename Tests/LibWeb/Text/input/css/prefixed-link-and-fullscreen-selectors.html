@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    :-webkit-any-link { --link: yes; }
+    a:not(:-WEBKIT-FULL-SCREEN) { --inline: yes; }
+</style>
+<a id="anchor">Link</a>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const selector of [
+            ":-WEBKIT-ANY-LINK",
+            ":-webkit-any-link()",
+            ":-webkit-full-screen",
+            ":-webkit-full-screen()",
+            ":-webkit-fullscreen",
+        ]) {
+            println(`${selector}: ${CSS.supports(`selector(${selector})`)}`);
+        }
+
+        const anchor = document.getElementById("anchor");
+        const style = getComputedStyle(anchor);
+        println(`Not fullscreen: ${style.getPropertyValue("--inline") || "no"}`);
+        println(`Without href: ${style.getPropertyValue("--link") || "no"}`);
+        anchor.href = "#target";
+        println(`With href: ${style.getPropertyValue("--link") || "no"}`);
+        anchor.removeAttribute("href");
+        println(`After removing href: ${style.getPropertyValue("--link") || "no"}`);
+    });
+</script>

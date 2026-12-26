@@ -6,8 +6,14 @@
     "argument": "",
     "style-engine-state": true
   },
+  "-webkit-any-link": {
+    "legacy-alias-for": "any-link"
+  },
   "-webkit-autofill": {
     "legacy-alias-for": "autofill"
+  },
+  "-webkit-full-screen": {
+    "legacy-alias-for": "fullscreen"
   },
   "active": {
     "argument": "",
