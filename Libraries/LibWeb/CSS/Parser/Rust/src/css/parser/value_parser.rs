@@ -6388,34 +6388,36 @@ fn parse_animation_transition_shorthand(
     // keyword if no other unfulfilled production can claim it.
     // NB: So the longhand whose value is a <custom-ident> is tried last: "transition: ease" sets the timing function,
     //     rather than naming a property "ease".
-    let custom_ident_longhand = if property == property_id::ANIMATION {
-        property_id::ANIMATION_NAME
+    let custom_ident_index = if property == property_id::ANIMATION {
+        parsed_longhands.len() - 1
     } else {
-        property_id::TRANSITION_PROPERTY
+        0
     };
-    let parse_order = parsed_longhands
-        .iter()
-        .copied()
-        .filter(|&longhand| longhand != custom_ident_longhand)
-        .chain([custom_ident_longhand])
-        .collect::<Vec<_>>();
+    let parse_order = (0..parsed_longhands.len())
+        .filter(|&index| index != custom_ident_index)
+        .chain([custom_ident_index]);
     let layers = values.split(ComponentValue::is_comma).collect::<Vec<_>>();
     let mut coordinated = vec![Vec::with_capacity(layers.len()); parsed_longhands.len()];
     for layer in &layers {
-        let components = owned_non_whitespace(layer);
-        if components.is_empty() {
-            return ParseOutcome::Invalid;
+        let mut parsed = vec![None; parsed_longhands.len()];
+        for component in layer.iter().filter(|value| !value.is_whitespace()) {
+            let Some((index, value)) = parse_order
+                .clone()
+                .filter(|&index| parsed[index].is_none())
+                .find_map(|index| {
+                    parse_component_for_property(context, parsed_longhands[index], component)
+                        .map(|value| (index, value))
+                })
+            else {
+                return ParseOutcome::Invalid;
+            };
+            parsed[index] = Some(value);
         }
-        let mut parsed = vec![None; parse_order.len()];
-        if !assign_shorthand_components(context, &components, &parse_order, None, &mut parsed) {
+        if parsed.iter().all(Option::is_none) {
             return ParseOutcome::Invalid;
         }
         for (index, &longhand) in parsed_longhands.iter().enumerate() {
-            let parsed_index = parse_order
-                .iter()
-                .position(|&parsed_longhand| parsed_longhand == longhand)
-                .expect("every longhand is in the parse order");
-            let Some(value) = parsed[parsed_index]
+            let Some(value) = parsed[index]
                 .take()
                 .or_else(|| coordinating_initial_item(context, longhand))
             else {

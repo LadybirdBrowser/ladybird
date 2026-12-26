@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const property of ["animation", "transition"]) {
+            const values = [
+                "ease steps(2)",
+                "steps(2) ease",
+                "linear 1s cubic-bezier(0, 0, 1, 1)",
+                "ease ease",
+                "fade 1s, ease steps(2)",
+            ];
+            if (property === "animation") {
+                values.push("infinite 2", "2 infinite", "auto 1s 2s", "1s 2s auto", "1s auto fade", "auto 1s fade");
+            }
+            for (const value of values) {
+                style.cssText = "";
+                style.setProperty(property, value);
+                const name = property === "animation" ? style.animationName : style.transitionProperty;
+                const timing = style.getPropertyValue(property + "-timing-function");
+                const duration = style.getPropertyValue(property + "-duration");
+                println(`${property}: ${value} -> ${CSS.supports(property, value)}, ${name || "-"}, ${timing || "-"}, ${duration || "-"}`);
+            }
+        }
+    });
+</script>
