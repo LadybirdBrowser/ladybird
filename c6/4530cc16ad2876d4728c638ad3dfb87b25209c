@@ -1,0 +1,4 @@
+When a translate, rotate, or scale value is added to “none”, Ladybird
+returns a copy of the value. This is about how Ladybird stores its own
+style values, so there’s no behavior of other engines to compare: The
+result is the same value either way.
