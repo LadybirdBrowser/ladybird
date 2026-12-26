@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<style id="queries"></style>
+<section id="container"><span id="target"></span></section>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const queries = document.getElementById("queries");
+        const targetStyle = getComputedStyle(document.getElementById("target"));
+        const containerStyle = getComputedStyle(container);
+        function check(value, query) {
+            container.style.setProperty("--x", value);
+            queries.textContent = `@container style(${query}) { #target { --matches: yes; } }`;
+            container.style.setProperty("--result", `if(style(${query}): yes; else: no)`);
+            println(`${value} against ${query}`);
+            println(`  container: ${targetStyle.getPropertyValue("--matches") || "no"}`);
+            println(`  if: ${containerStyle.getPropertyValue("--result")}`);
+        }
+
+        for (const value of ["2 > 3", "5% < 3px", "10 = 10", "a == b"]) {
+            check(value, `--x: ${value}`);
+            check("other", `--x: ${value}`);
+        }
+        check("yes", "--x: yes !important");
+        check("3", "--x > 2");
+        check("3", "1 < --x <= 2");
+    });
+</script>

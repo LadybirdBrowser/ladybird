@@ -1341,6 +1341,30 @@ where
     if values.is_empty() {
         return None;
     }
+    // NB: After a property name and colon, comparison operators are part
+    //     of the declaration value, even at the top level.
+    if let Some(colon) = values.iter().position(ComponentValue::is_colon) {
+        let name = single_ident(&values[..colon])?;
+        if resolve_feature(QueryKind::Style, name.as_ref()).is_none() {
+            stream.position = stream.values.len();
+            return Some(Expression::GeneralEnclosedValues {
+                text: source_text(original_values),
+                result: MatchResult::Unknown,
+            });
+        }
+        let value = strip_important(&values[colon + 1..]);
+        if !contains_only_declaration_value(value) {
+            return None;
+        }
+        stream.position = stream.values.len();
+        return Some(Expression::StyleFeature(Box::new(StyleFeature::Plain {
+            name,
+            value: value.to_vec(),
+            original_source: original_source(original_values),
+            original_value_source: original_source(value),
+        })));
+    }
+
     let comparisons = values
         .iter()
         .enumerate()
@@ -1379,32 +1403,6 @@ where
             left_comparison,
             middle,
             right: None,
-        })));
-    }
-
-    if let Some(colon) = values.iter().position(ComponentValue::is_colon) {
-        let name = single_ident(&values[..colon])?;
-        if resolve_feature(QueryKind::Style, name.as_ref()).is_none() {
-            stream.position = stream.values.len();
-            return Some(Expression::GeneralEnclosedValues {
-                text: source_text(original_values),
-                result: MatchResult::Unknown,
-            });
-        }
-        let value = strip_important(&values[colon + 1..]);
-        if !contains_only_declaration_value(value)
-            || value
-                .iter()
-                .any(|value| value.is_delim(b'<') || value.is_delim(b'>') || value.is_delim(b'='))
-        {
-            return None;
-        }
-        stream.position = stream.values.len();
-        return Some(Expression::StyleFeature(Box::new(StyleFeature::Plain {
-            name,
-            value: value.to_vec(),
-            original_source: original_source(original_values),
-            original_value_source: original_source(value),
         })));
     }
 

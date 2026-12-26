@@ -2913,6 +2913,7 @@ fn evaluate_style_range(
 fn has_comparison(values: &[ComponentValue]) -> bool {
     values
         .iter()
+        .take_while(|value| !value.is_colon())
         .any(|value| value.is_delim(b'<') || value.is_delim(b'>') || value.is_delim(b'='))
 }
 
@@ -2923,7 +2924,7 @@ fn parse_named_style_feature(tokens: &[ComponentValue]) -> Option<(&ParserString
     };
     let name = name.ident_string().filter(|name| name.starts_with_ascii("--"))?;
     let query = colon.map(|colon| strip_important(&tokens[colon + 1..]));
-    if query.is_some_and(|values| values.iter().any(|value| value.is_delim(b'!'))) {
+    if query.is_some_and(|values| !values.is_empty() && !declaration_value_is_valid(values)) {
         return None;
     }
     Some((name, query))
