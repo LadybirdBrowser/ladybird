@@ -492,6 +492,12 @@ TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
     EXPECT_EQ(window.current_tab(), window.tab_at(1));
     EXPECT_EQ(window.focusWidget(), &window.current_tab()->location_edit());
     EXPECT(window.current_tab()->url_is_hidden());
+
+    // An extension can move the new tab as soon as it opens.
+    auto* opened_tab = window.current_tab();
+    window.move_tab(1, 2);
+    EXPECT_EQ(window.current_tab(), opened_tab);
+    EXPECT_EQ(window.focusWidget(), &opened_tab->location_edit());
 }
 
 static bool menu_shows(QMenu const& menu, QAction const& application_action)
