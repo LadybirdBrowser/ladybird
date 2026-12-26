@@ -1,0 +1,15 @@
+Ladybird runs the job of a promise that has no handler for its result in
+the realm of the script that settled the promise or added the reaction.
+Without such a script, it uses the current realm.
+
+The other engines run these jobs in a realm, too. V8’s
+ExtractHandlerContext() takes the context of the reaction’s
+other handler, or else the current context. In SpiderMonkey,
+EnqueuePromiseReactionJobCrossRealm() creates the job in
+the current realm. And JavaScriptCore’s JSPromise queues a
+PromiseResolveWithoutHandlerJob on a global object.
+
+Chrome 159, Firefox 162, and WebKit 26.5 all give the results
+that the test expects. Firefox 162 skips getting the then property
+if nothing uses the next promise, so the test always adds a
+reaction to that promise.
