@@ -1730,13 +1730,15 @@ impl CalcNode {
             } => {
                 let maybe_a = value.try_canonical_result(context)?;
                 let maybe_b = interval.try_canonical_result(context)?;
-                let consistent_type = maybe_a.numeric_type?.made_consistent_with(&maybe_b.numeric_type?)?;
+                // https://drafts.csswg.org/css-values-4/#calc-type-checking
+                // The result of adding the types of its comma-separated calculations.
+                let numeric_type = maybe_a.numeric_type?.added_to(&maybe_b.numeric_type?)?;
                 let a = maybe_a.value;
                 let b = maybe_b.value;
                 let result_with = |value: f64| {
                     Some(CalcResult {
                         value,
-                        numeric_type: Some(consistent_type),
+                        numeric_type: Some(numeric_type),
                     })
                 };
 
@@ -1779,7 +1781,7 @@ impl CalcNode {
                 // If A is exactly equal to an integer multiple of B, round() resolves to A exactly
                 // (preserving whether A is 0- or 0+, if relevant).
                 if a % b == 0.0 {
-                    return Some(maybe_a);
+                    return result_with(a);
                 }
 
                 // Otherwise, there are two integer multiples of B that are potentially "closest"

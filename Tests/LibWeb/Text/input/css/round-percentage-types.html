@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="width: 100px">
+    <div id="target"></div>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const [property, value] of [
+            ["tab-size", "round(12px, 10%)"],
+            ["border-top-width", "round(up, 12px, 10%)"],
+            ["opacity", "round(10%, 12px)"],
+            ["opacity", "round(10%, 1s)"],
+            ["width", "round(10%, 5deg)"],
+            ["rotate", "round(1deg, 20%)"],
+            ["opacity", "round(10%, 2%)"],
+            ["tab-size", "round(12px, 2px)"],
+            ["width", "round(12px, 10%)"],
+            ["width", "round(10%, 12px)"],
+        ]) {
+            target.style.cssText = "";
+            target.style.setProperty(property, value);
+            println(`${property}: ${value} -> ${CSS.supports(property, value)}, ${!!target.style.getPropertyValue(property)}`);
+            if (property === "width" && target.style.width)
+                println(`Computed width: ${getComputedStyle(target).width}`);
+        }
+    });
+</script>
