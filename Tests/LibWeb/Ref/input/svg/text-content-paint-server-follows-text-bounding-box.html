@@ -23,14 +23,16 @@
     <text x="10" y="30"><tspan fill="url(#split)">XXXX</tspan><tspan id="grows">XX</tspan></text>
 </svg>
 <script>
-    requestAnimationFrame(() => {
+    document.fonts.load("20px Ahem").then(() => {
         requestAnimationFrame(() => {
-            document.getElementById("grows").textContent = "XXXX";
             requestAnimationFrame(() => {
-                if (window.internals)
-                    internals.signalTestIsDone("PASS");
-                else
-                    document.documentElement.classList.remove("reftest-wait");
+                document.getElementById("grows").textContent = "XXXX";
+                requestAnimationFrame(() => {
+                    if (window.internals)
+                        internals.signalTestIsDone("PASS");
+                    else
+                        document.documentElement.classList.remove("reftest-wait");
+                });
             });
         });
     });
