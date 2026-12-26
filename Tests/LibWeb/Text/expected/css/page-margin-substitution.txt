@@ -1,0 +1,21 @@
+["var(--gutter)","important","",""]
+margin: var(--gutter) !important;
+["","","","2px"]
+["var(--gutter)","","",""]
+margin: var(--gutter);
+["","","10px","var(--gutter)"]
+var(--gutter)
+["env(safe-area-inset-left)","important","",""]
+margin: env(safe-area-inset-left) !important;
+["","","","2px"]
+["env(safe-area-inset-left)","","",""]
+margin: env(safe-area-inset-left);
+["","","10px","env(safe-area-inset-left)"]
+env(safe-area-inset-left)
+["attr(data-width px)","important","",""]
+margin: attr(data-width px) !important;
+["","","","2px"]
+["attr(data-width px)","","",""]
+margin: attr(data-width px);
+["","","10px","attr(data-width px)"]
+attr(data-width px)
