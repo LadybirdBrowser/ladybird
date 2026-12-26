@@ -72,7 +72,11 @@ search with limit 0: 1
 erase: true
 onErased: true
 search after erase: 0
+erase bad pattern: error: Invalid filenameRegex
+erase by pattern: true
+still there: <token>-data.txt
 erase in progress: []
+erase in progress by pattern: []
 search in progress: in_progress, exists false
 unknown size: <token>-held.txt
 unknown total below 100: ""

@@ -525,6 +525,18 @@ impl ExtensionDownloads {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/erase
             // NB: A download in progress is left alone, so that it stays counted and the extension can still cancel it.
             "erase" => {
+                // For regular expressions the renderer returns the IDs it matched in search results.
+                // Some of these downloads may have been forgotten in the meantime.
+                if let [Value::Array(selected)] = arguments {
+                    let mut ids = Vec::new();
+                    for value in selected {
+                        let id = value.as_u64().ok_or("The download ID is not a number")?;
+                        if self.items.get(&id).is_some_and(|item| item.state != State::InProgress) {
+                            ids.push(id);
+                        }
+                    }
+                    return Ok(Outcome::Erase(ids));
+                }
                 let found = self.find(&query_of(details(arguments)?)?, exists, Include::Ended);
                 Ok(Outcome::Erase(found.into_iter().map(|(item, _)| item.id).collect()))
             }
