@@ -61,7 +61,7 @@ const answer = answer => {
     const secondId = (await browser.tabs.get(c)).windowId;
 
     // Each call hands the UI one request, which `handle` does before it is answered.
-    const play = async (call, handle) => {
+    const play = async (call, handle, afterAnswer) => {
         const settled = describe(call);
         parent.postMessage({ request: true }, "*");
         const request = await next("request");
@@ -82,6 +82,7 @@ const answer = answer => {
         report(`request: ${fields.join(", ")}`);
         const result = (await handle(request)) ?? {};
         await answer({ id: request.id, ...result });
+        await afterAnswer?.();
         return await settled;
     };
     const describeTabs = tabs =>
@@ -175,13 +176,39 @@ const answer = answer => {
     await play(browser.windows.update(secondId, { titlePreface: "" }), () => {});
     report(`update with nothing to do: ${windowName((await browser.windows.update(secondId, { focused: false })).id)}`);
     const popupKey = [...windows.keys()].find(key => windows.get(key).popup);
-    report(`remove: ${await play(browser.windows.remove(popup.id), () => reportWindow(popupKey, { closing: true }))}`);
-    report(`removed window is closing: ${(await browser.tabs.get(popup.tabs[0].id)).windowId === popup.id}`);
-    const popupWindow = windows.get(popupKey);
-    report(`new tab in a closing window: ${await reportWindow(popupKey, { tabs: [...popupWindow.tabs, "new"] })}`);
+    // Qt reports the closing window and answers the request before its tabs finish closing.
+    // windows.remove() should wait for the removal that other callers can observe.
+    const order = [];
+    browser.windows.onRemoved.addListener(id => {
+        if (id === popup.id) order.push("event");
+    });
+    const removing = browser.windows.remove(popup.id).then(result => {
+        order.push("resolved");
+        return result;
+    });
+    const removed = await play(
+        removing,
+        () => reportWindow(popupKey, { closing: true }),
+        async () => {
+            report(`removed window is closing: ${(await browser.tabs.get(popup.tabs[0].id)).windowId === popup.id}`);
+            const popupWindow = windows.get(popupKey);
+            report(
+                `new tab in a closing window: ${await reportWindow(popupKey, { tabs: [...popupWindow.tabs, "new"] })}`
+            );
+            report(`waiting for the last tab: ${order.length === 0}`);
+            await browser.tabs.remove(popup.tabs[0].id);
+        }
+    );
+    report(`remove: ${removed}, ${order.join(", ")}`);
+    report(
+        `removed window gone: ${await browser.windows.get(popup.id).then(
+            () => false,
+            () => true
+        )}`
+    );
 
     // NB: The tabs and windows of this test go away, and the tab of this page goes back to a window of its own.
-    await browser.tabs.remove([a, b, c, popup.tabs[0].id]);
+    await browser.tabs.remove([a, b, c]);
     for (const key of windows.keys()) {
         if (key !== popupKey) await reportWindow(key, { tabs: [], current: undefined, closing: true });
     }
