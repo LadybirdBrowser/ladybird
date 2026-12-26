@@ -1,0 +1,22 @@
+Ladybird uses half the device-pixel blur radius as the standard
+deviation for box and text shadows. Blink does that in ShadowData::
+BlurRadiusToStdDev(), and Gecko in both ComputeBlurStdDev() and
+WebRender’s prepare_box_shadow(). WebKit’s calculateLobes() starts
+with half the radius, then adjusts the kernel diameter.
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all blurred
+outer, inset and text shadows at 0.875px and 1px, and distinguished
+4px from 5px. At 1.4375px, WebKit drew the same box shadows as at
+1px. All three distinguished the two text shadows.
+
+Ladybird extends the ring that casts an inset shadow by three standard
+deviations. In a 120px square with a 19.75px blur, a larger ring
+with the same hole gives the same result in Firefox 151.0 and WebKit
+26.5. Gecko allocates space around the shape in WebRender’s function
+prepare_box_shadow(). WebKit passes the painting extent to the helper
+areaCastingShadowInHole() in BackgroundPainter.
+
+Blink uses the blur radius in AreaCastingShadowInHole(). Chrome
+159.0.8154.113 drew a lighter shadow with the smaller ring. Ladybird
+keeps the whole blur inside the ring since everything outside the
+padding edge casts the shadow.
