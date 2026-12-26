@@ -1072,6 +1072,12 @@ pub(crate) fn value_sanitization_algorithm(
             // If the value of the element is not a valid floating-point number, then set it to the empty string
             // instead.
             if parse_valid_floating_point_number(value).is_none() {
+                // INTEROP: Chromium, Firefox and WebKit read a value attribute like "1.e2" as 100.
+                //          Like Firefox, normalize it to a valid number and keep the stricter grammar
+                //          for assignments to the value IDL attribute.
+                if !dirty_value && let Some(number) = parse_numeric_input_attribute(value) {
+                    return utf16_units(&format_f64(number));
+                }
                 return Vec::new();
             }
             value.to_vec()

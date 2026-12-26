@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<input id="number" type="number" value="1.e1">
+<input id="range" type="range" min="-1000" max="1000" step="any">
+<img id="image" srcset="../../../Assets/120.png 1.e0x">
+<script>
+    test(() => {
+        const number = document.getElementById("number");
+        const range = document.getElementById("range");
+        println(`Initial number: ${number.valueAsNumber}`);
+        for (const value of ["-1.e+2", "5.E-1", "1.", "1.e", "1.e1x", "1.e400"]) {
+            number.setAttribute("value", value);
+            println(`Attribute ${value}: ${number.valueAsNumber}`);
+        }
+        for (const value of ["1.e1", "-1.e+2", "5.E-1", ".5e1", "1.", ".e1", "1.e", "1.e+", "1.e1x"]) {
+            number.value = range.value = value;
+            println(`${value} -> number: ${number.valueAsNumber}, range: ${range.valueAsNumber}`);
+        }
+        println("Selected srcset candidate: " + document.getElementById("image").currentSrc.endsWith("/120.png"));
+    });
+</script>
