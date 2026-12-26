@@ -739,6 +739,14 @@ class TestIPCRustGenerator(unittest.TestCase):
 """,
             generated,
         )
+        self.assertIn(
+            """\
+    pub fn stub_handles(message_id: i32) -> bool {
+        matches!(message_id, <messages::Update as ::libipc_rust::wire::EndpointMessage>::MESSAGE_ID | <messages::Query as ::libipc_rust::wire::EndpointMessage>::MESSAGE_ID)
+    }
+""",
+            generated,
+        )
         self.assertNotIn("pub enum Message", generated)
         self.assertNotIn("Other", generated)
 

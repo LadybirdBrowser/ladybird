@@ -1983,7 +1983,16 @@ def write_rust_stub(out: TextIO, endpoint: Endpoint) -> None:
     result = "::std::result::Result"
     write_rust_receiver_trait(out, "Stub", received)
 
+    message_ids = " | ".join(
+        f"<messages::{rust_field_name(pascal_case(message.name))} as ::libipc_rust::wire::EndpointMessage>::MESSAGE_ID"
+        for message in received
+    )
     out.write(f"""
+    /// Whether `dispatch()` takes the message, rather than the C++ stub.
+    pub fn stub_handles(message_id: i32) -> bool {{
+        matches!(message_id, {message_ids})
+    }}
+
     /// Decodes a message of this endpoint, allowing unused bytes and attachments as C++ does, hands it to the stub, and
     /// answers with the encoded response of a synchronous message.
     pub fn dispatch<S: Stub + ?Sized>(stub: &mut S, bytes: &[u8], attachments: ::std::vec::Vec<::libipc_rust::Attachment>, _reply_to: ::libipc_rust::ReplyTo) -> {result}<::std::option::Option<::libipc_rust::wire::EncodedMessage>, ::libipc_rust::wire::DispatchError> {{
