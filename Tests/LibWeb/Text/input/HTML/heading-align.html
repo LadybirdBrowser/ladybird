@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<section style="text-align: right">
+    <h1 align="CENTER">Heading</h1>
+    <h6 align="jUsTiFy">Subheading</h6>
+</section>
+<script>
+    test(() => {
+        const heading = document.querySelector("h1");
+        const style = getComputedStyle(heading);
+        println(`h1: ${style.textAlign}`);
+        println(`h6: ${getComputedStyle(document.querySelector("h6")).textAlign}`);
+        for (const value of ["LEFT", "Middle", " center ", "end", "initial", "just\\69 fy", "absmiddle", "var(--missing, center)"]) {
+            heading.setAttribute("align", value);
+            println(`${JSON.stringify(value)}: ${style.textAlign}`);
+        }
+        heading.removeAttribute("align");
+        println(`removed: ${style.textAlign}`);
+    });
+</script>

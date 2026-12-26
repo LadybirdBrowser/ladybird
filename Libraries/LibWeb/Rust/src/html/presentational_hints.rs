@@ -455,21 +455,18 @@ pub(crate) const HEADING: ElementSteps = ElementSteps {
     ..ElementSteps::NONE
 };
 
-// https://html.spec.whatwg.org/multipage/rendering.html#tables-2
 fn heading_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    keyword_hints(
-        element,
-        hints,
-        ak::fly_string_raw!("align"),
-        property_id::TEXT_ALIGN,
-        Case::Sensitive,
-        &[
-            ("left", keyword::LEFT),
-            ("right", keyword::RIGHT),
-            ("center", keyword::CENTER),
-            ("justify", keyword::JUSTIFY),
-        ],
-    );
+    for (name, value) in attributes(element) {
+        if name != ak::fly_string_raw!("align") {
+            continue;
+        }
+        // INTEROP: Chromium and WebKit treat middle as center and parse other values as text-align.
+        if value.eq_ignore_ascii_case("middle") {
+            hints.set(property_id::TEXT_ALIGN, keyword_value(keyword::CENTER));
+        } else {
+            css_value_hint(element, hints, value, property_id::TEXT_ALIGN);
+        }
+    }
 }
 
 pub(crate) const MARQUEE: ElementSteps = ElementSteps {
