@@ -335,6 +335,8 @@ struct Query<'a> {
     url: Option<&'a str>,
     filename: Option<&'a str>,
     mime_type: Option<&'a str>,
+    error: Option<&'a str>,
+    danger: Option<&'a str>,
     cookie_store_id: Option<&'a str>,
     state: Option<State>,
     start_time: Option<&'a str>,
@@ -358,8 +360,8 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         let supported = match key.as_str() {
             "startTime" | "endTime" | "startedBefore" | "startedAfter" | "endedBefore" | "endedAfter" => true,
             "bytesReceived" | "fileSize" | "totalBytes" | "totalBytesGreater" | "totalBytesLess" => true,
-            "id" | "url" | "filename" | "mime" | "cookieStoreId" | "state" | "paused" | "exists" | "limit"
-            | "query" | "orderBy" => true,
+            "id" | "url" | "filename" | "mime" | "error" | "danger" | "cookieStoreId" | "state" | "paused"
+            | "exists" | "limit" | "query" | "orderBy" => true,
             _ => value.is_null(),
         };
         if !supported {
@@ -398,6 +400,8 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         url: text("url")?,
         filename: text("filename")?,
         mime_type: text("mime")?,
+        error: text("error")?,
+        danger: text("danger")?,
         cookie_store_id: text("cookieStoreId")?,
         state: text("state")?
             .map(|name| {
@@ -542,6 +546,8 @@ impl ExtensionDownloads {
                 || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
                 || query.mime_type.is_some_and(|mime| mime != item.mime_type)
+                || query.error.is_some_and(|error| item.error.as_deref() != Some(error))
+                || query.danger.is_some_and(|danger| danger != Item::DANGER)
                 || query.state.is_some_and(|state| state != item.state)
                 || query.paused.is_some_and(|paused| paused != item.paused)
                 || !query.matches_size(item)
@@ -754,6 +760,8 @@ enum Include {
 }
 
 impl Item {
+    const DANGER: &'static str = "safe";
+
     fn file_size(&self) -> Option<u64> {
         self.state.file_size(self.bytes_received)
     }
@@ -775,7 +783,7 @@ impl Item {
             "filename": self.filename,
             "incognito": self.private_session.is_some(),
             "cookieStoreId": self.cookie_store_id(),
-            "danger": "safe",
+            "danger": Self::DANGER,
             "mime": self.mime_type,
             "startTime": iso_time(self.start_time),
             "state": self.state.name(),

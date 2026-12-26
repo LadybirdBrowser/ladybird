@@ -134,6 +134,10 @@
         println(`ended before: "${await search({ id: first, endedBefore: endTime })}"`);
         println(`ended after: "${await search({ id: first, endedAfter: endTime })}"`);
         println(`erase invalid time: ${await call(page, "erase", { id: first, startedAfter: "invalid" })}`);
+        println(`safe download: ${await search({ id: first, danger: "safe" })}`);
+        println(`danger mismatch: "${await search({ id: first, danger: "file" })}"`);
+        println(`invalid danger: ${await search({ danger: "bad" })}`);
+        println(`invalid error: ${await search({ error: "bad" })}`);
         println(`search non-finite limit: ${await search({ limit: Infinity })}`);
         println(`erase non-finite size: ${await call(page, "erase", { id: first, totalBytes: NaN })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
@@ -163,6 +167,8 @@
         const canceled = (await ended(held)).data.argument;
         println(`canceled: ${canceled.state.current}, ${canceled.error.current}`);
         await fetch(`${server.baseURL}/unblock/${holdToken}`);
+        println(`by error: ${await search({ id: held, error: "USER_CANCELED" })}`);
+        println(`erase other error: ${JSON.stringify(await call(page, "erase", { id: held, error: "NETWORK_FAILED" }))}`);
         println(`erase canceled: ${JSON.stringify(await call(page, "erase", { id: held, limit: 0 })) === JSON.stringify([held])}`);
 
         // A server that supplies a strong validator and accepts ranges lets the download resume.
