@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const size of [
+            "calc(2in + 3px)",
+            "calc(1px + 3em) 3in",
+            "4in max(10px, 20px)",
+            "calc(12px * 2) min(1in, 50px)",
+            "calc(-1px)",
+            "-1px",
+            "calc(10%)",
+            "calc(1px + 10%)",
+            "calc(1 + 2)",
+            "calc(1s) 4in",
+            "calc(1px) 2px 3px",
+            "landscape calc(1in)",
+        ]) {
+            sheet.replaceSync(`@page { size: portrait; size: ${size}; }`);
+            const { style } = sheet.cssRules[0];
+            const parsed = style.size;
+            style.size = "portrait";
+            style.size = size;
+            println(`${size}: ${parsed}, ${style.size}`);
+        }
+    });
+</script>

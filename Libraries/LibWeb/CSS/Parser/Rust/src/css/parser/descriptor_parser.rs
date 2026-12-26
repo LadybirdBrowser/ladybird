@@ -22,7 +22,8 @@ use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::value_parser::{
     FfiValueParsingContext, FfiValueParsingContextKind, FontDescriptorKind, NumericRange, ParseContext, ParseOutcome,
     is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_css_value, parse_integer_from_stream,
-    parse_length_value, parse_percentage_value, string_style_value, unresolved_value, value_list,
+    parse_length_from_stream, parse_length_value, parse_percentage_value, string_style_value, unresolved_value,
+    value_list,
 };
 use crate::css::property_metadata::property_id;
 use crate::css::style_compute::FfiLengthResolutionContext;
@@ -222,28 +223,18 @@ fn parse_page_size(context: &ParseContext, values: &[ComponentValue]) -> Option<
     if let Some(auto) = parse_keyword(values, "auto") {
         return Some(auto);
     }
-    let values = non_whitespace(values);
-    if (1..=2).contains(&values.len()) {
-        let lengths = values
-            .iter()
-            .map(|value| {
-                parse_length_value(
-                    context,
-                    property_id::CUSTOM,
-                    value,
-                    NumericRange::new(0.0, f64::INFINITY),
-                )
-            })
-            .collect::<Option<Vec<_>>>();
-        if let Some(mut lengths) = lengths {
-            return if lengths.len() == 1 {
-                lengths.pop()
-            } else {
-                Some(value_list(lengths, 0, true))
-            };
+    let mut stream = TokenStream::new(values);
+    if let Some(first) = parse_length_from_stream(context, property_id::CUSTOM, &mut stream, NumericRange::NON_NEGATIVE)
+    {
+        stream.discard_whitespace();
+        if stream.is_empty() {
+            return Some(first);
         }
+        let second = parse_length_from_stream(context, property_id::CUSTOM, &mut stream, NumericRange::NON_NEGATIVE)?;
+        stream.discard_whitespace();
+        return stream.is_empty().then(|| value_list(vec![first, second], 0, true));
     }
-    let keywords = values
+    let keywords = non_whitespace(values)
         .iter()
         .map(|value| keyword_from_ascii_case_insensitive(value.ident()?))
         .collect::<Option<Vec<_>>>()?;
