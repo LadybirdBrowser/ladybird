@@ -1,0 +1,14 @@
+Ladybird stops the first-letter search at a flex or grid element.
+The anonymous flex wrapper inside an ordinary button still lets its
+text supply the button’s first formatted line.
+
+Blink’s LayoutObject::CanHaveFirstLineOrLetter() checks both the box
+and its display. Gecko’s nsCSSFrameConstructor::ConstructFieldSetFrame()
+chooses a flex, grid or block frame for the content. WebKit checks
+isRenderBlockFlowOrRenderButton() in RenderBlock.cpp.
+
+Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 all applied the
+first-letter font to block and inline-block fieldsets, buttons and
+legends, and none applied it to the flex and grid variants. Firefox
+ignored ::first-line on a block fieldset, unlike Chrome and WebKit.
+Ladybird doesn’t apply the first-line font there either.
