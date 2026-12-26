@@ -6,7 +6,7 @@
         script: "end",
         details: [
             document.readyState,
-            getComputedStyle(document.body).color,
+            getComputedStyle(document.body || document.documentElement).color,
             `style sheets: ${document.styleSheets.length}`,
             `pageValue: ${typeof window.pageValue}`,
             `contentScriptValue: ${typeof window.contentScriptValue}`,

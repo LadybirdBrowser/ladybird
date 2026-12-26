@@ -83,11 +83,6 @@
             "run_at": "document_start"
         },
         {
-            "matches": ["*://*.contentscript.localhost/*stops-at-start*"],
-            "js": ["content/stopped-end.js"],
-            "run_at": "document_end"
-        },
-        {
             "matches": ["*://*.executescript.localhost/*after-injection*"],
             "js": ["content/after-injection-end.js"],
             "run_at": "document_end"
