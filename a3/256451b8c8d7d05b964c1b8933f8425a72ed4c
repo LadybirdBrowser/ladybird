@@ -1,0 +1,12 @@
+When a srcdoc or about:blank document loads an iframe or a worker,
+Ladybird matches content-blocker filters for it against the URL of the
+page that created that document, by using the document’s fallback base
+URL. From reading its source, not from running it: For about: frames,
+uBlock Origin does the equivalent, by going up to the parent frame, and
+using that frame’s URL.
+
+The fallback base URL follows a base element in the page, and even a
+sandboxed srcdoc iframe has one, so extensions don’t get it as
+webRequest’s documentUrl. As run in Firefox 162.0.2, documentUrl is the
+page’s URL for a request from a srcdoc or about:blank iframe of the same
+origin, and is undefined for one from a sandboxed srcdoc iframe.
