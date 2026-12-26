@@ -491,32 +491,47 @@ void initial_about_blank_did_complete(CanonicalNavigable const& navigable)
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
 void handle_frames_request(Extension const& extension, ExtensionAPIReply reply, StringView function_name, StringView arguments_json)
 {
-    // NB: Only the frames of the tab that the details name are collected. The Hub checks the details, and finds no
-    //     such tab if they name none.
+    // Collect only the requested tab. With only a document ID, stop at the tab containing it. The API
+    // checks the arguments and any extra constraints on the document in either case.
     Optional<u64> tab_id;
+    Optional<String> document_id;
     if (auto arguments = JsonValue::from_string(arguments_json); !arguments.is_error() && arguments.value().is_array()) {
         auto const& array = arguments.value().as_array();
-        if (array.size() == 1 && array[0].is_object())
-            tab_id = array[0].as_object().get_u64("tabId"sv);
+        if (array.size() == 1 && array[0].is_object()) {
+            auto const& details = array[0].as_object();
+            tab_id = details.get_u64("tabId"sv);
+            if (auto id = details.get_string("documentId"sv); function_name == "getFrame"sv && id.has_value())
+                document_id = *id;
+        }
     }
     Vector<ExtensionFrame> frames;
-    if (auto view = tab_id.has_value() ? ViewImplementation::find_view_by_id(*tab_id) : OptionalNone {};
-        view.has_value() && ExtensionTabs::is_tab_of(extension, *view) && view->has_traversable()) {
-        view->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+    auto collect_frames = [&](ViewImplementation& view) {
+        if (!ExtensionTabs::is_tab_of(extension, view) || !view.has_traversable())
+            return IterationDecision::Continue;
+        return view.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            auto id = Web::WebExtensions::document_id_for_api(navigable.active_document().id());
+            if (document_id.has_value() && !document_id->bytes_as_string_view().equals_ignoring_ascii_case(id))
+                return IterationDecision::Continue;
             auto frame = navigation_of(navigable, navigable.active_document_url());
             if (frame.has_value()) {
                 frames.append({
                     .tab_id = frame->tab_id,
                     .frame_id = frame->frame_id,
                     .parent_frame_id = frame->parent_frame_id,
-                    .document_id = Web::WebExtensions::document_id_for_api(navigable.active_document().id()),
+                    .document_id = move(id),
                     .parent_document_id = move(frame->parent_document_id),
                     .url = frame->url.serialize().to_byte_string(),
                     .error_occurred = shows_error_document(navigable),
                 });
             }
-            return IterationDecision::Continue;
+            return document_id.has_value() ? IterationDecision::Break : IterationDecision::Continue;
         });
+    };
+    if (tab_id.has_value()) {
+        if (auto view = ViewImplementation::find_view_by_id(*tab_id); view.has_value())
+            collect_frames(*view);
+    } else if (document_id.has_value() && document_id->bytes().size() == 32) {
+        ViewImplementation::for_each_view(move(collect_frames));
     }
     auto answer = extension.handle_web_navigation_frames_request(function_name, arguments_json, frames);
     if (answer.kind == ExtensionAPIAnswer::Kind::Result)

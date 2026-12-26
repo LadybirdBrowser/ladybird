@@ -107,9 +107,17 @@
     const parentDocument = all.find(frame => frame.frameId === found.parentFrameId);
     const { sender } = await browser.runtime.sendMessage({ kind: "echo" });
     const firstLoad = events.slice();
+    const { documentId, frameId, tabId } = found;
+    const getFrame = options =>
+        browser.webNavigation.getFrame({ documentId, ...options }).catch(error => error.message);
+    const byDocument = await getFrame();
+    const byBoth = await getFrame({ tabId, frameId });
+    const wrongTab = await getFrame({ tabId: 1e9 });
+    const wrongFrame = await getFrame({ frameId: 0 });
 
     frame.contentWindow.postMessage(second, "*");
     await until(() => count("onCompleted") === 2);
+    const afterNavigation = await getFrame();
     frame.contentWindow.postMessage("back", "*");
     await until(() => count("onCommitted") === 3);
     // NB: The events of the load of the document that the frame comes back to come at no set time after it commits.
@@ -146,6 +154,12 @@
     );
     const commits = events.filter(event => event.name === "onCommitted");
     report(`new document on navigation: ${commits[1].details.documentId !== found.documentId}`);
+    report(
+        `by document: ${byDocument?.tabId === tabId && byDocument.frameId === frameId && byDocument.url === found.url}`
+    );
+    report(`by frame and document: ${byBoth?.documentId === documentId}`);
+    report(`wrong tab: ${wrongTab}, wrong frame: ${wrongFrame}, replaced document: ${afterNavigation}`);
+    report(`invalid document: ${await getFrame({ documentId: "invalid" })}`);
     report(`missing frame: ${await browser.webNavigation.getFrame({ tabId: first.tabId, frameId: 1e9 })}`);
     try {
         await browser.webNavigation.getAllFrames({ tabId: 1e9 });
