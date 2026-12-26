@@ -6,6 +6,7 @@ loaded: ID first
 onCreated: seen
 request: main_frame, tab of the tab
 fetch: xmlhttprequest, tab of this page
+language of first page: es
 get: true, ID first, complete
 query: by URL 1, by title true
 update: true
@@ -33,7 +34,8 @@ duplicate: true, ID second
 duplicate history length: 2
 back in duplicate: ID first, original unchanged: true
 discard: error: tabs.discard() is not supported, warmup: undefined
-detectLanguage: und
+language of second page: und
+language after going back: es
 captureVisibleTab: error: Missing activeTab permission
 toggleReaderMode: error: The specified tab cannot be placed into reader mode.
 saveAsPDF: not_saved, hide: undefined
