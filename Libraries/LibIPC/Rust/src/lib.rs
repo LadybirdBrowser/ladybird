@@ -36,6 +36,8 @@ pub mod cpp_transport;
 mod dispatcher_slot;
 #[cfg(windows)]
 mod handle_broker;
+#[cfg(all(windows, feature = "cpp_transport"))]
+mod immutable_file_ffi;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod poller;
 mod receive_queue;

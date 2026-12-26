@@ -1692,24 +1692,7 @@ static ErrorOr<IPC::File> create_read_only_file(ReadonlyBytes bytes)
     TRY(Core::System::fcntl(file.fd(), F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_WRITE | F_SEAL_SEAL));
     return file;
 #elif defined(AK_OS_WINDOWS)
-    // Filled through a view that is gone before any other process gets the memory, and handed out by a handle that can
-    // only map it for reading.
-    auto section_size = static_cast<u64>(max(bytes.size(), 1uz));
-    HANDLE writable_section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(section_size >> 32), static_cast<DWORD>(section_size & 0xFFFFFFFF), nullptr);
-    if (!writable_section)
-        return Error::from_windows_error();
-    ScopeGuard close_writable_section = [&] { CloseHandle(writable_section); };
-    if (!bytes.is_empty()) {
-        void* view = MapViewOfFile(writable_section, FILE_MAP_WRITE, 0, 0, bytes.size());
-        if (!view)
-            return Error::from_windows_error();
-        bytes.copy_to({ static_cast<u8*>(view), bytes.size() });
-        UnmapViewOfFile(view);
-    }
-    HANDLE read_only_section = nullptr;
-    if (!DuplicateHandle(GetCurrentProcess(), writable_section, GetCurrentProcess(), &read_only_section, FILE_MAP_READ, FALSE, 0))
-        return Error::from_windows_error();
-    return IPC::File::adopt_handle(Core::Handle::adopt(read_only_section));
+    return IPC::File::create_immutable(bytes);
 #else
     // A descriptor that was opened read-only, for a file that nobody else can open. The pages of a mapped file, unlike
     // those of shared memory, do not count against every process that maps them.
