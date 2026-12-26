@@ -294,6 +294,15 @@ impl ContextState {
         IntRect::new(0, 0, self.viewport_size.width, self.viewport_size.height)
     }
 
+    pub fn presented_viewport_scroll_offset(&self) -> FloatPoint {
+        let stretched = self.scroll_state_snapshot_stretched_by_elastic_overscrolls();
+        let presented = stretched.as_ref().unwrap_or(&self.scroll_state_snapshot);
+        self.async_scroll_tree
+            .viewport_scroll_node_index()
+            .and_then(|index| self.async_scroll_tree.scroll_offset_for_node(index, presented))
+            .unwrap_or_default()
+    }
+
     pub fn quantized_high_dynamic_range_headroom(&self) -> Option<f32> {
         let headroom = self.display_high_dynamic_range_headroom?;
         // Round down in sixteenths of a stop so small variations do not invalidate tiles.
