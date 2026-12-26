@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0 }
+    svg { display: block }
+</style>
+<svg width="200" height="100">
+    <g id="bars" transform="translate(10 5)"></g>
+    <text x="5" y="95">chart</text>
+    <svg x="100" y="50" width="50" height="40">
+        <circle id="nested" cx="50%" cy="50%" r="5"/>
+    </svg>
+    <g id="markers" transform="translate(20 10)"></g>
+</svg>
+<script>
+    internals.forceParallelLayout();
+    test(() => {
+        const svg = document.querySelector("svg");
+        const bars = document.getElementById("bars");
+        const markers = document.getElementById("markers");
+        bars.innerHTML = Array.from({ length: 130 }, (_, i) =>
+            `<rect x="${i}" width="10%" height="30"/>`).join("");
+        markers.innerHTML = Array.from({ length: 70 }, (_, i) =>
+            `<path id="p${i}" d="M0 0h20v20h-20Z"/>`).join("");
+
+        function check() {
+            const box = bars.getBBox();
+            const nested = document.getElementById("nested").getBoundingClientRect();
+            const top = document.elementFromPoint(25, 15);
+            println(`Bars: ${box.x},${box.y} ${box.width}x${box.height}, nested: ${nested.x},${nested.y}, hit: ${top.id}`);
+        }
+
+        check();
+        bars.lastElementChild.setAttribute("x", "150");
+        markers.lastElementChild.setAttribute("d", "M60 0h20v20h-20Z");
+        check();
+        svg.setAttribute("width", "300");
+        markers.appendChild(markers.firstElementChild);
+        check();
+    });
+</script>

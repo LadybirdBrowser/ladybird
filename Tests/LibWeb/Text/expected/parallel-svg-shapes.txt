@@ -1,0 +1,3 @@
+Bars: 0,0 149x30, nested: 120,65, hit: p69
+Bars: 0,0 170x30, nested: 120,65, hit: p68
+Bars: 0,0 180x30, nested: 120,65, hit: p0

@@ -44,13 +44,13 @@ static FORK_SETTINGS: LazyLock<ForkSettings> = LazyLock::new(|| {
 
 /// Whether layout forks its runs however few boxes they hold: where `LIBWEB_VERIFY_LAYOUT_FORKS` asks for it, or where the
 /// document forces parallel layout (see [`LayoutNodeArena::forces_parallel_layout`]).
-fn forces_forks(pass: &LayoutPass<'_>) -> bool {
+pub(super) fn forces_forks(pass: &LayoutPass<'_>) -> bool {
     FORK_SETTINGS.forces_forks || pass.arena().forces_parallel_layout()
 }
 
 const BOXES_COUNTED_PER_JOB: usize = 16;
 const MINIMUM_BOXES_FORKED_FROM_A_STYLE_LAYOUT_THREAD: usize = 64;
-const MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS: usize = 128;
+pub(super) const MINIMUM_BOXES_FORKED_ONTO_STYLE_LAYOUT_THREADS: usize = 128;
 
 /// Whether the siblings starting at `first` could supply enough jobs for a fork.
 pub(super) fn may_fork_siblings(pass: &LayoutPass<'_>, first: Node) -> bool {
@@ -59,7 +59,7 @@ pub(super) fn may_fork_siblings(pass: &LayoutPass<'_>, first: Node) -> bool {
         && (!pass.next_sibling(first).is_invalid() || forces_forks(pass))
 }
 
-fn can_fork_runs(pass: &LayoutPass<'_>) -> bool {
+pub(super) fn can_fork_runs(pass: &LayoutPass<'_>) -> bool {
     pass.forks_runs()
         && match FORK_SETTINGS.mode {
             ForkMode::Sequential => false,
@@ -360,7 +360,7 @@ fn style_layout_pool(pass: &LayoutPass<'_>) -> Option<std::sync::Arc<rayon::Thre
         .with_style_store(crate::css::style::RetainedState::started_style_layout_pool)
 }
 
-fn boxes_in_subtree_up_to(arena: &LayoutNodeArena, root: Node, limit: usize) -> usize {
+pub(super) fn boxes_in_subtree_up_to(arena: &LayoutNodeArena, root: Node, limit: usize) -> usize {
     let mut counted = 0;
     let mut current = Some(root);
     while let Some(node) = current {
