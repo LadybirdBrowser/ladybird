@@ -1,0 +1,2 @@
+?short: 1025 characters in the query
+?long: SecurityError

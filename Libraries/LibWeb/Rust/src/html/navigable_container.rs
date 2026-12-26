@@ -22,6 +22,7 @@ use ak::Utf16View;
 use libgc_api::Trace;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use libwebcommon_rust::high_resolution_time::clocks::coarsened_shared_current_time;
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
@@ -362,7 +363,8 @@ pub(super) fn shared_attribute_processing_steps(
         let maybe_url = container.document_object().encoding_parse_url(src.units());
 
         // 2. If maybeURL is not failure, then set url to maybeURL.
-        if let Some(maybe_url) = maybe_url {
+        // AD-HOC: A URL that's too long counts as failure, so that the element still gets a load event.
+        if let Some(maybe_url) = maybe_url.filter(|url| !is_url_too_long_to_navigate_to(url)) {
             url = maybe_url;
         }
     }

@@ -35,6 +35,7 @@ use libweb_rust::html::tokenized_features::{
 };
 use libweb_rust::html::web_view_hints::web_view_hints_from_tokenized_features;
 use libweb_rust::html::window::WindowCore;
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy as RequestReferrerPolicy;
 
 use crate::bindings::callback::CallbackFunction;
@@ -1753,7 +1754,10 @@ pub(crate) fn window_open_steps(
         // NB: The hints that the rules for choosing a navigable take do this as the top-level traversable is created.
 
         // 3. If urlRecord is null, then set urlRecord to a URL record representing about:blank.
-        let url_record = url_record.unwrap_or_else(about_blank);
+        // AD-HOC: Do the same for a URL that's too long.
+        let url_record = url_record
+            .filter(|url| !is_url_too_long_to_navigate_to(url))
+            .unwrap_or_else(about_blank);
 
         // 4. If urlRecord matches about:blank, then perform the URL and history update steps given targetNavigable's active document and urlRecord.
         if url_matches_about_blank(&url_record) {

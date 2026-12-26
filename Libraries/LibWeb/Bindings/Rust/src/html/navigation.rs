@@ -30,6 +30,7 @@ use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 use libwebcommon_rust::html::serialization_records::{
     storage_serialization_record_for_null, storage_serialization_record_for_undefined,
 };
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -645,7 +646,10 @@ impl Navigation {
             return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded")));
         }
 
-        // AD-HOC: navigate() ignores this navigation, which would leave the promises unsettled.
+        // AD-HOC: navigate() ignores these navigations, which would leave the promises unsettled.
+        if is_url_too_long_to_navigate_to(&url_record) {
+            return Ok(self.early_error_result(vm, dom_exception("AbortError", "URL is too long")));
+        }
         if is_document_too_deeply_nested_to_load(cx, document.cell(), &url_record) {
             return Ok(self.early_error_result(vm, dom_exception("AbortError", "Frame is nested too deeply")));
         }
