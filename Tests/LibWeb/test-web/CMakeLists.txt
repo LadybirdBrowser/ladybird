@@ -14,6 +14,10 @@ set(SOURCES
     main.cpp
 )
 
+if (NOT WIN32)
+    list(APPEND SOURCES StderrCapture.cpp)
+endif()
+
 add_executable(test-web ${SOURCES})
 target_compile_definitions(test-web PRIVATE HAS_PDFJS=$<BOOL:${PDFJS_FOUND}>)
 target_compile_definitions(test-web PRIVATE LADYBIRD_PYTHON_EXECUTABLE="${LADYBIRD_TEST_PYTHON}")
@@ -34,6 +38,10 @@ if (BUILD_TESTING)
         PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
     ladybird_python_test(test-pointer-input-reset.py
         PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web> TIMEOUT 240)
+    if (NOT WIN32)
+        ladybird_python_test(test-long-log-message.py
+            PYTHON_EXECUTABLE "${LADYBIRD_TEST_PYTHON}" ARGS $<TARGET_FILE:test-web>)
+    endif()
 
     add_test(
         NAME LibWeb

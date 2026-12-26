@@ -27,7 +27,7 @@ static ByteString format_elapsed_time(UnixDateTime run_start_time);
 static ByteString format_exit_status(Optional<int> exit_status);
 static bool is_crash_of_worker(WebView::ProcessType, Optional<int> exit_status);
 static bool is_crash_of_media_helper(WebView::ProcessType, Optional<int> exit_status);
-static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, bool drain_available, Function<void(StringView)> on_output);
+static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, Function<void(StringView)> on_output);
 static bool drain_capture_output(Core::File& file, bool drain_available, Function<void(StringView)> const& on_output);
 
 // Best-effort tee of a captured message to an original stdout/stderr.
@@ -37,8 +37,8 @@ void TestRunCapture::tee(TeeStream stream, StringView message)
         if (stream == TeeStream::StandardOutput)
             return Core::File::standard_output();
 #if !defined(AK_OS_WINDOWS)
-        if (m_stderr_capture.original_fd.has_value())
-            return Core::File::adopt_fd(*m_stderr_capture.original_fd, Core::File::OpenMode::Write, Core::File::ShouldCloseFileDescriptor::No);
+        if (m_stderr_capture)
+            return Core::File::adopt_fd(m_stderr_capture->original_fd(), Core::File::OpenMode::Write, Core::File::ShouldCloseFileDescriptor::No);
 #endif
         return Core::File::standard_error();
     }();
@@ -77,28 +77,7 @@ TestRunCapture::TestRunCapture()
     });
 
 #ifndef AK_OS_WINDOWS
-    auto dup_stderr_fd = MUST(Core::System::dup(STDERR_FILENO));
-    auto pipe_fds_ends = MUST(Core::System::pipe2(O_CLOEXEC));
-    Array<int, 2> pipe_fds { pipe_fds_ends[0].release(), pipe_fds_ends[1].release() };
-    auto read_fd = pipe_fds[0];
-    auto write_fd = pipe_fds[1];
-    auto current_flags = Core::System::fcntl(read_fd, F_GETFL);
-    if (!current_flags.is_error())
-        (void)Core::System::fcntl(read_fd, F_SETFL, current_flags.value() | O_NONBLOCK);
-
-    (void)fflush(stderr);
-    if (::dup2(write_fd, STDERR_FILENO) < 0) {
-        MUST(Core::System::close(read_fd));
-        MUST(Core::System::close(write_fd));
-        MUST(Core::System::close(dup_stderr_fd));
-        return;
-    }
-    MUST(Core::System::close(write_fd));
-
-    m_stderr_capture.original_fd = dup_stderr_fd;
-    m_stderr_capture.reader = MUST(Core::File::adopt_fd(read_fd, Core::File::OpenMode::Read));
-    int browser_pid = Core::System::getpid();
-    setup_capture_notifier(m_stderr_capture.notifier, *m_stderr_capture.reader, true, [this, browser_pid](StringView message) {
+    m_stderr_capture = StderrCapture::start([this, browser_pid = Core::System::getpid()](StringView message) {
         log_helper_message({ WebView::ProcessType::Browser, browser_pid }, TeeStream::StandardError, message);
     });
 #endif
@@ -212,7 +191,7 @@ void TestRunCapture::setup_output_capture_for_view(TestWebView& view, ViewOutput
     view_capture.web_content_pid = process->pid();
 
     if (output_capture.stdout_file) {
-        setup_capture_notifier(view_capture.stdout_notifier, *output_capture.stdout_file, false, [this, &view_capture](StringView message) {
+        setup_capture_notifier(view_capture.stdout_notifier, *output_capture.stdout_file, [this, &view_capture](StringView message) {
             if (Application::the().verbosity >= Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT)
                 tee(TeeStream::StandardOutput, message);
             view_capture.output.write(message);
@@ -220,7 +199,7 @@ void TestRunCapture::setup_output_capture_for_view(TestWebView& view, ViewOutput
     }
 
     if (output_capture.stderr_file) {
-        setup_capture_notifier(view_capture.stderr_notifier, *output_capture.stderr_file, false, [this, &view_capture](StringView message) {
+        setup_capture_notifier(view_capture.stderr_notifier, *output_capture.stderr_file, [this, &view_capture](StringView message) {
             if (Application::the().verbosity >= Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT)
                 tee(TeeStream::StandardError, message);
             view_capture.output.write(message);
@@ -273,26 +252,13 @@ bool TestRunCapture::write_helper_process_output()
 
 void TestRunCapture::restore_stderr()
 {
-    if (!m_stderr_capture.original_fd.has_value() || !m_stderr_capture.reader)
+#ifndef AK_OS_WINDOWS
+    if (!m_stderr_capture)
         return;
 
-    (void)fflush(stderr);
-    int browser_pid = Core::System::getpid();
-    (void)drain_capture_output(*m_stderr_capture.reader, true, [this, browser_pid](StringView message) {
-        log_helper_message({ WebView::ProcessType::Browser, browser_pid }, TeeStream::StandardError, message);
-    });
-#ifndef AK_OS_WINDOWS
-    auto original_stderr_fd = m_stderr_capture.original_fd.release_value();
-    (void)::dup2(original_stderr_fd, STDERR_FILENO);
-    MUST(Core::System::close(original_stderr_fd));
-#else
-    m_stderr_capture.original_fd.clear();
+    m_stderr_capture->stop();
+    m_stderr_capture = nullptr;
 #endif
-
-    if (m_stderr_capture.notifier)
-        m_stderr_capture.notifier->close();
-    m_stderr_capture.notifier = nullptr;
-    m_stderr_capture.reader = nullptr;
 }
 
 void TestRunCapture::setup_output_capture_for_helper_process(WebView::Process& process)
@@ -314,12 +280,12 @@ void TestRunCapture::setup_output_capture_for_helper_process(WebView::Process& p
     auto* helper_capture_ptr = helper_capture.ptr();
 
     if (output_capture.stdout_file) {
-        setup_capture_notifier(helper_capture->stdout_notifier, *output_capture.stdout_file, false, [this, capture = helper_capture_ptr](StringView message) {
+        setup_capture_notifier(helper_capture->stdout_notifier, *output_capture.stdout_file, [this, capture = helper_capture_ptr](StringView message) {
             log_helper_message({ capture->type, capture->pid }, TeeStream::StandardOutput, message);
         });
     }
     if (output_capture.stderr_file) {
-        setup_capture_notifier(helper_capture->stderr_notifier, *output_capture.stderr_file, false, [this, capture = helper_capture_ptr](StringView message) {
+        setup_capture_notifier(helper_capture->stderr_notifier, *output_capture.stderr_file, [this, capture = helper_capture_ptr](StringView message) {
             log_helper_message({ capture->type, capture->pid }, TeeStream::StandardError, message);
         });
     }
@@ -339,12 +305,12 @@ static ByteString format_elapsed_time(UnixDateTime run_start_time)
     return ByteString::formatted("{}.{:02}s", seconds, centiseconds);
 }
 
-static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, bool drain_available, Function<void(StringView)> on_output)
+static void setup_capture_notifier(RefPtr<Core::Notifier>& notifier, Core::File& file, Function<void(StringView)> on_output)
 {
     notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, file.handle(), Core::Notifier::Type::Read);
     auto* notifier_slot = &notifier;
-    notifier->on_activation = [&file, drain_available, on_output = move(on_output), notifier_slot]() mutable {
-        bool const reached_eof = drain_capture_output(file, drain_available, on_output);
+    notifier->on_activation = [&file, on_output = move(on_output), notifier_slot]() mutable {
+        bool const reached_eof = drain_capture_output(file, false, on_output);
         if (reached_eof && *notifier_slot)
             (*notifier_slot)->set_enabled(false);
     };
