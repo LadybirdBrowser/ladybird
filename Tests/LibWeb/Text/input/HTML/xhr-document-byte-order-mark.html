@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const html = '<!DOCTYPE html><meta charset="windows-1252"><body>é';
+        for (const encoding of ["none", "UTF-8", "UTF-16LE", "UTF-16BE"]) {
+            let bytes;
+            if (encoding.startsWith("UTF-16")) {
+                const source = "\uFEFF" + html;
+                bytes = new Uint8Array(source.length * 2);
+                const view = new DataView(bytes.buffer);
+                for (let i = 0; i < source.length; ++i)
+                    view.setUint16(i * 2, source.charCodeAt(i), encoding === "UTF-16LE");
+            } else {
+                bytes = new TextEncoder().encode(encoding === "none" ? html : "\uFEFF" + html);
+            }
+            for (const type of ["text/html", "text/html;charset=windows-1251"]) {
+                const url = URL.createObjectURL(new Blob([bytes], { type }));
+                const request = new XMLHttpRequest();
+                request.open("GET", url);
+                request.responseType = "document";
+                const loaded = new Promise(resolve => request.onload = resolve);
+                request.send();
+                await loaded;
+                const doc = request.response;
+                println(`${encoding} ${type}: ${doc.characterSet} ${doc.body.textContent}`);
+                URL.revokeObjectURL(url);
+            }
+        }
+        done();
+    });
+</script>
