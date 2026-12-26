@@ -4323,26 +4323,29 @@ pub extern "C" fn web_extensions_extension_did_change_placement(
     event: &FfiPlacementEvent,
 ) -> bool {
     abort_on_panic(|| {
+        let has_window_values = |id| {
+            extension
+                .action
+                .as_ref()
+                .is_some_and(|action| action.has_window_values(id))
+                || extension
+                    .sidebar
+                    .as_ref()
+                    .is_some_and(|sidebar| sidebar.has_window_values(id))
+        };
         let target = match event.kind {
             FfiPlacementEventKind::TabRemoved => sessions::Target::Tab(event.tab_id),
             FfiPlacementEventKind::WindowRemoved => {
                 if let Some(action) = &mut extension.action {
                     action.clear_window(event.window_id);
                 }
+                if let Some(sidebar) = &mut extension.sidebar {
+                    sidebar.clear_window(event.window_id);
+                }
                 sessions::Target::Window(event.window_id)
             }
-            FfiPlacementEventKind::TabDetached => {
-                return extension
-                    .action
-                    .as_ref()
-                    .is_some_and(|action| action.has_window_values(event.other_id));
-            }
-            FfiPlacementEventKind::TabActivated => {
-                return extension
-                    .action
-                    .as_ref()
-                    .is_some_and(|action| action.has_window_values(event.window_id));
-            }
+            FfiPlacementEventKind::TabDetached => return has_window_values(event.other_id),
+            FfiPlacementEventKind::TabActivated => return has_window_values(event.window_id),
             _ => return false,
         };
         if let Some(values) = &mut extension.tabs.session_values {
@@ -5169,6 +5172,7 @@ pub extern "C" fn web_extensions_extension_opens_sidebar_on_click(extension: &Ff
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
     extension: &FfiExtension,
+    model: &WindowModel,
     has_tab: bool,
     tab_id: u64,
     ctx: *mut c_void,
@@ -5188,9 +5192,10 @@ pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
         if !sidebar.enabled(tab) {
             return;
         }
-        let Some(path) = sidebar.path(tab) else { return };
-        let title = sidebar.shown_title(tab);
-        let icon = sidebar.icon(tab);
+        let target = action::Target::for_tab(tab, model);
+        let Some(path) = sidebar.path(target) else { return };
+        let title = sidebar.shown_title(target);
+        let icon = sidebar.icon(target);
         // SAFETY: The caller accepts the strings and pixels for the call.
         unsafe {
             on_state(
@@ -5307,13 +5312,14 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
             return;
         };
         let tab_id = has_tab.then_some(tab_id);
-        let resolved = state.resolved(action::Target::for_tab(tab_id, model));
+        let target = action::Target::for_tab(tab_id, model);
+        let resolved = state.resolved(target);
         let shown = state.shown(&resolved);
         let icon = resolved.icon;
         let opens_sidebar = extension
             .sidebar
             .as_ref()
-            .is_some_and(|sidebar| sidebar.open_on_click && sidebar.enabled(tab_id) && sidebar.path(tab_id).is_some());
+            .is_some_and(|sidebar| sidebar.open_on_click && sidebar.enabled(tab_id) && sidebar.path(target).is_some());
         let ffi_state = FfiActionState {
             title: FfiBytes::from_slice(shown.title.as_bytes()),
             badge_text: FfiBytes::from_slice(shown.badge_text.as_bytes()),

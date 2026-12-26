@@ -75,6 +75,22 @@ addEventListener("message", async event => {
             await check("isOpen", { windowId: "1" });
             await check("isOpen", { windowId: Number.MAX_SAFE_INTEGER + 1 });
             send({ result: [accepted, await api.getTitle({}), new URL(await api.getPanel({})).search] });
+        } else if (event.data === "window") {
+            await api.setTitle({ windowId, title: "Window" });
+            await api.setPanel({ windowId: browser.windows.WINDOW_ID_CURRENT, panel: "/panel.html?window" });
+            const panel = new URL(await api.getPanel({ tabId })).search;
+            send({
+                result: [
+                    await api.getTitle({ windowId }),
+                    await api.getTitle({ tabId }),
+                    await api.getTitle({}),
+                    panel,
+                ],
+            });
+        } else if (event.data === "clear window") {
+            await api.setTitle({ windowId, title: null });
+            await api.setPanel({ windowId, panel: null });
+            send({ result: [await api.getTitle({ tabId }), new URL(await api.getPanel({ windowId })).search] });
         } else if (event.data === "background") {
             command = undefined;
             send({ result: await browser.runtime.sendMessage("background") });
