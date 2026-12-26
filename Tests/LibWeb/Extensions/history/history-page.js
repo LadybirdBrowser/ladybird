@@ -17,4 +17,4 @@ addEventListener("message", async event => {
         parent.postMessage({ id, error: error.message }, "*");
     }
 });
-parent.postMessage({ ready: true }, "*");
+parent.postMessage({ ready: true, transitions: chrome.history?.TransitionType }, "*");

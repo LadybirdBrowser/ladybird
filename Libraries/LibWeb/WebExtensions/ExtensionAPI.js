@@ -3067,6 +3067,10 @@
     // A value that is an array holds only for that manifest version. Values the browser does not support are listed too,
     // as the other browser lists them.
     const schemaEnums = {
+        bookmarks: {
+            BookmarkTreeNodeUnmodifiable: ["managed"],
+            BookmarkTreeNodeType: ["bookmark", "folder", "separator"],
+        },
         browserSettings: {
             ImageAnimationBehavior: ["normal", "none", "once"],
             ContextMenuMouseEvent: ["mouseup", "mousedown"],
@@ -3141,6 +3145,21 @@
             RunAt: ["document_start", "document_end", "document_idle"],
             ExecutionWorld: ["ISOLATED", "MAIN"],
             CSSOrigin: ["user", "author"],
+        },
+        history: {
+            TransitionType: [
+                "link",
+                "typed",
+                "auto_bookmark",
+                "auto_subframe",
+                "manual_subframe",
+                "generated",
+                "auto_toplevel",
+                "form_submit",
+                "reload",
+                "keyword",
+                "keyword_generated",
+            ],
         },
         idle: {
             IdleState: ["active", "idle"],
