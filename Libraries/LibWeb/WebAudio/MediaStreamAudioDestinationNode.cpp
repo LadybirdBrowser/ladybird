@@ -7,6 +7,7 @@
 #include <AK/AtomicRefCounted.h>
 #include <LibAudio/SpscAudioFrameRing.h>
 #include <LibCore/EventLoop.h>
+#include <LibGC/WeakInlines.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/WebAudio/RustFFI.h>
@@ -72,10 +73,14 @@ RustFFI::FfiSharedCppObject web_audio_media_destination_create_state(MediaCaptur
     auto ring = adopt_ref(*new Audio::SpscAudioFrameRing(ring_capacity_in_frames, channel_count));
     auto shared_state = adopt_ref(*new MediaStreamDestinationSharedState(move(ring)));
 
-    // The drain callback runs (and is later cleared) exclusively on the control thread; it is
-    // the only place a GC root crosses into the shared state, so the render thread never
-    // touches GC-managed memory.
-    shared_state->drain = [track = GC::make_root(*track), ring = shared_state->ring, sample_rate, chunk = Vector<float>(), next_captured_at = Optional<MonotonicTime>()]() mutable {
+    // The drain callback runs (and is later cleared) exclusively on the control thread, so the render thread never
+    // touches GC-managed memory. It holds the track weakly, as the node keeps the track alive: a root would keep alive
+    // all that the track's listeners reach, which can be the node, whose finalizer clears the callback.
+    shared_state->drain = [weak_track = GC::Weak<MediaCapture::MediaStreamTrack> { track }, ring = shared_state->ring, sample_rate, chunk = Vector<float>(), next_captured_at = Optional<MonotonicTime>()]() mutable {
+        auto track = weak_track.ptr();
+        if (!track)
+            return;
+
         // The render thread doesn't say when it rendered what is in the ring, and renders ahead in bursts. So the audio
         // is timed on from when it was first drained, by how much of it there has been, and timed anew when it gets
         // further ahead of now than a burst would take it. Rendering ahead never puts the audio behind, so audio that
