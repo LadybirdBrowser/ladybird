@@ -46,6 +46,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
     fn web_css_sheet_state_external_memory_size(companion: *const c_void) -> usize;
+    fn web_css_sheet_state_in_quirks_mode(companion: *const c_void) -> bool;
     fn web_css_sheet_state_parse_rule(companion: *const c_void, rule: usize) -> *const c_void;
     fn web_css_sheet_state_parse_rules(companion: *const c_void, text: usize) -> *const c_void;
 }
@@ -121,6 +122,16 @@ impl CSSStyleSheet {
 
     fn companion(&self) -> *const c_void {
         self.native().companion()
+    }
+
+    pub(crate) fn in_quirks_mode(&self) -> bool {
+        let companion = self.companion();
+        // NB: Shared stylesheet contents have no associated parsing document.
+        if companion.is_null() {
+            return false;
+        }
+        // SAFETY: The sheet keeps its state alive.
+        unsafe { web_css_sheet_state_in_quirks_mode(companion) }
     }
 
     /// The list of the rules, which the first call creates.
