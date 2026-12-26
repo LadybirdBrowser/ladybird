@@ -49,6 +49,13 @@
         await check("extra highlight argument", "highlight", { tabs: 0 }, {});
         await check("highlight with null callback", "highlight", { tabs: 0 }, null);
 
+        await check("extra reload argument", "reload", id, {}, false);
+        await check("misspelled bypassCache", "reload", id, { bypasscache: true });
+        await check("Map as reload properties", "reload", id, new Map());
+        await check("extra zoom argument", "setZoom", id, 1, {});
+        await check("extra settings argument", "setZoomSettings", id, {}, false);
+        await check("Map as zoom settings", "setZoomSettings", id, new Map());
+
         await check("get with null callback", "get", id, null);
         await check("query with null callback", "query", {}, null);
         await check("extra getCurrent argument", "getCurrent", {});
