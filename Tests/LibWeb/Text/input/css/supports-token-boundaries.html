@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<style id="rules"></style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rules = document.getElementById("rules");
+        const target = document.getElementById("target");
+        for (const condition of [
+            "(width:1/**/px)",
+            "(display:bl/*split*/ock)",
+            "(transition-duration:1/**/s)",
+            "(transform:scale/**/(1))",
+            "(padding:1px/**/2px)",
+            "(width: /**/1px/**/)",
+            "(/**/color: red)",
+            "selector(span/**/div)",
+            "selector(.ab/**/cd)",
+            "selector(:first-/**/child)",
+            "selector(:nth-child/**/(2))",
+            "selector(a/**/.active)",
+            "selector(/**/div/**/)",
+        ]) {
+            rules.textContent = `@supports ${condition} { #target { --matches: yes } }`;
+            const matches = getComputedStyle(target).getPropertyValue("--matches") === "yes";
+            println(`${condition}: ${CSS.supports(condition)}, ${matches}, ${rules.sheet.cssRules[0].conditionText}`);
+        }
+
+        for (const declaration of ["width:1/**/px", "color:r/**/ed", "color:/**/red"]) {
+            println(`${declaration}: ${CSS.supports(declaration)}`);
+        }
+    });
+</script>
