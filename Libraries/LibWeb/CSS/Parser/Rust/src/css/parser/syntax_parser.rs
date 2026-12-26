@@ -4506,7 +4506,7 @@ mod tests {
         let source = utf16(
             "COLOR: red !important; --custom: token stream; unknown-property: 1px; -webkit-unknown: 2px; \
              -webkit-box-orient: horizontal; -webkit-box-orient: vertical; -webkit-box-orient: invalid; color: nonsense; \
-             @media all { width: 99px; } .内側 { height: 99px; } --名前: '😀'; color: blue; width: calc(1px + 2px);",
+             @media all { width: 99px; } .内側 { height: 99px; }; --名前: '😀'; color: blue; width: calc(1px + 2px);",
         );
         let parse = super::parse_shared_block(
             crate::css::css_tokenizer::TokenizerInput::Utf16(&source),
