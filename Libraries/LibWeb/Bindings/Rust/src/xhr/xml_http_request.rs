@@ -1027,9 +1027,13 @@ impl XMLHttpRequest {
 
         // NB: LibWeb creates and parses the document in steps 5 to 11.
         let final_mime = Utf16String::from_utf8(&final_mime.serialize());
-        let final_encoding = self.final_encoding();
-        let final_encoding_name = final_encoding.map_or("", Encoding::name);
         let received_bytes = self.received_bytes.borrow().clone();
+        let mut final_encoding = self.final_encoding().map(Encoding::name);
+        if final_mime_is_html {
+            // INTEROP: The document's encoding follows the BOM even when the response specifies a charset.
+            final_encoding = libweb_rust::encoding_detection::run_bom_sniff(&received_bytes).or(final_encoding);
+        }
+        let final_encoding_name = final_encoding.unwrap_or_default();
         // SAFETY: The settings object and the response are live, and the bytes, the MIME type and the encoding are lent
         //         for the call. LibWeb returns null or a live Document.
         let document = unsafe {
