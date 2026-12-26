@@ -2516,6 +2516,9 @@ fn append_collected_descriptor(descriptors: &mut Vec<DescriptorData>, descriptor
     if let Some(index) = descriptors.iter().position(|existing| {
         existing.id == descriptor.id && (descriptor.id != CUSTOM_DESCRIPTOR_ID || existing.name == descriptor.name)
     }) {
+        if descriptors[index].important && !descriptor.important {
+            return;
+        }
         descriptors.remove(index);
     }
     descriptors.push(descriptor);
@@ -2558,6 +2561,7 @@ fn collect_descriptors<'a>(
                     &mut descriptors,
                     DescriptorData {
                         id: longhand.descriptor_id,
+                        important: declaration.important,
                         name: CssString::from_utf16(&longhand.name.encode_utf16().collect::<Vec<_>>()),
                         value: values.as_slice()[index].clone().into_arc(),
                     },
@@ -2569,6 +2573,7 @@ fn collect_descriptors<'a>(
             &mut descriptors,
             DescriptorData {
                 id: descriptor.id,
+                important: declaration.important,
                 name: CssString::from_utf16(declaration.name().as_ref()),
                 value: descriptor.value,
             },
@@ -3284,7 +3289,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             value_source_offset: 0,
             value_source_length: 0,
             is_property: false,
-            important: false,
+            important: descriptor.important,
             start_line: 0,
             start_column: 0,
             preserve_source_text: false,
