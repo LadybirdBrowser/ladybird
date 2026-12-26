@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::is_extension_scheme;
-use regex::bytes::{Regex, RegexBuilder};
+use regex::bytes::{Captures, Regex, RegexBuilder};
 use serde_json::{Value, json};
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
@@ -366,7 +366,43 @@ enum Kind {
     Headers,
 }
 
-fn validate_action(action: &Value) -> Result<Kind, String> {
+// Firefox uses the substitution as the whole destination URL, even for an unanchored
+// match. A backslash quotes another backslash or introduces a single capture number.
+// With no captures, check the template when installing the rule.
+fn expand_substitution(template: &str, captures: Option<&Captures<'_>>) -> Option<String> {
+    const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
+
+    if template.len() > MAX_URL_LENGTH {
+        return None;
+    }
+    let mut result = String::new();
+    let mut chars = template.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            result.push(ch);
+        } else {
+            match chars.next()? {
+                '\\' => result.push('\\'),
+                digit @ '0'..='9' => {
+                    let index = digit as usize - '0' as usize;
+                    if let Some(group) = captures.and_then(|captures| captures.get(index)) {
+                        if result.len() + group.len() > MAX_URL_LENGTH {
+                            return None;
+                        }
+                        result.push_str(std::str::from_utf8(group.as_bytes()).ok()?);
+                    }
+                }
+                _ => return None,
+            }
+        }
+        if result.len() > MAX_URL_LENGTH {
+            return None;
+        }
+    }
+    Some(result)
+}
+
+fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
     let request = array(action, "requestHeaders")?;
     let response = array(action, "responseHeaders")?;
     validate_headers(request)?;
@@ -377,24 +413,32 @@ fn validate_action(action: &Value) -> Result<Kind, String> {
         Some("upgradeScheme") => Ok(Kind::Upgrade),
         Some("redirect") => {
             let redirect = &action["redirect"];
-            // FIXME: Support redirect.transform and regex substitutions.
-            if !redirect["transform"].is_null() || !redirect["regexSubstitution"].is_null() {
+            // FIXME: Support redirect.transform.
+            if !redirect["transform"].is_null() {
                 return Err("Unsupported redirect".into());
             }
-            match (&redirect["extensionPath"], &redirect["url"]) {
-                (Value::String(path), Value::Null) => {
+            match (&redirect["extensionPath"], &redirect["url"], &redirect["regexSubstitution"]) {
+                (Value::String(path), Value::Null, Value::Null) => {
                     if !path.starts_with('/') {
                         return Err("redirect.extensionPath should start with a '/'".into());
                     }
                 }
-                (Value::Null, Value::String(text)) => {
+                (Value::Null, Value::String(text), Value::Null) => {
                     if !parse_url(text).is_some_and(|url| {
                         matches!(url.scheme(), "http" | "https" | "ws" | "wss") || is_extension_scheme(url.scheme())
                     }) {
                         return Err("Invalid redirect URL".into());
                     }
                 }
-                (Value::Null, Value::Null) => return Err("A redirect rule must have a non-empty action.redirect object".into()),
+                (Value::Null, Value::Null, Value::String(template)) => {
+                    if condition["regexFilter"].is_null() {
+                        return Err("regexSubstitution requires a regexFilter".into());
+                    }
+                    if expand_substitution(template, None).is_none() {
+                        return Err("Invalid regexSubstitution".into());
+                    }
+                }
+                (Value::Null, Value::Null, Value::Null) => return Err("A redirect rule must have a non-empty action.redirect object".into()),
                 _ => return Err("redirect.url, redirect.extensionPath, redirect.transform and redirect.regexSubstitution are mutually exclusive".into()),
             }
             Ok(Kind::Redirect)
@@ -576,8 +620,8 @@ impl Rule {
         }
         let priority = positive(&raw["priority"])?;
         validate_condition(&raw["condition"], session)?;
-        let kind = validate_action(&raw["action"])?;
         let condition = &raw["condition"];
+        let kind = validate_action(&raw["action"], condition)?;
         let regex = match &condition["regexFilter"] {
             Value::Null => None,
             Value::String(pattern) => Some(
@@ -593,6 +637,25 @@ impl Rule {
             raw,
             regex,
         })
+    }
+
+    fn redirect_target(&self, request: &Request) -> Option<String> {
+        let redirect = &self.raw["action"]["redirect"];
+        if let Some(template) = redirect["regexSubstitution"].as_str() {
+            let captures = self.regex.as_ref()?.captures(request.url.as_str().as_bytes())?;
+            let target = expand_substitution(template, Some(&captures))?;
+            // Only extensionPath is relative to the extension root. An invalid result
+            // leaves the original request alone.
+            let url = parse_url(&target)?;
+            if matches!(url.scheme(), "http" | "https") || is_extension_scheme(url.scheme()) {
+                return Some(target);
+            }
+            return None;
+        }
+        redirect["url"]
+            .as_str()
+            .or_else(|| redirect["extensionPath"].as_str())
+            .map(str::to_owned)
     }
 
     fn as_api_rule(&self) -> Value {
@@ -942,17 +1005,14 @@ impl Rules {
                     result.action = Some(Action::Redirect(url.as_str().to_owned()));
                 }
                 Kind::Redirect if can_modify && request.kind != "websocket" && result.action.is_none() => {
-                    let redirect = &rule.raw["action"]["redirect"];
-                    let target = redirect["url"]
-                        .as_str()
-                        .or_else(|| redirect["extensionPath"].as_str())
-                        .unwrap();
-                    if parse_url(target).is_some_and(|url| url.as_str() == request.url.as_str()) {
-                        // A redirect wins over every extension's header rules even when the URL stays the same.
-                        result.headers = None;
-                        result.changed = false;
-                    } else {
-                        result.action = Some(Action::Redirect(target.to_owned()));
+                    if let Some(target) = rule.redirect_target(request) {
+                        if parse_url(&target).is_some_and(|url| url.as_str() == request.url.as_str()) {
+                            // A redirect wins over every extension's header rules even when the URL stays the same.
+                            result.headers = None;
+                            result.changed = false;
+                        } else {
+                            result.action = Some(Action::Redirect(target));
+                        }
                     }
                 }
                 _ => (),
