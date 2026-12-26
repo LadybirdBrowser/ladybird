@@ -592,11 +592,18 @@ void hub_extension_action_clicked(View* view, Arguments::ExtensionActionClicked&
         dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 
+void hub_view_tab_menu_items(View* view, void* reply)
+{
+    if (!view)
+        return respond(reply, Vector<WebView::ExtensionMenu> {});
+    return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view));
+}
+
 void hub_extension_button_menu_items(View* view, Arguments::ExtensionButtonMenuItems& arguments, void* reply)
 {
     if (!view)
         return respond(reply, Vector<WebView::ExtensionMenu> {});
-    return respond(reply, WebView::ExtensionMenus::button_menu_for(*view, arguments.extension_id));
+    return respond(reply, WebView::ExtensionMenus::tab_menu_for(*view, arguments.extension_id));
 }
 
 void hub_open_extension_options_page(View* view, Arguments::OpenExtensionOptionsPage& arguments)

@@ -23,6 +23,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeStyle.h>
+#include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
@@ -616,6 +617,9 @@ void Tab::create_tab_context_menu()
             unload_tab_action->setText("&Unload This and 1 Other Tab from the Same Site");
         else
             unload_tab_action->setText(QString("&Unload This and %1 Other Tabs from the Same Site").arg(other_tab_count));
+
+        if (is_loaded())
+            add_extension_menus(*m_context_menu, view(), ExtensionMenuLocation::Tab, HubConnection::the().view_tab_menu_items(view().view_id()));
     });
 }
 

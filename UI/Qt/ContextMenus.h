@@ -18,8 +18,13 @@ class WebContentView;
 // Makes the menu for what the user asked a context menu on in a view.
 QMenu& create_context_menu(WebContentView&, WebView::ContextMenuRequest const&);
 
+enum class ExtensionMenuLocation {
+    Page,
+    Button,
+    Tab,
+};
+
 // Include the extensions' items and keep them up to date while the menu is open.
-// A request ID of zero is for the menu of a toolbar button.
-void add_extension_menus(QMenu&, RemoteView&, u64 request_id, Vector<WebView::ExtensionMenu> const&);
+void add_extension_menus(QMenu&, RemoteView&, ExtensionMenuLocation, Vector<WebView::ExtensionMenu> const&, u64 request_id = 0);
 
 }

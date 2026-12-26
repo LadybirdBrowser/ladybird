@@ -35,6 +35,13 @@ const commands = {
         await create({ id: "off", title: "Off", enabled: false, contexts: ["action"] });
         await create({ id: "hidden", title: "Hidden", visible: false, contexts: ["action"] });
         await create({ id: "page", title: "Page", contexts: ["page"] });
+        await create({ id: "tab", title: "This tab", contexts: ["tab"] });
+        await create({
+            id: "other",
+            title: "Other site",
+            contexts: ["tab"],
+            documentUrlPatterns: ["https://other.example/*"],
+        });
         await create({ id: "all", title: "All", contexts: ["all"] });
         await create({ id: "browser-action", title: "Browser action", contexts: ["browser_action"] });
         await create({ id: "seventh", title: "Seventh", contexts: ["action"] });

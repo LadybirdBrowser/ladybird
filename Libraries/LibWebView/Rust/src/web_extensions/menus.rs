@@ -78,18 +78,20 @@ const ALL_CONTEXTS: u16 = (1 << 8) - 1;
 /// depends on the manifest, see ExtensionMenus::new().
 const BUTTON_CONTEXT: u16 = 1 << 8;
 
+/// The menu of a tab in the tab strip. "all" does not include this context.
+const TAB_CONTEXT: u16 = 1 << 9;
+
 /// The most top-level items of the extension that the menu of its toolbar button shows, as other browsers show.
 const MAX_BUTTON_TOP_LEVEL_ITEMS: usize = 6;
 
 /// The contexts that the other browser takes, but that no menu of this browser is for, so an item for them alone is
 /// never shown.
-const OTHER_CONTEXTS: [&str; 8] = [
+const OTHER_CONTEXTS: [&str; 7] = [
     "action",
     "bookmark",
     "browser_action",
     "page_action",
     "password",
-    "tab",
     "tools_menu",
     "launcher",
 ];
@@ -112,12 +114,18 @@ struct Item {
     onclick_document: Option<DocumentKey>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MenuLocation {
+    #[default]
+    Page,
+    Button,
+    Tab,
+}
+
 /// What a context menu is for, as the Hub knows it.
 #[derive(Debug, Default)]
 pub struct MenuContext<'a> {
-    /// Whether the menu is that of the extension's toolbar button, for the tab that shows the page, rather than one of
-    /// the page.
-    pub for_button: bool,
+    pub location: MenuLocation,
     pub page_url: &'a str,
     /// The URL of the document in a frame that the menu is for, and the ID of the frame. The menu of the page itself
     /// has none, and frame ID 0.
@@ -143,8 +151,10 @@ pub struct PageAccess {
 
 impl MenuContext<'_> {
     fn contexts(&self) -> u16 {
-        if self.for_button {
-            return BUTTON_CONTEXT;
+        match self.location {
+            MenuLocation::Button => return BUTTON_CONTEXT,
+            MenuLocation::Tab => return TAB_CONTEXT,
+            MenuLocation::Page => {}
         }
         let bit = |name: &str| {
             CONTEXTS
@@ -177,15 +187,15 @@ impl MenuContext<'_> {
 
     // Both onShown and onClicked describe the menu, but only a click can grant activeTab access.
     fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess) {
-        // NB: The menu of the toolbar button is for no document of the page.
-        if !self.for_button {
+        // NB: The toolbar button and the tab strip are outside the document.
+        if self.location == MenuLocation::Page {
             info.insert("viewType".to_owned(), json!("tab"));
         }
         if let Some(media_type) = self.media_type {
             info.insert("mediaType".to_owned(), json!(media_type));
         }
         info.insert("editable".to_owned(), json!(self.editable));
-        if !self.for_button {
+        if self.location == MenuLocation::Page {
             info.insert("frameId".to_owned(), json!(self.frame_id));
         }
         if access.page {
@@ -373,6 +383,8 @@ impl ExtensionMenus {
                     item.contexts |= ALL_CONTEXTS | BUTTON_CONTEXT;
                 } else if name == self.button_context {
                     item.contexts |= BUTTON_CONTEXT;
+                } else if name == "tab" {
+                    item.contexts |= TAB_CONTEXT;
                 } else if let Some((_, bit)) = CONTEXTS.iter().find(|(context, _)| *context == name) {
                     item.contexts |= bit;
                 } else if !OTHER_CONTEXTS.contains(&name) {
@@ -597,7 +609,7 @@ impl ExtensionMenus {
         while let Some(index) = stack.pop() {
             let item = &self.items[index];
             if shows(item) {
-                if context.for_button && item.parent.is_none() {
+                if context.location == MenuLocation::Button && item.parent.is_none() {
                     if shown_top_level_items == MAX_BUTTON_TOP_LEVEL_ITEMS {
                         continue;
                     }
@@ -645,16 +657,18 @@ impl ExtensionMenus {
     pub fn shown_info(&self, context: &MenuContext, items: &Value, access: PageAccess) -> Value {
         let mask = context.contexts();
         let mut contexts = Vec::new();
-        if context.for_button {
-            contexts.push(self.button_context);
-        } else {
-            for (name, bit) in CONTEXTS {
-                if mask & bit != 0 {
-                    contexts.push(name);
+        match context.location {
+            MenuLocation::Tab => contexts.push("tab"),
+            MenuLocation::Button => contexts.extend([self.button_context, "all"]),
+            MenuLocation::Page => {
+                for (name, bit) in CONTEXTS {
+                    if mask & bit != 0 {
+                        contexts.push(name);
+                    }
                 }
+                contexts.push("all");
             }
         }
-        contexts.push("all");
         let ids: Vec<_> = items.as_array().into_iter().flatten().map(|item| &item["id"]).collect();
         let mut info = Map::new();
         info.insert("menuIds".to_owned(), json!(ids));
@@ -728,7 +742,7 @@ mod tests {
     }
 
     const PAGE: MenuContext = MenuContext {
-        for_button: false,
+        location: MenuLocation::Page,
         page_url: "https://a.example/",
         frame_url: None,
         frame_id: 0,
@@ -756,7 +770,7 @@ mod tests {
     #[test]
     fn the_menu_of_the_toolbar_button_shows_its_own_items_and_at_most_six_at_the_top() {
         let button = MenuContext {
-            for_button: true,
+            location: MenuLocation::Button,
             ..PAGE
         };
         let mut menus = ExtensionMenus::new("browser_action", "");

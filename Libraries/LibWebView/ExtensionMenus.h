@@ -27,9 +27,8 @@ void page_will_request_context_menu(ViewImplementation&, WebContentPage const&, 
 // from the page that the request for it went to, and without that page extensions do not see it.
 Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&, Optional<String> const& selected_text, Optional<Web::PageId> selection_page);
 
-// The items of the extension that the menu of its toolbar button in the window of the tab of the view shows, after the
-// items of the browser, which the view keeps as those of its last context menu.
-WEBVIEW_API Vector<ExtensionMenu> button_menu_for(ViewImplementation&, StringView extension_id);
+// The items for the menu of the tab itself or, given an extension ID, of its toolbar button.
+WEBVIEW_API Vector<ExtensionMenu> tab_menu_for(ViewImplementation&, Optional<StringView> button_of = {});
 
 // Rebuild the extension's part of an open menu for menus.refresh().
 void refresh(Extension const&);
@@ -38,12 +37,12 @@ void refresh(Extension const&);
 // Web::UIEvents::KeyModifier, which fires menus.onClicked in the pages of its extension.
 WEBVIEW_API void click(ViewImplementation&, u64 item_id, u32 modifiers);
 
-// The UI dismissed the menu. A request ID of zero is for the menu of a toolbar button.
+// The UI dismissed the menu. A request ID of zero is for a menu outside the page.
 WEBVIEW_API void hide(ViewImplementation const&, Optional<u64> request_id = {});
 
 // What the test of the tab asked for: the items for a context menu for the context as JSON, of the menu of the toolbar
-// button of the extension that a context {"buttonOf": ID} names, or of the last menu for the empty string, and a click
-// on one of them.
+// button of the extension that a context {"buttonOf": ID} names, of the tab for {"tabMenu": true}, or of the last
+// menu for the empty string, and a click on one of them.
 String items_for_testing(ViewImplementation&, StringView context_json);
 String click_for_testing(ViewImplementation&, StringView item_id_and_modifiers);
 

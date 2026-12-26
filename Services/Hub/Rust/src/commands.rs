@@ -398,6 +398,14 @@ impl Handler for Rc<Service> {
         Ok(message.apply(view))
     }
 
+    fn view_tab_menu_items(
+        &mut self,
+        message: messages::ViewTabMenuItems,
+    ) -> Result<messages::ViewTabMenuItemsResponse, Misbehavior> {
+        let view = self.browser.tab(message.view_id);
+        Ok(message.apply(view))
+    }
+
     fn view_session_history_snapshot(
         &mut self,
         message: messages::ViewSessionHistorySnapshot,

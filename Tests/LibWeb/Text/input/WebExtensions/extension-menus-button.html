@@ -31,7 +31,7 @@
                 return all;
             };
             const click = async (all, title, modifiers = 0) => {
-                const item = all.find(item => item.title === title);
+                const item = all.find(item => item.extension === id && item.title === title);
                 const answer = await internals.extensionMenuItemClickForTesting(item.id, modifiers);
                 println(`click ${title}: "${answer}"`);
                 const { clicked, tabIsNumber } = await nextMessage(message => message.clicked !== undefined);
@@ -56,6 +56,8 @@
             // NB: The modifiers are Alt, Shift and Super, which name the same keys on every platform.
             await click(button, "Second", 1 | 4 | 8);
             await click(await items("button after clicks", { buttonOf: id }), "Child");
+            // The context menu of a tab does not include items registered for "page" or "all".
+            await click(await items("tab", { tabMenu: true }), "This tab");
             await items("button before update", { buttonOf: id });
             await run("update");
             await items("before refresh");

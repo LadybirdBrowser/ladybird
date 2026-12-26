@@ -32,7 +32,7 @@ use super::history;
 use super::installed::InstallPrompt;
 use super::management;
 use super::manifest::{ContentScriptWorld, RunAt};
-use super::menus::{ExtensionMenus, MenuContext, PageAccess};
+use super::menus::{ExtensionMenus, MenuContext, MenuLocation, PageAccess};
 use super::parse_url;
 use super::permission_text;
 use super::permissions;
@@ -1623,7 +1623,11 @@ const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
 fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
     let string = |key: &str| json.get(key).and_then(Value::as_str);
     Some(MenuContext {
-        for_button: json.get("button").and_then(Value::as_bool).unwrap_or(false),
+        location: match string("location") {
+            Some("button") => MenuLocation::Button,
+            Some("tab") => MenuLocation::Tab,
+            _ => MenuLocation::Page,
+        },
         page_url: string("pageUrl")?,
         frame_url: string("frameUrl"),
         frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),
@@ -1700,7 +1704,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
             .and_then(|json| {
                 let menus = extension.menus.as_ref()?;
                 let context = menu_context(&json)?;
-                if !context.for_button && !offers_items_on(extension, context.page_url) {
+                if context.location == MenuLocation::Page && !offers_items_on(extension, context.page_url) {
                     return None;
                 }
                 let items = menus.shown_items(&context);
@@ -1750,7 +1754,7 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         let Some(context) = menu_context(&json) else {
             return;
         };
-        if !context.for_button && !offers_items_on(extension, context.page_url) {
+        if context.location == MenuLocation::Page && !offers_items_on(extension, context.page_url) {
             return;
         }
         if !extension
