@@ -18,6 +18,20 @@ optional callback: Optional callback
 extra argument: rejected
 toolbar: News, Other, Optional callback, Optional callback
 folder: First, Home, Nested
+updated: New title, https://updated.test/path#part, same id and date: true
+onChanged: {"title":"New title"}
+onChanged: {"url":"https://updated.test/path#part"}
+cleared title: "", kept URL: true
+onChanged: {"title":""}
+renamed folder: Articles, onChanged: {"title":"Articles"}
+missing item: rejected
+root folder: rejected
+URL for folder: rejected
+bad URL: rejected
+empty changes: rejected
+unexpected change: rejected
+unchanged after invalid updates: true
+redundant update: false
 created folder "Last" at 0, matching event: true, stored: true
 folder depth limit: rejected
 bookmark depth limit: rejected

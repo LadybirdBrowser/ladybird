@@ -93,8 +93,38 @@ static Optional<size_t> folder_depth(ReadonlySpan<BookmarkItem> items, StringVie
     return {};
 }
 
+static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObject const& edit)
+{
+    auto id = edit.get_string("id"sv).value_or({});
+    auto item = store.find_item_by_id(id);
+    if (!item.has_value())
+        return "Bookmark not found"_string;
+    auto title = edit.get_string("title"sv).copy();
+    auto text = edit.get_string("url"sv);
+    if (item->is_folder()) {
+        if (text.has_value())
+            return "Cannot give a bookmark folder a URL"_string;
+        store.edit_folder(id, move(title));
+    } else {
+        auto const& bookmark = item->bookmark();
+        auto url = bookmark.url;
+        if (text.has_value()) {
+            auto parsed = URL::Parser::basic_parse(*text);
+            if (!parsed.has_value())
+                return "Invalid bookmark URL"_string;
+            url = parsed.release_value();
+        }
+        if (!title.has_value())
+            title = bookmark.title;
+        store.edit_bookmark(id, move(url), move(title), {});
+    }
+    return edited_item(store, id);
+}
+
 static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
 {
+    if (edit.get_string("operation"sv) == "update"sv)
+        return update_bookmark(store, edit);
     if (edit.get_string("operation"sv) != "create"sv)
         return "Unknown bookmark operation"_string;
     // The parent could have disappeared by the time the UI gets the request. Do not fall back to the toolbar.
