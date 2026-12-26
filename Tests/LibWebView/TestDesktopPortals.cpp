@@ -498,6 +498,8 @@ TEST_CASE(a_session_the_portal_ends_reports_an_error_and_its_watchers_get_the_ne
     StandInPortal portal;
     auto provider = MUST(WebView::GeolocationProviderPortal::create());
 
+    Vector<bool> prompt_changes;
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompt_changes.append(is_asking_user); };
     size_t positions = 0;
     Optional<Core::GeolocationError> error;
     EXPECT(!provider->start_watching_position([&](auto) { ++positions; }, [&](auto failure) { error = failure; }).is_error());
@@ -508,6 +510,8 @@ TEST_CASE(a_session_the_portal_ends_reports_an_error_and_its_watchers_get_the_ne
     EXPECT_EQ(error->type, Core::GeolocationError::Type::PositionUnavailable);
     EXPECT_EQ(portal.sessions_created, 2u);
     EXPECT_EQ(portal.sessions_closed, 0u);
+    // The user answers only once, however many sessions start.
+    EXPECT_EQ(prompt_changes, (Vector { true, false }));
 }
 
 TEST_CASE(a_session_the_portal_ends_before_any_position_is_not_started_again_right_away)
@@ -613,11 +617,14 @@ TEST_CASE(giving_up_while_the_portal_asks_the_user_closes_the_request)
     portal.answers_start = false;
     auto provider = MUST(WebView::GeolocationProviderPortal::create());
 
+    Optional<bool> is_asking_user;
+    provider->on_system_prompt_change = [&](bool is_asking) { is_asking_user = is_asking; };
     auto request = provider->request_current_position([](auto) { FAIL("unexpected position"); }, [](auto) { FAIL("unexpected error"); });
     EXPECT(!request.is_error());
-    EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty(); }));
+    EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty() && is_asking_user == true; }));
 
     provider->cancel_current_position_request(request.value());
+    EXPECT(is_asking_user == false);
     EXPECT(spin_until([&] { return portal.requests_closed == 1 && portal.sessions_closed == 1; }));
 }
 

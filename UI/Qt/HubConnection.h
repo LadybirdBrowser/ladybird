@@ -14,6 +14,7 @@
 #include <LibURL/URL.h>
 #include <LibWebView/GamepadSource.h>
 #include <LibWebView/SpellChecker.h>
+#include <UI/Qt/SystemPrompt.h>
 
 namespace Ladybird {
 
@@ -60,7 +61,11 @@ private:
     u64 m_next_request_id { 1 };
     HashMap<u64, Function<void(RequestResponse)>> m_requests;
     HashMap<u64, Function<void(ByteString)>> m_platform_features_description_requests;
+    // Exists while the system asks the user if the browser may have the location. The provider can still end it as it
+    // goes away.
+    OwnPtr<SystemPrompt> m_geolocation_prompt;
     OwnPtr<Core::GeolocationProvider> m_geolocation_provider;
+    Vector<NonnullOwnPtr<SystemPrompt>> m_system_prompts_of_hub;
     HashMap<u64, Core::GeolocationProvider::RequestId> m_geolocation_requests;
     HashMap<u64, Core::GeolocationProvider::WatchId> m_geolocation_watches;
     HashMap<u64, WebView::Translator::SessionId> m_translator_sessions;
@@ -125,6 +130,8 @@ private:
     virtual void translator_close_session(u64 session_id) override;
     virtual void translator_translate(u64 request_id, u64 session_id, Web::TranslationUnit unit) override;
     virtual void translator_open_language_download_settings() override;
+    virtual void system_prompt_did_open() override;
+    virtual void system_prompt_did_close() override;
     virtual void capture_request_authorization(WebView::CaptureDevice device) override;
     virtual void default_browser_make_default() override;
     virtual void gamepad_start(bool ignore_system_gamepads) override;

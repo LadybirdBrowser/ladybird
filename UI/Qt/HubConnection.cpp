@@ -721,6 +721,9 @@ Core::GeolocationProvider* HubConnection::ensure_geolocation_provider()
     m_geolocation_provider->on_authorization_change = [this] {
         async_geolocation_authorization_changed(m_geolocation_provider->authorization());
     };
+    m_geolocation_provider->on_system_prompt_change = [this](bool is_asking_user) {
+        m_geolocation_prompt = is_asking_user ? make<SystemPrompt>() : OwnPtr<SystemPrompt> {};
+    };
     async_geolocation_authorization_changed(m_geolocation_provider->authorization());
     return m_geolocation_provider.ptr();
 }
@@ -856,9 +859,24 @@ void HubConnection::capture_request_authorization(WebView::CaptureDevice device)
         async_capture_authorization_changed(device, WebView::CaptureAuthorization::Authorized);
         return;
     }
-    authorizer->request_authorization(device, [this, device](WebView::CaptureAuthorization authorization) {
+    OwnPtr<SystemPrompt> prompt;
+    if (authorizer->authorization(device) == WebView::CaptureAuthorization::NotDetermined)
+        prompt = make<SystemPrompt>();
+    authorizer->request_authorization(device, [this, device, prompt = move(prompt)](WebView::CaptureAuthorization authorization) mutable {
+        prompt = nullptr;
         async_capture_authorization_changed(device, authorization);
     });
+}
+
+void HubConnection::system_prompt_did_open()
+{
+    m_system_prompts_of_hub.append(make<SystemPrompt>());
+}
+
+void HubConnection::system_prompt_did_close()
+{
+    if (!m_system_prompts_of_hub.is_empty())
+        (void)m_system_prompts_of_hub.take_last();
 }
 
 void HubConnection::default_browser_make_default()

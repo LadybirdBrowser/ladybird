@@ -431,6 +431,8 @@ endpoint HubClient
     translator_translate(u64 request_id, u64 session_id, Web::TranslationUnit unit) =|
     translator_open_language_download_settings() =|
     capture_request_authorization(WebView::CaptureDevice device) =|
+    system_prompt_did_open() =|
+    system_prompt_did_close() =|
     default_browser_make_default() =|
     gamepad_start(bool ignore_system_gamepads) =|
     gamepad_set_polling(bool polling) =|

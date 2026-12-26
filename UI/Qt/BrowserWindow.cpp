@@ -34,11 +34,13 @@
 #include <UI/Qt/LadybirdButton.h>
 #include <UI/Qt/Menu.h>
 #include <UI/Qt/Motion.h>
+#include <UI/Qt/PageDialogs.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/SessionStore.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SystemAppearance.h>
+#include <UI/Qt/SystemPrompt.h>
 #if defined(AK_OS_MACOS)
 #    include <UI/Qt/MacWindow.h>
 #endif
@@ -53,6 +55,7 @@
 #include <QApplication>
 #include <QContextMenuEvent>
 #include <QCursor>
+#include <QDialog>
 #include <QFocusEvent>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -153,6 +156,40 @@ void FullscreenMode::exit(ExitInitiatedBy initiated_by, Tab const* requesting_ta
     emit on_exit_fullscreen();
 }
 
+static bool has_ancestor(QWidget const& widget, QWidget const& ancestor)
+{
+    // NB: QWidget::isAncestorOf() stops at the edge of a window, and a dialog is one.
+    for (auto const* parent = widget.parentWidget(); parent; parent = parent->parentWidget()) {
+        if (parent == &ancestor)
+            return true;
+    }
+    return false;
+}
+
+static bool dialog_blocks_window(QDialog const& dialog, BrowserWindow const& window)
+{
+    switch (dialog.windowModality()) {
+    case Qt::NonModal:
+        return false;
+    case Qt::ApplicationModal:
+        return true;
+    case Qt::WindowModal:
+        return !dialog.parentWidget() || has_ancestor(dialog, window);
+    }
+    VERIFY_NOT_REACHED();
+}
+
+bool FullscreenMode::may_enter() const
+{
+    if (SystemPrompt::is_any_open())
+        return false;
+    for (auto const* widget : QApplication::topLevelWidgets()) {
+        if (auto const* dialog = qobject_cast<QDialog const*>(widget); dialog && dialog->isVisible() && dialog_blocks_window(*dialog, *m_window))
+            return false;
+    }
+    return true;
+}
+
 void FullscreenMode::enter(Tab* tab)
 {
     // NB: One tab holds fullscreen at a time, and the window's state is restored for it before the next one takes it.
@@ -237,6 +274,14 @@ bool FullscreenMode::eventFilter(QObject* obj, QEvent* event)
     if (event->type() == QEvent::MouseMove && !m_window->pointer_lock_host().has_value()) {
         QMouseEvent* mouse_event = static_cast<QMouseEvent*>(event);
         maybe_animate_show_exit_button(m_window->mapFromGlobal(mouse_event->globalPosition().toPoint()));
+    }
+
+    // Whatever a dialog asks, the user has to see which page they answer. Only the dialog of the page's own date or color
+    // input asks for nothing but a value.
+    if (event->type() == QEvent::Show) {
+        auto const* dialog = qobject_cast<QDialog*>(obj);
+        if (dialog && dialog_blocks_window(*dialog, *m_window) && !(dialog->property(PAGE_INPUT_DIALOG_PROPERTY).toBool() && has_ancestor(*dialog, *m_fullscreen_tab)))
+            exit(ExitInitiatedBy::UI);
     }
 
     return QObject::eventFilter(obj, event);

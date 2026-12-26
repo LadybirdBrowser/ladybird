@@ -503,6 +503,9 @@ public:
     virtual void display_error_dialog(StringView error_message) const;
     // Tells the user that Ladybird has to be rebuilt against the OpenSSL that the system's curl uses.
     virtual void display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const&) { }
+    // Called right before the browser process makes the operating system ask the user something, and after the answer.
+    virtual void did_open_system_prompt() { }
+    virtual void did_close_system_prompt() { }
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     virtual void display_update_check_result(UpdateCheckResult const&, UpdateCheckTrigger) { }
 
