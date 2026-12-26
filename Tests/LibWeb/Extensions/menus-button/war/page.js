@@ -74,7 +74,20 @@ const commands = {
         return [];
     },
     async changeViews() {
+        const lines = [];
+        for (const [method, ...args] of [
+            ["remove", "Document", "Panel"],
+            ["removeAll", "Any"],
+            ["refresh", "Document"],
+        ]) {
+            try {
+                await browser.menus[method](...args);
+            } catch (error) {
+                lines.push(`invalid ${method}(): ${error.name}`);
+            }
+        }
         return [
+            ...lines,
             `add tab view: ${await describe(browser.menus.update("Panel", { viewTypes: ["tab", "popup"] }))}`,
             `no views: ${await describe(browser.menus.update("Document", { viewTypes: [] }))}`,
             `unknown view: ${await describe(browser.menus.update("Panel", { viewTypes: ["background"] }))}`,
