@@ -1,0 +1,4 @@
+A transition from @starting-style that a style update decided on starts
+even if script deletes the rule before the update’s results are taken
+in. Chrome 159, Firefox 151 and WebKit 26.5 also keep the transition
+when script deletes the rule right after a style update.
