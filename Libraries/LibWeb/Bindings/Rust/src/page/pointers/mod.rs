@@ -27,7 +27,7 @@ mod slider_drag;
 mod wheel;
 
 pub(crate) use capture::{has_pointer_capture, release_pointer_capture, set_pointer_capture};
-pub(crate) use context_menu::override_context_menu;
+pub(crate) use context_menu::{context_menu_target_element, override_context_menu};
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -336,6 +336,10 @@ pub(crate) struct Pointers {
     /// Present only during the dispatch of the contextmenu event for the browser's menu.
     #[gc(untraced)]
     context_menu_event: Cell<Option<context_menu::ContextMenuEvent>>,
+    /// The last menu of this navigable. A removed target need not stay alive for extensions.
+    context_menu_target: WeakNodeSlot,
+    #[gc(untraced)]
+    context_menu_target_id: Cell<u64>,
     mouse: Pointer,
     contacts: GcRefCell<Contacts>,
     legacy_mouse: LegacyMouse,
@@ -380,6 +384,8 @@ impl Pointers {
         Self {
             active_document: active_document_slot,
             context_menu_event: Cell::new(None),
+            context_menu_target: WeakNodeSlot::default(),
+            context_menu_target_id: Cell::new(0),
             mouse: Pointer::new(PointerProperties::OF_MOUSE),
             contacts: GcRefCell::default(),
             legacy_mouse: LegacyMouse::default(),

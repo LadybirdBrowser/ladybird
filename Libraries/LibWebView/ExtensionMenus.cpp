@@ -78,6 +78,7 @@ struct RequestingDocument {
     URL::URL url;
     Optional<u64> frame_id;
     String link_text;
+    Optional<u64> target_element_id;
     u64 extension_load_serial { 0 };
     String extension_options;
 };
@@ -104,16 +105,23 @@ void page_will_request_context_menu(ViewImplementation& view, WebContentPage con
         .url = navigable->active_document_url(),
         .frame_id = frame_id,
         .link_text = move(link_text),
+        .target_element_id = {},
         .extension_options = {},
     };
-    // Only the extension's own documents can override a menu. Remember which load made
-    // the request in case the extension is replaced while waiting for the selected text.
     static constexpr size_t max_menu_options_size = 16 * KiB;
     if (!extension_options.is_empty() && extension_options.bytes().size() <= max_menu_options_size) {
-        auto extension = page.client().hosted_extension();
-        if (extension && navigable->active_document().extension_uuid() == extension->uuid()) {
-            document.extension_load_serial = extension->load_serial();
-            document.extension_options = move(extension_options);
+        auto options = JsonValue::from_string(extension_options);
+        if (!options.is_error() && options.value().is_object()) {
+            auto const& object = options.value().as_object();
+            document.target_element_id = object.get_u64("targetElementId"sv);
+
+            // Only the extension's own documents can override a menu. Remember which load made
+            // the request in case the extension is replaced while waiting for the selected text.
+            auto extension = page.client().hosted_extension();
+            if (extension && navigable->active_document().extension_uuid() == extension->uuid()) {
+                document.extension_load_serial = extension->load_serial();
+                document.extension_options = object.get_string("override"sv).value_or({});
+            }
         }
     }
     requesting_documents().set(view.view_id(), move(document));
@@ -309,6 +317,8 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest& re
     context.set("pageUrl"sv, view.url().serialize());
     if (requesting_document.has_value()) {
         requesting_page_id = requesting_document->page_id;
+        if (requesting_document->target_element_id.has_value())
+            context.set("targetElementId"sv, *requesting_document->target_element_id);
         if (requesting_document->frame_id.has_value()) {
             context.set("frameUrl"sv, requesting_document->url.serialize());
             context.set("frameId"sv, *requesting_document->frame_id);

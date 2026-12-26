@@ -54,9 +54,12 @@ pub(crate) unsafe extern "C" fn web_page_pointers_set_active_document(
     active_document: *mut c_void,
 ) {
     // SAFETY: Guaranteed by the caller.
-    pointers
-        .active_document
-        .set(unsafe { DomNode::from_ptr(active_document) });
+    let document = unsafe { DomNode::from_ptr(active_document) };
+    if pointers.active_document.get() != document {
+        pointers.context_menu_target.clear();
+        pointers.context_menu_target_id.set(0);
+    }
+    pointers.active_document.set(document);
 }
 
 /// See [`Pointers::handle_mouse_input`].

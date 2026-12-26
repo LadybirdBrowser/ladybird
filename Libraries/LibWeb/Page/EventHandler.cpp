@@ -7,6 +7,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/JsonObject.h>
 #include <AK/Math.h>
 #include <LibGC/Heap.h>
 #include <LibURL/Parser.h>
@@ -732,7 +733,14 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
     ContextMenuTarget target {};
     if (!web_page_find_context_menu_target(menu, target))
         return;
-    auto [context_menu_node, image_element, link] = target;
+    auto [context_menu_node, image_element, link, target_element_id] = target;
+
+    JsonObject options;
+    if (target_element_id)
+        options.set("targetElementId"sv, target_element_id);
+    if (!extension_options.is_empty())
+        options.set("override"sv, move(extension_options));
+    extension_options = options.serialized();
 
     auto local_root_id = m_navigable->local_root()->id();
     auto page_viewport_position = m_navigable->to_page_position(menu.viewport_position);

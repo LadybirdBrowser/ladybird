@@ -46,6 +46,8 @@ pub struct ContextMenuPosition {
 pub struct ContextMenuTarget {
     /// The node whose menu is shown.
     pub node: NonNull<NodeCell>,
+    /// The element that a content script in the document may retrieve for this menu.
+    pub target_element: Option<NonNull<NodeCell>>,
     /// The image that the menu acts on, if any.
     pub image: Option<NonNull<NodeCell>>,
     /// The link that the menu acts on, if any.
@@ -106,9 +108,23 @@ pub fn context_menu_target(
         image = image_beneath_overlays(&mut main_thread, document, position.in_visual_viewport);
     }
 
+    // Give text the menu target of its parent element. A closed shadow tree exposes only its host.
+    let mut element = if node.is_element() {
+        Some(node)
+    } else {
+        parent_or_shadow_host_element(node)
+    };
+    let mut root = containing_shadow_root(node);
+    while let Some(shadow) = root {
+        if shadow.is_closed_shadow_root() || shadow.is_user_agent_internal_shadow_root() {
+            element = shadow.host();
+        }
+        root = shadow.host().and_then(containing_shadow_root);
+    }
     let cell = |node: NodeRef| NonNull::from(node.cell());
     Some(ContextMenuTarget {
         node: cell(node),
+        target_element: element.map(cell),
         image: image.map(cell),
         link: enclosing_link_element(&main_thread, target).map(cell),
     })

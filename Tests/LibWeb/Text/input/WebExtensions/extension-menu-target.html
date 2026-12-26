@@ -1,0 +1,49 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<a href="https://a.example/"><span id="label">nested label</span></a>
+<button id="button">button</button>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
+        const { nextMessage } = messageQueue();
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/war/target.html`;
+            document.body.appendChild(frame);
+            const { errors } = await nextMessage(message => message.ready);
+            println(`argument errors: ${errors}`);
+
+            const lookUp = async info => {
+                if (!Number.isSafeInteger(info.targetElementId)) return "missing ID";
+                frame.contentWindow.postMessage(info, "*");
+                const { result, wrongDocument } = await nextMessage(message => message.result !== undefined);
+                return wrongDocument ? result : `other document: ${result}`;
+            };
+            const menu = async open => {
+                await open();
+                const { shown } = await nextMessage(message => message.shown);
+                println(`shown: ${await lookUp(shown)}`);
+                const items = JSON.parse(await internals.extensionMenuItemsForTesting(""));
+                const item = items.find(item => item.extension === id);
+                await internals.extensionMenuItemClickForTesting(item.id);
+                const { clicked } = await nextMessage(message => message.clicked);
+                println(`same ID: ${shown.targetElementId === clicked.targetElementId}`);
+                println(`clicked: ${await lookUp(clicked)}`);
+                return clicked;
+            };
+            const label = document.getElementById("label");
+            const { left, top } = label.getBoundingClientRect();
+            const first = await menu(() => internals.click(left + 3, top + 5, 1, internals.BUTTON_RIGHT));
+            const button = document.getElementById("button");
+            const second = await menu(() => internals.sendKey(button, "Menu"));
+            println(`old menu: ${await lookUp(first)}`);
+            button.remove();
+            println(`detached: ${await lookUp(second)}`);
+            document.body.appendChild(button);
+            println(`reattached: ${await lookUp(second)}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

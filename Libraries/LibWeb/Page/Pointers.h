@@ -164,6 +164,7 @@ struct ContextMenuTarget {
     GC::Ptr<DOM::Node> node;
     GC::Ptr<HTML::HTMLImageElement> image;
     GC::Ptr<DOM::Element> link;
+    u64 target_element_id;
 };
 
 struct ContextMenuText {

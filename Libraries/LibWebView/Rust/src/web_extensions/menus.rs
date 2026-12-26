@@ -138,6 +138,7 @@ pub struct MenuContext<'a> {
     /// has none, and frame ID 0.
     pub frame_url: Option<&'a str>,
     pub frame_id: u64,
+    pub target_element_id: Option<u64>,
     pub link_url: Option<&'a str>,
     pub link_text: Option<&'a str>,
     /// The URL of the image, video or audio.
@@ -195,7 +196,7 @@ impl MenuContext<'_> {
     }
 
     // Both onShown and onClicked describe the menu, but only a click can grant activeTab access.
-    fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess) {
+    fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess, clicked: bool) {
         if let Some(view_type) = self.view_type {
             info.insert("viewType".to_owned(), json!(view_type));
         }
@@ -214,6 +215,13 @@ impl MenuContext<'_> {
         }
         if access.page {
             info.insert("pageUrl".to_owned(), json!(self.page_url));
+        }
+        // The user can grant host access in response to the click. The opaque ID alone
+        // does not allow access to the document: a script must be running in it to look up the element.
+        if (access.documents || clicked)
+            && let Some(id) = self.target_element_id
+        {
+            info.insert("targetElementId".to_owned(), json!(id));
         }
         if access.documents {
             if let Some(frame_url) = self.frame_url {
@@ -728,7 +736,7 @@ impl ExtensionMenus {
         let mut info = Map::new();
         info.insert("menuIds".to_owned(), json!(ids));
         info.insert("contexts".to_owned(), json!(contexts));
-        context.fill_event_info(&mut info, access);
+        context.fill_event_info(&mut info, access, false);
         Value::Object(info)
     }
 
@@ -769,7 +777,7 @@ impl ExtensionMenus {
         if let Some(parent) = &item.parent {
             info.insert("parentMenuItemId".to_owned(), parent.clone());
         }
-        context.fill_event_info(&mut info, access);
+        context.fill_event_info(&mut info, access, true);
         if matches!(item.kind, Kind::Checkbox | Kind::Radio) {
             info.insert("wasChecked".to_owned(), json!(was_checked));
             info.insert("checked".to_owned(), json!(item.checked));
@@ -805,6 +813,7 @@ mod tests {
         frame_id: 0,
         link_url: None,
         link_text: None,
+        target_element_id: None,
         src_url: None,
         media_type: None,
         selection_text: None,

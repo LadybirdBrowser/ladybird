@@ -17,7 +17,7 @@ use libweb_rust::html::context_menu::{self, ContextMenuPosition};
 use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
 
 use super::contact::PointerInputOutcome;
-use super::{Pointers, dom_node, is_fully_active, pointers_of_document};
+use super::{Pointers, dom_node, is_connected, is_fully_active, node_document, pointers_of_document};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
@@ -45,6 +45,7 @@ pub(crate) struct ContextMenuTarget {
     node: *mut c_void,
     image: *mut c_void,
     link: *mut c_void,
+    target_element_id: u64,
 }
 
 /// The text that a context menu is about. Laid out as ContextMenuText in Page/Pointers.h.
@@ -91,8 +92,37 @@ impl ContextMenu {
             node: menu.node.as_ptr().cast(),
             image: as_ptr(menu.image),
             link: as_ptr(menu.link),
+            target_element_id: remember_target(vm, document, menu.target_element),
         })
     }
+}
+
+// Only the latest menu in the document can be looked up. Use a fresh, JS-representable
+// number even for another click on the same element, or in a different process.
+fn remember_target(vm: &Vm, document: DomNode, element: Option<NonNull<NodeCell>>) -> u64 {
+    let Some(pointers) = pointers_of_document(document).filter(|p| p.is_active_document(document)) else {
+        return 0;
+    };
+    // SAFETY: The menu's target is live.
+    pointers
+        .context_menu_target
+        .set(vm, element.map(|node| unsafe { dom_node(node) }));
+    let mut bytes = [0; 8];
+    libcrypto_rust::fill_with_random(&mut bytes).expect("the system provides random bytes");
+    let id = (u64::from_ne_bytes(bytes) >> 12) + 1;
+    pointers.context_menu_target_id.set(id);
+    id
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement
+pub(crate) fn context_menu_target_element(vm: &Vm, document: &CppDocument, id: u64) -> Option<DomNode> {
+    let document = DomNode::from(document.cell());
+    let pointers = pointers_of_document(document)?;
+    if !pointers.is_active_document(document) || pointers.context_menu_target_id.get() != id {
+        return None;
+    }
+    let element = pointers.context_menu_target.get()?;
+    (is_connected(vm, element) && node_document(vm, element) == document).then_some(element)
 }
 
 #[derive(Default)]

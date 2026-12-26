@@ -1643,6 +1643,10 @@ fn menu_context<'a>(json: &'a Value, extension: &FfiExtension) -> Option<MenuCon
         page_url: string("pageUrl")?,
         frame_url: string("frameUrl"),
         frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),
+        target_element_id: json
+            .get("targetElementId")
+            .and_then(Value::as_u64)
+            .filter(|_| extension.extension.manifest.permissions.has("menus")),
         link_url: string("linkUrl"),
         link_text: string("linkText"),
         src_url: string("srcUrl"),
