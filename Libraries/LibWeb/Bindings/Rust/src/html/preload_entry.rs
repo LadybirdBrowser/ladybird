@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use std::collections::HashMap;
 
 use ak::Utf16String;
+use ak::time::Duration;
 use libfetch_rust::infrastructure::http::request::{CredentialsMode, Destination as RecordDestination, Mode};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 use liburl_rust::Url;
@@ -22,6 +23,7 @@ use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, InfrastructureRequest, describe};
 use crate::fetch::infrastructure::http::responses::CppResponse;
+use crate::platform::timer::CppTimer;
 
 unsafe extern "C" {
     /// Calls a GC::Function<void(RefPtr<Fetch::Infrastructure::Response>)> with the response, or null.
@@ -109,6 +111,9 @@ pub(crate) struct PreloadEntry {
 
     /// AD-HOC: Whether this entry offers a speculative fetch's response to the normal parser's fetch.
     is_speculative: bool,
+
+    /// AD-HOC: How many times the entry was found there to be consumed as unused entries were looked for.
+    times_found_unused: Cell<u32>,
 }
 
 pub(crate) type PreloadEntryRef = Gc<EmbedderCell<PreloadEntry>>;
@@ -138,6 +143,7 @@ impl PreloadEntry {
             cancelled: Cell::new(false),
             controller: GcRefCell::default(),
             is_speculative,
+            times_found_unused: Cell::new(0),
         })
     }
 
@@ -178,9 +184,73 @@ impl PreloadEntry {
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-// FIXME: Entries leak until document destruction if a <link rel=preload> is never consumed.
-#[derive(Default, Trace)]
-struct MapOfPreloadedResources(GcRefCell<HashMap<PreloadKey, PreloadEntryRef>>);
+#[derive(Trace)]
+struct MapOfPreloadedResources {
+    entries: GcRefCell<HashMap<PreloadKey, PreloadEntryRef>>,
+
+    /// The document whose map this is.
+    document: CppDocument,
+
+    /// AD-HOC: Looks for unused entries while the map has any entry, so that a preload that nothing consumes does not
+    ///         keep its response for as long as the document lives.
+    unused_entries_timer: GcRefCell<Option<CppTimer>>,
+    #[gc(untraced)]
+    looks_for_unused_entries: Cell<bool>,
+    #[gc(untraced)]
+    document_was_loaded: Cell<bool>,
+}
+
+/// How often unused entries are looked for.
+const UNUSED_ENTRIES_INTERVAL: Duration = Duration::from_seconds(10);
+
+/// How many times an entry is found unused before it goes. Counting starts over as the document completes loading, so a
+/// consumer has at least one interval after that and after the response arrived.
+const TIMES_FOUND_UNUSED_IN_LOADED_DOCUMENT: u32 = 2;
+
+/// As above, for a document that is still loading, or whose load was aborted and never completes.
+const TIMES_FOUND_UNUSED_IN_LOADING_DOCUMENT: u32 = 6;
+
+impl MapOfPreloadedResources {
+    fn look_for_unused_entries_later(vm: &Vm, this: Gc<EmbedderCell<Self>>) {
+        if this.looks_for_unused_entries.replace(true) {
+            return;
+        }
+        let timer = this.unused_entries_timer.borrow().clone();
+        let timer = timer.unwrap_or_else(|| {
+            let timer = CppTimer::create_restartable(this, Self::drop_unused_entries);
+            this.unused_entries_timer.borrow_mut(vm).replace(timer.clone());
+            timer
+        });
+        timer.restart(UNUSED_ENTRIES_INTERVAL);
+    }
+
+    fn drop_unused_entries(vm: &Vm, this: Gc<EmbedderCell<Self>>) {
+        this.looks_for_unused_entries.set(false);
+        let is_loaded = this.document.is_completely_loaded();
+        let has_just_loaded = is_loaded && !this.document_was_loaded.replace(is_loaded);
+        let most_times = if is_loaded {
+            TIMES_FOUND_UNUSED_IN_LOADED_DOCUMENT
+        } else {
+            TIMES_FOUND_UNUSED_IN_LOADING_DOCUMENT
+        };
+        this.entries.borrow_mut(vm).retain(|_, entry| {
+            // NB: An entry that waits for its response is still being fetched.
+            if !entry.has_response() && !entry.cancelled() {
+                return true;
+            }
+            let times = if has_just_loaded {
+                1
+            } else {
+                entry.times_found_unused.get() + 1
+            };
+            entry.times_found_unused.set(times);
+            times < most_times
+        });
+        if !this.entries.borrow().is_empty() {
+            Self::look_for_unused_entries_later(vm, this);
+        }
+    }
+}
 
 static MAP_OF_PRELOADED_RESOURCES_CLASS: EmbedderClass<MapOfPreloadedResources> =
     EmbedderClass::new("MapOfPreloadedResources");
@@ -199,7 +269,7 @@ fn map_of_preloaded_resources(document: &CppDocument) -> Option<Gc<EmbedderCell<
 }
 
 pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &PreloadKey) -> bool {
-    map_of_preloaded_resources(document).is_some_and(|preloads| preloads.0.borrow().contains_key(key))
+    map_of_preloaded_resources(document).is_some_and(|preloads| preloads.entries.borrow().contains_key(key))
 }
 
 pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: PreloadKey, entry: PreloadEntryRef) {
@@ -211,14 +281,21 @@ pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: Prelo
             KeptObject::MapOfPreloadedResources,
             || {
                 MAP_OF_PRELOADED_RESOURCES_CLASS
-                    .allocate(vm, |_| MapOfPreloadedResources::default())
+                    .allocate(vm, |_| MapOfPreloadedResources {
+                        entries: GcRefCell::default(),
+                        document: document.clone(),
+                        unused_entries_timer: GcRefCell::default(),
+                        looks_for_unused_entries: Cell::new(false),
+                        document_was_loaded: Cell::new(false),
+                    })
                     .as_non_null()
                     .cast()
             },
         );
         Gc::from_non_null(preloads.cast())
     };
-    preloads.0.borrow_mut(vm).insert(key, entry);
+    preloads.entries.borrow_mut(vm).insert(key, entry);
+    MapOfPreloadedResources::look_for_unused_entries_later(vm, preloads);
 }
 
 /// AD-HOC: Speculative fetches' responses that the normal parser didn't use must not be handed to a later fetch.
@@ -226,7 +303,7 @@ pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: Prelo
 pub extern "C" fn web_html_discard_speculative_preloads(document: &LentCppCell<cpp_class::Document>) {
     if let Some(preloads) = map_of_preloaded_resources(&CppDocument::from_lent(document)) {
         preloads
-            .0
+            .entries
             .borrow_mut(document.vm())
             .retain(|_, entry| !entry.is_speculative);
     }
@@ -253,7 +330,7 @@ fn consume_a_preloaded_resource(
 
     // 3. If key does not exist in preloads, then return false.
     // 4. Let entry be preloads[key].
-    let Some(entry) = preloads.0.borrow().get(&key).copied() else {
+    let Some(entry) = preloads.entries.borrow().get(&key).copied() else {
         return false;
     };
 
@@ -278,7 +355,7 @@ fn consume_a_preloaded_resource(
     }
 
     // 6. Remove preloads[key].
-    preloads.0.borrow_mut(vm).remove(&key);
+    preloads.entries.borrow_mut(vm).remove(&key);
 
     // AD-HOC: A cancelled entry has no response to give. Return false, so the consumer fetches on its own.
     if entry.cancelled() {

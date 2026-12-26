@@ -641,7 +641,7 @@ fn run_the_ancestor_revealing_algorithm(main_thread: &mut MainThread<'_>, target
     });
 }
 
-fn is_completely_loaded(document: NodeRef) -> bool {
+pub(crate) fn is_completely_loaded(document: NodeRef) -> bool {
     document
         .document_core()
         .has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
