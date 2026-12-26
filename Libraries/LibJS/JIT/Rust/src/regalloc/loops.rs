@@ -5,7 +5,7 @@
  */
 
 //! The loops of a graph as the register allocator sees them: which blocks
-//! each one runs, and which values it only carries through.
+//! each one runs, and which values it leaves in their stack slots.
 //!
 //! Linear order does not keep a loop together (its exits may come before its
 //! back edges), so loops are sets of blocks. Their cold blocks are left out:
@@ -14,6 +14,8 @@
 use ak::Zone;
 use ak::ZoneVec;
 
+use super::RegisterClass;
+use super::RegisterSet;
 use super::check_items;
 use super::liveness::ValueLiveness;
 use crate::CompileFailure;
@@ -49,8 +51,9 @@ pub(super) struct Loops<'w> {
     innermost: ZoneVec<'w, u32>,
     /// The block of each position.
     position_blocks: ZoneVec<'w, u32>,
-    /// For each loop, the values live into the header that no node of the loop uses, sorted.
-    carried_through: Lists<'w, NodeId>,
+    /// For each loop, the values live into the header that it leaves in their stack slots, sorted (see
+    /// `leaves_in_stack()`).
+    left_in_stack: Lists<'w, NodeId>,
     /// The blocks that the back edges of a loop come from.
     back_edge_sources: ZoneVec<'w, BlockId>,
     /// The blocks that the walk over a loop still has to visit.
@@ -61,7 +64,12 @@ pub(super) struct Loops<'w> {
 
 impl<'w> Loops<'w> {
     /// Finds the loops of `graph`.
-    pub fn compute(graph: &Graph, liveness: &ValueLiveness, work: &'w Zone) -> Result<Self, CompileFailure> {
+    pub fn compute(
+        graph: &Graph,
+        registers: &RegisterSet,
+        liveness: &ValueLiveness,
+        work: &'w Zone,
+    ) -> Result<Self, CompileFailure> {
         let block_count = graph.blocks.len();
         let mut loops = Self {
             loops: ZoneVec::new_in(work),
@@ -69,7 +77,7 @@ impl<'w> Loops<'w> {
             words_for_each_loop: block_count.div_ceil(64),
             innermost: ZoneVec::new_in(work),
             position_blocks: ZoneVec::new_in(work),
-            carried_through: Lists::new_in(work),
+            left_in_stack: Lists::new_in(work),
             back_edge_sources: ZoneVec::new_in(work),
             pending: ZoneVec::new_in(work),
             by_size: ZoneVec::new_in(work),
@@ -87,7 +95,7 @@ impl<'w> Loops<'w> {
             return Ok(loops);
         }
         let dominators = Dominators::of(graph, work);
-        loops.find(graph, liveness, &dominators, work)?;
+        loops.find(graph, registers, liveness, &dominators, work)?;
         Ok(loops)
     }
 
@@ -95,6 +103,7 @@ impl<'w> Loops<'w> {
     fn find(
         &mut self,
         graph: &Graph,
+        registers: &RegisterSet,
         liveness: &ValueLiveness,
         dominators: &Dominators,
         work: &'w Zone,
@@ -134,8 +143,11 @@ impl<'w> Loops<'w> {
 
         self.loops = ZoneVec::with_capacity_in(loop_count, work);
         self.blocks = ZoneVec::with_capacity_in(loop_count * self.words_for_each_loop, work);
-        self.carried_through = Lists::with_capacity_in(loop_count, header_live_values, work);
-        self.carried_through.begin();
+        self.left_in_stack = Lists::with_capacity_in(loop_count, header_live_values, work);
+        self.left_in_stack.begin();
+        // The values some loop leaves in their stack slots, which they have from then on.
+        let mut has_slot = ZoneVec::from_elem_in(false, graph.nodes.len(), work);
+        let mut carried_through = ZoneVec::new_in(work);
         self.pending = ZoneVec::with_capacity_in(edges, work);
         self.by_size = ZoneVec::with_capacity_in(loop_count, work);
         for index in 0..block_count {
@@ -169,6 +181,7 @@ impl<'w> Loops<'w> {
             let start = position_of(graph.block_nodes(header).next().expect("blocks have a control node"));
             let mut end = None;
             let mut count = 0;
+            let mut pressure = [0; 2];
             for (word_index, word) in blocks.iter_mut().enumerate() {
                 let mut bits = *word;
                 while bits != 0 {
@@ -180,6 +193,9 @@ impl<'w> Loops<'w> {
                         continue;
                     }
                     count += 1;
+                    for (most, needed) in pressure.iter_mut().zip(liveness.pressure[block]) {
+                        *most = needed.max(*most);
+                    }
                     end = end.max(Some(position_of(graph.control_id(BlockId::from_index(block)))));
                 }
             }
@@ -190,17 +206,38 @@ impl<'w> Loops<'w> {
                 index: self.loops.len() as u32,
                 block_count: count,
             };
-            // NB: The values live into a block are in the order of their numbers, so this list is in that order too.
+            carried_through.clear();
             for value in liveness.live_in.get(index) {
                 let uses = liveness.use_positions(*value);
                 if loop_
                     .first_use_in(blocks, uses, &self.position_blocks, 0..uses.len())
                     .is_none()
                 {
-                    self.carried_through.push(*value);
+                    let next_use = uses[uses.partition_point(|position| *position < start)..].first();
+                    carried_through.push((
+                        // NB: Values that have a slot anyway go first, then the ones used last after the loop.
+                        !(liveness.needs_spill(*value) || has_slot[value.index()]),
+                        core::cmp::Reverse(next_use.map_or(u32::MAX, |position| *position)),
+                        *value,
+                    ));
                 }
             }
-            self.carried_through.end_list();
+            // Where the values of a class do not all fit in its registers, leave as many in their slots as do not fit.
+            carried_through.sort_unstable();
+            let mut excess = [RegisterClass::General, RegisterClass::Float]
+                .map(|class| pressure[class as usize].saturating_sub(registers.allocatable(class).0.count_ones()));
+            carried_through.retain(|(_, _, value)| {
+                let excess = &mut excess[RegisterClass::of(graph.node(*value).repr) as usize];
+                let does_not_fit = *excess != 0;
+                *excess = excess.saturating_sub(1);
+                does_not_fit || liveness.needs_spill(*value)
+            });
+            carried_through.sort_unstable_by_key(|(_, _, value)| *value);
+            for (_, _, value) in &carried_through {
+                has_slot[value.index()] = true;
+                self.left_in_stack.push(*value);
+            }
+            self.left_in_stack.end_list();
             self.loops.push(loop_);
         }
 
@@ -254,9 +291,13 @@ impl<'w> Loops<'w> {
         loop_.first_use_in(self.blocks_of(loop_), uses, &self.position_blocks, range)
     }
 
-    /// Whether no node of `loop_` uses `value`, which is live into its header.
-    pub fn carries_through(&self, loop_: &Loop, value: NodeId) -> bool {
-        self.carried_through
+    /// Whether `loop_` leaves `value`, which is live into its header, in its stack slot throughout, so that its register
+    /// is free for the loop: a value that the loop only carries through (no node of it uses the value), and that has a
+    /// slot from its definition on or does not fit in the registers along with the other values live in the loop.
+    ///
+    /// OPTIMIZATION: Without this, the loop would evict such a value in each iteration and load it again at its end.
+    pub fn leaves_in_stack(&self, loop_: &Loop, value: NodeId) -> bool {
+        self.left_in_stack
             .get(loop_.index as usize)
             .binary_search(&value)
             .is_ok()

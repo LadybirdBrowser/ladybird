@@ -542,6 +542,10 @@ reads it through the compiled function's frame the entry saved, since the frame 
 holds another frame. The verifier names the value of such a slot by the slot, which holds it
 everywhere, and reports stores to it.
 
+A loop leaves values that it only carries through in their stack slots, where they have one anyway or
+where the values live in the loop do not all fit in the registers. Otherwise each iteration would
+store or load them for nothing.
+
 To be written: the forward walk, spills at definition, merges and their state predecessor, cold
 blocks, the verifier.
 
