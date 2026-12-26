@@ -703,6 +703,9 @@ void BrowserWindow::update_extension_shortcuts()
             continue;
         }
         auto* shortcut = new QShortcut(sequence, this, [this, key] { activate_extension_command(key); });
+        // The play/pause button can arrive as either of these two keys.
+        if (sequence[0].key() == Qt::Key_MediaPlay && !reserved.contains(QKeySequence(Qt::Key_MediaTogglePlayPause)))
+            shortcut->setKeys({ sequence, QKeySequence(Qt::Key_MediaTogglePlayPause) });
         shortcut->setAutoRepeat(false);
         m_extension_shortcuts.append(shortcut);
     }

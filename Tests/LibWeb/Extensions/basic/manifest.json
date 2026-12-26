@@ -43,7 +43,8 @@
     "web_accessible_resources": ["war/*"],
     "commands": {
         "lock": {
-            "description": "Lock the extension"
+            "description": "Lock the extension",
+            "suggested_key": { "default": "MediaStop" }
         }
     },
     "content_scripts": [

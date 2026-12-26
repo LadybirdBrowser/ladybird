@@ -29,6 +29,16 @@ struct Shortcut {
 fn shortcut(text: &str, manifest: bool) -> Option<Shortcut> {
     let mut parts = text.split('+').map(str::trim);
     let key = parts.next_back()?;
+    // Media keys are shortcuts on their own and never take modifiers.
+    if matches!(
+        key,
+        "MediaNextTrack" | "MediaPrevTrack" | "MediaPlayPause" | "MediaStop"
+    ) {
+        return parts.next().is_none().then(|| Shortcut {
+            text: key.to_owned(),
+            key: key.to_owned(),
+        });
+    }
     let function = matches!(key.as_bytes(), [b'F', b'1'..=b'9'] | [b'F', b'1', b'0'..=b'2'])
         || (!manifest && matches!(key.as_bytes(), [b'F', b'1', b'3'..=b'9']));
     if !(function
@@ -310,7 +320,7 @@ impl Commands {
         }
         let assigned = match text {
             None => entry.assigned.clone(),
-            Some("" | "MediaNextTrack" | "MediaPrevTrack" | "MediaPlayPause" | "MediaStop") => Shortcut::default(),
+            Some("") => Shortcut::default(),
             Some(text) => shortcut(text, false).ok_or("Invalid command shortcut")?,
         };
         let old = &entry.assigned;
@@ -389,7 +399,7 @@ mod tests {
             "F13",
             "F20",
             "Ctrl+Tab",
-            "MediaStop",
+            "Shift+MediaStop",
         ] {
             assert!(shortcut(text, true).is_none(), "{text}");
         }
@@ -427,7 +437,7 @@ mod tests {
             assert!(table.update("id", "test", None, Some(input)).is_err(), "{input}");
         }
         table.update("id", "test", None, Some("MediaStop")).unwrap();
-        assert_eq!(table.all("id")[0]["shortcut"], "");
+        assert_eq!(table.all("id")[0]["shortcut"], "MediaStop");
         assert!(table.target("Shift+F13").is_none());
     }
 
@@ -446,9 +456,8 @@ mod tests {
         assert_eq!(all[0]["shortcut"], "MacCtrl+Y");
         assert_eq!(all[1]["shortcut"], "Alt+Shift+D");
         assert_eq!(all[2]["shortcut"], "Alt+T");
-        for i in 3..5 {
-            assert_eq!(all[i]["shortcut"], "");
-        }
+        assert_eq!(all[3]["shortcut"], "MediaNextTrack");
+        assert_eq!(all[4]["shortcut"], "");
         table.unload("id");
         table.load("id", &commands, None, "linux");
         assert_eq!(table.all("id")[0]["shortcut"], "Alt+Y");

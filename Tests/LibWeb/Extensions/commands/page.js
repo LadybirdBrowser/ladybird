@@ -21,6 +21,7 @@
             for (const request of [
                 () => commands.reset("unknown"),
                 () => commands.update({ name: "toggle", shortcut: "Shift+Y" }),
+                () => commands.update({ name: "toggle", shortcut: "Ctrl+MediaStop" }),
                 () => commands.getAll("toggle"),
                 () => commands.update({ name: "toggle", shortcut: "Alt+Z", desc: "Typo" }),
                 () => commands.update({ name: "toggle", shortcut: "Alt+Z" }, {}),
@@ -44,6 +45,11 @@
             await commands.update({ name: "toggle", shortcut: "Alt+Shift+D" });
             await commands.reset("toggle");
             await show();
+            for (const shortcut of ["MediaNextTrack", "MediaPrevTrack", "MediaPlayPause", "MediaStop"]) {
+                await commands.update({ name: "toggle", shortcut });
+                await show();
+            }
+            await commands.reset("toggle");
             const names = await new Promise(resolve =>
                 chrome.commands.getAll(all => resolve(all.map(entry => entry.name)))
             );

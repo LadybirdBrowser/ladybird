@@ -1,0 +1,2 @@
+shortcut: MediaStop
+command: lock
