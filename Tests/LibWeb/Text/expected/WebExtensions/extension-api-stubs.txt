@@ -35,7 +35,7 @@ omnibox events: true
 omnibox disposition: newBackgroundTab
 notifications events: true
 contextMenus.onClicked: true
-commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]
+commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":"MediaStop"}]
 commands.update(): rejects Unknown command "x"
 commands.onCommand: true
 windows.WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2

@@ -1,0 +1,17 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/media-command.html";
+        document.body.appendChild(iframe);
+        const { shortcut } = await nextMessage(message => "shortcut" in message);
+        println(`shortcut: ${shortcut}`);
+        if (!shortcut) return;
+        internals.sendKeyThroughUIProcess("Stop");
+        const { command } = await nextMessage(message => message.command);
+        println(`command: ${command}`);
+    });
+</script>

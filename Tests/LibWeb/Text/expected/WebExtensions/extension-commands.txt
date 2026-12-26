@@ -2,6 +2,7 @@ toggle: "Toggle", ""
 toggle: "Changed", "Ctrl+T"
 Unknown command "unknown"
 Invalid command shortcut
+Invalid command shortcut
 Incorrect argument types for commands.getAll.
 Type error for parameter detail (Unexpected property "desc") for commands.update.
 Incorrect argument types for commands.update.
@@ -14,7 +15,15 @@ Expected a string for name
 toggle: "Changed", "Ctrl+T"
 toggle: "Changed", ""
 toggle: "Toggle", ""
+toggle: "Toggle", "MediaNextTrack"
+toggle: "Toggle", "MediaPrevTrack"
+toggle: "Toggle", "MediaPlayPause"
+toggle: "Toggle", "MediaStop"
 toggle, _execute_action, _execute_page_action
 toggle: "" to "Ctrl+T"
 toggle: "Ctrl+T" to ""
 toggle: "" to "Alt+Shift+D"
+toggle: "" to "MediaNextTrack"
+toggle: "MediaNextTrack" to "MediaPrevTrack"
+toggle: "MediaPrevTrack" to "MediaPlayPause"
+toggle: "MediaPlayPause" to "MediaStop"

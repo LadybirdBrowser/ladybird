@@ -314,6 +314,20 @@ String command_shortcut(Web::KeyEvent const& event)
 {
     using namespace Web::UIEvents;
     auto key = command_key(event);
+    if (!(event.modifiers & (Mod_Ctrl | Mod_Super | Mod_Alt | Mod_Shift))) {
+        switch (key) {
+        case Key_NextTrack:
+            return "MediaNextTrack"_string;
+        case Key_PreviousTrack:
+            return "MediaPrevTrack"_string;
+        case Key_PlayPause:
+            return "MediaPlayPause"_string;
+        case Key_Stop:
+            return "MediaStop"_string;
+        default:
+            break;
+        }
+    }
     if (!(event.modifiers & (Mod_Ctrl | Mod_Super | Mod_Alt)) && !(key >= Key_F1 && key <= Key_F12) && !(key >= Key_F13 && key <= Key_F19))
         return {};
 #if !defined(AK_OS_MACOS)

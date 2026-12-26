@@ -26,6 +26,11 @@ inline constexpr ExtensionKeyName extension_key_names[] {
     { Qt::Key_PageDown, "PageDown" },
     { Qt::Key_Insert, "Insert" },
     { Qt::Key_Delete, "Delete" },
+    { Qt::Key_MediaNext, "MediaNextTrack" },
+    { Qt::Key_MediaPrevious, "MediaPrevTrack" },
+    { Qt::Key_MediaPlay, "MediaPlayPause" },
+    { Qt::Key_MediaTogglePlayPause, "MediaPlayPause" },
+    { Qt::Key_MediaStop, "MediaStop" },
 };
 
 inline QString extension_shortcut_for_key_sequence(QKeySequence const& sequence)
