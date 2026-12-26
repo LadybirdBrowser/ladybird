@@ -1,22 +1,10 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script src="message-queue.js"></script>
+<script src="bookmarks-helpers.js"></script>
 <script>
     promiseTest(async () => {
-        const { id, uuid } = JSON.parse(await internals.loadTestExtension("bookmarks"));
-        const { nextMessage, messages } = messageQueue();
-        const iframe = document.createElement("iframe");
-        iframe.src = `moz-extension://${uuid}/bookmarks-page.html`;
-        document.body.appendChild(iframe);
-        await nextMessage(message => message.ready);
-        let token = 0;
-        const call = async (method, ...args) => {
-            const id = ++token;
-            iframe.contentWindow.postMessage({ id, call: method, args }, "*");
-            const reply = await nextMessage(message => message.id === id);
-            if (reply.error) throw new Error(reply.error);
-            return reply.result;
-        };
+        const { id, call, event, messages } = await loadBookmarksExtension();
         const reject = async (description, method, ...args) => {
             try {
                 await call(method, ...args);
@@ -25,7 +13,6 @@
                 println(`${description}: rejected`);
             }
         };
-        const event = async (name, id) => (await nextMessage(message => message.event === name && message.id === id)).info;
         const children = async id => (await call("getChildren", id)).map(node => node.title || node.url).join(", ");
         const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 

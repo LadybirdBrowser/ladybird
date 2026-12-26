@@ -1,5 +1,7 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="bookmarks-helpers.js"></script>
 <script>
     // An extension with the bookmarks permission reads the bookmarks, which are those of the toolbar folder.
     promiseTest(async () => {
@@ -9,33 +11,16 @@
                 { id: "b2", type: "bookmark", url: "https://two.example/path", title: "Second", dateAdded: 30, lastModified: 30 },
             ] },
         ];
-        const own = JSON.parse(await internals.loadTestExtension("bookmarks"));
-        println(`set: ${await internals.changeHistoryForTesting("bookmarks-set", JSON.stringify({ extension: own.id, items }))}`);
-        const messages = [];
-        let waiter = null;
-        addEventListener("message", event => {
-            messages.push(event.data);
-            waiter?.();
-        });
-        const nextMessage = async predicate => {
-            for (;;) {
-                const index = messages.findIndex(predicate);
-                if (index !== -1) return messages.splice(index, 1)[0];
-                await new Promise(resolve => (waiter = resolve));
-            }
-        };
-        const iframe = document.createElement("iframe");
-        iframe.src = `moz-extension://${own.uuid}/bookmarks-page.html`;
-        document.body.appendChild(iframe);
-        const { events, types, unmodifiable } = await nextMessage(message => message.ready);
-        println(`bookmark types: ${JSON.stringify(types)}`);
-        println(`unmodifiable: ${JSON.stringify(unmodifiable)}`);
-        let nextId = 0;
+        const { id, call: request, setBookmarks, ready } = await loadBookmarksExtension();
+        await setBookmarks(items);
+        println(`bookmark types: ${JSON.stringify(ready.types)}`);
+        println(`unmodifiable: ${JSON.stringify(ready.unmodifiable)}`);
         const call = async (name, ...args) => {
-            const id = ++nextId;
-            iframe.contentWindow.postMessage({ id, call: name, args }, "*");
-            const message = await nextMessage(message => message.id === id);
-            return message.error !== undefined ? `error: ${message.error}` : JSON.stringify(message.result);
+            try {
+                return JSON.stringify(await request(name, ...args));
+            } catch (error) {
+                return `error: ${error.message}`;
+            }
         };
         println(`getTree: ${await call("getTree")}`);
         println(`getSubTree: ${await call("getSubTree", "f1")}`);
@@ -53,36 +38,6 @@
         println(`getRecent: ${await call("getRecent", 1)}`);
         println(`getRecent 0: ${await call("getRecent", 0)}`);
 
-        if (!events) {
-            println("No bookmark events");
-            return;
-        }
-        // Each copy of this test has its own IDs, and listens for those items alone.
-        const token = uniqueID();
-        const change = async (id, properties) => {
-            const answer = await internals.changeHistoryForTesting(
-                "bookmarks-change",
-                JSON.stringify({ id: token + id, ...properties })
-            );
-            if (answer !== "") throw new Error(answer);
-        };
-        const event = async id => {
-            const message = await nextMessage(message => message.event && message.id === token + id);
-            println(`${message.event} ${id}: ${JSON.stringify(message.info).replaceAll(token, "")}`);
-        };
-        await change("folder", { kind: "created", index: 0, title: "Folder", dateAdded: 1, lastModified: 1 });
-        await event("folder");
-        await change("page", { kind: "created", parentId: token + "folder", index: 0, title: "Page",
-            url: "https://one.example/", dateAdded: 2, lastModified: 2 });
-        await event("page");
-        await change("page", { kind: "changed", title: "Second", url: "https://two.example/" });
-        await event("page");
-        await event("page");
-        await change("page", { kind: "moved", index: 1, oldParentId: token + "folder", oldIndex: 0 });
-        await event("page");
-        await change("folder", { kind: "removed", index: 0, title: "Folder" });
-        await event("folder");
-        await change("page", { kind: "removed", index: 0, title: "Second", url: "https://two.example/" });
-        await event("page");
+        await internals.unloadExtension(id);
     });
 </script>

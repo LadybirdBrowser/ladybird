@@ -516,7 +516,7 @@ interface Internals {
     // Plays the part of the UI for the history, bookmarks and closed tabs that extensions read.
     // "history-visit" with {url, title, time, typed} records a visit. "history-title" with {url, title} changes its title.
     // "history-remove" with {url} removes the page.
-    // "bookmarks-set" takes {extension, items}. "bookmarks-change" reports a bookmark edit.
+    // "bookmarks-set" takes {extension, items}.
     // "sessions-close" with {extension, url, time} records a closed tab for the extension with that ID.
     // Resolves with the empty string, or with why it could not.
     Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);

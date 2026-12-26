@@ -2109,7 +2109,6 @@ impl Internals {
             "history-title",
             "history-remove",
             "bookmarks-set",
-            "bookmarks-change",
             "sessions-close",
         ]
         .iter()

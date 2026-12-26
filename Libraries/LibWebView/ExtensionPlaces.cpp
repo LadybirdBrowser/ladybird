@@ -402,10 +402,6 @@ void history_pages_removed(bool all_history, Vector<String> const& urls)
 
 String play_ui_for_testing(StringView action, StringView json)
 {
-    if (action == "bookmarks-change"sv) {
-        bookmark_changed(MUST(String::from_utf8(json)));
-        return {};
-    }
     auto parsed = JsonValue::from_string(json);
     if (parsed.is_error() || !parsed.value().is_object())
         return "Invalid JSON"_string;

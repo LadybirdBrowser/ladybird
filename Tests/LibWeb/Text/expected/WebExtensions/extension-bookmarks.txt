@@ -1,4 +1,3 @@
-set: 
 bookmark types: {"BOOKMARK":"bookmark","FOLDER":"folder","SEPARATOR":"separator"}
 unmodifiable: {"MANAGED":"managed"}
 getTree: [{"id":"root________","title":"","index":0,"dateAdded":0,"type":"folder","dateGroupModified":0,"children":[{"id":"menu________","title":"Bookmarks Menu","index":0,"dateAdded":0,"parentId":"root________","type":"folder","dateGroupModified":0,"children":[]},{"id":"toolbar_____","title":"Bookmarks Toolbar","index":1,"dateAdded":0,"parentId":"root________","type":"folder","dateGroupModified":0,"children":[{"id":"b1","title":"First page","index":0,"dateAdded":10,"parentId":"toolbar_____","type":"bookmark","url":"https://one.example/"},{"id":"f1","title":"Folder","index":1,"dateAdded":5,"parentId":"toolbar_____","type":"folder","dateGroupModified":40,"children":[{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]}]},{"id":"unfiled_____","title":"Other Bookmarks","index":3,"dateAdded":0,"parentId":"root________","type":"folder","dateGroupModified":0,"children":[]},{"id":"mobile______","title":"Mobile Bookmarks","index":4,"dateAdded":0,"parentId":"root________","type":"folder","dateGroupModified":0,"children":[]}]}]
@@ -14,10 +13,3 @@ search empty URL: error: The URL is empty
 search unknown field: error: Unexpected property "text"
 getRecent: [{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]
 getRecent 0: error: numberOfItems must be an integer of at least 1
-onCreated folder: {"id":"folder","title":"Folder","index":0,"dateAdded":1,"parentId":"toolbar_____","type":"folder","dateGroupModified":1}
-onCreated page: {"id":"page","title":"Page","index":0,"dateAdded":2,"parentId":"folder","type":"bookmark","url":"https://one.example/"}
-onChanged page: {"title":"Second"}
-onChanged page: {"url":"https://two.example/"}
-onMoved page: {"parentId":"toolbar_____","index":1,"oldParentId":"folder","oldIndex":0}
-onRemoved folder: {"parentId":"toolbar_____","index":0,"node":{"id":"folder","title":"Folder","index":0,"parentId":"toolbar_____","type":"folder"}}
-onRemoved page: {"parentId":"toolbar_____","index":0,"node":{"id":"page","title":"Second","index":0,"parentId":"toolbar_____","type":"bookmark","url":"https://two.example/"}}
