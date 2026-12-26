@@ -1,0 +1,43 @@
+<!DOCTYPE quirks>
+<style>
+    #target { width: 10 }
+    @media all { #target { height: 20 } }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function check(description, style) {
+            println(description);
+            style.setProperty("width", "35");
+            style.backgroundColor = "abc";
+            println(`properties: width=${style.width}, color=${style.backgroundColor}`);
+            style.cssText = "width: 42; background-color: 123";
+            println(`cssText: width=${style.width}, color=${style.backgroundColor}`);
+        }
+
+        println(document.compatMode);
+        const rules = document.styleSheets[0].cssRules;
+        check("rule", rules[0].style);
+        const target = document.getElementById("target");
+        println(`computed width: ${getComputedStyle(target).width}`);
+        check("nested rule", rules[1].cssRules[0].style);
+        check("inline", target.style);
+
+        const sheet = new CSSStyleSheet();
+        sheet.insertRule("a {}");
+        check("constructed rule", sheet.cssRules[0].style);
+        document.adoptedStyleSheets = [sheet];
+        check("adopted rule", sheet.cssRules[0].style);
+
+        const style = document.createElement("style");
+        style.textContent = "p {}";
+        document.head.append(style);
+        const detached = style.sheet;
+        style.remove();
+        check("detached rule", detached.cssRules[0].style);
+
+        const standards = new DOMParser().parseFromString("<!DOCTYPE html><style>p {}</style>", "text/html");
+        check(standards.compatMode, standards.styleSheets[0].cssRules[0].style);
+    });
+</script>

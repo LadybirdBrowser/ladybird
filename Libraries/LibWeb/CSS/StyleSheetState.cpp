@@ -35,6 +35,7 @@ void web_css_style_sheet_set_owners(void* sheet, void* parent_style_sheet, void*
 extern "C" {
 void* web_css_create_constructed_style_sheet(void* document, Parser::ValueParserFFI::MediaList const* media, FlatPtr const* base_url);
 size_t web_css_sheet_state_external_memory_size(void const* companion);
+bool web_css_sheet_state_in_quirks_mode(void const* companion);
 bool web_css_sheet_state_location(void const* companion, size_t* location);
 Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void const* companion, FlatPtr rule);
 Parser::ValueParserFFI::NativeRuleList const* web_css_sheet_state_parse_rules(void const* companion, FlatPtr text);
@@ -76,6 +77,12 @@ void* web_css_create_constructed_style_sheet(void* document_cell, Parser::ValueP
 size_t web_css_sheet_state_external_memory_size(void const* companion)
 {
     return state_from_companion(companion).external_memory_size();
+}
+
+bool web_css_sheet_state_in_quirks_mode(void const* companion)
+{
+    auto document = state_from_companion(companion).document_for_parsing();
+    return document && document->in_quirks_mode();
 }
 
 bool web_css_sheet_state_location(void const* companion, size_t* location)

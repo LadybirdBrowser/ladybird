@@ -1,0 +1,23 @@
+BackCompat
+rule
+properties: width=35px, color=rgb(170, 187, 204)
+cssText: width=42px, color=rgb(0, 1, 35)
+computed width: 42px
+nested rule
+properties: width=35px, color=rgb(170, 187, 204)
+cssText: width=42px, color=rgb(0, 1, 35)
+inline
+properties: width=35px, color=rgb(170, 187, 204)
+cssText: width=42px, color=rgb(0, 1, 35)
+constructed rule
+properties: width=35px, color=rgb(170, 187, 204)
+cssText: width=42px, color=rgb(0, 1, 35)
+adopted rule
+properties: width=35px, color=rgb(170, 187, 204)
+cssText: width=42px, color=rgb(0, 1, 35)
+detached rule
+properties: width=35px, color=rgb(170, 187, 204)
+cssText: width=42px, color=rgb(0, 1, 35)
+CSS1Compat
+properties: width=, color=
+cssText: width=, color=
