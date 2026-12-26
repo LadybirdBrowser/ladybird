@@ -235,6 +235,8 @@ pub struct MouseSelectionInput<'a> {
     /// Whether the press may start a drag and drop.
     pub press_is_drag_candidate: bool,
     pub pressed_node: Option<&'a NodeCell>,
+    /// What a press of the primary button was on before its events were dispatched.
+    pub pressed_position: Option<PressedPosition>,
     /// The link whose text a context menu press selects, if any.
     pub link: Option<&'a NodeCell>,
 }
@@ -273,6 +275,17 @@ struct Caret {
     debug_rect: Option<FfiCssPixelRect>,
 }
 
+/// What a press is on, as hit tested before its events are dispatched, whose listeners may then cover, move or remove it.
+///
+/// NB: It holds nodes, so it only lives on the stack.
+#[derive(Clone, Copy)]
+pub struct PressedPosition {
+    hit_node: NodeRef,
+    /// The node of the boundary of `caret`. The identity that `caret` names it by may name another node after script ran.
+    caret_node: NodeRef,
+    caret: Caret,
+}
+
 /// The topmost hit at a point.
 #[derive(Clone, Copy)]
 pub(super) struct Hit {
@@ -291,6 +304,8 @@ pub(super) struct MouseSelector<'a, 'm> {
     pub(super) main_thread: &'a mut MainThread<'m>,
     state: &'a MouseSelection,
     document: NodeRef,
+    /// What the press was on, if a listener of its events put something else under the pointer.
+    displaced_press: Option<PressedPosition>,
     outcome: MouseSelectionOutcome,
 }
 
@@ -300,6 +315,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             main_thread,
             state,
             document,
+            displaced_press: None,
             outcome: MouseSelectionOutcome::default(),
         }
     }
@@ -396,7 +412,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         })
     }
 
+    /// The node that `point` hits, or, after a listener displaced what the press was on, the node that the press hit.
     fn hit_node(&mut self, point: CssPixelPoint) -> Option<NodeRef> {
+        if let Some(pressed) = self.rendered_displaced_press() {
+            return Some(pressed.hit_node);
+        }
         self.hit_test(point).and_then(|hit| hit.node)
     }
 
@@ -436,15 +456,86 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             .filter(|&row| identities.shell_facts(row).is_some())
     }
 
-    /// The row that the layout of the document bound the node of the boundary of `caret` to, if any.
-    fn boundary_row(&self, caret: &Caret) -> Option<NodeSlotId> {
+    /// The row that the layout of the document bound the node of the identity to, if any.
+    fn row_of_identity(&self, node: FfiNodeIdentity) -> Option<NodeSlotId> {
         let identities = self.host()?.row_identities(forced_read());
-        let row = if caret.boundary.node.is_document {
+        let row = if node.is_document {
             identities.bound_viewport_row()
         } else {
-            identities.bound_row(StyleNodeID::from_raw(caret.boundary.node.style_node)?)
+            identities.bound_row(StyleNodeID::from_raw(node.style_node)?)
         };
         row.filter(|&row| identities.shell_facts(row).is_some())
+    }
+
+    /// The row that the layout of the document bound the node of the boundary of `caret` to, if any.
+    fn boundary_row(&self, caret: &Caret) -> Option<NodeSlotId> {
+        self.row_of_identity(caret.boundary.node)
+    }
+
+    fn is_in_document(&self, node: NodeRef) -> bool {
+        node.is_connected() && node.document() == self.document
+    }
+
+    fn pressed_position(&mut self, point: CssPixelPoint) -> Option<PressedPosition> {
+        let hit_node = self.hit_node(point)?;
+        let caret = self.caret_position_from_point(point, None)?;
+        let caret_node = self.resolve(caret.boundary.node)?;
+        Some(PressedPosition {
+            hit_node,
+            caret_node,
+            caret,
+        })
+    }
+
+    /// Whether a listener has since moved what the press hit away from `point`, or covered it.
+    fn is_displaced(&mut self, pressed: &PressedPosition, point: CssPixelPoint) -> bool {
+        let Some(Hit {
+            node: Some(hit_node),
+            row,
+            ..
+        }) = self.hit_test(point)
+        else {
+            return true;
+        };
+        let pressed_box = if pressed.hit_node.class_id().is_a(NodeClassId::Text) {
+            pressed.hit_node.parent().unwrap_or(pressed.hit_node)
+        } else {
+            pressed.hit_node
+        };
+        // NB: What a listener adds to the pressed box takes the press as the rest of its content does, unless it can't be
+        //     selected, as a cover that the box contains.
+        !is_shadow_including_inclusive_descendant_of(hit_node, pressed_box)
+            || (hit_node != pressed.hit_node
+                && row.is_some_and(|row| self.user_select_of_row(row) == user_select::NONE))
+    }
+
+    fn rendered_displaced_press(&self) -> Option<PressedPosition> {
+        self.displaced_press.filter(|pressed| {
+            self.is_in_document(pressed.hit_node)
+                && self
+                    .row_of_identity(node_identity_of(self.main_thread, pressed.hit_node))
+                    .is_some()
+        })
+    }
+
+    fn caret_of_displaced_press(&self) -> Option<Caret> {
+        let PressedPosition { caret_node, caret, .. } = self.rendered_displaced_press()?;
+        if !self.is_in_document(caret_node) {
+            return None;
+        }
+        let node = node_identity_of(self.main_thread, caret_node);
+        // NB: A listener may have shortened the text.
+        let length = caret_node.read(self.main_thread).length() as u32;
+        let in_caret_node = |boundary: FfiBoundaryIdentity| FfiBoundaryIdentity {
+            node,
+            offset: boundary.offset.min(length),
+        };
+        Some(Caret {
+            boundary: in_caret_node(caret.boundary),
+            secondary_boundary: caret.secondary_boundary.map(in_caret_node),
+            debug_rect: None,
+            ..caret
+        })
     }
 
     /// The row of a text node that the boundary of `caret` is in, if it is one.
@@ -792,6 +883,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             caret_is_in_focused_text_control = caret.is_some();
         }
         if caret.is_none() {
+            caret = self.caret_of_displaced_press();
+        }
+        if caret.is_none() {
             caret = self.caret_position_from_point(point, None);
         }
         // NB: A text control inside an editing host keeps the caret a press on it places in its own text.
@@ -1052,6 +1146,16 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let point = input.point;
         let pressed_select = self.node_of_input(input.pressed_node).and_then(select_for_press);
         let previous_focus = focused_area(self.document);
+
+        // INTEROP: A press focuses and selects what it hit before its events were dispatched, also where a listener covered
+        //          that or moved it away from the pointer since, unless it is no longer rendered.
+        if let Some(pressed) = input.pressed_position
+            && self.update_layout()
+            && self.is_displaced(&pressed, point)
+        {
+            self.displaced_press = Some(pressed);
+        }
+
         let caret = self.prepare_mouse_selection(point);
         if let Some(select) = pressed_select
             && select.document() == self.document
@@ -1084,9 +1188,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         }
 
         let single_click = input.click_count == 1 && input.modifiers & MODIFIER_SHIFT == 0;
+        // NB: The release and a drag hit test again, and would find what displaced the press.
         let preserve_selection = cfg!(target_os = "macos")
             && input.press_is_drag_candidate
             && single_click
+            && self.rendered_displaced_press().is_none()
             && self.selection_contains_position(&caret);
         if preserve_selection {
             self.stop_updating_selection();
@@ -1931,6 +2037,13 @@ pub(super) fn hit_test(
 /// Focuses what a press at `point` in the visual viewport of `document` lands on, as a press of the mouse does.
 pub(super) fn focus_for_press(main_thread: &mut MainThread<'_>, document: NodeRef, point: CssPixelPoint) {
     MouseSelector::new(main_thread, &MouseSelection::idle(), document).focus_for_press(point);
+}
+
+/// What a press at `point` in the visual viewport of `document` is on, for [`MouseSelectionStep::Press`] to use after the
+/// events of the press were dispatched.
+pub fn pressed_position(cx: impl OnMainThread, document: &NodeCell, point: CssPixelPoint) -> Option<PressedPosition> {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    MouseSelector::new(&mut main_thread, &MouseSelection::idle(), document).pressed_position(point)
 }
 
 /// Takes `step` of the selection `state` that follows the mouse in `document`, the active document of the navigable whose

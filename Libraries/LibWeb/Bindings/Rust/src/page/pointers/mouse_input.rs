@@ -15,7 +15,7 @@ use libjs_rust::api::Vm;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::cursor::StandardCursor;
 use libweb_rust::html::key_input::EventResult;
-use libweb_rust::html::mouse_selection::{MouseSelectionInput, MouseSelectionStep};
+use libweb_rust::html::mouse_selection::{self, MouseSelectionInput, MouseSelectionStep, PressedPosition};
 use libweb_rust::html::pointer_input;
 
 use super::contact::{ContentPointers, HitTarget, PointerInputOutcome, coordinates_at};
@@ -428,6 +428,16 @@ impl Pointers {
         press.last_target.set(vm, Some(node));
 
         let mut coordinates = position.coordinates(vm, target.slot);
+
+        // https://w3c.github.io/pointerevents/#handle-native-mouse-down
+        // 4. Let target be hit test with viewport-relative coordinates from native.
+        // NB: The default actions of the press are for what it hits now, whatever the listeners put under the pointer.
+        let pressed_position = if button == PRIMARY_BUTTON && !pressed_on_chrome && !press_is_locked {
+            mouse_selection::pressed_position(cx, document.cell(), input.position.into())
+        } else {
+            None
+        };
+
         let dispatched = self.dispatch_mouse_event(
             vm,
             context,
@@ -521,7 +531,7 @@ impl Pointers {
         // NB: A press of a locked pointer scrolls, focuses and selects nothing, as it is not a press of what is under
         //     where the pointer was locked.
         if !pressed_on_chrome && !press_is_locked {
-            self.run_default_actions_of_press(vm, document, pressed_node, input, outcome);
+            self.run_default_actions_of_press(vm, document, pressed_node, pressed_position, input, outcome);
         }
         EventResult::Handled
     }
@@ -531,6 +541,7 @@ impl Pointers {
         vm: &Vm,
         document: DomNode,
         pressed_node: DomNode,
+        pressed_position: Option<PressedPosition>,
         input: &MouseInput,
         outcome: &mut PointerInputOutcome,
     ) {
@@ -565,6 +576,7 @@ impl Pointers {
             click_count: input.click_count,
             modifiers: input.modifiers,
             pressed_node: Some(pressed_node.cell()),
+            pressed_position,
             press_is_drag_candidate: self.press.is_drag_candidate.get(),
             ..input.selection_input()
         };
