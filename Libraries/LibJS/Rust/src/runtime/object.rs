@@ -5791,15 +5791,23 @@ fn create_data_property_for_set(
     value: Value,
     cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
 ) -> ThrowCompletionOr<SetResult> {
-    let no_existing_descriptor = None;
     let mut new_property_offset = None;
-    let succeeded = receiver.create_data_property(
-        vm,
-        property_key,
-        value,
-        Some(&mut new_property_offset),
-        Some(&no_existing_descriptor),
-    )?;
+    let succeeded = if receiver.has_ordinary_property_methods() && receiver.extensible() {
+        // OPTIMIZATION: With the ordinary internal methods, CreateDataProperty of a property that an extensible object
+        //               does not have adds it.
+        new_property_offset =
+            receiver.storage_add(vm, property_key, ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES));
+        true
+    } else {
+        let no_existing_descriptor = None;
+        receiver.create_data_property(
+            vm,
+            property_key,
+            value,
+            Some(&mut new_property_offset),
+            Some(&no_existing_descriptor),
+        )?
+    };
     if let Some(cacheable_metadata) = cacheable_metadata
         && let Some(new_property_offset) = new_property_offset
         && !receiver.shape().is_dictionary()
