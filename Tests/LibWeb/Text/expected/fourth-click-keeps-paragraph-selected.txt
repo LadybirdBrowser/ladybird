@@ -1,0 +1,32 @@
+> text
+click 1: ""
+dblclick with detail 2
+click 2: "three"
+click 3: "three four\n\n"
+click 4: "three four\n\n"
+click 5: "three four\n\n"
+drag to the next line from click 4: "three four\n\nfive six"
+> field
+click 1: ""
+dblclick with detail 2
+click 2: "three"
+click 3: "three four"
+click 4: "three four"
+click 5: "three four"
+drag to the next line from click 4: "three four"
+> area
+click 1: ""
+dblclick with detail 2
+click 2: "three"
+click 3: "three four\n"
+click 4: "three four\n"
+click 5: "three four\n"
+drag to the next line from click 4: "three four\nfive six"
+> host
+click 1: ""
+dblclick with detail 2
+click 2: "three"
+click 3: "three four\n"
+click 4: "three four\n"
+click 5: "three four\n"
+drag to the next line from click 4: "three four\nfive six"

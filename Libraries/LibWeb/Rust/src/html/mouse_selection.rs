@@ -1130,7 +1130,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         };
 
         let selection_started = match input.click_count {
-            3 => self.initiate_paragraph_selection(&caret, user_select),
+            3.. => self.initiate_paragraph_selection(&caret, user_select),
             2 => self.initiate_word_selection(&caret, user_select),
             _ => self.initiate_character_selection(&caret, user_select, input.modifiers & MODIFIER_SHIFT != 0),
         };

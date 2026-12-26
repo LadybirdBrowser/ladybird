@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+    body, input, textarea { font: 16px/20px monospace; }
+    p { margin: 0; }
+</style>
+<div><p>one two</p><p id="text">three four</p><p>five six</p></div>
+<input id="field" value="three four">
+<textarea id="area" rows="3">one two
+three four
+five six</textarea>
+<div id="host" contenteditable>one two<br>three four<br>five six</div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const selected = () => {
+            const control = document.activeElement;
+            return JSON.stringify("selectionStart" in control
+                ? control.value.slice(control.selectionStart, control.selectionEnd)
+                : String(getSelection()));
+        };
+        document.addEventListener("dblclick", event => println(`dblclick with detail ${event.detail}`));
+
+        for (const [id, offset] of Object.entries({ text: 10, field: 10, area: 30, host: 30 })) {
+            const { left, top } = document.getElementById(id).getBoundingClientRect();
+            const [x, y] = [left + 10, top + offset];
+            println(`> ${id}`);
+            for (const clickCount of [1, 2, 3, 4, 5]) {
+                internals.click(x, y, clickCount);
+                println(`click ${clickCount}: ${selected()}`);
+            }
+            internals.mouseDown(x, y, 4);
+            internals.mouseMove(x, y + 20, 0, 1);
+            internals.mouseUp(x, y + 20);
+            println(`drag to the next line from click 4: ${selected()}`);
+        }
+    });
+</script>
