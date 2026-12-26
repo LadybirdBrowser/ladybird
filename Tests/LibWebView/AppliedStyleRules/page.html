@@ -18,7 +18,7 @@ p::before { content: "x"; color: blue }
 </head>
 <body id="body">
 <div id="wrap" style="color: rebeccapurple; padding: 1px">
-<p id="target" data-x="}" style="margin: 1px 2px !important; color: blue; --z: 1; bogus: 1; /* c */ width: calc(1px + 2px)"><span id="span" class="in">x</span></p>
+<p id="target" data-x="}" style="margin: 1px 2px !important; color: blue; --z: 1; bogus: 1; & .in, &:is(#target, .z) { color: green; } margin-left: 1px; /* c */ width: calc(1px + 2px)"><span id="span" class="in">x</span></p>
 </div>
 <div id="without-inherited" style="top: 1px"><b id="bold">x</b></div>
 <svg id="svg"><rect id="rect" width="10" height="10"/></svg>

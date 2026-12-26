@@ -166,7 +166,7 @@ pub extern "C" fn rust_inline_style_blocks_insert(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::parser::syntax_parser::parse_shared_block;
+    use crate::css::parser::syntax_parser::{Nested, RuleContext, parse_shared_block};
     use crate::css::parser::value_parser::ParseContext;
     use libweb_test_allocations::count_live_bytes;
 
@@ -175,7 +175,8 @@ mod tests {
         let context = ParseContext::default();
         let parse = parse_shared_block(
             TokenizerInput::Utf16(&units),
-            vec![crate::css::parser::syntax_parser::RuleContext::Style],
+            vec![RuleContext::Style],
+            Nested::No,
             Some(&context),
             false,
         );
