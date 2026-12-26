@@ -773,13 +773,6 @@ pub(crate) fn parse_length_value(
         if !allows_unitless {
             return None;
         }
-        // NB: An SVG presentation attribute's unitless number is a length in user units, which a transform can scale up
-        //     a lot, as objectBoundingBox units do, so it keeps its precision.
-        let value = if value == 0.0 || context.is_svg_presentation_attribute {
-            value
-        } else {
-            CssPixels::nearest_value_for(value).to_double()
-        };
         accepted_range.contains(value).then_some(StyleValueData::Length {
             value,
             unit: px_length_unit(),
@@ -8484,7 +8477,7 @@ mod tests {
         assert!(matches!(
             &*value,
             StyleValueData::Length { value, unit }
-                if *value == CssPixels::nearest_value_for(12.1).to_double() && *unit == px_length_unit()
+                if *value == 12.1 && *unit == px_length_unit()
         ));
 
         let mut svg_context = context();
