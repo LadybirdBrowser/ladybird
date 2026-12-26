@@ -126,7 +126,9 @@ public:
         RefPtr<BrowsingSession> private_session;
     };
 
-    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No, HTTPResponsePolicy = HTTPResponsePolicy::Default);
+    // When the destination is inside subdirectories named by an extension, keep the partial file in the
+    // downloads directory and create the subdirectories only when the file is complete.
+    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No, HTTPResponsePolicy = HTTPResponsePolicy::Default, StringView temporary_directory = {});
     using ResponseFinished = Function<void(u64 decoded_body_size, Requests::RequestTimingInfo const*,
         Optional<StringView> error)>;
     // Whether an adopted download may make requests of its own.
@@ -135,7 +137,7 @@ public:
         Yes,
     };
     u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, Optional<HTTP::NetworkIsolationKey>, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {}, MayReplaceDestination = MayReplaceDestination::No);
-    u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No);
+    u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, StringView temporary_directory = {});
     // Lists a download that failed before any of it was received.
     u64 add_failed_download(DownloadSource const&, URL::URL const&, LexicalPath, String error);
     // A hyperlink download starts before the response determines its filename and destination.

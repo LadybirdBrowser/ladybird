@@ -150,6 +150,7 @@ impl Downloads {
         };
         self.actions.push_back(Action::Added(download.clone()));
         self.entries.push(Entry {
+            temporary_directory: files::directory_of(&transfer.temporary_path).to_owned(),
             download,
             transfer: Some(transfer),
             // NB: Only downloads whose requests include credentials are recorded.

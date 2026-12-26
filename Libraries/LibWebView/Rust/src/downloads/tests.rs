@@ -92,6 +92,7 @@ impl Browser {
         NewDownload {
             url: url("http://a.test/file"),
             destination: self.directory.join("file.bin"),
+            temporary_directory: None,
             is_private: false,
             private_session: None,
             total_size: None,
@@ -247,6 +248,27 @@ fn one_response_becomes_the_file() {
             ..
         }
     )));
+}
+
+// A web test cannot create a symbolic link or inspect the partial file.
+#[cfg(unix)]
+#[test]
+fn a_download_to_a_subdirectory_does_not_follow_links() {
+    let mut browser = Browser::new();
+    let mut new = browser.new_download();
+    new.temporary_directory = Some(browser.directory.clone());
+    new.destination = browser.directory.join("images/sub/file.bin");
+    let (id, request) = browser.start(new);
+    browser.respond(&request, 200, &[("Content-Length", "10")]);
+    browser.receive(&request, 0, 10);
+    assert_eq!(browser.files().len(), 1);
+    assert!(!browser.directory.join("images").exists());
+
+    std::fs::create_dir(browser.directory.join("images")).unwrap();
+    std::os::unix::fs::symlink(&browser.directory, browser.directory.join("images/sub")).unwrap();
+    browser.finish(&request, 10, None);
+    assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+    assert_eq!(browser.files(), ["images"]);
 }
 
 #[test]

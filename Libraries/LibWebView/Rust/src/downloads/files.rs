@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The files that downloads make: a temporary one beside the destination, which takes its name in the end.
+//! Downloads write to temporary files, then move them to their destinations when complete.
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -85,7 +85,7 @@ pub fn free_path_in(directory: &Path, name: &Path, is_free: impl Fn(&Path) -> bo
 }
 
 /// The path that a file is written to until it is complete. It has a random part, so no server can foresee it.
-pub fn temporary_path(destination: &Path, download: DownloadId) -> Result<PathBuf> {
+pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId) -> Result<PathBuf> {
     let mut random = [0; 16];
     getrandom::fill(&mut random).map_err(Error::other)?;
     // NB: This is a version 4 UUID.
@@ -103,7 +103,7 @@ pub fn temporary_path(destination: &Path, download: DownloadId) -> Result<PathBu
 
     let mut name = truncate_filename(name_of(destination), MAXIMUM_FILENAME_LENGTH - suffix.len()).to_vec();
     name.extend_from_slice(suffix.as_bytes());
-    Ok(path_in(directory_of(destination), path_from_bytes(&name).as_os_str()))
+    Ok(path_in(directory, path_from_bytes(&name).as_os_str()))
 }
 
 fn is_temporary_name(name: &[u8]) -> bool {
@@ -132,6 +132,96 @@ pub fn remove_orphans(directories: &HashSet<PathBuf>, paths_in_use: &HashSet<Pat
     }
 }
 
+// A download chosen by an extension may name subdirectories of the downloads directory.
+// Keep partial files directly in the downloads directory throughout transfers, retries and
+// restarts. Only the final move needs to visit the directories named by the extension.
+fn subdirectories<'a>(root: &Path, destination: &'a Path) -> Result<impl Iterator<Item = Result<&'a OsStr>>> {
+    use std::path::Component;
+
+    let relative = directory_of(destination)
+        .strip_prefix(root)
+        .map_err(|_| Error::other("Invalid download directory"))?;
+    Ok(relative.components().map(|component| match component {
+        Component::Normal(name) => Ok(name),
+        _ => Err(Error::other("Invalid download directory")),
+    }))
+}
+
+#[cfg(unix)]
+fn open_subdirectory(root: &Path, destination: &Path) -> Result<std::os::fd::OwnedFd> {
+    use rustix::fs::{Mode, OFlags, mkdirat, open, openat};
+    use rustix::io::Errno;
+
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY;
+    let mut directory = open(root, flags, Mode::empty())?;
+    for name in subdirectories(root, destination)? {
+        let name = name?;
+        match mkdirat(&directory, name, Mode::from_raw_mode(0o755)) {
+            Ok(()) | Err(Errno::EXIST) => {}
+            Err(error) => return Err(error.into()),
+        }
+        directory = openat(&directory, name, flags | OFlags::NOFOLLOW, Mode::empty())?;
+    }
+    Ok(directory)
+}
+
+// Publish the completed file relative to the open directory without replacing an existing file.
+#[cfg(unix)]
+fn move_into_subdirectory(directory: &std::os::fd::OwnedFd, from: &Path, to: &Path) -> Result<()> {
+    use rustix::fs::{AtFlags, CWD, linkat};
+
+    let name = to
+        .file_name()
+        .ok_or_else(|| Error::other("Invalid download filename"))?;
+    #[cfg(any(target_os = "linux", target_os = "android", target_vendor = "apple"))]
+    {
+        use rustix::fs::{RenameFlags, renameat_with};
+        use rustix::io::Errno;
+
+        match renameat_with(CWD, from, directory, name, RenameFlags::NOREPLACE) {
+            Ok(()) => return Ok(()),
+            Err(Errno::INVAL | Errno::NOSYS | Errno::OPNOTSUPP) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    linkat(CWD, from, directory, name, AtFlags::empty())?;
+    // The destination is complete. A partial file left behind can be cleaned up as an orphan.
+    std::fs::remove_file(from).ok();
+    Ok(())
+}
+
+// Keep each directory open without sharing delete access until the move is complete.
+#[cfg(windows)]
+fn open_subdirectory(root: &Path, destination: &Path) -> Result<Vec<File>> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+
+    let mut handles = Vec::new();
+    let mut path = root.to_owned();
+    for name in subdirectories(root, destination)? {
+        path.push(name?);
+        if let Err(error) = std::fs::create_dir(&path)
+            && error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(error);
+        }
+        let directory = OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES.0)
+            .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+            .custom_flags((FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS).0)
+            .open(&path)?;
+        let metadata = directory.metadata()?;
+        if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            return Err(Error::other("Invalid download directory"));
+        }
+        handles.push(directory);
+    }
+    Ok(handles)
+}
+
 /// Gives the complete file its name. A file that appeared at the destination while the download ran is not the
 /// download's to replace, unless the user chose so. It then takes the first free numbered name beside it. `move_file`
 /// fails with `AlreadyExists` if there is a file that it may not replace.
@@ -140,10 +230,24 @@ pub fn move_to_destination(
     destination: &Path,
     move_file: impl Fn(&Path, &Path) -> Result<()>,
 ) -> Result<PathBuf> {
+    let root = directory_of(temporary_path);
+    let directory = (root != directory_of(destination))
+        .then(|| open_subdirectory(root, destination))
+        .transpose()?;
+    let move_to = |path: &Path| {
+        #[cfg(unix)]
+        if let Some(directory) = &directory {
+            return move_into_subdirectory(directory, temporary_path, path);
+        }
+        #[cfg(windows)]
+        let _keep_open = &directory;
+        move_file(temporary_path, path)
+    };
+
     let mut path = destination.to_owned();
     let mut index = 0;
     loop {
-        match move_file(temporary_path, &path) {
+        match move_to(&path) {
             Ok(()) => return Ok(path),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 index += 1;
@@ -181,9 +285,12 @@ mod tests {
         let long_name = "é".repeat(200);
         for name in ["a.txt", "..odd..name", &long_name] {
             let destination = Path::new("/d").join(name);
-            let path = temporary_path(&destination, DownloadId(7)).unwrap();
+            let path = temporary_path(Path::new("/d"), &destination, DownloadId(7)).unwrap();
             assert_eq!(path.parent(), Some(Path::new("/d")));
-            assert_ne!(path, temporary_path(&destination, DownloadId(7)).unwrap());
+            assert_ne!(
+                path,
+                temporary_path(Path::new("/d"), &destination, DownloadId(7)).unwrap()
+            );
             let name = name_of(&path);
             assert!(is_temporary_name(name));
             assert!(name.len() <= MAXIMUM_FILENAME_LENGTH);
@@ -194,7 +301,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn temporary_paths_keep_names_that_are_not_text() {
-        let path = temporary_path(&path_from_bytes(b"/d/\xff.bin"), DownloadId(1)).unwrap();
+        let path = temporary_path(Path::new("/d"), &path_from_bytes(b"/d/\xff.bin"), DownloadId(1)).unwrap();
         assert!(name_of(&path).starts_with(b"\xff.bin.1."));
     }
 

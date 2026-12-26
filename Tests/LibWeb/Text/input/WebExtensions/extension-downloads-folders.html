@@ -1,0 +1,47 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { call, ended, token } = await loadDownloadsExtension();
+        const save = async (path, options) => {
+            const method = options.url ? "download" : "downloadBlob";
+            const id = await call(method, { filename: `${token}/${path}`, ...options });
+            if (typeof id !== "number") {
+                println(`${path}: ${id}`);
+                return;
+            }
+            const { state } = (await ended(id)).argument;
+            const [item] = await call("search", { id });
+            const filename = item.filename.replaceAll("\\", "/").split(`/${token}/`).pop();
+            println(`${path}: ${state.current}, ${filename}, exists: ${item.exists}, size: ${item.fileSize}`);
+            return id;
+        };
+
+        // Save webP as PNG or JPEG puts conversions in a folder named Save_webP.
+        const first = await save("Save_webP/image.png", { text: "original", type: "image/png" });
+        await save("Save_webP/image.png", { text: "duplicate", type: "image/png" });
+        await save("100%/My files/image.png", { url: "data:,other" });
+        const url = await httpTestServer().createEcho("GET", `/${token}`, {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "sample",
+        });
+        await save("My files/例.txt", { url });
+
+        // A regular file in the way is left alone.
+        if (first !== undefined) {
+            const id = await call("download", { filename: `${token}/Save_webP/image.png/file.txt`, url });
+            const state = typeof id === "number" ? (await ended(id)).argument.state.current : id;
+            println(`file as directory: ${state}`);
+            const [original] = await call("search", { id: first });
+            println(`original: exists ${original.exists}, size ${original.fileSize}`);
+        }
+
+        for (const path of ["a//b", "a/.hidden/x", "a/../x", "a/b./c", "a/b /c", "a/con.txt/b", "a/c:d/b"]) {
+            const result = await call("download", { url: "data:,x", filename: `${token}/${path}` });
+            println(`${path}: ${result}`);
+        }
+    });
+</script>

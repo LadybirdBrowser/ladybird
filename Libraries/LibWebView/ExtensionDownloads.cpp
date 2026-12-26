@@ -131,7 +131,7 @@ static bool file_exists(StringView path)
 }
 
 // The call gets its ID before the file downloader reports progress.
-static void start(WebContentPage& page, Extension const& extension, ExtensionAPIReply const& reply, URL::URL const& url, LexicalPath const& path, FileDownloader::MayReplaceDestination may_replace_destination, FileDownloader::HTTPResponsePolicy response_policy, BrowsingSession& session)
+static void start(WebContentPage& page, Extension const& extension, ExtensionAPIReply const& reply, URL::URL const& url, LexicalPath const& path, FileDownloader::MayReplaceDestination may_replace_destination, FileDownloader::HTTPResponsePolicy response_policy, BrowsingSession& session, StringView temporary_directory = {})
 {
     // NB: Rust allowed a private download only for an extension that runs in private windows, and the session that it
     //     goes to must still be there.
@@ -177,8 +177,8 @@ static void start(WebContentPage& page, Extension const& extension, ExtensionAPI
     }
 
     auto id = bytes.has_value()
-        ? file_downloader.start_download(session, url, path, bytes->size(), may_replace_destination)
-        : file_downloader.download_file(session, url, path, may_replace_destination, response_policy);
+        ? file_downloader.start_download(session, url, path, bytes->size(), may_replace_destination, temporary_directory)
+        : file_downloader.download_file(session, url, path, may_replace_destination, response_policy, temporary_directory);
     auto download = file_downloader.download(id);
     if (!download.has_value()) {
         respond_error("The download could not be started"sv);
@@ -287,6 +287,23 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
             (void)extension.download_save_as_ended();
         respond_error("private browsing access not allowed"_string);
         return;
+    }
+
+    // Only an explicit filename may contain directories. Rust checked each component. With saveAs
+    // the user picks the directory, so suggest just the final component of the name.
+    if (filename.has_value() && file_name.contains('/')) {
+        LexicalPath relative { file_name };
+        file_name = relative.basename();
+        if (!answer.save_as) {
+            auto directory = Application::the().default_download_directory();
+            if (directory.is_error()) {
+                respond_error("The downloads directory is not available"_string);
+                return;
+            }
+            auto path = LexicalPath::join(directory.value(), relative.dirname(), Web::sanitize_suggested_download_filename(file_name));
+            start(page, extension, reply, *url, path, FileDownloader::MayReplaceDestination::No, response_policy, *session, directory.value());
+            return;
+        }
     }
 
     // NB: With saveAs, the user picks where the file goes, as for a page's "Save As". The page, its process or the

@@ -322,6 +322,7 @@ pub unsafe extern "C" fn webview_downloads_destroy(downloads: *mut FfiDownloads)
 pub struct FfiNewDownload<'a> {
     pub url: RustUrl,
     pub destination: FfiBytes,
+    pub temporary_directory: FfiBytes,
     pub is_private: bool,
     pub private_session: Option<&'a u64>,
     pub session_has_ended: bool,
@@ -347,6 +348,8 @@ pub unsafe extern "C" fn webview_downloads_add(downloads: &FfiDownloads, downloa
         NewDownload {
             url: download.url.to_url(),
             destination: download.destination.to_path(),
+            temporary_directory: (!download.temporary_directory.as_slice().is_empty())
+                .then(|| download.temporary_directory.to_path()),
             is_private: download.is_private,
             private_session: download.private_session.map(|&id| Session {
                 id,

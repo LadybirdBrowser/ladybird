@@ -193,11 +193,12 @@ u64 FileDownloader::add_download(DownloadSource const& source, FFI::FfiNewDownlo
     return id;
 }
 
-u64 FileDownloader::start_download(DownloadSource const& source, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::start_download(DownloadSource const& source, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, MayReplaceDestination may_replace_destination, StringView temporary_directory)
 {
     FFI::FfiNewDownload download {};
     download.total_size = to_nullable(total_size);
     download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
+    download.temporary_directory = ffi_bytes(temporary_directory);
     return add_download(source, download, url, destination);
 }
 
@@ -208,11 +209,12 @@ u64 FileDownloader::add_failed_download(DownloadSource const& source, URL::URL c
     return add_download(source, download, url, destination);
 }
 
-u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination, HTTPResponsePolicy response_policy)
+u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination, HTTPResponsePolicy response_policy, StringView temporary_directory)
 {
     auto credentials = FFI::DownloadCredentials::Include;
     FFI::FfiNewDownload download {};
     download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
+    download.temporary_directory = ffi_bytes(temporary_directory);
     download.can_issue_own_requests = true;
     download.response_policy = static_cast<FFI::DownloadResponsePolicy>(response_policy);
     download.can_restart_from_zero = true;
