@@ -549,13 +549,19 @@ fn parse_with_metadata(
     values: &[ComponentValue],
     source: &[u16],
 ) -> Option<StyleValueData> {
-    if !metadata.allow_css_wide_keywords
-        && single_non_whitespace(values)
-            .and_then(ComponentValue::ident)
-            .and_then(keyword_from_ascii_case_insensitive)
-            .is_some_and(|keyword| is_css_wide_keyword(&StyleValueData::Keyword { keyword }))
+    if let Some(keyword) = single_non_whitespace(values)
+        .and_then(ComponentValue::ident)
+        .and_then(keyword_from_ascii_case_insensitive)
+        && is_css_wide_keyword(&StyleValueData::Keyword { keyword })
     {
-        return None;
+        if !metadata.allow_css_wide_keywords {
+            return None;
+        }
+        // NB: Descriptors with property syntax already handle CSS-wide keywords
+        //     in the property parser, including custom property values.
+        if !matches!(metadata.syntax, [DescriptorSyntax::Property(_)]) {
+            return Some(StyleValueData::Keyword { keyword });
+        }
     }
     for syntax in metadata.syntax {
         let parsed = match syntax {

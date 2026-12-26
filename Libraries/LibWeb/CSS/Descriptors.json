@@ -167,6 +167,8 @@
         ]
       },
       "page-orientation": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "upright",
         "syntax": [
           "upright",
@@ -175,6 +177,8 @@
         ]
       },
       "size": {
+        "allow-arbitrary-substitution-functions": true,
+        "allow-css-wide-keywords": true,
         "initial": "auto",
         "FIXME": "Replace with actual syntax once we parse grammar properly",
         "syntax": [
