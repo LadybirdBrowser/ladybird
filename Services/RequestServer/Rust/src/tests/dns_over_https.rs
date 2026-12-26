@@ -232,7 +232,8 @@ async fn detect_with_tcp_resets(service: &mut TestService, tcp: TcpSocket) -> St
             result = &mut detection => return result,
             accepted = listener.accept() => {
                 let (stream, _) = accepted.unwrap();
-                stream.set_zero_linger().unwrap();
+                // NB: This fails if the client has already reset the connection, which is just what is wanted.
+                let _ = stream.set_zero_linger();
             }
         }
     }
