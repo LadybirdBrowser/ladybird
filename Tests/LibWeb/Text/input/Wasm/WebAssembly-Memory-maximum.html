@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const shared of [false, true]) {
+            for (const limits of [
+                { initial: 65537 },
+                { initial: 1, maximum: 65536 },
+                { initial: 1, maximum: 65537 },
+                { initial: 1, maximum: 4294967295 },
+            ]) {
+                const descriptor = { ...limits, shared };
+                try {
+                    new WebAssembly.Memory(descriptor);
+                    println(`${JSON.stringify(descriptor)}: created`);
+                } catch (error) {
+                    println(`${JSON.stringify(descriptor)}: ${error.name}`);
+                }
+            }
+        }
+    });
+</script>

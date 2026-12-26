@@ -27,6 +27,7 @@ use libjs_rust::api::{
 use libwasm_engine::runtime::MemoryAddress;
 use libwasm_engine::runtime::memory::{MemoryInstance, SharedMemory};
 use libwasm_engine::types::{AddressType, Limits, MemoryType};
+use libwasm_engine::validator::check_memory_type;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_if_abi};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
@@ -90,6 +91,12 @@ impl Memory {
                 shared: share,
             },
         };
+
+        // https://webassembly.github.io/spec/js-api/#dom-memory-memory
+        // 5. If memtype is not valid, throw a RangeError exception.
+        if check_memory_type(&memtype).is_err() {
+            return Err(Exception::range_error("Memory size must be at most 65536 pages."));
+        }
 
         // 7. Let store be the surrounding agent's associated store.
         // 8. Let (store, memaddr) be mem_alloc(store, memtype). If allocation fails, throw a RangeError exception.
