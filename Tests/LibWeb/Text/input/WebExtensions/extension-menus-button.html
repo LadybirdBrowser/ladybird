@@ -35,8 +35,9 @@
                 const answer = await internals.extensionMenuItemClickForTesting(item.id, modifiers);
                 println(`click ${title}: "${answer}"`);
                 if (answer) return;
-                const { clicked, tabIsNumber } = await nextMessage(message => message.clicked !== undefined);
+                const { clicked, tabIsNumber, action } = await nextMessage(message => message.clicked !== undefined);
                 println(`onClicked: ${JSON.stringify(clicked)}, tab: ${tabIsNumber}`);
+                if (title === "Child" || title === "This tab") println(`action clicks: ${action.join() || "none"}`);
             };
 
             const hidden = async label => {

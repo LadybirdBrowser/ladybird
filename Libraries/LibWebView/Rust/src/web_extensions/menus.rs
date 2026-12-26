@@ -103,6 +103,7 @@ struct Item {
     parent: Option<Value>,
     kind: Kind,
     title: String,
+    command: Option<String>,
     contexts: u16,
     /// Empty when no view type filter was supplied.
     view_types: Vec<&'static str>,
@@ -558,6 +559,9 @@ impl ExtensionMenus {
                     parent: None,
                     kind: Kind::Normal,
                     title: String::new(),
+                    command: optional_string(&properties, "command")?
+                        .filter(|command| command.len() <= MAX_ID_LENGTH)
+                        .map(str::to_owned),
                     contexts: CONTEXTS[0].1,
                     view_types: Vec::new(),
                     document_patterns: None,
@@ -743,6 +747,11 @@ impl ExtensionMenus {
         info.insert("contexts".to_owned(), json!(contexts));
         context.fill_event_info(&mut info, access, false);
         Value::Object(info)
+    }
+
+    /// A menu may also invoke a built-in action command before dispatching menus.onClicked.
+    pub fn command(&self, id: &Value) -> Option<&str> {
+        self.items[self.find(id)?].command.as_deref()
     }
 
     /// The document whose onclick runs when the user clicks the item with the ID, see Item::onclick_document.
