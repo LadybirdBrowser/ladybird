@@ -1,0 +1,9 @@
+Ladybird walks a chain of compounds without using
+a stack frame for each one. The equivalent code is
+RuleFeatureSet::CollectFeaturesFromSelector() in Blink,
+note_selector_for_invalidation() in Gecko, and WebKit’s
+RuleFeatureSet::collectFeaturesFromSelector().
+
+In runs with a chain of 40,000 combinators, Chrome 159 and Firefox 151
+and 162 kept the rule and answered matches(). But WebKit 26.5 stopped
+before it had completed the page.
