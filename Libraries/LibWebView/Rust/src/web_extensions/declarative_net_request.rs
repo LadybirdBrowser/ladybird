@@ -831,10 +831,22 @@ impl Observations {
     }
 }
 
+// Older builds skip regex filters and URL transforms, then drop them on the next write.
+// Keep sharing the original file until we need one of those features. From then on always
+// use the new file, even for an empty ruleset, so an old snapshot can't reappear.
+fn dynamic_file(file: &Path, needs_new_format: bool) -> Result<PathBuf, String> {
+    let versioned = file.with_file_name("dynamic-rules-v2.json");
+    if needs_new_format || versioned.try_exists().map_err(|error| error.to_string())? {
+        return Ok(versioned);
+    }
+    Ok(file.to_owned())
+}
+
 // Another browser process can update the file. Return None if the rules on disk are
 // unchanged so reads and incremental updates can reuse the compiled expressions.
 fn read_dynamic(file: &Path, current: &[Rule]) -> Result<Option<Vec<Rule>>, String> {
-    let bytes = match std::fs::read(file) {
+    let file = dynamic_file(file, false)?;
+    let bytes = match std::fs::read(&file) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
         Err(error) => return Err(error.to_string()),
@@ -969,9 +981,14 @@ impl Rules {
             ));
         }
         if let Some(file) = file {
+            let needs_new_format = kept
+                .clone()
+                .chain(&added)
+                .any(|rule| rule.regex.is_some() || rule.transform.is_some());
+            let file = dynamic_file(file, needs_new_format)?;
             let data = kept.chain(&added).map(|rule| &rule.raw).collect::<Vec<_>>();
             let bytes = serde_json::to_vec(&data).map_err(|e| e.to_string())?;
-            profile_files::replace(file, &bytes, MissingDirectory::Fail).map_err(|e| e.to_string())?;
+            profile_files::replace(&file, &bytes, MissingDirectory::Fail).map_err(|e| e.to_string())?;
         }
         if let Some(saved) = saved {
             *current = saved;
@@ -1568,6 +1585,46 @@ mod tests {
         assert_eq!(partial.patterns(false, &hosts), hosts);
         assert!(partial.patterns(false, &[]).is_empty());
         assert!(Rules::default().patterns(true, &hosts).is_empty());
+    }
+
+    #[test]
+    fn older_browsers_cannot_overwrite_rules_they_do_not_understand() {
+        let original = json!({"id":1,"action":{"type":"block"},"condition":{}});
+        for rule in [
+            json!({"id":2,"action":{"type":"block"},"condition":{"regexFilter":"example"}}),
+            json!({"id":2,"action":{"type":"redirect","redirect":{"transform":{"scheme":"https"}}},"condition":{}}),
+        ] {
+            let directory = super::super::resource_path::tests::TemporaryDirectory::new("dynamic-versions");
+            let file = directory.path.join("dynamic-rules.json");
+            let load = || Rules::new(Some(directory.path.clone()));
+            let mut first = load();
+            first
+                .handle("updateDynamicRules", &[json!({"addRules":[original]})])
+                .unwrap();
+            let snapshot = std::fs::read(&file).unwrap();
+            let versioned = directory.path.join("dynamic-rules-v2.json");
+            assert!(!versioned.exists());
+            load()
+                .handle("updateDynamicRules", &[json!({"addRules":[rule]})])
+                .unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), snapshot);
+
+            // An older build rewrites the file it knows about. Both a new process and an
+            // already running one should still see the complete, updated ruleset.
+            std::fs::write(&file, "[]").unwrap();
+            assert_eq!(load().dynamic.len(), 2);
+            assert_eq!(first.handle("getDynamicRules", &[]).unwrap()[1]["id"], 2);
+            first
+                .handle("updateDynamicRules", &[json!({"removeRuleIds":[1,2]})])
+                .unwrap();
+            std::fs::write(&file, snapshot).unwrap();
+            assert!(load().dynamic.is_empty());
+
+            std::fs::remove_file(&versioned).unwrap();
+            std::fs::create_dir(&versioned).unwrap();
+            assert!(first.handle("getDynamicRules", &[]).is_err());
+            assert!(first.handle("updateDynamicRules", &[json!({})]).is_err());
+        }
     }
 
     #[test]
