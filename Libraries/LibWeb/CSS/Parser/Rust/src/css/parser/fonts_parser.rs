@@ -5,7 +5,7 @@
  */
 
 use super::arbitrary_substitution::contains_arbitrary_substitution_function;
-use super::component_value::ComponentValue;
+use super::component_value::{ComponentValue, trim_whitespace};
 use super::token_stream::TokenStream;
 use super::value_parser::{
     FontDescriptorKind, NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, is_valid_custom_ident,
@@ -584,13 +584,9 @@ fn parse_font_source(context: &ParseContext, values: &[ComponentValue]) -> Optio
     })))
 }
 
-fn parse_unicode_range_text(text: &[u16]) -> Option<StyleValueData> {
+fn parse_unicode_range_suffix(text: &[u16]) -> Option<StyleValueData> {
     let text = String::from_utf16(text).ok()?;
-    let text = text.as_bytes();
-    if text.len() < 3 || !text[0].eq_ignore_ascii_case(&b'u') || text[1] != b'+' {
-        return None;
-    }
-    let body = &text[2..];
+    let body = text.strip_prefix('+')?.as_bytes();
     let is_hex = |digits: &[u8]| digits.iter().all(u8::is_ascii_hexdigit);
     let (start, end) = if let Some(first_question) = body.iter().position(|byte| *byte == b'?') {
         if body.len() > 6
@@ -634,20 +630,17 @@ fn parse_unicode_ranges(values: &[ComponentValue]) -> Option<StyleValueData> {
     let ranges = values
         .split(ComponentValue::is_comma)
         .map(|range| {
-            let start = range.iter().position(|value| !value.is_whitespace())?;
-            let end = range.iter().rposition(|value| !value.is_whitespace())? + 1;
-            let range = &range[start..end];
-            if range.iter().any(ComponentValue::is_whitespace) {
-                return None;
-            }
-            if range.is_empty() {
+            let range = trim_whitespace(range);
+            // INTEROP: Firefox and WebKit accept escapes in the initial U identifier.
+            let (prefix, rest) = range.split_first()?;
+            if !equals_ascii_case_insensitive(prefix.ident()?, b"u") {
                 return None;
             }
             let mut text = Vec::new();
-            for value in range {
+            for value in rest {
                 value.original_source_text.append_to(&mut text);
             }
-            parse_unicode_range_text(&text)
+            parse_unicode_range_suffix(&text)
         })
         .collect::<Option<Vec<_>>>()?;
     (!ranges.is_empty()).then(|| value_list(ranges, 1, true))
