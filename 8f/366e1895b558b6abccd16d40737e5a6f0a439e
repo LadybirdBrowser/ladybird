@@ -1,0 +1,105 @@
+Ladybird grants user activation before dispatching a trusted click
+for an accessibility press. This agrees with the user gesture in
+the engine sources. Gecko’s LocalAccessible::DispatchClickEvent()
+calls NotifyUserGestureActivation() before simulating input. Blink’s
+AXObject::OnNativeClickAction() calls LocalFrame::NotifyUserActivation()
+before the simulated click. WebKit’s AccessibilityObject::press()
+uses a UserGestureIndicator. Ladybird reuses keyboard activation’s
+click and leaves keyboard focus where the user put it.
+
+In a run through AT-SPI, Chromium 149.0.7827.0 reported both a trusted
+click and active user activation for an accessibility press.
+
+Ladybird normally checks for a layout box before granting activation.
+The accessibility tree also exposes display:contents elements, and
+options and optgroups in a closed select. When a button went from
+visible to display:none after AT-SPI exposed it, neither Chromium
+149.0.7827.0 nor Firefox 151.0 dispatched a click or granted user
+activation. Chromium rejected the stale object and Firefox accepted
+the action. Both clicked the visible button. Only Chromium also
+clicked the display:contents control.
+
+In the sources, Blink’s AXObject::PerformAction() refreshes layout
+and the accessibility tree before dispatch. Gecko’s LocalAccessible::
+DispatchClickEvent() returns if the object is defunct or has no frame.
+
+Ladybird checks the pressed element’s computed visibility after
+layout. In AT-SPI tests, Chromium 149.0.7827.0 and Firefox 151.0
+both withheld the click and user activation when the button changed
+to visibility:hidden or visibility:collapse. Both dispatched a trusted
+click on a visible child of a hidden parent.
+
+In the sources, Blink’s AXObject::ComputeIsHiddenViaStyle() checks
+the target’s visibility. Gecko’s DocAccessible::PruneOrInsertSubtree()
+removes an invisible object but still visits its descendants. WebKit’s
+AccessibilityObject::defaultObjectInclusion() calls isVisibilityHidden()
+on the renderer or style.
+
+Ladybird checks the target and its flat-tree ancestors against the
+accessibility tree’s rules before accepting a press. A container
+with content-visibility:hidden hides even a display:contents child.
+On a cached button and a cached display:contents control inside such
+a container, Chromium 149.0.7827.0 and Firefox 151.0 both withheld
+the click and user activation in AT-SPI tests.
+
+In the sources, Blink’s AXObject::ComputeIsHiddenViaStyle() checks
+for a display lock that hides content from accessibility. Gecko’s
+DocAccessible::PruneOrInsertSubtree() removes a framed descendant
+when an ancestor hides its contents. WebKit’s isVisibilityHidden()
+checks used content visibility on the renderer or style.
+
+Ladybird uses the layout tree builder’s skips_contents() check for
+content-visibility:hidden. Inside a non-replaced inline or a table
+row, a button still renders and accepts a press. Inside a block,
+inline-block, table cell or display:contents element, it has no box
+and a cached press does nothing. In Chrome 159.0.8154.113, Firefox
+151.0 and WebKit 26.5, checkVisibility() also returned true for the
+inline and row, and false for the block and inline-block. All three
+returned true for display:contents. Only Chrome returned false for
+the cell. Ladybird follows its own layout in both cases.
+
+Ladybird checks an option or optgroup against the select’s rules,
+then checks the select and its ancestors. In a closed select, an
+AT-SPI press fired a trusted click on the option without selecting
+it. Chromium 149.0.7827.0 selected the option and fired input and
+change on the select. Firefox 151.0 left the selection alone. Neither
+browser fired a click on the option. Both offered a selection action
+where Ladybird offers Press for a click listener.
+
+In the sources, Blink’s HTMLOptionElement::AccessKeyAction() calls
+HTMLSelectElement::SelectOptionByAccessKey() on the owning select.
+In Gecko, HTMLSelectOptionAccessible::ActionNameAt() returns “select”.
+WebKit’s AccessibilityNodeObject::setSelected() calls the option’s
+setSelectedByUser(). Ladybird dispatches the advertised click and
+leaves selection to the control.
+
+Ladybird gives a visible page transient activation for a press when
+WebContent replies before dispatching the click. The view checks
+that it still displays the same top-level document and accepts
+input. The page must host the active document that received the
+press, which can be a child document. The browser then notifies
+the other windows as it does for Enter.
+
+With popup blocking on, AT-SPI Press opened the popup in Ladybird
+and Chromium 149.0.7827.0. Firefox 151.0 accepted the first action
+without dispatching a click. Its action on a second button with
+the same handler fired a trusted click and opened the popup. Both
+browsers reported active user activation in the click handler.
+
+In the sources, Chromium checks HasTransientUserActivation() in
+RenderFrameHostImpl::CreateNewWindow(). Gecko checks for transient
+activation in BrowsingContext::RevisePopupAbuseLevel(). In WebKit,
+LocalDOMWindow::allowPopUp() checks the user gesture that a press
+establishes through UserGestureIndicator.
+
+Ladybird allows one external URL request when it accepts a press
+for an active document. On HTML and SVG “mailto:” links, an AT-SPI
+press launched the registered handler once in Chromium 149.0.7827.0
+and Firefox 151.0. Firefox accepted the first HTML action without
+a click and launched the handler on the second action.
+
+In the sources, Chromium handles “mailto:” in ExternalProtocolHandler::
+GetBlockState() after checking if it accepts requests. Gecko passes
+the user activation flag to the chooser in nsExternalHelperAppService::
+LoadURI(). In WebKit, shouldOpenExternalURLsPolicyToApply() allows
+external URLs while processing a user gesture.
