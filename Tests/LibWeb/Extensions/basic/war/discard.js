@@ -39,9 +39,16 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await run(second, "window.popup.close()");
         while (!(await run(second, "window.popup.closed"))) await new Promise(resolve => setTimeout(resolve, 10));
 
-        await run(first, "history.pushState({ number: 42 }, '', location.href); sessionStorage.name = 'first'");
         await run(second, "sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
+        // Discard while history updates are still making their way to the child frame.
+        const changeHistory = `
+            sessionStorage.name = 'first';
+            for (let number = 1; number <= 8; ++number)
+                history.pushState({ number }, '', location.href);
+            history.replaceState({ number: 42 }, '', location.href);
+        `;
+        await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
         await tabs.discard(second);
         lines.push(`discarded: ${await state()}, requests: ${requests.length}`);
@@ -69,7 +76,7 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await tabs.discard(first);
         lines.push(`discard again: ${await state()}`);
         const previous = await load(first, () => tabs.goBack(first));
-        lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state === null]")}`);
+        lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state?.number]")}`);
         await tabs.discard(first);
     } catch (error) {
         lines.push(error.message);

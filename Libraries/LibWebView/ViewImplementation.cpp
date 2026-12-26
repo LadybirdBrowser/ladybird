@@ -1049,12 +1049,22 @@ void ViewImplementation::request_discard(DiscardReason reason)
 
     ++m_discard_generation;
     m_pending_history_saves = 0;
+    auto saved = [weak_this = make_weak_ptr(), generation = m_discard_generation] {
+        if (weak_this && generation == weak_this->m_discard_generation && !--weak_this->m_pending_history_saves)
+            weak_this->finish_discard_request();
+    };
+    // An extension discard keeps the traversable. Finish any history steps that still need
+    // the old page's reply, so a reload doesn't wait behind them after the page is gone.
+    if (reason == DiscardReason::Extension) {
+        ++m_pending_history_saves;
+        traversable().append_history_queue_steps([saved](NonnullRefPtr<Core::Promise<Empty>> promise) {
+            promise->resolve({});
+            saved();
+        });
+    }
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         ++m_pending_history_saves;
-        page.async_save_session_history_entry_states([weak_this = make_weak_ptr(), generation = m_discard_generation](IPC::ReplyOr<void>) {
-            if (weak_this && generation == weak_this->m_discard_generation && !--weak_this->m_pending_history_saves)
-                weak_this->finish_discard_request();
-        });
+        page.async_save_session_history_entry_states([saved](IPC::ReplyOr<void>) { saved(); });
     });
     if (!m_pending_history_saves) {
         finish_discard_request();
@@ -5733,7 +5743,9 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
     //     its history. It then stays loaded, and may be discarded later.
     if (!m_discard_requested)
         return {};
-    if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
+    // The save may have timed out, or the page may have changed its history while the UI was deciding.
+    auto waiting_for_history = m_discard_reason == DiscardReason::Extension && traversable().has_pending_history_steps();
+    if (waiting_for_history || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
         end_discard_request();
         TabDiscarder::did_hide_a_tab();
         return {};
