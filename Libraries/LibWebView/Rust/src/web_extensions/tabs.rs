@@ -1325,10 +1325,8 @@ impl TabAccess {
                 Err("tabs.discard() is not supported".to_owned())
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/duplicate
-            // NB: The new tab loads the URL that the tab shows, which is not one that the extension chose, so it may be
-            //     only a URL that the extension could open itself. The error does not tell the URL, which the extension
-            //     may not see.
-            // FIXME: Give the new tab the session history of the tab.
+            // The new tab restores the session history of the original, falling back to loading its current URL.
+            // Check that the extension could open that URL, without revealing it in the error.
             ("duplicate", [id, duplicate_properties]) => {
                 let tab = find(tab_id_of(id)?)?;
                 let (active, index) = match properties(duplicate_properties, "duplicate properties")? {

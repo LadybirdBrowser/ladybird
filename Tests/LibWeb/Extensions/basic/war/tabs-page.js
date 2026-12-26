@@ -219,6 +219,15 @@ addEventListener("message", async event => {
     const copy = await browser.tabs.duplicate(tab.id, { active: false });
     ownTabs.add(copy.id);
     report(`duplicate: ${copy.id !== tab.id}, ${(await complete(copy.id, second)).tab.title.replace(id, "ID")}`);
+    const [length] = await browser.tabs.executeScript(copy.id, { code: "history.length" });
+    report(`duplicate history length: ${length}`);
+    if (length === 2) {
+        await browser.tabs.goBack(copy.id);
+        const back = await complete(copy.id, first);
+        report(
+            `back in duplicate: ${back.tab.title.replace(id, "ID")}, original unchanged: ${(await browser.tabs.get(tab.id)).url === second}`
+        );
+    }
     // NB: No tab of a browser without a window is unloaded.
     report(
         `discard: ${await describe(browser.tabs.discard([copy.id]))}, warmup: ${await describe(browser.tabs.warmup(copy.id))}`
