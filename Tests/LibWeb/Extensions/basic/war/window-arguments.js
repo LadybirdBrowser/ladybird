@@ -12,6 +12,12 @@
     };
     const { id } = await windows.create({ url: "about:blank" }, null);
     try {
+        for (const method of ["get", "getCurrent", "getLastFocused", "getAll"]) {
+            const ids = method === "get" ? [id] : [];
+            await check(`${method} with a misspelled filter`, method, ...ids, { windowType: ["popup"] });
+            await check(`${method} with a Map`, method, ...ids, new Map());
+            await check(`${method} with extra options`, method, ...ids, {}, { populate: true });
+        }
         await check("extra create argument", "create", {}, { incognito: true });
         await check("misspelled url", "create", { urls: ["about:blank"] });
         await check("Map", "create", new Map());
