@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="imported">
+    @import url("data:text/css,") layer(imports.inherit);
+</style>
+<style id="layers"></style>
+<div id="target"></div>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        const layers = document.getElementById("layers");
+        const target = document.getElementById("target");
+        for (const name of ["initial", "inherit", "unset", "revert", "revert-layer", "revert-rule", "INITIAL", "outer.unset", "initial.inner", "outer. inherit"]) {
+            layers.textContent = `
+                @layer first, ${name};
+                @layer ${name} { #target { color: green } }
+                @layer first { #target { color: red } }
+            `;
+            const rules = layers.sheet.cssRules;
+            println(`${name}: rules=${rules.length}, ${getComputedStyle(target).color}`);
+        }
+        const rule = document.getElementById("imported").sheet.cssRules[0];
+        println(`Import layer: ${rule?.layerName}`);
+        done();
+    });
+</script>

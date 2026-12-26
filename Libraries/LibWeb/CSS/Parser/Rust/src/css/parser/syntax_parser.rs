@@ -302,19 +302,9 @@ fn parse_single_name(values: &[ComponentValue], validate: impl Fn(&[u16]) -> boo
     ParsedRulePrelude::Name(name.to_vec().into_boxed_slice().into())
 }
 
-fn is_css_wide_identifier(value: &[u16]) -> bool {
-    [
-        b"inherit".as_slice(),
-        b"initial",
-        b"unset",
-        b"revert",
-        b"revert-layer",
-        b"revert-rule",
-    ]
-    .iter()
-    .any(|keyword| equals_ascii_case_insensitive(value, keyword))
-}
-
+// https://drafts.csswg.org/css-cascade-5/#layer-names
+// <layer-name> = <ident> [ '.' <ident> ]*
+// INTEROP: Chromium, Firefox and WebKit allow CSS-wide keywords in layer names despite the spec reserving them.
 fn parse_layer_name(values: &[ComponentValue], allow_blank: bool) -> Option<ParserString> {
     let mut position = 0;
     while values.get(position).is_some_and(ComponentValue::is_whitespace) {
@@ -323,17 +313,10 @@ fn parse_layer_name(values: &[ComponentValue], allow_blank: bool) -> Option<Pars
     if position == values.len() && allow_blank {
         return Some(Vec::new().into_boxed_slice().into());
     }
-    let first = values.get(position)?.ident()?;
-    if is_css_wide_identifier(first) {
-        return None;
-    }
-    let mut name = first.to_vec();
+    let mut name = values.get(position)?.ident()?.to_vec();
     position += 1;
     while values.get(position).is_some_and(|value| value.is_delim(b'.')) {
         let part = values.get(position + 1)?.ident()?;
-        if is_css_wide_identifier(part) {
-            return None;
-        }
         name.push(u16::from(b'.'));
         name.extend_from_slice(part);
         position += 2;
