@@ -241,6 +241,24 @@ const answer = answer => {
         )}`
     );
 
+    // Approve more removals than one page can wait for, but keep the last tab in the model.
+    // No removal can succeed until we report that the tab has actually closed.
+    const last = await openWindow(["new"]);
+    const lastId = (await browser.tabs.get(last.tabs[0])).windowId;
+    const calls = Array.from({ length: 65 }, () => describe(browser.windows.remove(lastId)));
+    const requests = [];
+    for (const _ of calls) {
+        parent.postMessage({ request: true }, "*");
+        requests.push(await next("request"));
+    }
+    await reportWindow(last.window, { closing: true });
+    for (const { id } of requests) await answer({ id });
+    report(`window at limit: ${await Promise.race(calls)}`);
+    report(`tab at limit: ${await describe(browser.tabs.remove(last.tabs[0]))}`);
+    await reportWindow(first.window, { close: last.tabs });
+    report(`settled after removal: ${(await Promise.all(calls)).filter(result => result === undefined).length}`);
+    windows.delete(last.window);
+
     // NB: The tabs and windows of this test go away, and the tab of this page goes back to a window of its own.
     await browser.tabs.remove([a, b, c]);
     for (const key of windows.keys()) {
