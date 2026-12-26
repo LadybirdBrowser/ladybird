@@ -1,0 +1,5 @@
+animate: rgb(0, 128, 0), rgb(0, 128, 0), rgb(128, 0, 128)
+animateMotion: rgb(0, 128, 0), rgb(0, 128, 0), rgb(128, 0, 128)
+animateTransform: rgb(0, 128, 0), rgb(0, 128, 0), rgb(128, 0, 128)
+set: rgb(0, 128, 0), rgb(0, 128, 0), rgb(128, 0, 128)
+rect: rgb(0, 0, 255), rgb(255, 0, 0), rgb(128, 0, 128)
