@@ -11,9 +11,7 @@
 #include <AK/Traits.h>
 #include <AK/Types.h>
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/URL.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
 namespace Web::HTML {
@@ -57,24 +55,4 @@ struct AK::Traits<Web::HTML::ScriptRegistryIdentifier> : public AK::DefaultTrait
     }
 };
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::ScriptRegistryIdentifier const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::ScriptRegistryIdentifier> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::ScriptRegistryDescription const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::ScriptRegistryDescription> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::ScriptRegistryContent const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::ScriptRegistryContent> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/Scripting/ScriptRegistryTypesCodecs.h>

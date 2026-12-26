@@ -1,0 +1,20 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/BroadcastChannelMessage.h>
+
+[ExistingCpp]
+struct Web::HTML::BroadcastChannelMessage {
+    Web::StorageAPI::StorageKey storage_key;
+    Utf16FlyString channel_name;
+    URL::Origin source_origin;
+    Web::HTML::IPCSerializationRecord serialized_message;
+    Web::HTML::SharedStoreLifeline shared_store_lifeline;
+}
+
+[ExistingCpp]
+struct Web::HTML::PostedBroadcastChannelMessage {
+    Web::HTML::EnvironmentId environment_id;
+    Utf16FlyString channel_name;
+    Web::HTML::IPCSerializationRecord serialized_message;
+    Web::HTML::SharedStoreLifeline shared_store_lifeline;
+}

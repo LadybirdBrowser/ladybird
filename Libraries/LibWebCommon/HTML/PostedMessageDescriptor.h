@@ -8,9 +8,7 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Origin.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
@@ -35,18 +33,4 @@ struct PostedMessageDescriptor {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::MessageDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::MessageDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::PostedMessageDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::PostedMessageDescriptor> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/PostedMessageDescriptorCodecs.h>

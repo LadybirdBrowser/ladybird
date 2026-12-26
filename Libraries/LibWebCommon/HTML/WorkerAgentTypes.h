@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
@@ -37,12 +36,4 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::WorkerAgentStartRequest const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::WorkerAgentStartRequest> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/WorkerAgentTypesCodecs.h>

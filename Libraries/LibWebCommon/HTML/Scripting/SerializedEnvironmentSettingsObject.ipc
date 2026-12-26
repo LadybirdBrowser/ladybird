@@ -1,0 +1,33 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
+
+[ExistingCpp]
+struct Web::HTML::SerializedWorkerGlobalScope {
+    URL::Origin site_for_cookies;
+    bool relevant_settings_object_is_secure_context;
+    Web::HTML::SerializedPolicyContainer relevant_settings_object_policy_container;
+    bool is_supported_animation_frame_provider;
+}
+
+[ExistingCpp]
+struct Web::HTML::HostedEnvironmentSettings::Window {
+    URL::URL document_url;
+}
+
+[ExistingCpp]
+struct Web::HTML::HostedEnvironmentSettings::Worker {
+    Web::HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode;
+    bool is_supported_animation_frame_provider;
+}
+
+[ExistingCpp]
+struct Web::HTML::HostedEnvironmentSettings {
+    Web::HTML::EnvironmentId id;
+    URL::URL api_base_url;
+    Web::HTML::SerializedPolicyContainer policy_container;
+    Web::HTML::CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability;
+    Optional<u64> agent_cluster_id;
+    double time_origin;
+    Variant<Web::HTML::HostedEnvironmentSettings::Window, Web::HTML::HostedEnvironmentSettings::Worker> global;
+}

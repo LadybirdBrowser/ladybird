@@ -103,35 +103,13 @@ template<>
 WEBCOMMON_API ErrorOr<Web::HTML::SerializedWindow> decode(Decoder&);
 
 template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SerializedWorkerGlobalScope const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::SerializedWorkerGlobalScope> decode(Decoder&);
-
-template<>
 WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::SerializedEnvironmentSettingsObject const&);
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::SerializedEnvironmentSettingsObject> decode(Decoder&);
 
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HostedEnvironmentSettings::Window const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::HostedEnvironmentSettings::Window> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HostedEnvironmentSettings::Worker const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::HostedEnvironmentSettings::Worker> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::HostedEnvironmentSettings const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::HostedEnvironmentSettings> decode(Decoder&);
-
 }
 
 GC_UNTRACED_CAPTURE(Web::HTML::SerializedEnvironmentSettingsObject);
+
+#include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObjectCodecs.h>

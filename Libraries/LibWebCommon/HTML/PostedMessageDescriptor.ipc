@@ -1,0 +1,20 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/PostedMessageDescriptor.h>
+
+[ExistingCpp]
+struct Web::HTML::MessageDescriptor {
+    Web::HTML::SerializedTransferRecord serialize_with_transfer_result;
+    Variant<Utf16String, URL::Origin> target_origin;
+    URL::Origin source_origin;
+    Optional<Web::HTML::CrossProcessId> source_navigable_id;
+}
+
+[ExistingCpp]
+struct Web::HTML::PostedMessageDescriptor {
+    Web::HTML::SerializedTransferRecord serialize_with_transfer_result;
+    Variant<Utf16String, URL::Origin> target_origin;
+    Web::HTML::EnvironmentId incumbent_settings_id;
+    Optional<Web::HTML::EnvironmentId> same_origin_settings_id;
+    Optional<Web::HTML::CrossProcessId> source_navigable_id;
+}

@@ -10,7 +10,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibCore/AnonymousBuffer.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
@@ -36,18 +35,4 @@ struct WEBCOMMON_API PostedBroadcastChannelMessage {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::BroadcastChannelMessage const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::BroadcastChannelMessage> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::PostedBroadcastChannelMessage const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::PostedBroadcastChannelMessage> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/BroadcastChannelMessageCodecs.h>
