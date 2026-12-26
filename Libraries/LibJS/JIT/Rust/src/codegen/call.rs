@@ -2167,15 +2167,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         ]);
     }
 
-    /// Materializes the frame of an inlined call of the
-    /// snapshot's executable `executable` from the running frame, like the
-    /// interpreter's inline calls do, uninitialized (with its reserved
-    /// registers and undefined arguments), and makes it the running frame. JIT code checked
-    /// at entry that the interpreter stack has room for it. `this` is the
-    /// callee's `this`, and `temps` are clobbered. A `construct` frame
-    /// returns `this` unless its callee returns an object. A frame of an
-    /// inlined closure runs the `closure` (its address), with its
-    /// environments.
+    /// Materializes the frame of an inlined call of the snapshot's executable `executable` from the running frame, like
+    /// the interpreter's inline calls do, uninitialized (with its reserved registers and arguments), and makes it the
+    /// running frame. JIT code checked at entry that the interpreter stack has room for it.
+    ///
+    /// `this` is the callee's `this`, if it has one. `initial_arguments` are the slots of arguments with their constant
+    /// values, or nothing where the caller must store a value right after this. Other arguments are undefined. `temps`
+    /// and a lowering floating point register are clobbered. A `construct` frame returns `this` unless its callee
+    /// returns an object. A frame of an inlined closure runs the `closure` (its address), with its environments.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn emit_push_inline_frame(
         &mut self,
@@ -2185,8 +2184,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         dst: u32,
         passed_argument_count: u32,
         construct_new_target: Option<CellId>,
-        this: Gpr,
+        this: Option<Gpr>,
         closure: Option<Gpr>,
+        initial_arguments: &[(u32, Option<u64>)],
         temps: [Gpr; 3],
     ) -> Result<(), CompileFailure> {
         let snapshot = &self.snapshot.executables[executable as usize];
@@ -2241,27 +2241,43 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             }
         }
         let slot = |index: u32| offsets.execution_context_slots + 8 * index;
-        self.masm.store64(
-            &StoreAddress::outside_heap(Address::new(new_frame, offsets.execution_context_this_value as i32)),
-            this,
-        );
-        self.masm.store64(
-            &StoreAddress::outside_heap(Address::new(
-                new_frame,
-                super::checked_i32(u64::from(slot(THIS_VALUE_REGISTER)))?,
-            )),
-            this,
-        );
+        let this_fields = [offsets.execution_context_this_value, slot(THIS_VALUE_REGISTER)];
+        match this {
+            Some(this) => {
+                for field in this_fields {
+                    self.masm.store64(
+                        &StoreAddress::outside_heap(Address::new(new_frame, super::checked_i32(u64::from(field))?)),
+                        this,
+                    );
+                }
+            }
+            None => constants.extend(this_fields.map(|field| (field, 8, Field::Value(value::EMPTY)))),
+        }
         // NB: The garbage collector visits only the reserved registers and
         //     the arguments of frames that are not initialized.
         let reserved_registers = layout.registers_and_locals_count.min(RESERVED_REGISTER_COUNT);
         for register in (0..reserved_registers).filter(|register| *register != THIS_VALUE_REGISTER) {
             constants.push((slot(register), 8, Field::Value(value::EMPTY)));
         }
-        for index in 0..argument_count {
-            constants.push((slot(arguments_base + index), 8, Field::Value(value::UNDEFINED)));
+        let mut arguments = ZoneVec::new_in(self.work);
+        arguments.extend((arguments_base..slot_count).map(|argument| (argument, Some(value::UNDEFINED))));
+        for &(argument, value) in initial_arguments {
+            if let Some((_, initial)) = arguments.get_mut((argument - arguments_base) as usize) {
+                *initial = value;
+            }
         }
-        self.emit_constant_fields(NewMemory::Frame(new_frame), temp, &mut constants)?;
+        constants.extend(
+            arguments
+                .iter()
+                .filter_map(|&(argument, value)| Some((slot(argument), 8, Field::Value(value?)))),
+        );
+        self.emit_constant_fields_with_vector(
+            NewMemory::Frame(new_frame),
+            temp,
+            &mut constants,
+            Some(Self::lowering_fpr(0)),
+            &[],
+        )?;
         self.spare_fields = constants;
         self.masm
             .store64(&vm_field(offsets.vm_running_execution_context), new_frame);
