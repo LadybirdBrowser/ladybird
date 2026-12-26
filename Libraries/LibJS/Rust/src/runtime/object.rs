@@ -2216,13 +2216,9 @@ impl Object {
         &self,
         vm: &Vm,
         source: Value,
-        excluded_keys: &MarkedVec<'_, PropertyKey>,
-        excluded_values: &MarkedVec<'_, Value>,
+        excluded_keys: &[PropertyKey],
+        excluded_values: &[Value],
     ) -> ThrowCompletionOr<()> {
-        let is_excluded_key = |property_key: &PropertyKey| {
-            (0..excluded_keys.len()).any(|index| excluded_keys.get(index).as_ref() == Some(property_key))
-        };
-
         // 1. If source is either undefined or null, return unused.
         if source.is_nullish() {
             return Ok(());
@@ -2250,14 +2246,14 @@ impl Object {
             let available_elements = from.indexed_packed_element_count();
             for index in 0..available_elements {
                 let property_key = PropertyKey::from(index);
-                if !excluded_keys.is_empty() && is_excluded_key(&property_key) {
+                if excluded_keys.contains(&property_key) {
                     continue;
                 }
                 self.create_data_property_or_throw(vm, &property_key, from.indexed_element(index))
                     .must();
             }
             return self.copy_named_properties_of(vm, &from, CopyPropertiesWith::CreateDataProperty, |property_key| {
-                !excluded_keys.is_empty() && is_excluded_key(property_key)
+                excluded_keys.contains(property_key)
             });
         }
 
@@ -2273,7 +2269,7 @@ impl Object {
             // b. For each element e of excludedKeys, do
             //    i. If SameValue(e, nextKey) is true, then
             //        1. Set excluded to true.
-            if is_excluded_key(&next_key) {
+            if excluded_keys.contains(&next_key) {
                 continue;
             }
 
@@ -2294,12 +2290,9 @@ impl Object {
                 //         i. If SameValue(e, propValue) is true, then
                 //             i. Set excluded to true.
                 // 3. If excluded is false, Perform ! CreateDataPropertyOrThrow(target, nextKey, propValue).
-                let is_excluded_value = (0..excluded_values.len()).any(|index| {
-                    same_value(
-                        excluded_values.get(index).expect("the index is in bounds"),
-                        property_value,
-                    )
-                });
+                let is_excluded_value = excluded_values
+                    .iter()
+                    .any(|excluded_value| same_value(*excluded_value, property_value));
                 if !is_excluded_value {
                     self.create_data_property_or_throw(vm, &next_key, property_value).must();
                 }
