@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const placeholder of ["::-webkit-input-placeholder", "::placeholder"]) {
+            for (const state of [":focus", ":focus-within", ":focus-visible", ":not(:focus-visible)", ":disabled"]) {
+                const selector = placeholder + state;
+                sheet.replaceSync(`${selector} {}`);
+                const supported = CSS.supports(`selector(${selector})`);
+                println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+            }
+        }
+    });
+</script>
