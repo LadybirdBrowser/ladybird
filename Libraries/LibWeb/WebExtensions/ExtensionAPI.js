@@ -2175,7 +2175,7 @@
         if (typeof keys === "string") return [keys];
         if (ArrayIsArray(keys)) return [checkedStrings(keys, "storage key")];
         // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
-        if (method === "get" && keys !== null && typeof keys === "object") return [ObjectKeys(keys), keys];
+        if (method === "get" && isPlainObject(keys)) return [ObjectKeys(keys), keys];
         throw new TypeErrorConstructor(`Incorrect argument types for storage.StorageArea.${method}.`);
     }
 
@@ -2183,8 +2183,7 @@
     // NB: An item whose value is undefined is left out, as JSON leaves it out of an object.
     function normalizeStorageSetArguments(args) {
         const items = args[0];
-        if (items === null || typeof items !== "object" || ArrayIsArray(items))
-            throw new TypeErrorConstructor("The items must be an object");
+        if (!isPlainObject(items)) throw new TypeErrorConstructor("The items must be a plain object");
         const copy = ObjectCreate(null);
         const entries = ObjectEntries(items);
         for (let i = 0; i < entries.length; ++i) {

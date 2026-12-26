@@ -10,15 +10,19 @@
         iframe.src = `moz-extension://${uuid}/war/storage-page.html`;
         document.body.appendChild(iframe);
         await nextMessage(message => message.answer === "ready");
+        const describe = arg => arg instanceof Map ? "Map" : arg instanceof Date ? "Date" : JSON.stringify(arg);
         const call = async (method, ...args) => {
             iframe.contentWindow.postMessage(["local", method, ...args], "*");
             const { answer } = await nextMessage(message => message.answer !== undefined);
-            println(`${method}(${args.map(arg => JSON.stringify(arg)).join(", ")}): ${answer}`);
+            println(`${method}(${args.map(describe).join(", ")}): ${answer}`);
         };
 
         await call("set", { a: 1, b: 2 });
         await call("clear", "a");
         await call("set", { a: 3 }, { b: 4 });
+        await call("get", new Map([["a", 3]]));
+        await call("get", new Date(0));
+        await call("set", new Map([["a", 3]]));
         await call("getKeys", "a");
         await call("remove", "a", "b");
         await call("get", "a", null);
