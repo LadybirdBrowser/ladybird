@@ -395,8 +395,9 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             if node.inputs.is_empty() {
                 info
             } else {
-                // NB: Calls in inlined callees return their result.
+                // NB: Calls in inlined callees return their result. Constants go straight to the callee's frame.
                 LoweringInfo {
+                    inputs: InputConstraints::all(InputConstraint::RegisterOrConstant, node.inputs.len()),
                     output: if node.repr.is_some() {
                         OutputConstraint::Return
                     } else {

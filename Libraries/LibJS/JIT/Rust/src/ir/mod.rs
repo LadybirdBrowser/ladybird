@@ -708,7 +708,7 @@ define_ops! {
         /// where its slow paths materialize them.
         ///
         /// The node's inputs are the callee, the `this` value and the arguments,
-        /// in registers (see `codegen::DIRECT_CALL_MAX_INPUTS`), or with
+        /// in registers or as constants (see `codegen::DIRECT_CALL_MAX_INPUTS`), or with
         /// `stores_operands`, all of the instruction's operands (callee, `this`,
         /// arguments) anywhere, which its code stores to their frame slots before
         /// it reads them from there.
