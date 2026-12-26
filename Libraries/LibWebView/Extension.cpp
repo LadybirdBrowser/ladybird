@@ -416,6 +416,18 @@ void Extension::duplicate_tab_values(u64 source, u64 destination)
         FFI::web_extensions_extension_duplicate_tab_values(m_extension, source, destination);
 }
 
+void Extension::keep_tab_values(u64 source)
+{
+    if (m_extension)
+        FFI::web_extensions_extension_keep_tab_values(m_extension, source);
+}
+
+void Extension::release_tab_values(u64 source, Optional<u64> destination)
+{
+    if (m_extension)
+        FFI::web_extensions_extension_release_tab_values(m_extension, source, destination.value_or(0));
+}
+
 void Extension::did_change_placement(FFI::FfiPlacementEvent const& event)
 {
     using Kind = FFI::FfiPlacementEventKind;

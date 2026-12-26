@@ -4238,6 +4238,35 @@ pub extern "C" fn web_extensions_extension_duplicate_tab_values(
     });
 }
 
+/// Keep a closed tab's values until the UI restores it or drops it from the recently closed list.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_keep_tab_values(extension: &mut FfiExtension, source: u64) {
+    abort_on_panic(|| {
+        if let Some(values) = &mut extension.tabs.session_values {
+            values.transfer(sessions::Target::Tab(source), sessions::Target::ClosedTab(source));
+        }
+    });
+}
+
+/// A destination of zero means the tab won't be reopened.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_extension_release_tab_values(
+    extension: &mut FfiExtension,
+    source: u64,
+    destination: u64,
+) {
+    abort_on_panic(|| {
+        if let Some(values) = &mut extension.tabs.session_values {
+            let from = sessions::Target::ClosedTab(source);
+            if destination == 0 {
+                values.forget(from);
+            } else {
+                values.transfer(from, sessions::Target::Tab(destination));
+            }
+        }
+    });
+}
+
 /// Drop an extension's session values when a tab or window goes away, even if it listens for no events.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_extension_forget_session_values(

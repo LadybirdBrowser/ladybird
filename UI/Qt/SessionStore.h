@@ -7,9 +7,11 @@
 #pragma once
 
 #include <AK/Error.h>
+#include <AK/Function.h>
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
+#include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
@@ -36,6 +38,31 @@ struct SessionWindowGeometry {
     bool operator==(SessionWindowGeometry const&) const = default;
 };
 
+// Keep the Hub's in-memory values for as long as a closed tab is available for reopening.
+// A failed write can leave several copies of the same close in the session store.
+class SavedTabValues final : public RefCounted<SavedTabValues> {
+public:
+    explicit SavedTabValues(Function<void(Optional<u64>)> release)
+        : m_release(move(release))
+    {
+    }
+
+    ~SavedTabValues()
+    {
+        if (m_release)
+            m_release({});
+    }
+
+    void restore(u64 view_id)
+    {
+        if (auto release = move(m_release))
+            release(view_id);
+    }
+
+private:
+    Function<void(Optional<u64>)> m_release;
+};
+
 struct ClosedSessionTab {
     URL::URL active_url;
     Optional<WebView::SessionHistorySnapshot> history;
@@ -43,6 +70,7 @@ struct ClosedSessionTab {
     // The tab's saved row, which stays in the database until a tab opened from it takes it over.
     Optional<SessionTabId> tab_id;
     size_t current_used_step_index { 0 };
+    RefPtr<SavedTabValues> extension_values {};
 };
 
 struct ClosedSessionUnit {
@@ -143,6 +171,7 @@ public:
         SessionTabId tab_id { 0 };
         UnixDateTime closed_at;
         KeepForReopening keep_for_reopening { KeepForReopening::Yes };
+        RefPtr<SavedTabValues> extension_values {};
     };
 
     struct TabMoved {
@@ -160,6 +189,7 @@ public:
         SessionWindowId window_id { 0 };
         i64 active_tab_index { 0 };
         UnixDateTime closed_at;
+        HashMap<SessionTabId, RefPtr<SavedTabValues>> extension_values {};
     };
 
     static ErrorOr<Database::MigrationOutcome> migrate_schema(Database::Database&, Database::MigrationMode = Database::MigrationMode::Apply);
@@ -316,6 +346,7 @@ private:
         // Transient mode captures the snapshot at demotion; persisted mode loads it on reopen.
         Optional<WebView::SessionHistorySnapshot> history;
         bool pinned { false };
+        RefPtr<SavedTabValues> extension_values {};
     };
 
     struct ClosedUnit {
@@ -497,6 +528,7 @@ private:
         SessionCloseSequence close_sequence { 0 };
         Optional<i64> source_tab_index;
         bool discard { false };
+        RefPtr<SavedTabValues> extension_values {};
     };
 
     struct PendingWindowClose {

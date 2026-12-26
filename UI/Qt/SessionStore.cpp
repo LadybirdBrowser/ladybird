@@ -2047,6 +2047,7 @@ void SessionStore::append_closed_tab_unit(PendingTabClose const& pending)
         .current_used_step_index = mirror_step_index,
         .history = m_persisted_storage.has_value() ? Optional<WebView::SessionHistorySnapshot> {} : pending.tab.history,
         .pinned = pending.tab.pinned,
+        .extension_values = pending.extension_values,
     });
     m_transient_storage.append_closed_unit(move(unit));
 }
@@ -2075,6 +2076,7 @@ void SessionStore::append_closed_window_unit(PendingWindowClose const& pending)
             .current_used_step_index = mirror_step_index,
             .history = m_persisted_storage.has_value() ? Optional<WebView::SessionHistorySnapshot> {} : member.tab.history,
             .pinned = member.tab.pinned,
+            .extension_values = member.extension_values,
         });
     }
     m_transient_storage.append_closed_unit(move(unit));
@@ -2227,6 +2229,7 @@ ErrorOr<void> SessionStore::tab_closed(TabClosed closed)
         .close_sequence = close_sequence.value(),
         .source_tab_index = source_tab_index,
         .discard = false,
+        .extension_values = move(closed.extension_values),
     };
     auto window_id = close.tab.window_id;
 
@@ -2322,7 +2325,15 @@ ErrorOr<void> SessionStore::window_closing(WindowClosing closing)
         };
         for (auto member_id : window->tabs) {
             if (auto const* tab = m_transient_storage.find_tab(member_id))
-                close.members.append({ .tab_id = member_id, .unit_id = 0, .tab = *tab, .closed_at = closed_at, .source_tab_index = {}, .discard = false });
+                close.members.append({
+                    .tab_id = member_id,
+                    .unit_id = 0,
+                    .tab = *tab,
+                    .closed_at = closed_at,
+                    .source_tab_index = {},
+                    .discard = false,
+                    .extension_values = closing.extension_values.get(member_id).value_or(nullptr),
+                });
         }
         return close;
     };
@@ -2515,11 +2526,29 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
         result.tabs = TRY(m_persisted_storage->take_closed_unit(unit_id));
         if (!result.tabs.is_empty())
             m_units_being_reopened.set(unit_id, unit->closed_time);
+
+        // Reading the saved rows can skip corrupt tabs. Match by ID, not position.
+        HashMap<SessionTabId, RefPtr<SavedTabValues>> values;
+        for (auto const& tab : unit->tabs) {
+            if (tab.extension_values)
+                values.set(tab.tab_id, tab.extension_values);
+        }
+        for (auto& tab : result.tabs) {
+            if (tab.tab_id.has_value())
+                tab.extension_values = values.take(*tab.tab_id).value_or(nullptr);
+        }
         (void)m_transient_storage.take_closed_unit(unit_id);
     } else {
         auto taken = m_transient_storage.take_closed_unit(unit_id).release_value();
         for (auto& tab : taken.tabs)
-            result.tabs.append({ .active_url = move(tab.active_url), .history = move(tab.history), .pinned = tab.pinned, .tab_id = {}, .current_used_step_index = 0 });
+            result.tabs.append({
+                .active_url = move(tab.active_url),
+                .history = move(tab.history),
+                .pinned = tab.pinned,
+                .tab_id = {},
+                .current_used_step_index = 0,
+                .extension_values = move(tab.extension_values),
+            });
     }
 
     if (result.tabs.is_empty())
