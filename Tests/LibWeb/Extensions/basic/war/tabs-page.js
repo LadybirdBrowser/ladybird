@@ -298,6 +298,7 @@ addEventListener("message", async event => {
     report(`create from no tab: ${await placed({ openerTabId: -5 })}`);
     report(`create in no window: ${await placed({ windowId: 999999 })}`);
     report(`create with invalid mute state: ${await placed({ muted: 1 })}`);
+    report(`create without cookies permission: ${await placed({ cookieStoreId: "firefox-default" })}`);
     report(`create pinned: ${await placed({ pinned: true })}`);
     report(`create at an index: ${await placed({ index: 0 })}`);
     const highlighted = await describe(browser.tabs.update(current.id, { highlighted: true, active: false }));

@@ -16,6 +16,11 @@ query "firefox-default": {"normal":true,"private":false}
 query "firefox-private": {"normal":false,"private":true}
 query ["other","firefox-private"]: {"normal":false,"private":true}
 query ["firefox-default","firefox-private"]: {"normal":true,"private":true}
+tab in normal with firefox-default: "firefox-default"
+tab in private with firefox-private: "firefox-private"
+tab in normal with firefox-private: error: Illegal to set private cookieStoreId in a non-private window
+tab in private with firefox-default: error: Illegal to set non-private cookieStoreId in a private window
+tab in normal with unknown: error: Illegal cookieStoreId: unknown
 move to normal window: 0
 move to private window: 0
 open options page: true
