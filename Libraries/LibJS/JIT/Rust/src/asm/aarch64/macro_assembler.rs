@@ -1029,12 +1029,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn branch_if_stack_pointer_below(&mut self, limit: &Address, target: Label) {
-        // NB: Comparisons of registers read register 31 as the zero
-        //     register, so the stack pointer is copied first. Addressing may
-        //     use ADDRESS_SCRATCH, which is free once the limit is loaded.
+        // NB: Only the extended register form reads register 31 as the stack pointer and not as the zero register.
         self.load_store(MemOp::LdrX, VALUE_SCRATCH.0, limit);
-        self.load_effective_address(ADDRESS_SCRATCH, &Address::new(SP, 0));
-        self.branch64(Condition::Below, ADDRESS_SCRATCH, VALUE_SCRATCH, target);
+        self.assembler
+            .subs_extended(W64, XZR, SP, VALUE_SCRATCH, Extend::Uxtx, 0);
+        self.assembler.b_cond(Cond::Lo, target);
     }
 
     fn branch64_imm(&mut self, condition: Condition, lhs: Gpr, imm: i64, target: Label) {
