@@ -1,0 +1,46 @@
+Ladybird reports the committed text around the preedit and keeps the
+cursor at its insertion point. On Sway, Firefox 162.0.1 reported an
+empty string while composing in an empty field. Gecko’s GTK backend
+restores text replaced by the composition in IMContextWrapper::
+GetCurrentParagraph(). Ladybird omits the replaced selection.
+
+Chromium 161.0.8219.4 sent some intermediate preedits before sending
+empty text again. Blink supplies the composition range and Chromium’s
+ZwpTextInputV3Impl::SetSurroundingText() removes it and adjusts the
+offsets. WebKit’s WebPage::getPlatformEditorState() on GLib takes
+text on either side of the composition and avoids splitting pairs at
+the window edges. I checked WebKit in source only.
+
+Ladybird records the inserted range before input. In a single Text
+node, a listener can reformat the preedit and leave the caret at its
+end. If the text before the preedit and the length of the text after
+it stay the same, Ladybird extends the range to the caret. Otherwise,
+it looks for the preedit right before the caret, ignoring ASCII case.
+If that fails too, the range stays only while its text still matches.
+For a split range, the inserted text must match.
+
+In Chrome 159.0.8154.113, sending n, ni and a commit of ni through
+CDP to an input that uppercases its value gave N, NNI and NNINI.
+Firefox 162.0.2 requested a commit on the rewrite. Ladybird keeps
+the session open, so the next preedit replaces the formatted text.
+
+In source, Blink gets the composition range from the ending selection
+in InputMethodController::SetComposition. Gecko adjusts offsets in
+TextComposition::OnCharacterDataChanged. WebKit records one Text node
+and its offsets in Editor::setComposition. Ladybird also tracks an
+insertion that crosses a paragraph break.
+
+Ladybird maps a replacement to a single DOM range. A correction
+that crosses the preedit replaces it too. One entirely on either
+side keeps it, as the composition event test requires. In Qt 6.11.3,
+QWidgetLineControl::processInputMethodEvent replaces the preedit
+separately. Ladybird keeps the composition event sequence even for
+an explicit range. In source, Blink uses insertText for that range
+in WebInputMethodControllerImpl::CommitText. Its ordinary composition
+commit goes through InputMethodController::ReplaceComposition.
+
+Ladybird selects the range that a commit replaces before it sends
+compositionupdate and beforeinput, so getTargetRanges() returns that
+range. In runs of Chrome 159.0.8154.113 and Firefox 162.0.2 with a
+scripted composition, beforeinput’s target range was also the text
+that was then replaced. Those runs replaced only the preedit itself.
