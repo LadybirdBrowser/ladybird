@@ -660,6 +660,8 @@ void Tab::ensure_loaded()
     initialize({});
     if (m_deferred_tab->allow_scripts_to_close)
         view().allow_scripts_to_close();
+    if (m_deferred_tab->extension_values)
+        m_deferred_tab->extension_values->restore(view().view_id());
     m_deferred_tab.clear();
     m_favicon_shrunk_until_loaded = true;
     // NB: The view tells that its load started only later. Should no load start by then, the favicon grows back.

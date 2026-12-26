@@ -1551,8 +1551,9 @@ static RefPtr<SavedSessionValues> keep_session_values(u64 source, bool is_window
 
 static RefPtr<SavedSessionValues> keep_tab_values(Tab& tab)
 {
+    // Closing a discarded tab transfers the saved values to its recently closed entry.
     if (!tab.is_loaded())
-        return nullptr;
+        return tab.deferred_extension_values();
     return keep_session_values(tab.view().view_id(), false);
 }
 
@@ -1669,6 +1670,7 @@ void BrowserWindow::discard_tab(Tab& tab, u64 generation)
         .discarded_tab_state_id = discarded_tab_state_id,
         .allow_scripts_to_close = tab.view().allows_scripts_to_close(),
         .first_load = {},
+        .extension_values = keep_tab_values(tab),
     };
     auto* discarded_tab = new Tab(this, AK::move(deferred_tab));
     discarded_tab->set_needs_attention(tab.needs_attention());
