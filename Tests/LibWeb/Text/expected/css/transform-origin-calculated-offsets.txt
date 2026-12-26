@@ -1,0 +1,9 @@
+top 10px -> false
+top calc(10px) -> false
+bottom min(10px, 20px) 1px -> false
+calc(50% + 1px) left -> false
+calc(25%) right 0 -> false
+calc(10px) top -> true
+right calc(50% + 1px) 2px -> true
+center min(10px, 20px) -> true
+top left -> true
