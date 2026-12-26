@@ -165,7 +165,7 @@ impl Queue {
                 }
                 continue;
             };
-            let loaded = current.load_picture(size, format.bit_depth, format.subsampling, &planes);
+            let loaded = current.load_picture(size, format.bit_depth, format.subsampling, format.cicp, &planes);
             drop(planes);
             drop(picture);
             if let Err(error) = loaded {

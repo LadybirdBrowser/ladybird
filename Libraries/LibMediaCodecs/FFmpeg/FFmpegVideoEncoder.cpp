@@ -7,6 +7,7 @@
 #include <AK/ScopeGuard.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegFunctions.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegHelpers.h>
+#include <LibMediaCodecs/I420Conversion.h>
 
 #include "FFmpegVideoEncoder.h"
 
@@ -113,7 +114,10 @@ DecoderErrorOr<void> FFmpegVideoEncoder::load_picture(VideoFrameMetadata const& 
     auto size = metadata.size;
     if (size.width() != m_codec_context->width || size.height() != m_codec_context->height)
         return DecoderError::with_description(DecoderErrorCategory::Invalid, "Picture is not the size the encoder was made for"sv);
-    if (metadata.bit_depth != 8 || metadata.subsampling != Subsampling::yuv420() || metadata.alpha_type.has_value())
+    auto const& cicp = metadata.color_metadata.cicp;
+    auto is_full_range_rgb = cicp.matrix_coefficients() == MatrixCoefficients::Identity && cicp.video_full_range_flag() == VideoFullRangeFlag::Full;
+    auto encodable_subsampling = is_full_range_rgb ? Subsampling::yuv444() : Subsampling::yuv420();
+    if (metadata.bit_depth != 8 || metadata.subsampling != encodable_subsampling || metadata.alpha_type.has_value())
         return DecoderError::format(DecoderErrorCategory::NotImplemented, "Can't encode {}-bit {} frames{}", metadata.bit_depth, metadata.subsampling, metadata.alpha_type.has_value() ? " with alpha"sv : ""sv);
     auto layout = DECODER_TRY(DecoderErrorCategory::Invalid, frame_plane_layout(size, metadata.bit_depth, metadata.subsampling));
     if (planes.size() < layout.total_byte_count)
@@ -128,6 +132,14 @@ DecoderErrorOr<void> FFmpegVideoEncoder::load_picture(VideoFrameMetadata const& 
         return DecoderError::with_description(DecoderErrorCategory::Memory, "Failed to allocate encoder frame buffer"sv);
 
     // Another process may change the planes as we copy them. Only the metadata determines what we read.
+    if (is_full_range_rgb) {
+        auto plane_to_fill = [&](size_t index) -> PlaneToFill {
+            return { m_frame->data[index], static_cast<size_t>(m_frame->linesize[index]) };
+        };
+        write_rgb_planes_as_i420(size, planes.data(), planes.data() + layout.u_offset, planes.data() + layout.v_offset, { plane_to_fill(0), plane_to_fill(1), plane_to_fill(2) });
+        m_has_loaded_picture = true;
+        return {};
+    }
     auto chroma_size = Subsampling::yuv420().subsampled_size(size);
     copy_plane(m_frame->data[0], m_frame->linesize[0], planes.data(), width(), height());
     copy_plane(m_frame->data[1], m_frame->linesize[1], planes.data() + layout.u_offset, static_cast<u32>(chroma_size.width()), static_cast<u32>(chroma_size.height()));

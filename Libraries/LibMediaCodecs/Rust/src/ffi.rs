@@ -11,6 +11,7 @@ use ak::time::Duration;
 use core::ffi::c_void;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle, SharedMemoryMapping};
 use libmedia_rust::codec_id::CodecID;
+use libmedia_rust::color::coding_independent_code_points::CodingIndependentCodePoints;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::subsampling::Subsampling;
@@ -97,15 +98,6 @@ unsafe extern "C" {
     fn ladybird_media_video_frame_pool_shed_storage(pool: *mut CppVideoFramePool);
     fn ladybird_media_video_frame_pool_held_slot_count(pool: *const CppVideoFramePool) -> u32;
 
-    fn ladybird_media_write_bgra_as_i420(
-        width: i32,
-        height: i32,
-        pixels: *const u8,
-        byte_count: usize,
-        pitch: usize,
-        slot: *mut u8,
-        slot_size: usize,
-    ) -> bool;
     fn ladybird_media_video_encoder_create(
         codec_id: CodecID,
         width: u32,
@@ -120,6 +112,8 @@ unsafe extern "C" {
         bit_depth: u8,
         subsampled_x: bool,
         subsampled_y: bool,
+        matrix_coefficients: u8,
+        video_full_range_flag: u8,
         planes: *const u8,
         size: usize,
     ) -> *mut CppDecoderError;
@@ -278,21 +272,6 @@ impl AcquiredSlot {
         self.size
     }
 
-    pub fn write_bgra_as_i420(&mut self, size: IntSize, pixels: &SharedMemoryMapping, pitch: usize) -> bool {
-        // SAFETY: Both mappings live through the call. C++ checks the rows and planes against their lengths.
-        unsafe {
-            ladybird_media_write_bgra_as_i420(
-                size.width(),
-                size.height(),
-                pixels.as_ptr(),
-                pixels.len(),
-                pitch,
-                self.bytes,
-                self.size,
-            )
-        }
-    }
-
     pub fn copy_from(&mut self, offset: usize, source: &[u8]) {
         assert!(offset.checked_add(source.len()).is_some_and(|end| end <= self.size));
         // SAFETY: The range is within the slot's mapping, which the storage keeps alive, and the source is not in it.
@@ -428,6 +407,7 @@ impl FFmpegVideoEncoder {
         size: IntSize,
         bit_depth: u8,
         subsampling: Subsampling,
+        cicp: CodingIndependentCodePoints,
         planes: &SharedMemoryMapping,
     ) -> DecoderErrorOr<()> {
         // SAFETY: C++ checks the layout against the length and only copies from the mapping during this call.
@@ -439,6 +419,8 @@ impl FFmpegVideoEncoder {
                 bit_depth,
                 subsampling.x(),
                 subsampling.y(),
+                cicp.matrix_coefficients() as u8,
+                cicp.video_full_range_flag() as u8,
                 planes.as_ptr(),
                 planes.len(),
             ))
