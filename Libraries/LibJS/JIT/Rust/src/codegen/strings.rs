@@ -9,6 +9,7 @@
 //! function is.
 
 use super::Codegen;
+use super::ComparisonUse;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
@@ -53,12 +54,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let left = self.temp(node, 0);
         let right = self.temp(node, 1);
-        let (same, different, slow, done) = (
-            self.masm.new_label(),
-            self.masm.new_label(),
-            self.masm.new_label(),
-            self.masm.new_label(),
-        );
+        let (comparison_use, if_true, if_false) = self.comparison_use();
+        let (same, different) = if equal {
+            (if_true, if_false)
+        } else {
+            (if_false, if_true)
+        };
+        let slow = self.masm.new_label();
         self.masm.branch64(Condition::Equal, lhs, rhs, same);
         if check_rhs {
             self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, right, different);
@@ -101,9 +103,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test32(Condition::Zero, left, short_flag, long);
         self.masm.branch_test32(Condition::Zero, right, short_flag, slow);
         self.masm.branch64(Condition::NotEqual, left, right, different);
-        self.masm.bind(same);
-        self.masm.move_imm64(output, u64::from(equal));
-        self.masm.jump(done);
+        match comparison_use {
+            ComparisonUse::Value { done } => {
+                self.masm.bind(same);
+                self.masm.move_imm64(output, u64::from(equal));
+                self.masm.jump(done);
+            }
+            ComparisonUse::Branch { .. } => self.masm.jump(same),
+        }
 
         // Only nonzero words without the short flag are pointers.
         self.masm.bind(long);
@@ -128,10 +135,27 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.load32(scratch, &Address::new(left, bytes));
         self.masm
             .branch32_memory(Condition::Equal, &Address::new(right, bytes), scratch, slow);
-        self.masm.bind(different);
-        self.masm.move_imm64(output, u64::from(!equal));
-        self.masm.bind(done);
-        self.deferred_equality_calls.push((node, slow, done));
+        match comparison_use {
+            ComparisonUse::Value { done } => {
+                self.masm.bind(different);
+                self.masm.move_imm64(output, u64::from(!equal));
+                self.masm.bind(done);
+            }
+            ComparisonUse::Branch { if_true, if_false } => self.jump_to(if equal { if_false } else { if_true }),
+        }
+        self.deferred_equality_calls.push((node, slow, comparison_use));
+    }
+
+    /// What the comparison being emitted does with its result, and the
+    /// labels it goes to where it is true and where it is false.
+    fn comparison_use(&mut self) -> (ComparisonUse, Label, Label) {
+        if let Some((if_true, if_false)) = self.fused_comparison.take() {
+            let branch = ComparisonUse::Branch { if_true, if_false };
+            return (branch, self.label(if_true), self.label(if_false));
+        }
+        let done = self.masm.new_label();
+        let (if_true, if_false) = (self.masm.new_label(), self.masm.new_label());
+        (ComparisonUse::Value { done }, if_true, if_false)
     }
 
     /// Object.is of unchanged values needs only a bit comparison. Different objects and
@@ -140,27 +164,30 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_same_value(&mut self, node: NodeId) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let scratch = self.pinned.scratch;
-        let equal = self.masm.new_label();
-        let different = self.masm.new_label();
+        let (comparison_use, equal, different) = self.comparison_use();
         let slow = self.masm.new_label();
-        let done = self.masm.new_label();
 
         self.masm.branch64(Condition::Equal, lhs, rhs, equal);
         self.extract_and_branch_on_tag(Condition::Equal, lhs, value::OBJECT_TAG, scratch, different);
         self.masm
             .branch32_imm(Condition::NotEqual, scratch, i32::from(value::INT32_TAG), slow);
         self.branch_on_tag(Condition::NotEqual, rhs, value::INT32_TAG, scratch, slow);
-        self.masm.bind(different);
-        self.masm.move_imm64(output, 0);
-        self.masm.jump(done);
-        self.masm.bind(equal);
-        self.masm.move_imm64(output, 1);
-        self.masm.bind(done);
-        self.deferred_equality_calls.push((node, slow, done));
+        match comparison_use {
+            ComparisonUse::Value { done } => {
+                self.masm.bind(different);
+                self.masm.move_imm64(output, 0);
+                self.masm.jump(done);
+                self.masm.bind(equal);
+                self.masm.move_imm64(output, 1);
+                self.masm.bind(done);
+            }
+            ComparisonUse::Branch { if_false, .. } => self.jump_to(if_false),
+        }
+        self.deferred_equality_calls.push((node, slow, comparison_use));
     }
 
     pub(super) fn emit_deferred_equality_calls(&mut self) {
-        for (node, slow, done) in self.deferred_equality_calls.take() {
+        for (node, slow, comparison_use) in self.deferred_equality_calls.take() {
             self.annotate(super::CodeAnnotation::Deferred(node));
             self.masm.bind(slow);
             match self.graph.node(node).op {
@@ -170,7 +197,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 }
                 _ => self.emit_same_value_call(node),
             }
-            self.masm.jump(done);
+            match comparison_use {
+                ComparisonUse::Value { done } => self.masm.jump(done),
+                ComparisonUse::Branch { if_true, if_false } => {
+                    let (output, if_true, if_false) = (self.output(node), self.label(if_true), self.label(if_false));
+                    self.masm.branch_test64(Condition::NonZero, output, 1, if_true);
+                    self.masm.jump(if_false);
+                }
+            }
         }
     }
 
