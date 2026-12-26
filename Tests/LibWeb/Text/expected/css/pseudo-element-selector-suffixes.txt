@@ -1,0 +1,14 @@
+div::before:hover: 0 rules, supported false
+div::after:state(on): 0 rules, supported false
+div::first-line.active: 0 rules, supported false
+div::first-letter#initial: 0 rules, supported false
+div::marker[hidden]: 0 rules, supported false
+div::backdrop:focus: 0 rules, supported false
+div::part(tab):state(on): 1 rules, supported true
+div::part(tab):state(on)::before: 1 rules, supported true
+div::part(tab):state(on)::before:state(on): 0 rules, supported false
+div::before:is(.active): 1 rules, supported false
+div::after:where(:hover): 1 rules, supported false
+div::before:not(:hover): 0 rules, supported false
+div::before:not(:is(.active)): 1 rules, supported false
+div:hover::before: 1 rules, supported true

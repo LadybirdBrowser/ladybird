@@ -1204,8 +1204,42 @@ impl<'a> SelectorParser<'a> {
         }
     }
 
+    // https://drafts.csswg.org/selectors-4/#pseudo-element-states
+    fn allows_selector_after_pseudo_element(pseudo_element: PseudoElementType, selector: &SimpleSelector) -> bool {
+        let pseudo_class = match selector {
+            SimpleSelector::PseudoClass(selector) => Some(selector.pseudo_class),
+            _ => None,
+        };
+        if matches!(
+            pseudo_class,
+            Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not)
+        ) {
+            return true;
+        }
+
+        // INTEROP: Browsers only allow logical combinations of selectors that are themselves valid
+        //          in this position. :is() and :where() have forgiving lists.
+        !matches!(
+            pseudo_element,
+            PseudoElementType::Before
+                | PseudoElementType::After
+                | PseudoElementType::FirstLetter
+                | PseudoElementType::FirstLine
+                | PseudoElementType::Marker
+                | PseudoElementType::Backdrop
+        )
+    }
+
     fn parse_compound_selector(&mut self, stream: &mut Values<'_>) -> Result<CompoundSelector, ()> {
-        let outer_pseudo_element = self.compound_pseudo_element.take();
+        let outer_pseudo_element = self.compound_pseudo_element;
+        // Note: The logical combination pseudo-classes pass any restrictions on validity of selectors at their
+        //       position to their arguments.
+        if !matches!(
+            self.pseudo_class_context.last(),
+            Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not)
+        ) {
+            self.compound_pseudo_element = None;
+        }
         let simple_selectors = self.parse_compound_simple_selectors(stream);
         self.compound_pseudo_element = outer_pseudo_element;
         Ok(CompoundSelector {
@@ -1230,6 +1264,10 @@ impl<'a> SelectorParser<'a> {
             }
             if let SimpleSelector::PseudoElement(pseudo_element) = &simple_selector {
                 self.compound_pseudo_element = Some(pseudo_element.pseudo_element);
+            } else if let Some(pseudo_element) = self.compound_pseudo_element
+                && !Self::allows_selector_after_pseudo_element(pseudo_element, &simple_selector)
+            {
+                return Err(());
             }
             simple_selectors.push(simple_selector);
         }
