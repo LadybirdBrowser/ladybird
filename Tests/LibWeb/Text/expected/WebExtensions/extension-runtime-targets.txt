@@ -1,0 +1,13 @@
+parent is top level: true
+extension frame: true
+unattached: -1, true
+initial document: true
+window matches element: true
+after navigation: true
+remote window: true
+navigation: true
+injection: true
+content script: true
+removed: -1, true
+getFrameId rejects invalid targets: true
+getDocumentId rejects invalid targets: true

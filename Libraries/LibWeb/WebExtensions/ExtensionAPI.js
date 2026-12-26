@@ -25,6 +25,7 @@
     controlFilter,
     encodeMessage,
     decodeMessage,
+    targetId,
     requestSites,
     currentWindowId,
     compileTabUrlFilter,
@@ -3679,6 +3680,18 @@
             getManifest: synchronousGetter("runtime.getManifest", () => JSONParse(manifestJSON)),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getVersion
             getVersion: synchronousGetter("runtime.getVersion", () => bootstrap.manifest.version),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getFrameId
+            getFrameId(target) {
+                if (arguments.length !== 1)
+                    throw new TypeErrorConstructor("Incorrect argument types for runtime.getFrameId.");
+                return targetId(target, false);
+            },
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getDocumentId
+            getDocumentId(target) {
+                if (arguments.length !== 1)
+                    throw new TypeErrorConstructor("Incorrect argument types for runtime.getDocumentId.");
+                return targetId(target, true);
+            },
         };
         if (!isContentScript) {
             runtime.getPlatformInfo = runtimeFunction("getPlatformInfo", args => args);

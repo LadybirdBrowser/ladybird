@@ -2446,6 +2446,14 @@ void PageClient::request_extension_resource(URL::URL const& url, StringView meth
     }));
 }
 
+Optional<Web::PageClient::ExtensionFrameInfo> PageClient::page_did_request_extension_frame_info(Web::HTML::CrossProcessId navigable_id)
+{
+    auto response = client().send_sync_but_allow_failure<Messages::WebContentClient::DidRequestExtensionFrameInfo>(m_id, navigable_id);
+    if (!response || !response->frame_id().has_value())
+        return {};
+    return ExtensionFrameInfo { *response->frame_id(), response->document_id() };
+}
+
 void PageClient::page_did_send_extension_api_request(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, String namespace_name, String function_name, String arguments_json, IPC::ReplyScope& scope, Function<void(Optional<String> error, Optional<String> result_json)> on_reply)
 {
     client().async_did_send_extension_api_request(m_id, document_id, move(content_script_extension_uuid), move(namespace_name), move(function_name), move(arguments_json), scope.track([on_reply = move(on_reply)](IPC::ReplyOr<Messages::WebContentClient::DidSendExtensionApiRequestResponse> response) {

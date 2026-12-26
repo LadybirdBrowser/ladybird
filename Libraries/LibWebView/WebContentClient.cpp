@@ -32,6 +32,7 @@
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
@@ -1147,6 +1148,21 @@ Messages::WebContentClient::DidRequestNotificationsStateForTestingResponse WebCo
     if (auto* recording_backend = NotificationManager::the().backend().as_recording_backend())
         return recording_backend->state_json(page_id, NotificationManager::the().ids_without_a_page_for_testing(page_id));
     return "{}"_string;
+}
+
+Messages::WebContentClient::DidRequestExtensionFrameInfoResponse WebContentClient::did_request_extension_frame_info(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id)
+{
+    // A window can represent a frame hosted by another renderer, but the ID must belong to this page's tree.
+    auto* page = this->page(page_id);
+    if (!page || !page->view_if_exists())
+        return { {}, {} };
+    auto frame = page->traversable().find(navigable_id);
+    if (!frame.has_value())
+        return { {}, {} };
+    auto const& entry = frame->active_session_history_entry();
+    if (!entry || !entry->document_state->document)
+        return { {}, {} };
+    return { frame->extension_frame_id(), frame->active_document().id() };
 }
 
 void WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId page_id, String extension_id, IPC::Reply<String> answer)
