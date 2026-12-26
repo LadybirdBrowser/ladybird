@@ -1,0 +1,80 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable="true">editor</div>
+<iframe id="frame" srcdoc="<body contenteditable>frame</body>"></iframe>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => addEventListener("load", resolve, { once: true }));
+
+        const pressKey = (key, modifiers = 0, target = editor) => internals.sendKey(target, key, internals.MOD_PLATFORM_CTRL | modifiers);
+        const copy = (setData, { type = "copy", key = "C" } = {}) => {
+            document.addEventListener(type, event => {
+                event.preventDefault();
+                setData(event.clipboardData);
+            }, { once: true });
+            editor.focus();
+            pressKey(key);
+        };
+        const describe = data =>
+            data.types.map((type, index) => `${data.items[index].kind} ${JSON.stringify(type)}=${JSON.stringify(data.getData(type))}`).join(", ") || "nothing";
+        const paste = ({ target = editor, modifiers = 0, cancel = true } = {}) => {
+            const { promise, resolve } = Promise.withResolvers();
+            target.ownerDocument.addEventListener("paste", event => {
+                if (cancel)
+                    event.preventDefault();
+                resolve(describe(event.clipboardData));
+            }, { once: true });
+            target.focus();
+            pressKey("V", modifiers, target);
+            return promise;
+        };
+        const copyThenPaste = async (label, setData) => {
+            copy(data => data.setData("text/plain", "what was there before"));
+            copy(setData);
+            println(`${label}: ${await paste()}`);
+        };
+        const typesFromRead = async () => JSON.stringify((await readClipboardFromPaste(editor)).map(item => item.types));
+
+        await copyThenPaste("only a custom type", data => data.setData("application/x-custom", "custom"));
+        println(`read() of only a custom type: ${await typesFromRead()}`);
+
+        await copyThenPaste("custom types among text and HTML", data => {
+            data.setData("application/x-second", "2");
+            data.setData("text/plain", "plain");
+            data.setData("application/x-first", "1");
+            data.setData("text/html", "<b>html</b>");
+        });
+        println(`read() of custom types among text and HTML: ${await typesFromRead()}`);
+        println(`pasted as plain text: ${await paste({ modifiers: internals.MOD_SHIFT })}`);
+        println(`pasted into another document: ${await paste({ target: frame.contentDocument.body })}`);
+
+        await copyThenPaste("a type set twice", data => {
+            data.setData("application/x-custom", "old");
+            data.setData("Application/X-Custom", "new");
+        });
+        await copyThenPaste("empty strings", data => {
+            data.setData("application/x-custom", "");
+            data.setData("text/plain", "");
+        });
+        await copyThenPaste("types that are not MIME types", data => {
+            data.setData("custom", "one word");
+            data.setData("caf\u00e9 \u20ac", "not ASCII");
+        });
+        await copyThenPaste("a URL", data => data.setData("URL", "https://example.com/"));
+        await copyThenPaste("a file URL", data => data.setData("text/uri-list", "file:///etc/hosts"));
+        await copyThenPaste("code units that are not text", data => data.setData("application/x-custom", "\ud800\0\u00e9\r\n"));
+        await copyThenPaste("a string and a file", data => {
+            data.items.add("custom", "application/x-custom");
+            data.items.add(new File(["file"], "file.txt", { type: "application/x-file" }));
+        });
+
+        copy(data => data.setData("application/x-custom", "cut"), { type: "cut", key: "X" });
+        println(`cut: ${await paste()}`);
+
+        // A string is nothing to insert, even under the type of an image.
+        copy(data => data.setData("image/svg+xml", "<svg/>"));
+        println(`a string of an image type, with the paste not canceled: ${await paste({ cancel: false })}`);
+        await timeout(0);
+        println(`editor: ${editor.innerHTML}`);
+    });
+</script>

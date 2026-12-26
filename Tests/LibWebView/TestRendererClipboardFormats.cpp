@@ -69,11 +69,13 @@ TEST_CASE(renderer_clipboard_formats)
         { "text/plain"_string, ByteString { "text"sv } },
         { "text/html"_string, ByteString { "<b>html</b>"sv } },
         { "image/png"_string, ByteString { "png"sv } },
+        { MUST(String::from_utf8(Web::Clipboard::web_custom_data_format)), ByteString { "custom"sv } },
     });
     EXPECT(!has_format("text/uri-list"sv));
     EXPECT(has_format("text/plain"sv));
     EXPECT(has_format("text/html"sv));
     EXPECT(has_format("image/png"sv));
+    EXPECT(has_format(Web::Clipboard::web_custom_data_format));
 
     // A write with no format a page writes leaves the clipboard as it was.
     write({ { "text/uri-list"_string, ByteString { "file:///etc/hosts"sv } } });

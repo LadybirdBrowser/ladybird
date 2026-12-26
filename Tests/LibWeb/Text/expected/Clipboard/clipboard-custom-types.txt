@@ -1,0 +1,16 @@
+only a custom type: string "application/x-custom"="custom"
+read() of only a custom type: []
+custom types among text and HTML: string "text/plain"="plain", string "text/html"="<b>html</b>", string "application/x-second"="2", string "application/x-first"="1"
+read() of custom types among text and HTML: [["text/plain","text/html"]]
+pasted as plain text: string "text/plain"="plain"
+pasted into another document: string "text/plain"="plain", string "text/html"="<b>html</b>", string "application/x-second"="2", string "application/x-first"="1"
+a type set twice: string "application/x-custom"="new"
+empty strings: string "text/plain"="", string "application/x-custom"=""
+types that are not MIME types: string "custom"="one word", string "café €"="not ASCII"
+a URL: string "text/uri-list"="https://example.com/"
+a file URL: string "text/uri-list"="file:///etc/hosts"
+code units that are not text: string "application/x-custom"="\ud800\u0000é\r\n"
+a string and a file: string "application/x-custom"="custom"
+cut: string "application/x-custom"="cut"
+a string of an image type, with the paste not canceled: string "image/svg+xml"="<svg/>"
+editor: editor

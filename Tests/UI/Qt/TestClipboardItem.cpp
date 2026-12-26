@@ -111,16 +111,19 @@ TEST_CASE(pasting_reads_html_and_png_as_offered)
     mime_data.setData("text/html;charset=utf-8", "<p>hello</p>");
     mime_data.setData("IMAGE/PNG", "png");
     mime_data.setData("text/rtf", "rtf");
+    mime_data.setData("application/x-ladybird-web-custom-data", "custom");
 
     auto item = Ladybird::clipboard_item_from_mime_data(mime_data);
-    EXPECT_EQ(mime_data.reads.size(), 2);
+    EXPECT_EQ(mime_data.reads.size(), 3);
     auto const& representations = item.system_clipboard_representations;
-    VERIFY(representations.size() == 3);
+    VERIFY(representations.size() == 4);
     EXPECT_EQ(representations[0].name, "text/html;charset=utf-8"sv);
     EXPECT_EQ(representations[0].data.get<ByteString>(), "<p>hello</p>"sv);
     EXPECT_EQ(representations[1].name, "IMAGE/PNG"sv);
     EXPECT_EQ(representations[1].data.get<ByteString>(), "png"sv);
     EXPECT_EQ(representations[2].name, "text/rtf"sv);
+    EXPECT_EQ(representations[3].name, Web::Clipboard::web_custom_data_format);
+    EXPECT_EQ(representations[3].data.get<ByteString>(), "custom"sv);
 }
 
 TEST_CASE(pasting_a_local_file_skips_the_other_formats)

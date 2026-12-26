@@ -17,6 +17,9 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::key_input::{self, ClipboardAction, EventHandlerRef, EventResult, UserKeyPressOrPaste};
+use libwebcommon_rust::html::serialization_records::{
+    DecodeError, DecodedString, RecordDecoder, RecordEncoder, SerializationType,
+};
 use libwebcommon_rust::infra::strings::normalize_newlines;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
@@ -83,6 +86,33 @@ fn representation(name: &str, data: &Utf16String) -> SystemClipboardRepresentati
     }
 }
 
+/// Clipboard::web_custom_data_format of LibWebCommon/Clipboard/SystemClipboard.h.
+const WEB_CUSTOM_DATA_FORMAT: &str = "application/x-ladybird-web-custom-data";
+
+fn encode_web_custom_data(items: &[(Utf16FlyString, Utf16String)]) -> Vec<u8> {
+    let mut encoder = RecordEncoder::new(SerializationType::Storage);
+    encoder.encode_u64(items.len() as u64);
+    for (type_string, data) in items {
+        encoder.encode_utf16_string(type_string.as_units());
+        encoder.encode_utf16_string(data.as_units());
+    }
+    encoder.into_bytes()
+}
+
+// NB: A platform can hand clipboard data over with bytes after its end, so what follows the last item is ignored.
+fn decode_web_custom_data(bytes: &[u8]) -> Result<Vec<(Utf16FlyString, Utf16String)>, DecodeError> {
+    let decoder = RecordDecoder::new(SerializationType::Storage, bytes)?;
+    let decode_string = || -> Result<Utf16String, DecodeError> {
+        Ok(match decoder.decode_utf16_string()? {
+            DecodedString::Latin1(characters) => Utf16String::from_latin1(characters),
+            DecodedString::Utf16(code_units) => Utf16String::from_utf16(&code_units),
+        })
+    };
+    (0..decoder.decode_u64()?)
+        .map(|_| Ok((Utf16FlyString::from_utf16_string(&decode_string()?), decode_string()?)))
+        .collect()
+}
+
 /// Writes what is selected in the document, which is fully active, to the clipboard, as markup and as text, each unless
 /// it is empty.
 ///
@@ -111,15 +141,39 @@ pub unsafe extern "C" fn web_clipboard_write_selected_contents(
 
 /// https://w3c.github.io/clipboard-apis/#write-content-to-the-clipboard
 fn write_content_to_the_clipboard(window: &CppWindow, store: &DragDataStore) {
-    let representations: Vec<_> = (0..store.len())
-        .filter_map(|index| {
-            let (is_file, type_string, data) = store.item(index);
-            let name = ["text/plain", "text/html"]
-                .into_iter()
-                .find(|name| Utf16View::of_fly_string(&type_string) == *name)?;
-            (!is_file).then(|| representation(name, &data))
-        })
-        .collect();
+    let mut representations = Vec::new();
+    let mut web_custom_data = Vec::new();
+
+    // 1. If the items list is not empty, then
+    //     1. Clear the clipboard
+    //     NB: The representations replace all that the system clipboard holds.
+    //     2. For each part in the list,
+    for index in 0..store.len() {
+        let (is_file, type_string, data) = store.item(index);
+        if is_file {
+            continue;
+        }
+        let well_known_name = ["text/plain", "text/html"]
+            .into_iter()
+            .find(|name| Utf16View::of_fly_string(&type_string) == *name);
+        match well_known_name {
+            // 1. If data type is text/plain, then
+            // 2. Else, if data is of a type listed in the mandatory data types list, then
+            //     1. Place part on clipboard with the appropriate OS clipboard format description
+            Some(name) => representations.push(representation(name, &data)),
+            // 3. Else
+            //     1. This is left to the implementation...
+            // INTEROP: A paste event gets the data back under the same type, while other applications and
+            //          navigator.clipboard don't see it.
+            None => web_custom_data.push((type_string, data)),
+        }
+    }
+    if !web_custom_data.is_empty() {
+        representations.push(SystemClipboardRepresentation {
+            name: WEB_CUSTOM_DATA_FORMAT.to_owned(),
+            data: encode_web_custom_data(&web_custom_data),
+        });
+    }
     if !representations.is_empty() {
         insert_system_clipboard_item(window, &representations, "unspecified");
     }
@@ -184,6 +238,11 @@ unsafe extern "C" fn add_data_to_paste(store: *const c_void, name: ak::Span<'_, 
             let data = FileBytes::Rust(data.as_slice().to_vec());
             store.add_file_data(type_string, data, Utf16String::from_utf8("image.png"), None);
         }
+        WEB_CUSTOM_DATA_FORMAT => {
+            for (type_string, data) in decode_web_custom_data(data.as_slice()).unwrap_or_default() {
+                store.add_text(type_string, data);
+            }
+        }
         _ => {}
     }
 }
@@ -211,11 +270,11 @@ fn content_to_insert(store: &DragDataStore) -> (Utf16String, Option<Utf16String>
     let mut plain_text = Utf16String::default();
     let mut html = None;
     for index in 0..store.len() {
-        let (_, type_string, data) = store.item(index);
+        let (is_file, type_string, data) = store.item(index);
         match String::from_utf16_lossy(&Utf16String::from(&type_string).to_utf16()).as_str() {
             "text/html" => html = Some(data),
             "text/plain" => plain_text = data,
-            image_type if image_type.starts_with("image/") => {
+            image_type if is_file && image_type.starts_with("image/") => {
                 let base64 = store.with_file_data(index, |data| encode_base64(data, Base64Alphabet::Base64, false));
                 let base64 = String::from_utf16_lossy(&base64.to_utf16());
                 html = Some(Utf16String::from_utf8(&format!(
