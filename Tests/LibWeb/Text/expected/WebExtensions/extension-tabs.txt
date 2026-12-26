@@ -30,6 +30,10 @@ onUpdated empty properties: TypeError, registered false
 onUpdated empty URLs: TypeError, registered false
 onUpdated unknown key: TypeError, registered false
 unmuted: muted false, by us true
+autoDiscardable: false, in false: true, in true: false
+invalid autoDiscardable: error: autoDiscardable is not a boolean
+autoDiscardable in duplicate: true
+autoDiscardable restored: true, events: [[false,false],[true,true]]
 duplicate: true, ID second
 duplicate history length: 2
 back in duplicate: ID first, original unchanged: true

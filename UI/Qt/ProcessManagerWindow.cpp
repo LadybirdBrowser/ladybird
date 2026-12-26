@@ -321,6 +321,7 @@ static CanUnloadState can_unload_state(WebView::ProcessTabSnapshot const& tab)
         Description { DiscardBlockers::NotRestorable, QT_TRANSLATE_NOOP("QObject", "Its window doesn't keep its history") },
         Description { DiscardBlockers::Visible, QT_TRANSLATE_NOOP("QObject", "It's visible") },
         Description { DiscardBlockers::Pinned, QT_TRANSLATE_NOOP("QObject", "It's pinned") },
+        Description { DiscardBlockers::KeptByExtension, QT_TRANSLATE_NOOP("QObject", "An extension asked to keep it loaded") },
         Description { DiscardBlockers::CurrentTabOfWindow, QT_TRANSLATE_NOOP("QObject", "It's the current tab of its window") },
         Description { DiscardBlockers::Loading, QT_TRANSLATE_NOOP("QObject", "It's loading") },
         Description { DiscardBlockers::Crashed, QT_TRANSLATE_NOOP("QObject", "It crashed") },

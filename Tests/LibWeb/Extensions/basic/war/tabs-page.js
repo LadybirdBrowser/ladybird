@@ -217,8 +217,24 @@ addEventListener("message", async event => {
     const unmuted = (await browser.tabs.get(tab.id)).mutedInfo;
     report(`unmuted: muted ${unmuted.muted}, by us ${mutedByUs(unmuted)}`);
 
+    const discardChanges = [];
+    browser.tabs.onUpdated.addListener(
+        (tabId, change, tab) => discardChanges.push([change.autoDiscardable, tab.autoDiscardable]),
+        { tabId: tab.id, properties: ["autoDiscardable"] }
+    );
+    const kept = await browser.tabs.update(tab.id, { autoDiscardable: false });
+    await browser.tabs.update(tab.id, { autoDiscardable: false });
+    const inQuery = async autoDiscardable =>
+        (await browser.tabs.query({ autoDiscardable })).some(each => each.id === tab.id);
+    report(
+        `autoDiscardable: ${kept.autoDiscardable}, in false: ${await inQuery(false)}, in true: ${await inQuery(true)}`
+    );
+    report(`invalid autoDiscardable: ${await describe(browser.tabs.update(tab.id, { autoDiscardable: 1 }))}`);
     const copy = await browser.tabs.duplicate(tab.id, { active: false });
     ownTabs.add(copy.id);
+    report(`autoDiscardable in duplicate: ${copy.autoDiscardable}`);
+    await browser.tabs.update(tab.id, { autoDiscardable: true });
+    report(`autoDiscardable restored: ${await inQuery(true)}, events: ${JSON.stringify(discardChanges)}`);
     report(`duplicate: ${copy.id !== tab.id}, ${(await complete(copy.id, second)).tab.title.replace(id, "ID")}`);
     const [length] = await browser.tabs.executeScript(copy.id, { code: "history.length" });
     report(`duplicate history length: ${length}`);
