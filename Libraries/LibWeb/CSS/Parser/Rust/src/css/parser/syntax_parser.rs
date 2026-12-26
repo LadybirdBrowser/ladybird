@@ -15,7 +15,7 @@ use crate::css::declaration_block::{
     DeclarationBlock, DeclarationBlockBuilder, DeclaredProperty, SharedDeclarationBlock,
 };
 use crate::css::descriptor_block::{DescriptorBlockData, DescriptorData, FfiDescriptorBlock};
-use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_longhands};
+use crate::css::descriptor_metadata::CUSTOM_DESCRIPTOR_ID;
 use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
 pub use crate::css::font_feature_values::FontFeatureValuesRuleKind;
 use crate::css::font_feature_values::{FontFeatureValuesData, FontFeatureValuesRule};
@@ -60,8 +60,8 @@ use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, seri
 use crate::css::static_data::{StaticArc, StaticSlice, UserAgentStyleSheetKind, preparsed_ua_stylesheets};
 use crate::css::style_compute::value_is_computationally_independent;
 use crate::css::style_rule::StyleRule;
+use crate::css::style_value::UrlPayload;
 use crate::css::style_value::{RetainedRequestUrlModifierList, RetainedString, StyleValueBox, StyleValueData};
-use crate::css::style_value::{ShorthandPayload, UrlPayload};
 use crate::css::style_value_arc::StyleValueArc;
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -2542,42 +2542,15 @@ fn collect_descriptors<'a>(
         ) else {
             continue;
         };
-        let longhands = descriptor_longhands(at_rule, descriptor.id);
-        if !longhands.is_empty()
-            && let StyleValueData::Shorthand(shorthand_payload) = descriptor.value.as_ref()
-        {
-            let ShorthandPayload {
-                sub_properties, values, ..
-            } = &**shorthand_payload;
-            for longhand in longhands {
-                let Some(index) = sub_properties
-                    .as_slice()
-                    .iter()
-                    .position(|property| *property == longhand.property_id)
-                else {
-                    continue;
-                };
-                append_collected_descriptor(
-                    &mut descriptors,
-                    DescriptorData {
-                        id: longhand.descriptor_id,
-                        important: declaration.important,
-                        name: CssString::from_utf16(&longhand.name.encode_utf16().collect::<Vec<_>>()),
-                        value: values.as_slice()[index].clone().into_arc(),
-                    },
-                );
-            }
-            continue;
+        DescriptorData {
+            id: descriptor.id,
+            important: declaration.important,
+            name: CssString::from_utf16(declaration.name().as_ref()),
+            value: descriptor.value,
         }
-        append_collected_descriptor(
-            &mut descriptors,
-            DescriptorData {
-                id: descriptor.id,
-                important: declaration.important,
-                name: CssString::from_utf16(declaration.name().as_ref()),
-                value: descriptor.value,
-            },
-        );
+        .expand(at_rule, |descriptor| {
+            append_collected_descriptor(&mut descriptors, descriptor);
+        });
     }
     descriptors
 }

@@ -120,30 +120,35 @@
         ]
       },
       "margin": {
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin'>"
         ]
       },
       "margin-bottom": {
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-bottom'>"
         ]
       },
       "margin-left": {
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-left'>"
         ]
       },
       "margin-right": {
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-right'>"
         ]
       },
       "margin-top": {
+        "allow-css-wide-keywords": true,
         "initial": "0",
         "syntax": [
           "<'margin-top'>"

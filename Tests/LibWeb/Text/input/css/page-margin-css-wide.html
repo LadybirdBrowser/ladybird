@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const keyword of ["initial", "inherit", "unset", "revert", "revert-layer"]) {
+            sheet.replaceSync(`@page { margin: 20px; margin: ${keyword} !important; margin-top: 5px; }`);
+            const { style } = sheet.cssRules[0];
+            const report = () => println(JSON.stringify([
+                style.getPropertyValue("margin"),
+                style.getPropertyPriority("margin"),
+                ...["top", "right", "bottom", "left"].map(side => style.getPropertyValue("margin-" + side)),
+            ]));
+
+            report();
+            style.setProperty("margin-left", "2px", "important");
+            report();
+            style.setProperty("margin", keyword);
+            report();
+            style.cssText = `margin: 20px; margin-right: ${keyword}`;
+            report();
+            style.setProperty("margin", "5px 10px");
+            println(style.removeProperty("margin"));
+            report();
+        }
+    });
+</script>
