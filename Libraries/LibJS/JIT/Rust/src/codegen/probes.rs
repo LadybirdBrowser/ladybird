@@ -32,15 +32,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         &mut self,
         shape: Gpr,
         expected: Address,
-        temps: [Gpr; 2],
+        temp: Gpr,
         miss: Label,
     ) {
         self.masm.load32(
-            temps[0],
+            temp,
             &Address::new(shape, self.runtime.offsets.shape_dictionary_generation as i32),
         );
-        self.masm.load32(temps[1], &expected);
-        self.masm.branch32(Condition::NotEqual, temps[0], temps[1], miss);
+        self.masm.branch32_memory(Condition::NotEqual, &expected, temp, miss);
     }
 
     /// Branches to `miss` unless the prototype chain validity in `validity`
