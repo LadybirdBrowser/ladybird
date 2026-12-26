@@ -1,0 +1,73 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The paths in packaged rules are shared by all runs of this test.
+    promiseTest(() => httpTestServer().withLock("dnr-static", async () => {
+        const server = httpTestServer();
+        const echo = name => server.createEcho("GET", `/dnr-static-${name}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" },
+            body: "loaded",
+        });
+        const one = await echo("one");
+        const two = await echo("two");
+        const three = await echo("three");
+        const post = await echo("post");
+        const choice = await echo("choice");
+        const load = url => fetch(url).then(response => response.text(), () => "blocked");
+        const query = async url => new URL((await fetch(url)).url).search;
+        const report = async label => {
+            const header = (await fetch(three)).headers.get("X-Static");
+            println(`${label}: ${await load(one)}, ${await load(two)}, ${header}, ${await query(choice + "?start")}`);
+        };
+
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dnr-static"));
+        // The extension has no background page. The first request already sees the rules.
+        await report("installed");
+        println(`remaining query: ${await query(post + "?tl=fr&sort=new&tl=de")}`);
+        const outside = new URL(one);
+        outside.hostname = "a.dnr.localhost";
+        println(`no host access: ${await load(outside)}`);
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        frame.src = `moz-extension://${uuid}/rules.html`;
+        document.body.appendChild(frame);
+        await loaded;
+        const call = async (method, args = [], callback = false) => {
+            const reply = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            frame.contentWindow.postMessage({ method, args, callback }, "*");
+            const { value, error } = await reply;
+            if (error) throw new Error(error);
+            return value;
+        };
+        const counts = async () => {
+            const enabled = await call("getEnabledRulesets");
+            const available = await call("getAvailableStaticRuleCount", [], true);
+            println(`enabled: ${enabled}, available: ${available}`);
+        };
+        // The non-session rule with tabIds and the duplicate ID in third.json do not count.
+        await counts();
+        for (const method of ["getEnabledRulesets", "getAvailableStaticRuleCount"]) {
+            try {
+                await call(method, [{}]);
+                println(`accepted extra argument for ${method}`);
+            } catch {}
+        }
+        const add = type => call(`update${type}Rules`, [{ addRules: [{
+            id: 20,
+            action: { type: "redirect", redirect: { transform: { query: `?${type}` } } },
+            condition: { urlFilter: "/dnr-static-choice?" },
+        }] }]);
+        await add("Dynamic");
+        println(`dynamic: ${await query(choice + "?start")}`);
+        await add("Session");
+        println(`session: ${await query(choice + "?start")}`);
+        await counts();
+        frame.remove();
+        await internals.restartExtensionAsAtBrowserStart(id);
+        await report("restarted");
+        await internals.unloadExtension(id);
+        await report("unloaded");
+    }));
+</script>

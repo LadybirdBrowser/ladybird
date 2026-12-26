@@ -545,6 +545,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("storage.local" | "storage.sync" | "storage.session", "getKeys" | "setAccessLevel") => {
             Some(SMALL_ARGUMENTS_LENGTH)
         }
+        ("declarativeNetRequest", "getEnabledRulesets" | "getAvailableStaticRuleCount") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: The filter of a listener may have many URL patterns.
         (
             "declarativeNetRequest",

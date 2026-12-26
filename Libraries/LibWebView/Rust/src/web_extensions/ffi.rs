@@ -345,7 +345,11 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     update(
         &mut ffi_extension.rules,
         declarative_net_request::permitted(permissions),
-        || Some(Rules::new(registry.storage_directory(&extension.uuid))),
+        || {
+            let mut rules = Rules::new(registry.storage_directory(&extension.uuid));
+            rules.load_static(extension);
+            Some(rules)
+        },
     );
     if let Some(rules) = &mut ffi_extension.rules {
         rules.permissions_did_change();

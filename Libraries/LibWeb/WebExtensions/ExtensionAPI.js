@@ -3807,10 +3807,18 @@
                     objectArgument(`declarativeNetRequest.${name}`, ["addRules", "removeRuleIds"], "options"),
                     nothing
                 );
-            // FIXME: Implement manifest rulesets, updateEnabledRulesets, getEnabledRulesets and updateStaticRules.
+            // FIXME: Implement updateEnabledRulesets, getDisabledRuleIds and updateStaticRules.
             // FIXME: Implement getMatchedRules, onRuleMatchedDebug, testMatchOutcome and setExtensionActionOptions.
             api.declarativeNetRequest = {
                 ...bootstrap.declarativeNetRequest,
+                getEnabledRulesets: method(
+                    "getEnabledRulesets",
+                    atMostArguments("declarativeNetRequest.getEnabledRulesets", 0)
+                ),
+                getAvailableStaticRuleCount: method(
+                    "getAvailableStaticRuleCount",
+                    atMostArguments("declarativeNetRequest.getAvailableStaticRuleCount", 0)
+                ),
                 isRegexSupported: method(
                     "isRegexSupported",
                     objectArgument(
