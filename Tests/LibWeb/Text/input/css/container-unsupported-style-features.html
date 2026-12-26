@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style id="queries"></style>
+<section style="--ready: yes; color: red"><span id="target"></span></section>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const queries = document.getElementById("queries");
+        const style = getComputedStyle(document.getElementById("target"));
+        for (const condition of [
+            "style(--ready)",
+            "not style(--missing)",
+            "style(color: red)",
+            "not style(color: red)",
+            "not style(width: 20px)",
+            "style(not (display))",
+            "style(not (width: 20px))",
+            "not style(unknown: value)",
+            "style(width: 20px) or style(--ready)",
+        ]) {
+            queries.textContent = `@container ${condition} { #target { --matched: yes; } }`;
+            println(`${condition} -> ${style.getPropertyValue("--matched") || "no"}`);
+        }
+    });
+</script>

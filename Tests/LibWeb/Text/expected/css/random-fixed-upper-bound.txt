@@ -1,0 +1,12 @@
+-0.1: false, 0px
+0: true, 10px
+0.5: true, 20px
+0.9999999: true, 30px
+1: true, 30px
+1.1: false, 0px
+calc(-1): true, 10px
+calc(1): true, 30px
+calc(2): true, 30px
+50%: false, 0px
+step larger than range: 10px
+specified: random(fixed 1, 10px, 30px)

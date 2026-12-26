@@ -15,8 +15,8 @@ use super::value_parser::{
     parse_calculated_numeric_value_with_ranges,
 };
 use crate::css::calc::{
-    CalcNode, CalcNumericType, CalcNumericValue, CalcRoundingStrategy, resolve_as_for_value_type,
-    simplify_parsed_calculation,
+    CalcNode, CalcNumericType, CalcNumericValue, CalcRoundingStrategy, base_type_from_value_type,
+    resolve_as_for_value_type, simplify_parsed_calculation,
 };
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_channel_keyword};
 use crate::css::css_string::CssString;
@@ -29,7 +29,7 @@ use crate::css::style_compute::LENGTH_UNIT_NAMES;
 use crate::css::style_value::RandomValueSharingPayload;
 use crate::css::style_value::StyleValueBox;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
-use crate::css::value_codes::VALUE_TYPE_NUMBER;
+use crate::css::value_codes::{VALUE_TYPE_ANGLE, VALUE_TYPE_NUMBER};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -314,23 +314,10 @@ fn accepts_dimension_or_percentage(numeric_type: &CalcNumericType) -> bool {
     numeric_type.matches_dimension_category() || numeric_type.matches_percentage()
 }
 
-fn require_same(types: &[CalcNumericType]) -> Result<()> {
-    types
-        .windows(2)
-        .all(|types| types[0] == types[1])
-        .then_some(())
-        .ok_or(CalcParseError::Invalid)
-}
-
-fn require_consistent(types: &[CalcNumericType]) -> Result<()> {
-    let mut determined: Option<CalcNumericType> = None;
-    for numeric_type in types {
-        determined = Some(match determined {
-            Some(previous) => previous.added_to(numeric_type).ok_or(CalcParseError::Invalid)?,
-            None => *numeric_type,
-        });
-    }
-    Ok(())
+fn require_consistent(types: &[CalcNumericType]) -> Result<CalcNumericType> {
+    let (first, rest) = types.split_first().ok_or(CalcParseError::Invalid)?;
+    rest.iter()
+        .try_fold(*first, |sum, next| sum.added_to(next).ok_or(CalcParseError::Invalid))
 }
 
 fn parse_variadic(
@@ -438,18 +425,41 @@ pub(crate) fn parse_a_calc_function_node(
                 _ => CalcNode::Exp(nodes[0].clone()),
             })
         }
-        MathFunction::Atan2 | MathFunction::Pow | MathFunction::Mod | MathFunction::Rem => {
-            let nodes = parse_fixed_arguments(&arguments, 2, context)?;
+        MathFunction::Atan2 | MathFunction::Pow | MathFunction::Mod | MathFunction::Rem | MathFunction::Progress => {
+            let count = if function == MathFunction::Progress { 3 } else { 2 };
+            let nodes = parse_fixed_arguments(&arguments, count, context)?;
+            // INTEROP: In conic gradient stops, Chromium and Firefox reject atan2() and progress() with
+            //          mismatched angles and percentages. Compare their types before resolving percentages.
+            let check_angles = percentages_resolve_as == Some(VALUE_TYPE_ANGLE)
+                && matches!(function, MathFunction::Atan2 | MathFunction::Progress);
+            let argument_basis = if check_angles { None } else { percentages_resolve_as };
             let types = nodes
                 .iter()
-                .map(|node| argument_type(node, percentages_resolve_as))
+                .map(|node| argument_type(node, argument_basis))
                 .collect::<Result<Vec<_>>>()?;
+            if check_angles && !types.iter().all(|ty| accepts_number(ty, percentages_resolve_as)) {
+                let first = &types[0];
+                if types[1..].iter().any(|ty| {
+                    ty.percent_hint != first.percent_hint || ty.matches_percentage() != first.matches_percentage()
+                }) {
+                    return Err(CalcParseError::Invalid);
+                }
+            }
             match function {
                 MathFunction::Atan2 => {
                     if !types.iter().all(accepts_dimension_or_percentage) {
                         return Err(CalcParseError::Invalid);
                     }
-                    require_consistent(&types)?;
+                    // https://drafts.csswg.org/css-values-4/#funcdef-atan2
+                    // A and B can resolve to any <number>, <dimension>, or <percentage>, but must have a consistent type
+                    // or else the function is invalid.
+                    // NB: Check the percentage basis before atan2() turns its arguments into an angle.
+                    let input_type = require_consistent(&types)?;
+                    if let Some(hint) = input_type.percent_hint
+                        && percentages_resolve_as.and_then(base_type_from_value_type) != Some(hint)
+                    {
+                        return Err(CalcParseError::Invalid);
+                    }
                 }
                 MathFunction::Pow => {
                     if !types
@@ -460,7 +470,7 @@ pub(crate) fn parse_a_calc_function_node(
                     }
                     require_consistent(&types)?;
                 }
-                MathFunction::Mod | MathFunction::Rem => {
+                MathFunction::Mod | MathFunction::Rem | MathFunction::Progress => {
                     if !types.iter().all(accepts_dimension_or_percentage) {
                         return Err(CalcParseError::Invalid);
                     }
@@ -472,6 +482,12 @@ pub(crate) fn parse_a_calc_function_node(
                 MathFunction::Atan2 => CalcNode::Atan2 {
                     y: nodes[0].clone(),
                     x: nodes[1].clone(),
+                },
+                MathFunction::Progress => CalcNode::Progress {
+                    no_clamp: progress_no_clamp,
+                    progress: nodes[0].clone(),
+                    from: nodes[1].clone(),
+                    to: nodes[2].clone(),
                 },
                 MathFunction::Pow => CalcNode::Pow {
                     base: nodes[0].clone(),
@@ -522,23 +538,6 @@ pub(crate) fn parse_a_calc_function_node(
             require_consistent(&types)?;
             Arc::new(CalcNode::Clamp { min, center, max })
         }
-        MathFunction::Progress => {
-            let nodes = parse_fixed_arguments(&arguments, 3, context)?;
-            let types = nodes
-                .iter()
-                .map(|node| argument_type(node, percentages_resolve_as))
-                .collect::<Result<Vec<_>>>()?;
-            if !types.iter().all(accepts_dimension_or_percentage) {
-                return Err(CalcParseError::Invalid);
-            }
-            require_consistent(&types)?;
-            Arc::new(CalcNode::Progress {
-                no_clamp: progress_no_clamp,
-                progress: nodes[0].clone(),
-                from: nodes[1].clone(),
-                to: nodes[2].clone(),
-            })
-        }
         MathFunction::Log => {
             if !(1..=2).contains(&arguments.len()) {
                 return Err(CalcParseError::Invalid);
@@ -550,17 +549,11 @@ pub(crate) fn parse_a_calc_function_node(
             if nodes.len() == 1 {
                 nodes.push(parse_calc_keyword(&"e".encode_utf16().collect::<Vec<_>>(), context)?);
             }
-            let types = nodes
-                .iter()
-                .map(|node| argument_type(node, percentages_resolve_as))
-                .collect::<Result<Vec<_>>>()?;
-            if !types
-                .iter()
-                .all(|numeric_type| accepts_number(numeric_type, percentages_resolve_as))
-            {
-                return Err(CalcParseError::Invalid);
+            for node in &nodes {
+                if !accepts_number(&argument_type(node, percentages_resolve_as)?, percentages_resolve_as) {
+                    return Err(CalcParseError::Invalid);
+                }
             }
-            require_same(&types)?;
             Arc::new(CalcNode::Log {
                 value: nodes[0].clone(),
                 base: nodes[1].clone(),
@@ -656,7 +649,7 @@ fn parse_random_value_sharing(
             return Err(CalcParseError::Invalid);
         };
         let fixed_value = match fixed.kind {
-            ComponentKind::Token(ParserTokenKind::Number { value, .. }) if (0.0..=0.999999).contains(&value) => {
+            ComponentKind::Token(ParserTokenKind::Number { value, .. }) if (0.0..=1.0).contains(&value) => {
                 StyleValueData::Number { value }
             }
             ComponentKind::Function { ref name, ref values } if math_function_from_name(name).is_some() => {
@@ -666,7 +659,7 @@ fn parse_random_value_sharing(
                     context.property,
                     VALUE_TYPE_NUMBER,
                     None,
-                    NumericRange::new(0.0, 0.999999),
+                    NumericRange::new(0.0, 1.0),
                     name,
                     values,
                 )
@@ -801,10 +794,11 @@ mod tests {
         assert!(parse("calc(1 + * 2)", None).is_err());
 
         let node = parse("calc(1px / 1px * 10em * infinity)", Some(25)).unwrap();
-        let CalcNode::Product(children) = &*node else {
-            panic!("unresolved length product should remain a product");
+        let CalcNode::Numeric(CalcNumericValue::Length { value, unit }) = &*node else {
+            panic!("expected a simplified length");
         };
-        assert_eq!(children.len(), 2);
+        assert_eq!(*value, f64::INFINITY);
+        assert_eq!(*unit, crate::css::style_compute::em_length_unit());
     }
 
     #[test]

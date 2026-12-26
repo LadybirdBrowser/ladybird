@@ -6,16 +6,17 @@
 
 use crate::css::css_tokenizer::ParserTokenKind;
 use crate::css::parser::component_value::{ComponentKind, ComponentValue, trim_whitespace};
-use crate::css::parser::syntax::{SyntaxNode, parse_syntax_values};
+use crate::css::parser::syntax::{SyntaxNode, equals_ascii, parse_syntax_values};
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
 use std::collections::HashSet;
 
 include!(concat!(env!("OUT_DIR"), "/environment_variables_generated.rs"));
 
-pub(crate) fn environment_variable_is_known(name: &[u16]) -> bool {
+pub fn environment_variable(name: &[u16]) -> Option<(usize, &'static str)> {
     ENVIRONMENT_VARIABLES
         .iter()
-        .any(|(known_name, _, _)| equals_ascii_case_insensitive(name, known_name.as_bytes()))
+        .find(|(known_name, _, _)| equals_ascii(name, known_name.as_bytes()))
+        .map(|&(_, dimension_count, value_type)| (dimension_count, value_type))
 }
 
 pub fn single_css_wide_keyword(tokens: &[ComponentValue]) -> Option<&[u16]> {
@@ -46,7 +47,12 @@ pub enum AttrSyntaxParseFailure {
 }
 
 pub fn parse_attr_syntax(tokens: &[ComponentValue]) -> Result<(Vec<u16>, AttrSyntax), AttrSyntaxParseFailure> {
-    let tokens = trim_whitespace(tokens);
+    // INTEROP: As in Firefox and WebKit, an explicit empty namespace
+    //          prefix selects the same attribute as an unprefixed name.
+    let tokens = match trim_whitespace(tokens) {
+        [separator, rest @ ..] if separator.is_delim(b'|') => rest,
+        tokens => tokens,
+    };
     let Some(name) = tokens.first().and_then(ComponentValue::ident) else {
         return Err(AttrSyntaxParseFailure::SyntaxOmitted);
     };
@@ -343,7 +349,7 @@ fn parse_dashed_function_argument(values: &[ComponentValue], position: &mut usiz
 // This mirrors parse_according_to_argument_grammar() in
 // CSS/Parser/ArbitrarySubstitutionFunctions.cpp.
 /// The argument of a substitution function before its first comma, without the whitespace around it.
-fn first_argument(values: &[ComponentValue]) -> &[ComponentValue] {
+pub(super) fn first_argument(values: &[ComponentValue]) -> &[ComponentValue] {
     let comma = values.iter().position(ComponentValue::is_comma).unwrap_or(values.len());
     crate::css::parser::component_value::trim_whitespace(&values[..comma])
 }
@@ -373,14 +379,15 @@ fn names_a_custom_property(values: &[ComponentValue]) -> bool {
 
 // https://drafts.csswg.org/css-env-1/#env-function
 // env() = env( <custom-ident> <integer [0,inf]>*, <declaration-value>? )
-// AD-HOC: As for var(), a name that doesn't match this grammar makes the declaration invalid at parse time.
-fn names_an_environment_variable(values: &[ComponentValue]) -> bool {
-    let mut parts = first_argument(values).iter().filter(|value| !value.is_whitespace());
-    let Some(name) = parts.next().and_then(ComponentValue::ident) else {
-        return false;
-    };
-    crate::css::parser::value_parser::is_valid_custom_ident(name, &[])
-        && parts.all(|value| {
+// INTEROP: Chromium, Firefox and WebKit accept any identifier as the name, including CSS-wide keywords and default.
+pub fn parse_environment_variable_name(values: &[ComponentValue]) -> Option<(&[u16], &[ComponentValue])> {
+    let (name, indices) = values.split_first()?;
+    let name = name.ident()?;
+    let indices = trim_whitespace(indices);
+    indices
+        .iter()
+        .filter(|value| !value.is_whitespace())
+        .all(|value| {
             matches!(
                 value.kind,
                 ComponentKind::Token(ParserTokenKind::Number {
@@ -390,6 +397,7 @@ fn names_an_environment_variable(values: &[ComponentValue]) -> bool {
                 }) if value >= 0.0
             )
         })
+        .then_some((name, indices))
 }
 
 pub fn arguments_are_valid(function: ArbitrarySubstitutionFunction, values: &[ComponentValue]) -> bool {
@@ -403,7 +411,7 @@ pub fn arguments_are_valid(function: ArbitrarySubstitutionFunction, values: &[Co
         ArbitrarySubstitutionFunction::Env => {
             parse_declaration_value_then_optional_declaration_value(values, &mut position, EndToken::Comma)
                 && position == values.len()
-                && names_an_environment_variable(values)
+                && parse_environment_variable_name(first_argument(values)).is_some()
         }
         // https://drafts.csswg.org/css-values-5/#ident
         // <ident-args> = ident( <declaration-value> )

@@ -1,0 +1,11 @@
+log(1em / 1px, 2): true, 20px
+log(16, 1em / 1px): true, 20px
+log(1em / 1px, 2em / 4px): true, 20px
+log(16, 2): true, 40px
+log(16, 1em): false, 123px
+log(1em, 2): false, 123px
+log(16, 10%): false, 123px
+log(3, sign(10px + 5%)) in width: true
+log(3, sign(10px + 5%)) in opacity: false
+log(sign(5px + 10%), 2) in width: true
+log(sign(5px + 10%), 2) in opacity: false

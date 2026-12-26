@@ -1,0 +1,22 @@
+(ORIENTATION  :PoRtRaIt ) -> (orientation: portrait)
+Same in rule: true
+(orientation: /* comment */ LANDSCAPE) -> (orientation: landscape)
+Same in rule: true
+(prefers-color-scheme: D\41 RK) -> (prefers-color-scheme: dark)
+Same in rule: true
+(hover: HoVeR) -> (hover: hover)
+Same in rule: true
+(ORIENTATION  :red ) -> (ORIENTATION  :red )
+Same in rule: true
+(orientation: 1.0) -> (orientation: 1.0)
+Same in rule: true
+(orientation:portrait landscape) -> (orientation:portrait landscape)
+Same in rule: true
+(PREFERS-COLOR-SCHEME:unknown) -> (PREFERS-COLOR-SCHEME:unknown)
+Same in rule: true
+(pointer: /* comment */ FINEST) -> (pointer: /* comment */ FINEST)
+Same in rule: true
+not (hover:always) -> not (hover:always)
+Same in rule: true
+Unknown: false
+Negated unknown: false

@@ -1,0 +1,16 @@
+ONLY screen -> only screen (matches: true)
+only screen
+only ALL and (width >= 0px) -> only all and (width >= 0px) (matches: true)
+only all and (width >= 0px)
+all and (width >= 0px) -> (width >= 0px) (matches: true)
+(width >= 0px)
+only print, only all -> only print, only all (matches: true)
+only print, only all
+only unknown -> only unknown (matches: false)
+only unknown
+not all -> not all (matches: false)
+not all
+only (color) -> not all (matches: false)
+not all
+only not screen -> not all (matches: false)
+not all

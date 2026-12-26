@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use super::css_tokenizer::{TokenizerInput, filter_code_points};
 use super::ffi_support::ascii_lowercase;
-use super::parser::component_value::ComponentValue;
+use super::parser::component_value::{ComponentValue, component_values_source_text};
 use super::parser::rows::{Cv, Name, Rows, Values};
 use super::selector::{
     AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, Direction, NamespaceType,
@@ -1375,10 +1375,7 @@ pub(crate) fn parse_selector_list_from_component_values(
     declared_namespaces: &[TokenizerInput<'_>],
     selector_type: SelectorType,
 ) -> Result<ParsedSelectorTree, ()> {
-    let source = values
-        .iter()
-        .flat_map(|value| value.original_source_text.iter())
-        .collect::<Vec<_>>();
+    let source = component_values_source_text(values);
     parse_selector_list(
         TokenizerInput::Utf16(&source),
         declared_namespaces,

@@ -1,0 +1,8 @@
+calc(10% / 20%) -> false, 8
+sign(10%) -> false, 8
+max(1, sign(20%)) -> false, 8
+calc(6px / 2px) -> true, 3
+sign(20px) -> true, 1
+calc(1.5 + 2) -> true, 4
+order: true
+opacity: true

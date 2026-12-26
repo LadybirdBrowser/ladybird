@@ -1,0 +1,12 @@
+env(initial, 5px): true, 5px
+env(inherit, 5px): true, 5px
+env(unset, 5px): true, 5px
+env(revert, 5px): true, 5px
+env(revert-layer, 5px): true, 5px
+env(default, 5px): true, 5px
+env(Initial, 5px): true, 5px
+env(default 0 1, 5px): true, 5px
+env(default -1, 5px): false, 7px
+env(initial 1px, 5px): false, 7px
+env(123, 5px): false, 7px
+From custom property: 13px

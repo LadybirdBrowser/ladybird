@@ -1,0 +1,15 @@
+width: 2em * 2 -> calc(4em)
+width: 10em * infinity -> calc(infinity * 1em)
+width: 4vw * -infinity -> calc(-infinity * 1vw)
+width: 2rem * NaN -> calc(NaN * 1rem)
+width: 3 * 2rem -> calc(6rem)
+width: 12vw / 4 -> calc(3vw)
+width: 4 * 3ch / 2 -> calc(6ch)
+width: sibling-index() * 2em * 3 -> calc(6em * sibling-index())
+width: 2 * sibling-index() * 5% -> calc(10% * sibling-index())
+width: 1px * sibling-index() / 4 -> calc(0.25px * sibling-index())
+rotate: sibling-index() * 2rad * pi -> calc(360deg * sibling-index())
+rotate: sibling-count() * 1rad * pi -> calc(180deg * sibling-count())
+animation-duration: sibling-count() * 2s * 3 -> calc(6s * sibling-count())
+120px
+240px

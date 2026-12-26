@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style id="rules"></style>
+<div id="container"><span id="target"></span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const target = document.getElementById("target");
+        const rules = document.getElementById("rules");
+        function matches(condition) {
+            rules.textContent = `@container ${condition} { #target { --matches: yes } }`;
+            return getComputedStyle(target).getPropertyValue("--matches") === "yes";
+        }
+
+        for (const [value, query] of [
+            ["1px", "1/**/px"],
+            ["1/**/px", "1/**/px"],
+            ["red", "r/**/ed"],
+            ["leftright", "left/*split*/right"],
+            ["calc(1px)", "calc/**/(1px)"],
+            ["1px", "1px"],
+        ]) {
+            container.style.setProperty("--value", value);
+            const before = matches(`style(--value: ${query})`);
+            const condition = rules.sheet.cssRules[0].conditionText;
+            println(`${value}, ${condition}: ${before}, reparsed: ${matches(condition)}`);
+        }
+    });
+</script>

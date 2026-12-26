@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        target.style.setProperty("--fallback", "17px");
+        for (const value of [
+            "env(viewport-segment-width 9 9)",
+            "env(viewport-segment-width 9 9, 20px)",
+            "env(viewport-segment-height 9 9, var(--fallback))",
+            "env(viewport-segment-width 9 9, env(unknown, 12px))",
+            "env(viewport-segment-left 9, 25px)",
+            "env(safe-area-inset-top 1, 30px)",
+            "env(unknown 9 9, 40px)",
+        ]) {
+            target.style.maxWidth = "5px";
+            target.style.maxWidth = value;
+            println(`${value}: ${getComputedStyle(target).maxWidth}`);
+        }
+    });
+</script>

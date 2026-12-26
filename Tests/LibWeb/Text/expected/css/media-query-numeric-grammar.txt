@@ -1,0 +1,15 @@
+(WIDTH:1) -> (WIDTH:1), known: false
+(min-width:50%) -> (min-width:50%), known: false
+(height:calc(1)) -> (height:calc(1)), known: false
+(WIDTH: red) -> (WIDTH: red), known: false
+(resolution:3px) -> (resolution:3px), known: false
+(aspect-ratio:3/-2) -> (aspect-ratio:3/-2), known: false
+(color:1.5) -> (color:1.5), known: false
+(width>20%) -> (width>20%), known: false
+(1deg < height) -> (1deg < height), known: false
+(0px > width > 1) -> (0px > width > 1), known: false
+(0dppx > resolution > 2px) -> (0dppx > resolution > 2px), known: false
+(0 > color > 3px) -> (0 > color > 3px), known: false
+(2px < width < 10vmin) -> (2px < width < 10vmin), known: true
+(min-width:0) -> (min-width: 0), known: true
+(width:calc(0)) -> (width: calc(0)), known: true

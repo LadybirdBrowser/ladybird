@@ -1,0 +1,8 @@
+resolution: infinite: matches false, negated false
+min-resolution: INFINITE: matches false, negated false
+max-resolution: infinite: matches false, negated false
+resolution < infinite: matches false, negated false
+infinite > resolution: matches false, negated false
+0dppx < resolution < infinite: matches false, negated false
+min-resolution: 0dppx: matches true, negated false
+resolution > 0dpi: matches true, negated false

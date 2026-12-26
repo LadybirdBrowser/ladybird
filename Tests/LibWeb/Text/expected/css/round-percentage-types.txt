@@ -1,0 +1,12 @@
+tab-size: round(12px, 10%) -> false, false
+border-top-width: round(up, 12px, 10%) -> false, false
+opacity: round(10%, 12px) -> false, false
+opacity: round(10%, 1s) -> false, false
+width: round(10%, 5deg) -> false, false
+rotate: round(1deg, 20%) -> false, false
+opacity: round(10%, 2%) -> true, true
+tab-size: round(12px, 2px) -> true, true
+width: round(12px, 10%) -> true, true
+Computed width: 10px
+width: round(10%, 12px) -> true, true
+Computed width: 12px

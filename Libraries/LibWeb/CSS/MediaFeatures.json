@@ -266,8 +266,7 @@
   "resolution": {
     "type": "range",
     "values": [
-      "<resolution>",
-      "infinite"
+      "<resolution>"
     ]
   },
   "scan": {

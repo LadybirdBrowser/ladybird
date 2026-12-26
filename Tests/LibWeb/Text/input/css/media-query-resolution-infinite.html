@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const feature of [
+            "resolution: infinite",
+            "min-resolution: INFINITE",
+            "max-resolution: infinite",
+            "resolution < infinite",
+            "infinite > resolution",
+            "0dppx < resolution < infinite",
+            "min-resolution: 0dppx",
+            "resolution > 0dpi",
+        ]) {
+            const matches = matchMedia(`(${feature})`).matches;
+            const negated = matchMedia(`not (${feature})`).matches;
+            println(`${feature}: matches ${matches}, negated ${negated}`);
+        }
+    });
+</script>

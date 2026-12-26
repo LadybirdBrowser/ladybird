@@ -12,7 +12,9 @@ use crate::css_tokenizer::{
     ParserSource, ParserString, ParserToken, ParserTokenKind, SourcePosition, TextDetacher, TokenizerInput,
     filter_code_points, tokens_without_source,
 };
-use crate::serialize::{StringUnits, TextSink, serialize_a_string, serialize_an_identifier};
+use crate::serialize::{
+    StringUnits, TextSink, serialize_a_string, serialize_an_identifier, serialize_component_values_to_utf16,
+};
 use smallvec::SmallVec;
 
 pub const MAXIMUM_COMPONENT_VALUE_NESTING_DEPTH: usize = 256;
@@ -669,6 +671,25 @@ pub fn consume_a_small_list_of_component_values(
         values.push(consume_a_component_value(token, &mut tokens, 0)?);
     }
     Ok(values)
+}
+
+/// The text of a contiguous sequence of component values, including comments between the tokens.
+pub fn component_values_source_text(values: &[ComponentValue]) -> SmallVec<[u16; 128]> {
+    match values {
+        [] => return SmallVec::new(),
+        [value] if !value.original_source_text.is_empty() => return value.original_source_text.iter().collect(),
+        [first, .., last] => {
+            if let Some(source) = ParserSource::covering(&first.original_source_text, &last.original_source_text) {
+                return source.iter().collect();
+            }
+        }
+        _ => {}
+    }
+    // NB: Without a shared source, insert comments where needed to keep adjacent tokens separate.
+    SmallVec::from_vec(serialize_component_values_to_utf16(
+        values,
+        ComponentSerializationMode::Retokenize,
+    ))
 }
 
 pub fn component_values_from_source<'a>(

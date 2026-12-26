@@ -1,0 +1,14 @@
+/**/*: 0, SyntaxError
+*/*: 0, SyntaxError
+<length>/**/: 0, SyntaxError
+</**/length>: 0, SyntaxError
+<length>/**/+: 0, SyntaxError
+<length>/* comment */#: 0, SyntaxError
+foo/**/|bar: 0, SyntaxError
+/**/foo: 1, valid
+foo | /**/ bar: 1, valid
+/**/<length>: 0, SyntaxError
+foo | /**/<length>: 0, SyntaxError
+<length> | auto: 1, valid
+<length>+: 1, valid
+a\/\*: 1, valid

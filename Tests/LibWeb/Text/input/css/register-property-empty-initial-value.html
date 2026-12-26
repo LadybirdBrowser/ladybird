@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        document.body.appendChild(element);
+        let id = 0;
+        for (const syntax of ["*", "<length>"]) {
+            for (const initialValue of [undefined, "", " ", "2px"]) {
+                const name = `--test-${id++}`;
+                const label = `${syntax} with ${JSON.stringify(initialValue)}`;
+                try {
+                    CSS.registerProperty({ name, syntax, inherits: false, initialValue });
+                } catch (error) {
+                    println(`${label}: ${error.name}`);
+                    continue;
+                }
+                element.style.setProperty("--result", `var(${name}, fallback)`);
+                const result = getComputedStyle(element).getPropertyValue("--result").trim();
+                println(`${label}: ${JSON.stringify(result)}`);
+            }
+        }
+    });
+</script>

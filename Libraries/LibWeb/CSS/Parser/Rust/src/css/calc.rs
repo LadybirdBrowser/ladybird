@@ -350,43 +350,6 @@ pub(crate) fn simplify_parsed_calculation(
     Some((simplified, numeric_type))
 }
 
-pub(crate) fn serialize_context_free_calculation(
-    name: &[u16],
-    values: &[crate::css::parser::component_value::ComponentValue],
-    expected_base_type: usize,
-) -> Option<Vec<u16>> {
-    let root = crate::css::parser::calc_parser::parse_a_calc_function_node(
-        name,
-        values,
-        crate::css::parser::calc_parser::CalcParserContext {
-            percentages_resolve_as: None,
-            allow_percentages: false,
-            property: 0,
-            random_function_index: None,
-            allowed_color_channels: 0,
-            allow_size_keyword: false,
-            allow_random_functions: false,
-            parse_context: None,
-        },
-    )
-    .ok()?;
-    let (_, numeric_type) = simplify_parsed_calculation(root.clone(), None)?;
-    if !numeric_type.matches_dimension(expected_base_type, None) {
-        return None;
-    }
-    let calculated = crate::css::style_value::StyleValueData::Calculated(StyleValueBox::new(CalculatedPayload {
-        rust_calculation: CalcNodeHandle::from_arc(root),
-        resolve_as_is_number: false,
-        resolve_as_base: 0,
-        resolved_type: FfiNumericType::from_calc(Some(numeric_type)),
-        has_percentages_resolve_as: false,
-        percentages_resolve_as: 0,
-        resolve_numbers_as_integers: false,
-        accepted_ranges: crate::css::style_value::RetainedNumericRangeList::empty(),
-    }));
-    Some(crate::css::serialize::serialize_style_value_to_utf16(&calculated))
-}
-
 /// The result of evaluating a calculation: the numeric value in canonical
 /// units and the numeric type it carries.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -754,9 +717,13 @@ impl CalcNode {
                 Some(step) => add_children(&[min, max, step]),
                 None => add_children(&[min, max]),
             },
+            // https://drafts.csswg.org/css-values-4/#sign-funcs
+            // The return type is a <number>, made consistent with the input calculation’s type.
+            CalcNode::Sign(child) => {
+                CalcNumericType::default().made_consistent_with(&child.numeric_type(percentage_leaf_type)?)
+            }
             // «[ ]» (empty map).
-            CalcNode::Sign(..)
-            | CalcNode::Sin(..)
+            CalcNode::Sin(..)
             | CalcNode::Cos(..)
             | CalcNode::Tan(..)
             | CalcNode::Pow { .. }
@@ -1726,13 +1693,17 @@ impl CalcNode {
             } => {
                 let maybe_a = value.try_canonical_result(context)?;
                 let maybe_b = interval.try_canonical_result(context)?;
-                let consistent_type = maybe_a.numeric_type?.made_consistent_with(&maybe_b.numeric_type?)?;
+                // https://drafts.csswg.org/css-values-4/#calc-type-checking
+                // The result of adding the types of its comma-separated calculations.
+                let numeric_type = maybe_a.numeric_type?.added_to(&maybe_b.numeric_type?)?;
                 let a = maybe_a.value;
-                let b = maybe_b.value;
+                // NB: The sign of B does not change its multiples. Use a positive step so
+                //     floor and ceil give the lower and upper multiples in that order.
+                let b = maybe_b.value.abs();
                 let result_with = |value: f64| {
                     Some(CalcResult {
                         value,
-                        numeric_type: Some(consistent_type),
+                        numeric_type: Some(numeric_type),
                     })
                 };
 
@@ -1775,7 +1746,7 @@ impl CalcNode {
                 // If A is exactly equal to an integer multiple of B, round() resolves to A exactly
                 // (preserving whether A is 0- or 0+, if relevant).
                 if a % b == 0.0 {
-                    return Some(maybe_a);
+                    return result_with(a);
                 }
 
                 // Otherwise, there are two integer multiples of B that are potentially "closest"
@@ -1880,7 +1851,11 @@ impl CalcNode {
                 sharing,
                 ..
             } => {
-                let random_base_value = context.random_base_value.as_ref()?(sharing)?;
+                // https://drafts.csswg.org/css-values-5/#random-caching
+                // While 1 is technically allowed as a valid value (because CSS grammars can only express closed
+                // ranges), the random base value is clamped to the highest representable value less than 1,
+                // so random base values remain in the half-open range [0, 1).
+                let random_base_value = context.random_base_value.as_ref()?(sharing)?.clamp(0.0, 1.0_f64.next_down());
                 let minimum = min.try_canonical_result(context)?;
                 let maximum = max.try_canonical_result(context)?;
                 let minimum_value = minimum.value;
@@ -2543,6 +2518,35 @@ impl CalcNode {
                     && let Some(node) = make_calc_result_node(result, context.resolve_as)
                 {
                     return shared(node);
+                }
+                // INTEROP: Chromium and Firefox still scale a single dimension or percentage when another
+                //          factor needs a context, as in calc(sibling-index() * 2em * 3).
+                if let Some(number_index) = number_index
+                    && let CalcNode::Numeric(number) = *flattened[number_index]
+                {
+                    let mut dimensions = flattened.iter().enumerate().filter(|(index, factor)| {
+                        *index != number_index
+                            && !factor
+                                .numeric_type(context.percentage_leaf_type)
+                                .is_some_and(|numeric_type| numeric_type.matches_number(context.resolve_as))
+                    });
+                    if let Some((index, factor)) = dimensions.next()
+                        && let CalcNode::Numeric(value) = **factor
+                        && dimensions.next().is_none()
+                    {
+                        let scaled = shared(CalcNode::Numeric(value.with_raw(value.raw() * number.raw())));
+                        if flattened.len() == 2 {
+                            return scaled;
+                        }
+                        flattened[index] = scaled;
+                        flattened.remove(number_index);
+                    } else if number.raw() == 1.0 && flattened.len() > 1 {
+                        // INTEROP: Chromium and Firefox omit a factor of one from an unresolved product.
+                        flattened.remove(number_index);
+                        if flattened.len() == 1 {
+                            return flattened.remove(0);
+                        }
+                    }
                 }
                 let product = shared(CalcNode::Product(flattened));
                 // NB: The steps above never look into an Invert node holding a product, so 64px / (300px / 1s) stays a
@@ -3751,17 +3755,11 @@ impl CalcSerializer<'_> {
                 //    append " * " to s. Create a numeric value in the canonical unit for fn's type
                 //    (such as px for <length>), with a value of 1. Serialize this numeric value
                 //    and append it to s.
-                let suffix = match value {
-                    CalcNumericValue::Number { .. } => "",
-                    CalcNumericValue::Angle { .. } => " * 1deg",
-                    CalcNumericValue::Flex { .. } => " * 1fr",
-                    CalcNumericValue::Frequency { .. } => " * 1hz",
-                    CalcNumericValue::Length { .. } => " * 1px",
-                    CalcNumericValue::Percentage(..) => " * 1%",
-                    CalcNumericValue::Resolution { .. } => " * 1dppx",
-                    CalcNumericValue::Time { .. } => " * 1s",
-                };
-                self.literal(suffix);
+                // INTEROP: Keep the unit of a relative length until it can be resolved.
+                if !matches!(value, CalcNumericValue::Number { .. }) {
+                    self.literal(" * ");
+                    self.leaf(value.with_raw(1.0));
+                }
                 // 4. Append ")" to s, then return it.
                 self.literal(")");
                 return;

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const value of [
+            "calc(10% / 20%)",
+            "sign(10%)",
+            "max(1, sign(20%))",
+            "calc(6px / 2px)",
+            "sign(20px)",
+            "calc(1.5 + 2)",
+        ]) {
+            target.style.cssText = "z-index: 8";
+            target.style.zIndex = value;
+            println(`${value} -> ${CSS.supports("z-index", value)}, ${getComputedStyle(target).zIndex}`);
+        }
+        println(`order: ${CSS.supports("order", "sign(10%)")}`);
+        println(`opacity: ${CSS.supports("opacity", "calc(10% / 20%)")}`);
+    });
+</script>

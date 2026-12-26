@@ -1,0 +1,9 @@
+style(--ready) -> yes
+not style(--missing) -> yes
+style(color: red) -> no
+not style(color: red) -> no
+not style(width: 20px) -> no
+style(not (display)) -> no
+style(not (width: 20px)) -> no
+not style(unknown: value) -> no
+style(width: 20px) or style(--ready) -> no

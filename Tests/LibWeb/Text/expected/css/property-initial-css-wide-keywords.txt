@@ -1,0 +1,16 @@
+* initial: invalid, invalid, "2px"
+* INHERIT: invalid, invalid, "2px"
+* unset: invalid, invalid, "2px"
+* revert: invalid, invalid, "2px"
+* revert-layer: invalid, invalid, "2px"
+* revert-rule: invalid, invalid, "2px"
+* important: "2px"
+* omitted: null
+<length> initial: invalid, invalid, "2px"
+<length> INHERIT: invalid, invalid, "2px"
+<length> unset: invalid, invalid, "2px"
+<length> revert: invalid, invalid, "2px"
+<length> revert-layer: invalid, invalid, "2px"
+<length> revert-rule: invalid, invalid, "2px"
+<length> important: "2px"
+<length> omitted: invalid

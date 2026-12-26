@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const condition of [
+            "(WIDTH:1)",
+            "(min-width:50%)",
+            "(height:calc(1))",
+            "(WIDTH: red)",
+            "(resolution:3px)",
+            "(aspect-ratio:3/-2)",
+            "(color:1.5)",
+            "(width>20%)",
+            "(1deg < height)",
+            "(0px > width > 1)",
+            "(0dppx > resolution > 2px)",
+            "(0 > color > 3px)",
+            "(2px < width < 10vmin)",
+            "(min-width:0)",
+            "(width:calc(0))",
+        ]) {
+            const media = matchMedia(condition);
+            const negated = matchMedia(`not ${condition}`);
+            println(`${condition} -> ${media.media}, known: ${media.matches || negated.matches}`);
+        }
+    });
+</script>

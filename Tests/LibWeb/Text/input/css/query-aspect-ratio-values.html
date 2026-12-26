@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const condition of [
+            "(aspect-ratio: 1.5)",
+            "(min-aspect-ratio: 0)",
+            "(aspect-ratio > 2.0)",
+            "(1 < aspect-ratio < 2)",
+            "(aspect-ratio: 16/9)",
+            "(aspect-ratio: calc(2 + 3) / calc(1 + 1))",
+            "(aspect-ratio: 1/-1)",
+        ]) {
+            sheet.replaceSync(`@container ${condition} {}`);
+            println("media: " + matchMedia(condition).media);
+            println("container: " + sheet.cssRules[0].conditionText);
+        }
+        println(matchMedia("(device-aspect-ratio: 2)").media);
+    });
+</script>
