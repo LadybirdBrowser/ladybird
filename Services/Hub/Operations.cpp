@@ -15,6 +15,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
+#include <LibIPC/Limits.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWebCommon/Loader/UserAgent.h>
@@ -119,13 +120,26 @@ static void append_fields(void* output, IPC::MessageBuffer& buffer)
 }
 
 template<typename... Fields>
-static void respond(void* output, Fields const&... fields)
+static bool respond_unless_too_big_to_send(void* output, Fields const&... fields)
 {
     IPC::MessageBuffer buffer;
     IPC::Encoder encoder { buffer };
     auto encode = [&](auto const& field) { MUST(encoder.encode(field)); };
     (encode(fields), ...);
+    // The endpoint's magic number and the message's ID go ahead of the fields.
+    static constexpr size_t HEADER_SIZE = sizeof(u32) + sizeof(i32);
+    if (buffer.is_too_big_to_send() || buffer.data().size() > IPC::MAX_MESSAGE_PAYLOAD_SIZE - HEADER_SIZE)
+        return false;
     append_fields(output, buffer);
+    return true;
+}
+
+template<typename... Fields>
+static void respond(void* output, Fields const&... fields)
+{
+    // NB: The UI ends the connection over a response without its fields, rather than wait for one that never comes.
+    if (!respond_unless_too_big_to_send(output, fields...))
+        warnln("A response to the UI is too big to send");
 }
 
 // The Rust endpoint has read the leading scalar arguments. Only the remaining fields and attachments cross
@@ -147,7 +161,7 @@ static bool decode_arguments(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachmen
         .encode = [](void const* object, void* output) {
             IPC::MessageBuffer buffer;
             IPC::Encoder encoder { buffer };
-            if (static_cast<Arguments const*>(object)->encode(encoder).is_error())
+            if (static_cast<Arguments const*>(object)->encode(encoder).is_error() || buffer.is_too_big_to_send())
                 return false;
             append_fields(output, buffer);
             return true; },
@@ -387,8 +401,8 @@ void hub_view_session_history_traversal_items(View* view, i32 direction, void* r
 
 void hub_view_session_history_snapshot(View* view, void* reply)
 {
-    if (view)
-        return respond(reply, Optional<WebView::SessionHistorySnapshot> { view->session_history_snapshot() });
+    if (view && respond_unless_too_big_to_send(reply, Optional<WebView::SessionHistorySnapshot> { view->session_history_snapshot() }))
+        return;
     return respond(reply, Optional<WebView::SessionHistorySnapshot> {});
 }
 
@@ -515,13 +529,20 @@ void hub_view_save_screenshot(View* view, Arguments::ViewSaveScreenshot& argumen
         view->save_screenshot(*bitmap.bitmap());
 }
 
+// Answers a request of the UI, with nothing if the answer is too big to send: The UI would wait for it otherwise.
+template<typename Event, typename Answer>
+static void send_answer(u64 view_id, u64 request_id, Answer const& answer)
+{
+    if (auto* ui = ConnectionFromUI::the(); ui && !ui->send<Event>(view_id, request_id, answer))
+        ui->send<Event>(view_id, request_id, Optional<Answer> {});
+}
+
 void hub_view_request_selected_text(View* view, u64 request_id)
 {
     auto view_id = view->view_id();
     auto promise = view->selected_text();
     promise->when_resolved([view_id, request_id](ByteString& text) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewSelectedText>(view_id, request_id, text);
+        send_answer<Messages::HubClient::ViewSelectedText>(view_id, request_id, text);
     });
     promise->when_rejected([view_id, request_id](Error const&) {
         if (auto* ui = ConnectionFromUI::the())
@@ -543,8 +564,7 @@ void hub_view_request_page_dumps(View* view, u64 request_id)
     auto view_id = view->view_id();
     auto promise = WebView::WebCompatReport::request_page_dumps(*view);
     promise->when_resolved([view_id, request_id](String& dumps) {
-        if (auto* ui = ConnectionFromUI::the())
-            ui->send<Messages::HubClient::ViewPageDumps>(view_id, request_id, dumps);
+        send_answer<Messages::HubClient::ViewPageDumps>(view_id, request_id, dumps);
     });
     promise->when_rejected([view_id, request_id](Error const&) {
         if (auto* ui = ConnectionFromUI::the())

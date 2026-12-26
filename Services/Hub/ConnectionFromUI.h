@@ -37,15 +37,17 @@ public:
     static Optional<u64> input_id_of(Web::BrowserInputData const*);
 
     template<typename Event, typename... Args>
-    void send(Args&&... args)
+    bool send(Args&&... args)
     {
-        post(MUST(Event::static_encode(forward<Args>(args)...)));
+        return post(MUST(Event::static_encode(forward<Args>(args)...)));
     }
 
     FFI::Service const& service() const { return m_service; }
 
+    static bool can_send(IPC::MessageBuffer const&);
+
 private:
-    void post(IPC::MessageBuffer);
+    bool post(IPC::MessageBuffer);
 
     virtual void crash_reports_changed() override;
     virtual void download_added(WebView::FileDownloader::Download const&) override;

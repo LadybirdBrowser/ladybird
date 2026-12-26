@@ -431,6 +431,8 @@ void WebContentClient::gamepad_stop_effects(Web::Gamepad::GamepadHandle handle)
 
 void WebContentClient::die()
 {
+    // The connection can end without the process, and one that's stuck in a script doesn't exit on its own.
+    Application::process_manager().force_exit_after_timeout(child_id(), close_server_exit_timeout_ms);
     did_lose_process();
 }
 

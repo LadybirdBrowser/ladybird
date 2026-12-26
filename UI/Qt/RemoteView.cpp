@@ -526,11 +526,11 @@ Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> RemoteView::ses
     return HubConnection::the().view_session_history_traversal_items(view_id(), direction);
 }
 
-WebView::SessionHistorySnapshot RemoteView::session_history_snapshot() const
+Optional<WebView::SessionHistorySnapshot> RemoteView::session_history_snapshot() const
 {
     if (m_view_id == 0)
         return m_session_history_snapshot_once_opened.value_or({});
-    return HubConnection::the().view_session_history_snapshot(view_id()).value_or({});
+    return HubConnection::the().view_session_history_snapshot(view_id());
 }
 
 ErrorOr<void> RemoteView::restore_session_history_from_snapshot(WebView::SessionHistorySnapshot snapshot)
