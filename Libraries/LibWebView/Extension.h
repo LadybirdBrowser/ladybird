@@ -494,7 +494,7 @@ public:
     // The JSON of the item of a download that the extension started, for downloads.onCreated. Appends the IDs of the
     // downloads that the extension no longer keeps to `evicted_ids`.
     // A private download gives the ID of its private session, which is never 0.
-    Optional<String> download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Optional<u64> private_session_id, Vector<u64>& evicted_ids) const;
+    Optional<String> download_created(u64 id, StringView url, StringView path, StringView mime_type, Optional<u64> total_size, Optional<u64> private_session_id, Vector<u64>& evicted_ids) const;
     // Forgets the downloads of the private session with the ID, which ended, and gives their IDs.
     Vector<u64> forget_private_downloads(u64 private_session_id) const;
     enum class DownloadState : u8 {
@@ -504,7 +504,7 @@ public:
         Complete,
     };
     // The JSON of the delta of the download for downloads.onChanged, if anything that the event tells of changed.
-    Optional<String> download_changed(u64 id, DownloadState, StringView error, StringView path, u64 received_size, Optional<u64> total_size) const;
+    Optional<String> download_changed(u64 id, DownloadState, StringView error, StringView path, StringView mime_type, u64 received_size, Optional<u64> total_size) const;
     bool download_erased(u64 id) const;
     // The save dialog of a download closed. Whether the download may start.
     bool download_save_as_ended() const;

@@ -1,13 +1,16 @@
 <token>-data.txt: created in_progress, in_progress -> complete, <token>-data.txt, exists true, saved the same bytes
 fileSize: created -1, changed -1 -> 10, search 10
+MIME: created "text/plain", search "text/plain"
 extension owner: created true, search true
 store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob.txt, exists true, saved the same bytes
 fileSize: created -1, changed -1 -> 10, search 10
+MIME: created "text/csv", search "text/csv"
 extension owner: created true, search true
 store: created firefox-default, search firefox-default
 <token>-blob.txt: created in_progress, in_progress -> complete, <token>-blob (1).txt, exists true, saved the same bytes
 fileSize: created -1, changed -1 -> 15, search 15
+MIME: created "", search ""
 extension owner: created true, search true
 store: created firefox-default, search firefox-default
 "a/b.txt": error: Directories are not supported
@@ -39,6 +42,8 @@ excluded by URL: <token>-data.txt
 bad terms: error: query is not a list of strings
 last match: <token>-blob (1).txt
 by filename: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
+by MIME: <token>-blob.txt
+ordered by MIME: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
 by size: <token>-blob.txt, <token>-data.txt
 bad order: error: Invalid orderBy field size
 received 15: <token>-blob (1).txt
@@ -71,12 +76,14 @@ no end time: ""
 pause before headers: error: Download <id> cannot be paused
 canceled: interrupted, USER_CANCELED
 erase canceled: true
+MIME from HTTP: "" -> "text/plain"
 pause: undefined
 paused: false -> true, canResume: false -> true
 paused item: 9 bytes, true, true, endTime: undefined
 erase paused: []
 resume: undefined
 resumed: paused false, canResume false
+MIME after resume: <token>-resumable.txt
 resumed file: complete, same bytes: true
 resume completed: error: Download <id> cannot be resumed
 open: error: downloads.open() is not supported

@@ -76,6 +76,7 @@ public:
         URL::URL url;
         LexicalPath destination;
         DownloadStatus status { DownloadStatus::InProgress };
+        String mime_type {};
         u64 downloaded_size { 0 };
         Optional<u64> total_size;
         Optional<String> error;

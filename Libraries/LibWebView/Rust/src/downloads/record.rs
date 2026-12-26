@@ -135,6 +135,7 @@ impl Downloads {
             url,
             destination: record.destination,
             status: DownloadStatus::Paused,
+            mime_type: String::new(),
             downloaded_size: transfer.downloaded_size(),
             total_size: Some(total_size),
             error: None,

@@ -100,6 +100,7 @@ pub struct FfiDownload<'a> {
     pub url: RustUrl,
     pub destination: FfiBytes,
     pub status: DownloadStatus,
+    pub mime_type: FfiBytes,
     pub downloaded_size: u64,
     pub total_size: Option<&'a u64>,
     /// Null if there is none.
@@ -122,6 +123,7 @@ impl<'a> From<&'a Download> for FfiDownload<'a> {
             url: RustUrl::from_url(&download.url),
             destination: path_bytes(&download.destination),
             status: download.status,
+            mime_type: FfiBytes::from_slice(download.mime_type.as_bytes()),
             downloaded_size: download.downloaded_size,
             total_size: download.total_size.as_ref(),
             error: optional_text(download.error.as_deref()),

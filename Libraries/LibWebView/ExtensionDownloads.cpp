@@ -16,6 +16,7 @@
 #include <LibURL/Parser.h>
 #include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
+#include <LibWebCommon/MimeSniff/MimeType.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
@@ -74,7 +75,7 @@ public:
             error = download.url.scheme().is_one_of("http"sv, "https"sv) ? "NETWORK_FAILED"sv : "FILE_FAILED"sv;
             break;
         }
-        auto delta = extension->download_changed(download.id, state, error, download.destination.string(), download.downloaded_size, download.total_size);
+        auto delta = extension->download_changed(download.id, state, error, download.destination.string(), download.mime_type, download.downloaded_size, download.total_size);
         if (delta.has_value())
             fire(*extension, "downloads.onChanged"_string, MUST(String::formatted("[{}]", *delta)));
     }
@@ -129,6 +130,7 @@ static void start(WebContentPage& page, Extension const& extension, ExtensionAPI
 
     // NB: The bytes of a blob URL are those that the Hub keeps for it, and only a blob URL of the extension is read.
     Optional<ReadonlyBytes> bytes;
+    String mime_type;
     Optional<Web::FileAPI::SerializedBlobURLEntry> blob_entry;
     Optional<Web::Fetch::Infrastructure::DataURL> data_url;
     if (url.scheme() == "blob"sv) {
@@ -141,6 +143,8 @@ static void start(WebContentPage& page, Extension const& extension, ExtensionAPI
             return;
         }
         bytes = blob->data.bytes();
+        if (auto parsed = Web::MimeSniff::MimeType::parse(blob->type); parsed.has_value())
+            mime_type = parsed->essence();
     } else if (url.scheme() == "data"sv) {
         auto processed = Web::Fetch::Infrastructure::process_data_url(url);
         if (processed.is_error()) {
@@ -149,6 +153,7 @@ static void start(WebContentPage& page, Extension const& extension, ExtensionAPI
         }
         data_url = processed.release_value();
         bytes = data_url->body.bytes();
+        mime_type = data_url->mime_type.essence();
     }
 
     auto id = bytes.has_value()
@@ -163,7 +168,7 @@ static void start(WebContentPage& page, Extension const& extension, ExtensionAPI
     auto& observer = Observer::the();
     observer.extensions_of_downloads.set(id, extension.uuid());
     Vector<u64> evicted_ids;
-    if (auto item = extension.download_created(id, url.serialize(), download->destination.string(), download->total_size, private_session_id, evicted_ids); item.has_value())
+    if (auto item = extension.download_created(id, url.serialize(), download->destination.string(), mime_type, download->total_size, private_session_id, evicted_ids); item.has_value())
         Observer::fire(extension, "downloads.onCreated"_string, MUST(String::formatted("[{}]", *item)));
     for (auto evicted_id : evicted_ids)
         observer.extensions_of_downloads.remove(evicted_id);

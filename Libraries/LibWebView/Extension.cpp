@@ -726,7 +726,7 @@ static i64 ffi_total_size(Optional<u64> total_size)
     return total_size.has_value() && *total_size <= static_cast<u64>(NumericLimits<i64>::max()) ? static_cast<i64>(*total_size) : -1;
 }
 
-Optional<String> Extension::download_created(u64 id, StringView url, StringView path, Optional<u64> total_size, Optional<u64> private_session_id, Vector<u64>& evicted_ids) const
+Optional<String> Extension::download_created(u64 id, StringView url, StringView path, StringView mime_type, Optional<u64> total_size, Optional<u64> private_session_id, Vector<u64>& evicted_ids) const
 {
     if (!m_extension)
         return {};
@@ -735,7 +735,7 @@ Optional<String> Extension::download_created(u64 id, StringView url, StringView 
         Vector<u64>& evicted_ids;
     } context { {}, evicted_ids };
     FFI::web_extensions_extension_downloads_created(
-        m_extension, id, bytes_of(url), bytes_of(path), ffi_total_size(total_size), private_session_id.value_or(0), &context,
+        m_extension, id, bytes_of(url), bytes_of(path), bytes_of(mime_type), ffi_total_size(total_size), private_session_id.value_or(0), &context,
         [](void* context, FFI::FfiBytes string) {
             static_cast<Context*>(context)->json = string_of(string);
         },
@@ -745,7 +745,7 @@ Optional<String> Extension::download_created(u64 id, StringView url, StringView 
     return move(context.json);
 }
 
-Optional<String> Extension::download_changed(u64 id, DownloadState state, StringView error, StringView path, u64 received_size, Optional<u64> total_size) const
+Optional<String> Extension::download_changed(u64 id, DownloadState state, StringView error, StringView path, StringView mime_type, u64 received_size, Optional<u64> total_size) const
 {
     if (!m_extension)
         return {};
@@ -763,7 +763,7 @@ Optional<String> Extension::download_changed(u64 id, DownloadState state, String
         return FFI::FfiDownloadState::Complete;
     }();
     Optional<String> json;
-    FFI::web_extensions_extension_downloads_changed(m_extension, id, ffi_state, bytes_of(error), bytes_of(path), received_size, ffi_total_size(total_size), &json, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_downloads_changed(m_extension, id, ffi_state, bytes_of(error), bytes_of(path), bytes_of(mime_type), received_size, ffi_total_size(total_size), &json, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return json;

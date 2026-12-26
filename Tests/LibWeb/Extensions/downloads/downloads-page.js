@@ -13,8 +13,11 @@ addEventListener("message", async event => {
         if (call === "namespace") {
             result = typeof browser.downloads;
         } else if (call === "downloadBlob") {
-            const { text, ...options } = args;
-            result = await browser.downloads.download({ ...options, url: URL.createObjectURL(new Blob([text])) });
+            const { text, type, ...options } = args;
+            result = await browser.downloads.download({
+                ...options,
+                url: URL.createObjectURL(new Blob([text], { type })),
+            });
         } else {
             result = await browser.downloads[call](args);
         }

@@ -2001,6 +2001,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
     id: u64,
     url: FfiBytes,
     filename: FfiBytes,
+    mime_type: FfiBytes,
     total_bytes: i64,
     private_session: u64,
     ctx: *mut c_void,
@@ -2009,13 +2010,24 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_created(
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (url, filename) = unsafe { (url.to_string_lossy(), filename.to_string_lossy()) };
+        let (url, filename, mime_type) = unsafe {
+            (
+                url.to_string_lossy(),
+                filename.to_string_lossy(),
+                mime_type.to_string_lossy(),
+            )
+        };
         let total_bytes = u64::try_from(total_bytes).ok();
         let private_session = (private_session != 0).then_some(private_session);
-        let (item, evicted) =
-            extension
-                .downloads
-                .created(id, &url, &filename, total_bytes, private_session, alarms::now());
+        let (item, evicted) = extension.downloads.created(
+            id,
+            &url,
+            &filename,
+            &mime_type,
+            total_bytes,
+            private_session,
+            alarms::now(),
+        );
         report(ctx, on_json, &item.to_string());
         for id in evicted {
             // SAFETY: The caller passes a callback for `ctx`.
@@ -2047,6 +2059,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
     state: FfiDownloadState,
     error: FfiBytes,
     filename: FfiBytes,
+    mime_type: FfiBytes,
     bytes_received: u64,
     total_bytes: i64,
     ctx: *mut c_void,
@@ -2054,7 +2067,13 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
 ) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (error, filename) = unsafe { (error.to_string_lossy(), filename.to_string_lossy()) };
+        let (error, filename, mime_type) = unsafe {
+            (
+                error.to_string_lossy(),
+                filename.to_string_lossy(),
+                mime_type.to_string_lossy(),
+            )
+        };
         if extension.downloads.item(id).is_none() {
             return false;
         }
@@ -2072,6 +2091,7 @@ pub unsafe extern "C" fn web_extensions_extension_downloads_changed(
             error,
             filename: &filename,
             bytes_received,
+            mime_type: &mime_type,
             total_bytes,
         };
         if let Some(delta) = extension.downloads.changed(id, &progress, alarms::now()) {
