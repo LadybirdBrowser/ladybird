@@ -5710,9 +5710,19 @@ impl Object {
         //         code that could write it.
         let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
         let elements = &elements[start as usize..];
-        // OPTIMIZATION: IsStrictlyEqual and SameValueZero compare undefined, null, Booleans, Symbols and Objects by
-        //               their bits.
-        let offset = if value.is_number() || value.is_string() || value.is_bigint() {
+        // OPTIMIZATION: IsStrictlyEqual and SameValueZero only differ in whether NaN equals itself. They compare
+        //               undefined, null, Booleans, Symbols and Objects by their bits.
+        let offset = if value.is_string() {
+            let string = value.as_string();
+            elements
+                .iter()
+                .position(|element| element.is_string() && *element.as_string() == *string)
+        } else if value.is_number() && !value.is_nan() {
+            let number = value.as_f64();
+            elements
+                .iter()
+                .position(|element| element.is_number() && element.as_f64() == number)
+        } else if value.is_number() || value.is_bigint() {
             elements.iter().position(|element| equal(value, *element))
         } else {
             elements.iter().position(|element| element.0 == value.0)
