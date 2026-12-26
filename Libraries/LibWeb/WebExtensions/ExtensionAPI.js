@@ -4224,6 +4224,7 @@
                         return [{ title, url, type, parentId, index }];
                     })
                 ),
+                update: bookmarksFunction("update", firstTwoArguments),
                 get: bookmarksFunction("get"),
                 getChildren: bookmarksFunction("getChildren"),
                 getRecent: bookmarksFunction("getRecent"),
