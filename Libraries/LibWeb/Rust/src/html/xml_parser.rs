@@ -23,7 +23,6 @@ use crate::dom::attributes::{reserve_attributes, set_an_attribute_value};
 use crate::dom::character_data::replace_data;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
-use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLoadingFlag;
@@ -233,15 +232,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             id(row + 1),
             id(row + 2),
         );
-        let first_child = self.document.first_child();
-        insert(
-            main_thread,
-            document_type,
-            &[document_type],
-            self.document,
-            first_child,
-            false,
-        );
+        Self::append(main_thread, self.document, document_type);
     }
 
     /// Appends `node` to `parent`, which the parser inserts it into.
