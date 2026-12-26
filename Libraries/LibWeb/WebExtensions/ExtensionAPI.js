@@ -2013,6 +2013,17 @@
         });
     }
 
+    function moveTabArguments(args) {
+        const { index, windowId } = queryObject([args[1]], "tabs.move", ["windowId", "index"], "moveProperties");
+        if (!NumberIsInteger(index) || index < -1)
+            throw new TypeErrorConstructor("index must be an integer of at least -1");
+        return [args[0], { index, windowId }];
+    }
+
+    function highlightTabArguments(args) {
+        return [queryObject(args, "tabs.highlight", ["windowId", "tabs", "populate"], "highlightInfo")];
+    }
+
     function duplicateTabArguments(args) {
         if (args[1] == null) return [args[0], null];
         const { active, index } = queryObject([args[1]], "tabs.duplicate", ["active", "index"], "duplicateProperties");
@@ -3438,8 +3449,8 @@
             remove: byTabId("remove"),
             reload: tabsFunction("reload", normalizeTabArguments),
             discard: byTabId("discard", nothing, isChrome),
-            move: tabsFunction("move", firstTwoArguments),
-            highlight: tabsFunction("highlight"),
+            move: tabsFunction("move", atMostArguments("tabs.move", 2, moveTabArguments)),
+            highlight: tabsFunction("highlight", atMostArguments("tabs.highlight", 1, highlightTabArguments)),
             duplicate: tabsFunction("duplicate", atMostArguments("tabs.duplicate", 2, duplicateTabArguments)),
             goBack: byTabId("goBack"),
             goForward: byTabId("goForward"),
