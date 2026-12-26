@@ -1279,12 +1279,16 @@ impl HtmlTokenizer {
             if ONE_CHARACTER_REFERENCE && (self.state == self.return_state || self.state == State::AmbiguousAmpersand) {
                 return self.take_queued_token(out);
             }
-            // Check insertion point before consuming.
-            if self.should_pause_before_next_input_character() {
-                return false;
-            }
-
-            let current_input_character = self.next_code_point();
+            let current_input_character = if self.should_pause_before_next_input_character() {
+                // NB: The numeric character reference end state consumes no input. Flush a completed
+                //     reference even when its semicolon was the last character in document.write().
+                if self.state != State::NumericCharacterReferenceEnd {
+                    return false;
+                }
+                None
+            } else {
+                self.next_code_point()
+            };
 
             match self.state {
                 // 13.2.5.1 Data state
@@ -2871,37 +2875,27 @@ impl HtmlTokenizer {
                 // https://html.spec.whatwg.org/multipage/parsing.html#named-character-reference-state
                 // Named character reference state
                 State::NamedCharacterReference => {
-                    // Insertion-point path: feed one character at a time.
-                    if self.stop_at_insertion_point && self.insertion_point.is_some() {
-                        if let Some(cp) = current_input_character {
-                            if self.entity_matcher.try_consume_code_point(cp) {
-                                self.temporary_buffer.push(cp);
-                                continue;
-                            }
-                            // Character not accepted by matcher. Reconsume it.
-                            self.restore_to(self.prev_offset);
-                        } else if self.can_run_out_at(self.current_offset) {
-                            // At insertion point with no more chars -- pause.
-                            return false;
+                    // Consume the maximum number of characters possible, where the consumed characters are
+                    // one of the identifiers in the first column of the named character references table.
+                    // Append each character to the temporary buffer when it's consumed.
+                    if current_input_character.is_some() {
+                        self.restore_to(self.prev_offset);
+                    }
+                    let limit = self.fast_scan_limit();
+                    while self.current_offset < limit {
+                        let cp = u32::from(self.input.code_unit_at(self.current_offset));
+                        if !self.entity_matcher.try_consume_code_point(cp) {
+                            break;
                         }
-                        // Fall through to resolution.
-                    } else {
-                        // Normal path: feed all remaining chars in a tight loop.
-                        if current_input_character.is_some() {
-                            self.restore_to(self.prev_offset);
-                        }
-                        let limit = self.input.len();
-                        while self.current_offset < limit {
-                            let cp = u32::from(self.input.code_unit_at(self.current_offset));
-                            if !self.entity_matcher.try_consume_code_point(cp) {
-                                break;
-                            }
-                            self.temporary_buffer.push(cp);
-                            self.advance(1);
-                        }
-                        if !self.input_stream_closed && self.current_offset >= limit {
-                            return false;
-                        }
+                        self.temporary_buffer.push(cp);
+                        self.advance(1);
+                    }
+                    // NB: More input can extend a partial match, but never one that ends in a semicolon.
+                    if self.current_offset == limit
+                        && self.can_run_out_at(limit)
+                        && !self.entity_matcher.last_match_ends_with_semicolon()
+                    {
+                        return false;
                     }
 
                     // Resolution: backtrack overconsumed characters.
