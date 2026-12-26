@@ -90,12 +90,14 @@
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
     const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
+    const Path2DConstructor = globalObject.Path2D;
     const ImageConstructor = globalObject.Image;
     const HTMLImageElementPrototypeDecode = globalObject.HTMLImageElement?.prototype.decode;
     const NumberPrototypeToString = Number.prototype.toString;
     const MathMax = Math.max;
     const MathRound = Math.round;
     const StringPrototypeIndexOf = String.prototype.indexOf;
+    const StringPrototypeLastIndexOf = String.prototype.lastIndexOf;
     const StringPrototypeSplit = String.prototype.split;
     const NumberParseInt = Number.parseInt;
     const reportError = globalObject.reportError;
@@ -2233,6 +2235,48 @@
         return query;
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/getFileIcon
+    async function getFileIcon(args) {
+        const id = args[0];
+        const options = args[1] ?? {};
+        if (!NumberIsSafeInteger(id) || !isPlainObject(options))
+            throw new TypeErrorConstructor("Incorrect argument types for downloads.getFileIcon.");
+        checkPropertyNames(options, ["size"], "options", "downloads.getFileIcon");
+        const size = options.size ?? 32;
+        if (!NumberIsInteger(size) || size < 1 || size > 127)
+            throw new TypeErrorConstructor("size must be an integer from 1 to 127");
+
+        // Ask the Hub for the same downloads this extension can see in search(). The file
+        // itself need not exist yet, as an extension can ask from its onCreated listener.
+        const items = await request("downloads", "search", [{ id }]);
+        if (items.length === 0) throw new ErrorConstructor(`Invalid download id ${id}`);
+        const path = items[0].filename;
+        const start =
+            MathMax(call(StringPrototypeLastIndexOf, path, "/"), call(StringPrototypeLastIndexOf, path, "\\")) + 1;
+        const dot = call(StringPrototypeLastIndexOf, path, ".");
+        const extension = dot > start ? call(StringPrototypeSlice, path, dot + 1) : "";
+
+        // Draw the same folded page and file extension as about:downloads.
+        const canvas = new OffscreenCanvasConstructor(size, size);
+        const context = canvas.getContext("2d");
+        context.scale(size / 34, size / 34);
+        context.translate(3, 0);
+        const page = new Path2DConstructor("M4.5 .5h13l10 10v19a4 4 0 0 1-4 4h-19a4 4 0 0 1-4-4v-25a4 4 0 0 1 4-4z");
+        context.fillStyle = "#f5f5f7";
+        context.fill(page);
+        context.strokeStyle = "#8a93a3";
+        context.stroke(page);
+        context.stroke(new Path2DConstructor("M17.5 .5v6a4 4 0 0 0 4 4h6"));
+        if (extension.length > 0 && extension.length <= 4) {
+            context.font = "bold 8px sans-serif";
+            context.textAlign = "center";
+            context.fillStyle = "#404855";
+            context.fillText(call(StringPrototypeToUpperCase, extension), 14, 28, 25);
+        }
+        const blob = await canvas.convertToBlob();
+        return `data:image/png;base64,${(await blob.bytes()).toBase64()}`;
+    }
+
     async function queryDownloads(input, method) {
         const erase = method === "downloads.erase";
         const query = downloadQuery(input, method);
@@ -3660,7 +3704,7 @@
                 show: downloadsNotSupported("show"),
                 showDefaultFolder: downloadsNotSupported("showDefaultFolder"),
                 removeFile: downloadsNotSupported("removeFile"),
-                getFileIcon: downloadsNotSupported("getFileIcon"),
+                getFileIcon: promiseFunction(takesCallbacks, atMostArguments("downloads.getFileIcon", 2, getFileIcon)),
                 onCreated: onDownloadCreated.event,
                 onChanged: onDownloadChanged.event,
                 onErased: onDownloadErased.event,

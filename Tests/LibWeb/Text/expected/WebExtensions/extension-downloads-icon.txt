@@ -1,0 +1,15 @@
+getFileIcon: 32x32, visible: true
+chromeGetFileIcon: 16x16, visible: true
+chromeGetFileIcon: 32x32, visible: true
+different extensions: true
+getFileIcon: 24x24, visible: true
+error: size must be an integer from 1 to 127
+error: size must be an integer from 1 to 127
+error: size must be an integer from 1 to 127
+error: size must be an integer from 1 to 127
+error: Type error for parameter options (Unexpected property "width") for downloads.getFileIcon.
+error: Incorrect argument types for downloads.getFileIcon.
+error: Incorrect argument types for downloads.getFileIcon.
+error: Incorrect argument types for downloads.getFileIcon.
+after erase: error: Invalid download id <id>
+callback error: Invalid download id -1
