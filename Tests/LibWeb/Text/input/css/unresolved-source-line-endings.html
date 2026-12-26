@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const sheet = new CSSStyleSheet();
+        const separators = ["\n", "\r", "\r\n", "\f", "\r\r\n", "\0"];
+        function declarations(separator) {
+            return `--x: abc${separator}def; margin: 1px${separator}var(--y); width: var(--z,/*${separator}*/7px) !important;`;
+        }
+        function dump(style) {
+            println(JSON.stringify([style.getPropertyValue("--x"), style.margin, style.width, style.getPropertyPriority("width")]));
+        }
+
+        // All the line endings tokenize the same way, but each declaration keeps its own spelling.
+        sheet.replaceSync(separators.map(separator => `div { ${declarations(separator)} }`).join("\r\n"));
+        for (const rule of sheet.cssRules)
+            dump(rule.style);
+
+        const text = declarations("\r\n");
+        sheet.insertRule(`div {\r\n${text} }`);
+        dump(sheet.cssRules[0].style);
+        target.style.cssText = `/*雪*/\r\n${text}`;
+        dump(target.style);
+        println(getComputedStyle(target).width);
+    });
+</script>

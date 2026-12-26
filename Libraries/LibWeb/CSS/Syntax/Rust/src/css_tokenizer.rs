@@ -215,8 +215,76 @@ impl FilteredTokenizerInput<'_> {
     }
 }
 
+struct SourceReplacement {
+    position: u32,
+    original: u16,
+    was_crlf: bool,
+}
+
+/// Changes made during preprocessing that affect the spelling of a declaration in CSSOM.
+#[derive(Default)]
+pub struct SourceReplacements(Vec<SourceReplacement>);
+
+impl SourceReplacements {
+    pub fn preprocess(&mut self, input: TokenizerInput<'_>) -> Arc<SourceStorage> {
+        self.0.clear();
+        let filtered = filter_code_points_with_replacements(input, |position, original| {
+            let unit = original.code_unit_at(0);
+            // INTEROP: CSSOM keeps the original line endings and nulls, but replaces unpaired surrogates.
+            if !ak::character_types::is_unicode_surrogate(u32::from(unit)) {
+                self.0.push(SourceReplacement {
+                    position: position as u32,
+                    original: unit,
+                    was_crlf: original.len() == 2,
+                });
+            }
+        });
+        Arc::new(match filtered {
+            FilteredTokenizerInput::Borrowed(input) => SourceStorage::from_input(input),
+            FilteredTokenizerInput::Owned(units) => SourceStorage::Utf16(units.into_boxed_slice()),
+        })
+    }
+
+    /// The spelling of a range changed by input preprocessing, if any.
+    pub fn original_text(&self, source: TokenizerInput<'_>, range: Range<usize>) -> Option<Vec<u16>> {
+        if self.0.is_empty() {
+            return None;
+        }
+        let first = self
+            .0
+            .partition_point(|change| (change.position as usize) < range.start);
+        let changes = &self.0[first..];
+        if changes.first()?.position as usize >= range.end {
+            return None;
+        }
+        let mut start = range.start;
+        let mut text = Vec::with_capacity(range.len());
+        for change in changes
+            .iter()
+            .take_while(|change| (change.position as usize) < range.end)
+        {
+            source.slice(start..change.position as usize).append_to(&mut text);
+            text.push(change.original);
+            if change.was_crlf {
+                text.push(u16::from(b'\n'));
+            }
+            start = change.position as usize + 1;
+        }
+        source.slice(start..range.end).append_to(&mut text);
+        Some(text)
+    }
+}
+
 // https://drafts.csswg.org/css-syntax-3/#input-preprocessing
 pub fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizerInput<'_> {
+    filter_code_points_with_replacements(input, |_, _| {})
+}
+
+/// Reports each replacement and its position in the preprocessed text to callers preserving the original spelling.
+fn filter_code_points_with_replacements<'a>(
+    input: TokenizerInput<'a>,
+    mut replaced: impl FnMut(usize, TokenizerInput<'a>),
+) -> FilteredTokenizerInput<'a> {
     let needs_filtering = match input {
         TokenizerInput::Latin1(units) => units.iter().any(|unit| matches!(unit, b'\r' | b'\x0c' | b'\0')),
         TokenizerInput::Utf16(units) => {
@@ -247,7 +315,6 @@ pub fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizerInput<'
 
     let mut output = Vec::with_capacity(input.len());
     let mut index = 0;
-    let mut last_was_carriage_return = false;
     while index < input.len() {
         let (code_point, length) = match input {
             TokenizerInput::Latin1(units) => (u32::from(units[index]), 1),
@@ -261,37 +328,22 @@ pub fn filter_code_points(input: TokenizerInput<'_>) -> FilteredTokenizerInput<'
         // Replace any U+000D CARRIAGE RETURN (CR) code points, U+000C FORM FEED (FF) code points,
         // or pairs of U+000D CARRIAGE RETURN (CR) followed by U+000A LINE FEED (LF) in input by a single
         // U+000A LINE FEED (LF) code point.
-        if code_point == u32::from(b'\r') {
-            if last_was_carriage_return {
-                output.push(u16::from(b'\n'));
-            } else {
-                last_was_carriage_return = true;
-            }
-            continue;
-        }
-
-        if last_was_carriage_return {
-            output.push(u16::from(b'\n'));
-        }
-
         match code_point {
-            value if value == u32::from(b'\n') => {
-                if !last_was_carriage_return {
-                    output.push(u16::from(b'\n'));
+            0x0d | 0x0c => {
+                let start = index - 1;
+                if code_point == 0x0d && index < input.len() && input.code_unit_at(index) == 0x0a {
+                    index += 1;
                 }
+                replaced(output.len(), input.slice(start..index));
+                output.push(u16::from(b'\n'));
             }
-            value if value == u32::from(b'\x0c') => output.push(u16::from(b'\n')),
             // Replace any U+0000 NULL or surrogate code points in input with U+FFFD REPLACEMENT CHARACTER (�).
             value if value == 0 || ak::character_types::is_unicode_surrogate(value) => {
+                replaced(output.len(), input.slice(index - 1..index));
                 output.push(REPLACEMENT_CHARACTER as u16);
             }
             value => code_point_to_utf16(value, |unit| output.push(unit)),
         }
-        last_was_carriage_return = false;
-    }
-
-    if last_was_carriage_return {
-        output.push(u16::from(b'\n'));
     }
 
     FilteredTokenizerInput::Owned(output)
