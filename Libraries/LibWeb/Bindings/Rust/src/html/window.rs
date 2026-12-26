@@ -101,6 +101,10 @@ use crate::speech::speech_synthesis::SpeechSynthesis;
 use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obtain_a_session_storage_bottle_map};
 
+unsafe extern "C" {
+    fn web_html_create_window() -> NonNull<c_void>;
+}
+
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window
 #[derive(Trace)]
 pub(crate) struct Window {
@@ -833,6 +837,12 @@ pub extern "C" fn web_html_window_set_associated_document(
         &CppWindow::from_lent(window),
         &CppDocument::from_lent(document),
     );
+}
+
+/// A new HTML::Window, which no realm has as its global object yet.
+pub(crate) fn create_window() -> NonNull<c_void> {
+    // SAFETY: LibWeb returns a live Window.
+    unsafe { web_html_create_window() }
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-window

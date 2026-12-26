@@ -51,13 +51,12 @@ WEB_API void clear_javascript_jit_hints();
 // Has the JavaScript engine of every thread of the process look up the system time zone again, once it changed.
 WEB_API void clear_javascript_system_time_zone_cache();
 
-// Creates a new realm in the agent of the current thread, whose global object is the wrapper of `global` in the realm.
-// Given a browsing context, the global this binding is the browsing context's WindowProxy object, which is created in the
-// new realm if the browsing context has none yet. Without a browsing context, it is the global object.
+// Creates a new realm in the agent of the current thread, whose global object is the wrapper of `global` in the realm,
+// and is the global this binding too.
 // NB: Returns the realm execution context of the new realm, in a cell that the Rust bindings create and trace, in
 //     Libraries/LibWeb/Bindings/Rust/src/html/environments.rs. Only they read it. The environment settings
 //     object of the realm keeps it alive.
-WEB_API GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> = nullptr);
+WEB_API GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global);
 
 // The object that the global object of the realm of a realm execution context from create_a_new_javascript_realm()
 // wraps.

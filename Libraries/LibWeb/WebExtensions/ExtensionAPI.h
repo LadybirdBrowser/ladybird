@@ -35,8 +35,6 @@ WEB_API void set_hosted_extension(String uuid, String bootstrap_json);
 WEB_API void hosted_extension_did_unload();
 WEB_API void revoke_content_script_page_access(u64 extension_load_serial);
 
-// The document has its Window and its ID, and no script of it ran yet.
-WEB_API void document_was_created(DOM::Document&);
 // The document is being destroyed, and its API stops working.
 WEB_API void document_is_going_away(DOM::Document&);
 

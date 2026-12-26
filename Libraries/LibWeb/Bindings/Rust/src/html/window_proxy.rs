@@ -50,7 +50,6 @@ use crate::html::cross_origin::{
 use crate::html::navigable::{CppNavigable, append_navigable, document_tree_child_navigable_target_name_property_set};
 
 unsafe extern "C" {
-    /// A new HTML::WindowProxy without a [[Window]].
     fn web_html_create_window_proxy() -> NonNull<c_void>;
 
     /// Calls the callback with each document-tree child navigable of the associated Document of the Window that the
@@ -67,6 +66,12 @@ unsafe extern "C" {
         origin: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
     );
+}
+
+/// A new HTML::WindowProxy without a [[Window]].
+pub(crate) fn create_window_proxy() -> NonNull<c_void> {
+    // SAFETY: LibWeb returns a live WindowProxy.
+    unsafe { web_html_create_window_proxy() }
 }
 
 /// The host class of WindowProxy objects.
@@ -234,10 +239,10 @@ pub(crate) unsafe fn window_proxy_for(window_proxy: NonNull<c_void>, wrapper_wor
         return window_proxy;
     }
 
-    // SAFETY: C++ returns a live WindowProxy, the main world's keeps its Window or RemoteWindow alive, and the bindings
-    //         run on the main thread.
+    let window_proxy = create_window_proxy();
+    // SAFETY: The new WindowProxy is live, the main world's keeps its Window or RemoteWindow alive, and the bindings run
+    //         on the main thread.
     unsafe {
-        let window_proxy = web_html_create_window_proxy();
         let core = WindowProxyCore::of(window_proxy);
         core.set_main_world_window_proxy(main_world_window_proxy);
         core.set_window(main_world_core.window());

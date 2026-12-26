@@ -631,7 +631,7 @@ pub(crate) unsafe fn create_a_new_javascript_realm(
     cell
 }
 
-/// create_a_new_javascript_realm(), for C++, which keeps the RealmExecutionContext cell that this returns alive.
+/// create_a_new_javascript_realm() without a browsing context, for C++, which keeps the RealmExecutionContext cell that this returns alive.
 ///
 /// # Safety
 ///
@@ -640,11 +640,10 @@ pub(crate) unsafe fn create_a_new_javascript_realm(
 pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     cross_origin_isolation_mode_is_none: bool,
     global: NonNull<c_void>,
-    window_proxy: Option<NonNull<c_void>>,
 ) -> NonNull<c_void> {
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
-    unsafe { create_a_new_javascript_realm(vm, cross_origin_isolation_mode_is_none, global, window_proxy) }
+    unsafe { create_a_new_javascript_realm(vm, cross_origin_isolation_mode_is_none, global, None) }
         .as_non_null()
         .cast()
 }

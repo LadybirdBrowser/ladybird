@@ -46,6 +46,9 @@ Storage* web_html_window_session_storage(GC::ForeignCell&);
 i32 web_html_window_inner_width(GC::ForeignCell&);
 i32 web_html_window_inner_height(GC::ForeignCell&);
 double web_html_window_device_pixel_ratio(GC::ForeignCell&);
+
+// Called by Bindings/Rust/src/html/window.rs.
+Window* web_html_create_window();
 }
 
 GC_DEFINE_ALLOCATOR(Window);
@@ -53,6 +56,11 @@ GC_DEFINE_ALLOCATOR(Window);
 GC::Ref<Window> Window::create()
 {
     return GC::Heap::the().allocate<Window>();
+}
+
+Window* web_html_create_window()
+{
+    return Window::create().ptr();
 }
 
 Window::Window()
