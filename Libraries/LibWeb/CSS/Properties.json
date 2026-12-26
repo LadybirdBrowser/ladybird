@@ -2478,10 +2478,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "cy": {
     "style-group": "SVGResetValues",
@@ -2494,10 +2491,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "d": {
     "style-group": "SVGResetValues",
@@ -5002,10 +4996,7 @@
       "length [0,∞]",
       "percentage [0,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "resize": {
     "affects-hit-testing": true,
@@ -5377,10 +5368,7 @@
     "valid-identifiers": [
       "auto"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "ry": {
     "style-group": "SVGResetValues",
@@ -5396,10 +5384,7 @@
     "valid-identifiers": [
       "auto"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "scale": {
     "style-group": "TransformValues",
@@ -6775,10 +6760,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "y": {
     "style-group": "SVGResetValues",
@@ -6791,10 +6773,7 @@
       "length [-∞,∞]",
       "percentage [-∞,∞]"
     ],
-    "percentages-resolve-to": "length",
-    "quirks": [
-      "unitless-length"
-    ]
+    "percentages-resolve-to": "length"
   },
   "z-index": {
     "style-group": "BoxValues",
