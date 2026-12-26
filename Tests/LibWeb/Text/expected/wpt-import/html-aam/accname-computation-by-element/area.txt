@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 7 tests
+
+5 Pass
+2 Fail
+Pass	area expecting name from 2 aria-labelledby refs
+Pass	area expecting name from 1 aria-labelledby ref
+Pass	area expecting name from aria-label
+Fail	area expecting name from alt
+Fail	area expecting name from empty alt
+Pass	area expecting name from title
+Pass	area expecting name to be empty

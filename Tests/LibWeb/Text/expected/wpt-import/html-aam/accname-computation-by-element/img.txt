@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 8 tests
+
+7 Pass
+1 Fail
+Pass	img expecting name from 2 aria-labelledby refs
+Pass	img expecting name from 1 aria-labelledby ref
+Pass	img expecting name from aria-label
+Pass	img expecting name from alt
+Pass	img expecting name from empty alt
+Pass	img expecting name from title
+Fail	img expecting name from ancestor figure figcaption
+Pass	img expecting name to be empty
