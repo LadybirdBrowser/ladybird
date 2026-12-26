@@ -1,3 +1,6 @@
+misspelled saveAs: error: Type error for parameter options (Unexpected property "saveas") for downloads.download.
+extra argument: error: Incorrect argument types for downloads.download.
+started by invalid calls: 0
 empty-headers: complete, saved "HTTP 200"
 empty-body: complete, saved "HTTP 200"
 extra-header: error: Custom download headers are not supported

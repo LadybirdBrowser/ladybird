@@ -26,10 +26,8 @@ addEventListener("message", async event => {
             } finally {
                 Array.prototype[Symbol.iterator] = iterator;
             }
-        } else if (call === "eraseWithExtraArgument") {
-            result = await browser.downloads.erase(args, {});
         } else {
-            result = await browser.downloads[call](args);
+            result = await browser.downloads[call](args, ...event.data.extra);
         }
         parent.postMessage({ id, result }, "*");
     } catch (error) {
