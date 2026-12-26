@@ -84,6 +84,14 @@ public:
     RefPtr<PageCoverHold> take_page_cover_hold() { return move(m_page_cover_hold); }
     void cancel();
 
+    // The URL that is being fetched, which is that of the last redirect so far.
+    Optional<URL::URL const&> url_being_fetched() const
+    {
+        if (!m_fetch_controller)
+            return {};
+        return m_current_url;
+    }
+
     // While the fetch waits for a response, a change of the navigable's ongoing navigation away from the request's
     // navigation stops it, and the completion steps run with null navigation params.
     void ongoing_navigation_changed();

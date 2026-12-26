@@ -79,6 +79,8 @@ public:
     [[nodiscard]] bool attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry&, CanonicalNavigable&, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, StartedInBrowserUI, PopulationCompletionSteps);
     void choose_page_to_populate(WebContentPage&);
     RefPtr<NavigationParamsCreation> const& navigation_params_creation() const { return m_navigation_params_creation; }
+    // The URL that a server was asked for, if the navigation has too little of the response yet to go on.
+    Optional<URL::URL const&> url_awaited_from_server() const;
     RefPtr<WebContentPage> const& page_to_populate() const { return m_page_to_populate; }
     RefPtr<CanonicalDocument> take_populated_document();
     CanonicalDocument const* populated_document() const { return m_populated_document; }
@@ -143,6 +145,7 @@ private:
     };
     Variant<Web::HTML::NavigationResponseHandling, ResponseBodyBytesToRead> document_loading_result(Optional<ReadonlyBytes> resource_header) const;
     void load_document();
+    void set_is_waiting_for_response_body(bool);
     void populate_document(Web::HTML::NavigationDocumentContent, IsNavigationFailure);
     void end_population_before_deciding_response_handling();
     void did_decide_response_handling(Web::HTML::NavigationResponseHandling, Requests::RequestTimingInfo const* = nullptr);
@@ -182,6 +185,7 @@ private:
     // The top-level site of the document the response creates.
     Optional<Utf16String> m_top_level_site;
     bool m_response_body_was_handed_off { false };
+    bool m_is_waiting_for_response_body { false };
     Function<void(bool)> m_completion_steps;
     Function<void(bool)> m_steps_after_adopter_designation;
     RefPtr<NavigationParamsCreation> m_navigation_params_creation;

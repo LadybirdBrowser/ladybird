@@ -39,6 +39,7 @@
 #include <LibWebCommon/WebDriver/Screenshot.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalNavigation.h>
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
@@ -536,7 +537,57 @@ Optional<URL::URL const&> ViewImplementation::browser_ui_load_url() const
 
 void ViewImplementation::did_change_ongoing_navigation(Badge<CanonicalNavigable>)
 {
+    if (browser_ui_load_url().has_value())
+        m_browser_ui_load->has_begun = true;
+    else if (m_browser_ui_load.has_value() && m_browser_ui_load->has_begun && m_browser_ui_load_timer)
+        m_browser_ui_load_timer->stop();
     update_displayed_url();
+}
+
+void ViewImplementation::did_change_which_server_navigation_waits_for(Badge<NavigationLoader, NavigationParamsCreation>)
+{
+    if (!browser_ui_load_url().has_value())
+        return;
+    auto navigation = traversable().navigation_with_id(m_browser_ui_load->navigation_id);
+    auto loader = navigation ? navigation->loader() : nullptr;
+    auto awaited_url = loader ? loader->url_awaited_from_server() : Optional<URL::URL const&> {};
+    auto const& shown_url = m_browser_ui_load->url;
+    if (!awaited_url.has_value() || !(awaited_url->equals(shown_url, URL::ExcludeFragment::Yes) || awaited_url->origin().is_schemelessly_same_site(shown_url.origin()))) {
+        start_browser_ui_load_timer();
+        return;
+    }
+    if (m_browser_ui_load_timer)
+        m_browser_ui_load_timer->stop();
+    m_browser_ui_load->is_overdue = false;
+    update_displayed_url();
+}
+
+void ViewImplementation::start_browser_ui_load_timer()
+{
+    static constexpr auto TIME_LIMIT = AK::Duration::from_seconds(2);
+
+    if (m_browser_ui_load->show_pending_url == ShowPendingURL::No || m_browser_ui_load->is_overdue)
+        return;
+    if (!m_browser_ui_load_timer) {
+        m_browser_ui_load_timer = Core::Timer::create_single_shot(TIME_LIMIT, [this] {
+            m_browser_ui_load->is_overdue = true;
+            stop_showing_overdue_load();
+        });
+    }
+    // A redirect from one site to another doesn't give the load more time.
+    if (!m_browser_ui_load_timer->is_active())
+        m_browser_ui_load_timer->start();
+}
+
+void ViewImplementation::stop_showing_overdue_load()
+{
+    if (!m_browser_ui_load.has_value() || !m_browser_ui_load->is_overdue || !page_can_draw())
+        return;
+    update_displayed_url();
+    // NB: The UI shows the URL that the user entered on its own, so it also has to hear of a URL that never changed here,
+    //     as when the load hasn't begun yet.
+    if (!m_browser_ui_load->has_begun && m_browser_ui_load->url != m_displayed_url && on_url_change)
+        on_url_change(m_displayed_url);
 }
 
 void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
@@ -553,6 +604,7 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
         set_favicon({});
         did_update_url();
     });
+    stop_showing_overdue_load();
     if (on_find_in_page)
         on_find_in_page(0, {});
 }
@@ -576,7 +628,7 @@ void ViewImplementation::update_displayed_url()
     auto displayed_url = url();
     // NB: Until its document is replaced, a page can still draw whatever it wants, so the address bar keeps naming the page
     //     while a navigation that it started is pending.
-    if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value() && (m_browser_ui_load->show_pending_url == ShowPendingURL::Yes || !page_can_draw()))
+    if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value() && (!page_can_draw() || (m_browser_ui_load->show_pending_url == ShowPendingURL::Yes && !m_browser_ui_load->is_overdue)))
         displayed_url = *browser_ui_load_url;
     // NB: The page that the view shows is covered, so that it is not taken for the one that asks to sign in.
     if (m_url_of_the_navigation_that_covers_the_page.has_value())
@@ -1150,7 +1202,14 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (navigation.url.scheme() != "javascript"sv) {
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
             m_text_fragment_indication_is_visible = true;
+        auto replaces_shown_url = show_pending_url == ShowPendingURL::No && m_browser_ui_load.has_value()
+            && m_browser_ui_load->show_pending_url == ShowPendingURL::Yes && !m_browser_ui_load->has_begun && page_can_draw();
+        if (replaces_shown_url && on_url_change)
+            on_url_change(m_displayed_url);
         m_browser_ui_load = BrowserUILoad { navigation.navigation_id, navigation.url, show_pending_url };
+        if (m_browser_ui_load_timer)
+            m_browser_ui_load_timer->stop();
+        start_browser_ui_load_timer();
     }
     traversable().begin_navigation(move(navigation), move(source), started_in_browser_ui);
     if (traversable().has_uncommitted_navigation())
