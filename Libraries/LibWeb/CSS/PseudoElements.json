@@ -6,6 +6,9 @@
     "spec": "https://drafts.csswg.org/css-forms-1/#vendor-pseudo-element-compatibility",
     "implementation": "element-reference"
   },
+  "-webkit-file-upload-button": {
+    "alias-for": "file-selector-button"
+  },
   "-webkit-input-placeholder": {
     "alias-for": "placeholder"
   },

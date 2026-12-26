@@ -1595,6 +1595,13 @@ pub fn parse_pseudo_element_selector(
     {
         return Err(());
     }
+    // INTEROP: Firefox and WebKit return an empty style for ::-webkit-file-upload-button.
+    if for_computed_style
+        && pseudo_element.pseudo_element == PseudoElementType::FileSelectorButton
+        && pseudo_element.serialized_name.is_some()
+    {
+        return Err(());
+    }
     let pseudo_element_type = pseudo_element.pseudo_element;
     let mut compounds = SmallVec::new();
     compounds.push(CompoundSelector {
