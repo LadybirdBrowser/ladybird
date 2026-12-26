@@ -60,8 +60,11 @@
     const ObjectEntries = Object.entries;
     const ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
     const ObjectGetPrototypeOf = Object.getPrototypeOf;
+    const ObjectHasOwn = Object.hasOwn;
+    const ObjectIs = Object.is;
     const ObjectFreeze = Object.freeze;
     const ObjectKeys = Object.keys;
+    const ObjectPrototype = Object.prototype;
     const ObjectPrototypeToString = Object.prototype.toString;
     const PromiseConstructor = Promise;
     const PromisePrototypeThen = Promise.prototype.then;
@@ -913,6 +916,18 @@
         // The changes may be large. Reuse the copy we already parsed to find the area.
         const next = () => {
             const args = first ?? JSONParse(json);
+            const changes = ObjectEntries(args[0]);
+            for (let i = 0; i < changes.length; ++i) {
+                const change = changes[i][1];
+                if (ObjectHasOwn(change, "oldClone")) {
+                    change.oldValue = decodeMessage(change.oldClone);
+                    delete change.oldClone;
+                }
+                if (ObjectHasOwn(change, "newClone")) {
+                    change.newValue = decodeMessage(change.newClone);
+                    delete change.newClone;
+                }
+            }
             first = null;
             return args;
         };
@@ -1767,10 +1782,10 @@
 
     // Makes the functions of the namespace that the Hub runs, which send the first of their arguments unless
     // normalizeArguments makes others of them.
-    function hubFunctions(namespaceName) {
+    function hubFunctions(namespaceName, sendRequest = request) {
         return (functionName, normalizeArguments = firstArgument, normalizeResult = null, takesCallback = true) =>
             promiseFunction(takesCallback, args => {
-                const promise = request(namespaceName, functionName, normalizeArguments(args));
+                const promise = sendRequest(namespaceName, functionName, normalizeArguments(args));
                 return normalizeResult === null ? promise : call(PromisePrototypeThen, promise, normalizeResult);
             });
     }
@@ -2213,17 +2228,9 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set
-    // NB: An item whose value is undefined is left out, as JSON leaves it out of an object.
     function normalizeStorageSetArguments(args) {
-        const items = args[0];
-        if (!isPlainObject(items)) throw new TypeErrorConstructor("The items must be a plain object");
-        const copy = ObjectCreate(null);
-        const entries = ObjectEntries(items);
-        for (let i = 0; i < entries.length; ++i) {
-            const value = entries[i][1];
-            if (value !== undefined) copy[entries[i][0]] = value;
-        }
-        return [copy];
+        if (!isPlainObject(args[0])) throw new TypeErrorConstructor("The items must be a plain object");
+        return [args[0]];
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/managed
@@ -2266,15 +2273,87 @@
         };
     }
 
+    // Keep ordinary JSON items in their original representation, including for getBytesInUse(). Use the
+    // structured clone format of extension messages for a value that JSON would change. Check descriptors
+    // so that it is only the actual serialization that runs getters.
+    function needsStorageClone(value, seen, depth = 0) {
+        if (typeof value === "number") return !NumberIsFinite(value) || ObjectIs(value, -0);
+        if (value === null || typeof value !== "object") return value === undefined || typeof value === "bigint";
+        const array = ArrayIsArray(value);
+        const prototype = ObjectGetPrototypeOf(value);
+        if (!array && prototype !== ObjectPrototype && prototype !== null) return true;
+        seen ??= new WeakSetConstructor();
+        if (depth >= 64 || "toJSON" in value || call(WeakSetPrototypeHas, seen, value)) return true;
+        call(WeakSetPrototypeAdd, seen, value);
+        const keys = ObjectKeys(value);
+        if (array && keys.length !== value.length) return true;
+        for (let i = 0; i < keys.length; ++i) {
+            if (array && keys[i] !== StringConstructor(i)) return true;
+            const descriptor = ObjectGetOwnPropertyDescriptor(value, keys[i]);
+            if (descriptor === undefined || !ObjectHasOwn(descriptor, "value")) return true;
+            if (needsStorageClone(descriptor.value, seen, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    function encodeStorageItems(items, structured) {
+        const json = ObjectCreate(null);
+        let clones;
+        const entries = ObjectEntries(items);
+        for (let i = 0; i < entries.length; ++i) {
+            const key = entries[i][0];
+            const value = entries[i][1];
+            if (value === undefined) continue;
+            if (!structured || !needsStorageClone(value)) {
+                json[key] = value;
+                continue;
+            }
+            const encoded = encodeMessage(value, false);
+            if (encoded === undefined) throw new ErrorConstructor("The storage item is too large");
+            clones ??= ObjectCreate(null);
+            clones[key] = encoded;
+        }
+        return clones === undefined ? json : [json, clones];
+    }
+
+    function decodeStorageItems(items) {
+        if (!ArrayIsArray(items)) return items;
+        const json = items[0];
+        const entries = ObjectEntries(items[1]);
+        for (let i = 0; i < entries.length; ++i) {
+            // A storage key can be "__proto__".
+            ObjectDefineProperty(json, entries[i][0], {
+                value: decodeMessage(entries[i][1]),
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            });
+        }
+        return json;
+    }
+
+    function storageRequest(namespaceName, functionName, args, structured) {
+        if (functionName !== "set" && !(functionName === "get" && args.length === 2))
+            return request(namespaceName, functionName, args);
+        return requestWithJSON(namespaceName, functionName, () => {
+            args[args.length - 1] = encodeStorageItems(args[args.length - 1], structured);
+            return serialize(args);
+        });
+    }
+
     function buildStorage(isChrome) {
         const storage = { onChanged: onStorageChanged.event };
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
-            const hubFunction = hubFunctions(`storage.${areaName}`);
+            // Firefox stores structured clones locally and in memory. Sync and the Chrome API take JSON.
+            const structured = !isChrome && areaName !== "sync";
+            const hubFunction = hubFunctions(`storage.${areaName}`, (namespace, name, args) =>
+                storageRequest(namespace, name, args, structured)
+            );
             const storageFunction = (name, count, normalize, result) =>
                 hubFunction(name, atMostArguments(`storage.StorageArea.${name}`, count, normalize), result);
             const area = {
-                get: storageFunction("get", 1, args => storageKeys("get", args)),
+                get: storageFunction("get", 1, args => storageKeys("get", args), decodeStorageItems),
                 getBytesInUse: storageFunction("getBytesInUse", 1, args => storageKeys("getBytesInUse", args)),
                 getKeys: storageFunction("getKeys", 0),
                 set: storageFunction("set", 1, normalizeStorageSetArguments),
@@ -3259,7 +3338,7 @@
                     url.pathname = path ?? "";
                     return url.href;
                 },
-                launchWebAuthFlow: hubFunctions("identity", takesCallbacks)("launchWebAuthFlow", identityArguments),
+                launchWebAuthFlow: hubFunctions("identity")("launchWebAuthFlow", identityArguments),
             };
         }
         api.tabs = tabs;

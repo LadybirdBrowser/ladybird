@@ -1,0 +1,13 @@
+saved icon: text/plain, true
+read: 5, true, true, 5000
+changes: newValue, undefined, 5 / newValue,oldValue, 5, undefined / newValue,oldValue, undefined, 8
+session: note, 12, text
+defaults: true, true
+values: 1, true, false, true, true, bigint
+rejected: DataCloneError
+JSON: {"icon":{}}, {"json":{}}
+after restart: a longer label, 8, true, true
+ordinary object: plain, text
+session keys: 0
+remaining icon: text/plain, true
+removed icon: text/plain, true, 0 bytes left
