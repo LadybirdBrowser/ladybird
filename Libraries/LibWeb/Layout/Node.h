@@ -299,8 +299,9 @@ public:
     void apply_style(CSS::InstalledStyle const&);
     void apply_animated_style(CSS::InstalledStyle const&, CSS::StyleEngineFFI::FfiAnimationInvalidation const&);
     void attach_style_resources();
-    // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values.
-    void attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues);
+    // Like attach_style_resources(), where the style engine answered whether `style_record` holds image values, and the
+    // caller knows the dom_node().
+    void attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues, DOM::Node* dom_node);
 
     Gfx::Font const& first_available_font() const;
 

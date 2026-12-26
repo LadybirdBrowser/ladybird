@@ -204,7 +204,8 @@ void NodeWithStyle::apply_style(CSS::InstalledStyle style, StyleImages images)
         adopt_style_record_installed_by_render_state(style);
     else if (changes_published_record)
         publish_style_record_to_node_data(style);
-    auto const* element = as_if<DOM::Element>(dom_node());
+    auto* dom_node = this->dom_node();
+    auto const* element = as_if<DOM::Element>(dom_node);
     did_update_style_record(element);
     release_pinned_style_record();
     if (!installed_by_render_state) {
@@ -220,9 +221,9 @@ void NodeWithStyle::apply_style(CSS::InstalledStyle style, StyleImages images)
     }
     // Viewport propagation and anonymous box inheritance can give the box a different record.
     if (images == StyleImages::Unchanged && !changes_published_record && !m_has_layout_derived_style && (!element || !element->is_viewport_propagation_source()))
-        Painting::push_paint_facts_after_style_attach(*this);
+        Painting::push_paint_facts_after_style_attach(*this, dom_node);
     else if (style.groups() == m_style_record)
-        attach_style_resources(m_style_record_identity, style_holds_image_values(style));
+        attach_style_resources(m_style_record_identity, style_holds_image_values(style), dom_node);
     else
         attach_style_resources();
     // A pseudo layout node can outlive replacement of the DOM pseudo's record until the layout
@@ -236,21 +237,21 @@ void NodeWithStyle::attach_style_resources()
 {
     // A box can carry a style of its own. Without the record's image flag, ask the groups the box holds.
     auto holds_image_values = CSS::StyleEngineFFI::style_engine_groups_hold_image_values(m_style_record) ? Painting::StyleHoldsImageValues::Yes : Painting::StyleHoldsImageValues::No;
-    attach_style_resources(m_style_record_identity, holds_image_values);
+    attach_style_resources(m_style_record_identity, holds_image_values, dom_node());
 }
 
-void NodeWithStyle::attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues holds_image_values)
+void NodeWithStyle::attach_style_resources(CSS::StyleRecordID style_record, Painting::StyleHoldsImageValues holds_image_values, DOM::Node* dom_node)
 {
     // What another record holds says nothing of this node's.
     if (style_record != m_style_record_identity)
         return attach_style_resources();
     auto& document = this->document();
-    auto* background_image_element = as_if<DOM::Element>(dom_node());
+    auto* background_image_element = as_if<DOM::Element>(dom_node);
     if (!background_image_element && is_generated_for_pseudo_element())
         background_image_element = pseudo_element_generator().ptr();
     auto const* style = holds_image_values == Painting::StyleHoldsImageValues::Yes ? m_style_record : nullptr;
     RustFFI::layout_attach_style_images(document_host(), slot_id(this), style, &document, &document.css_image_resources(), document.page().client().device_pixels_per_css_pixel(), background_image_element);
-    Painting::push_paint_facts_after_style_attach(*this);
+    Painting::push_paint_facts_after_style_attach(*this, dom_node);
 }
 
 void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources)
