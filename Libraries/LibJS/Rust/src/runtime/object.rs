@@ -5000,6 +5000,7 @@ impl Object {
     }
 
     fn resize_indexed_elements(&self, needed_capacity: u32) {
+        let heap = self.vm().heap();
         let old_capacity = self.indexed_elements_capacity();
         let old_elements = self.indexed_elements.get();
         // Grow by at least 50% when moving the storage, to limit the cost of copying its values. Double small storage,
@@ -5025,12 +5026,12 @@ impl Object {
                 new_capacity
             };
             // SAFETY: Only this object holds the storage, and a borrower cannot resize it.
-            if unsafe { value_storage::try_resize_indexed(self.vm().heap(), old_elements, in_place_capacity) } {
+            if unsafe { value_storage::try_resize_indexed(heap, old_elements, in_place_capacity) } {
                 return;
             }
         }
 
-        let new_elements = self.allocate_indexed_elements(new_capacity);
+        let new_elements = value_storage::allocate(heap, new_capacity, Value::EMPTY);
         if !old_elements.is_null() {
             let copy_count = old_capacity.min(new_capacity);
             // SAFETY: Both buffers hold at least copy_count elements, and they do not overlap.
@@ -5039,7 +5040,7 @@ impl Object {
 
         value_storage::install(&self.indexed_elements, new_elements);
         // SAFETY: The object was the only owner of the previous elements. Borrowers cannot grow the storage.
-        unsafe { value_storage::release_indexed(self.vm().heap(), old_elements) };
+        unsafe { value_storage::release_indexed(heap, old_elements) };
     }
 
     fn transition_to_dictionary(&self) {
