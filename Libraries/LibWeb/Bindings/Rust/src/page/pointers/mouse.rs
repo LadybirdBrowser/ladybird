@@ -406,6 +406,9 @@ impl Pointers {
                 }
             };
             mouse.continue_slider_drag(vm, slider_event, mouse_coordinates.viewport.into());
+            if slider_event == SliderMouseEvent::Up(PRIMARY_BUTTON) {
+                mouse.end_list_box_press(vm, !runs_default_actions);
+            }
             result = if runs_default_actions {
                 PointerEventDispatchResult::RunDefaultActions
             } else {

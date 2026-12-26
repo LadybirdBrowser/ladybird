@@ -462,6 +462,9 @@ impl CompatibilityMouseEvents<'_> {
         if self.pointers.is_active_document(self.document) {
             self.pointer
                 .continue_slider_drag(vm, slider_event, self.coordinates.viewport.into());
+            if slider_event == SliderMouseEvent::Up(PRIMARY_BUTTON) {
+                self.pointer.end_list_box_press(vm, !is_allowed);
+            }
         }
         is_allowed
     }
@@ -481,6 +484,10 @@ impl CompatibilityMouseEvents<'_> {
         );
         if press_is_consumed == PressIsConsumed::No && self.pointers.is_active_document(self.document) {
             pointer_input::focus_for_press(on_main_thread(vm), self.document.cell(), self.position);
+            // NB: The focusing steps run script, which may have disturbed the world.
+            if self.pointers.is_active_document(self.document) {
+                self.pointer.choose_pressed_list_box_option(vm, target, button);
+            }
         }
     }
 }
@@ -609,6 +616,7 @@ impl Pointers {
             if ends_contact {
                 pointer.end_media_controls_slider_drag(vm);
                 self.contacts.borrow_mut(vm).remove(&pointer_id);
+                pointer.end_list_box_press(vm, false);
             }
         };
 
@@ -847,6 +855,7 @@ impl Pointers {
                 self.release_pointer_capture_implicitly(vm, pointer);
                 pointer.is_active.set(false);
                 self.contacts.borrow_mut(vm).remove(&pointer_id);
+                pointer.end_list_box_press(vm, false);
             } else if target.is_none() {
                 pointer.is_active.set(pointer.buttons.get() != 0);
             }
@@ -974,14 +983,14 @@ impl Pointers {
                 ..coordinates.input(screen_position, PRIMARY_BUTTON, 0, pointer.modifiers.get())
             };
             let mouse_event = create_platform_mouse_event(vm, document, fly_string_raw!("mouseup"), &input);
-            if !kept_presses.keep_mouse_up_of_cancel(previous_buttons) {
-                dispatch_to_window(document, &mouse_event);
-            }
+            let is_allowed =
+                kept_presses.keep_mouse_up_of_cancel(previous_buttons) || dispatch_to_window(document, &mouse_event);
             if !self.is_active_document(document) {
                 return EventResult::Handled;
             }
             let slider_event = SliderMouseEvent::Up(PRIMARY_BUTTON);
             pointer.continue_slider_drag(vm, slider_event, coordinates.viewport.into());
+            pointer.end_list_box_press(vm, !is_allowed);
             if !self.is_active_document(document) {
                 return EventResult::Handled;
             }

@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    body { margin: 0; }
+    iframe { display: block; width: 200px; height: 150px; border: 0; }
+</style>
+<script>
+    // This document gets the release, so the frame's document reports the choice as the mouse leaves it.
+    promiseTest(async () => {
+        const remoteUrl = new URL(
+            await httpTestServer().createEcho("GET", "/oop-iframe-list-box-press", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><style>
+                    body { margin: 0; }
+                </style><select id="list" size="4"><option selected>A</option><option>B</option></select><script>
+                    const events = [];
+                    for (const type of ["mousedown", "mouseup", "input", "change"])
+                        addEventListener(type, () => events.push(type + "=" + list.value));
+                    list.addEventListener("change", () => setTimeout(() => parent.postMessage(events.join(" "), "*")));
+                    const rect = list.options[1].getBoundingClientRect();
+                    parent.postMessage({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }, "*");
+                <\/script>`,
+            })
+        );
+        remoteUrl.hostname = uniqueLocalhostHostname("oop-iframe-list-box-press");
+
+        const nextMessage = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+
+        const optionPositionInFrame = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = remoteUrl;
+        document.body.appendChild(iframe);
+        const optionPosition = await optionPositionInFrame;
+        await animationFrame();
+        await animationFrame();
+
+        const frame = iframe.getBoundingClientRect();
+        const x = frame.left + optionPosition.x;
+        const y = frame.top + optionPosition.y;
+        const events = nextMessage();
+        await internals.mouseEventThroughUIProcess("mousemove", x, y);
+        await internals.mouseEventThroughUIProcess("mousedown", x, y);
+        await internals.mouseEventThroughUIProcess("mousemove", x, frame.bottom + 20, { buttons: 1 });
+        await internals.mouseEventThroughUIProcess("mouseup", x, frame.bottom + 20);
+        println(`the frame's document got: ${await events}`);
+        println(internals.dumpSiteIsolationProcessTree().trimEnd());
+    });
+</script>

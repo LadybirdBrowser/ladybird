@@ -78,9 +78,9 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The UIEvents::KeyModifier flags of a key.
 const MOD_ALT: u32 = 1 << 0;
-const MOD_CTRL: u32 = 1 << 1;
-const MOD_SHIFT: u32 = 1 << 2;
-const MOD_SUPER: u32 = 1 << 3;
+pub(super) const MOD_CTRL: u32 = 1 << 1;
+pub(super) const MOD_SHIFT: u32 = 1 << 2;
+pub(super) const MOD_SUPER: u32 = 1 << 3;
 const MOD_KEYPAD: u32 = 1 << 4;
 
 /// The modifier of the platform's shortcuts, UIEvents::Mod_PlatformCtrl.
@@ -2535,7 +2535,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
             // A space that continues a type-ahead search is part of the search.
             let opens_the_picker = (is_key(key, KeyCode::Key_Space)
                 && dropdown_modifiers == 0
-                && !hooks::select_step(self.main_thread, select, SelectStep::TypeAheadIsSearching, None))
+                && !hooks::select_step(self.main_thread, select, SelectStep::TypeAheadIsSearching))
                 || (is_vertical_arrow && dropdown_modifiers == MOD_ALT)
                 || (cfg!(target_os = "macos") && is_vertical_arrow && dropdown_modifiers == 0);
             let dropdown_key = match key {

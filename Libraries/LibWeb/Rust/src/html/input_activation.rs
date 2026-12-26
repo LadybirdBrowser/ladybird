@@ -225,7 +225,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     // To show the picker, if applicable for an input element element:
 
     // 1. If element's relevant global object does not have transient activation, then return.
-    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation, None) {
+    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation) {
         return;
     }
 
@@ -236,7 +236,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     }
 
     // 3. Consume user activation given element's relevant global object.
-    hooks::select_step(main_thread, input, SelectStep::ConsumeUserActivation, None);
+    hooks::select_step(main_thread, input, SelectStep::ConsumeUserActivation);
 
     // 4. If element does not support a picker, then return.
     if !supports_a_picker(main_thread, input) {
@@ -311,7 +311,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> R
     //       also shows their pickers, and has never been guarded by an origin check.
     if type_state != INPUT_TYPE_STATE_FILE_UPLOAD
         && type_state != INPUT_TYPE_STATE_COLOR
-        && !hooks::select_step(main_thread, input, SelectStep::IsSameOriginWithTopLevelOrigin, None)
+        && !hooks::select_step(main_thread, input, SelectStep::IsSameOriginWithTopLevelOrigin)
     {
         return Err(ShowPickerException {
             name: "SecurityError",
@@ -321,7 +321,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> R
 
     // 3. If this's relevant global object does not have transient activation, then throw a "NotAllowedError"
     //    DOMException.
-    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation, None) {
+    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation) {
         return Err(ShowPickerException {
             name: "NotAllowedError",
             message: "Too long since user activation to show picker",

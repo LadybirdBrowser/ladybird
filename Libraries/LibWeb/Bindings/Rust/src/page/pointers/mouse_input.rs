@@ -572,6 +572,12 @@ impl Pointers {
         if cfg!(target_os = "macos") && pressed.preserved {
             self.press.preserved_selection.set(true);
         }
+
+        // NB: The focusing steps run script, which may have disturbed the world.
+        if self.is_active_document(document) {
+            self.mouse
+                .choose_pressed_list_box_option(vm, pressed_node, input.button);
+        }
     }
 
     /// https://w3c.github.io/pointerevents/#maybe-show-context-menu
@@ -1053,6 +1059,9 @@ impl Pointers {
         if self.press.target.get().is_none() {
             self.track_the_effective_position_of_the_legacy_mouse_pointer(vm, context, None, None);
         }
+        // NB: Once the mouse has left a frame of another process, its embedder gets the release, and nothing tells of it
+        //     here.
+        self.mouse.end_list_box_press(vm, false);
         EventResult::Handled
     }
 

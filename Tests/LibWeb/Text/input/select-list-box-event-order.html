@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #container { height: 150px; }
+    #outside { height: 20px; }
+    iframe { display: block; border: 0; width: 200px; height: 50px; }
+</style>
+<div id="container"><select id="list" size="4"><option>A</option><option>B</option><option>C</option></select></div>
+<div id="outside">Outside</div>
+<iframe srcdoc="Frame"></iframe>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+
+        const container = document.getElementById("container");
+        const list = document.getElementById("list");
+        const [, optionB, optionC] = list.options;
+        const selectedLabels = () => [...list.selectedOptions].map(option => option.label).join(",");
+
+        let log = [];
+        for (const type of ["mousedown", "focus", "mouseup", "input", "change", "click"]) {
+            window.addEventListener(type, event => {
+                if (event.target instanceof Element)
+                    log.push(`${type}=${selectedLabels()}`);
+            }, true);
+        }
+
+        const centerOf = element => {
+            const rect = element.getBoundingClientRect();
+            return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+        };
+
+        function press(option, { releaseOver = option, modifiers = 0, whilePressed } = {}) {
+            const releasePoint = centerOf(releaseOver);
+            internals.mouseDown(...centerOf(option), 1, internals.BUTTON_LEFT, modifiers);
+            log.push(`pressed=${selectedLabels()}`);
+            whilePressed?.();
+            internals.mouseUp(...releasePoint, internals.BUTTON_LEFT, modifiers);
+        }
+
+        async function run(description, action) {
+            document.activeElement.blur();
+            list.selectedIndex = 0;
+            log = [];
+            await action();
+            println(`${description}: ${log.join(" ")} | ${selectedLabels()}`);
+        }
+
+        const cancel = event => event.preventDefault();
+        const stop = event => event.stopImmediatePropagation();
+
+        await run("press", () => press(optionB));
+        await run("press on the selected option", () => press(list.options[0]));
+
+        list.addEventListener("mousedown", cancel, { once: true });
+        await run("canceled mousedown", () => press(optionB));
+        list.addEventListener("mouseup", cancel, { once: true });
+        await run("canceled mouseup", () => press(optionB));
+        window.addEventListener("mousedown", stop, { capture: true, once: true });
+        await run("stopped mousedown", () => press(optionB));
+        window.addEventListener("mouseup", stop, { capture: true, once: true });
+        await run("stopped mouseup", () => press(optionB));
+
+        await run("script mousedown", () => {
+            optionB.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, composed: true }));
+        });
+
+        await run("disabled while pressed", () => press(optionB, { whilePressed: () => { list.disabled = true; } }));
+        list.disabled = false;
+        await run("hidden while pressed", () => press(optionB, { whilePressed: () => { list.hidden = true; } }));
+        list.hidden = false;
+        await run("removed while pressed", () => press(optionB, { whilePressed: () => list.remove() }));
+        container.append(list);
+
+        await run("release outside", () => press(optionB, { releaseOver: document.getElementById("outside") }));
+        await run("release over an iframe", () => press(optionB, { releaseOver: document.querySelector("iframe") }));
+
+        async function pressWith(pointer, releaseOver = optionB) {
+            await internals.mouseEventThroughUIProcess("mousedown", ...centerOf(optionB), { pointer });
+            await internals.mouseEventThroughUIProcess("mouseup", ...centerOf(releaseOver), { pointer });
+        }
+
+        await run("touch", () => pressWith({ pointerType: "touch", pointerId: 2 }));
+        await run("pen", () => pressWith({ pointerType: "pen", pointerId: 3 }));
+        await run("pen released over an iframe", () =>
+            pressWith({ pointerType: "pen", pointerId: 3 }, document.querySelector("iframe"))
+        );
+
+        list.multiple = true;
+        await run("toggle in a multiple select", () => press(optionC, { modifiers: internals.MOD_SUPER }));
+    });
+</script>

@@ -26,6 +26,7 @@ pub use crate::html::input_interaction::{
 };
 use crate::html::offset_parent::flat_tree_parent_element;
 pub use crate::html::popover::LightDismissEventType;
+pub use crate::html::select_rendering::{choose_pressed_list_box_option, report_list_box_choice};
 use crate::html::{dialog, focus, mouse_selection, press_targets};
 use crate::layout::node_data::{
     GENERATED_FOR_AFTER, GENERATED_FOR_BACKDROP, GENERATED_FOR_BEFORE, NodeKind, NodeSlotId,

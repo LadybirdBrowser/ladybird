@@ -19,6 +19,7 @@ mod exports;
 mod hover;
 mod key_input;
 mod legacy_mouse;
+mod list_box;
 mod mouse;
 mod mouse_input;
 mod press;
@@ -242,6 +243,8 @@ pub(crate) struct Pointer {
     /// https://w3c.github.io/pointerevents/#dfn-pointer-capture-target-override
     capture_target: NodeSlot,
     slider_drag: GcRefCell<Option<SliderDrag>>,
+    /// The list box in which the press that is going on chose an option, which the page has not been told of yet.
+    list_box_with_unreported_choice: NodeSlot,
     #[gc(untraced)]
     kept_presses: KeptPresses,
     /// The latest Touch of a touch, which the touch lists of later touch events include.
@@ -276,6 +279,7 @@ impl Pointer {
             pending_capture_target: NodeSlot::default(),
             capture_target: NodeSlot::default(),
             slider_drag: GcRefCell::new(None),
+            list_box_with_unreported_choice: NodeSlot::default(),
             kept_presses: KeptPresses::default(),
             touch: GcRefCell::new(None),
         }

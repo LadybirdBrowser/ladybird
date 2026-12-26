@@ -106,11 +106,9 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
@@ -1883,7 +1881,7 @@ public:
         return task_id.value();
     }
 
-    static bool select_step(Node* select, RustFFI::SelectStep step, Node* other)
+    static bool select_step(Node* select, RustFFI::SelectStep step)
     {
         // NB: An input element asks these too, as it shows its picker, see Rust/src/html/input_activation.rs.
         switch (step) {
@@ -1911,19 +1909,6 @@ public:
         case RustFFI::SelectStep::RebuildBox:
             element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
             return false;
-        case RustFFI::SelectStep::ListenForListBoxMousedown: {
-            auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(element), GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self, Event* event) {
-                if (!event)
-                    return;
-                auto mouse_event = UIEvents::mouse_event_attributes(*event);
-                if (!mouse_event.has_value())
-                    return;
-                RustFFI::ListBoxModifiers modifiers { mouse_event->ctrl_key(), mouse_event->meta_key(), mouse_event->shift_key() };
-                RustFFI::rust_html_select_list_box_mousedown(&self, as_if<Node>(event->target().ptr()), mouse_event->button, modifiers);
-            }));
-            as<Element>(*other).add_event_listener(UIEvents::EventNames::mousedown, mousedown_callback, {});
-            return false;
-        }
         case RustFFI::SelectStep::ForgetTypeAhead:
             if (type_ahead_search().select == element.unique_id())
                 type_ahead_search() = {};

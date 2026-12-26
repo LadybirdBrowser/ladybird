@@ -510,7 +510,7 @@ pub struct ElementStepHooks {
     /// See [`main_thread_task_generation`].
     pub main_thread_task_generation: extern "C" fn() -> u64,
     /// See [`select_step`].
-    pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef) -> bool,
+    pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
     /// See [`show_picker`].
     pub show_picker: extern "C" fn(input: RawNodeRef, picker: InputPicker) -> bool,
     /// See [`request_select_dropdown`].
@@ -1719,9 +1719,6 @@ pub enum SelectStep {
     /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
     /// drop-down box again, see rust_html_select_update_picker().
     QueuePickerUpdate,
-    /// Has the other node, the list box of the element, hand each mousedown event at it to
-    /// rust_html_select_list_box_mousedown().
-    ListenForListBoxMousedown,
     /// Forgets the keys typed into the type-ahead search of the element.
     ForgetTypeAhead,
     /// Answers whether a type-ahead search of the element is under way, which the next key typed continues.
@@ -1741,18 +1738,12 @@ pub enum SelectStep {
     RebuildBox,
 }
 
-/// Runs `step` for `select`, a select element, or an input element for the steps that say so, with `other` as `step`
-/// says.
+/// Runs `step` for `select`, a select element, or an input element for the steps that say so.
 ///
 /// Can run script, allocate and change the tree, where `step` fires events.
 #[inline]
-pub(crate) fn select_step(
-    main_thread: &mut MainThread<'_>,
-    select: NodeRef,
-    step: SelectStep,
-    other: Option<NodeRef>,
-) -> bool {
-    (hooks(main_thread).element_steps.select_step)(select, step, other.into())
+pub(crate) fn select_step(main_thread: &mut MainThread<'_>, select: NodeRef, step: SelectStep) -> bool {
+    (hooks(main_thread).element_steps.select_step)(select, step)
 }
 
 /// A picker that the page shows for an input element, see [`show_picker`].
