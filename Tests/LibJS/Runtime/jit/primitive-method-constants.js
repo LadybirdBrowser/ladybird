@@ -73,3 +73,48 @@ test("a method of numbers is looked up again for other receivers and after it is
     expect(() => fixed("1")).toThrow(TypeError);
     expect(fixed(5)).toBe("5.0");
 });
+
+// NB: Functions without compiled code have an exit count of 0 too.
+function expectNoExits(f) {
+    if (jit.forcesDiscards) return;
+    expect(jit.isCompiled(f)).toBe(jit.enabled);
+    if (!jit.forcesExits) expect(jit.exitCount(f)).toBe(0);
+}
+
+test("methods read from String.prototype and Number.prototype themselves do not exit", () => {
+    // NB: Repeats of this test get functions of their own, without the code and exits of earlier ones.
+    const slice = new Function("value", "return String.prototype.slice.call(value, 1);");
+    const toString = new Function("value", "return Number.prototype.toString.call(value);");
+    for (const [f, argument, result] of [
+        [slice, "abc", "bc"],
+        [toString, 5, "5"],
+    ]) {
+        jit.prepare(f);
+        for (let i = 0; i < 20; ++i) expect(f(argument)).toBe(result);
+        expect(jit.compile(f)).toBe(jit.enabled);
+        for (let i = 0; i < 5; ++i) expect(f(argument)).toBe(result);
+        expectNoExits(f);
+    }
+    // A lookup on the prototype does not hide the strings that come after it, for methods and getters.
+    Object.defineProperty(String.prototype, "getterForJitTest", { get: () => "abc", configurable: true });
+    for (const source of ["return value.slice(0);", "return value.getterForJitTest;"]) {
+        const f = new Function("value", source);
+        jit.prepare(f);
+        expect(() => f(String.prototype)).not.toThrow();
+        for (let i = 0; i < 20; ++i) expect(f("abc")).toBe("abc");
+        expect(jit.compile(f)).toBe(jit.enabled);
+        for (let i = 0; i < 5; ++i) expect(f("abc")).toBe("abc");
+        expectNoExits(f);
+    }
+    delete String.prototype.getterForJitTest;
+    const original = String.prototype.slice;
+    String.prototype.slice = function () {
+        return "replaced";
+    };
+    try {
+        expect(slice("abc")).toBe("replaced");
+    } finally {
+        String.prototype.slice = original;
+    }
+    expect(slice("abc")).toBe("bc");
+});

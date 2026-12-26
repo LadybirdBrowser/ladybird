@@ -658,6 +658,9 @@ pub(crate) fn get_after_property_cache_miss_as<A: AccessorCalls>(
                     entry.property_offset = cacheable_metadata
                         .property_offset
                         .expect("cacheable metadata has an offset");
+                    entry.base_is_object = this_is_base
+                        && this_value.is_object()
+                        && !base_obj.get_direct(entry.property_offset).is_accessor();
                 });
             }
             CacheableGetPropertyMetadataType::GetPropertyInPrototypeChain => {

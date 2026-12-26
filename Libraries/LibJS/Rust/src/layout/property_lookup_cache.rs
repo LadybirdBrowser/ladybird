@@ -39,6 +39,10 @@ pub struct PropertyLookupCacheEntry {
     pub property_offset: Cell<u32>,
     pub shape_dictionary_generation: Cell<u32>,
     pub writes_data_property: Cell<bool>,
+    /// For an own data property found by GetById, whether the base was only ever the object itself. The entries for
+    /// primitives look the same otherwise, as they are for own properties of the prototypes of these. Never set for
+    /// accessors, whose entries do not tell whether primitives used them later.
+    pub base_is_object: Cell<bool>,
     pub new_shape: Cell<Option<Gc<Shape>>>,
     pub shape: Cell<Option<Gc<Shape>>>,
     pub prototype: Cell<Option<Gc<Object>>>,
