@@ -90,7 +90,7 @@ public:
     // Appends plain algorithm steps; a requested traversal defers its target resolution to its queued position, the
     // way the specification's queued steps do, and then starts its operation at that position.
     void append_history_queue_steps(SessionHistoryTraversalSteps);
-    bool has_pending_history_steps() const { return !m_history_operations.is_empty() || !m_history_traversal_queue.is_empty(); }
+    bool has_pending_history_steps() const { return m_history_traversal_queue.is_running_steps() || !m_history_traversal_queue.is_empty(); }
     u64 next_sequence_number() { return m_next_sequence_number++; }
     void abandon_history_operations();
     bool has_unactivated_load() const;

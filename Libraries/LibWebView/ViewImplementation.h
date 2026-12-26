@@ -1026,6 +1026,7 @@ protected:
     void set_title(Utf16String);
     void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, Web::HTML::FaviconChangeCause = Web::HTML::FaviconChangeCause::Page);
     bool shows_background_activity() const;
+    void did_save_history_for_discard();
     void finish_discard_request();
     void end_discard_request();
     void discard_document();

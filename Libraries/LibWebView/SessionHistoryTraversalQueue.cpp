@@ -50,7 +50,7 @@ Optional<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_
 void SessionHistoryTraversalQueue::process_queue()
 {
     for (;;) {
-        if (m_running_steps && !m_running_steps->is_resolved() && !m_running_steps->is_rejected()) {
+        if (is_running_steps()) {
             m_running_steps->when_resolved([weak_this = make_weak_ptr()](Empty) {
                 if (weak_this)
                     weak_this->process_queue();

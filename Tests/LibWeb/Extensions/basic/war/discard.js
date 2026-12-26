@@ -47,6 +47,11 @@ addEventListener("message", async ({ data: { url, ids } }) => {
             for (let number = 1; number <= 8; ++number)
                 history.pushState({ number }, '', location.href);
             history.replaceState({ number: 42 }, '', location.href);
+            // More updates can arrive while the browser is saving the page for discard.
+            setTimeout(() => {
+                for (let i = 0; i < 8; ++i)
+                    history.replaceState({ number: 42 }, '', location.href);
+            }, 0);
         `;
         await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
