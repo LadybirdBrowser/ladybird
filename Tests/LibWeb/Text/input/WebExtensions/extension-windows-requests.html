@@ -5,7 +5,7 @@
     // hands each request to the extension's page, which reports the windows that changed and then answers it.
     promiseTest(async () => {
         // NB: A second question while one waits is refused, and leaves the first one waiting.
-        let nextRequest = internals.windowRequestForTesting();
+        let firstRequest = internals.windowRequestForTesting();
         println(`second question: ${await internals.windowRequestForTesting()}`);
         const iframe = document.createElement("iframe");
         const lines = await new Promise((resolve, reject) => {
@@ -13,6 +13,10 @@
                 try {
                     if (Array.isArray(event.data)) {
                         resolve(event.data);
+                    } else if (event.data.request) {
+                        const request = firstRequest ?? internals.windowRequestForTesting();
+                        firstRequest = null;
+                        iframe.contentWindow.postMessage({ request: JSON.parse(await request) }, "*");
                     } else if (event.data.report) {
                         const reported = await internals.reportWindowForTesting(JSON.stringify(event.data.report));
                         const isError = !reported.startsWith("{");
@@ -25,13 +29,6 @@
                     reject(error);
                 }
             });
-            iframe.onload = async () => {
-                for (;;) {
-                    const request = await nextRequest;
-                    iframe.contentWindow.postMessage({ request: JSON.parse(request) }, "*");
-                    nextRequest = internals.windowRequestForTesting();
-                }
-            };
             iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/windows-requests-page.html";
             document.body.appendChild(iframe);
         });
