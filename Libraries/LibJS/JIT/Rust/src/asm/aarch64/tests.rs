@@ -851,7 +851,7 @@ mod macro_assembler {
             "mov x16, #0x10; add x16, x1, x16, uxtx; ldr x0, [x16, w2, uxtw #0x3]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Eight, 16); m.load64(X0, &a); };
             "mov x16, #0x3; add x16, x1, x16, uxtx; add x16, x16, w2, uxtw #0x2; ldrb w0, [x16]" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Four, 3); m.load8(X0, &a); };
             "add x0, x1, w2, uxtw #0x3; add x0, x0, #0x18" => |m| { let a = m.address_with_index32(X1, X2, X3, Scale::Eight, 24); m.load_effective_address(X0, &a); };
-            "ldrsh x3, [x4, #0x2]" => |m| m.load16_sign_extend(X3, &base(X4, 2));
+            "ldrsh w3, [x4, #0x2]" => |m| m.load16_sign_extend(X3, &base(X4, 2));
             "str xzr, [sp, #0x8]" => |m| m.store_imm64(&crate::asm::StoreAddress::outside_heap(base(SP, 8)), 0);
             "mov w17, #0x5; str w17, [x0]" => |m| m.store_imm32(&crate::asm::StoreAddress::outside_heap(base(X0, 0)), 5);
             "mov w17, #0x41; strb w17, [x0, #0x3]" => |m| m.store_imm8(&crate::asm::StoreAddress::outside_heap(base(X0, 3)), 0x41);

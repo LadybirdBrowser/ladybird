@@ -446,6 +446,7 @@ pub enum ValueLocation {
 pub enum Repr {
     /// A NaN-boxed JS value.
     Tagged,
+    /// The bits of an int32, with zeros in the high 32 bits, so that indices need no extension.
     Int32,
     Float64,
     Bool,

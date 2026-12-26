@@ -905,8 +905,9 @@ fn loads_and_stores() {
                     let offset = (16 + index as i64 * scale_bytes + i64::from(displacement)) as usize;
                     let mut expected = read(&memory, offset, size);
                     if sign_extend {
-                        let shift = 64 - 8 * size;
-                        expected = (((expected << shift) as i64) >> shift) as u64;
+                        // NB: These loads extend to 32 bits, with zeros above.
+                        let shift = 32 - 8 * size;
+                        expected = u64::from((((expected as u32) << shift).cast_signed() >> shift).cast_unsigned());
                     }
                     // SAFETY: Offsets stay inside `memory`.
                     let base = unsafe { memory.as_mut_ptr().add(16) };

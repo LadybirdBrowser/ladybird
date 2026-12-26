@@ -129,7 +129,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         past_end: Option<Label>,
     ) {
         let field = |offset: u32| Address::new(implementation, offset as i32);
-        let scratch = self.pinned.scratch;
         let done = self.masm.new_label();
         let current = self.masm.new_label();
         if let Some(fixed) = getter.fixed {
@@ -165,7 +164,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 .branch32_memory_imm(Condition::Equal, &field(getter.length), -1, slow);
             self.masm
                 .branch32_memory(Condition::BelowOrEqual, &field(getter.length), index, slow);
-            let item = self.masm.address_with_index32(output, index, scratch, Scale::Four, 0);
+            let item = M::address_with_extended_index32(output, index, Scale::Four, 0);
             self.emit_load_compressed_cell_or_branch(output, &item, slow);
         } else {
             self.masm.load32(output, &field(getter.length));

@@ -36,11 +36,13 @@ saw into speculation, and leaves to the interpreter wherever a speculation fails
 
 ## 3. The IR
 
-A `Graph` is a list of blocks in linear order. Every block has phis, a body of nodes and exactly
-one control node. Nodes live in one arena and are named by `NodeId`. Constants belong to no block
-and are rematerialized at every use. Every value has a representation (`Repr`): tagged, int32,
-float64, bool or pointer. Cold blocks hold code that rarely runs (slow paths of checks); they come last
-in the final block order.
+A `Graph` is a list of blocks in linear order. Every block has phis, a body of nodes and exactly one
+control node. Nodes live in one arena and are named by `NodeId`. Constants belong to no block and
+are rematerialized at every use. Every value has a representation (`Repr`): tagged, int32, float64,
+bool or pointer. The register of an int32 has zeros above its low 32 bits, so it is an index as it
+is: lowerings whose code leaves something else there extend their output (see
+`lowering_info::zero_extends_int32_output()`), and `verify-ir` checks every one at run time. Cold
+blocks hold code that rarely runs (slow paths of checks); they come last in the final block order.
 
 Blocks without predecessors are entries: block 0, the on-stack replacement entries, the resume
 entries of generators (section 4.1) and the catch entries of exception handlers (section 4.2). Every

@@ -192,8 +192,10 @@ pub trait PortableMacroAssembler: Sized {
 
     // Memory.
     fn load8(&mut self, dst: Gpr, address: &Address);
+    /// Extends the sign to 32 bits, and those with zeros.
     fn load8_sign_extend(&mut self, dst: Gpr, address: &Address);
     fn load16(&mut self, dst: Gpr, address: &Address);
+    /// Extends the sign to 32 bits, and those with zeros.
     fn load16_sign_extend(&mut self, dst: Gpr, address: &Address);
     fn load32(&mut self, dst: Gpr, address: &Address);
     fn load64(&mut self, dst: Gpr, address: &Address);
@@ -224,6 +226,9 @@ pub trait PortableMacroAssembler: Sized {
     /// be `index` but not `base`, if the machine has no such operands. The address is good until `index` or `temp`
     /// changes.
     fn address_with_index32(&mut self, base: Gpr, index: Gpr, temp: Gpr, scale: Scale, displacement: i32) -> Address;
+    /// `[base + index * scale + displacement]` for `index`, whose high 32 bits are zero (like those of every value of
+    /// `Repr::Int32`). Targets whose machines can ignore these bits do.
+    fn address_with_extended_index32(base: Gpr, index: Gpr, scale: Scale, displacement: i32) -> Address;
     fn load_effective_address(&mut self, dst: Gpr, address: &Address);
     fn load_double(&mut self, dst: Fpr, address: &Address);
     fn store_double(&mut self, address: &StoreAddress, src: Fpr);

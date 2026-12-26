@@ -13,6 +13,7 @@
 use super::Codegen;
 use super::DIRECT_CALL_TEMPS;
 use super::SlowPathCall;
+use super::elements::store_takes_temp;
 use super::probes::PUT_BY_ID_RECORD_BYTES;
 use super::slow_path_call;
 use crate::asm::Gpr;
@@ -437,11 +438,13 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         },
         Op::CheckTypedArrayStorage => plain,
         Op::CheckBounds => plain.with_immediate(0).with_immediate(1),
-        // The elements or the element address.
-        Op::LoadElementAt { kind } => plain.with_immediate(1).with_temps(1).keeping_typed_array_alive(*kind),
+        Op::LoadElementAt { kind } => plain.with_immediate(1).keeping_typed_array_alive(*kind),
         // The elements or the element address. Stores of integer and tagged constants store immediates.
         Op::StoreElementAt { kind } => {
-            let info = plain.with_immediate(1).with_temps(1).keeping_typed_array_alive(*kind);
+            let info = plain
+                .with_immediate(1)
+                .with_temps(u8::from(store_takes_temp(*kind)))
+                .keeping_typed_array_alive(*kind);
             if kind.stored_repr() == Repr::Float64 {
                 info
             } else {
@@ -615,6 +618,36 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         // The object or its elements, and the keyed cache's registers.
         Op::ProbeHasProperty { .. } => plain.with_temps(3).saving_registers(),
     }
+}
+
+/// Whether the lowering of `op` leaves zeros in the high 32 bits of its `Repr::Int32` output. Code generation clears
+/// them after the other ones, and has the code check these where it verifies the lowerings.
+/// NB: Element accesses use int32 values as 64-bit indices, so an op belongs here only if the last instruction that
+///     writes its output is a 32-bit one on every path (which all of them are whose names in the macro assembler end in
+///     32, and the loads of up to 32 bits).
+pub(super) fn zero_extends_int32_output(op: &Op) -> bool {
+    matches!(
+        op,
+        Op::AppendElement
+            | Op::ArgumentCount
+            | Op::BoolToInt32
+            | Op::CheckFloat64Int32
+            | Op::CheckInt32
+            | Op::Float64ToInt32
+            | Op::Int32Binary { .. }
+            | Op::Int32Max
+            | Op::Int32Min
+            | Op::Int32WrappingBinary { .. }
+            | Op::LoadElementAt { .. }
+            | Op::LoadElementsCapacity
+            | Op::LoadElementsLength
+            | Op::LoadStringCodeUnit
+            | Op::LoadTypedArrayLength
+            | Op::StringLength
+            | Op::Uint32Min
+            | Op::Uint32ShiftRight
+            | Op::UnboxInt32
+    )
 }
 
 /// What a branch on `condition` needs, beyond `plain`.

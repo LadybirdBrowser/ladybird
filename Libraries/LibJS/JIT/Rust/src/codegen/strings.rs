@@ -259,27 +259,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             wide,
         );
         let units = layout.utf16_string_data_storage as i32;
-        let unit = self
-            .masm
-            .address_with_index32(code_unit, index, scratch, Scale::One, units);
+        let unit = M::address_with_extended_index32(code_unit, index, Scale::One, units);
         self.masm.load8(code_unit, &unit);
         self.masm.jump(done);
         self.masm.bind(wide);
-        let unit = self
-            .masm
-            .address_with_index32(code_unit, index, scratch, Scale::Two, units);
+        let unit = M::address_with_extended_index32(code_unit, index, Scale::Two, units);
         self.masm.load16(code_unit, &unit);
         self.masm.jump(done);
 
         // The bytes of inline strings are in the cell.
         self.masm.bind(inline);
-        let unit = self.masm.address_with_index32(
-            string,
-            index,
-            scratch,
-            Scale::One,
-            layout.primitive_string_inline_storage as i32,
-        );
+        let unit =
+            M::address_with_extended_index32(string, index, Scale::One, layout.primitive_string_inline_storage as i32);
         self.masm.load8(code_unit, &unit);
         self.masm.jump(done);
 
@@ -305,9 +296,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
 
         // The bytes of short strings follow their count in the storage word.
-        let unit = self
-            .masm
-            .address_with_index32(string, index, scratch, Scale::One, storage + 1);
+        let unit = M::address_with_extended_index32(string, index, Scale::One, storage + 1);
         self.masm.load8(code_unit, &unit);
         self.masm.bind(done);
     }
@@ -384,12 +373,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_single_character_string(&mut self, node: NodeId) {
         let (code_unit, output) = (self.input(node, 0), self.output(node));
         let scratch = self.pinned.scratch;
-        // NB: Int32 values only have their low 32 bits defined.
-        self.masm.move32(output, code_unit);
         self.masm
             .move_imm64(scratch, self.runtime.layout.single_ascii_character_strings);
-        self.masm
-            .load64(output, &Address::indexed(scratch, output, Scale::Eight, 0));
+        let string = M::address_with_extended_index32(scratch, code_unit, Scale::Eight, 0);
+        self.masm.load64(output, &string);
         self.box_cell_with_tag(output, output, value::STRING_TAG);
     }
 

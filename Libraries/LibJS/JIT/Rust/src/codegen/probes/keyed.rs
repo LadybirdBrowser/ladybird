@@ -374,8 +374,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &Address::new(keys, layout.property_iterator_property_offsets as i32),
         );
         self.masm.branch64_imm(Condition::Equal, cache, 0, miss);
-        // NB: Int32 values only have their low 32 bits defined.
-        let cached_offset = self.masm.address_with_index32(cache, index, offset, Scale::Four, 0);
+        let cached_offset = M::address_with_extended_index32(cache, index, Scale::Four, 0);
         self.masm.load32(offset, &cached_offset);
         self.masm.branch32_imm(Condition::Equal, offset, -1, miss);
         if !load {
