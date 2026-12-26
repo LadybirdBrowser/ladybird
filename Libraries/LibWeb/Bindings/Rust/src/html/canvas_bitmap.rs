@@ -12,12 +12,24 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
 
 use crate::canvas_2d::context::ContextState as Context2D;
+use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::web_gl::state::ContextState as WebGLContext;
 
 unsafe extern "C" {
     /// A Gfx::DecodedImageFrame of transparent black pixels of the size, in sRGB, allocated with new for the caller to
     /// take over, or null if a bitmap cannot have the size.
     fn web_canvas_transparent_frame(width: i32, height: i32) -> *mut core::ffi::c_void;
+
+    /// The frame with its pixels taken to be in sRGB, allocated with new.
+    fn web_canvas_frame_reinterpreted_in_srgb(frame: *const core::ffi::c_void) -> *mut core::ffi::c_void;
+}
+
+/// A frame of transparent black pixels of the size, or None if a bitmap cannot have the size.
+fn transparent_frame(size: IntSize) -> Option<ImageFrameHandle> {
+    // SAFETY: The call takes plain values.
+    let frame = unsafe { web_canvas_transparent_frame(size.width, size.height) };
+    // SAFETY: LibWeb hands over a frame that it allocated with new, or null.
+    (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
 }
 
 /// The color space that a bitmap is read in.
@@ -32,6 +44,7 @@ pub(crate) enum ReadIn {
 pub(crate) enum CanvasBitmap<'a> {
     TwoD(&'a Context2D),
     WebGL(&'a WebGLContext),
+    BitmapRenderer(&'a ImageBitmapRenderingContext),
     /// Nothing, so the bitmap is transparent black.
     Nothing,
 }
@@ -58,12 +71,18 @@ impl CanvasBitmap<'_> {
                     .filter(|pixels| (pixels.width(), pixels.height()) == (size.width, size.height))
             }
             Self::WebGL(context) => context.proxy.read_back_drawing_buffer(0, 0, size.width, size.height),
-            Self::Nothing => {
-                // SAFETY: The call takes plain values.
-                let frame = unsafe { web_canvas_transparent_frame(size.width, size.height) };
-                // SAFETY: LibWeb hands over a frame that it allocated with new, or null.
-                (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
-            }
+            Self::BitmapRenderer(context) => match context.valid_output_bitmap() {
+                Some(frame) => match read_in {
+                    ReadIn::ColorSpaceOfContext => frame,
+                    // FIXME: Convert bitmap data that isn't in the sRGB color space.
+                    // SAFETY: The handle keeps the frame live, and LibWeb hands over the one that it returns.
+                    ReadIn::Srgb => frame.map(|frame| unsafe {
+                        ImageFrameHandle::adopt(web_canvas_frame_reinterpreted_in_srgb(frame.as_raw()))
+                    }),
+                },
+                None => transparent_frame(size),
+            },
+            Self::Nothing => transparent_frame(size),
         }
     }
 }
