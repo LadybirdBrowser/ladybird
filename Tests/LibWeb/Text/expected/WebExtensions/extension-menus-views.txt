@@ -1,0 +1,2 @@
+{"view":"sidebar","titles":["sidebar"],"shown":["sidebar",["sidebar"],true],"clicked":["sidebar","sidebar",true]}
+{"view":"popup","titles":["popup"],"shown":["popup",["popup"],true],"clicked":["popup","popup",true]}

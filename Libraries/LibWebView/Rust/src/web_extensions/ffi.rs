@@ -1634,6 +1634,7 @@ fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
             Some("tab") => MenuLocation::Tab,
             _ => MenuLocation::Page,
         },
+        view_type: string("viewType"),
         page_url: string("pageUrl")?,
         frame_url: string("frameUrl"),
         frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),

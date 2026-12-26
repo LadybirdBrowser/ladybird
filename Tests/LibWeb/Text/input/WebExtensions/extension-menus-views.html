@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus-views"));
+        try {
+            const { nextMessage } = messageQueue();
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/controller.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message === "ready");
+            await internals.reportWindowForTesting(JSON.stringify({ window: null, tabs: ["this"], current: 0 }));
+            const clickError = await internals.clickExtensionAction(id);
+            if (clickError) throw new Error(clickError);
+            println(JSON.stringify(await nextMessage(message => message.view === "sidebar")));
+            frame.contentWindow.postMessage("prepare-popup", "*");
+            await nextMessage(message => message === "popup-ready");
+            const openError = await internals.openExtensionPopup(id);
+            if (openError) throw new Error(openError);
+            println(JSON.stringify(await nextMessage(message => message.view === "popup")));
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

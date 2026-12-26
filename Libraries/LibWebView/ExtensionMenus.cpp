@@ -198,19 +198,31 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, JsonObject const& c
     return menus;
 }
 
-static bool shows_extension_items(ViewImplementation const& view)
+static Optional<StringView> menu_view_type(ViewImplementation const& view)
 {
-    return ExtensionTabs::is_tab(view);
+    if (ExtensionTabs::is_tab(view))
+        return "tab"sv;
+    // A popup or sidebar offers items of the extension whose page it shows. As with a tab,
+    // offers_items_on() checks the page URL against each extension's own base URL.
+    if (!Application::extension_registry().extension_for_url(view.url()))
+        return {};
+    if (view.is_extension_popup())
+        return "popup"sv;
+    if (view.extension_sidebar_window().has_value())
+        return "sidebar"sv;
+    return {};
 }
 
 Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     forget_menu(view);
     auto requesting_document = requesting_documents().take(view.view_id());
-    if (!shows_extension_items(view))
+    auto view_type = menu_view_type(view);
+    if (!view_type.has_value())
         return {};
     Optional<Web::PageId> requesting_page_id;
     JsonObject context;
+    context.set("viewType"sv, *view_type);
     context.set("pageUrl"sv, view.url().serialize());
     if (requesting_document.has_value()) {
         requesting_page_id = requesting_document->page_id;
@@ -234,7 +246,8 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
     if (selection_host && selection_host->id() != requesting_page_id && view.has_traversable())
         append_document_urls(view, *selection_host, document_urls);
     context.set("documentUrls"sv, move(document_urls));
-    context.set("tabId"sv, view.view_id());
+    if (ExtensionTabs::is_tab(view))
+        context.set("tabId"sv, view.view_id());
     if (request.link_url.has_value()) {
         context.set("linkUrl"sv, request.link_url->serialize());
         if (requesting_document.has_value())
@@ -262,7 +275,7 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
 Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView> button_of)
 {
     forget_menu(view);
-    if (!shows_extension_items(view))
+    if (!ExtensionTabs::is_tab(view))
         return {};
     // These menus are for the tab and for no particular document of its page.
     JsonObject context;
@@ -276,7 +289,7 @@ Vector<ExtensionMenu> tab_menu_for(ViewImplementation& view, Optional<StringView
 Vector<ExtensionMenu> bookmark_menu_for(ViewImplementation& view, StringView bookmark_id)
 {
     forget_menu(view);
-    if (!shows_extension_items(view))
+    if (!ExtensionTabs::is_tab(view))
         return {};
     JsonObject context;
     context.set("bookmarkId"sv, bookmark_id);
@@ -373,13 +386,14 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
             menus = bookmark_menu_for(view, *bookmark_id);
         } else if (parsed.value().as_object().get_bool("tabMenu"sv).value_or(false)) {
             menus = tab_menu_for(view);
-        } else if (!shows_extension_items(view)) {
-            forget_menu(view);
-            return "[]"_string;
         } else {
             forget_menu(view);
+            auto view_type = menu_view_type(view);
+            if (!view_type.has_value())
+                return "[]"_string;
             // NB: The menu is for the page of the test, which is all that the menu holds.
             auto context = parsed.release_value().as_object();
+            context.set("viewType"sv, *view_type);
             context.set("pageUrl"sv, view.url().serialize());
             JsonArray document_urls;
             document_urls.must_append(view.url().serialize());

@@ -129,6 +129,8 @@ pub enum MenuLocation<'a> {
 #[derive(Debug, Default)]
 pub struct MenuContext<'a> {
     pub location: MenuLocation<'a>,
+    /// The view containing the document. The browser's own tab, bookmark and button menus have none.
+    pub view_type: Option<&'a str>,
     pub page_url: &'a str,
     /// The URL of the document in a frame that the menu is for, and the ID of the frame. The menu of the page itself
     /// has none, and frame ID 0.
@@ -190,13 +192,9 @@ impl MenuContext<'_> {
         contexts
     }
 
-    fn view_type(&self) -> Option<&'static str> {
-        (self.location == MenuLocation::Page).then_some("tab")
-    }
-
     // Both onShown and onClicked describe the menu, but only a click can grant activeTab access.
     fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess) {
-        if let Some(view_type) = self.view_type() {
+        if let Some(view_type) = self.view_type {
             info.insert("viewType".to_owned(), json!(view_type));
         }
         if let MenuLocation::Bookmark(id) = self.location {
@@ -630,7 +628,7 @@ impl ExtensionMenus {
             if item.kind != Kind::Separator && item.title.is_empty() {
                 return false;
             }
-            if !item.view_types.is_empty() && !context.view_type().is_some_and(|name| item.view_types.contains(&name)) {
+            if !item.view_types.is_empty() && !context.view_type.is_some_and(|name| item.view_types.contains(&name)) {
                 return false;
             }
             // The bookmark menu has neither a document nor a target URL for matching patterns.
@@ -788,6 +786,7 @@ mod tests {
 
     const PAGE: MenuContext = MenuContext {
         location: MenuLocation::Page,
+        view_type: Some("tab"),
         page_url: "https://a.example/",
         frame_url: None,
         frame_id: 0,
@@ -817,6 +816,7 @@ mod tests {
     fn the_menu_of_the_toolbar_button_shows_its_own_items_and_at_most_six_at_the_top() {
         let button = MenuContext {
             location: MenuLocation::Button,
+            view_type: None,
             ..PAGE
         };
         let mut menus = ExtensionMenus::new("browser_action", "");
