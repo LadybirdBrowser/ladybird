@@ -6,6 +6,7 @@
 
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -475,7 +476,8 @@ void DisplayCaptureManager::choose_through_screen_cast_portal(u64 view_id, u64 c
 {
     if (!m_screen_cast_portal)
         m_screen_cast_portal = make<ScreenCastPortal>();
-    m_screen_cast_portal->choose(choice_id, options, show_cursor, [this, view_id, choice_id](ScreenCastPortal::Answer answer) {
+    m_screen_cast_portal->choose(choice_id, options, show_cursor, [this, view_id, choice_id, system_prompt = OwnPtr<SystemPromptScope> { make<SystemPromptScope>() }](ScreenCastPortal::Answer answer) mutable {
+        system_prompt = nullptr;
         screen_cast_choice_answered(view_id, choice_id, move(answer));
     });
 }

@@ -2361,7 +2361,8 @@ static void did_select_display_capture_source(WeakPtr<WebContentClient> const& r
 ErrorOr<void> WebContentClient::start_display_capture_selection(u64 session_id, ScreenCapture::SelectionOptions options)
 {
     TRY(ensure_screen_capture_server());
-    m_screen_capture_server_client->async_start_selection(session_id, options, [weak_self = make_weak_ptr<WebContentClient>(), session_id](auto result) {
+    m_screen_capture_server_client->async_start_selection(session_id, options, [weak_self = make_weak_ptr<WebContentClient>(), session_id, system_prompt = OwnPtr<SystemPromptScope> { make<SystemPromptScope>() }](auto result) mutable {
+        system_prompt = nullptr;
         did_select_display_capture_source(weak_self, session_id, move(result));
     });
     return {};

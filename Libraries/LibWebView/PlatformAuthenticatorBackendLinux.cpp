@@ -14,6 +14,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibThreading/Thread.h>
 #include <LibUnicode/Normalize.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/PlatformAuthenticatorBackend.h>
 #include <RustFFI.h>
 
@@ -618,6 +619,7 @@ public:
         // NB: The user answers the prompt of the keyring in their own time, and the event loop does not wait for it.
         //     The thread has a connection of its own and gives its answer to the event loop that asked.
         m_keyring_unlock->is_asking_user = true;
+        Application::the().did_open_system_prompt();
         auto thread = Threading::Thread::construct("Keyring unlock"sv, [keyring_unlock = m_keyring_unlock, event_loop = Core::EventLoop::current_weak()] -> intptr_t {
             bool is_open = false;
             {
@@ -626,6 +628,7 @@ public:
             }
             event_loop->deferred_invoke([keyring_unlock, is_open] {
                 keyring_unlock->is_asking_user = false;
+                Application::the().did_close_system_prompt();
                 if (!is_open)
                     keyring_unlock->locked_until = MonotonicTime::now() + locked_answer_lifetime;
                 auto waiting = move(keyring_unlock->waiting);

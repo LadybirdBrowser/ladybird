@@ -59,6 +59,9 @@ public:
 
     virtual GeolocationAuthorization authorization() const { return GeolocationAuthorization::Unknown; }
     Function<void()> on_authorization_change;
+
+    // Called with true right before the system may ask the user if the browser gets the location, and with false after.
+    Function<void(bool is_asking_user)> on_system_prompt_change;
 };
 
 }
