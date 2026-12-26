@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const cases = [
+            ["transform", "rotate(5deg) rotate(5deg)"],
+            ["transform", "scale(2) scale(2) scale(2)"],
+            ["transform-origin", "0 0"],
+            ["transform-origin", "5px 5px 5px"],
+            ["content", `"a" "a"`],
+            ["content", `"a" "a" / "b" "b"`],
+            ["content", "counter(c) counter(c)"],
+            // Equal values of these mean the same as one of them alone.
+            ["border-spacing", "5px 5px"],
+            ["border-top-left-radius", "5px 5px"],
+            ["scroll-snap-align", "start start"],
+        ];
+        for (const [property, value] of cases) {
+            const computed = text => {
+                target.style = `${property}: ${text}`;
+                return getComputedStyle(target).getPropertyValue(property);
+            };
+            const before = computed(value);
+            const specified = target.style.getPropertyValue(property);
+            const roundTrips = computed(specified) === before;
+            println(`${property}: ${value} -> ${specified}, computed ${before}, ${roundTrips ? "round-trips" : "does not round-trip"}`);
+        }
+
+        target.style.transform = "rotate(5deg) rotate(5deg)";
+        println(`cssText: ${target.style.cssText}`);
+        target.style = "";
+    });
+</script>

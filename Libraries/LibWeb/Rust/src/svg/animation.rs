@@ -1207,7 +1207,7 @@ pub(super) fn matrix_value(matrix: libgfx_rust::AffineTransform) -> StyleValueAr
     });
     StyleValueArc::new(StyleValueData::ValueList {
         separator: 0,
-        collapsible: true,
+        collapsible: false,
         values: RetainedStyleValueDataList::from_retained_values(vec![RetainedStyleValueData::from_arc(
             transformation(property_id::TRANSFORM, transform_function::MATRIX, parameters),
         )]),

@@ -497,6 +497,8 @@ pub(crate) fn parse_url_value(context: &ParseContext, value: &ComponentValue) ->
     })))
 }
 
+/// `collapsible` is whether a list of equal values separated by spaces means the same as one of them alone, and is
+/// serialized as that.
 pub fn value_list(values: Vec<StyleValueData>, separator: u8, collapsible: bool) -> StyleValueData {
     StyleValueData::ValueList {
         values: RetainedStyleValueDataList::from_retained_values(
@@ -2974,7 +2976,7 @@ fn parse_transform_origin_property(context: &ParseContext, property: u16, values
                 },
             )
         };
-        return ParseOutcome::Parsed(shared_style_value(value_list(vec![x, y, zero()], 0, true)));
+        return ParseOutcome::Parsed(shared_style_value(value_list(vec![x, y, zero()], 0, false)));
     }
     let Some(second) = parse_transform_origin_offset(context, property, significant[1]) else {
         return ParseOutcome::Invalid;
@@ -3016,7 +3018,7 @@ fn parse_transform_origin_property(context: &ParseContext, property: u16, values
         (TransformOriginAxis::None, TransformOriginAxis::X) => (second.value, first.value),
         _ => (first.value, second.value),
     };
-    ParseOutcome::Parsed(shared_style_value(value_list(vec![x, y, z], 0, true)))
+    ParseOutcome::Parsed(shared_style_value(value_list(vec![x, y, z], 0, false)))
 }
 
 fn parse_comma_separated_dashed_ident_list(
@@ -3482,11 +3484,11 @@ fn parse_content_property(context: &ParseContext, values: &[ComponentValue]) -> 
     }
     ParseOutcome::Parsed(shared_style_value(StyleValueData::Content(StyleValueBox::new(
         ContentPayload {
-            content: RetainedStyleValueData::from_owned(value_list(content, 0, true)),
+            content: RetainedStyleValueData::from_owned(value_list(content, 0, false)),
             alt_text: if alt_text.is_empty() {
                 RetainedStyleValueData::none()
             } else {
-                RetainedStyleValueData::from_owned(value_list(alt_text, 0, true))
+                RetainedStyleValueData::from_owned(value_list(alt_text, 0, false))
             },
         },
     ))))

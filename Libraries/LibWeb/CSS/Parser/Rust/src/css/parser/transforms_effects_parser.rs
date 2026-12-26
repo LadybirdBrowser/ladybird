@@ -216,7 +216,7 @@ pub fn parse_transform(context: &ParseContext, property: u16, values: &[Componen
         .into_iter()
         .map(|value| parse_transform_function(context, property, value))
         .collect::<Option<Vec<_>>>()?;
-    (!transformations.is_empty()).then(|| value_list(transformations, 0, true))
+    (!transformations.is_empty()).then(|| value_list(transformations, 0, false))
 }
 
 fn parse_rotate(context: &ParseContext, property: u16, values: &[ComponentValue]) -> Option<StyleValueData> {
