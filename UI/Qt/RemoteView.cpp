@@ -523,6 +523,11 @@ bool RemoteView::needs_beforeunload_check() const
     return HubConnection::the().view_needs_beforeunload_check(view_id());
 }
 
+bool RemoteView::confirm_extension_close()
+{
+    return HubConnection::the().view_confirm_extension_close(view_id());
+}
+
 Vector<WebView::ViewImplementation::SessionHistoryTraversalItem> RemoteView::session_history_traversal_items(int direction) const
 {
     auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ViewSessionHistoryTraversalItems>(view_id(), direction);

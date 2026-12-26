@@ -1512,6 +1512,23 @@ public:
         check->start();
     }
 
+    static bool confirm(ViewImplementation& view)
+    {
+        auto check = running_checks().get(view.view_id());
+        if (!check.has_value() || (*check)->m_view.ptr() != &view || (*check)->m_approved_documents.is_empty())
+            return false;
+        auto& traversable = view.traversable();
+        if (traversable.has_open_dialog() || document_ids(traversable) != (*check)->m_approved_documents)
+            return false;
+
+        // The UI is about to remove this tab. Commit the close on the Hub's event loop
+        // before another navigation can replace the documents that agreed to close.
+        auto self = NonnullRefPtr { **check };
+        self->notify_waiters(true);
+        view.prepare_for_close_without_prompting()();
+        return true;
+    }
+
     ~TabCloseCheck()
     {
         if (auto check = running_checks().get(m_view_id); check.has_value() && *check == this)
@@ -1538,6 +1555,16 @@ private:
         return *checks;
     }
 
+    static Vector<Web::HTML::CrossProcessId> document_ids(CanonicalNavigable const& root)
+    {
+        Vector<Web::HTML::CrossProcessId> ids;
+        root.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            ids.append(navigable.active_document().id());
+            return IterationDecision::Continue;
+        });
+        return ids;
+    }
+
     void start()
     {
         auto& traversable = m_view->traversable();
@@ -1560,17 +1587,28 @@ private:
             }
         }
 
-        traversable.request_close_preflight([self = NonnullRefPtr { *this }, document_id = traversable.active_document().id()](bool approved) {
+        traversable.request_close_preflight([self = NonnullRefPtr { *this }, documents = document_ids(traversable)](bool approved) mutable {
             if (!self->m_view) {
                 self->answer(true);
                 return;
             }
-            // The pages approved for a document that is gone, so ask the one that replaced it.
-            if (approved && self->m_view->traversable().active_document().id() != document_id) {
+            if (!approved || !self->m_view->has_traversable()) {
+                self->answer(false);
+                return;
+            }
+            auto& current = self->m_view->traversable();
+            if (current.active_document().id() != documents.first()) {
                 self->start();
                 return;
             }
-            self->answer(approved);
+            // A beforeunload handler can itself change the frames. Don't keep
+            // asking the same page or close a new frame without asking it.
+            if (document_ids(current) != documents) {
+                self->answer(false);
+                return;
+            }
+            self->m_approved_documents = move(documents);
+            self->answer(true);
         });
     }
 
@@ -1582,10 +1620,10 @@ private:
             WindowRequest request;
             request.kind = WindowRequest::Kind::RemoveTab;
             request.view_id = m_view_id;
-            (*s_ui_window_request_handler)(request, [self = NonnullRefPtr { *this }](Optional<String> error, Optional<u64>) {
-                self->notify_waiters(!self->m_view || !error.has_value());
-                if (!error.has_value() && self->m_view)
-                    self->m_view->prepare_for_close_without_prompting()();
+            (*s_ui_window_request_handler)(request, [self = NonnullRefPtr { *this }](Optional<String>, Optional<u64>) {
+                // If the UI committed the close, confirm() already answered the waiters.
+                if (!self->m_waiters.is_empty())
+                    self->notify_waiters(!self->m_view);
             });
             return;
         }
@@ -1605,7 +1643,13 @@ private:
     WeakPtr<ViewImplementation> m_view;
     u64 m_view_id { 0 };
     Vector<OnAnswer> m_waiters;
+    Vector<Web::HTML::CrossProcessId> m_approved_documents;
 };
+
+bool confirm_tab_close(ViewImplementation& view)
+{
+    return TabCloseCheck::confirm(view);
+}
 
 struct PendingCall;
 static void place_created_tab(NonnullRefPtr<PendingCall> const&, u64 view_id, u64 window_key, bool pinned, Optional<u32> index);
