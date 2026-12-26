@@ -388,6 +388,7 @@ struct ExtensionTabsAction {
     // Whether Create resolves with the window of the tab and its tabs, as windows.create() does from a window that no UI
     // reported, or Search opens a new window from such a window.
     bool opens_window { false };
+    bool allow_scripts_to_close { false };
     // Whether Update has the UI pin the tab or unpin it.
     Optional<bool> pinned;
     // The UI's name for the window that the request is of: of the tab that Update pins, of the tab that ActivateTab

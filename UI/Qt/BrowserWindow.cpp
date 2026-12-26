@@ -873,12 +873,14 @@ Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab
     return tab;
 }
 
-void BrowserWindow::open_new_tab(TabLocation location)
+void BrowserWindow::open_new_tab(TabLocation location, bool allow_scripts_to_close)
 {
     // NB: With the focus already in the selected tab's address field, its focus ring moves to the new tab's field as it
     //     is, rather than fading in again.
     auto focus_ring_transition = focus_is_in_location_edit_of(*this) ? Tab::FocusRingTransition::Immediate : Tab::FocusRingTransition::FadeIn;
     auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location);
+    if (allow_scripts_to_close)
+        tab.view().allow_scripts_to_close();
     auto const& configured = Application::settings().new_tab_page_url();
     if (configured == WebView::Settings::default_new_tab_page_url())
         tab.view().load_new_tab_page();

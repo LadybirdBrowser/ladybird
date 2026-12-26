@@ -78,6 +78,7 @@ struct WindowRequest {
     u64 window_key { 0 };
     bool pinned { false };
     Vector<URL::URL> urls;
+    bool allow_scripts_to_close { false };
     // The extension that asks for OpenWindow.
     String extension_name;
     // Whether OpenWindow and ChangeWindow focus the window. ChangeWindow does nothing for false.

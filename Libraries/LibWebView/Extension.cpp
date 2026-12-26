@@ -1461,6 +1461,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         if (ffi_action->frame_id_count > 0)
             action.frame_ids.append(ffi_action->frame_ids, ffi_action->frame_id_count);
         action.opens_window = ffi_action->opens_window;
+        action.allow_scripts_to_close = ffi_action->allow_scripts_to_close;
         if (ffi_action->pinned >= 0)
             action.pinned = ffi_action->pinned > 0;
         action.window_key = ffi_action->window_key;

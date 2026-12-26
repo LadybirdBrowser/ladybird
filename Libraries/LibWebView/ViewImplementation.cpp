@@ -1122,6 +1122,14 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
     traversable().set_has_system_focus(has_system_focus, {});
 }
 
+// windows.create() can give the initial tabs the same window.close() behavior as window.open().
+// Mark both the traversable that the Hub replicates and its current renderer before the first load.
+void ViewImplementation::allow_scripts_to_close()
+{
+    traversable().set_is_created_by_web_content(true);
+    page().async_set_top_level_traversable_is_closable_by_script(true);
+}
+
 void ViewImplementation::defer_first_load(URL::URL const& url, String const& title)
 {
     // A new tab can be the first tab of a new window, in which case it is already selected.
@@ -5101,6 +5109,8 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     page.async_set_window_handle(m_window_handle);
     if (m_is_extension_background_page)
         page.async_set_top_level_traversable_is_closable_by_script(false);
+    else if (traversable().is_created_by_web_content())
+        page.async_set_top_level_traversable_is_closable_by_script(true);
     if (m_is_extension_background_page)
         page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::BackgroundPage, {}, ExtensionTabs::window_id_of(*this));
     else if (m_extension_sidebar_window.has_value())

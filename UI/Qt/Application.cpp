@@ -1409,6 +1409,9 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
     // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
     auto batch = window->batch_reports_to_hub();
 
+    if (configuration.allow_scripts_to_close_initial_tabs)
+        window->for_each_tab([](Tab& tab) { tab.view().allow_scripts_to_close(); });
+
     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
     if (should_focus_location_editor) {
         if (auto* tab = window->current_tab())
@@ -1472,6 +1475,8 @@ void Application::present_window(BrowserWindow& window, WindowConfiguration cons
 ExtensionWindow& Application::open_extension_window(URL::URL const& url, String const& extension_name, WindowConfiguration const& configuration)
 {
     auto* window = new ExtensionWindow(qstring_from_ak_string(extension_name), url);
+    if (configuration.allow_scripts_to_close_initial_tabs)
+        window->view().allow_scripts_to_close();
     window->set_window_rect(configuration.x, configuration.y, configuration.width, configuration.height);
     show_in_front(*window, configuration);
     window->view().load_from_user_input(url);
@@ -2396,6 +2401,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
     if (request.kind == Kind::OpenWindow) {
         // NB: What the request does not give is as for a window that the user opens.
         auto configuration = configuration_for_new_window();
+        configuration.allow_scripts_to_close_initial_tabs = request.allow_scripts_to_close;
         auto has_bounds = request.left.has_value() || request.top.has_value() || request.width.has_value() || request.height.has_value();
         if (has_bounds || request.state.has_value()) {
             configuration.x = device_pixels(request.left).value_or(configuration.x.value_or(0));
@@ -2435,7 +2441,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
             if (tab)
                 window->move_tab_to_window(window->tab_index(tab), new_window, 0);
             else if (request.urls.is_empty())
-                new_window.open_new_tab();
+                new_window.open_new_tab(BrowserWindow::TabLocation::end(), request.allow_scripts_to_close);
             arrange(new_window);
         });
 

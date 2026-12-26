@@ -359,9 +359,10 @@ bool LocalNavigable::is_script_closable()
     if (!is_top_level_traversable())
         return false;
 
-    // AD-HOC: The browser can keep script from closing a top-level traversable that it opened for itself.
-    if (!page().top_level_traversable_is_closable_by_script())
-        return false;
+    // AD-HOC: The browser can keep script from closing a background page, or let an extension
+    // open a window whose initial tabs remain script-closable as they navigate.
+    if (auto closable = page().top_level_traversable_is_closable_by_script(); closable.has_value())
+        return *closable;
 
     // AD-HOC: Script of an extension's popup can close it, however far the popup navigated.
     if (page().is_extension_popup() || page().is_extension_sidebar())

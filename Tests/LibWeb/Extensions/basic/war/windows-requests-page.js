@@ -78,6 +78,7 @@ const answer = answer => {
             if (request[key] !== undefined) fields.push(`${key} ${request[key]}`);
         if (request.titlePreface !== undefined) fields.push(`prefix ${JSON.stringify(request.titlePreface)}`);
         if (request.popup) fields.push("popup");
+        if (request.allowScriptsToClose) fields.push("script-closable");
         if (request.drawAttention) fields.push("drawAttention");
         report(`request: ${fields.join(", ")}`);
         const result = (await handle(request)) ?? {};
@@ -157,9 +158,12 @@ const answer = answer => {
         `create with a tab: ${windowName(created.id)}, tabs ${describeTabs(created.tabs)}, focused ${created.focused}`
     );
     // A window can open several URLs at once. Check what the UI would receive.
-    await play(browser.windows.create({ url: ["one.html", "../two.html", "/three.html"] }), () => ({
-        error: "Skip opening the window",
-    }));
+    await play(
+        browser.windows.create({ url: ["one.html", "../two.html", "/three.html"], allowScriptsToClose: true }),
+        () => ({
+            error: "Skip opening the window",
+        })
+    );
     const popup = await play(
         browser.windows.create({ url: "https://a.example/", type: "panel", width: 50, top: 20, titlePreface: "[1] " }),
         async () => {
@@ -170,6 +174,9 @@ const answer = answer => {
         }
     );
     report(`create a popup: type ${popup.type}, tabs ${popup.tabs.length}`);
+    report(
+        `move and make closable: ${await describe(browser.windows.create({ tabId: b, allowScriptsToClose: true }))}`
+    );
     report(`create in private: ${await describe(browser.windows.create({ incognito: true }))}`);
     report(`create too far: ${await describe(browser.windows.create({ left: 1 << 22 }))}`);
     report(`negative width: ${await describe(browser.windows.create({ width: -1 }))}`);

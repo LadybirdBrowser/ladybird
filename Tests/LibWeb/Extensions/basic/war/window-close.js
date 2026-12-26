@@ -26,5 +26,33 @@
             windows.onRemoved.removeListener(listener);
         }
     }
+    for (const allowScriptsToClose of [true, false]) {
+        const search = `?${crypto.randomUUID()}`;
+        const channel = new BroadcastChannel(search);
+        let removed;
+        try {
+            const url = browser.runtime.getURL("war/script-close.html" + search);
+            const ready = new Promise(resolve => (channel.onmessage = resolve));
+            const created = await windows.create({ url, allowScriptsToClose });
+            const { data: length } = await ready;
+            lines.push(`history length: ${length}`);
+            const closed = new Promise(resolve => {
+                removed = id => {
+                    if (id === created.id) resolve(true);
+                };
+                windows.onRemoved.addListener(removed);
+                channel.onmessage = () => resolve(false);
+            });
+            channel.postMessage("close");
+            const didClose = await closed;
+            lines.push(`allowScriptsToClose ${allowScriptsToClose}: closed after pushState: ${didClose}`);
+            if (!didClose) await windows.remove(created.id);
+        } catch (error) {
+            lines.push(error.message);
+        } finally {
+            if (removed) windows.onRemoved.removeListener(removed);
+            channel.close();
+        }
+    }
     parent.postMessage(lines, "*");
 })();

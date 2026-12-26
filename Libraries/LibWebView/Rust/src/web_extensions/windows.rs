@@ -263,9 +263,7 @@ impl TabAccess {
                     return Err("Extension does not have permission for incognito mode".to_owned());
                 }
                 let title_preface = title_preface(object)?;
-                if optional_bool(object, "allowScriptsToClose")? == Some(true) {
-                    return Err("allowScriptsToClose is not supported".to_owned());
-                }
+                let allow_scripts_to_close = optional_bool(object, "allowScriptsToClose")?.unwrap_or(false);
                 let urls = match object.get("url") {
                     None | Some(Value::Null) => Vec::new(),
                     Some(Value::String(url)) => vec![self.resolve_url(url)?],
@@ -299,6 +297,10 @@ impl TabAccess {
                 if tab_id.is_some() && !urls.is_empty() {
                     return Err("`tabId` may not be used in conjunction with `url`".to_owned());
                 }
+                // Only apply the option to new tabs, never one moved out of another window.
+                if tab_id.is_some() && allow_scripts_to_close {
+                    return Err("`tabId` may not be used in conjunction with `allowScriptsToClose`".to_owned());
+                }
                 // NB: As in other browsers, every type but normal makes a popup window.
                 let is_popup = match optional_string(object, "type")? {
                     None | Some("normal") => false,
@@ -314,6 +316,7 @@ impl TabAccess {
                         from_key,
                         title_preface,
                         urls,
+                        allow_scripts_to_close,
                         tab_id,
                         state,
                         is_popup,
@@ -337,6 +340,7 @@ impl TabAccess {
                     muted: false,
                     discarded_title: None,
                     source_tab: None,
+                    allow_scripts_to_close,
                     opens_window: true,
                     placement: None,
                 })

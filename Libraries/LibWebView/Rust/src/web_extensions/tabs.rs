@@ -240,6 +240,7 @@ pub enum UiRequest {
         from_key: u64,
         title_preface: Option<String>,
         urls: Vec<String>,
+        allow_scripts_to_close: bool,
         tab_id: Option<u64>,
         state: Option<WindowState>,
         is_popup: bool,
@@ -344,6 +345,7 @@ pub enum Action {
         /// The title to show in place of loading the page until the tab is selected.
         discarded_title: Option<String>,
         opens_window: bool,
+        allow_scripts_to_close: bool,
         placement: Option<CreatedTabPlacement>,
     },
     /// tabs.update(): loads the URL in the tab, makes it active, or mutes it, and has the UI of the window with the key
@@ -1265,6 +1267,7 @@ impl TabAccess {
                     source_tab,
                     discarded_title,
                     opens_window: false,
+                    allow_scripts_to_close: false,
                     placement,
                 })
             }
@@ -1556,6 +1559,7 @@ impl TabAccess {
                     source_tab: Some(SourceTab::Related(tab.id)),
                     discarded_title: None,
                     opens_window: false,
+                    allow_scripts_to_close: false,
                     placement,
                 })
             }
@@ -2260,6 +2264,7 @@ mod tests {
                 source_tab: Some(SourceTab::Related(2)),
                 discarded_title: None,
                 opens_window: false,
+                allow_scripts_to_close: false,
                 placement: None,
             })
         );
@@ -2338,6 +2343,7 @@ mod tests {
                 source_tab: None,
                 discarded_title: None,
                 opens_window: false,
+                allow_scripts_to_close: false,
                 placement: None,
             })
         );
@@ -2350,6 +2356,7 @@ mod tests {
                 source_tab: None,
                 discarded_title: None,
                 opens_window: false,
+                allow_scripts_to_close: false,
                 placement: None,
             })
         );
@@ -2368,6 +2375,7 @@ mod tests {
                 source_tab: None,
                 discarded_title: None,
                 opens_window: false,
+                allow_scripts_to_close: false,
                 placement: None,
             })
         );
@@ -2602,6 +2610,7 @@ mod tests {
                 source_tab: Some(source_tab),
                 discarded_title: None,
                 opens_window: false,
+                allow_scripts_to_close: false,
                 placement,
             })
         };

@@ -3976,6 +3976,7 @@ pub struct FfiTabsAction {
     /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported, or
     /// Search opens a new window from such a window.
     pub opens_window: bool,
+    pub allow_scripts_to_close: bool,
     /// Whether Update has the UI pin the tab, as for `active`.
     pub pinned: i8,
     /// The key of the window that the request is of: the window of the tab that Update pins, of the tab that
@@ -4220,6 +4221,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             is_user_style_sheet: false,
             is_of_scripting_api: false,
             opens_window: false,
+            allow_scripts_to_close: false,
             pinned: -1,
             window_key: 0,
             window_id: 0,
@@ -4313,9 +4315,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 source_tab,
                 opens_window,
                 discarded_title,
+                allow_scripts_to_close,
                 placement,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
+                action.allow_scripts_to_close = *allow_scripts_to_close;
                 action.discarded_title =
                     FfiBytes::from_slice(discarded_title.as_deref().unwrap_or_default().as_bytes());
                 match source_tab {
@@ -4412,6 +4416,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 }
                 tabs::UiRequest::OpenWindow {
                     from_key,
+                    allow_scripts_to_close,
                     title_preface,
                     tab_id,
                     state,
@@ -4421,6 +4426,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     ..
                 } => {
                     action.kind = FfiTabsActionKind::OpenWindow;
+                    action.allow_scripts_to_close = *allow_scripts_to_close;
                     action.is_private = *is_private;
                     action.window_key = *from_key;
                     action.tab_id = tab_id.unwrap_or(0);

@@ -332,6 +332,7 @@ public:
     // The view's page host has another remote layer, or started or stopped to show the view.
     virtual void did_change_how_page_host_shows_view() { }
     void set_has_system_focus(bool);
+    void allow_scripts_to_close();
 
     // A background tab created with tabs.create({ discarded: true }) has an ID and a place in
     // the strip from the start, but the browser does not request its page until it is selected.

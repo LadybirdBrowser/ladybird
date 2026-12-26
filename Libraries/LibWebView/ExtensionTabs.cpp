@@ -721,6 +721,7 @@ static String window_request_json(u64 id, WindowRequest const& request)
     for (auto const& url : request.urls)
         urls.must_append(url.serialize());
     object.set("urls"sv, move(urls));
+    object.set("allowScriptsToClose"sv, request.allow_scripts_to_close);
     if (request.title_preface.has_value())
         object.set("titlePreface"sv, *request.title_preface);
     if (request.focused.has_value())
@@ -1950,6 +1951,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             reject("The tab could not be opened"_string);
             return;
         }
+        if (action.allow_scripts_to_close)
+            view->allow_scripts_to_close();
         if (action.opener_tab_id.has_value())
             FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id);
         if (action.muted == true) {
@@ -2147,6 +2150,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             if (action.tab_id != 0)
                 request.view_id = action.tab_id;
             request.urls = move(action.urls);
+            request.allow_scripts_to_close = action.allow_scripts_to_close;
             request.extension_name = extension.name();
             break;
         case ExtensionTabsAction::Kind::ChangeWindow:
