@@ -44,6 +44,7 @@ set(SOURCES
     ExtensionDownloads.cpp
     ExtensionIdentity.cpp
     ExtensionIdle.cpp
+    ExtensionImageDecoder.cpp
     ExtensionPlaces.cpp
     ExtensionPopup.cpp
     ExtensionPorts.cpp

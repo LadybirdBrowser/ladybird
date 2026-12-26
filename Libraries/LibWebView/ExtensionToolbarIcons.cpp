@@ -12,9 +12,9 @@
 #include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionImageDecoder.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/HelperProcess.h>
-#include <LibWebView/ImageDecoderManager.h>
 #include <LibWebView/WebContentClient.h>
 
 namespace WebView {
@@ -37,7 +37,6 @@ ExtensionToolbarIcons::~ExtensionToolbarIcons()
     m_icons.clear();
     m_svg_icons.clear();
     close_svg_renderer();
-    release_decoder_if_idle();
 }
 
 Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension, Web::CSS::PreferredColorScheme color_scheme, ExtensionButton button, RetryFailedIcon retry_failed_icon)
@@ -119,7 +118,6 @@ void ExtensionToolbarIcons::keep_only(Vector<u64> const& load_serials)
         close_svg_renderer();
         render_next_svg();
     }
-    release_decoder_if_idle();
 }
 
 void ExtensionToolbarIcons::decode(Key key, ByteBuffer data, Optional<ByteString> mime_type)
@@ -131,58 +129,18 @@ void ExtensionToolbarIcons::decode(Key key, ByteBuffer data, Optional<ByteString
         return;
     }
 
-    if (!m_decoder) {
-        auto decoder = [] -> ErrorOr<NonnullRefPtr<ImageDecoderClient::Client>> {
-            auto channel = TRY(IPC::open_channel<ImageDecoderClient::Client>());
-            TRY(ImageDecoderManager::the().connect_browser_client(move(channel.peer_end)));
-            return channel.connection;
-        }();
-        if (decoder.is_error()) {
-            warnln("Could not decode the icon of an extension: {}", decoder.error());
-            did_finish(key, {});
-            return;
-        }
-        m_decoder = decoder.release_value();
-        m_decoder->on_death = [this] {
-            // NB: A decoder that died answers no more, so what waits for it gets no icon. An icon whose file is still
-            //     being read goes to the next decoder.
-            Core::deferred_invoke([decoder = move(m_decoder)] { });
-            ImageDecoderManager::the().process_did_release_decoder(ImageDecoderManager::browser_client_id);
-            Vector<Key> pending;
-            for (auto const& [icon_key, icon] : m_icons) {
-                if (icon.is_pending && icon.is_decoding)
-                    pending.append(icon_key);
-            }
-            for (auto const& icon_key : pending)
-                did_finish(icon_key, {});
-        };
-    }
-
-    auto on_resolved = [weak_this = make_weak_ptr(), key](ImageDecoderClient::DecodedImage& image) -> ErrorOr<void> {
+    decode_extension_image(data, IDEAL_ICON_SIZE, [weak_this = make_weak_ptr(), key](RefPtr<Gfx::Bitmap const> bitmap) {
         if (!weak_this)
-            return {};
-        auto bitmap = image.first_frame->bitmap_sharing_pixels();
+            return;
         // Bound the decoded menu cache to 4 MiB of pixels per extension.
         auto max_size = weak_this->m_use == Use::Menu ? 128 : MAXIMUM_ICON_SIZE;
-        if (bitmap->width() > max_size || bitmap->height() > max_size) {
-            weak_this->did_finish(key, {});
-            return {};
-        }
-        auto shareable = bitmap->to_bitmap_backed_by_anonymous_buffer();
-        if (shareable.is_error()) {
-            weak_this->did_finish(key, {});
-            return {};
-        }
-        weak_this->did_finish(key, Gfx::ShareableBitmap { shareable.release_value(), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap });
-        return {};
-    };
-    auto on_rejected = [weak_this = make_weak_ptr(), key](Error&) {
-        if (weak_this)
-            weak_this->did_finish(key, {});
-    };
-    if (auto icon = m_icons.find(key); icon != m_icons.end())
-        icon->value.is_decoding = true;
-    (void)m_decoder->decode_image(ImageDecoderClient::share_encoded_data(data), move(on_resolved), move(on_rejected), IDEAL_ICON_SIZE);
+        if (!bitmap || bitmap->width() > max_size || bitmap->height() > max_size)
+            return weak_this->did_finish(key, {});
+        auto icon = bitmap->to_shareable_bitmap();
+        if (!icon.is_valid())
+            return weak_this->did_finish(key, {});
+        weak_this->did_finish(key, move(icon));
+    });
 }
 
 void ExtensionToolbarIcons::close_svg_renderer()
@@ -246,25 +204,9 @@ void ExtensionToolbarIcons::did_finish(Key key, Optional<Gfx::ShareableBitmap> b
     if (!icon.has_value() || !icon->is_pending)
         return;
     m_icons.set(key, { .is_pending = false, .retryable = retryable, .bitmap = move(bitmap) });
-    release_decoder_if_idle();
     // The Hub looks up every icon again from this callback. Only a later request should retry a failed process.
     TemporaryChange notifying { m_notifying, true };
     m_on_icon_decoded();
-}
-
-// NB: The decoder ends once nothing needs it, and a new one starts for the next icon.
-void ExtensionToolbarIcons::release_decoder_if_idle()
-{
-    if (!m_decoder)
-        return;
-    for (auto const& [icon_key, icon] : m_icons) {
-        if (icon.is_decoding)
-            return;
-    }
-    m_decoder->on_death = nullptr;
-    // NB: This may run in a callback of the decoder's connection, which must outlive it.
-    Core::deferred_invoke([decoder = move(m_decoder)] { });
-    ImageDecoderManager::the().process_did_release_decoder(ImageDecoderManager::browser_client_id);
 }
 
 }

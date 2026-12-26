@@ -15,12 +15,6 @@
 #include <LibWebView/ExtensionButton.h>
 #include <LibWebView/Forward.h>
 
-namespace ImageDecoderClient {
-
-class Client;
-
-}
-
 namespace WebView {
 
 class WEBVIEW_API ExtensionToolbarIcons final : public Weakable<ExtensionToolbarIcons> {
@@ -68,15 +62,12 @@ private:
     };
     struct Icon {
         bool is_pending { true };
-        // Whether the decoder has the file of the icon, which the icon waits for once it is read.
-        bool is_decoding { false };
         bool retryable { false };
         Optional<Gfx::ShareableBitmap> bitmap;
     };
 
     void decode(Key, ByteBuffer data, Optional<ByteString> mime_type);
     void did_finish(Key, Optional<Gfx::ShareableBitmap>, bool retryable = false);
-    void release_decoder_if_idle();
     void render_next_svg();
     void close_svg_renderer();
     void finish_svg(Key, Optional<Gfx::ShareableBitmap>, bool retryable);
@@ -88,7 +79,6 @@ private:
     Vector<SVGIcon> m_svg_icons;
     RefPtr<WebContentClient> m_svg_renderer;
     bool m_notifying { false };
-    RefPtr<ImageDecoderClient::Client> m_decoder;
 };
 
 }
