@@ -15,6 +15,7 @@ use libhttp_rust::header::Header;
 use libhttp_rust::header_list::HeaderList;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use crate::Embedder;
 
@@ -160,21 +161,6 @@ pub enum Priority {
     High = 0,
     Low = 1,
     Auto = 2,
-}
-
-/// https://w3c.github.io/webappsec-referrer-policy/#referrer-policy
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReferrerPolicy {
-    EmptyString = 0,
-    NoReferrer = 1,
-    NoReferrerWhenDowngrade = 2,
-    SameOrigin = 3,
-    Origin = 4,
-    StrictOrigin = 5,
-    OriginWhenCrossOrigin = 6,
-    StrictOriginWhenCrossOrigin = 7,
-    UnsafeUrl = 8,
 }
 
 /// The kind of a referrer of a request, see [`Referrer`].

@@ -15,11 +15,12 @@ use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header::Header;
 use libhttp_rust::header_list::HeaderList;
 use liburl_rust::{FfiOrigin, RustUrl};
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use crate::Embedder;
 use crate::infrastructure::http::request::{
     CredentialsMode, Destination, Initiator, InitiatorType, Mode, ParserMetadata, Priority, RedirectMode, Referrer,
-    ReferrerKind, ReferrerPolicy, Request, RequestOrigin, RequestPolicyContainer, ResponseTainting, ServiceWorkersMode,
+    ReferrerKind, Request, RequestOrigin, RequestPolicyContainer, ResponseTainting, ServiceWorkersMode,
     TraversableForUserPrompts,
 };
 use crate::infrastructure::http::response::{CacheState, RedirectTaint, Response, ResponseType};

@@ -11,7 +11,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h", "LibURL/RustFFI.h"]
+includes = ["AK/Span.h", "LibURL/RustFFI.h", "LibWebCommon/ReferrerPolicy/ReferrerPolicy.h"]
 usize_is_size_t = true
 
 [parse]
@@ -25,6 +25,7 @@ all_features = false
 "Span" = "AK::ReadonlySpan"
 "RustUrl" = "URL::FFI::RustUrl"
 "FfiOrigin" = "URL::FFI::FfiOrigin"
+"ReferrerPolicy" = "Web::ReferrerPolicy::ReferrerPolicy"
 
 [defines]
 # The interface of LibFetch's copy of the crate to its C++ code, which LibWeb's copy does not have.

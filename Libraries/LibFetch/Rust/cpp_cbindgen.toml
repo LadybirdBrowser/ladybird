@@ -11,7 +11,7 @@ line_length = 120
 tab_width = 4
 no_includes = true
 sys_includes = ["stdint.h", "stddef.h"]
-includes = ["AK/Span.h", "LibURL/RustFFI.h"]
+includes = ["AK/Span.h", "LibURL/RustFFI.h", "LibWebCommon/ReferrerPolicy/ReferrerPolicy.h"]
 usize_is_size_t = true
 
 [parse]
@@ -22,6 +22,7 @@ parse_deps = false
 "SpanMut" = "AK::Span"
 "RustUrl" = "URL::FFI::RustUrl"
 "FfiOrigin" = "URL::FFI::FfiOrigin"
+"ReferrerPolicy" = "Web::ReferrerPolicy::ReferrerPolicy"
 
 [export.mangle]
 rename_types = "PascalCase"

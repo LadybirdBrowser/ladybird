@@ -64,7 +64,6 @@ static_assert(to_underlying(InfrastructureRequest::ServiceWorkersMode::None) == 
 static_assert(to_underlying(InfrastructureRequest::TraversableForUserPrompts::Client) == to_underlying(FFI::TraversableForUserPrompts::Client));
 static_assert(to_underlying(InfrastructureRequest::Priority::Auto) == to_underlying(FFI::Priority::Auto));
 static_assert(to_underlying(InfrastructureRequest::Referrer::Client) == to_underlying(FFI::ReferrerKind::Client));
-static_assert(to_underlying(ReferrerPolicy::ReferrerPolicy::UnsafeURL) == to_underlying(FFI::ReferrerPolicy::UnsafeUrl));
 static_assert(to_underlying(HTTP::CacheMode::OnlyIfCached) == 5);
 
 static Vector<URL::URL> url_list_from(ReadonlySpan<URL::FFI::RustUrl> rust_urls)
@@ -125,7 +124,7 @@ InfrastructureRequest* web_fetch_request_materialize(FfiRequest const* ffi_reque
     } else {
         request->set_referrer(static_cast<InfrastructureRequest::Referrer>(from.referrer));
     }
-    request->set_referrer_policy(static_cast<ReferrerPolicy::ReferrerPolicy>(from.referrer_policy));
+    request->set_referrer_policy(from.referrer_policy);
     request->set_mode(static_cast<InfrastructureRequest::Mode>(from.mode));
     request->set_use_cors_preflight(from.use_cors_preflight);
     request->set_credentials_mode(static_cast<InfrastructureRequest::CredentialsMode>(from.credentials_mode));
@@ -225,7 +224,7 @@ void web_fetch_request_describe(InfrastructureRequest const* request, void* cont
                 .top_level_navigation_initiator_origin = ffi_top_level_navigation_initiator_origin,
                 .referrer = referrer_url ? FFI::ReferrerKind::Url : static_cast<FFI::ReferrerKind>(from.referrer().get<InfrastructureRequest::Referrer>()),
                 .referrer_url = rust_referrer_url.has_value() ? &*rust_referrer_url : nullptr,
-                .referrer_policy = static_cast<FFI::ReferrerPolicy>(from.referrer_policy()),
+                .referrer_policy = from.referrer_policy(),
                 .mode = static_cast<FFI::Mode>(from.mode()),
                 .use_cors_preflight = from.use_cors_preflight(),
                 .credentials_mode = static_cast<FFI::CredentialsMode>(from.credentials_mode()),
