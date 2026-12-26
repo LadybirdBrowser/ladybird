@@ -225,7 +225,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         //               the others check it themselves. That also covers shapes the probe has yet to see.
         let snapshot = self.snapshot;
         let caches = &snapshot[self.function.executable.property_caches];
-        let inlined_frame_bytes = calls.and_then(|(_, base)| self.native_accessor_inlined_frame_bytes(&[base]));
+        let inlined_frame_bytes = calls.and_then(|(_, base)| self.accessor_inlined_frame_bytes(&[base]));
         let mut listed = ZoneVec::new_in(self.graph.zone);
         let mut called = ZoneVec::new_in(self.work);
         if let Some(cache) = caches.get(cache as usize) {

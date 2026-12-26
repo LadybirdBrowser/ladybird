@@ -1318,6 +1318,7 @@ pub(crate) mod property_access {
                 intrinsic: None,
                 inline_executable: None,
                 native: Some(target),
+                direct_call: None,
             });
             entry
         };
@@ -2068,6 +2069,7 @@ pub(crate) mod inlining {
                     intrinsic: None,
                     inline_executable: Some(1),
                     native: None,
+                    direct_call: None,
                 }),
                 holds_accessor: true,
                 ..own(PropertyCacheEntryType::GetOwnProperty, 0x100 + 0x100 * index as u64, 0)
@@ -2111,6 +2113,52 @@ pub(crate) mod inlining {
     }
 
     #[test]
+    fn accessors_that_are_not_inlined_are_called_directly() {
+        use super::property_access::{add_caches, cache, get_by_id, own};
+        use crate::snapshot::{AccessorFunctionSnapshot, PropertyCacheEntrySnapshot, PropertyCacheEntryType};
+        let program = assemble(|_| vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
+        let dump_getters = |getters: &[u64]| {
+            let entries = (1..).zip(getters).map(|(index, getter)| {
+                let getter = CellId::from_address(*getter);
+                PropertyCacheEntrySnapshot {
+                    accessor_function: Some(AccessorFunctionSnapshot {
+                        function: getter,
+                        intrinsic: None,
+                        inline_executable: None,
+                        native: None,
+                        direct_call: Some(DirectCallTarget {
+                            function: InlinedFunctionSnapshot {
+                                function: getter,
+                                ..function(true, true)
+                            },
+                            executable: CellId::from_address(0x7000),
+                            entry: 0x7100,
+                            registers_and_locals_count: 10,
+                            registers_and_locals_and_constants_count: 12,
+                            function_fields: crate::snapshot::FunctionFrameFields::default(),
+                            environment: None,
+                            closures: false,
+                        }),
+                    }),
+                    holds_accessor: true,
+                    ..own(PropertyCacheEntryType::GetOwnProperty, 0x100 * index, 0)
+                }
+            });
+            let mut snapshot = snapshot_with_callee(&program, &program, function(true, true));
+            snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache(entries.collect())]);
+            dump(&optimized_graph(&snapshot), &test_layout())
+        };
+
+        // Shapes that share a getter share its call, and others switch between theirs.
+        for (getters, calls) in [([0x9000, 0x9000], 1), ([0x9000, 0x9100], 2)] {
+            let text = dump_getters(&getters);
+            assert_eq!(text.matches("CheckAccessorFunction").count(), calls, "{text}");
+            assert_eq!(text.matches("CallDirect @0").count(), calls, "{text}");
+            assert!(!text.contains("ProbePropertyCache"), "{text}");
+        }
+    }
+
+    #[test]
     fn inlined_legacy_arguments_use_eligibility_but_keep_closures_conservative() {
         use super::property_access::{add_caches, cache, get_by_id, own};
         use crate::snapshot::{AccessorFunctionSnapshot, PropertyCacheEntrySnapshot, PropertyCacheEntryType};
@@ -2137,6 +2185,7 @@ pub(crate) mod inlining {
                         intrinsic: None,
                         inline_executable: Some(1),
                         native: None,
+                        direct_call: None,
                     }),
                     holds_accessor: true,
                     ..own(PropertyCacheEntryType::GetOwnProperty, 0x100 + index * 0x100, 0)

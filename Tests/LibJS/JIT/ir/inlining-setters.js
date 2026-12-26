@@ -1,4 +1,4 @@
-// Stores inline the setters they call, and check nothing for setters that cannot be inlined.
+// Stores inline the setters they call, and call setters that cannot be inlined directly.
 
 class Box {
     stored = 0;
@@ -85,8 +85,9 @@ jit.compile(setCatcher);
 
 // CHECK-FUNCTION: setCatcher
 // CHECK-PASS: graph building
-// CHECK-NOT: Check{{Shape|Accessor}}
-// CHECK: CallSlowPath PutById
+// CHECK: CheckAccessorFunction
+// CHECK: CallDirect
+// CHECK-NOT: CallSlowPath PutById
 
 function setSeveralCatchers(o, v) {
     o.value = v;
@@ -100,8 +101,9 @@ jit.compile(setSeveralCatchers);
 
 // CHECK-FUNCTION: setSeveralCatchers
 // CHECK-PASS: graph building
-// CHECK-NOT: {{ShapeSwitch|CheckAccessorFunction}}
-// CHECK: CallSlowPath PutById
+// CHECK: ShapeSwitch
+// CHECK-COUNT-2: CallDirect
+// CHECK-NOT: CallSlowPath PutById
 
 function setBoxOrCatcher(o, v) {
     o.value = v;
@@ -116,5 +118,6 @@ jit.compile(setBoxOrCatcher);
 // CHECK-FUNCTION: setBoxOrCatcher
 // CHECK-PASS: graph building
 // CHECK: ShapeSwitch
-// CHECK-COUNT-1: CheckAccessorFunction
-// CHECK-COUNT-1: CallSlowPath PutById
+// CHECK-COUNT-2: CheckAccessorFunction
+// CHECK-COUNT-1: CallDirect
+// CHECK-NOT: CallSlowPath PutById

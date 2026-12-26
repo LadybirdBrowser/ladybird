@@ -2012,6 +2012,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if let Some(flow) = self.try_inline_getter(dst, base, cache)? {
                     return Ok(Some(flow));
                 }
+                if self.try_build_direct_accessor_call(dst, base, None, cache)? {
+                    return Ok(Some(Flow::Continue));
+                }
                 if let Some(flow) = self.try_inline_polymorphic_accessor(instruction, dst, base, None, cache)? {
                     return Ok(Some(flow));
                 }
@@ -2041,6 +2044,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
                 // NB: A setter's result goes where nothing reads it.
                 let dst = Operand::from_raw(ACCUMULATOR_REGISTER);
+                if self.try_build_direct_accessor_call(dst, base, Some(src), cache)? {
+                    return Ok(Some(Flow::Continue));
+                }
                 if let Some(flow) = self.try_inline_polymorphic_accessor(instruction, dst, base, Some(src), cache)? {
                     return Ok(Some(flow));
                 }

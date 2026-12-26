@@ -41,6 +41,7 @@ use crate::asm::NewCell;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
 use crate::asm::StoreAddress;
+use crate::bytecode::ACCUMULATOR_REGISTER;
 use crate::bytecode::DecodedInstruction;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
@@ -121,6 +122,11 @@ struct JsCall<'a> {
     /// The registers of the operands that are no constants, for a
     /// `CallDirect` node that has its operands as inputs.
     input_registers: Option<RegisterList<Gpr>>,
+    /// Whether the call is of the function of an accessor, by a property
+    /// access: checks before it established that it calls the target, with
+    /// an object as the `this` value, so it takes no slow path. Its operands
+    /// are only in its inputs.
+    is_accessor_call: bool,
     site: Option<InlinedCallSite>,
     callee_operand: CallOperand,
     this_operand: CallOperand,
@@ -716,6 +722,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// embed), the call is made like `Function.prototype.call` does if the
     /// callee is it: the `this` value is called with the first argument as
     /// its `this` and the other arguments.
+    ///
+    /// A `CallDirect` node of a `GetById` or `PutById` calls the function of
+    /// an accessor (see `JsCall::is_accessor_call`).
     pub(super) fn emit_js_call(
         &mut self,
         executable: u32,
@@ -726,15 +735,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
         let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
-        let Instruction::Call {
-            dst,
-            callee,
-            this_value,
-            arguments,
-            ..
-        } = decoded.instruction
-        else {
-            return Err(invalid("direct call of a non-Call instruction"));
+        let (dst, callee, this_value, arguments, is_accessor_call) = match decoded.instruction {
+            Instruction::Call {
+                dst,
+                callee,
+                this_value,
+                arguments,
+                ..
+            } => (dst, callee, this_value, arguments, false),
+            Instruction::GetById { dst, base, .. } if target.is_some() => {
+                (dst, Operand::from_raw(Operand::INVALID), base, &[][..], true)
+            }
+            // NB: A setter's result goes where nothing reads it.
+            Instruction::PutById { base, .. } if target.is_some() => {
+                let dst = Operand::from_raw(ACCUMULATOR_REGISTER);
+                (dst, Operand::from_raw(Operand::INVALID), base, &[][..], true)
+            }
+            _ => return Err(invalid("direct call of another instruction")),
         };
         let runtime = self.runtime;
         if call_function.is_some() && (target.is_some() || runtime.dynamic_calls.call_stub == 0) {
@@ -761,7 +778,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 // NB: Calls take `this` even where their target does not
                 //     read it, for their slow paths.
                 argument_operands.extend_from_slice(&inputs[2..]);
-                if argument_operands.len() != arguments.len() {
+                if argument_operands.len() != arguments.len() && !is_accessor_call {
                     return Err(invalid("direct call with the wrong number of inputs"));
                 }
                 let temps = [self.temp(node, 0), self.temp(node, 1), self.temp(node, 2)];
@@ -815,6 +832,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             this_value,
             arguments,
             input_registers,
+            is_accessor_call,
             site,
             callee_operand,
             this_operand,
@@ -852,6 +870,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             return result;
         };
         self.emit_direct_call_frame(&mut call, target)?;
+        if is_accessor_call && (call.input_registers.is_none() || call.dynamic_call.is_some() || call.slow.is_some()) {
+            return Err(invalid("accessor call with a slow path"));
+        }
         let not_returned = self.emit_direct_call_entry(&call, target, target_node)?;
         let returned = self.masm.new_label();
         self.masm.bind(returned);
@@ -964,7 +985,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // primitives). `aux` holds it until it is stored.
         if function.uses_this {
             self.load_call_operand(aux, this_operand)?;
-            if !function.strict {
+            if !function.strict && !call.is_accessor_call {
                 let slow = *call.slow.get_or_insert_with(|| self.masm.new_label());
                 let bound = self.masm.new_label();
                 self.branch_on_tag(Condition::Equal, aux, value::OBJECT_TAG, temp, bound);
