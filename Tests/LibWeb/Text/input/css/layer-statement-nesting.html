@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+
+        function describe(rule) {
+            if (rule.style)
+                return rule.style.color;
+            return rule.constructor.name;
+        }
+
+        for (const group of [
+            "@media all",
+            "@supports (display: block)",
+            "@container (width > 0px)",
+            "@starting-style",
+            "@layer outer",
+            "@scope",
+        ]) {
+            for (const layer of ["@layer alpha;", "@layer alpha, beta;", "@layer alpha {}"]) {
+                sheet.replaceSync(`div { ${group} { color: green; ${layer} color: blue; } }`);
+                const rules = sheet.cssRules[0].cssRules[0].cssRules;
+                println(`${group} with ${layer} -> ${Array.from(rules, describe).join(", ")}`);
+            }
+        }
+
+        sheet.replaceSync("@media all { @layer outside; div { @layer inside; color: red } }");
+        const media = sheet.cssRules[0];
+        println(`outside: ${Array.from(media.cssRules, describe).join(", ")}`);
+    });
+</script>
