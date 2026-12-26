@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const value of [
+            "20px hanging each-line",
+            "20px each-line hanging",
+            "hanging 20% each-line",
+            "each-line hanging 5px",
+            "each-line 1px",
+            "hanging 1px",
+        ]) {
+            target.style.textIndent = value;
+            println(`${value}: ${target.style.textIndent}, computed ${getComputedStyle(target).textIndent}`);
+        }
+    });
+</script>

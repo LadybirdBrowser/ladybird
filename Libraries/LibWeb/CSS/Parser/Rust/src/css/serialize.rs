@@ -576,11 +576,11 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             each_line,
         } => {
             serialize_style_value(sink, length_percentage.data(), mode);
-            if *each_line {
-                sink.push_ascii(" each-line");
-            }
             if *hanging {
                 sink.push_ascii(" hanging");
+            }
+            if *each_line {
+                sink.push_ascii(" each-line");
             }
         }
         StyleValueData::OverflowClipMargin {
