@@ -812,7 +812,8 @@ impl core::fmt::Display for CodeDump<'_> {
 /// the result is not live into the branch's target for failure: the branch,
 /// that target and the target for success. The probe branches to the target
 /// for failure itself, without producing a value, and the branch only
-/// continues at the target for success.
+/// continues at the target for success. The result of a store, which is
+/// whether it stored, is not live into that target either.
 fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) -> Option<(NodeId, BlockId, BlockId)> {
     let data = graph.block(block);
     let probe = *data.body.last()?;
@@ -844,7 +845,7 @@ fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) ->
                 if_true,
                 if_false,
             },
-        ) => (*if_false, *if_true),
+        ) if !allocation.is_live_in(*if_true, probe) => (*if_false, *if_true),
         _ => return None,
     };
     (!allocation.is_live_in(failure, probe)).then_some((control, failure, success))

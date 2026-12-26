@@ -722,9 +722,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             });
         }
         self.masm.bind(stored);
-        self.masm.move_imm32(output, 1);
-        self.bind_probe_failure(output, 0, failure, done);
+        self.finish_store_probe(output, failure, done);
         Ok(())
+    }
+
+    /// Branches to `miss` unless the entry in register `entry`, laid out like
+    /// `fields` says, is an `AddOwnProperty` entry.
+    pub(super) fn branch_unless_entry_adds_property(&mut self, entry: Gpr, fields: &AdditionEntryFields, miss: Label) {
+        self.masm.branch32_memory_imm(
+            Condition::NotEqual,
+            &Address::new(entry, fields.entry_type),
+            self.runtime.layout.property_lookup_cache_entry_type_add_own_property as i32,
+            miss,
+        );
     }
 
     /// Adds the property of the `AddOwnProperty` entry in `registers.entry`,
@@ -748,12 +758,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let offsets = self.runtime.offsets;
         let &CacheRegisters { object, shape, entry } = registers;
 
-        self.masm.branch32_memory_imm(
-            Condition::NotEqual,
-            &Address::new(entry, fields.entry_type),
-            layout.property_lookup_cache_entry_type_add_own_property as i32,
-            miss,
-        );
         // Objects that may cache property additions, without a magical length
         // (whose additions depend on the key).
         let flags = layout.object_flag_may_interfere

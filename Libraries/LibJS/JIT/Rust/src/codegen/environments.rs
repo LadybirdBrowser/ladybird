@@ -203,8 +203,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_imm(Condition::Equal, object, value::EMPTY as i64, slow);
         self.store_value_in_cell(&binding, source);
         self.masm.bind(stored);
-        self.masm.move_imm32(output, 1);
-        self.bind_probe_failure(output, 0, failure, done);
+        self.finish_store_probe(output, failure, done);
         Ok(())
     }
 }

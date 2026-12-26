@@ -163,6 +163,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             new_shape: layout.keyed_lookup_cache_new_shape as i32,
             property_offset: layout.keyed_lookup_cache_property_offset as i32,
         };
+        self.branch_unless_entry_adds_property(entry, &fields, miss);
         self.emit_add_own_property(node, &registers, fields, source, storage, miss);
         self.masm.jump(done);
     }
@@ -340,6 +341,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(fail);
         self.masm.move_imm64(output, value);
         self.masm.bind(done);
+    }
+
+    /// Ends the probe of a store that is done, whose result is whether it
+    /// stored. No code reads the result if a branch fused with the probe.
+    pub(in crate::codegen) fn finish_store_probe(&mut self, output: Gpr, failure: (Label, bool), done: Label) {
+        let (_, fused) = failure;
+        if !fused {
+            self.masm.move_imm32(output, 1);
+        }
+        self.bind_probe_failure(output, 0, failure, done);
     }
 
     /// Ends a `ProbeHasProperty` that knows its answer: goes where a branch on
@@ -566,8 +577,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let key = self.key_name(node, 1);
         self.emit_keyed_store_cache_put(node, key, source, registers, storage, fail, stored);
         self.masm.bind(stored);
-        self.masm.move_imm32(output, 1);
-        self.bind_probe_failure(output, 0, failure, done);
+        self.finish_store_probe(output, failure, done);
         Ok(())
     }
 
@@ -602,9 +612,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.probe_cache_entry(&registers, executable, cache, key, fail)?;
         self.branch_if_inherited_entry(registers.entry, fail);
         let fields = self.site_addition_entry_fields();
+        self.branch_unless_entry_adds_property(registers.entry, &fields, fail);
         self.emit_add_own_property(node, &registers, fields, source, storage, fail);
-        self.masm.move_imm32(output, 1);
-        self.bind_probe_failure(output, 0, failure, done);
+        self.finish_store_probe(output, failure, done);
         Ok(())
     }
 
