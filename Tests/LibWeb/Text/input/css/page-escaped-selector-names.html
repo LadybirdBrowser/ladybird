@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        const reparsed = new CSSStyleSheet();
+        for (const name of ["book.chapter", "first page", "a,b", "a:left", "1st", "雪"]) {
+            const escaped = CSS.escape(name);
+            sheet.replaceSync(`@page ${escaped}:left { margin-top: 5px; }`);
+            const rule = sheet.cssRules[0];
+            println(rule.selectorText);
+            reparsed.replaceSync(rule.cssText);
+            println(reparsed.cssRules[0]?.selectorText);
+            rule.selectorText = `${escaped}:right`;
+            println(rule.selectorText);
+        }
+    });
+</script>
