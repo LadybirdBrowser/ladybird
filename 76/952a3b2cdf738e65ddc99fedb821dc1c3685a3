@@ -1,0 +1,24 @@
+Ladybird measures intrinsic grid columns without asking for an
+intrinsic row limit. Blink sizes the rows for dependent columns in
+GridLayoutAlgorithm::ComputeMinMaxSizes(). Gecko sizes tracks under
+a sizing constraint in nsGridContainerFrame::ComputeIntrinsicISize().
+WebKit uses RenderGrid::computeTrackSizesForIndefiniteSize() from
+computeIntrinsicLogicalWidths().
+
+For a replaced item, the cyclic percentage in its maximum size
+resolves against zero for its min-content contribution and acts as
+the initial value for its max-content contribution. Those rules
+apply to the item while measuring the grid, before the percentage
+can resolve against its grid area.
+https://drafts.csswg.org/css-sizing-3/#cyclic-percentage-contribution
+https://drafts.csswg.org/css-grid-2/#intrinsic-sizes
+
+Chrome 159.0.8154.113, Firefox 162.0.2 and WebKit 26.5 sized the
+grid at 300x75 and the canvas at 150x75 in horizontal-tb, both
+vertical modes and both sideways modes.
+
+The block and flex controls finished with the same 300x150 canvas
+in all four engines, but Ladybird gave their containers 75px of
+height instead of 150px. With calc-size(max-content, size + 5px)
+on both minima, the vertical grids measured 305x81 in Ladybird
+and 305x80 in Chrome. Only Ladybird accepted fit-content(90px).
