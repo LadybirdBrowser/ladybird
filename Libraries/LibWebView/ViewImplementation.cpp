@@ -6,6 +6,7 @@
 
 #include <AK/AllOf.h>
 #include <AK/AnyOf.h>
+#include <AK/Base64.h>
 #include <AK/Debug.h>
 #include <AK/Error.h>
 #include <AK/Find.h>
@@ -645,6 +646,7 @@ void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optio
     if (cause == Web::HTML::FaviconChangeCause::Page && shows_background_activity() && !have_same_pixels(m_favicon.ptr(), new_favicon))
         m_changed_favicon_while_hidden = true;
     m_favicon = new_favicon;
+    m_encoded_resource_favicon.clear();
     if (!new_favicon)
         m_favicon_url.clear();
     else if (icon_url.has_value())
@@ -652,6 +654,30 @@ void ViewImplementation::set_favicon(Optional<Gfx::Bitmap const&> favicon, Optio
     if (on_favicon_change)
         on_favicon_change(favicon, icon_url);
     ExtensionTabs::view_did_change(*this);
+}
+
+ByteString ViewImplementation::favicon_url_for_extensions() const
+{
+    if (!m_favicon || !m_favicon_url.has_value())
+        return {};
+    if (m_favicon_url->scheme() != "resource"sv)
+        return m_favicon_url->serialize().to_byte_string();
+
+    // Extensions such as Tab Center Reborn display the icon in an <img>. They cannot load
+    // a browser resource, so give them the pixels we already have for the tab strip. Encode
+    // the small built-in icons once, only when an extension needs them.
+    if (!m_encoded_resource_favicon.has_value()) {
+        if (m_favicon->width() > 256 || m_favicon->height() > 256)
+            return {};
+        auto png = Gfx::PNGWriter::encode(*m_favicon);
+        if (png.is_error())
+            return {};
+        auto data = encode_base64(png.value().bytes());
+        if (data.is_error())
+            return {};
+        m_encoded_resource_favicon = ByteString::formatted("data:image/png;base64,{}", data.value());
+    }
+    return *m_encoded_resource_favicon;
 }
 
 // The tab is displayed in a process of its own, whose page starts from a document standing in for the entry of the

@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const icon = await server.createEcho("GET", `/${uniqueID()}.svg`, {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
+        });
+        const page = await server.createEcho("GET", `/${uniqueID()}.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!doctype html><link rel="icon" href="${icon}"><title>Website</title>`,
+        });
+        // The new tab page must use the browser's own icon.
+        await server.withLock("extension-new-tab", async () => {
+            const { id, uuid } = JSON.parse(await internals.loadTestExtension("tab-icons"));
+            try {
+                const frame = document.createElement("iframe");
+                const results = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+                frame.onload = () => frame.contentWindow.postMessage({ page, icon }, "*");
+                frame.src = `moz-extension://${uuid}/observer.html`;
+                document.body.appendChild(frame);
+                for (const line of await results) println(line);
+            } finally {
+                await internals.unloadExtension(id);
+            }
+        });
+    });
+</script>

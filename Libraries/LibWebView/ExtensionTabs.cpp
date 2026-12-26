@@ -205,11 +205,10 @@ static ExtensionTabSharingState sharing_state_of(ViewImplementation const& view)
 
 static TabState state_of(ViewImplementation const& view)
 {
-    auto const& favicon_url = view.favicon_url();
     return {
         .url = view.deferred_first_load().value_or(view.url()).serialize().to_byte_string(),
         .title = view.title().to_utf8().to_byte_string(),
-        .favicon_url = favicon_url.has_value() ? favicon_url->serialize().to_byte_string() : ByteString {},
+        .favicon_url = view.favicon_url_for_extensions(),
         .loading = view.is_loading(),
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),

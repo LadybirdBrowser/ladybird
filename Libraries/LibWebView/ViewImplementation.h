@@ -254,8 +254,7 @@ public:
     Utf16String const& title() const { return m_title; }
 
     void set_favicon(Badge<WebContentPage>, Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url, Web::HTML::FaviconChangeCause cause) { set_favicon(favicon, icon_url, cause); }
-    // The URL of the favicon, if the page has one that came from a URL.
-    Optional<URL::URL> const& favicon_url() const { return m_favicon_url; }
+    ByteString favicon_url_for_extensions() const;
 
     String const& handle() const { return m_window_handle; }
 
@@ -1641,6 +1640,7 @@ protected:
     bool m_changed_favicon_while_hidden { false };
     RefPtr<Gfx::Bitmap const> m_favicon;
     Optional<URL::URL> m_favicon_url;
+    mutable Optional<ByteString> m_encoded_resource_favicon;
     bool m_pinned { false };
     bool m_auto_discardable { true };
     // NB: The current tab of a minimized window is hidden, but the user sees it again as soon as they bring the window
