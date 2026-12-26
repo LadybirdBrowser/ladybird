@@ -1,0 +1,10 @@
+"a@example.com,,b@example.com" typeMismatch=true valid=false
+"" typeMismatch=false valid=true
+"" typeMismatch=false valid=true
+"," typeMismatch=true valid=false
+",a@b" typeMismatch=true valid=false
+"a@b," typeMismatch=true valid=false
+"a@b,," typeMismatch=true valid=false
+"a@b" typeMismatch=false valid=true
+"a@b,c@d" typeMismatch=false valid=true
+"a@b,missing" typeMismatch=true valid=false

@@ -831,12 +831,15 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type%3Demail)%3Asuffering-from-a-type-mismatch
         INPUT_TYPE_STATE_EMAIL => {
             let value = value(input);
+            if value.is_empty() {
+                return false;
+            }
             let value = value.to_utf16();
 
             // When the multiple attribute is not specified on the element: While the value of the element is neither
             // the empty string nor a single valid email address, the element is suffering from a type mismatch.
             if !input_has_attribute(main_thread, input, ak::fly_string_raw!("multiple")) {
-                return !value.is_empty() && !is_valid_email_address(&value);
+                return !is_valid_email_address(&value);
             }
 
             // When the multiple attribute is specified on the element: While the value of the element is not a valid
@@ -845,10 +848,8 @@ pub(crate) fn suffering_from_a_type_mismatch(main_thread: &mut MainThread<'_>, i
             // A valid email address list is a set of comma-separated tokens, where each token is itself a valid email
             // address. To obtain the list of tokens from a valid email address list, an implementation must split the
             // string on commas.
-            // NB: Empty tokens are skipped, as AK's splitting has it.
             !value
                 .split(|&code_unit| code_unit == u16::from(b','))
-                .filter(|address| !address.is_empty())
                 .all(is_valid_email_address)
         }
 
