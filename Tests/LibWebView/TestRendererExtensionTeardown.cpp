@@ -94,7 +94,7 @@ TEST_CASE(extension_teardown_is_scoped_to_the_hosting_page)
     Messages::WebContentClient::DidSendExtensionApiRequest request { extension_page.id(), frame.document_id, {}, "runtime"_string, "connect"_string, "[]"_string };
     request.set_reply_poster(move(poster));
     WebView::ExtensionAPIReply reply { request, Messages::WebContentClient::DidSendExtensionApiRequestResponse::static_encode };
-    WebView::ExtensionPorts::connect(*extension, { extension_page, frame.document_id, {} }, sender_json, reply, "\"port\""_string);
+    WebView::ExtensionPorts::connect(*extension, { extension_page, frame.document_id, {} }, sender_json, move(reply), "\"port\""_string);
     VERIFY(Test::spin_until([&] { return title == "connected"sv; }));
 
     stub_of(other_view->page()).did_destroy_child_frame(other_view->page().id(), frame.frame_id, {});

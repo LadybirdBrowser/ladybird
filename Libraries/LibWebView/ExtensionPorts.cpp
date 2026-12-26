@@ -11,6 +11,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionNativeApplication.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -39,6 +40,12 @@ struct Port {
     bool has_receiver { false };
     // The application at the other end of a port that runtime.connectNative() opened, which has no receivers.
     OwnPtr<ExtensionNativeApplication> native_application;
+    // What opens the port once the background page of the extension has started. Until then, it has no receivers.
+    struct Opening {
+        ExtensionAPIReply reply;
+        NonnullOwnPtr<ExtensionBackgroundPage::HeldArguments> event_arguments_tail;
+    };
+    Optional<Opening> waiting_opening {};
 };
 
 static HashMap<u64, Port>& ports()
@@ -92,9 +99,8 @@ static ErrorOr<void, String> check_port_limits(Extension const& extension, PortE
 }
 
 // Gives the port its ID, which the opener learns first, and tells the receivers of it.
-static void open(Extension const& extension, PortEnd opener, ExtensionAPIReply const& reply, Vector<PortEnd> receivers, StringView event_arguments_tail)
+static void open(Extension const& extension, u64 port_id, PortEnd opener, ExtensionAPIReply const& reply, Vector<PortEnd> receivers, StringView event_arguments_tail)
 {
-    auto port_id = Extension::allocate_event_token();
     reply({}, String::number(port_id));
     if (receivers.is_empty()) {
         tell_of_disconnect(opener, port_id, Extension::no_message_receiver_error);
@@ -111,19 +117,56 @@ static void open(Extension const& extension, PortEnd opener, ExtensionAPIReply c
     ports().set(port_id, move(port));
 }
 
-void connect(Extension const& extension, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, String const& name_json)
+static Vector<PortEnd> extension_pages_for_port_of(Extension const& extension, PortEnd const& opener)
 {
-    if (auto result = check_port_limits(extension, opener); result.is_error()) {
-        reply(result.release_error(), {});
-        return;
-    }
     Vector<PortEnd> receivers;
     WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         if (document_id == opener.document_id && !opener.content_script_extension_uuid.has_value())
             return;
         receivers.append({ page, document_id, {} });
     });
-    open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", name_json, sender_json)));
+    return receivers;
+}
+
+void connect(Extension& extension, PortEnd opener, String const& sender_json, ExtensionAPIReply reply, String const& name_json)
+{
+    if (auto result = check_port_limits(extension, opener); result.is_error()) {
+        reply(result.release_error(), {});
+        return;
+    }
+    auto port_id = Extension::allocate_event_token();
+    auto event_arguments_tail = MUST(String::formatted("{},{}", name_json, sender_json));
+    auto* background_page = ExtensionBackgroundPage::page_holding_messages_of(extension, opener.document_id);
+    if (!background_page) {
+        auto receivers = extension_pages_for_port_of(extension, opener);
+        open(extension, port_id, move(opener), reply, move(receivers), event_arguments_tail);
+        return;
+    }
+    auto held_arguments_tail = background_page->hold_arguments(move(event_arguments_tail));
+    if (held_arguments_tail.is_error()) {
+        reply(held_arguments_tail.release_error(), {});
+        return;
+    }
+    ports().set(port_id, Port { extension.uuid(), move(opener), {}, false, {}, Port::Opening { move(reply), held_arguments_tail.release_value() } });
+    background_page->message_or_port_waits_for_start();
+}
+
+void for_each_port_waiting_for_background_page(String const& extension_uuid, Function<void(u64 port_id)> const& callback)
+{
+    for (auto const& [port_id, port] : ports()) {
+        if (port.waiting_opening.has_value() && port.extension_uuid == extension_uuid)
+            callback(port_id);
+    }
+}
+
+void open_waiting_port(Extension const& extension, u64 port_id)
+{
+    auto it = ports().find(port_id);
+    if (it == ports().end() || !it->value.waiting_opening.has_value())
+        return;
+    auto port = ports().take(port_id).release_value();
+    auto receivers = extension_pages_for_port_of(extension, port.opener);
+    open(extension, port_id, move(port.opener), port.waiting_opening->reply, move(receivers), port.waiting_opening->event_arguments_tail->json());
 }
 
 void connect_to_tab(Extension const& extension, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, CanonicalTraversable const& traversable, ExtensionTabsAction const& action)
@@ -136,7 +179,7 @@ void connect_to_tab(Extension const& extension, PortEnd opener, String const& se
     ExtensionContentScripts::for_each_message_target(extension, opener.document_id, traversable, action, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id, Optional<String> context_id) {
         receivers.append({ page, document_id, move(context_id) });
     });
-    open(extension, move(opener), reply, move(receivers), MUST(String::formatted("{},{}", action.string, sender_json)));
+    open(extension, Extension::allocate_event_token(), move(opener), reply, move(receivers), MUST(String::formatted("{},{}", action.string, sender_json)));
 }
 
 static void close_native_port(u64 port_id, Optional<StringView> error)
@@ -309,6 +352,8 @@ void extension_did_unload(String const& extension_uuid)
     ports().remove_all_matching([&](u64 port_id, Port const& port) {
         if (port.extension_uuid != extension_uuid)
             return false;
+        if (port.waiting_opening.has_value())
+            port.waiting_opening->reply({}, String::number(port_id));
         tell_of_disconnect(port.opener, port_id);
         for (auto const& receiver : port.receivers)
             tell_of_disconnect(receiver.end, port_id);

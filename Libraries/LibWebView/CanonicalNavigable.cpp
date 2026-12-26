@@ -1928,6 +1928,17 @@ void CanonicalNavigable::document_completely_finished_loading(CanonicalDocument&
     tell_extensions_of_completion(*this, document);
 }
 
+static void tell_extensions_of_dom_content_loaded(CanonicalNavigable const& navigable)
+{
+    ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(navigable);
+    if (!navigable.is_top_level_traversable())
+        return;
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (auto* background_page = extension->background_page())
+            background_page->top_level_document_did_dispatch_dom_content_loaded(navigable);
+    }
+}
+
 void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocument& document)
 {
     // NB: A document that document.open() replaced the contents of fires DOMContentLoaded again, which extensions are
@@ -1938,13 +1949,7 @@ void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocum
     document.set_has_dispatched_dom_content_loaded();
     if (&document != &active_document())
         return;
-    ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
-    if (is_top_level_traversable()) {
-        for (auto const& extension : Application::extension_registry().extensions()) {
-            if (auto* background_page = extension->background_page())
-                background_page->top_level_document_did_dispatch_dom_content_loaded(*this);
-        }
-    }
+    tell_extensions_of_dom_content_loaded(*this);
 }
 
 void CanonicalNavigable::send_completely_finished_loading_to_container() const
@@ -2088,7 +2093,7 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     auto commit = document != previous_document ? ExtensionWebNavigation::Commit::NewDocument : ExtensionWebNavigation::Commit::Traversal;
     ExtensionWebNavigation::navigation_did_commit(*this, previous_url, commit, { .navigation_type = transition.type, .loader = transition.loader.ptr() });
     if (document != previous_document && document->has_dispatched_dom_content_loaded())
-        ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
+        tell_extensions_of_dom_content_loaded(*this);
     if (document != previous_document && document->is_completely_loaded())
         tell_extensions_of_completion(*this, *document);
 

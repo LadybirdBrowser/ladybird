@@ -1,0 +1,29 @@
+restart: ""
+answers before the start: 0
+start: ""
+page, message 1: answer to message 1
+page, port 1: answer to port 1
+page, message 2: answer to message 2
+page, port 2: answer to port 2
+content script, message 1: answer to message 1
+content script, port 1: answer to port 1
+content script, message 2: answer to message 2
+content script, port 2: answer to port 2
+received: gone message 1
+received: gone message 2
+received: page message 1
+received: page port 1
+received: page message 2
+received: page port 2
+received: content script message 1
+received: content script port 1
+received: content script message 2
+received: content script port 2
+restart: ""
+start: ""
+stopped, message 1: answer to message 1
+stopped, port 1: answer to port 1
+stopped, message 2: answer to message 2
+stopped, port 2: answer to port 2
+restart: ""
+unload before the start: ""
