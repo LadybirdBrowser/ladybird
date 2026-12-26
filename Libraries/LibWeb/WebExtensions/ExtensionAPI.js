@@ -2186,8 +2186,17 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getMessage
-    function getMessage(messageName, substitutions) {
-        const name = call(StringPrototypeToLowerCase, StringConstructor(messageName));
+    function getMessage(messageName, substitutions, options) {
+        if (typeof messageName !== "string" || arguments.length > 3)
+            throw new TypeErrorConstructor("Incorrect argument types for i18n.getMessage.");
+        let escapeLt;
+        if (options != null) {
+            queryObject([options], "i18n.getMessage", ["escapeLt"], "options");
+            escapeLt = options.escapeLt;
+            if (escapeLt != null && typeof escapeLt !== "boolean")
+                throw new TypeErrorConstructor("escapeLt is not a boolean");
+        }
+        const name = call(StringPrototypeToLowerCase, messageName);
         const message = call(MapPrototypeGet, messages, name);
         if (message === undefined) return "";
         let list = [];
@@ -2199,7 +2208,9 @@
         let i = 0;
         while (i < message.length) {
             if (message[i] !== "$" || i + 1 === message.length) {
-                result += message[i++];
+                // Chrome's escapeLt applies to the message itself, leaving substitutions untouched.
+                result += escapeLt && message[i] === "<" ? "&lt;" : message[i];
+                ++i;
                 continue;
             }
             let end = i + 1;
