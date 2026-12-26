@@ -1,0 +1,7 @@
+Ladybird goes by the parsed number of a select element’s size
+attribute, both for its layout and for its UA styles. Chrome
+159.0.8154.113, Firefox 162.0.2, and WebKit 26.5 do the same: With
+a size of “01”, “+1”, “1.5”, or “1abc”, the element is a drop-down.
+With “02”, “2.5”, or “2abc”, it’s a list box. And with “-1”, “abc”,
+“00”, or an empty value, the size is ignored, and the element is a
+drop-down unless it has multiple.
