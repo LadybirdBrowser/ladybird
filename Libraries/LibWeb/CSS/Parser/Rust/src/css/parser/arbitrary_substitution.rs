@@ -6,16 +6,17 @@
 
 use crate::css::css_tokenizer::ParserTokenKind;
 use crate::css::parser::component_value::{ComponentKind, ComponentValue, trim_whitespace};
-use crate::css::parser::syntax::{SyntaxNode, parse_syntax_values};
+use crate::css::parser::syntax::{SyntaxNode, equals_ascii, parse_syntax_values};
 use crate::css::parser::value_parser::equals_ascii_case_insensitive;
 use std::collections::HashSet;
 
 include!(concat!(env!("OUT_DIR"), "/environment_variables_generated.rs"));
 
-pub(crate) fn environment_variable_is_known(name: &[u16]) -> bool {
+pub fn environment_variable(name: &[u16]) -> Option<(usize, &'static str)> {
     ENVIRONMENT_VARIABLES
         .iter()
-        .any(|(known_name, _, _)| equals_ascii_case_insensitive(name, known_name.as_bytes()))
+        .find(|(known_name, _, _)| equals_ascii(name, known_name.as_bytes()))
+        .map(|&(_, dimension_count, value_type)| (dimension_count, value_type))
 }
 
 pub fn single_css_wide_keyword(tokens: &[ComponentValue]) -> Option<&[u16]> {

@@ -121,7 +121,7 @@ fn is_single_syntax_component(syntax: &SyntaxNode) -> bool {
     }
 }
 
-fn equals_ascii(value: &[u16], expected: &[u8]) -> bool {
+pub(super) fn equals_ascii(value: &[u16], expected: &[u8]) -> bool {
     value.len() == expected.len()
         && value
             .iter()

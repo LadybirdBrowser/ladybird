@@ -10,7 +10,7 @@ use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser};
 use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::media_features::{MediaFeatureEnvironment, query_media_feature};
-use crate::css::parser::arbitrary_substitution::environment_variable_is_known;
+use crate::css::parser::arbitrary_substitution::environment_variable;
 use crate::css::parser::component_value::{
     ComponentKind, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
 };
@@ -1180,7 +1180,7 @@ pub(crate) fn supports_feature_matches(
         SupportsFeatureKind::FontTech => font_tech_name_is_supported(value),
         SupportsFeatureKind::FontFormat => font_format_is_supported(value),
         SupportsFeatureKind::AtRule => at_rule_is_supported(value),
-        SupportsFeatureKind::Env => environment_variable_is_known(value),
+        SupportsFeatureKind::Env => environment_variable(value).is_some(),
     }
 }
 
@@ -3526,7 +3526,7 @@ mod tests {
             (SupportsFeatureKind::FontFormat, "WOFF2"),
             (SupportsFeatureKind::FontTech, "COLOR-COLRV1"),
             (SupportsFeatureKind::AtRule, "-WEBKIT-KEYFRAMES"),
-            (SupportsFeatureKind::Env, "PREFERRED-TEXT-SCALE"),
+            (SupportsFeatureKind::Env, "preferred-text-scale"),
         ] {
             assert!(evaluate(kind, &utf16(name)), "{name}");
         }

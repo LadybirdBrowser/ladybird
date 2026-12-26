@@ -29,9 +29,9 @@ use crate::css::css_tokenizer::{CssNumberType, ParserString, ParserTokenKind, To
 use crate::css::ffi_support::{ArcRef, FfiUtf16View, OwnedArc};
 use crate::css::function_signature::FunctionSignature;
 use crate::css::parser::arbitrary_substitution::{
-    AttrSyntax, AttrSyntaxParseFailure, ENVIRONMENT_VARIABLES, arbitrary_substitution_function, arguments_are_valid,
+    AttrSyntax, AttrSyntaxParseFailure, arbitrary_substitution_function, arguments_are_valid,
     collect_arbitrary_substitution_function_presence, contains_arbitrary_substitution_function,
-    declaration_value_is_valid, parse_attr_syntax, single_css_wide_keyword,
+    declaration_value_is_valid, environment_variable, parse_attr_syntax, single_css_wide_keyword,
 };
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, ComponentValueList, ComponentValueSlice,
@@ -2522,16 +2522,13 @@ fn replace_env_function(
         return TokenResolution::Invalid;
     };
 
-    let variable = ENVIRONMENT_VARIABLES
-        .iter()
-        .find(|(known_name, _, _)| name.eq_ignore_ascii_case(known_name));
-    if let Some((_, dimension_count, value_type)) = variable
-        && *dimension_count == indices.len()
+    if let Some((dimension_count, value_type)) = environment_variable(name)
+        && dimension_count == indices.len()
     {
-        if *value_type == "<number>" {
+        if value_type == "<number>" {
             return TokenResolution::from_source(b"1");
         }
-        if *dimension_count == 0 {
+        if dimension_count == 0 {
             return TokenResolution::from_source(b"0px");
         }
         // The C++ document oracle currently exposes no viewport segments, so every

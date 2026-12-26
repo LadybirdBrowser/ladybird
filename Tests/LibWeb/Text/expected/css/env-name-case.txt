@@ -1,0 +1,4 @@
+safe-area-inset-top: used the environment variable
+Safe-area-inset-top: 17px, 23px
+SAFE-AREA-INSET-TOP: 17px, 23px
+Uppercase name supported: false

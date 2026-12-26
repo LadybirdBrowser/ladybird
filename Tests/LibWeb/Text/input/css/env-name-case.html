@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const name of ["safe-area-inset-top", "Safe-area-inset-top", "SAFE-AREA-INSET-TOP"]) {
+            target.style.cssText = `max-width: env(${name}, 17px); --size: ENV(${name}, 23px); max-height: var(--size)`;
+            const style = getComputedStyle(target);
+            if (style.maxWidth === style.maxHeight)
+                println(`${name}: used the environment variable`);
+            else
+                println(`${name}: ${style.maxWidth}, ${style.maxHeight}`);
+        }
+        println(`Uppercase name supported: ${CSS.supports("env(SAFE-AREA-INSET-TOP)")}`);
+    });
+</script>
