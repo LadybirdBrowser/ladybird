@@ -1,0 +1,10 @@
+Ladybird converts replacer items to property names before checking
+for duplicates, and keeps the first occurrence. V8 does the same in
+JsonStringifier::InitializeReplacer() with an OrderedHashSet. In
+SpiderMonkey, js::Stringify() uses idSet alongside propertyList.
+JavaScriptCore passes the names to PropertyNameArrayBuilder::add()
+in the Stringifier constructor.
+
+Chrome 159.0.8154.113, Firefox 151.0 and WebKit 26.5 all produced
+the same key order as Ladybird with duplicate strings, numbers and
+boxed values in both short and long replacer arrays.
