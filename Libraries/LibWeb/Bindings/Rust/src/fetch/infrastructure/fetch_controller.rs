@@ -31,6 +31,7 @@ unsafe extern "C" {
     fn web_fetch_controller_report_timing(controller: *mut c_void, global_settings_object: *mut c_void);
     fn web_fetch_controller_response_arrived(controller: *mut c_void) -> bool;
     fn web_fetch_controller_did_read_body_to_end(controller: *mut c_void) -> bool;
+    fn web_fetch_controller_let_go_of_request(controller: *mut c_void);
     fn web_fetch_controller_progress(controller: *mut c_void) -> FetchProgress;
     fn web_fetch_controller_retarget_for_sync_xhr(controller: *mut c_void);
 }
@@ -180,6 +181,13 @@ impl CppFetchController {
     pub(crate) fn did_read_body_to_end(&self) -> bool {
         // SAFETY: The fetch controller is live.
         unsafe { web_fetch_controller_did_read_body_to_end(self.as_ptr()) }
+    }
+
+    /// Lets go of the algorithms and of the body of the request of a fetch that the fetch engine is done with, and whose
+    /// response was processed.
+    pub(crate) fn let_go_of_request(&self) {
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_let_go_of_request(self.as_ptr()) };
     }
 
     fn progress(&self) -> FetchProgress {

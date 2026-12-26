@@ -36,6 +36,7 @@ void web_fetch_controller_set_stop_steps(FetchController*, GC::Cell*, void (*ste
 void web_fetch_controller_report_timing(FetchController*, HTML::EnvironmentSettingsObject& global_settings_object);
 bool web_fetch_controller_response_arrived(FetchController const*);
 bool web_fetch_controller_did_read_body_to_end(FetchController*);
+void web_fetch_controller_let_go_of_request(FetchController*);
 u8 web_fetch_controller_progress(FetchController const*);
 void web_fetch_controller_retarget_for_sync_xhr(FetchController*);
 
@@ -186,6 +187,18 @@ void FetchController::did_end_fetch()
     auto steps = exchange(m_fetch_ended_steps, nullptr);
     if (steps && has_nothing_to_stop())
         steps->function()();
+}
+
+void FetchController::let_go_of_request()
+{
+    VERIFY(has_nothing_to_stop());
+    m_algorithms = FetchAlgorithms::create(FetchAlgorithms::Input { m_control_block->body_intent() });
+    m_create_body_stream_steps = nullptr;
+
+    // NB: The body of a keepalive request, which is small, counts against the quota of its client until the request is
+    //     done.
+    if (!m_request->keepalive())
+        m_request->set_body({});
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
@@ -366,6 +379,11 @@ void web_fetch_controller_report_timing(FetchController* controller, HTML::Envir
 bool web_fetch_controller_did_read_body_to_end(FetchController* controller)
 {
     return controller->did_read_body_to_end();
+}
+
+void web_fetch_controller_let_go_of_request(FetchController* controller)
+{
+    controller->let_go_of_request();
 }
 
 bool web_fetch_controller_response_arrived(FetchController const* controller)

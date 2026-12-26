@@ -69,6 +69,9 @@ public:
         m_handle_fetch_cancel_steps = nullptr;
         return m_fetch_ended;
     }
+    // Lets go of the algorithms and of the body of the request, once the fetch's engine is done with it and its response
+    // was processed. The body of the response keeps the controller alive for as long as script holds it.
+    void let_go_of_request();
     // Sets the steps to run, once, when the fetch's engine is done with it, if there is nothing left to stop.
     void set_fetch_ended_steps(GC::Ref<GC::Function<void()>> steps) { m_fetch_ended_steps = steps; }
     // https://fetch.spec.whatwg.org/#fetch-controller-abort
