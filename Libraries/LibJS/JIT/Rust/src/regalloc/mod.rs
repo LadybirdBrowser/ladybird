@@ -896,6 +896,18 @@ impl<'w> Allocator<'_, 'w> {
             blocked = blocked.with(register);
             self.allocation.locations[inputs_start + index] = Location::Register(register);
         }
+        // The inputs that are in registers already stay there while the other ones get theirs.
+        for index in 0..constrained_inputs {
+            let input = node.inputs[index];
+            if let Some(register) = self.value_registers[input.index()]
+                && matches!(
+                    constraint_of(self, index),
+                    InputConstraint::Register | InputConstraint::RegisterOrConstant
+                )
+            {
+                blocked = blocked.with(register);
+            }
+        }
         for index in 0..constrained_inputs {
             let input = node.inputs[index];
             let constraint = constraint_of(self, index);
