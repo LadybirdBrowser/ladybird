@@ -54,6 +54,13 @@ addEventListener("message", async event => {
         // NB: The browser answers the calls of a page in order, so the call was taken once a later one is answered.
         await browser.tabs.getCurrent();
         parent.postMessage({ settled }, "*");
+    } else if (step === "update") {
+        const id = tabId ?? (await browser.tabs.getCurrent()).id;
+        const { properties } = event.data;
+        const matches = tab => Object.entries(properties).every(([key, value]) => tab[key] === value);
+        call = describe(browser.tabs.update(id, properties).then(matches));
+        await browser.tabs.getCurrent();
+        parent.postMessage({ settled: await Promise.race([call, "pending"]) }, "*");
     } else if (step === "call-many") {
         // NB: A call that names several tabs, with the number of tabs that a move moved.
         const { tabIds } = event.data;

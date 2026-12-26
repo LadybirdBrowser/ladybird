@@ -32,6 +32,9 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
             on_done(reply.value().take_error(), reply.value().window_key());
         }));
     });
+    WebView::ExtensionTabs::set_ui_tab_successor_handler([this](u64 tab_id, Optional<u64> successor_id) {
+        send<Messages::HubClient::ViewSetTabSuccessor>(tab_id, successor_id);
+    });
     WebView::ExtensionPlaces::set_ui({
         .search_history = [this](auto const& search, auto on_done) { FFI::async_extension_history_search(m_service, search, m_extension_requests.track(move(on_done))); },
         .read_bookmarks = [this](auto on_done) { FFI::async_extension_bookmarks_read(m_service, m_extension_requests.track(move(on_done))); },
@@ -72,6 +75,7 @@ ConnectionFromUI::~ConnectionFromUI()
     auto& browser_process = Application::the().browser_process();
     browser_process.on_new_tab = nullptr;
     browser_process.on_new_window = nullptr;
+    WebView::ExtensionTabs::set_ui_tab_successor_handler({});
     WebView::ExtensionTabs::set_ui_window_request_handler({});
     WebView::ExtensionPlaces::set_ui({});
     m_extension_requests.cancel_all();
