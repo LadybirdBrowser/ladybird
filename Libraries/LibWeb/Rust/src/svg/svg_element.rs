@@ -79,15 +79,16 @@ pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -
     let is_ellipse_or_rect = matches!(class, NodeClassId::SVGEllipseElement | NodeClassId::SVGRectElement);
     let is_gradient = class.is_a(NodeClassId::SVGGradientElement);
     let is_pattern = class == NodeClassId::SVGPatternElement;
-    let is_positioned = matches!(
+    let has_size_presentation_attributes = matches!(
         class,
         NodeClassId::SVGForeignObjectElement
             | NodeClassId::SVGImageElement
             | NodeClassId::SVGRectElement
             | NodeClassId::SVGSVGElement
             | NodeClassId::SVGSymbolElement
-            | NodeClassId::SVGUseElement
     );
+    // INTEROP: On use, width and height size the instance root without setting CSS properties on the host.
+    let is_positioned = has_size_presentation_attributes || class == NodeClassId::SVGUseElement;
     let (property, applies) = match name {
         ak::fly_string_raw!("fill") => (property_id::FILL, !class.is_a(NodeClassId::SVGAnimationElement)),
         ak::fly_string_raw!("alignment-baseline") => (property_id::ALIGNMENT_BASELINE, true),
@@ -117,7 +118,7 @@ pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -
         ak::fly_string_raw!("font-variant") => (property_id::FONT_VARIANT, true),
         ak::fly_string_raw!("font-weight") => (property_id::FONT_WEIGHT, true),
         ak::fly_string_raw!("font-stretch") => (property_id::FONT_WIDTH, true),
-        ak::fly_string_raw!("height") => (property_id::HEIGHT, is_positioned),
+        ak::fly_string_raw!("height") => (property_id::HEIGHT, has_size_presentation_attributes),
         ak::fly_string_raw!("image-rendering") => (property_id::IMAGE_RENDERING, true),
         ak::fly_string_raw!("letter-spacing") => (property_id::LETTER_SPACING, true),
         ak::fly_string_raw!("marker-end") => (property_id::MARKER_END, true),
@@ -163,7 +164,7 @@ pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -
         ak::fly_string_raw!("unicode-bidi") => (property_id::UNICODE_BIDI, true),
         ak::fly_string_raw!("visibility") => (property_id::VISIBILITY, true),
         ak::fly_string_raw!("white-space") => (property_id::WHITE_SPACE, true),
-        ak::fly_string_raw!("width") => (property_id::WIDTH, is_positioned),
+        ak::fly_string_raw!("width") => (property_id::WIDTH, has_size_presentation_attributes),
         ak::fly_string_raw!("word-spacing") => (property_id::WORD_SPACING, true),
         ak::fly_string_raw!("writing-mode") => (property_id::WRITING_MODE, true),
         ak::fly_string_raw!("x") => (property_id::X, is_positioned),
