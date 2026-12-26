@@ -4,13 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The connections of the Compositor that Rust owns.
+//! Connections of a thread that runs an event loop of LibCore.
 
+use crate::transport::Transport;
+use crate::wire::{Endpoint, EndpointMessage};
+use crate::{ArrivedMessages, Connection, DispatcherSlot, TransportHandle};
 use libcore_rust::core_event_loop::CoreEventLoop;
 use libcore_rust::event_loop_handle::LoopBoundWeak;
-use libipc_rust::transport::Transport;
-use libipc_rust::wire::{Endpoint, EndpointMessage};
-use libipc_rust::{ArrivedMessages, Connection, DispatcherSlot, TransportHandle};
 use std::io;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -47,13 +47,18 @@ impl<Local: Endpoint, Peer: Endpoint> HostedConnection<Local, Peer> {
         })
     }
 
-    pub fn connection(&self) -> &Connection<Local, Peer> {
+    pub fn connection(&self) -> &Arc<Connection<Local, Peer>> {
         &self.connection
     }
 
     /// Has the messages that have arrived taken on this turn of the event loop.
     pub fn take_arrived(&self) {
         (self.take_messages)(self.dispatcher.take_arrived());
+    }
+
+    /// As `DispatcherSlot::close()`.
+    pub fn close(&self) {
+        self.dispatcher.close();
     }
 
     /// A message for a peer that is gone is dropped.

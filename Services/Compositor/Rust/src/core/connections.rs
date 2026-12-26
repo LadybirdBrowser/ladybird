@@ -10,7 +10,6 @@ use super::CompositorCore;
 use super::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
 use super::presenting::PresentationCapabilities;
 use crate::host::{PresentationId, WebContentClientId};
-use crate::hosted_connection::HostedConnection;
 use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::compositor_control_client::messages::GpuDeviceReported;
 use libcompositing_rust::ipc_types::{
@@ -18,6 +17,7 @@ use libcompositing_rust::ipc_types::{
 };
 use libimagedecoderclient_rust::ipc_types::image_decoder_client;
 use libipc_rust::Endpoint;
+use libipc_rust::hosted_connection::HostedConnection;
 use libipc_rust::startup_transport::take_over_startup_transport;
 use libmedia_rust::ipc_types::video_presentation_client;
 use std::rc::Rc;

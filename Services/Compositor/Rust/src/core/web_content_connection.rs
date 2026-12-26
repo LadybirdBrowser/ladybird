@@ -10,9 +10,9 @@
 use super::CompositorCore;
 use super::messages::MessagesFromWebContent;
 use crate::host::WebContentClientId;
-use crate::hosted_connection::HostedConnection;
 use crate::prepared_web_content::PreparedWebContentMessage;
 use libcompositing_rust::ipc_types::{compositor_web_content_client, compositor_web_content_server};
+use libipc_rust::hosted_connection::HostedConnection;
 use libipc_rust::transport::ReceivedMessage;
 use libipc_rust::wire::EncodedMessage;
 use libipc_rust::{ChannelEnd, DecodeError, DispatchError, Endpoint, MessageHeader, ReplyTo};
