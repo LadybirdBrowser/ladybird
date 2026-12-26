@@ -18,6 +18,7 @@ const filterer = () => compiled("return array.filter(x => x & 1);", plain);
 // NB: Arrays of other shapes than the warm-up's exit where the code looks up `map` or `filter`, but neither the calls
 //     of ArraySpeciesCreate that the helper declines nor anything else does.
 function expectFastPathKept(f, { otherShapes = false } = {}) {
+    if (jit.forcesDiscards) return;
     expect(jit.isCompiled(f)).toBe(jit.enabled);
     if (!jit.forcesExits) {
         expect(jit.exitSites(f).filter(site => !(otherShapes && site === "BadShape@1"))).toEqual([]);
