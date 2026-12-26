@@ -1516,16 +1516,13 @@ define_ops! {
         /// `undefined` where the receiver's prototype and %Object.prototype% after it have no
         /// indexed properties and nothing that may interfere with indexed property access.
         ProbeDirectIndexedGetter { reads_past_end: bool },
-        /// The value of the data property (or, for a missing property,
-        /// `undefined`) that the string or symbol input 1 names on the object in
-        /// input 0, where keyed property lookup cache `cache` of executable
-        /// `executable` or the VM's keyed lookup cache has it, or the empty
-        /// value. Accessors whose getters are among `native_getters` give what
-        /// they give in `ProbePropertyCache`. Where the key is a for-in loop's
-        /// key at an index (see `LoadPropertyIteratorKey`), inputs 2 and 3 are
-        /// its property iterator cache address and that index, and objects of
-        /// the shape the cache has read the property at the offset it has for
-        /// the key first.
+        /// The value of the data property (or, for a missing property, `undefined`) that the string or symbol input 1
+        /// names on the object in input 0, or on the prototype of the number or boolean there, where keyed property
+        /// lookup cache `cache` of executable `executable` or the VM's keyed lookup cache has it, or the empty value.
+        /// Accessors whose getters are among `native_getters` give what they give in `ProbePropertyCache`. Where the
+        /// key is a for-in loop's key at an index (see `LoadPropertyIteratorKey`), inputs 2 and 3 are its property
+        /// iterator cache address and that index, and objects of the shape the cache has read the property at the
+        /// offset it has for the key first.
         ProbeKeyedCache {
             executable: u32,
             cache: u32,

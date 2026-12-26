@@ -396,7 +396,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// A `ProbeKeyedCache` node: an entry of the property lookup cache for
-    /// a property or a missing property, or the VM's keyed lookup cache. Its
+    /// a property or a missing property of the object (or the prototype of a
+    /// number or boolean), or the VM's keyed lookup cache. Its
     /// accessors go through the dispatch of the property probe (see
     /// `emit_native_getter_dispatch()`).
     pub(in crate::codegen) fn emit_probe_keyed_cache(
@@ -411,7 +412,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (object, shape, entry) = (self.temp(node, 0), self.temp(node, 1), self.temp(node, 2));
         let (failure, done) = (self.probe_failure_label(), self.masm.new_label());
         let fail = failure.0;
-        self.unbox_object_input_or_branch(object, node, 0, fail);
+        let (primitive, have_object) = (self.masm.new_label(), self.masm.new_label());
+        self.unbox_object_input_or_branch(object, node, 0, primitive);
+        self.masm.bind(have_object);
         if self.graph.node(node).inputs.len() == 4 {
             let probe = self.masm.new_label();
             self.emit_enumerated_property(node, object, [shape, entry], true, output, done, probe);
@@ -468,6 +471,20 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(lookup_cache);
         let key = self.key_name(node, 1);
         self.emit_keyed_lookup_cache_get(key, registers, output, fail, loaded);
+
+        // Numbers and booleans have no own properties, so the caches have
+        // entries for the shapes of their prototypes.
+        // NB: Strings do have some, whose keys the caches know nothing of.
+        self.masm.bind(primitive);
+        if self.graph.known_tag(self.graph.node(node).inputs[0]) != Some(value::OBJECT_TAG) {
+            let snapshot = &self.snapshot.executables[executable as usize];
+            let prototypes = [
+                (value::INT32_TAG, snapshot.number_prototype),
+                (value::BOOLEAN_TAG, snapshot.boolean_prototype),
+            ];
+            self.masm.shr64_imm(self.pinned.scratch, base, value::TAG_SHIFT);
+            self.emit_primitive_prototype(object, prototypes, have_object, fail);
+        }
         self.bind_probe_failure(output, value::EMPTY, failure, done);
         Ok(())
     }

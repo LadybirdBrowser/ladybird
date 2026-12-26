@@ -5363,6 +5363,47 @@ fn get_by_value_through_megamorphic_property_caches() {
 }
 
 #[test]
+fn get_by_value_of_numbers_and_booleans_through_property_caches() {
+    // One fake prototype for both, whose cache entry is for `key`.
+    let mut prototype = FakeCachedObject::new(&[value::int32(6), value::int32(7)]);
+    let key = u64::from(STRING_TAG) << 48 | 0x5000;
+    prototype.entry.resize(8, 0);
+    prototype.entry[6] = key;
+    prototype.caches[1] = prototype.entry.as_ptr() as u64;
+    let address = prototype.object.as_ptr() as u64;
+    let get = |base: u64, prototypes: PrimitivePrototypes| {
+        let (result, _) = prototype.run_with_prototypes(
+            Instruction::GetByValue {
+                keyed_feedback: 0,
+                dst: r(5),
+                base: argument(0),
+                property: argument(1),
+                cache: 1,
+            },
+            &[base, key],
+            prototypes,
+        );
+        assert_eq!(result.status, RETURNED);
+        result.value
+    };
+    let both = PrimitivePrototypes {
+        number: Some(address),
+        boolean: Some(address),
+        string: Some(address),
+    };
+    assert_eq!(get(value::int32(-3), both), value::int32(7));
+    assert_eq!(get(1.5f64.to_bits(), both), value::int32(7));
+    assert_eq!(get(value::TRUE, both), value::int32(7));
+    assert_eq!(get(prototype.value(), both), value::int32(7));
+    // Strings have own properties, which the caches do not know.
+    assert_eq!(get(fake_string(true), both), MARKER);
+    assert_eq!(get(value::UNDEFINED, both), MARKER);
+    assert_eq!(get(value::NULL, both), MARKER);
+    assert_eq!(get(value::int32(1), PrimitivePrototypes::default()), MARKER);
+    assert_eq!(get(value::FALSE, PrimitivePrototypes::default()), MARKER);
+}
+
+#[test]
 fn get_by_id_of_missing_properties_through_property_caches() {
     let mut fake = FakeCachedObject::new(&[value::int32(10)]);
     fake.set_entry(6, 0, false);
