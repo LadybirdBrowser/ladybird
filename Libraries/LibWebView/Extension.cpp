@@ -1275,6 +1275,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .loading = tab.loading,
         .zoom = tab.zoom,
         .default_zoom = tab.default_zoom,
+        .last_accessed = tab.last_accessed,
         .width = tab.size.width(),
         .height = tab.size.height(),
         .url = bytes_of(tab.url),

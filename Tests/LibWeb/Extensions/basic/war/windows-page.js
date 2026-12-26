@@ -65,6 +65,7 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     report(`moved into a window: from position ${detached.oldPosition}, to position ${attached.newPosition}`);
 
     // A new foreground tab is created, and then activated.
+    const beforeSwitch = Date.now();
     const withNew = await sendReport({ window: first.window, tabs: ["this", "new"], current: 1 });
     const foreground = withNew.tabs[1];
     own.tabs.add(foreground);
@@ -86,6 +87,9 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
         `this tab: index ${(await browser.tabs.get(tab.id)).index}, active ${(await browser.tabs.get(tab.id)).active}`
     );
 
+    const lastAccessed = queried[0].lastAccessed;
+    report(`last access at switch: ${lastAccessed >= beforeSwitch && lastAccessed <= queried[1].lastAccessed}`);
+
     // A reorder tells of the tab that moved, which the report names. Without the name, the order alone tells only that
     // a tab moved.
     const moves = [
@@ -104,6 +108,9 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
             `reorder to [${order.map(id => (id === tab.id ? "this" : "new"))}]${moved === undefined ? " without the name" : ""}: ${event.tabId === tab.id ? "this" : "new"} moved from ${event.fromIndex} to ${event.toIndex}, in the window ${event.windowId === firstWindow}`
         );
     }
+
+    const reordered = await browser.tabs.get(tab.id);
+    report(`last access unchanged after reordering: ${reordered.lastAccessed === lastAccessed}`);
 
     // A tab that moves into another window, where it is current, is detached, attached, and then activated there.
     const second = await sendReport({ window: null, tabs: ["new"], current: 0 });
@@ -131,6 +138,11 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     );
     report(
         `this tab activated in the first window ${activatedHere.windowId === firstWindow}, previous tab ${activatedHere.previousTabId === foreground}`
+    );
+    const beforeQuery = Date.now();
+    const reactivated = await browser.tabs.get(tab.id);
+    report(
+        `active tab accessed now: ${reactivated.lastAccessed >= beforeQuery && reactivated.lastAccessed <= Date.now()}`
     );
     const movedTab = await browser.tabs.get(foreground);
     report(

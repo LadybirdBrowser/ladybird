@@ -286,6 +286,7 @@ struct ExtensionTab {
     bool loading { false };
     double zoom { 1 };
     double default_zoom { 1 };
+    i64 last_accessed { 0 };
     Gfx::IntSize size;
     ByteString url;
     ByteString title;

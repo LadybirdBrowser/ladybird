@@ -270,6 +270,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .loading = state.loading,
         .zoom = state.zoom,
         .default_zoom = Application::settings().zoom_for_host({}, IsPrivate::No),
+        .last_accessed = placement.last_accessed,
         // The size of the tab in UI pixels stays the same when the page is zoomed.
         .size = view.viewport_size().to_type<int>().to_type<double>().scaled(1.0 / view.device_pixel_ratio()).to_rounded<int>(),
         .url = move(state.url),

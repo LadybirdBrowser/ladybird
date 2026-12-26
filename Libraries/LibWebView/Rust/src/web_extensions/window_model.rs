@@ -19,6 +19,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ak::time::UnixDateTime;
+
 /// How long a tab may be in no report of the UI before it becomes a window of its own, in milliseconds.
 pub const UNREPORTED_TAB_GRACE_PERIOD_MS: u64 = 1000;
 
@@ -186,6 +188,8 @@ pub struct WindowModel {
     focus_order: Vec<u64>,
     /// Where each tab was when extensions last heard of it, which a tab that waits for a report keeps.
     announced: HashMap<u64, Placement>,
+    /// When each inactive tab last stopped being the one its window shows, or opened in the background.
+    inactive_since: HashMap<u64, UnixDateTime>,
     /// The tab of each window that extensions last heard became active.
     announced_active: HashMap<u64, u64>,
     derived: Derived,
@@ -321,6 +325,14 @@ impl WindowModel {
         self.derived
             .placement_of(tab_id)
             .or_else(|| self.announced.get(&tab_id).copied())
+    }
+
+    /// As in Firefox, an active tab is being accessed now.
+    pub fn last_accessed(&self, tab_id: u64) -> UnixDateTime {
+        self.inactive_since
+            .get(&tab_id)
+            .copied()
+            .unwrap_or_else(UnixDateTime::now)
     }
 
     /// The windows that extensions see, in the order of their IDs.
@@ -506,9 +518,15 @@ impl WindowModel {
         let events = self.difference(&derived, closed, hint);
         for (id, placement) in &derived.tabs {
             self.announced.insert(*id, *placement);
+            if placement.active {
+                self.inactive_since.remove(id);
+            } else {
+                self.inactive_since.entry(*id).or_insert_with(UnixDateTime::now);
+            }
         }
         for id in closed {
             self.announced.remove(id);
+            self.inactive_since.remove(id);
         }
         self.announced_active
             .retain(|window_id, _| derived.has_window(*window_id));
