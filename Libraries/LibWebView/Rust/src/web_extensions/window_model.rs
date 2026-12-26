@@ -332,8 +332,12 @@ impl WindowModel {
             .or_else(|| self.announced.get(&tab_id).copied())
     }
 
-    pub fn set_opener(&mut self, tab_id: u64, opener: u64) {
-        self.openers.insert(tab_id, opener);
+    /// Sets or clears the opener, returning whether it changed.
+    pub fn set_opener(&mut self, tab_id: u64, opener: Option<u64>) -> bool {
+        match opener {
+            Some(id) => self.openers.insert(tab_id, id) != Some(id),
+            None => self.openers.remove(&tab_id).is_some(),
+        }
     }
 
     pub fn opener_of(&self, tab_id: u64) -> Option<u64> {
