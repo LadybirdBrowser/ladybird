@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/JsonObject.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/URL.h>
 #include <LibWebView/AutocompleteRanker.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/URL.h>
@@ -62,44 +62,10 @@ void Bookmarks::bookmark_changed(WebView::BookmarkChange const& change)
     if (!hub)
         return;
 
-    // Send only the item that changed, without favicons or children.
-    auto const& item = change.item;
-    auto const& title = item.is_bookmark() ? item.bookmark().title : item.folder().title;
-    JsonObject object;
-    object.set("id"sv, item.id);
-    using Kind = WebView::BookmarkChange::Kind;
-    if (change.kind != Kind::Changed) {
-        if (change.position.parent_id.has_value())
-            object.set("parentId"sv, *change.position.parent_id);
-        object.set("index"sv, change.position.index);
-    }
-    switch (change.kind) {
-    case Kind::Created:
-        object.set("dateAdded"sv, item.date_added.milliseconds_since_epoch());
-        object.set("lastModified"sv, item.last_modified.milliseconds_since_epoch());
-        [[fallthrough]];
-    case Kind::Removed:
-        object.set("kind"sv, change.kind == Kind::Created ? "created"sv : "removed"sv);
-        object.set("title"sv, title.value_or(String {}));
-        if (item.is_bookmark())
-            object.set("url"sv, item.bookmark().url.serialize());
-        break;
-    case Kind::Changed:
-        object.set("kind"sv, "changed"sv);
-        if (change.title_changed)
-            object.set("title"sv, title.value_or(String {}));
-        if (change.url_changed)
-            object.set("url"sv, item.bookmark().url.serialize());
-        break;
-    case Kind::Moved:
-        object.set("kind"sv, "moved"sv);
-        if (change.old_position.parent_id.has_value())
-            object.set("oldParentId"sv, *change.old_position.parent_id);
-        object.set("oldIndex"sv, change.old_position.index);
-        break;
-    }
-    hub->async_bookmark_changed(object.serialized());
+    hub->async_bookmark_changed(WebView::ExtensionPlaces::bookmark_change_json(change));
 
+    auto const& item = change.item;
+    using Kind = WebView::BookmarkChange::Kind;
     // Import creates a folder and its descendants. Removing a folder reports only the folder.
     if (change.kind == Kind::Created && item.is_folder()) {
         auto const& children = item.folder().children;

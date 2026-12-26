@@ -515,7 +515,7 @@ interface Internals {
     Promise<DOMString> noExtensionEventWaitsForRequest(USVString url);
     // Plays the part of the UI for the history, bookmarks and closed tabs that extensions read.
     // "history-visit" with {url, title, time} records a visit. "history-remove" with {url} removes the page.
-    // "bookmarks-set" sets the tree to the given array of items. "bookmarks-change" reports a bookmark edit.
+    // "bookmarks-set" takes {extension, items}. "bookmarks-change" reports a bookmark edit.
     // "sessions-close" with {extension, url, time} records a closed tab for the extension with that ID.
     // Resolves with the empty string, or with why it could not.
     Promise<DOMString> changeHistoryForTesting(DOMString action, DOMString json);

@@ -11,10 +11,12 @@
 #include <AK/NeverDestroyed.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BookmarkStore.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/WebContentPage.h>
 
@@ -57,12 +59,38 @@ static HistoryStore& history_store_for_testing()
     return **store;
 }
 
-// The bookmarks of the tests, as the JSON of their items. A normal browser never has them.
-static String& bookmarks_for_testing()
+// Each test extension has its own bookmark tree so parallel tests can edit it independently.
+struct TestBookmarks {
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit TestBookmarks(JsonArray const& items)
+        : store(BookmarkStore::create_transient(items, *favicons))
+        , observer(store)
+    {
+    }
+
+    NonnullOwnPtr<FaviconStore> favicons { FaviconStore::create() };
+    BookmarkStore store;
+    struct Observer final : BookmarkStoreObserver {
+        using BookmarkStoreObserver::BookmarkStoreObserver;
+        virtual void bookmark_changed(BookmarkChange const& change) override
+        {
+            ExtensionPlaces::bookmark_changed(bookmark_change_json(change));
+        }
+    } observer;
+};
+
+static NeverDestroyed<HashMap<u64, NonnullOwnPtr<TestBookmarks>>> s_test_bookmarks;
+
+static BookmarkStore& bookmarks_for_testing(Extension const& extension)
 {
     VERIFY(is_test_mode());
-    static NeverDestroyed<String> items_json { "[]"_string };
-    return *items_json;
+    return s_test_bookmarks->ensure(extension.load_serial(), [] { return make<TestBookmarks>(JsonArray {}); })->store;
+}
+
+void extension_did_unload(Extension const& extension)
+{
+    s_test_bookmarks->remove(extension.load_serial());
 }
 
 // The closed tabs of the tests, most recently closed first, as the UI tells of them, for each extension, so that copies
@@ -182,7 +210,7 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
         if (s_ui->read_bookmarks)
             s_ui->read_bookmarks(move(done));
         else if (is_test_mode())
-            done(bookmarks_for_testing());
+            done(bookmarks_for_testing(extension).serialize_items().serialized());
         else
             done(IPC::ReplyError::PeerDisconnected);
         return;
@@ -295,14 +323,18 @@ String play_ui_for_testing(StringView action, StringView json)
         bookmark_changed(MUST(String::from_utf8(json)));
         return {};
     }
-    if (action == "bookmarks-set"sv) {
-        bookmarks_for_testing() = MUST(String::from_utf8(json));
-        return {};
-    }
     auto parsed = JsonValue::from_string(json);
     if (parsed.is_error() || !parsed.value().is_object())
         return "Invalid JSON"_string;
     auto const& object = parsed.value().as_object();
+    if (action == "bookmarks-set"sv) {
+        auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
+        auto items = object.get_array("items"sv);
+        if (!extension || !items.has_value())
+            return "Expected an extension and its bookmarks"_string;
+        s_test_bookmarks->set(extension->load_serial(), make<TestBookmarks>(*items));
+        return {};
+    }
     auto url = URL::Parser::basic_parse(object.get_string("url"sv).value_or({}));
     if (!url.has_value())
         return "Invalid URL"_string;
