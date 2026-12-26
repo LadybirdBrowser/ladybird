@@ -1,0 +1,13 @@
+Ladybird writes a JSON profile file to a temporary file in the same
+directory, and renames it over the destination once the whole write
+succeeded, keeping the destination’s mode and group. An access ACL or
+extended attributes on the old file aren’t carried over.
+
+Chromium’s ImportantFileWriter does the same: It writes a temporary file
+in the destination’s directory and moves it into place with
+ReplaceFile(), which is a plain rename() on POSIX, so the old file’s
+mode, group, and ACL are all left behind. Firefox’s JSONFile writes
+through IOUtils.writeJSON() with a “.tmp” tmpPath, and moves the
+temporary file over the destination with MoveToFollowingLinks(), a
+rename, so no ACL carries over there either. Both of those are from
+reading the engines’ source, not from runs.
