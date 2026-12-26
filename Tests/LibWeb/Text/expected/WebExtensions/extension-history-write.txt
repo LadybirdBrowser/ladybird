@@ -24,3 +24,12 @@ deleteUrl: undefined
 removed only this page: true
 kept the other page: true
 repeated removal event: false
+rejected search with an extra argument
+rejected search with inherited properties
+rejected addUrl with an extra argument
+rejected addUrl with inherited properties
+rejected deleteUrl with an extra argument
+rejected deleteUrl with inherited properties
+after invalid calls: true
+null callback: 2
+undefined callback: 1
