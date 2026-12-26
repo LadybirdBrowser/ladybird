@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_tokenizer::{TokenizerInput, filter_code_points, tokenize_for_parser};
 use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::parser::arbitrary_substitution::{
@@ -338,6 +339,16 @@ fn parse_type(context: &ParseContext, syntax_type: SyntaxType, tokens: &mut Toke
             parse_transform_function(context, property_id::CUSTOM, tokens.consume_a_token())
         }
         SyntaxType::TransformList => {
+            // INTEROP: Chromium and Firefox accept none for a registered <transform-list>.
+            if tokens
+                .next_token()
+                .ident()
+                .and_then(keyword_from_ascii_case_insensitive)
+                == Some(keyword::NONE)
+            {
+                tokens.discard_a_token();
+                return Some(StyleValueData::Keyword { keyword: keyword::NONE });
+            }
             let start = tokens.current_index();
             while tokens.has_next_token() {
                 tokens.discard_a_token();

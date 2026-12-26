@@ -1,0 +1,21 @@
+<transform-list> rule: "none"
+<transform-list> registration: none
+none computes to none
+NONE computes to none
+none scale(2) computes to scale(3)
+scale(2) none computes to scale(3)
+scale(2) computes to scale(2)
+<transform-list> | <length> rule: "none"
+<transform-list> | <length> registration: none
+none computes to none
+NONE computes to none
+none scale(2) computes to scale(3)
+scale(2) none computes to scale(3)
+scale(2) computes to scale(2)
+<transform-function> rule: ""
+<transform-function> registration: SyntaxError
+none computes to scale(3)
+NONE computes to scale(3)
+none scale(2) computes to scale(3)
+scale(2) none computes to scale(3)
+scale(2) computes to scale(2)

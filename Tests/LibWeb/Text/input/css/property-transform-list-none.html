@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        const style = document.createElement("style");
+        document.body.append(element, style);
+        const computed = getComputedStyle(element);
+        let id = 0;
+        for (const syntax of ["<transform-list>", "<transform-list> | <length>", "<transform-function>"]) {
+            const name = `--test-${id++}`;
+            style.textContent = `@property ${name} { syntax: "${syntax}"; inherits: false; initial-value: NoNe; }`;
+            println(`${syntax} rule: ${JSON.stringify(computed.getPropertyValue(name))}`);
+            try {
+                CSS.registerProperty({ name: name + "-js", syntax, inherits: false, initialValue: "none" });
+                println(`${syntax} registration: ${computed.getPropertyValue(name + "-js")}`);
+            } catch (error) {
+                println(`${syntax} registration: ${error.name}`);
+            }
+
+            CSS.registerProperty({ name: name + "-assigned", syntax, inherits: false, initialValue: "scale(3)" });
+            for (const value of ["none", "NONE", "none scale(2)", "scale(2) none", "scale(2)"]) {
+                element.style.setProperty(name + "-assigned", value);
+                println(`${value} computes to ${computed.getPropertyValue(name + "-assigned")}`);
+            }
+        }
+    });
+</script>
