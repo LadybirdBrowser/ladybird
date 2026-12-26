@@ -5,6 +5,7 @@
  */
 
 use super::parser::{Input, Parser};
+use crate::dom::strings::units_equal_ascii;
 use libgfx_rust::{AffineTransform, multiply_affine};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -149,34 +150,6 @@ fn parse_preserve_aspect_ratio(input: Input<'_>) -> Option<(u8, u8)> {
         return None;
     };
     Some((align, meet_or_slice))
-}
-
-fn parse_units(input: Input<'_>) -> Option<u8> {
-    let mut parser = Parser::new(input);
-    parser.parse_whitespace();
-    let units = token(&mut parser);
-    if ascii_token_equals(&units, b"objectBoundingBox") {
-        Some(0)
-    } else if ascii_token_equals(&units, b"userSpaceOnUse") {
-        Some(1)
-    } else {
-        None
-    }
-}
-
-fn parse_spread_method(input: Input<'_>) -> Option<u8> {
-    let mut parser = Parser::new(input);
-    parser.parse_whitespace();
-    let method = token(&mut parser);
-    if ascii_token_equals(&method, b"pad") {
-        Some(0)
-    } else if ascii_token_equals(&method, b"repeat") {
-        Some(1)
-    } else if ascii_token_equals(&method, b"reflect") {
-        Some(2)
-    } else {
-        None
-    }
 }
 
 // https://drafts.fxtf.org/filter-effects-1/#element-attrdef-fecomponenttransfer-tablevalues
@@ -455,12 +428,26 @@ pub fn parse_svg_preserve_aspect_ratio(input: ak::Utf16StringUnits<'_>) -> Optio
 
 /// Whether a units value like ‘gradientUnits’ is objectBoundingBox (0) or userSpaceOnUse (1), as SVG parses it.
 pub fn parse_svg_units(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
-    parse_units(units_input(input))
+    if units_equal_ascii(input, "objectBoundingBox") {
+        Some(0)
+    } else if units_equal_ascii(input, "userSpaceOnUse") {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 /// Whether a ‘spreadMethod’ value is pad (0), repeat (1) or reflect (2), as SVG parses it.
 pub fn parse_svg_spread_method(input: ak::Utf16StringUnits<'_>) -> Option<u8> {
-    parse_spread_method(units_input(input))
+    if units_equal_ascii(input, "pad") {
+        Some(0)
+    } else if units_equal_ascii(input, "repeat") {
+        Some(1)
+    } else if units_equal_ascii(input, "reflect") {
+        Some(2)
+    } else {
+        None
+    }
 }
 
 /// The minimum x, minimum y, width and height of a ‘viewBox’ value, as SVG parses it.
@@ -630,8 +617,14 @@ mod tests {
     fn parses_keyword_attributes() {
         assert_eq!(parse_preserve_aspect_ratio(input(" xMidYMid slice")), Some((5, 1)));
         assert_eq!(parse_preserve_aspect_ratio(input("none")), Some((0, 0)));
-        assert_eq!(parse_units(input(" userSpaceOnUse ignored")), Some(1));
-        assert_eq!(parse_spread_method(input("reflect")), Some(2));
+        assert_eq!(
+            parse_svg_units(ak::Utf16StringUnits::Ascii(b" userSpaceOnUse ignored")),
+            None
+        );
+        assert_eq!(
+            parse_svg_spread_method(ak::Utf16StringUnits::Ascii(b"reflect")),
+            Some(2)
+        );
     }
 
     #[test]
