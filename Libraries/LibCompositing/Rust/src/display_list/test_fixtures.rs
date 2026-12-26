@@ -24,11 +24,10 @@ use crate::visual_animation::{
 use crate::visual_context::scroll_state::NO_SCROLL_STATE_SLOT;
 use crate::visual_context::{
     BackdropFilterData, CompositorScrollNodeRecord, CompositorScrollTable, EffectNodeData, EffectsData, ScrollData,
-    SpatialData, StickyData, TransformData, TransformDataRole, VisualContextTree,
+    SpatialData, StickyData, TransformData, VisualContextTree,
 };
 use libgfx_rust::{
-    Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntRect,
-    ScalingMode,
+    Color, CompositingAndBlendingOperator, CornerRadii, FloatPoint, FloatRect, FloatSize, IntRect, ScalingMode,
 };
 use std::sync::Arc;
 
@@ -80,17 +79,12 @@ pub fn effects(opacity: f32, blend_mode: CompositingAndBlendingOperator) -> Effe
 
 pub fn transform(bounds: FloatRect) -> TransformData {
     TransformData {
-        matrix: FloatMatrix4x4::identity(),
         origin: FloatPoint {
             x: bounds.x + bounds.width / 2.0,
             y: bounds.y + bounds.height / 2.0,
         },
-        sorting_context_root_index: None,
-        flattens_inherited_transform: false,
-        role: TransformDataRole::CssTransform,
-        synthetic_plane: false,
-        establishes_sorting_context: false,
         bounds,
+        ..Default::default()
     }
 }
 

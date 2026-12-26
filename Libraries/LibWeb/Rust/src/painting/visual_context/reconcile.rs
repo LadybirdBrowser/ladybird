@@ -392,24 +392,10 @@ fn retire_surplus<N: ReconciledNode>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libgfx_rust::FloatMatrix4x4;
-    use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint, FloatRect};
-
-    fn transform_data() -> TransformData {
-        TransformData {
-            matrix: FloatMatrix4x4::identity(),
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        }
-    }
+    use libgfx_rust::{CompositingAndBlendingOperator, FloatRect};
 
     fn transform() -> SpatialData {
-        SpatialData::Transform(transform_data())
+        SpatialData::Transform(TransformData::default())
     }
 
     fn clip(size: f32) -> ClipNodeData {
@@ -431,7 +417,7 @@ mod tests {
     const BOX_A_EFFECT: EffectNodeIndex = EffectNodeIndex(1);
 
     fn tree_with_viewport_nodes() -> VisualContextTree {
-        let mut tree = VisualContextTree::create(transform_data());
+        let mut tree = VisualContextTree::create_identity();
         let root_isolation_effect = tree.append_effect(
             effects(),
             EffectNodeIndex::NONE,
@@ -793,7 +779,7 @@ mod tests {
             context,
             SpatialData::Transform(TransformData {
                 sorting_context_root_index: Some(context.spatial),
-                ..transform_data()
+                ..Default::default()
             }),
         );
         assert_eq!(transformed.spatial, SpatialNodeIndex(4));

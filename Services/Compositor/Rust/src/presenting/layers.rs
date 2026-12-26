@@ -2589,23 +2589,14 @@ mod tests {
     };
     use libcompositing_rust::display_list::storage::DisplayListStorage;
     use libcompositing_rust::display_list::tiles::TileCoord;
-    use libcompositing_rust::visual_context::{SpatialData, TransformData, TransformDataRole};
-    use libgfx_rust::{AffineTransform, CompositingAndBlendingOperator, FloatRect};
+    use libcompositing_rust::visual_context::{SpatialData, TransformData};
+    use libgfx_rust::{AffineTransform, CompositingAndBlendingOperator};
     use std::sync::Arc;
 
     const VIEWPORT: IntRect = IntRect::new(0, 0, 800, 600);
 
     fn tree_of_viewport() -> Arc<VisualContextTree> {
-        Arc::new(VisualContextTree::create(TransformData {
-            matrix: FloatMatrix4x4::identity(),
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        }))
+        Arc::new(VisualContextTree::create_identity())
     }
 
     fn display_list_recorded_by(builder: DisplayListBuilder, tree: &Arc<VisualContextTree>) -> Rc<DisplayList> {
@@ -2731,13 +2722,10 @@ mod tests {
             tree.append_spatial(
                 SpatialData::Transform(TransformData {
                     matrix,
-                    origin: FloatPoint::default(),
                     sorting_context_root_index: sorting_context_root,
-                    flattens_inherited_transform: false,
-                    role: TransformDataRole::CssTransform,
-                    synthetic_plane: false,
                     establishes_sorting_context: sorting_context_root.is_none(),
                     bounds: VIEWPORT.to_float(),
+                    ..Default::default()
                 }),
                 parent,
             )

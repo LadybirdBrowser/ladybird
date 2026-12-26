@@ -1412,19 +1412,8 @@ mod tests {
 
     #[test]
     fn command_dump_matches_the_canonical_format() {
-        use crate::painting::visual_context::{
-            ClipNodeData, ClipNodeIndex, EffectNodeData, EffectNodeIndex, TransformData, TransformDataRole,
-        };
-        let mut tree = VisualContextTree::create(TransformData {
-            matrix: libgfx_rust::FloatMatrix4x4::identity(),
-            origin: libgfx_rust::FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        });
+        use crate::painting::visual_context::{ClipNodeData, ClipNodeIndex, EffectNodeData, EffectNodeIndex};
+        let mut tree = VisualContextTree::create_identity();
         let clip = tree.append_clip(
             ClipNodeData::rect_clip(libgfx_rust::FloatRect::new(0.0, 0.0, 9.0, 9.0)),
             ClipNodeIndex::NONE,

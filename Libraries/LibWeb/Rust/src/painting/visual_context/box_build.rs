@@ -11,7 +11,6 @@ use crate::layout::node_data::{NodeFlag, NodeSlotId};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::{PaintableRowsRead, PaintableRowsWrite};
-use libgfx_rust::FloatPoint;
 
 pub(crate) struct BoxBuildEnvironment<'a, Arena> {
     pub layout_arena: &'a Arena,
@@ -461,14 +460,11 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         own_state = sink.append_spatial_node_under(
             own_state,
             SpatialData::Transform(TransformData {
-                matrix: libgfx_rust::FloatMatrix4x4::identity(),
-                origin: FloatPoint::default(),
                 sorting_context_root_index: inherited.sorting_context_root,
                 flattens_inherited_transform,
-                role: TransformDataRole::CssTransform,
                 synthetic_plane: true,
                 establishes_sorting_context: inherited.sorting_context_root.is_none(),
-                bounds: libgfx_rust::FloatRect::default(),
+                ..Default::default()
             }),
         );
         appended_synthetic_plane = true;
