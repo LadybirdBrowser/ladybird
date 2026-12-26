@@ -3031,6 +3031,7 @@ pub(crate) fn append_masked_transition_longhands(
             }
         }
     }
+    properties.reserve(selected.iter().map(|bits| bits.count_ones() as usize).sum());
     for (word, mut bits) in selected.into_iter().enumerate() {
         while bits != 0 {
             let index = word * 64 + bits.trailing_zeros() as usize;
