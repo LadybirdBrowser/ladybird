@@ -114,6 +114,8 @@ struct ExtensionDownloadsAnswer {
         Error,
         // The Hub starts the download of the JSON { "url", "filename" }, and the call resolves with its ID.
         Start,
+        Pause,
+        Resume,
         // The Hub cancels the download of the JSON ID, and the call resolves.
         Cancel,
         // The Hub forgets the downloads of the JSON list of IDs, and the call resolves with it.
@@ -497,6 +499,7 @@ public:
     Vector<u64> forget_private_downloads(u64 private_session_id) const;
     enum class DownloadState : u8 {
         InProgress,
+        Paused,
         Interrupted,
         Complete,
     };

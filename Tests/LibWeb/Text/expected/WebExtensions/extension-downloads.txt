@@ -57,7 +57,16 @@ erase in progress: []
 search in progress: in_progress, exists false
 unknown size: <token>-held.txt
 unknown total below 100: ""
+pause before headers: error: Download <id> cannot be paused
 canceled: interrupted, USER_CANCELED
 erase canceled: true
+pause: undefined
+paused: false -> true, canResume: false -> true
+paused item: 9 bytes, true, true, endTime: undefined
+erase paused: []
+resume: undefined
+resumed: paused false, canResume false
+resumed file: complete, same bytes: true
+resume completed: error: Download <id> cannot be resumed
 open: error: downloads.open() is not supported
 without the permission: undefined
