@@ -35,7 +35,7 @@ endpoint CompositorWebContentServer
 
     [RustReceiver] set_parent_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id) =|
     [RustReceiver] stop_presenting_to_client(Web::CompositorContextId context_id) =|
-    destroy_context(Web::CompositorContextId context_id) =|
+    [RustReceiver] destroy_context(Web::CompositorContextId context_id) =|
 
     // A font names its typeface by the id the typeface was registered under, until the typeface is unregistered.
     register_typeface(Compositing::TypefaceRegistration registration) =|

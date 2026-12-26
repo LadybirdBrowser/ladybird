@@ -317,6 +317,31 @@ impl CompositorCore {
         self.update_scroll_capabilities(now);
         self.schedule_update_of_unpainted_video_sinks_if_needed();
         self.finish_entry(now);
+        self.host.destroy_raster_targets_of_context(context_id);
+    }
+
+    pub fn forget_web_content_client(&mut self, client: WebContentClientId, now: MonotonicTime) {
+        self.client_work_queues.forget_client(client);
+        self.display_list_chunk_stores.forget_client(client);
+        self.canvas_2d_contexts().forget_client(client);
+        self.canvas_captures.borrow_mut().forget_client(client);
+        self.webgl_contexts().forget_client(client);
+        self.forget_images_of_client(client);
+        self.forget_placeholder_canvases_of_client(client);
+        self.raster.canvas_surfaces().forget_client(client);
+        self.forget_canvases_of_client(client);
+        self.forget_snapshots_of_client(client);
+        self.forget_video_sinks_of_client(client);
+        self.fail_screenshots_of_client(client);
+        self.host.forget_render_clock_of_web_content(client);
+
+        let context_ids: Vec<_> = self
+            .contexts_of_client(client)
+            .map(|(context_id, _)| context_id)
+            .collect();
+        for context_id in context_ids {
+            self.destroy_context(context_id, now);
+        }
     }
 
     pub fn check_context_owner(

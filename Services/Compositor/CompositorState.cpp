@@ -201,22 +201,11 @@ CompositorState::ContextOwnerCheckResult CompositorState::check_context_owner(We
     return RustFFI::compositor_core_check_context_owner(m_core, context_id.value(), client.value());
 }
 
-void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebContent& client)
+void CompositorState::forget_web_content_client(WebContentClientId client_id)
 {
-    RustFFI::compositor_core_forget_web_content_client(m_core, client.web_content_client_id().value());
-    Vector<Web::CompositorContextId> context_ids;
-    for (auto& context : m_presented_contexts) {
-        if (context.value->web_content_client.web_content_client_id() == client.web_content_client_id())
-            context_ids.append(context.key);
-    }
-
-    for (auto context_id : context_ids) {
-        destroy_context(context_id);
-    }
-
-    m_staged_rasterizations.remove(client.web_content_client_id());
-
-    m_web_content_clients.remove(client.web_content_client_id());
+    RustFFI::compositor_core_forget_web_content_client(m_core, client_id.value(), now_nanoseconds());
+    m_staged_rasterizations.remove(client_id);
+    m_web_content_clients.remove(client_id);
 }
 
 RefPtr<Compositing::RegisteredImageFrame> CompositorState::registered_image_frame_of(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id) const
@@ -239,13 +228,6 @@ Optional<Gfx::IntSize> CompositorState::read_image_frame_for_capture(WebContentC
     if (auto image_frame = registered_image_frame_of(client_id, image_frame_id); image_frame && image_frame->frame().has_value())
         return CanvasHost::read_image_frame_into(*image_frame->frame(), pixels);
     return {};
-}
-
-void CompositorState::destroy_context(Web::CompositorContextId context_id)
-{
-    VERIFY(presented_context_if_present(context_id));
-    RustFFI::compositor_core_destroy_context(m_core, context_id.value(), now_nanoseconds());
-    m_presented_contexts.remove(context_id);
 }
 
 bool CompositorState::describe_display_list_fonts(Web::CompositorContextId context_id, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, Compositing::RegisteredTypefaces const& registered_typefaces)
@@ -789,6 +771,7 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
         .create_raster_targets_of_context = [](void* host, u64 context_id, u64 client_id) {
             auto& state = state_of(host);
             state.m_presented_contexts.set(Web::CompositorContextId { context_id }, make<PresentedContext>(state, *state.web_content_client_if_present(WebContentClientId { client_id }))); },
+        .destroy_raster_targets_of_context = [](void* host, u64 context_id) { state_of(host).m_presented_contexts.remove(Web::CompositorContextId { context_id }); },
         .set_timer = [](void* host, u64 timer_number, i64 delay_nanoseconds) {
             auto& state = state_of(host);
             auto delay = AK::Duration::from_nanoseconds(delay_nanoseconds);

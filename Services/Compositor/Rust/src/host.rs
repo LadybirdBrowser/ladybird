@@ -202,6 +202,8 @@ pub struct FfiCompositorCoreHost {
     pub set_font_service: unsafe extern "C" fn(*mut c_void, FfiTransportHandle, NativeHandle, u64, u64),
     /// Makes what a context of a client is painted with, before the core has the context.
     pub create_raster_targets_of_context: unsafe extern "C" fn(*mut c_void, u64, u64),
+    /// Lets go of that again, once the core no longer has the context.
+    pub destroy_raster_targets_of_context: unsafe extern "C" fn(*mut c_void, u64),
     /// Arguments: the number of the timer, and the delay in nanoseconds. Setting a timer again replaces its delay, and
     /// a timer that fires calls `compositor_core_timer_fired` with its number.
     pub set_timer: unsafe extern "C" fn(*mut c_void, u64, i64),
@@ -315,6 +317,11 @@ impl Host {
     pub fn create_raster_targets_of_context(&self, context_id: CompositorContextId, client_id: WebContentClientId) {
         // SAFETY: The host outlives this.
         unsafe { (self.ffi.create_raster_targets_of_context)(self.ffi.host, context_id.0, client_id.0) };
+    }
+
+    pub fn destroy_raster_targets_of_context(&self, context_id: CompositorContextId) {
+        // SAFETY: The host outlives this.
+        unsafe { (self.ffi.destroy_raster_targets_of_context)(self.ffi.host, context_id.0) };
     }
 
     /// A client without a render clock channel hears nothing.

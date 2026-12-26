@@ -52,11 +52,9 @@ public:
     ErrorOr<void> connect_to_browser(StringView mach_server_name, Optional<Gfx::GpuDeviceIdentity> const&, Optional<Gfx::DrmRenderNode> const&);
 
     ContextOwnerCheckResult check_context_owner(Web::CompositorContextId, WebContentClientId);
-    void destroy_contexts_for_web_content_client(ConnectionFromWebContent&);
+    void forget_web_content_client(WebContentClientId);
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
-
-    void destroy_context(Web::CompositorContextId);
 
     [[nodiscard]] bool describe_display_list_fonts(Web::CompositorContextId, ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&);
     // The fonts and image frames that the display list of the next rasterization under the token draws, and the bitmap

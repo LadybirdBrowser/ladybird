@@ -1068,6 +1068,7 @@ mod tests {
     }
     unsafe extern "C" fn set_font_service(_: *mut c_void, _: FfiTransportHandle, _: NativeHandle, _: u64, _: u64) {}
     unsafe extern "C" fn create_raster_targets_of_context(_: *mut c_void, _: u64, _: u64) {}
+    unsafe extern "C" fn destroy_raster_targets_of_context(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn set_timer(_: *mut c_void, _: u64, _: i64) {}
     unsafe extern "C" fn cancel_timer(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn destroy_timer(_: *mut c_void, _: u64) {}
@@ -1125,6 +1126,7 @@ mod tests {
                     connect_web_content,
                     set_font_service,
                     create_raster_targets_of_context,
+                    destroy_raster_targets_of_context,
                     set_timer,
                     cancel_timer,
                     destroy_timer,

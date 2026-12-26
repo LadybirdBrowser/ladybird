@@ -107,11 +107,6 @@ pub unsafe extern "C" fn compositor_core_connect_to_browser(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_destroy_context(core: &mut CompositorCore, context_id: u64, now_nanoseconds: i64) {
-    core.destroy_context(CompositorContextId(context_id), time(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_presented_store_released(
     core: &CompositorCore,
     context_id: u64,
@@ -191,7 +186,7 @@ pub extern "C" fn compositor_core_has_prepared_web_content_message(
 /// `outcome` must be one `IPC::RawMessage::hand_to_rust()` made, after its payload was submitted to the work queue.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn compositor_core_commit_web_content_message(
-    core: &CompositorCore,
+    core: &mut CompositorCore,
     web_content_client_id: u64,
     outcome: RawMessage<'_>,
     now_nanoseconds: i64,
@@ -215,7 +210,7 @@ pub unsafe extern "C" fn compositor_core_commit_web_content_message(
 /// `message` must be one `IPC::RawMessage::hand_to_rust()` made.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn compositor_core_handle_web_content_message(
-    core: &CompositorCore,
+    core: &mut CompositorCore,
     web_content_client_id: u64,
     message: RawMessage<'_>,
     now_nanoseconds: i64,
@@ -240,21 +235,12 @@ pub extern "C" fn compositor_core_timer_fired(core: &CompositorCore, timer_numbe
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCore, web_content_client_id: u64) {
-    let client = WebContentClientId(web_content_client_id);
-    core.client_work_queues.forget_client(client);
-    core.display_list_chunk_stores.forget_client(client);
-    core.canvas_2d_contexts().forget_client(client);
-    core.canvas_captures.borrow_mut().forget_client(client);
-    core.webgl_contexts().forget_client(client);
-    core.forget_images_of_client(client);
-    core.forget_placeholder_canvases_of_client(client);
-    core.raster().canvas_surfaces().forget_client(client);
-    core.forget_canvases_of_client(client);
-    core.forget_snapshots_of_client(client);
-    core.forget_video_sinks_of_client(client);
-    core.fail_screenshots_of_client(client);
-    core.forget_render_clock_of_client(client);
+pub extern "C" fn compositor_core_forget_web_content_client(
+    core: &mut CompositorCore,
+    web_content_client_id: u64,
+    now_nanoseconds: i64,
+) {
+    core.forget_web_content_client(WebContentClientId(web_content_client_id), time(now_nanoseconds));
 }
 
 /// Takes over the end of a channel to the image decoder of the client.
