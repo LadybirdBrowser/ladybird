@@ -291,6 +291,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_PROPERTY_OFFSET", "PropertyLookupCache.property_offset", "u32", PropertyLookupCacheEntry, property_offset, 4, "nullable", "scalar", "cache_details");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_DICTIONARY_GENERATION", "PropertyLookupCache.shape_dictionary_generation", "u32", PropertyLookupCacheEntry, shape_dictionary_generation, 4, "nullable", "scalar", "cache_details");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_WRITES_DATA_PROPERTY", "PropertyLookupCache.writes_data_property", "bool", PropertyLookupCacheEntry, writes_data_property, 1, "nullable", "scalar");
+    field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_BASE_IS_OBJECT", "PropertyLookupCache.base_is_object", "bool", PropertyLookupCacheEntry, base_is_object, 1, "nullable", "scalar");
     offset!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_NEW_SHAPE", PropertyLookupCacheEntry, new_shape);
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_SHAPE", "PropertyLookupCache.shape", "Shape", PropertyLookupCacheEntry, shape, 8, "nullable", "cell", "cache_target");
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_PROTOTYPE", "PropertyLookupCache.prototype", "Object", PropertyLookupCacheEntry, prototype, 8, "nullable", "cell", "cache_target");
@@ -447,6 +448,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "REALM_GLOBAL_ENVIRONMENT", "Realm.global_environment", "GlobalEnvironment", Realm, global_environment, 8, "nonnull", "cell");
     field!(w, "REALM_GLOBAL_OBJECT", "Realm.global_object", "Object", Realm, global_object, 8, "nullable", "cell", "global_state");
     field!(w, "REALM_GLOBAL_DECLARATIVE_ENVIRONMENT", "Realm.global_declarative_environment", "DeclarativeEnvironment", Realm, global_declarative_environment, 8, "nullable", "cell", "global_state");
+    field!(w, "REALM_STRING_PROTOTYPE", "Realm.string_prototype", "Object", Realm, string_prototype, 8, "nullable", "cell");
     field!(w, "REALM_ARRAY_ITERATOR_RETURN_WATCHPOINT_SET", "Realm.array_iterator_return_watchpoint_set", "WatchpointSet", Realm, array_iterator_return_watchpoint_set, 8, "nullable", "cell");
 
     w.section("VM layout");

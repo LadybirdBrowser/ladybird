@@ -3196,7 +3196,27 @@ handler GetById(
         dispatch_next;
     };
 
-    guard let Value<Object>(object) = load(base) else try_primitive;
+    # The methods of strings are own data properties of %String.prototype%, whose shape no other object has.
+    let try_string = || {
+        guard let Value<PrimitiveString>(_string) = load(base) else try_primitive;
+        let string_vm = current_vm();
+        let string_prototype = string_vm.current_realm.string_prototype;
+        guard string_prototype != 0 else try_primitive;
+        let string_prototype_shape = string_prototype.shape;
+        guard let string_cache = load_property_lookup_cache(cache) else slow;
+        guard string_cache.shape == string_prototype_shape else try_primitive;
+        guard string_cache.entry_type == PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_OWN_PROPERTY else try_primitive;
+        guard string_cache.shape_dictionary_generation == string_prototype_shape.dictionary_generation else try_primitive;
+        # The runtime notes that a primitive uses the entry.
+        guard string_cache.base_is_object == 0 else try_primitive;
+        let method = string_prototype.named_properties[string_cache.property_offset];
+        guard method is not Value<Accessor> else try_primitive;
+        record_cache_value_feedback(cache, method);
+        store(dst, method);
+        dispatch_next;
+    };
+
+    guard let Value<Object>(object) = load(base) else try_string;
     let shape = object.shape;
     guard let property_cache = load_property_lookup_cache(cache) else slow;
     guard property_cache.shape == shape else try_polymorphic_entries(object, shape);
