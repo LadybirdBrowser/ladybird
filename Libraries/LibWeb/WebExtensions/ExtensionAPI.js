@@ -2865,8 +2865,14 @@
             }),
         };
         if (hasPermission("management")) {
-            api.management.getAll = managementFunction("getAll", () => []);
-            api.management.get = managementFunction("get");
+            api.management.getAll = managementFunction("getAll", atMostArguments("management.getAll", 0));
+            api.management.get = managementFunction(
+                "get",
+                atMostArguments("management.get", 1, args => {
+                    if (typeof args[0] !== "string") throw new TypeErrorConstructor("The ID is not a string");
+                    return args;
+                })
+            );
             // NB: An extension cannot turn other extensions on or off.
             api.management.setEnabled = notSupported(takesCallbacks, "management.setEnabled");
             api.management.onInstalled = onManagementInstalled.event;

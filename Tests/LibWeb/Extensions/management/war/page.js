@@ -40,7 +40,19 @@
     lines.push(`getAll(), other extension: ${basic.name}, ${basic.enabled}, ${basic.installType}`);
     lines.push(`get(), other extension: ${(await browser.management.get(basic.id)).name}`);
     lines.push(`get(), missing: ${await settle(browser.management.get("missing@example.com"))}`);
-    lines.push(`get(), not a string: ${await settle(browser.management.get(1))}`);
+    for (const [label, name, ...args] of [
+        ["get(), not a string", "get", 1],
+        ["get(), boxed ID", "get", new String(basic.id)],
+        ["get(), extra argument", "get", basic.id, {}],
+        ["getAll(), extra argument", "getAll", { enabled: false }],
+    ]) {
+        try {
+            await browser.management[name](...args);
+            lines.push(`${label}: resolved`);
+        } catch (error) {
+            lines.push(`${label}: rejected ${error.message}`);
+        }
+    }
     lines.push(`setEnabled(): ${await settle(browser.management.setEnabled(basic.id, false))}`);
     parent.postMessage(lines, "*");
 })();
