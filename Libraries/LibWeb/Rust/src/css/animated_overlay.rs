@@ -148,6 +148,20 @@ impl AnimatedOverlay {
         &self.entries
     }
 
+    /// Whether the overlay shows the very values `other` shows, by the identity of each value.
+    pub(crate) fn shows_same_values_as(&self, other: &Self) -> bool {
+        self.implicit_will_change == other.implicit_will_change
+            && self.entries.len() == other.entries.len()
+            && self.entries.iter().zip(&other.entries).all(|(entry, other)| {
+                entry.property == other.property
+                    && entry.value == other.value
+                    && entry.inherited == other.inherited
+                    && entry.result_of_transition == other.result_of_transition
+                    && entry.post_compute_adjustment == other.post_compute_adjustment
+                    && entry.follows_animated_font == other.follows_animated_font
+            })
+    }
+
     /// A hash of what the overlay animates, which overlays holding the same values hash alike, in whatever order they
     /// hold them.
     pub(crate) fn content_hash(&self) -> u64 {
