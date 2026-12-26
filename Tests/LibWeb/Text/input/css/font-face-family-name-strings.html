@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const name of [
+            "Example",
+            "'Example'",
+            "Example  Sans",
+            "'Example Sans'",
+            "Example\\ Sans",
+            "Example/**/Sans",
+            "'Example  Sans'",
+            "'serif'",
+            "'Example, Inc.'",
+            "\\31 A",
+        ]) {
+            sheet.replaceSync(`@font-face { font-family: ${name}; src: local(${name}); }`);
+            const style = sheet.cssRules[0].style;
+            println(`${name} -> ${style.getPropertyValue("font-family")}, ${style.getPropertyValue("src")}`);
+        }
+    });
+</script>
