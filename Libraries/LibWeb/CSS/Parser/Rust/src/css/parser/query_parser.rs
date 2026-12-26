@@ -7,14 +7,13 @@
 use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::CssString;
-use crate::css::css_tokenizer::{
-    ParserSource, ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser,
-};
+use crate::css::css_tokenizer::{ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser};
 use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
 use crate::css::media_features::{MediaFeatureEnvironment, query_media_feature};
 use crate::css::parser::arbitrary_substitution::environment_variable;
 use crate::css::parser::component_value::{
-    ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
+    ComponentKind, ComponentSerializationMode, ComponentValue, component_values_source_text,
+    consume_a_list_of_component_values, trim_whitespace,
 };
 use crate::css::parser::fonts_parser::{font_format_is_supported, font_tech_name_is_supported};
 use crate::css::parser::syntax_parser::{at_rule_is_supported, supports_declaration_matches};
@@ -614,33 +613,11 @@ fn parenthesized_values(value: &ComponentValue) -> Option<&[ComponentValue]> {
 }
 
 fn original_source(values: &[ComponentValue]) -> ParserString {
-    ParserString::from(
-        values
-            .iter()
-            .flat_map(|component| component.original_source_text.iter())
-            .collect::<Vec<_>>()
-            .into_boxed_slice(),
-    )
+    ParserString::from(component_values_source_text(values).into_boxed_slice())
 }
 
-/// The source text `values` were tokenized from.
 fn source_text(values: &[ComponentValue]) -> CssString {
-    // NB: Query values can be tokenized again. Preserve comments between tokens
-    //     so that, for example, 1/**/px doesn't turn into a dimension.
-    let text: smallvec::SmallVec<[u16; 128]> = match values {
-        [] => smallvec::SmallVec::new(),
-        [value] => value.original_source_text.iter().collect(),
-        [first, .., last] => {
-            let Some(source) = ParserSource::covering(&first.original_source_text, &last.original_source_text) else {
-                return CssString::from_utf16(&serialize_component_values_to_utf16(
-                    values,
-                    ComponentSerializationMode::Retokenize,
-                ));
-            };
-            source.iter().collect()
-        }
-    };
-    CssString::from_utf16(&text)
+    CssString::from_utf16(&component_values_source_text(values))
 }
 
 fn components_from_source<'a>(source: impl Into<TokenizerInput<'a>>) -> Option<Vec<ComponentValue>> {
