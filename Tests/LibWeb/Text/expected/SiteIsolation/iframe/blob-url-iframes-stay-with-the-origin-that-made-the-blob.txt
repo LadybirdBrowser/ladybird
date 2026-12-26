@@ -1,0 +1,9 @@
+blob of this document, not sandboxed: this document
+blob of this document, sandboxed: another process
+blob of child, not sandboxed: child
+blob of child, sandboxed: sandboxed child
+blob of sandboxed child, not sandboxed: sandboxed child
+blob of sandboxed child, sandboxed: sandboxed child
+sandboxed srcdoc iframe in a blob of this document: another process
+sandboxed srcdoc iframe in a blob of child: sandboxed child
+sandboxed srcdoc iframe in a blob of sandboxed child: sandboxed child

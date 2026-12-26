@@ -1,0 +1,85 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    // A document of a blob: URL runs in a process of the origin that made the blob, whichever site embeds it. Sandboxing
+    // moves it to the process of that origin's sandboxed documents, unless the origin is an opaque one, whose blobs stay
+    // with the document that made them.
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+
+        const script = source => "<scr" + `ipt>${source}</scr` + "ipt>";
+        const reporter = () =>
+            script(`top.postMessage({ name: window.name, processId: internals.webContentProcessId() }, "*");`);
+        const makeUrls = () => {
+            const blobUrl = html => URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            const nested = `<iframe sandbox="allow-scripts" srcdoc="${reporter().replaceAll('"', "&quot;")}"></iframe>`;
+            return {
+                document: blobUrl(reporter()),
+                embedder: blobUrl(nested),
+            };
+        };
+        const sharedSource = `const script = ${script}; const reporter = ${reporter}; const makeUrls = ${makeUrls};`;
+        const maker = name =>
+            sharedSource +
+            `top.postMessage({ name: "${name}", processId: internals.webContentProcessId(), urls: makeUrls() }, "*");`;
+
+        const reports = new Map();
+        const waiting = new Map();
+        addEventListener("message", event => {
+            reports.set(event.data.name, event.data);
+            waiting.get(event.data.name)?.();
+        });
+        const reportOf = async name => {
+            if (!reports.has(name)) await new Promise(resolve => waiting.set(name, resolve));
+            return reports.get(name);
+        };
+
+        const childUrl = new URL(
+            await httpServer.createEcho("GET", "/blob-maker", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><body>${script(`
+                    ${maker("child")}
+                    const iframe = document.createElement("iframe");
+                    iframe.sandbox = "allow-scripts";
+                    iframe.srcdoc = script(${JSON.stringify(maker("sandboxed child"))});
+                    document.body.append(iframe);
+                `)}`,
+            })
+        );
+        childUrl.hostname = uniqueLocalhostHostname("blob-maker");
+        const child = document.createElement("iframe");
+        child.src = childUrl;
+        document.body.append(child);
+
+        const makers = {
+            "this document": { processId: internals.webContentProcessId(), urls: makeUrls() },
+            child: await reportOf("child"),
+            "sandboxed child": await reportOf("sandboxed child"),
+        };
+        const processName = processId =>
+            Object.keys(makers).find(name => makers[name].processId === processId) ?? "another process";
+
+        for (const [name, maker] of Object.entries(makers)) {
+            for (const sandbox of [null, "allow-scripts"]) {
+                const iframe = document.createElement("iframe");
+                iframe.name = `${name}, ${sandbox ?? "not sandboxed"}`;
+                if (sandbox !== null) iframe.sandbox = sandbox;
+                iframe.src = maker.urls.document;
+                document.body.append(iframe);
+                const report = await reportOf(iframe.name);
+                println(
+                    `blob of ${name}, ${sandbox ? "sandboxed" : "not sandboxed"}: ${processName(report.processId)}`
+                );
+            }
+        }
+
+        for (const [name, maker] of Object.entries(makers)) {
+            reports.delete("");
+            const iframe = document.createElement("iframe");
+            iframe.src = maker.urls.embedder;
+            document.body.append(iframe);
+            println(`sandboxed srcdoc iframe in a blob of ${name}: ${processName((await reportOf("")).processId)}`);
+        }
+    });
+</script>
