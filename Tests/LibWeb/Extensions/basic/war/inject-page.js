@@ -31,13 +31,19 @@ addEventListener("message", async event => {
     lines.push(`all frames: ${await run({ code: "location.hostname", allFrames: true })}`);
     lines.push(`frame 0: ${await run({ code: "location.hostname", frameId: 0 })}`);
     lines.push(`no such frame: ${await run({ code: "1", frameId: 2 ** 53 })}`);
-    lines.push(`not JSON: ${await run({ code: "undefined" })}`);
+    const [value] = await browser.tabs.executeScript(tab.id, { code: "undefined" });
+    lines.push(`undefined: ${value === undefined}`);
+    const [map] = await browser.tabs.executeScript(tab.id, { code: "new Map([[1, new Date(42)]])" });
+    lines.push(`cloned result: ${map instanceof Map && map.get(1) instanceof Date && map.get(1).getTime() === 42}`);
+    lines.push(`uncloneable result: ${await run({ code: "document.body" })}`);
     lines.push(`page globals: ${await run({ code: "typeof pageGlobal" })}`);
     lines.push(
         `enums: ${await run({ code: "[browser.runtime.PlatformOs.LINUX, typeof browser.runtime.ContextType, typeof browser.extension.ViewType]" })}`
     );
-    // NB: The result runs script as it turns into JSON, here to navigate.
-    lines.push(`result that navigates: ${await run({ code: "({ toJSON() { location.hash = 'x'; return 1; } })" })}`);
+    // Only the chrome API calls toJSON() on this result. The call navigates the tab.
+    const navigatingResult = { code: "({ toJSON() { location.hash = 'x'; return 1; } })" };
+    lines.push(`cloned without toJSON: ${await run(navigatingResult)}, hash ${await run({ code: "location.hash" })}`);
+    lines.push(`result that navigates: ${await describe(chrome.tabs.executeScript(tab.id, navigatingResult))}`);
 
     await run({ file: "./scripting/first.js" });
     lines.push(`relative file: ${await run({ file: "scripting/second.js" })}`);

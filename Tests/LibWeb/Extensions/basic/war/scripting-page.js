@@ -90,6 +90,19 @@ addEventListener("message", async event => {
     lines.push(`no frames: ${await run({ func: () => 1 }, { frameIds: [] })}`);
     lines.push(`no such frame: ${await run({ func: () => 1 }, { frameIds: [0, 2 ** 53] })}`);
     lines.push(`undefined: ${await run({ func: () => undefined })}`);
+    const [cloned] = await browser.scripting.executeScript({
+        target: { tabId: tab.id },
+        world: "MAIN",
+        func: async () => ({ bytes: new Uint8Array([5, 6]), missing: undefined, number: NaN, re: /abc/i, big: 42n }),
+    });
+    const data = cloned.result;
+    lines.push(`bytes: ${data?.bytes instanceof Uint8Array && data.bytes.join(",")}`);
+    lines.push(
+        `properties: ${!!data && Object.hasOwn(data, "missing")}, ${Number.isNaN(data?.number)}, ${data?.re}, ${data?.big === 42n}`
+    );
+    lines.push(`uncloneable: ${await run({ func: () => () => null })}`);
+    const [json] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => undefined });
+    lines.push(`chrome undefined: ${json.result === null}`);
     lines.push(
         `throws: ${await run({
             func: () => {

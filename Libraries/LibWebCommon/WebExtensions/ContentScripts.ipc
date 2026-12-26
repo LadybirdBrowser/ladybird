@@ -63,4 +63,5 @@ struct Web::WebExtensions::ContentInjection {
     Vector<Web::WebExtensions::ContentScriptFile> files;
     Web::WebExtensions::ContentInjectionTime run_at;
     bool is_user_style_sheet;
+    bool clone_result;
 }

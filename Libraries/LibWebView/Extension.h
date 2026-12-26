@@ -395,6 +395,7 @@ struct ExtensionTabsAction {
     Web::WebExtensions::ContentInjectionTime run_at { Web::WebExtensions::ContentInjectionTime::DocumentIdle };
     bool is_user_style_sheet { false };
     bool is_of_scripting_api { false };
+    bool clone_result { false };
     // Whether Create resolves with the window of the tab and its tabs, as windows.create() does from a window that no UI
     // reported, or Search opens a new window from such a window.
     bool opens_window { false };

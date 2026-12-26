@@ -96,6 +96,8 @@ struct ContentInjection {
     ContentInjectionTime run_at { ContentInjectionTime::DocumentIdle };
     // Whether the style sheet is of the user origin rather than the author origin.
     bool is_user_style_sheet { false };
+    // Whether the result is encoded like a message between extensions and their content scripts.
+    bool clone_result { false };
 };
 
 }

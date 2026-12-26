@@ -418,6 +418,7 @@ void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraver
         .files = action.files,
         .run_at = action.run_at,
         .is_user_style_sheet = action.is_user_style_sheet,
+        .clone_result = action.clone_result,
     };
 
     if (is_script) {
