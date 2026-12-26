@@ -3558,6 +3558,9 @@ void ViewImplementation::request_style_sheet_source(Web::CSS::StyleSheetIdentifi
 // was blocked is kept short, each host and kind listed once.
 static constexpr size_t MAX_BLOCKED_RESOURCES = 100;
 
+// DNS allows no longer name, even with a trailing dot, so nothing loads from such a host.
+static constexpr size_t MAX_BLOCKED_RESOURCE_HOST_LENGTH = 254;
+
 static StringView known_blocked_resource_kind(StringView kind)
 {
     static constexpr Array kinds { "Script"sv, "Image"sv, "Stylesheet"sv, "Font"sv, "Media"sv, "Frame"sv, "Request"sv };
@@ -3576,7 +3579,7 @@ void ViewImplementation::did_block_resource(Badge<WebContentPage>, URL::URL cons
     auto host = MUST(String::from_utf8(url.serialized_host()));
     auto resource_kind = known_blocked_resource_kind(kind);
     auto is_listed = any_of(m_blocked_resources, [&](auto const& resource) { return resource.host == host && resource.kind == resource_kind; });
-    if (host.is_empty() || is_listed)
+    if (host.is_empty() || host.byte_count() > MAX_BLOCKED_RESOURCE_HOST_LENGTH || is_listed)
         return;
 
     m_blocked_resources.append({ move(host), MUST(String::from_utf8(resource_kind)) });

@@ -191,6 +191,7 @@ if (NOT WIN32)
         TestApplicationDestruction.cpp
         TestAutocomplete.cpp
         TestBeforeUnload.cpp
+        TestBlockedResources.cpp
         TestBrowserHistoryTraversal.cpp
         TestBrowserPageNavigation.cpp
         TestChildFrameReports.cpp
