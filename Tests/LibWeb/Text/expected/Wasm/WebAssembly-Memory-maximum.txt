@@ -1,0 +1,8 @@
+{"initial":65537,"shared":false}: RangeError
+{"initial":1,"maximum":65536,"shared":false}: created
+{"initial":1,"maximum":65537,"shared":false}: RangeError
+{"initial":1,"maximum":4294967295,"shared":false}: RangeError
+{"initial":65537,"shared":true}: TypeError
+{"initial":1,"maximum":65536,"shared":true}: created
+{"initial":1,"maximum":65537,"shared":true}: RangeError
+{"initial":1,"maximum":4294967295,"shared":true}: RangeError

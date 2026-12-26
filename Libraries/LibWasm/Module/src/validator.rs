@@ -1904,7 +1904,7 @@ fn check_table_type(module: &Module, table: &crate::types::TableType) -> Result<
     check_limits(&table.limits, bound)
 }
 
-fn check_memory_type(memory: &crate::types::MemoryType) -> Result<()> {
+pub fn check_memory_type(memory: &crate::types::MemoryType) -> Result<()> {
     let bound = match memory.limits.address_type {
         AddressType::I32 => MEMORY32_MAX_PAGES,
         AddressType::I64 => MEMORY64_MAX_PAGES,
