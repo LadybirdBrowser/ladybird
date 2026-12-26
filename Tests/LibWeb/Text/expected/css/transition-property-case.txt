@@ -1,0 +1,6 @@
+ALL: all, computed all
+OpAcItY, COLOR: opacity, color, computed opacity, color
+--Custom, Custom, WIDTH: --Custom, Custom, width, computed --Custom, Custom, width
+ALL, INVALID, SYNTAX, SRC: all, INVALID, SYNTAX, SRC, computed all, INVALID, SYNTAX, SRC
+-WEBKIT-TRANSFORM: -webkit-transform, computed -webkit-transform
+Shorthand: 1s, opacity 2s
