@@ -200,21 +200,31 @@ impl Computation<'_, '_> {
         text.extend_from_slice(&generated_content_accessible_text(host, owner));
     }
 
-    /// Whether the text of `child` is set apart by a space from that before it.
-    fn child_takes_space(&mut self, child: NodeRef) -> bool {
-        let Some(host) = self.updated_layout(child) else {
-            return true;
-        };
-        let Some(slot) = layout_node(self.main_thread, host, child) else {
-            return true;
+    /// Whether spaces set `child`, whose text alternative is `text`, apart from the text around it.
+    fn is_set_apart(&mut self, child: NodeRef, text: &[u16]) -> bool {
+        let host = self.updated_layout(child);
+        let Some((host, slot)) = host.and_then(|host| Some((host, layout_node(self.main_thread, host, child)?))) else {
+            return self.is_in_hidden_traversal || self.has_display_contents(child);
         };
         if !child.is_element() {
             return false;
         }
+        let is_image = child.class_id().is_a(NodeClassId::HTMLImageElement);
         host.read_rows(forced_read(), false, |rows| {
             let display = style_queries::display(rows, slot);
-            !(display.is_inline_outside() && display.is_flow_inside())
+            if !display.is_inline_outside() || !display.is_flow_inside() || style_queries::is_break(rows, slot) {
+                return true;
+            }
+            // NB: The box of an image that shows its alternative text isn't a replaced one.
+            (is_image || style_queries::is_replaced_box(rows, slot)) && !text.is_empty()
         })
+    }
+
+    fn has_display_contents(&self, node: NodeRef) -> bool {
+        node.read(self.main_thread)
+            .as_element()
+            .and_then(|element| element.installed_style())
+            .is_some_and(|style| style.computed_values().display().is_contents())
     }
 
     fn has_layout_node(&self, node: NodeRef) -> bool {
@@ -584,7 +594,11 @@ impl Computation<'_, '_> {
                 total_accumulated_text = self.text_from_content(element);
 
                 // v. Return the accumulated text if it is not the empty string ("").
-                if !total_accumulated_text.is_empty() {
+                // AD-HOC: Spaces alone, as an empty block adds, don't keep the tooltip of step I from naming the element.
+                if !total_accumulated_text
+                    .iter()
+                    .all(|&unit| character_types::is_ascii_whitespace(unit))
+                {
                     return total_accumulated_text;
                 }
 
@@ -659,12 +673,12 @@ impl Computation<'_, '_> {
                 self.rendered_child_nodes(element, child_nodes);
 
                 // iv. Name From Each Child: For each rendered child node of the current node
+                let mut previous_is_set_apart = false;
                 for index in 0..child_nodes.len() {
                     let child_node = child_nodes.get(index);
                     if !child_node.is_element() && !is_text(child_node) {
                         continue;
                     }
-                    let should_add_space = self.child_takes_space(child_node);
                     if self.visited_nodes.contains(&child_node.pointer()) {
                         continue;
                     }
@@ -674,13 +688,20 @@ impl Computation<'_, '_> {
                     let result = self.name_or_description(child_node, IsDescendant::Yes, None);
 
                     // J. Append a space character and the result of each step above to the total accumulated text.
-                    // AD-HOC: Doing the space-adding here is in a different order from what the spec states.
-                    if should_add_space {
+                    // AD-HOC: The spec adds a space before every result. But that would split words that inline elements
+                    //         are part of, so only a child that's set apart from the text around it gets spaces, on
+                    //         both sides.
+                    let is_set_apart = self.is_set_apart(child_node, &result);
+                    if is_set_apart || previous_is_set_apart {
                         total_accumulated_text.push(u16::from(b' '));
                     }
+                    previous_is_set_apart = is_set_apart;
 
                     // c. Append the result to the accumulated text.
                     total_accumulated_text.extend_from_slice(&result);
+                }
+                if previous_is_set_apart {
+                    total_accumulated_text.push(u16::from(b' '));
                 }
             });
         }

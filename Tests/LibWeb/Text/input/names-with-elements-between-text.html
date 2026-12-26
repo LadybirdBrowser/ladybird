@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .block {
+        display: block;
+    }
+</style>
+<label>E<span hidden></span>mail<input data-case="label with a hidden element"></label>
+<button data-case="hidden element">E<span hidden>x</span>mail</button>
+<button data-case="hidden block">E<div hidden>x</div>mail</button>
+<button data-case="hidden element in an inline one">E<span><i hidden>x</i></span>mail</button>
+<button data-case="script">E<script></script>mail</button>
+<button data-case="template">E<template>x</template>mail</button>
+<button data-case="hidden line break">E<br hidden>mail</button>
+<button data-case="empty inline element">E<span></span>mail</button>
+<button data-case="inline element">E<b>x</b>mail</button>
+<button data-case="image with an empty alt">E<img alt="">mail</button>
+<button data-case="space in an inline element">E<span> </span>mail</button>
+<label><div>Card</div>Visa<input data-case="label with a block and text after it"></label>
+<label>Card<div>Visa</div><input data-case="label with a block and text before it"></label>
+<button data-case="block">E<div>x</div>mail</button>
+<button data-case="empty block">E<div></div>mail</button>
+<button data-case="block in an inline element">E<span><div>x</div></span>mail</button>
+<button data-case="two blocks"><div>E</div><div>mail</div></button>
+<button data-case="block and a hidden element"><div>E</div><span hidden>x</span>mail</button>
+<button data-case="inline block">E<span style="display: inline-block">x</span>mail</button>
+<button data-case="floating element">E<span style="float: left">x</span>mail</button>
+<button data-case="absolutely positioned element">E<span style="position: absolute">x</span>mail</button>
+<button data-case="line break">E<br>mail</button>
+<button data-case="line break in an inline element">E<span><br></span>mail</button>
+<button data-case="image">E<img alt="x">mail</button>
+<button data-case="image in an inline element">E<span><img alt="x"></span>mail</button>
+<button data-case="image shown as a block">E<img alt="x" class="block">mail</button>
+<button data-case="SVG image">E<svg><title>x</title></svg>mail</button>
+<button data-case="text input">E<input value="x">mail</button>
+<div id="shown">E<div>x</div>mail</div><button aria-labelledby="shown" data-case="named by an element with a block">Text</button>
+<div id="invisible" style="visibility: hidden">E<b>x</b>mail</div><button aria-labelledby="invisible" data-case="named by an invisible element with an inline one">Text</button>
+<button title="Title" data-case="title and an empty block"><div></div></button>
+<button title="Title" data-case="title and an empty inline block"><i style="display: inline-block"></i></button>
+<button title="Title" data-case="title and a hidden element"><span hidden>x</span></button>
+<button title="Title" data-case="title and spaces"> <span> </span></button>
+<button title="Title" data-case="title and an image without an alt"><img></button>
+<label title="Label"><div></div><input title="Input" data-case="title and a label with a title and an empty block"></label>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("[data-case]"))
+            println(`${element.dataset.case}: "${internals.getComputedLabel(element)}"`);
+    });
+</script>

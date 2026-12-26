@@ -848,6 +848,10 @@ pub(crate) fn is_anonymous(arena: &impl PaintRead, node: NodeSlotId) -> bool {
     has_flag(arena, node, NodeFlag::Anonymous)
 }
 
+pub(crate) fn is_break(arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    arena.node_kind_if_live(node) == Some(NodeKind::BreakNode)
+}
+
 pub(crate) fn is_replaced_box(arena: &impl PaintRead, node: NodeSlotId) -> bool {
     arena
         .node_kind_if_live(node)
