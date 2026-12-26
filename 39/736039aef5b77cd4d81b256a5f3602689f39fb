@@ -1,0 +1,15 @@
+Ladybird takes the automatic span from the number of line name lists
+minus one, as CSS Grid specifies, and limits it to 10,000 tracks.
+WebKit counts the lines in adjustGridPositionsFromStyle(). Blink
+returns one for two automatic positions in the grid line resolver,
+in GridLineResolver::SpanSizeFromPositions(). Gecko limits the
+names to the lines in the subgrid in the line name map constructor
+and LineNameMap::ExpandRepeatLineNamesForSubgrid().
+https://drafts.csswg.org/css-grid-2/#subgrid-span
+https://drafts.csswg.org/css-grid-2/#overlarge-grids
+
+With 20,000 empty lists, WebKit 26.5 gave the subgrid 19,999 rows.
+Chrome 159.0.8154.113 and Firefox 162.0.2 gave it one. Ladybird
+keeps the name-based span up to its own track limit. With an
+explicit span of three and auto-fill before the fixed repeat,
+all four serialized four lines from the fixed repeat.
