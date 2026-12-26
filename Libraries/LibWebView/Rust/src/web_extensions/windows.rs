@@ -402,12 +402,17 @@ impl TabAccess {
     ) -> Vec<(&'static str, String)> {
         match event {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onCreated
-            Event::WindowCreated(id) => windows
+            // https://developer.chrome.com/docs/extensions/reference/api/windows#event-onBoundsChanged
+            Event::WindowCreated(id) | Event::WindowBoundsChanged(id) => windows
                 .iter()
                 .find(|window| window.id == *id)
                 .map(|window| {
                     (
-                        "windows.onCreated",
+                        if matches!(event, Event::WindowCreated(_)) {
+                            "windows.onCreated"
+                        } else {
+                            "windows.onBoundsChanged"
+                        },
                         json!([self.window_json(window, tabs, false)]).to_string(),
                     )
                 })

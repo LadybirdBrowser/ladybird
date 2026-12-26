@@ -29,6 +29,10 @@ browser.tabs.onAttached.addListener((tabId, info) => record("tabs.onAttached", {
 browser.windows.onCreated.addListener(window => record("windows.onCreated", { windowId: window.id }));
 browser.windows.onRemoved.addListener(windowId => record("windows.onRemoved", { windowId }));
 browser.windows.onFocusChanged.addListener(windowId => record("windows.onFocusChanged", { windowId }));
+const boundsChanges = [];
+browser.windows.onBoundsChanged.addListener(window => (window.width = 0));
+const onBoundsChanged = window => boundsChanges.push(window);
+chrome.windows.onBoundsChanged.addListener(onBoundsChanged);
 
 const sendReport = report =>
     new Promise(resolve => {
@@ -62,6 +66,19 @@ const is = (name, tabId) => (eventName, details) => eventName === name && detail
     await waitFor((name, details) => name === "windows.onRemoved" && details.windowId === detached.oldWindowId);
     await waitFor((name, details) => name === "windows.onCreated" && details.windowId === firstWindow);
     report(`moved into a window: from position ${detached.oldPosition}, to position ${attached.newPosition}`);
+
+    const resized = { window: first.window, tabs: ["this"], current: 0, width: 650, height: 410 };
+    await sendReport(resized);
+    await sendReport(resized);
+    const moved = { ...resized, left: -20, top: 50 };
+    await sendReport(moved);
+    const currentWindow = await browser.windows.get(firstWindow);
+    chrome.windows.onBoundsChanged.removeListener(onBoundsChanged);
+    const changes = boundsChanges.filter(window => window.id === firstWindow);
+    const bounds = window => [window.left, window.top, window.width, window.height].join(",");
+    report(`bounds changes: ${changes.map(bounds).join(" then ")}`);
+    report(`last bounds match: ${changes.length > 0 && bounds(changes.at(-1)) === bounds(currentWindow)}`);
+    report(`tabs in a bounds change: ${typeof changes[0]?.tabs}`);
 
     const filter = { windowTypes: ["normal", "unknown"] };
     report(`getAll with a bad window type: ${await describe(browser.windows.getAll(filter))}`);
