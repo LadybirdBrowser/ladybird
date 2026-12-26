@@ -1,0 +1,16 @@
+grid-template: "a a" / repeat(2, 1fr) -> false, 5px
+grid-template: "a" / repeat(1, auto) -> false, 5px
+grid-template: "a b" 10px "c d" / 1fr repeat(1, 2fr) -> false, 5px
+grid-template: [row] "a b" [end] / [start] repeat(2, 10px) [end] -> false, 5px
+grid-template: "a b" / [start] 10px [middle] minmax(0, 1fr) [end] -> true, [start] 10px [middle] minmax(0px, 1fr) [end]
+grid-template: "a b" / repeat(auto-fit, 10px) -> false, 5px
+grid-template: 10px / repeat(2, 1fr) -> true, repeat(2, 1fr)
+grid-template: repeat(2, 1fr) / repeat(2, 1fr) -> true, repeat(2, 1fr)
+grid: "a a" / repeat(2, 1fr) -> false, 5px
+grid: "a" / repeat(1, auto) -> false, 5px
+grid: "a b" 10px "c d" / 1fr repeat(1, 2fr) -> false, 5px
+grid: [row] "a b" [end] / [start] repeat(2, 10px) [end] -> false, 5px
+grid: "a b" / [start] 10px [middle] minmax(0, 1fr) [end] -> true, [start] 10px [middle] minmax(0px, 1fr) [end]
+grid: "a b" / repeat(auto-fit, 10px) -> false, 5px
+grid: 10px / repeat(2, 1fr) -> true, repeat(2, 1fr)
+grid: repeat(2, 1fr) / repeat(2, 1fr) -> true, repeat(2, 1fr)
