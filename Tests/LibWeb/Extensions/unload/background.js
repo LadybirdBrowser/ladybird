@@ -4,6 +4,15 @@
 // Answers "echo" at once, puts a script into the tab that asks with "inject", keeps "hold" waiting for an answer that
 // never comes, and reloads the extension for "reload", after which it puts a script into the tab that asked.
 browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message === "invalid reload") {
+        try {
+            browser.runtime.reload({ invalid: true });
+            sendResponse("accepted");
+        } catch (error) {
+            sendResponse(error.name);
+        }
+        return;
+    }
     if (message === "reload") {
         browser.storage.local.set({ injectInto: sender.tab.id }).then(() => browser.runtime.reload());
         return;
