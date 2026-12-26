@@ -1246,11 +1246,17 @@ fn looks_like_supports_declaration(values: &[ComponentValue]) -> bool {
             .all(|value| !matches!(value.kind, ComponentKind::Token(ParserTokenKind::Semicolon)))
 }
 
-fn supports_components_source(components: &[ComponentValue]) -> Vec<u16> {
-    components
+fn supports_feature_text(component: &ComponentValue) -> CssString {
+    // NB: The tokens inside the parentheses omit comments, including ones
+    //     separating tokens that would otherwise merge when parsed again.
+    let source = &component.original_source_text;
+    let length = source.len() - component.opening_source_length - component.closing_source_length;
+    let text: smallvec::SmallVec<[u16; 128]> = source
         .iter()
-        .flat_map(|component| component.original_source_text.iter())
-        .collect()
+        .skip(component.opening_source_length)
+        .take(length)
+        .collect();
+    CssString::from_utf16(&text)
 }
 
 pub(crate) fn supports_feature_matches(
@@ -1289,21 +1295,23 @@ where
     if let Some(values) = parenthesized_values(first) {
         let values = trim_whitespace(values);
         if looks_like_supports_declaration(values) && contains_only_any_value(values) {
-            let matches = evaluate_feature(SupportsFeatureKind::Declaration, &supports_components_source(values));
+            let text = supports_feature_text(first);
+            let matches = evaluate_feature(SupportsFeatureKind::Declaration, text.units());
             transaction.commit();
             return Some(Expression::InParens(Box::new(Expression::SupportsFeature(
-                SupportsFeature::Declaration {
-                    text: source_text(values),
-                    matches,
-                },
+                SupportsFeature::Declaration { text, matches },
             ))));
         }
         return None;
     }
     let (name, values) = first.function()?;
-    let (kind, name_or_source) = if equals_ascii_case_insensitive(name, b"selector") {
-        (SupportsFeatureKind::Selector, supports_components_source(values))
-    } else if equals_ascii_case_insensitive(name, b"font-tech") {
+    if equals_ascii_case_insensitive(name, b"selector") {
+        let text = supports_feature_text(first);
+        let matches = evaluate_feature(SupportsFeatureKind::Selector, text.units());
+        transaction.commit();
+        return Some(Expression::SupportsFeature(SupportsFeature::Selector { text, matches }));
+    }
+    let (kind, name) = if equals_ascii_case_insensitive(name, b"font-tech") {
         (SupportsFeatureKind::FontTech, single_ident(values)?.as_ref().to_vec())
     } else if equals_ascii_case_insensitive(name, b"font-format") {
         (SupportsFeatureKind::FontFormat, single_ident(values)?.as_ref().to_vec())
@@ -1321,29 +1329,25 @@ where
     } else {
         return None;
     };
-    let matches = evaluate_feature(kind, &name_or_source);
+    let matches = evaluate_feature(kind, &name);
     let feature = match kind {
-        SupportsFeatureKind::Selector => SupportsFeature::Selector {
-            text: source_text(values),
-            matches,
-        },
         SupportsFeatureKind::FontTech => SupportsFeature::FontTech {
-            name: ParserString::from(name_or_source.into_boxed_slice()),
+            name: ParserString::from(name.into_boxed_slice()),
             matches,
         },
         SupportsFeatureKind::FontFormat => SupportsFeature::FontFormat {
-            name: ParserString::from(name_or_source.into_boxed_slice()),
+            name: ParserString::from(name.into_boxed_slice()),
             matches,
         },
         SupportsFeatureKind::AtRule => SupportsFeature::AtRule {
-            name: ParserString::from(name_or_source.into_boxed_slice()),
+            name: ParserString::from(name.into_boxed_slice()),
             matches,
         },
         SupportsFeatureKind::Env => SupportsFeature::Env {
-            name: ParserString::from(name_or_source.into_boxed_slice()),
+            name: ParserString::from(name.into_boxed_slice()),
             matches,
         },
-        SupportsFeatureKind::Declaration => unreachable!(),
+        SupportsFeatureKind::Declaration | SupportsFeatureKind::Selector => unreachable!(),
     };
     transaction.commit();
     Some(Expression::SupportsFeature(feature))
@@ -1386,9 +1390,10 @@ where
     if !looks_like_supports_declaration(trimmed) || !contains_only_any_value(values) {
         return None;
     }
-    let matches = evaluate_feature(SupportsFeatureKind::Declaration, &supports_components_source(values));
+    let text = source_text(values);
+    let matches = evaluate_feature(SupportsFeatureKind::Declaration, text.units());
     Some(Expression::SupportsFeature(SupportsFeature::Declaration {
-        text: source_text(values),
+        text,
         matches,
     }))
 }

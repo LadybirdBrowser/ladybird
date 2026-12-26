@@ -1,0 +1,16 @@
+(width:1/**/px): false, false, (width:1/**/px)
+(display:bl/*split*/ock): false, false, (display:bl/*split*/ock)
+(transition-duration:1/**/s): false, false, (transition-duration:1/**/s)
+(transform:scale/**/(1)): false, false, (transform:scale/**/(1))
+(padding:1px/**/2px): true, true, (padding:1px/**/2px)
+(width: /**/1px/**/): true, true, (width: /**/1px/**/)
+(/**/color: red): true, true, (/**/color: red)
+selector(span/**/div): false, false, selector(span/**/div)
+selector(.ab/**/cd): false, false, selector(.ab/**/cd)
+selector(:first-/**/child): false, false, selector(:first-/**/child)
+selector(:nth-child/**/(2)): false, false, selector(:nth-child/**/(2))
+selector(a/**/.active): true, true, selector(a/**/.active)
+selector(/**/div/**/): true, true, selector(/**/div/**/)
+width:1/**/px: false
+color:r/**/ed: false
+color:/**/red: true
