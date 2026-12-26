@@ -6176,6 +6176,9 @@
     "requires-computation": "never",
     "valid-types": [
       "text-orientation"
+    ],
+    "valid-identifiers": [
+      "sideways-right>sideways"
     ]
   },
   "text-overflow": {
