@@ -39,10 +39,13 @@ onClicked: {"menuItemId":"page","viewType":"tab","editable":false,"frameId":0,"m
 item request: true
 same click: error: permissions.request may only be called from a user input handler
 browser action request: true
+show without title: error: A menu item that is no separator needs a title
+reveal: undefined
 update: undefined
 without host access: Everywhere
-page after update: Renamed (disabled)
+page after update: Renamed (disabled), Revealed
 click disabled: "The item is gone"
+remove revealed: undefined
 remove parent: undefined
 update removed child: error: Cannot find menu item with id child
 without host access: Everywhere

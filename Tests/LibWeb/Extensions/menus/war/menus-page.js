@@ -54,7 +54,8 @@ const commands = {
         browser.menus.create({ id: "box", type: "checkbox", title: "Box", contexts: ["selection"] });
         report(`separator ID: ${typeof browser.menus.create({ type: "separator", contexts: ["selection"] })}`);
         browser.menus.create({ id: "other", title: "Other site", documentUrlPatterns: ["https://other.example/*"] });
-        browser.menus.create({ id: "hidden", title: "Hidden", visible: false });
+        // Tree Style Tab supplies the title only when it needs to show the item.
+        browser.menus.create({ id: "hidden", visible: false });
         browser.menus.create({
             id: "framed",
             title: "In a frame",
@@ -71,9 +72,12 @@ const commands = {
         report(`getTargetElement: ${browser.menus.getTargetElement(1)}`);
     },
     async update() {
+        report(`show without title: ${await describe(browser.menus.update("hidden", { visible: true }))}`);
+        report(`reveal: ${await describe(browser.menus.update("hidden", { title: "Revealed", visible: true }))}`);
         report(`update: ${await describe(browser.menus.update("page", { title: "Renamed", enabled: false }))}`);
     },
     async remove() {
+        report(`remove revealed: ${await describe(browser.menus.remove("hidden"))}`);
         report(`remove parent: ${await describe(browser.menus.remove("parent"))}`);
         report(`update removed child: ${await describe(browser.menus.update("child", { title: "C" }))}`);
     },
