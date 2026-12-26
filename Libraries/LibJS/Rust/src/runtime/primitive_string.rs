@@ -295,7 +295,8 @@ impl PrimitiveString {
         Self::create_from_nontrivial_fly_string(vm, &to_utf16_fly_string(&string))
     }
 
-    /// Creates a string of the first `length` of `characters`, which are ASCII.
+    /// Creates a string of the first `length` of `characters`, which are ASCII. The rest of them must be zero, as strings
+    /// are compared by the whole array.
     fn create_from_inline_characters(
         vm: &Vm,
         characters: [u8; INLINE_STRING_CAPACITY],
@@ -303,6 +304,7 @@ impl PrimitiveString {
     ) -> Gc<PrimitiveString> {
         // The callers already handled empty strings and single ASCII characters.
         debug_assert!((2..=INLINE_STRING_CAPACITY).contains(&length));
+        debug_assert!(characters[length..].iter().all(|&character| character == 0));
         if length < size_of::<usize>() {
             return Self::create_from_short_ascii(vm, &characters, length);
         }
@@ -959,6 +961,11 @@ impl PartialEq for PrimitiveString {
         }
         if self.length_in_utf16_code_units() != other.length_in_utf16_code_units() {
             return false;
+        }
+        if self.deferred_kind() == DeferredKind::Inline && other.deferred_kind() == DeferredKind::Inline {
+            // OPTIMIZATION: The storage after the characters of an inline string is zeroed. So, compare all of the storage,
+            //               whose size is fixed, which is cheaper than a call to memcmp for the characters.
+            return self.as_inline_string().characters == other.as_inline_string().characters;
         }
         if let (Some(string), Some(other_string)) = (self.resolved_utf16_string(), other.resolved_utf16_string()) {
             return string == other_string;
