@@ -588,7 +588,7 @@ fn effect_for(effects: Effects, domain: EffectDomain) -> MemoryEffect {
     }
 }
 
-fn terminator_effect(terminator: Option<&Terminator>, domain: EffectDomain) -> MemoryEffect {
+pub(super) fn terminator_effect(terminator: Option<&Terminator>, domain: EffectDomain) -> MemoryEffect {
     match terminator {
         Some(Terminator::CheckedOperation { effects, .. }) => effect_for(*effects, domain),
         _ => MemoryEffect::None,
