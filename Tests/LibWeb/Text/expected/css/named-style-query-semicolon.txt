@@ -1,0 +1,12 @@
+ => container yes, if yes
+a=b => container yes, if yes
+a=b; => container no, if no
+a=b; ignored => container no, if no
+no; => container no, if no
+; => container no, if no
+no !important => container yes, if yes
+"a=b;" => container yes, if yes
+f(a=b;) => container yes, if yes
+no ! bad => container no, if no
+a=b !important; => container no, if no
+yes => container no, if no

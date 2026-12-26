@@ -1,0 +1,33 @@
+2 > 3 against --x: 2 > 3
+  container: yes
+  if: yes
+other against --x: 2 > 3
+  container: no
+  if: no
+5% < 3px against --x: 5% < 3px
+  container: yes
+  if: yes
+other against --x: 5% < 3px
+  container: no
+  if: no
+10 = 10 against --x: 10 = 10
+  container: yes
+  if: yes
+other against --x: 10 = 10
+  container: no
+  if: no
+a == b against --x: a == b
+  container: yes
+  if: yes
+other against --x: a == b
+  container: no
+  if: no
+yes against --x: yes !important
+  container: yes
+  if: yes
+3 against --x > 2
+  container: yes
+  if: yes
+3 against 1 < --x <= 2
+  container: no
+  if: no

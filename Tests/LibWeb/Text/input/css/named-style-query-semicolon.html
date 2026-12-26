@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style id="rules"></style>
+<div id="container"><div id="target"></div></div>
+<script>
+    test(() => {
+        container.style.setProperty("--x", "yes");
+        for (const value of ["", "a=b", "a=b;", "a=b; ignored", "no;", ";", "no !important", '"a=b;"', "f(a=b;)", "no ! bad", "a=b !important;", "yes"]) {
+            rules.textContent = `@container not style(--x: ${value}) { #target { --matches: yes; } }`;
+            container.style.removeProperty("--result");
+            const expression = `if(not style(--x: ${value}): yes; else: no)`;
+            container.style.setProperty("--result", expression);
+            const c = getComputedStyle(target).getPropertyValue("--matches") || "no";
+            const result = getComputedStyle(container).getPropertyValue("--result") || "invalid";
+            println(`${value} => container ${c}, if ${result}`);
+        }
+    });
+</script>
