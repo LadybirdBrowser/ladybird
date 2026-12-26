@@ -28,6 +28,7 @@
 #include <LibWebView/DownloadSegmentation.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 
 #if defined(AK_OS_MACOS)
@@ -134,6 +135,9 @@ struct FileDownloader::ActiveDownload {
     bool can_restart_from_zero { false };
     // The context of the request that started the download, so later requests send the same cookies.
     HTTP::Cookie::SameSiteContext same_site_context { HTTP::Cookie::SameSiteContext::same_site() };
+    // That of the request that started a download in a page, unless it was a top-level navigation.
+    Optional<HTTP::NetworkIsolationKey> network_isolation_key;
+    RefPtr<PartitionedRequestServerClient> partitioned_client;
     RequestCredentials credentials { RequestCredentials::Include };
     DownloadRangeSupport range_support;
     bool segmentation_abandoned { false };
@@ -249,19 +253,36 @@ void FileDownloader::start_download_request(u64 download_id, URL::URL const& url
     auto request_headers = HTTP::HeaderList::create();
     request_headers->set({ "User-Agent"sv, Web::default_user_agent });
 
-    auto client = Application::request_server_client(download->is_private);
-    if (client.is_error()) {
-        fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
+    auto request = start_own_request(download->is_private, *active, *request_headers, HTTP::CacheMode::Default, 0);
+    if (request.is_error()) {
+        fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", request.error())));
         return;
     }
-    auto include_credentials = active->credentials == RequestCredentials::Omit ? HTTP::Cookie::IncludeCredentials::No : HTTP::Cookie::IncludeCredentials::Yes;
-    auto request = client.value()->start_request("GET"sv, url, active->same_site_context, *request_headers, {}, HTTP::CacheMode::Default, include_credentials, Requests::RequestClient::TransferLease::No, 0u);
-    if (!request) {
+    if (!request.value()) {
         fail_download(download_id, "Unable to start request to download file"_string);
         return;
     }
 
-    attach_request_to_download(download_id, 0, request.release_nonnull());
+    attach_request_to_download(download_id, 0, request.release_value().release_nonnull());
+}
+
+ErrorOr<RefPtr<Requests::Request>> FileDownloader::start_own_request(IsPrivate is_private, ActiveDownload& active, HTTP::HeaderList const& headers, HTTP::CacheMode cache_mode, u32 segment_index)
+{
+    RefPtr<Requests::RequestClient> client;
+    if (auto const& key = active.network_isolation_key; key.has_value()) {
+        if (!active.partitioned_client || !active.partitioned_client->client().is_open()) {
+            NavigationRequestSites sites { .top_level_site = key->top_level_site, .frame_site = key->frame_site };
+            active.partitioned_client = TRY(PartitionedRequestServerClient::connect(*Application::session_for_new_view(is_private), move(sites), {}));
+        }
+        client = active.partitioned_client->client();
+    } else {
+        client = TRY(Application::request_server_client(is_private));
+    }
+
+    // NB: A restored download has no key, so which cookies a third-party context had is unknown.
+    auto has_unknown_partition = !active.network_isolation_key.has_value() && active.same_site_context.status == HTTP::Cookie::SameSiteStatus::CrossSite && !active.same_site_context.is_top_level_navigation;
+    auto include_credentials = active.credentials == RequestCredentials::Omit || has_unknown_partition ? HTTP::Cookie::IncludeCredentials::No : HTTP::Cookie::IncludeCredentials::Yes;
+    return client->start_request("GET"sv, active.effective_url, active.same_site_context, headers, {}, cache_mode, include_credentials, Requests::RequestClient::TransferLease::No, segment_index, Requests::RequestClient::CacheMissNotification::No, 0, active.network_isolation_key);
 }
 
 void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList const& response_headers)
@@ -297,15 +318,18 @@ void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList 
     start_download_request(download_id, redirect_url.release_value());
 }
 
-u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
+u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, Optional<HTTP::NetworkIsolationKey> network_isolation_key, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
 {
     ScopeGuard report_failure = [&] {
         if (on_response_finished)
             on_response_finished(0, nullptr,
                 "Unable to adopt the download response"sv);
     };
+    // NB: A top-level navigation is under the site of its own URL, which a redirect can change.
+    if (same_site_context.is_top_level_navigation)
+        network_isolation_key = {};
     auto retry_request = retry_credentials.map([&](auto credentials) {
-        return RetryRequest { .same_site_context = same_site_context, .credentials = credentials };
+        return RetryRequest { .same_site_context = same_site_context, .network_isolation_key = network_isolation_key, .credentials = credentials };
     });
     auto download_id = start_download(is_private, url, move(destination), total_size, MayReplaceDestination::No, move(retry_request));
     auto* active = active_download(download_id);
@@ -315,6 +339,7 @@ u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, Le
     active->effective_url = url;
     active->can_issue_own_requests = may_issue_own_requests == MayIssueOwnRequests::Yes;
     active->same_site_context = same_site_context;
+    active->network_isolation_key = move(network_isolation_key);
 
     // The response lives in the RequestServer of its owner.
     RefPtr<Requests::Request> request;
@@ -638,18 +663,17 @@ void FileDownloader::start_segment_request(u64 download_id, size_t segment_index
 
     segment.request_is_ranged = true;
 
-    auto client = Application::request_server_client(download->is_private);
-    if (client.is_error()) {
-        fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", client.error())));
+    auto request = start_own_request(download->is_private, *active, *request_headers, HTTP::CacheMode::NoStore, static_cast<u32>(segment_index));
+    if (request.is_error()) {
+        fail_download(download_id, MUST(String::formatted("Unable to launch RequestServer: {}", request.error())));
         return;
     }
-    auto request = client.value()->start_request("GET"sv, active->effective_url, active->same_site_context, *request_headers, {}, HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::Yes, Requests::RequestClient::TransferLease::No, static_cast<u32>(segment_index));
-    if (!request) {
+    if (!request.value()) {
         fail_download(download_id, "Unable to start request to download file"_string);
         return;
     }
 
-    attach_request_to_download(download_id, segment_index, request.release_nonnull());
+    attach_request_to_download(download_id, segment_index, request.release_value().release_nonnull());
     refresh_download_progress(*download, *active);
 }
 
@@ -1346,6 +1370,7 @@ void FileDownloader::retry_download(u64 id)
     active->can_issue_own_requests = true;
     active->can_restart_from_zero = true;
     active->same_site_context = retry_request.same_site_context;
+    active->network_isolation_key = retry_request.network_isolation_key;
     active->credentials = retry_request.credentials;
     start_download_request(id, download->url);
 }
