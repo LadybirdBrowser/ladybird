@@ -29,7 +29,7 @@ void ConnectionFromWebContent::did_parse_raw_message(IPC::RawMessage& message)
 void ConnectionFromWebContent::die()
 {
     auto protector = NonnullRefPtr { *this };
-    m_compositor_state.destroy_contexts_for_web_content_client(*this);
+    m_compositor_state.forget_web_content_client(web_content_client_id());
 }
 
 void ConnectionFromWebContent::connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end)
@@ -60,13 +60,6 @@ bool ConnectionFromWebContent::context_is_owned_by_this_connection(Web::Composit
     }
 
     VERIFY_NOT_REACHED();
-}
-
-void ConnectionFromWebContent::destroy_context(Web::CompositorContextId context_id)
-{
-    if (!context_is_owned_by_this_connection(context_id))
-        return;
-    m_compositor_state.destroy_context(context_id);
 }
 
 void ConnectionFromWebContent::register_typeface(Compositing::TypefaceRegistration registration)

@@ -26,13 +26,19 @@ pub(super) type BrowserConnection =
 
 impl CompositorCore {
     /// Has `take_next` take one message after another, each at its own time, until it answers that none is left.
-    fn take_messages(&self, mut take_next: impl FnMut(MonotonicTime) -> bool) {
+    ///
+    /// # Safety
+    ///
+    /// The core must be alive, and nothing else may use it meanwhile. `take_next` must not keep it.
+    unsafe fn take_messages(core: *mut Self, mut take_next: impl FnMut(&'static mut Self, MonotonicTime) -> bool) {
         loop {
             let now = MonotonicTime::now();
-            if !take_next(now) {
+            // SAFETY: The caller makes sure of this.
+            if !take_next(unsafe { &mut *core }, now) {
                 return;
             }
-            self.finish_message(now);
+            // SAFETY: As above.
+            unsafe { &*core }.finish_message(now);
         }
     }
 
@@ -50,16 +56,11 @@ impl CompositorCore {
         let transport = take_over_startup_transport(mach_server_name)?;
         let connection =
             HostedConnection::<compositor_control_server::Endpoint, _>::new(transport, move |mut messages| {
-                loop {
-                    let mut handler = MessagesFromControl {
-                        // SAFETY: The caller keeps the core, and nothing else uses it meanwhile.
-                        core: unsafe { &mut *core },
-                        now: MonotonicTime::now(),
-                    };
-                    if !messages.dispatch_next(&mut handler) {
-                        return;
-                    }
-                    handler.core.finish_message(handler.now);
+                // SAFETY: The caller keeps the core, and nothing else uses it meanwhile.
+                unsafe {
+                    Self::take_messages(core, |core, now| {
+                        messages.dispatch_next(&mut MessagesFromControl { core, now })
+                    });
                 }
             });
         connection.post(gpu_device);
@@ -95,18 +96,22 @@ impl CompositorCore {
 
     /// A new channel replaces the one before it, whose requests were for the contexts the process armed then.
     pub(super) fn connect_render_clock(
-        &self,
+        &mut self,
         client_id: WebContentClientId,
         end: <render_clock_server::Endpoint as Endpoint>::End,
     ) {
         if !self.display_list_chunk_stores.has_client(client_id) {
             return;
         }
-        let core: *const Self = self;
+        let core: *mut Self = self;
         let connection = HostedConnection::<render_clock_server::Endpoint, _>::take_up(end, move |mut messages| {
-            // SAFETY: The core keeps the connection, whose messages are no longer taken once it is gone.
-            let core = unsafe { &*core };
-            core.take_messages(|now| messages.dispatch_next(&mut MessagesFromWebContent { core, client_id, now }));
+            // SAFETY: The core keeps the connection, whose messages are no longer taken once it is gone, and are taken on
+            // turns of the event loop of their own.
+            unsafe {
+                Self::take_messages(core, |core, now| {
+                    messages.dispatch_next(&mut MessagesFromWebContent { core, client_id, now })
+                });
+            }
         });
         match connection {
             Ok(connection) => self.host.set_render_clock_of_web_content(client_id, connection),
@@ -116,24 +121,25 @@ impl CompositorCore {
 
     /// The capabilities come with the connection, so the first backing stores of a context bound to it match them.
     pub(super) fn create_presentation_connection(
-        &self,
+        &mut self,
         end: <compositor_presentation_server::Endpoint as Endpoint>::End,
         capabilities: PresentationCapabilities,
     ) -> PresentationId {
         let presentation_id = PresentationId(self.last_presentation_id.get() + 1);
         self.last_presentation_id.set(presentation_id.0);
-        let core: *const Self = self;
+        let core: *mut Self = self;
         let connection =
             HostedConnection::<compositor_presentation_server::Endpoint, _>::take_up(end, move |mut messages| {
                 // SAFETY: As for a render clock.
-                let core = unsafe { &*core };
-                core.take_messages(|now| {
-                    messages.dispatch_next(&mut MessagesFromPresentation {
-                        core,
-                        presentation_id,
-                        now,
-                    })
-                });
+                unsafe {
+                    Self::take_messages(core, |core, now| {
+                        messages.dispatch_next(&mut MessagesFromPresentation {
+                            core,
+                            presentation_id,
+                            now,
+                        })
+                    });
+                }
             });
         self.host.add_presentation(
             presentation_id,
@@ -141,9 +147,5 @@ impl CompositorCore {
         );
         self.register_presentation(presentation_id, capabilities);
         presentation_id
-    }
-
-    pub fn forget_render_clock_of_client(&self, client_id: WebContentClientId) {
-        self.host.forget_render_clock_of_web_content(client_id);
     }
 }

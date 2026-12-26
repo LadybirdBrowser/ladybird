@@ -54,7 +54,7 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     BeginInputTraceForTestingResponse, BringVideoSinkUpToDate, BringVideoSinkUpToDateResponse, CaptureCanvas,
     CaptureImageFrame, ClearPerTestInputStateForTesting, ClearPerTestInputStateForTestingResponse,
     CommitPlaceholderCanvas, CreateCanvas2dContext, CreateSnapshot, CreateWebglContext, CreateWebglContextResponse,
-    DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyWebglContext,
+    DecodeStillImage, DecodeStillImageResponse, DestroyCanvas2dContext, DestroyContext, DestroyWebglContext,
     DiscardPixelsOfStillImagesForTesting, DiscardPixelsOfStillImagesForTestingResponse, GetPlaceholderCanvasPixels,
     GetPlaceholderCanvasPixelsResponse, HurryRenderingOpportunity, ImageDecoderIsInUse, ImageDecoderIsInUseResponse,
     InvalidateKeyboardScrollState, InvalidateKeyboardScrollStateResponse, InvalidateWheelEventListenerState,
@@ -230,7 +230,7 @@ impl CompositorCore {
 }
 
 pub struct MessagesFromWebContent<'a> {
-    pub core: &'a CompositorCore,
+    pub core: &'a mut CompositorCore,
     pub client_id: WebContentClientId,
     pub now: MonotonicTime,
 }
@@ -1306,6 +1306,13 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         }
         self.core
             .set_parent_context(message.context_id, message.parent_context_id, self.now);
+        Ok(())
+    }
+
+    fn destroy_context(&mut self, message: DestroyContext) -> Result<(), Misbehavior> {
+        if self.context_is_owned_by_sender(message.context_id)? {
+            self.core.destroy_context(message.context_id, self.now);
+        }
         Ok(())
     }
 
