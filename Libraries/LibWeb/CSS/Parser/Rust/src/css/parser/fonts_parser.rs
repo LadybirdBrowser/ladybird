@@ -515,35 +515,13 @@ fn parse_font_tech(values: &[ComponentValue]) -> Option<Vec<u8>> {
         .collect()
 }
 
-fn parse_local_family_name(context: &ParseContext, values: &[ComponentValue]) -> Option<StyleValueData> {
-    let mut end = 0;
-    let mut saw_value = false;
-    for (index, value) in values.iter().enumerate() {
-        if value.is_whitespace() {
-            if saw_value {
-                end = index + 1;
-            }
-            continue;
-        }
-        if !saw_value && value.string().is_some() {
-            return parse_family_name(context, &values[..=index]);
-        }
-        if value.ident().is_none() {
-            break;
-        }
-        saw_value = true;
-        end = index + 1;
-    }
-    parse_family_name(context, &values[..end])
-}
-
 fn parse_font_source(context: &ParseContext, values: &[ComponentValue]) -> Option<StyleValueData> {
     let mut tokens = TokenStream::new(values);
     tokens.discard_whitespace();
     if let Some((name, arguments)) = tokens.next_token().function()
         && equals_ascii_case_insensitive(name, b"local")
     {
-        let local_name = parse_local_family_name(context, arguments)?;
+        let local_name = parse_family_name(context, arguments)?;
         tokens.discard_a_token();
         tokens.discard_whitespace();
         if tokens.has_next_token() {
