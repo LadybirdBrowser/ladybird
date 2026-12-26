@@ -10,8 +10,8 @@
 #include <LibCore/File.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/BookmarkStore.h>
 #include <LibWebView/FaviconStore.h>
-#include <UI/Qt/BookmarkStore.h>
 
 #include <QTemporaryDir>
 
@@ -20,7 +20,7 @@ static URL::URL parse_url(StringView url)
     return URL::Parser::basic_parse(url).release_value();
 }
 
-static Optional<String> bookmark_favicon(Ladybird::BookmarkStore const& bookmarks, URL::URL const& url)
+static Optional<String> bookmark_favicon(WebView::BookmarkStore const& bookmarks, URL::URL const& url)
 {
     return bookmarks.find_bookmark_by_url(url).value().bookmark().favicon_hash;
 }
@@ -41,10 +41,10 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
     MUST(file->write_until_depleted(json.bytes()));
 
     auto favicons = WebView::FaviconStore::create();
-    auto bookmarks = Ladybird::BookmarkStore::create(path, *favicons);
+    auto bookmarks = WebView::BookmarkStore::create(path, *favicons);
 
     HashTable<String> ids;
-    auto collect_ids = [&](auto& self, ReadonlySpan<Ladybird::BookmarkItem> items) -> void {
+    auto collect_ids = [&](auto& self, ReadonlySpan<WebView::BookmarkItem> items) -> void {
         for (auto const& item : items) {
             ids.set(item.id);
             if (item.is_folder())
@@ -74,7 +74,7 @@ TEST_CASE(editing_a_bookmark_replaces_the_favicon_for_a_new_page)
     auto favicons = WebView::FaviconStore::create();
     auto old_hash = favicons->add_favicon(MUST(ByteBuffer::copy("old site icon"sv.bytes()))).release_value();
     auto new_hash = favicons->add_favicon(MUST(ByteBuffer::copy("new page icon"sv.bytes()))).release_value();
-    auto bookmarks = Ladybird::BookmarkStore::create({}, *favicons);
+    auto bookmarks = WebView::BookmarkStore::create({}, *favicons);
 
     auto old_page = parse_url("https://example.com/page"sv);
     auto old_page_fragment = parse_url("https://example.com/page#section"sv);
@@ -103,7 +103,7 @@ TEST_CASE(bookmark_favicons_match_all_page_and_redirect_urls)
 {
     auto favicons = WebView::FaviconStore::create();
     auto hash = favicons->add_favicon(MUST(ByteBuffer::copy("page icon"sv.bytes()))).release_value();
-    auto bookmarks = Ladybird::BookmarkStore::create({}, *favicons);
+    auto bookmarks = WebView::BookmarkStore::create({}, *favicons);
 
     auto page = parse_url("https://www.example.com/page?q=1"sv);
     auto fragment = parse_url("https://www.example.com/page?q=1#section"sv);
@@ -148,7 +148,7 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
     auto different_host = parse_url("https://sub.example.com/fallback"sv);
     auto root_icon_url = parse_url("https://www.example.com/favicon.ico"sv);
     {
-        auto bookmarks = Ladybird::BookmarkStore::create(path, *favicons);
+        auto bookmarks = WebView::BookmarkStore::create(path, *favicons);
         for (auto const& url : { fallback_page, different_port, different_host })
             bookmarks.add_bookmark(url, {}, {});
         bookmarks.add_bookmark(page_with_own_icon, {}, page_hash);
@@ -166,7 +166,7 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
         bookmarks.edit_bookmark(id, page_edited_with_cached_root_icon, {}, root_hash, true);
     }
 
-    auto bookmarks = Ladybird::BookmarkStore::create(path, *favicons);
+    auto bookmarks = WebView::BookmarkStore::create(path, *favicons);
     bookmarks.update_favicon(page, new_root_hash, root_icon_url, {});
     EXPECT_EQ(bookmark_favicon(bookmarks, fallback_page), new_root_hash);
     EXPECT_EQ(bookmark_favicon(bookmarks, page_added_with_cached_root_icon), new_root_hash);
@@ -176,7 +176,7 @@ TEST_CASE(bookmark_root_favicons_are_refreshed_and_preserve_page_favicons)
     EXPECT(!bookmark_favicon(bookmarks, different_host).has_value());
 }
 
-static Ladybird::BookmarkStore create_store_with_nested_folders(QTemporaryDir const& directory, WebView::FaviconStore& favicons)
+static WebView::BookmarkStore create_store_with_nested_folders(QTemporaryDir const& directory, WebView::FaviconStore& favicons)
 {
     VERIFY(directory.isValid());
     ByteString path = qPrintable(directory.filePath("Bookmarks.json"));
@@ -193,10 +193,10 @@ static Ladybird::BookmarkStore create_store_with_nested_folders(QTemporaryDir co
 
     auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
     MUST(file->write_until_depleted(json.bytes()));
-    return Ladybird::BookmarkStore::create(path, favicons);
+    return WebView::BookmarkStore::create(path, favicons);
 }
 
-static String describe(ReadonlySpan<Ladybird::BookmarkItem> items)
+static String describe(ReadonlySpan<WebView::BookmarkItem> items)
 {
     Vector<String> descriptions;
     for (auto const& item : items)
@@ -204,7 +204,7 @@ static String describe(ReadonlySpan<Ladybird::BookmarkItem> items)
     return MUST(String::join(' ', descriptions));
 }
 
-class ChangeCounter final : public Ladybird::BookmarkStoreObserver {
+class ChangeCounter final : public WebView::BookmarkStoreObserver {
 public:
     using BookmarkStoreObserver::BookmarkStoreObserver;
 
@@ -231,7 +231,7 @@ TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
     EXPECT_EQ(describe(bookmarks.root_items()), "outer(b c e inner()) a d f"sv);
     EXPECT_EQ(changes.count, 2u);
 
-    auto reloaded = Ladybird::BookmarkStore::create(qPrintable(directory.filePath("Bookmarks.json")), *favicons);
+    auto reloaded = WebView::BookmarkStore::create(qPrintable(directory.filePath("Bookmarks.json")), *favicons);
     EXPECT_EQ(describe(reloaded.root_items()), "outer(b c e inner()) a d f"sv);
 }
 

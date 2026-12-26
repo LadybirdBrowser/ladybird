@@ -12,12 +12,12 @@
 #include <LibCore/File.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/BookmarkStore.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
-#include <UI/Qt/BookmarkStore.h>
 
-namespace Ladybird {
+namespace WebView {
 
 static constexpr auto VERSION_KEY = "version"sv;
 static constexpr auto ITEMS_KEY = "items"sv;
@@ -198,7 +198,7 @@ static Vector<BookmarkItem> create_default_bookmarks()
     };
 }
 
-BookmarkStore BookmarkStore::create(ByteString bookmarks_path, WebView::FaviconStore& favicon_store)
+BookmarkStore BookmarkStore::create(ByteString bookmarks_path, FaviconStore& favicon_store)
 {
     BookmarkStore store { move(bookmarks_path), favicon_store };
 
@@ -209,7 +209,7 @@ BookmarkStore BookmarkStore::create(ByteString bookmarks_path, WebView::FaviconS
         return store;
     }
 
-    auto bookmarks_json = WebView::read_json_file(store.m_bookmarks_path);
+    auto bookmarks_json = read_json_file(store.m_bookmarks_path);
     if (bookmarks_json.is_error()) {
         warnln("Unable to read Ladybird bookmarks: {}", bookmarks_json.error());
         return store;
@@ -225,7 +225,7 @@ BookmarkStore BookmarkStore::create(ByteString bookmarks_path, WebView::FaviconS
     return store;
 }
 
-BookmarkStore::BookmarkStore(ByteString bookmarks_path, WebView::FaviconStore& favicon_store)
+BookmarkStore::BookmarkStore(ByteString bookmarks_path, FaviconStore& favicon_store)
     : m_bookmarks_path(move(bookmarks_path))
     , m_favicon_store(favicon_store)
 {
@@ -272,12 +272,12 @@ static Optional<CopyConst<ListType, BookmarkItem>&> find_item_by_id_impl(ListTyp
     return {};
 }
 
-Optional<BookmarkItem const&> BookmarkStore::BookmarkStore::find_item_by_id(StringView id) const
+Optional<BookmarkItem const&> BookmarkStore::find_item_by_id(StringView id) const
 {
     return find_item_by_id_impl(m_items, id);
 }
 
-Optional<BookmarkItem&> BookmarkStore::BookmarkStore::find_mutable_item_by_id(StringView id)
+Optional<BookmarkItem&> BookmarkStore::find_mutable_item_by_id(StringView id)
 {
     return find_item_by_id_impl(m_items, id);
 }
@@ -562,10 +562,10 @@ static void for_each_bookmark(Vector<BookmarkItem>& items, auto const& callback)
 
 void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources)
 {
-    auto normalized_page_url = WebView::favicon_page_url(page_url);
+    auto normalized_page_url = favicon_page_url(page_url);
     Optional<String> root_site;
-    if (icon_url.has_value() && WebView::is_root_favicon(page_url, *icon_url))
-        root_site = WebView::favicon_site_key(page_url);
+    if (icon_url.has_value() && is_root_favicon(page_url, *icon_url))
+        root_site = favicon_site_key(page_url);
 
     bool favicon_is_referenced = false;
     bool bookmarks_changed = false;
@@ -573,12 +573,12 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         auto& bookmark = item.bookmark();
         favicon_is_referenced |= bookmark.favicon_hash == favicon_hash;
 
-        auto normalized_bookmark_url = WebView::favicon_page_url(bookmark.url);
+        auto normalized_bookmark_url = favicon_page_url(bookmark.url);
         auto matches_page = normalized_bookmark_url.equals(normalized_page_url, URL::ExcludeFragment::Yes)
             || any_of(redirect_sources, [&](auto const& source) {
-                   return normalized_bookmark_url.equals(WebView::favicon_page_url(source), URL::ExcludeFragment::Yes);
+                   return normalized_bookmark_url.equals(favicon_page_url(source), URL::ExcludeFragment::Yes);
                });
-        auto matches_site = root_site.has_value() && root_site == WebView::favicon_site_key(bookmark.url);
+        auto matches_site = root_site.has_value() && root_site == favicon_site_key(bookmark.url);
         if (!matches_page) {
             if (!matches_site)
                 return;
@@ -676,7 +676,7 @@ void BookmarkStore::persist_bookmarks()
     auto root = serialize_store();
 
     if (!m_bookmarks_path.is_empty()) {
-        if (auto result = WebView::write_json_file(m_bookmarks_path, root); result.is_error())
+        if (auto result = write_json_file(m_bookmarks_path, root); result.is_error())
             warnln("Unable to persist Ladybird bookmarks: {}", result.error());
     }
 }

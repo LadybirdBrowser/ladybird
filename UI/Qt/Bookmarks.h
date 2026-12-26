@@ -12,8 +12,8 @@
 #include <AK/Vector.h>
 #include <LibWebCommon/HTML/ActivateTab.h>
 #include <LibWebView/Autocomplete.h>
+#include <LibWebView/BookmarkStore.h>
 #include <LibWebView/Settings.h>
-#include <UI/Qt/BookmarkStore.h>
 
 #include <QKeySequence>
 #include <QObject>
@@ -29,21 +29,21 @@ class WebContentView;
 
 // Bookmarks live in the UI. The Hub gets the tree and its edits for extensions.
 class Bookmarks final
-    : public BookmarkStoreObserver
+    : public WebView::BookmarkStoreObserver
     , public WebView::SettingsObserver {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit Bookmarks(BookmarkStore&);
+    explicit Bookmarks(WebView::BookmarkStore&);
     virtual ~Bookmarks() override;
 
-    void add_bookmark(BookmarkItem::Bookmark, Optional<String const&> target_folder_id = {});
+    void add_bookmark(WebView::BookmarkItem::Bookmark, Optional<String const&> target_folder_id = {});
     Vector<WebView::AutocompleteSuggestion> suggestions_for(StringView query, size_t max_suggestions) const;
 
     static QList<QKeySequence> shortcuts();
     QMenu& create_menu(QWidget& parent);
-    QAction& create_bookmark_action(QWidget& parent, BookmarkItem const&, Optional<String const&> parent_folder_id = {});
-    QMenu& create_folder_menu(QWidget& parent, BookmarkItem const&, Optional<String const&> parent_folder_id = {});
+    QAction& create_bookmark_action(QWidget& parent, WebView::BookmarkItem const&, Optional<String const&> parent_folder_id = {});
+    QMenu& create_folder_menu(QWidget& parent, WebView::BookmarkItem const&, Optional<String const&> parent_folder_id = {});
 
     enum class ContextMenuType {
         Bar,
@@ -60,7 +60,7 @@ public:
 
 private:
     virtual void bookmarks_changed() override;
-    virtual void bookmark_changed(BookmarkChange const&) override;
+    virtual void bookmark_changed(WebView::BookmarkChange const&) override;
 
     virtual void appearance_changed() override;
     virtual void tab_settings_changed() override;
@@ -79,7 +79,7 @@ private:
 
     void update_autocomplete_bookmarks();
 
-    BookmarkStore& m_store;
+    WebView::BookmarkStore& m_store;
 
     QObject m_action_owner;
     QAction* m_manage_bookmarks_action { nullptr };
