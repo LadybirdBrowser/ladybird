@@ -271,8 +271,13 @@ addEventListener("message", async event => {
     report(`muted on creation: ${createdMuted}`);
     report(`opener at creation: ${child.openerTabId === opener.id}, event: ${creation.tab.openerTabId === opener.id}`);
     report(`opener in get: ${(await browser.tabs.get(child.id)).openerTabId === opener.id}`);
+    const queryByOpener = openerTabId => browser.tabs.query({ openerTabId });
+    const children = await queryByOpener(opener.id);
+    report(`query by opener: ${children.length === 1 && children[0].id === child.id}`);
+    report(`query by TAB_ID_NONE: ${(await queryByOpener(browser.tabs.TAB_ID_NONE)).length}`);
     await browser.tabs.remove(opener.id);
     report(`opener after close: ${(await browser.tabs.get(child.id)).openerTabId}`);
+    report(`query after close: ${(await queryByOpener(opener.id)).length}`);
     await browser.tabs.remove(child.id);
 
     report(`remove none: ${await describe(browser.tabs.remove([]))}`);

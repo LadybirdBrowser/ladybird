@@ -73,6 +73,7 @@ pub(super) const QUERY_KEYS: &[&str] = &[
     "lastFocusedWindow",
     "microphone",
     "muted",
+    "openerTabId",
     "pinned",
     "screen",
     "splitViewId",
@@ -1450,6 +1451,7 @@ impl TabAccess {
         let pinned = optional_bool(query_info, "pinned")?;
         let audible = optional_bool(query_info, "audible")?;
         let muted = optional_bool(query_info, "muted")?;
+        let opener_tab_id = query_id(query_info, "openerTabId")?;
         let stores = match query_info.get("cookieStoreId") {
             Some(Value::String(id)) => Some(vec![id.as_str()]),
             _ => optional_strings(query_info, "cookieStoreId")?,
@@ -1532,6 +1534,10 @@ impl TabAccess {
             .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
             .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
             .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
+            // A tab without an opener has no openerTabId, so even TAB_ID_NONE does not match it.
+            .filter(|tab| {
+                opener_tab_id.is_none_or(|id| tab.opener_tab_id.is_some_and(|opener| u64::try_from(id) == Ok(opener)))
+            })
             .filter(|tab| camera.is_none_or(|camera| tab.camera == camera))
             .filter(|tab| microphone.is_none_or(|microphone| tab.microphone == microphone))
             .filter(|tab| screen.is_none_or(|screen| screen.matches(tab.screen)))
@@ -1562,19 +1568,24 @@ const SHARED_TAB_FLAGS: [(&str, bool); 5] = [
 ];
 const UNASSIGNED_TAB_IDS: [&str; 2] = ["groupId", "splitViewId"];
 
+fn query_id(query: &Map<String, Value>, key: &str) -> Result<Option<i64>, String> {
+    match query.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_i64()
+            .filter(|id| *id >= -1)
+            .map(Some)
+            .ok_or_else(|| format!("{key} is not an integer of at least -1")),
+    }
+}
+
 fn matches_shared_tab_properties(query: &Map<String, Value>) -> Result<bool, String> {
     let mut matches = true;
     for (key, value) in SHARED_TAB_FLAGS {
         matches &= optional_bool(query, key)?.is_none_or(|wanted| wanted == value);
     }
     for key in UNASSIGNED_TAB_IDS {
-        if let Some(value) = query.get(key).filter(|value| !value.is_null()) {
-            let id = value
-                .as_i64()
-                .filter(|id| *id >= -1)
-                .ok_or_else(|| format!("{key} is not an integer of at least -1"))?;
-            matches &= id == -1;
-        }
+        matches &= query_id(query, key)?.is_none_or(|id| id == -1);
     }
     Ok(matches)
 }
@@ -1765,7 +1776,7 @@ mod tests {
             assert_eq!(ids(&query(&access, json!({(key): null})).unwrap()), [1, 2, 3], "{key}");
             assert!(query(&access, json!({(key): {}})).is_err(), "{key}");
         }
-        assert!(query(&access, json!({"openerTabId": 5})).is_err());
+        assert!(query(&access, json!({"openerId": 5})).is_err());
     }
 
     #[test]

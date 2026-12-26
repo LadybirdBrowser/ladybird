@@ -46,7 +46,10 @@ implicit opener: undefined
 muted on creation: true
 opener at creation: true, event: true
 opener in get: true
+query by opener: true
+query by TAB_ID_NONE: 0
 opener after close: undefined
+query after close: 0
 remove none: undefined
 get not a tab: error: -5 is not a tab ID
 create javascript: error: The extension may not open javascript:void 0

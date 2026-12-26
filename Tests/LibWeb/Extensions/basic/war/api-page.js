@@ -71,7 +71,7 @@
         });
     });
     report(`after callback: ${browser.runtime.lastError}`);
-    for (const args of [[], [{ unknown: true }], [{ z: 1, a: 2 }], [{ openerTabId: 5 }], [() => {}]]) {
+    for (const args of [[], [{ unknown: true }], [{ z: 1, a: 2 }], [{ openerId: 5 }], [() => {}]]) {
         try {
             browser.tabs.query(...args);
             report("accepted query");
