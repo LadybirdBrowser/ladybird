@@ -60,6 +60,8 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
+use crate::html::microsyntaxes::parse_numeric_input_attribute;
+use crate::html::microsyntaxes::parse_valid_floating_point_number;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control;
@@ -139,7 +141,9 @@ pub(crate) fn convert_string_to_number(type_state: u8, input: &[u16]) -> Option<
     match type_state {
         // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-value-string-number
         // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-value-string-number
-        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => parse_floating_point_number(input),
+        // INTEROP: Require a complete number, but allow a decimal point immediately before an
+        //          exponent as the HTML number parser, Chromium and WebKit do.
+        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => parse_numeric_input_attribute(input),
         // https://html.spec.whatwg.org/multipage/input.html#month-state-(type=month):concept-input-value-string-number
         INPUT_TYPE_STATE_MONTH => {
             // The algorithm to convert a string to a number, given a string input, is as follows: If parsing a month
@@ -1067,13 +1071,7 @@ pub(crate) fn value_sanitization_algorithm(
         INPUT_TYPE_STATE_NUMBER => {
             // If the value of the element is not a valid floating-point number, then set it to the empty string
             // instead.
-            if !is_valid_floating_point_number(value) {
-                return Vec::new();
-            }
-
-            // AD-HOC: The spec doesn't require these checks - but other engines do them, and there's a WPT case which
-            //         tests that the value is less than Number.MAX_VALUE.
-            if !parse_floating_point_number(value).is_some_and(f64::is_finite) {
+            if parse_valid_floating_point_number(value).is_none() {
                 return Vec::new();
             }
             value.to_vec()
@@ -1110,14 +1108,10 @@ pub(crate) fn value_sanitization_algorithm(
 
             // If the value of the element is not a valid floating-point number, then set it to the best
             // representation, as a floating-point number, of the default value.
-            let parsed_value = parse_floating_point_number(value);
-            let mut number_value = match parsed_value {
+            let mut number_value = match parse_valid_floating_point_number(value) {
+                // AD-HOC: Use the default value if the value has not been set.
                 Some(number)
-                    if is_valid_floating_point_number(value)
-                        // AD-HOC: Use the default value if the value has not been set.
-                        && (dirty_value || input_has_attribute(main_thread, input, ak::fly_string_raw!("value")))
-                        // AD-HOC: The spec doesn't require these checks - but other engines do them.
-                        && number.is_finite() =>
+                    if dirty_value || input_has_attribute(main_thread, input, ak::fly_string_raw!("value")) =>
                 {
                     number
                 }
@@ -1480,10 +1474,7 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
     let mut integer_columns: u32 = 1;
     let mut fractional_columns: u32 = 0;
     let mut include_number = |mut text: &[u16]| {
-        if !is_valid_floating_point_number(text) {
-            return false;
-        }
-        let Some(value) = parse_floating_point_number(text).filter(|value| value.is_finite()) else {
+        let Some(value) = parse_valid_floating_point_number(text) else {
             return false;
         };
         // Zero takes one column, however it's written, e.g. -0 or 0.000.

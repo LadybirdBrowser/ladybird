@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const token of ["20", "2e1", "2.e1", "2.e1x", ".2e+2", "20.", " 20", "20 ", "+20", "20px", "20%", "20e+", "20.5.0"]) {
+            const number = document.createElement("input");
+            number.type = "number";
+            number.min = number.max = token;
+            number.value = "2";
+            const underflow = number.validity.rangeUnderflow;
+            number.value = "40";
+            const overflow = number.validity.rangeOverflow;
+
+            const range = document.createElement("input");
+            range.type = "range";
+            range.step = "any";
+            range.min = token;
+            range.value = "2";
+            const low = range.valueAsNumber;
+            range.removeAttribute("min");
+            range.max = token;
+            range.value = "40";
+            println(`${JSON.stringify(token)} => number: ${underflow} ${overflow}, range: ${low} ${range.valueAsNumber}`);
+        }
+
+        const input = document.createElement("input");
+        input.type = "number";
+        input.step = "3";
+        for (const token of ["20", "2.e1", "2.e1x", "20px", " 20", "+20", "20e"]) {
+            input.defaultValue = token;
+            input.value = "21";
+            println(`value=${JSON.stringify(token)} => step mismatch: ${input.validity.stepMismatch}`);
+        }
+    });
+</script>
