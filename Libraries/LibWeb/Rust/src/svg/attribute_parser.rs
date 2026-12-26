@@ -300,6 +300,7 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
     Some(transforms)
 }
 
+// https://svgwg.org/svg2-draft/coords.html#ViewBoxAttribute
 fn parse_view_box(input: Input<'_>) -> Option<[f64; 4]> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
@@ -313,7 +314,7 @@ fn parse_view_box(input: Input<'_>) -> Option<[f64; 4]> {
         *value = f64::from(parser.parse_number().ok()?);
     }
     parser.parse_whitespace();
-    parser.done().then_some(values)
+    (parser.done() && values[2] >= 0.0 && values[3] >= 0.0).then_some(values)
 }
 
 fn is_digits(value: &str) -> bool {
