@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const cases = [
+            ["color", "rgb(10, 20, 30)", "rgb(255, 0, 0)"],
+            ["color", "rgba(10, 20, 30, 0.3)", "rgb(255, 0, 0)"],
+            ["color", "hsl(120 100% 25%)", "rgb(255, 0, 0)"],
+            ["color", "rgba(255, 0, 0, 0)", "rgb(0, 0, 255)"],
+            ["color", "rgb(none 0 0)", "rgb(255, 0, 0)"],
+            ["color", "hsl(none 100% 50%)", "rgb(0, 0, 255)"],
+            ["color", "rgb(0 128 0 / none)", "rgba(255, 0, 0, 0.5)"],
+            ["color", "rgb(10, 20, 30)", "rgb(none 0 0)"],
+            ["color", "rgb(255, 0, 0)", "color(srgb 0 1 0)"],
+            ["background-color", "rgba(255, 0, 0, 0)", "rgb(0, 0, 255)"],
+            ["opacity", "0.25", "1"],
+            ["opacity", "1.5", "0"],
+            ["transform", "translate(10px, 20px)", "translate(30px, 40px)"],
+            ["transform", "rotate(0.25turn) scale(2)", "rotate(10deg) scale(3)"],
+        ];
+        for (const [property, from, to] of cases) {
+            const element = document.createElement("div");
+            document.body.append(element);
+            element.style.setProperty(property, from);
+            getComputedStyle(element).getPropertyValue(property);
+            // The delay holds the transition at its first sample.
+            element.style.transition = `${property} 1000s 1000s linear`;
+            element.style.setProperty(property, to);
+            const sample = getComputedStyle(element).getPropertyValue(property);
+            println(`${property} from ${from} to ${to}: ${sample} (${element.getAnimations().length} transition)`);
+            element.remove();
+        }
+    });
+</script>
