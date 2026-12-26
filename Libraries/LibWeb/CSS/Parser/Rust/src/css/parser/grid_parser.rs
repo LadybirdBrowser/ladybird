@@ -553,22 +553,17 @@ fn parse_grid_name_repeat(
 
 // https://drafts.csswg.org/css-grid-2/#typedef-track-list
 // <track-list> = [ <line-names>? [ <track-size> | <track-repeat> ] ]+ <line-names>?
+// https://drafts.csswg.org/css-grid-2/#typedef-explicit-track-list
+// <explicit-track-list> = [ <line-names>? <track-size> ]+ <line-names>?
 fn parse_grid_track_list(
     context: &ParseContext,
     property: u16,
     tokens: &mut TokenStream<'_>,
+    grammar: TrackGrammar,
 ) -> Option<Vec<RetainedGridTrackEntry>> {
     let start = tokens.position;
     let mut entries = Vec::new();
-    if parse_track_list_impl(
-        context,
-        property,
-        tokens,
-        &mut entries,
-        TrackGrammar::TrackSizeOrRepeat,
-        false,
-    ) == 0
-    {
+    if parse_track_list_impl(context, property, tokens, &mut entries, grammar, false) == 0 {
         tokens.position = start;
         return None;
     }
@@ -666,7 +661,7 @@ fn parse_grid_track_size_list(
         }
     }
     tokens.position = start;
-    let entries = parse_grid_track_list(context, property, &mut tokens)?;
+    let entries = parse_grid_track_list(context, property, &mut tokens, TrackGrammar::TrackSizeOrRepeat)?;
     tokens.discard_whitespace();
     tokens.is_empty().then(|| grid_track_list(false, false, entries))
 }
@@ -1031,11 +1026,12 @@ fn parse_grid_template_area_form(context: &ParseContext, values: &[ComponentValu
     tokens.discard_whitespace();
     let columns = if tokens.has_next_token() && tokens.next_token().is_delim(b'/') {
         tokens.discard_a_token();
-        let start = tokens.position;
-        let columns = parse_grid_track_list(context, property_id::GRID_TEMPLATE_COLUMNS, &mut tokens)?;
-        if tokens.position == start {
-            return None;
-        }
+        let columns = parse_grid_track_list(
+            context,
+            property_id::GRID_TEMPLATE_COLUMNS,
+            &mut tokens,
+            TrackGrammar::TrackSize,
+        )?;
         grid_track_list(false, false, columns)
     } else {
         grid_track_list(false, false, Vec::new())
