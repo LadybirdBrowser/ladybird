@@ -1,0 +1,5 @@
+border-image-slice: sibling-index() 25% sibling-count() fill
+computed: 2 25% 3 fill
+border-image: sibling-index() 25% sibling-count() fill
+computed: 2 25% 3 fill
+after insertion: 3 25% 4 fill
