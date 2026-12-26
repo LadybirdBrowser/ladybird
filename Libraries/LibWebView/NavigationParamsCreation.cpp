@@ -21,6 +21,7 @@
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicyEnforcement.h>
 #include <LibWebCommon/HTML/POSTResource.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
+#include <LibWebCommon/HTML/URLLength.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
@@ -632,6 +633,10 @@ void NavigationParamsCreation::continue_after_response()
     //         status is 0. The redirect to follow is that of its internal response.
     auto redirect_response = response->type() == Web::Fetch::Infrastructure::Response::Type::OpaqueRedirect ? response->unsafe_response() : response;
     m_location_url = redirect_response->location_url(m_current_url.fragment());
+
+    // AD-HOC: A URL that's too long counts as failure.
+    if (!m_location_url.is_error() && m_location_url.value().has_value() && Web::HTML::is_url_too_long_to_navigate_to(*m_location_url.value()))
+        m_location_url = Error::from_string_literal("URL is too long");
 
     // 15. If locationURL is failure or null, then break.
     if (m_location_url.is_error() || !m_location_url.value().has_value()) {

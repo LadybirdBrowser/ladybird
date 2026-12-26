@@ -8,6 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigationprecommitcontroller
 
 use libjs_rust::api::{Trace, Vm};
+use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
@@ -80,7 +81,8 @@ impl NavigationPrecommitController {
         let destination_url = settings.parse_url(url.as_utf16_string());
 
         // 7. If destinationURL is failure, then throw a "SyntaxError" DOMException.
-        let Some(destination_url) = destination_url else {
+        // AD-HOC: A URL that's too long counts as failure.
+        let Some(destination_url) = destination_url.filter(|url| !is_url_too_long_to_navigate_to(url)) else {
             return Err(dom_exception("SyntaxError", "Cannot redirect to an invalid URL"));
         };
 

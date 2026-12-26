@@ -1,0 +1,63 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const MiB = 1024 * 1024;
+        const shortFragment = "#" + "a".repeat(MiB);
+        const longFragment = "#" + "b".repeat(2 * MiB);
+
+        function check(name, callback) {
+            try {
+                callback();
+                println(`${name}: no exception, fragment has ${location.hash.length} characters`);
+            } catch (e) {
+                println(`${name}: ${e.name}, fragment has ${location.hash.length} characters`);
+            }
+        }
+
+        check("pushState() with 1 MiB", () => history.pushState(null, "", shortFragment));
+        check("pushState() with more than 2 MiB", () => history.pushState(null, "", longFragment));
+        check("replaceState() with more than 2 MiB", () => history.replaceState(null, "", longFragment));
+        check("location.hash with more than 2 MiB", () => (location.hash = longFragment));
+
+        const { committed, finished } = navigation.navigate(longFragment);
+        const outcomes = await Promise.allSettled([committed, finished]);
+        println(`navigate() with more than 2 MiB: ${outcomes.map(outcome => outcome.reason?.name).join(", ")}`);
+
+        navigation.addEventListener(
+            "navigate",
+            event => {
+                event.intercept({
+                    precommitHandler: controller =>
+                        check("redirect() with more than 2 MiB", () => controller.redirect(longFragment)),
+                });
+            },
+            { once: true }
+        );
+        await navigation.navigate("#short").finished;
+
+        function loadFrame(url) {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = url;
+            document.body.append(frame);
+            return loaded.then(() => frame);
+        }
+
+        const message = new Promise(resolve => addEventListener("message", resolve, { once: true }));
+        await loadFrame(
+            `data:text/html,<script>parent.postMessage("loaded", "*")<\/script><!--${"c".repeat(3 * MiB)}-->`
+        );
+        println(`frame with a data: URL of 3 MiB: ${(await message).data}`);
+
+        for (const url of ["about:blank", "../../data/blank.html"]) {
+            const frame = await loadFrame(`${url}?${"d".repeat(2 * MiB)}`);
+            println(`frame with ${url} and more than 2 MiB: ${frame.contentWindow.location.href}`);
+        }
+
+        const popup = open(`about:blank?${"e".repeat(2 * MiB)}`);
+        println(`window with about:blank and more than 2 MiB: ${popup.location.href}`);
+        popup.close();
+        done();
+    });
+</script>

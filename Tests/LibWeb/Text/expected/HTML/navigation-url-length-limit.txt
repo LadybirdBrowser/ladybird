@@ -1,0 +1,10 @@
+pushState() with 1 MiB: no exception, fragment has 1048577 characters
+pushState() with more than 2 MiB: SecurityError, fragment has 1048577 characters
+replaceState() with more than 2 MiB: SecurityError, fragment has 1048577 characters
+location.hash with more than 2 MiB: no exception, fragment has 1048577 characters
+navigate() with more than 2 MiB: AbortError, AbortError
+redirect() with more than 2 MiB: SyntaxError, fragment has 1048577 characters
+frame with a data: URL of 3 MiB: loaded
+frame with about:blank and more than 2 MiB: about:blank
+frame with ../../data/blank.html and more than 2 MiB: about:blank
+window with about:blank and more than 2 MiB: about:blank

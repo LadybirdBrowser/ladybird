@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `addEventListener("fetch", event => {
+                const url = new URL(event.request.url);
+                if (url.search === "?short")
+                    event.respondWith(Response.redirect("?" + "a".repeat(1024)));
+                else if (url.search === "?long")
+                    event.respondWith(Response.redirect("?" + "a".repeat(2 * 1024 * 1024)));
+                else if (event.request.mode === "navigate")
+                    event.respondWith(new Response("", { headers: { "Content-Type": "text/html" } }));
+            });`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        for (const target of ["?short", "?long"]) {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = new URL(target, script);
+            document.body.append(frame);
+            await loaded;
+            let query;
+            try {
+                query = `${frame.contentWindow.location.search.length} characters in the query`;
+            } catch (e) {
+                query = e.name;
+            }
+            println(`${target}: ${query}`);
+            frame.remove();
+        }
+        await registration.unregister();
+    });
+</script>
