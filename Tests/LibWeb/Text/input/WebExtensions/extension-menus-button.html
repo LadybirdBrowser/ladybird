@@ -35,13 +35,21 @@
                 println(`onClicked: ${JSON.stringify(clicked)}, tab: ${tabIsNumber}`);
             };
 
+            const hidden = async label => {
+                const { hidden } = await nextMessage(message => message.hidden !== undefined);
+                println(`hidden ${label}: ${JSON.stringify(hidden)}`);
+            };
+
             await run("create");
             await run("watch");
             await items("page", {});
             await items("link without host access", { linkUrl: "https://example.com/", selectionText: "selected", editable: true });
+            await hidden("when replaced");
             // NB: A click names an item of the last menu.
             const button = await items("button", { buttonOf: id });
+            await hidden("when opening a button menu");
             await click(button, "Box");
+            await hidden("after a click");
             // NB: The modifiers are Alt, Shift and Super, which name the same keys on every platform.
             await click(button, "Second", 1 | 4 | 8);
             await click(await items("button after clicks", { buttonOf: id }), "Child");

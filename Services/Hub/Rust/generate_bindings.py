@@ -135,6 +135,7 @@ CUSTOM_VIEW_CALLS = {
     "download_translation_languages",
     "prefer_higher_quality_translation",
     "click_extension_menu_item",
+    "hide_extension_menu",
     "dump_gc_graph",
     "paste",
 }

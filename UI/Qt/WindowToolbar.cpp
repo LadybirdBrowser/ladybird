@@ -2414,6 +2414,10 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     //     itself, as other browsers show them.
     if (m_tab && m_tab->is_loaded()) {
         auto view_id = m_tab->view().view_id();
+        QObject::connect(menu, &QMenu::aboutToHide, menu, [view_id] {
+            if (auto* hub = HubConnection::the_if_connected())
+                hub->async_view_hide_extension_menu(view_id, 0);
+        });
         auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ExtensionButtonMenuItems>(view_id, extension_id);
         for (auto const& extension_menu : response ? response->take_menus() : Vector<WebView::ExtensionMenu> {}) {
             menu->addSeparator();

@@ -430,6 +430,10 @@ QMenu& create_context_menu(WebContentView& view, ContextMenuRequest const& reque
 {
     auto& menu = create_menu_for_request(view, request);
     add_extension_items(menu, view.view_id(), request);
+    QObject::connect(&menu, &QMenu::aboutToHide, &menu, [view_id = view.view_id(), request_id = request.id] {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_view_hide_extension_menu(view_id, request_id);
+    });
     return menu;
 }
 

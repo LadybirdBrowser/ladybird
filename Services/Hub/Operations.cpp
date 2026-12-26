@@ -507,6 +507,11 @@ void hub_view_click_extension_menu_item(View* view, u64 item_id, u32 modifiers)
     WebView::ExtensionMenus::click(*view, item_id, modifiers);
 }
 
+void hub_view_hide_extension_menu(View* view, u64 request_id)
+{
+    WebView::ExtensionMenus::hide(*view, request_id);
+}
+
 void hub_view_save_screenshot(View* view, Arguments::ViewSaveScreenshot& arguments)
 {
     auto& bitmap = arguments.bitmap;

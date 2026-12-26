@@ -254,6 +254,7 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
     const onMenuShown = makeEvent();
+    const onMenuHidden = makeEvent();
     const onMenuClicked = makeEvent();
     let menuItemOnclicks = new MapConstructor();
     const onNotificationShown = makeEvent();
@@ -1627,6 +1628,10 @@
         }
         if (text === "menus.onShown") {
             dispatchJSONEvent(onMenuShown, json);
+            return;
+        }
+        if (text === "menus.onHidden") {
+            dispatchEvent(onMenuHidden, []);
             return;
         }
         if (text === "menus.onClicked") {
@@ -3332,7 +3337,7 @@
                 api[menuNames[i]] = buildMenus(isChrome);
             if (menuNames[i] === "menus" && api.menus !== undefined) {
                 api.menus.onShown = onMenuShown.event;
-                api.menus.onHidden = makeEvent().event;
+                api.menus.onHidden = onMenuHidden.event;
                 // NB: No click tells of a target element, so none is found.
                 api.menus.getTargetElement = () => null;
             }
