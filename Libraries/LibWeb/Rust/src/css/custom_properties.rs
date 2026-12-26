@@ -31,7 +31,8 @@ use crate::css::function_signature::FunctionSignature;
 use crate::css::parser::arbitrary_substitution::{
     AttrSyntax, AttrSyntaxParseFailure, arbitrary_substitution_function, arguments_are_valid,
     collect_arbitrary_substitution_function_presence, contains_arbitrary_substitution_function,
-    declaration_value_is_valid, environment_variable, parse_attr_syntax, single_css_wide_keyword,
+    declaration_value_is_valid, environment_variable, parse_attr_syntax, parse_environment_variable_name,
+    single_css_wide_keyword,
 };
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, ComponentValueList, ComponentValueSlice,
@@ -2499,42 +2500,20 @@ fn replace_env_function(
         TokenResolution::Cyclic => return TokenResolution::Cyclic,
         TokenResolution::NotHandled => return TokenResolution::NotHandled,
     };
-    let first_argument = trim_whitespace(&substituted_first);
-    let Some(name) = first_argument.first().and_then(ComponentValue::ident) else {
-        return TokenResolution::Invalid;
-    };
-    let Some(indices) = (|| {
-        let mut indices = Vec::new();
-        for token in trim_whitespace(&first_argument[1..]) {
-            if token.is_whitespace() {
-                continue;
-            }
-            let ComponentKind::Token(ParserTokenKind::Number { value, number_type }) = token.kind else {
-                return None;
-            };
-            if number_type == CssNumberType::Number || !(0.0..=f64::from(i32::MAX)).contains(&value) {
-                return None;
-            }
-            indices.push(value as i32);
-        }
-        Some(indices)
-    })() else {
+    let Some((name, indices)) = parse_environment_variable_name(trim_whitespace(&substituted_first)) else {
         return TokenResolution::Invalid;
     };
 
-    if let Some((dimension_count, value_type)) = environment_variable(name)
-        && dimension_count == indices.len()
+    // NB: We have no viewport segments, so no indices correspond to a known sub-value.
+    if indices.is_empty()
+        && let Some((0, value_type)) = environment_variable(name)
     {
-        if value_type == "<number>" {
-            return TokenResolution::from_source(b"1");
-        }
-        if dimension_count == 0 {
-            return TokenResolution::from_source(b"0px");
-        }
-        // The C++ document oracle currently exposes no viewport segments, so every
-        // recognized two-dimensional viewport-segment lookup is guaranteed-invalid.
-        return TokenResolution::Invalid;
+        let value: &[u8] = if value_type == "<number>" { b"1" } else { b"0px" };
+        return TokenResolution::from_source(value);
     }
+
+    // 2. Otherwise, if the env() function has a fallback value as its second argument,
+    //    replace the env() function by the fallback value.
     let Some(comma) = comma else {
         return TokenResolution::Invalid;
     };
