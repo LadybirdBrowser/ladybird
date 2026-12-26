@@ -7,6 +7,7 @@
 //! Finds a document's encoding declaration before the HTML parser starts, by tokenizing the document's first bytes as
 //! the parser will: the prescan proposed in https://github.com/whatwg/html/issues/6962.
 
+use crate::code_units::contains_non_whitespace;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_name;
 use crate::preload_scanner::tokenizer_state_after_start_tag;
@@ -16,6 +17,7 @@ use crate::token::KnownName;
 use crate::token::TokenPayload;
 use crate::token::TokenType;
 use crate::tokenizer::HtmlTokenizer;
+use crate::tokenizer::State;
 use ak::Utf16View;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -28,25 +30,16 @@ pub enum MetaCharsetScanResult {
     NotFound,
 }
 
-/// How many bytes the scan covers even once the head has ended: It looks at every token that ends in them.
+/// Look for declarations in every tag starting in these bytes, even after the head has ended.
 const UNCONDITIONAL_SCAN_LENGTH: usize = 1024;
 
-/// Tokenizes a document's bytes as they arrive, as the HTML parser will, and finds the first meta element that the tree
-/// builder would take as an encoding declaration: one with a charset attribute, or an http-equiv of Content-Type and a
-/// content attribute. It looks at every token in the first 1024 bytes, and past them for as long as the head can still
-/// hold a declaration: until the tree builder would leave the head, or start a template.
+/// Finds the first meta charset or http-equiv encoding declaration by tokenizing the document's bytes as they
+/// arrive. Scan beyond the first kilobyte until a tag ends the search.
 pub struct MetaCharsetScanner {
     tokenizer: HtmlTokenizer,
     scripting_enabled: bool,
-    // Whether the tokenizer is in an element whose contents are text, which ends with its end tag.
-    in_text_element: bool,
-    // Whether the tree builder is in a noscript element in the head, with scripting disabled: in its "in head noscript"
-    // insertion mode.
-    in_head_noscript: bool,
-    // Whether the tree builder is in a frameset, which ignores a meta element.
-    in_frameset: bool,
-    // Whether the tree builder has left the head, or started a template: what ends the scan past the first 1024 bytes.
-    head_ended: bool,
+    limited_to_first_kilobyte: bool,
+    saw_body_text: bool,
     // The document offset of the tokenizer's input, which the scanner drops once the tokenizer has consumed it.
     input_offset: usize,
     finished: bool,
@@ -60,10 +53,8 @@ impl MetaCharsetScanner {
         Self {
             tokenizer,
             scripting_enabled,
-            in_text_element: false,
-            in_head_noscript: false,
-            in_frameset: false,
-            head_ended: false,
+            limited_to_first_kilobyte: false,
+            saw_body_text: false,
             input_offset: 0,
             finished: false,
         }
@@ -88,66 +79,43 @@ impl MetaCharsetScanner {
         }
 
         while !self.past_the_scan() {
+            // OPTIMIZATION: Skip runs of text without emitting character tokens.
+            if let Some(run) = self.tokenizer.try_fast_data_run() {
+                if !input_complete && !self.saw_body_text {
+                    self.saw_body_text = contains_non_whitespace(self.tokenizer.input.slice(run.range));
+                }
+                continue;
+            }
+            if self.tokenizer.try_fast_element_text_run().is_some() {
+                continue;
+            }
             let Some(token) = self.tokenizer.next_token(false, false) else {
                 break;
             };
-            if self.past_the_scan() {
-                break;
-            }
-            let ends_head = match token.token_type {
-                TokenType::StartTag => {
-                    let name = token.tag_name();
-                    if *name == tag_name!("meta")
-                        && !self.in_frameset
-                        && let TokenPayload::Tag { attributes, .. } = &token.payload
-                        && declares_encoding(attributes, &mut is_encoding)
-                    {
-                        self.finished = true;
-                        return MetaCharsetScanResult::Found;
-                    }
-                    if *name == tag_name!("frameset") {
-                        self.in_frameset = true;
-                    }
-                    // The tree builder switches the tokenizer out of the data state for these elements, so their
-                    // contents are text rather than markup.
-                    if let Some(state) = tokenizer_state_after_start_tag(name, self.scripting_enabled) {
-                        self.tokenizer.switch_to(state);
-                        self.in_text_element = true;
-                    }
-                    if self.in_head_noscript && *name != tag_name!("head") && *name != tag_name!("noscript") {
-                        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inheadnoscript
-                        // The tree builder handles these in the noscript, ignores head and noscript there, and for
-                        // anything else leaves the noscript and handles the tag in the head.
-                        if !start_tag_keeps_head_noscript_open(name) {
-                            self.in_head_noscript = false;
-                        }
-                    } else if *name == tag_name!("noscript") && !self.scripting_enabled && !self.head_ended {
-                        self.in_head_noscript = true;
-                    }
-                    !self.in_head_noscript && !start_tag_keeps_head_open(name)
+            let name = match token.token_type {
+                TokenType::StartTag | TokenType::EndTag => token.tag_name(),
+                TokenType::Character if self.tokenizer.state == State::Data => {
+                    self.saw_body_text |= !is_html_whitespace(token.code_point);
+                    continue;
                 }
-                TokenType::EndTag => {
-                    self.in_text_element = false;
-                    let name = token.tag_name();
-                    if self.in_head_noscript {
-                        // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inheadnoscript
-                        // The tree builder goes back to the head after this noscript, leaves the head at a br, and
-                        // ignores any other end tag.
-                        if *name == tag_name!("noscript") {
-                            self.in_head_noscript = false;
-                        }
-                        *name == tag_name!("br")
-                    } else {
-                        end_tag_ends_head(name)
-                    }
-                }
-                // Text that isn't whitespace has the tree builder leave the head, unless it's an element's contents.
-                TokenType::Character => !self.in_text_element && !is_html_whitespace(token.code_point),
                 TokenType::EndOfFile => break,
-                _ => false,
+                _ => continue,
             };
-            if ends_head {
-                self.head_ended = true;
+            if token.token_type == TokenType::StartTag {
+                if *name == tag_name!("meta")
+                    && let TokenPayload::Tag { attributes, .. } = &token.payload
+                    && declares_encoding(attributes, &mut is_encoding)
+                {
+                    self.finished = true;
+                    return MetaCharsetScanResult::Found;
+                }
+
+                if let Some(state) = tokenizer_state_after_start_tag(name, self.scripting_enabled) {
+                    self.tokenizer.switch_to(state);
+                }
+            }
+            if !self.limited_to_first_kilobyte && !tag_keeps_scan_open(name, token.token_type) {
+                self.limited_to_first_kilobyte = true;
             }
         }
 
@@ -165,19 +133,29 @@ impl MetaCharsetScanner {
         MetaCharsetScanResult::NeedMoreInput
     }
 
-    // Whether the tokenizer has gone past the first 1024 bytes once the head has ended.
+    // INTEROP: Chromium and Firefox show body text without waiting for another tag or the end of the stream.
+    pub fn can_start_parsing(&self) -> bool {
+        self.saw_body_text && self.scanned_first_kilobyte()
+    }
+
     fn past_the_scan(&self) -> bool {
-        self.head_ended && self.input_offset + self.tokenizer.current_offset > UNCONDITIONAL_SCAN_LENGTH
+        self.limited_to_first_kilobyte && self.scanned_first_kilobyte()
+    }
+
+    // INTEROP: A meta tag that starts in the first 1024 bytes counts even if it ends beyond them.
+    //          Finish such a tag even when it arrives in more than one chunk.
+    fn scanned_first_kilobyte(&self) -> bool {
+        self.input_offset + self.tokenizer.current_offset >= UNCONDITIONAL_SCAN_LENGTH
+            && !self.tokenizer.may_be_in_start_tag()
     }
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead (a start tag whose tag name is "meta")
 fn declares_encoding(attributes: &[Attribute], is_encoding: &mut impl FnMut(Utf16View<'_>, bool) -> bool) -> bool {
     // If the element has a charset attribute, and getting an encoding from its value results in an encoding, ...
-    if let Some(charset) = attribute_value(attributes, attribute_name!("charset"))
-        && is_encoding(charset, false)
-    {
-        return true;
+    // INTEROP: A charset attribute takes precedence over http-equiv even when its label is invalid.
+    if let Some(charset) = attribute_value(attributes, attribute_name!("charset")) {
+        return is_encoding(charset, false);
     }
     // Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match for the
     // string "Content-Type", and the element has a content attribute, and applying the algorithm for extracting a
@@ -198,40 +176,18 @@ fn attribute_value(attributes: &[Attribute], name: KnownName) -> Option<Utf16Vie
         .map(|attribute| attribute.value.as_slice())
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead
-/// Whether the head can still be open after a start tag with this name: whether the tree builder handles it in the head.
-/// It handles template there too, but a template ends the scan.
-fn start_tag_keeps_head_open(name: &HtmlName) -> bool {
-    *name == tag_name!("html")
-        || *name == tag_name!("head")
-        || *name == tag_name!("base")
-        || *name == tag_name!("basefont")
-        || *name == tag_name!("bgsound")
+// INTEROP: Chromium and WebKit keep scanning through text and the following tags. For html and head,
+//          the start tag keeps the scan open and the end tag stops it.
+fn tag_keeps_scan_open(name: &HtmlName, token_type: TokenType) -> bool {
+    *name == tag_name!("base")
         || *name == tag_name!("link")
         || *name == tag_name!("meta")
-        || *name == tag_name!("noframes")
         || *name == tag_name!("noscript")
+        || *name == tag_name!("object")
         || *name == tag_name!("script")
         || *name == tag_name!("style")
         || *name == tag_name!("title")
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inheadnoscript
-/// Whether the head can still be open after a start tag with this name, in a noscript element in the head with
-/// scripting disabled.
-fn start_tag_keeps_head_noscript_open(name: &HtmlName) -> bool {
-    *name == tag_name!("html")
-        || *name == tag_name!("basefont")
-        || *name == tag_name!("bgsound")
-        || *name == tag_name!("link")
-        || *name == tag_name!("meta")
-        || *name == tag_name!("noframes")
-        || *name == tag_name!("style")
-}
-
-/// Whether an end tag with this name has the tree builder leave the head. It ignores any other end tag there.
-fn end_tag_ends_head(name: &HtmlName) -> bool {
-    *name == tag_name!("head") || *name == tag_name!("body") || *name == tag_name!("html") || *name == tag_name!("br")
+        || (token_type == TokenType::StartTag && (*name == tag_name!("html") || *name == tag_name!("head")))
 }
 
 fn is_html_whitespace(code_point: u32) -> bool {
@@ -295,10 +251,10 @@ mod tests {
     }
 
     #[test]
-    fn text_ends_the_head_but_text_in_the_head_does_not() {
+    fn text_does_not_end_the_scan() {
         let mut input = padding();
         input.extend(b"text<meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
 
         let mut input = padding();
         input.extend(b" \n<title>text</title><script>text</script><meta charset=\"utf-8\">");
@@ -306,35 +262,34 @@ mod tests {
     }
 
     #[test]
-    fn only_tags_the_head_can_hold_keep_it_open() {
+    fn object_keeps_the_scan_open_but_basefont_does_not() {
         let head_tags = "<basefont><bgsound><noframes>'<p>'</noframes><link><base>";
         let mut input = padding();
         input.extend(format!("{head_tags}<meta charset=\"utf-8\">").bytes());
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
 
         let mut input = padding();
         input.extend(b"<object></object><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
-    fn noscript_with_scripting_disabled_has_rules_of_its_own() {
+    fn tags_inside_noscript_affect_the_prescan_with_scripting_disabled() {
         let scan_without_scripting = |input: &[u8]| MetaCharsetScanner::new(false).scan(input, true, is_utf8);
 
         let mut input = padding();
         input.extend(b"<noscript><link></head></body></html></noscript><meta charset=\"utf-8\">");
-        assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::Found);
+        assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::NotFound);
 
         let mut input = padding();
         input.extend(b"<noscript><meta charset=\"utf-8\"></noscript>");
         assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::Found);
 
-        // A start tag the noscript can't hold ends it, but not the head, if the head can hold it.
         let mut input = padding();
         input.extend(b"<noscript><title>title</title><meta charset=\"utf-8\">");
         assert_eq!(scan_without_scripting(&input), MetaCharsetScanResult::Found);
 
-        for leaves_head in ["<noscript></br>", "<noscript><p>", "<noscript>text"] {
+        for leaves_head in ["<noscript></br>", "<noscript><p>"] {
             let mut input = padding();
             input.extend(format!("{leaves_head}<meta charset=\"utf-8\">").bytes());
             assert_eq!(
@@ -346,10 +301,10 @@ mod tests {
     }
 
     #[test]
-    fn only_some_end_tags_end_the_head() {
+    fn end_tags_can_end_the_scan() {
         let mut input = padding();
         input.extend(b"</bogus></p><meta charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
 
         for end_tag in ["</head>", "</body>", "</html>", "</br>"] {
             let mut input = padding();
@@ -371,11 +326,11 @@ mod tests {
     }
 
     #[test]
-    fn ignores_a_tag_that_ends_past_the_first_kilobyte_after_the_head() {
+    fn counts_a_tag_that_starts_in_the_first_kilobyte_after_the_head() {
         let mut input = b"<body><meta data-padding=\"".to_vec();
         input.extend(std::iter::repeat_n(b'a', 2000));
         input.extend(b"\" charset=\"utf-8\">");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
@@ -422,11 +377,11 @@ mod tests {
     }
 
     #[test]
-    fn a_frameset_holds_no_declaration() {
+    fn a_frameset_does_not_hide_an_early_declaration() {
         let mut input = b"<!DOCTYPE html><frameset><meta data-padding=\"".to_vec();
         input.extend(std::iter::repeat_n(b'a', 2000));
         input.extend(b"\" charset=\"utf-8\"></frameset>");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]

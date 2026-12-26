@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        const doc = frame.contentDocument;
+        doc.open();
+        doc.write("<!DOCTYPE html><body>");
+
+        for (const [tag, ...parts] of [
+            ["div", "a\r", "", "\nb"],
+            ["div", "a\r", "\r", "\nb"],
+            ["div", "a\r", "b"],
+            ["pre", "\r", "\na\r", "\nb"],
+            ["div", "a\uD83D", "\uDE00b"],
+            ["div", "\uD800", "b"],
+        ]) {
+            doc.write(`<${tag}>`);
+            const element = doc.body.lastElementChild;
+            const snapshots = [];
+            for (const part of parts) {
+                doc.write(part);
+                snapshots.push(element.textContent);
+            }
+            doc.write(`</${tag}>`);
+            println(`${tag}: ${JSON.stringify(snapshots)}`);
+        }
+        doc.close();
+        println(`After close: ${JSON.stringify(doc.body.textContent)}`);
+
+        // The LF can also come from the original input after the script's insertion point.
+        doc.open();
+        doc.write('<!DOCTYPE html><body><script>document.write("<p>before\\r");<\/script>\nafter</p>');
+        doc.close();
+        println(`After script: ${JSON.stringify(doc.querySelector("p").textContent)}`);
+        frame.remove();
+    });
+</script>

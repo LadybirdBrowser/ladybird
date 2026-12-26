@@ -1,0 +1,8 @@
+div: ["a\n","a\n","a\nb"]
+div: ["a\n","a\n\n","a\n\nb"]
+div: ["a\n","a\nb"]
+pre: ["","a\n","a\nb"]
+div: ["a\ud83d","a😀b"]
+div: ["\ud800","\ud800b"]
+After close: "a\nba\n\nba\nba\nba😀b\ud800b"
+After script: "before\nafter"

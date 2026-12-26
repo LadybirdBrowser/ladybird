@@ -1,0 +1,12 @@
+CSS1Compat
+head: <title>title</title><noscript><meta name="x"></noscript>
+body: ""
+<head><title>fragment</title></head><body></body>
+"<html><head></head> \n<body>body</body><!--after body--></html>"
+#comment
+<colgroup><col><col></colgroup>
+<colgroup><col><col></colgroup>
+<html><head></head><body>�<title>x</title></body></html>
+<html><head><title>a�b</title></head><body></body></html>
+<html><head></head><body><svg>a�b</svg></body></html>
+<html><head></head><body><svg><title>ab</title></svg></body></html>

@@ -1189,6 +1189,7 @@ pub struct HtmlParser {
     script_nesting_level: Cell<usize>,
     /// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
     encoding_confidence: Cell<EncodingConfidence>,
+    has_inserted_input: Cell<bool>,
     /// Whether "the end" runs for the parser once it stops parsing.
     run_the_end_when_parsing_stops: Cell<bool>,
     /// The incremental document parser that feeds the parser the response body of its document, if one does.
@@ -1318,6 +1319,7 @@ impl HtmlParser {
             streaming_body_is_exhausted: Cell::new(false),
             script_nesting_level: Cell::new(0),
             encoding_confidence: Cell::new(encoding_confidence),
+            has_inserted_input: Cell::new(false),
             run_the_end_when_parsing_stops: Cell::new(false),
             #[cfg(not(test))]
             owner: Cell::new(None),
@@ -1398,6 +1400,11 @@ impl HtmlParser {
 
     /// Inserts `input` into the input stream of the parser just before the insertion point.
     pub(crate) fn insert_input_at_insertion_point(&self, input: Utf16View<'_>) {
+        // INTEROP: document.write() can insert all or part of a meta tag. Browsers keep the encoding
+        //          selected from the response bytes even when the inserted markup declares another one.
+        if !input.is_empty() {
+            self.has_inserted_input.set(true);
+        }
         self.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
     }
 
@@ -1492,6 +1499,10 @@ impl HtmlParser {
     /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
     pub(crate) fn is_paused(&self) -> bool {
         self.parser_pause_flag.get()
+    }
+
+    pub(crate) fn can_change_encoding_from_meta(&self) -> bool {
+        self.encoding_confidence.get() == EncodingConfidence::Tentative && !self.has_inserted_input.get()
     }
 
     #[cfg(not(test))]
@@ -1977,7 +1988,7 @@ impl HtmlParser {
         }
 
         // NB: Both steps below require tentative confidence.
-        if self.encoding_confidence.get() != EncodingConfidence::Tentative {
+        if !self.can_change_encoding_from_meta() {
             return;
         }
 
@@ -1989,21 +2000,26 @@ impl HtmlParser {
 
             // 1. If the element has a charset attribute, and getting an encoding from its value results in an encoding,
             //    and the confidence is currently tentative, then change the encoding to the resulting encoding.
-            let charset_encoding = attribute(element, ak::fly_string_raw!("charset"))
-                .and_then(|charset| standardized_encoding(&label_bytes(charset.units())));
-            // 2. Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match
-            //    for "Content-Type", and the element has a content attribute, and applying the algorithm for extracting
-            //    a character encoding from a meta element to that attribute's value returns an encoding, and the
-            //    confidence is currently tentative, then change the encoding to the extracted encoding.
-            charset_encoding.or_else(|| {
-                let http_equiv = attribute_in_no_namespace(element, ak::fly_string_raw!("http-equiv"))?;
+            // INTEROP: A charset attribute takes precedence over http-equiv even when its label is invalid.
+            if let Some(charset) = attribute(element, ak::fly_string_raw!("charset")) {
+                standardized_encoding(&label_bytes(charset.units()))
+            } else {
+                // 2. Otherwise, if the element has an http-equiv attribute whose value is an ASCII case-insensitive match
+                //    for "Content-Type", and the element has a content attribute, and applying the algorithm for extracting
+                //    a character encoding from a meta element to that attribute's value returns an encoding, and the
+                //    confidence is currently tentative, then change the encoding to the extracted encoding.
+                let Some(http_equiv) = attribute_in_no_namespace(element, ak::fly_string_raw!("http-equiv")) else {
+                    return;
+                };
                 if !http_equiv.units().eq_ignore_ascii_case("content-type") {
-                    return None;
+                    return;
                 }
-                let content = attribute(element, ak::fly_string_raw!("content"))?;
+                let Some(content) = attribute(element, ak::fly_string_raw!("content")) else {
+                    return;
+                };
                 let content = String::from_utf16_lossy(&code_units(content.units()).collect::<Vec<u16>>());
                 extract_character_encoding_from_meta_element(content.as_bytes())
-            })
+            }
         };
         if let Some(new_encoding) = new_encoding {
             self.change_the_encoding(new_encoding);

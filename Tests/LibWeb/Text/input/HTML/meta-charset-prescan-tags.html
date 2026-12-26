@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        for (const prefix of [
+            "<title>Text</title>",
+            "text",
+            "&#x41;",
+            "<object></object>",
+            "<object>fallback</object>",
+            "<object><param></object>",
+            "<link><base>",
+            "<basefont>",
+            "<bgsound>",
+            "<noframes>text</noframes>",
+            "</unknown>",
+            "</p>",
+            "</title>",
+            "</head>",
+            "<body>",
+        ]) {
+            const html = `<!DOCTYPE html><!--é-->${prefix}${" ".repeat(1100)}<meta charset=windows-1252><span id=target>é</span>`;
+            const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+
+            const doc = frame.contentDocument;
+            println(`${prefix}: ${doc.characterSet}, ${doc.getElementById("target").textContent}`);
+            frame.remove();
+            URL.revokeObjectURL(url);
+        }
+        done();
+    });
+</script>

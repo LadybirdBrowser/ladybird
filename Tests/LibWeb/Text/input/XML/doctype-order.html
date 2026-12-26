@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const source = "<!--before--><?note first?><!DOCTYPE root><?note second?><!--after--><root/>";
+        const doc = new DOMParser().parseFromString(source, "application/xml");
+        for (const node of doc.childNodes)
+            println(`${node.nodeType} ${node.nodeName} ${node.nodeValue}`);
+    });
+</script>

@@ -307,10 +307,9 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             }
         }
 
-        // NB: Character references and input preprocessing use the general parser, which also replaces a surrogate
-        //     that isn't half of a pair with U+FFFD. The run ends at all of those, so it has to end at a tag or at the
-        //     end of the input. The newline and spaces before spaces_end are none of those, so the run goes on from
-        //     there.
+        // NB: Leave character references, input preprocessing and unpaired surrogates to the general parser.
+        //     The run must end at a tag or at the end of the input. The newline and spaces before spaces_end
+        //     are none of those, so the run goes on from there.
         let run = scan::data_run(&input[spaces_end..]);
         let end = spaces_end + run.length;
         if end < input.len() && input[end].into() != u16::from(b'<') {

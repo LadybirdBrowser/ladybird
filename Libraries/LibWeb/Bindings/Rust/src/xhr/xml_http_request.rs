@@ -988,12 +988,8 @@ impl XMLHttpRequest {
             && self.final_mime_type().essence().is_xml()
         {
             // then use the rules set forth in the XML specifications to determine the encoding. Let charset be the determined encoding. [XML] [XML-NAMES]
-            // NB: The encoding declaration names the encoding, which this finds the way the HTML Standard does when
-            //     sniffing an encoding. Without one, charset stays null and is set to UTF-8 below, as the XML
-            //     specification requires.
-            if let Some(xml_encoding) = libweb_rust::encoding_detection::get_an_xml_encoding(&received_bytes) {
-                charset = Encoding::for_label(xml_encoding.as_bytes());
-            }
+            let xml_encoding = libweb_rust::dom::document_loading::determine_xml_encoding(&received_bytes, None);
+            charset = Encoding::for_label(xml_encoding.as_bytes());
         }
 
         // 4. If charset is null, then set charset to UTF-8.
@@ -1031,9 +1027,13 @@ impl XMLHttpRequest {
 
         // NB: LibWeb creates and parses the document in steps 5 to 11.
         let final_mime = Utf16String::from_utf8(&final_mime.serialize());
-        let final_encoding = self.final_encoding();
-        let final_encoding_name = final_encoding.map_or("", Encoding::name);
         let received_bytes = self.received_bytes.borrow().clone();
+        let mut final_encoding = self.final_encoding().map(Encoding::name);
+        if final_mime_is_html {
+            // INTEROP: The document's encoding follows the BOM even when the response specifies a charset.
+            final_encoding = libweb_rust::encoding_detection::run_bom_sniff(&received_bytes).or(final_encoding);
+        }
+        let final_encoding_name = final_encoding.unwrap_or_default();
         // SAFETY: The settings object and the response are live, and the bytes, the MIME type and the encoding are lent
         //         for the call. LibWeb returns null or a live Document.
         let document = unsafe {

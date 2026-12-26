@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const tag of ["title", "textarea"]) {
+            const element = document.createElement(tag);
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            for (const text of ["a\0b", "a\0&#0;\0b", "&a\0mp;", "a\r\0\nb"]) {
+                element.innerHTML = text;
+                const fromRange = range.createContextualFragment(text);
+                const wrapper = document.createElement("div");
+                wrapper.innerHTML = `<${tag}>${text}</${tag}>`;
+                println(JSON.stringify([tag, text, element.textContent, fromRange.textContent, wrapper.textContent]));
+            }
+        }
+    });
+</script>

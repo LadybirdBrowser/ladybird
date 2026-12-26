@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parser = new DOMParser();
+        for (const type of ["Frameset", "Transitional"]) {
+            for (const system of ["", ' ""', ' "example.dtd"']) {
+                const doctype = `<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 ${type}//EN"${system}>`;
+                const doc = parser.parseFromString(doctype, "text/html");
+                println(`${doctype} ${doc.compatMode}`);
+            }
+        }
+    });
+</script>

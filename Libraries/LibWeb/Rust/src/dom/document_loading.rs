@@ -24,6 +24,7 @@ use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert;
 use super::remove::remove_all_children;
 use crate::encoding_detection::get_an_xml_encoding;
+use crate::encoding_detection::prescan_for_utf16_xml_declaration;
 use crate::encoding_detection::run_bom_sniff;
 use crate::encoding_detection::standardized_encoding;
 use crate::encoding_sniffing::sniff_encoding_of_document;
@@ -108,6 +109,8 @@ pub fn determine_xml_encoding(data: &[u8], content_encoding: Option<&[u8]>) -> &
     // NB: A BOM takes precedence over the transport charset, followed by the XML declaration.
     run_bom_sniff(data)
         .or_else(|| content_encoding.and_then(standardized_encoding))
+        // INTEROP: Chromium and WebKit recognize a UTF-16 '<?x' prefix even without a byte order mark.
+        .or_else(|| prescan_for_utf16_xml_declaration(data))
         .or_else(|| get_an_xml_encoding(data))
         // https://www.w3.org/TR/xml/#charencoding
         // [...] it is a fatal error [...] for an entity which begins with neither a Byte Order Mark nor an encoding
@@ -141,6 +144,7 @@ pub extern "C" fn rust_dom_build_xml_document(
     let data = data.as_slice();
     // NB: No encoding has the empty string as a label.
     let encoding = determine_xml_encoding(data, Some(content_encoding.as_slice()));
+    parser::set_document_encoding(document, encoding);
     let Some(source) = decode_xml(data, encoding) else {
         convert_to_xml_error_document(
             &mut main_thread,

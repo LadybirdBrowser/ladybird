@@ -768,6 +768,9 @@ impl<'run> TreeBuilder<'run> {
     }
 
     fn run(&mut self, stop_at_insertion_point: bool) {
+        // SAFETY: The parser owns the tokenizer for the duration of this run.
+        unsafe { self.tokenizer.as_mut().parser_will_run(stop_at_insertion_point) };
+
         // NB: The tokenizer puts every token here, and the rules below read it where it is.
         let mut token = Token::default();
         loop {
@@ -822,13 +825,19 @@ impl<'run> TreeBuilder<'run> {
             if !self.next_token(&mut token, stop_at_insertion_point, cdata_allowed) {
                 break;
             }
+            let is_character = token.token_type == TokenType::Character;
+            // INTEROP: Browsers ignore nulls in HTML data before they can change the insertion
+            //          mode, consume the initial newline of a pre or listing, or close an element.
+            if is_character && token.code_point == 0 && self.should_process_token_using_html_rules(&token) {
+                self.parse_error("U+0000 character token in HTML content");
+                continue;
+            }
             if self.next_line_feed_can_be_ignored {
                 self.next_line_feed_can_be_ignored = false;
-                if token.token_type == TokenType::Character && token.code_point == '\n' as u32 {
+                if is_character && token.code_point == '\n' as u32 {
                     continue;
                 }
             }
-            let is_character = token.token_type == TokenType::Character;
             if !is_character {
                 self.flush_character_insertions();
             }
@@ -1400,11 +1409,6 @@ impl<'run> TreeBuilder<'run> {
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
     fn handle_in_body(&mut self, token: &mut Token) {
         if token.token_type == TokenType::Character {
-            if token.code_point == 0 {
-                // Parse error. Ignore the token.
-                self.parse_error("U+0000 character token in in body insertion mode");
-                return;
-            }
             self.reconstruct_the_active_formatting_elements();
             self.insert_character(token.code_point);
             if !token.is_parser_whitespace() {
@@ -2429,11 +2433,6 @@ impl<'run> TreeBuilder<'run> {
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-intabletext
     fn handle_in_table_text(&mut self, token: &mut Token) {
         if token.token_type == TokenType::Character {
-            if token.code_point == 0 {
-                // Parse error. Ignore the token.
-                self.parse_error("U+0000 character token in in table text insertion mode");
-                return;
-            }
             if !token.is_parser_whitespace() {
                 self.pending_table_text_contains_non_whitespace = true;
             }
@@ -3324,20 +3323,17 @@ impl<'run> TreeBuilder<'run> {
         {
             return RustFfiHtmlQuirksMode::Yes;
         }
-        if doctype.missing_system_identifier
-            && (public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
-                || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//"))
+        if public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
+            || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//")
         {
-            return RustFfiHtmlQuirksMode::Yes;
+            return if system_identifier.is_empty() {
+                RustFfiHtmlQuirksMode::Yes
+            } else {
+                RustFfiHtmlQuirksMode::Limited
+            };
         }
         if public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD XHTML 1.0 Frameset//")
             || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD XHTML 1.0 Transitional//")
-        {
-            return RustFfiHtmlQuirksMode::Limited;
-        }
-        if !doctype.missing_system_identifier
-            && (public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
-                || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//"))
         {
             return RustFfiHtmlQuirksMode::Limited;
         }
@@ -5192,11 +5188,8 @@ impl PendingText {
     }
 
     fn push_code_point(&mut self, code_point: u32, input: &CodeUnits) {
-        let Some(character) = char::from_u32(code_point) else {
-            return;
-        };
         self.copy_input_run(input);
-        self.code_units.extend_from_slice(character.encode_utf16(&mut [0; 2]));
+        ak::unicode_utils::code_point_to_utf16(code_point, |unit| self.code_units.push(unit));
     }
 
     fn push_input_run(&mut self, run: InputRun, input: &CodeUnits) {
@@ -5941,7 +5934,7 @@ impl TreeConstruction {
             // - textarea
             if tag_name_is_one_of!(context_local_name, "title", "textarea") {
                 // Switch the tokenizer to the RCDATA state.
-                tokenizer.switch_to(State::RCDATA);
+                tokenizer.switch_to_rcdata_for_fragment();
             }
             // - style
             // - xmp

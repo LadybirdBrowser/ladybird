@@ -1,0 +1,10 @@
+LE application/xml <?xml version="1.0"?>: UTF-16LE é木
+LE application/xhtml+xml <?xml version="1.0" encoding="UTF-16"?>: UTF-16LE é木
+LE application/xml;charset=UTF-8 <?xml version="1.0"?>: UTF-8 invalid
+LE application/xml no declaration: UTF-8 invalid
+LE application/xml;charset=UTF-8 BOM: UTF-16LE é木
+BE application/xml <?xml version="1.0"?>: UTF-16BE é木
+BE application/xhtml+xml <?xml version="1.0" encoding="UTF-16"?>: UTF-16BE é木
+BE application/xml;charset=UTF-8 <?xml version="1.0"?>: UTF-8 invalid
+BE application/xml no declaration: UTF-8 invalid
+BE application/xml;charset=UTF-8 BOM: UTF-16BE é木

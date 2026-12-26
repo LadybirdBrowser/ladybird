@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const httpServer = httpTestServer();
+        const text = "a".repeat(2048);
+        const url = await httpServer.createEcho("GET", "/parser-streams-text-before-meta", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: text + 'é<meta charset="windows-1252"><span>é</span>',
+        });
+
+        const token = crypto.randomUUID();
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        frame.src = `${url}?chunks=${text.length}&chunk_unblock_tokens=${token}`;
+        document.body.appendChild(frame);
+
+        // The server holds the declaration until the preceding text has reached the DOM.
+        const visible = await waitForCondition(() => frame.contentDocument?.body?.textContent === text);
+        println(`Text before the declaration: ${visible}`);
+        await fetch(new URL(`/unblock/${token}`, url));
+        await loaded;
+
+        const doc = frame.contentDocument;
+        println(`After the declaration: ${doc.characterSet}, ${doc.body.textContent.slice(text.length)}`);
+        frame.remove();
+    });
+</script>

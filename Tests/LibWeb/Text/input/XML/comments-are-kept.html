@@ -5,7 +5,7 @@
         const source = '<r xmlns:xml="http://www.w3.org/XML/1998/namespace"><!-- kept --><a/></r>';
         for (const type of ["application/xml", "text/xml", "application/xhtml+xml", "image/svg+xml"]) {
             const root = new DOMParser().parseFromString(source, type).documentElement;
-            println(`${type}: ${root.firstChild.nodeName} "${root.firstChild.data}", attributes: ${root.getAttributeNames().join(" ")}`);
+            println(`${type}: ${root.firstChild.nodeName} "${root.firstChild.data}", attributes: ${root.getAttributeNames().join(" ") || "(none)"}`);
         }
 
         // A fragment parsed for an element of an XML document keeps its comments as well.

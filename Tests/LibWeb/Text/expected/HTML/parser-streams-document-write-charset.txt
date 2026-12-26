@@ -1,0 +1,4 @@
+Script ran: true
+No inserted meta: windows-1252 Ã©
+Script ran: true
+<meta charset=windows-1251>: windows-1252 Ã©

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parser = new DOMParser();
+        const text = "a\uD800b\uDC00c\uD83D\uDE00";
+        const source = `<r title="${text}">${text}<![CDATA[${text}]]><!--${text}--><?test ${text}?></r>`;
+        for (const type of ["application/xml", "text/xml", "application/xhtml+xml", "image/svg+xml"]) {
+            const document = parser.parseFromString(source, type);
+            const root = document.documentElement;
+            const values = [root.getAttribute("title"), ...Array.from(root.childNodes, node => node.data)];
+            println(`${type}: ${root.nodeName} ${JSON.stringify(values)}`);
+        }
+
+        for (const reference of ["&#xD800;", "&#xDC00;"]) {
+            const document = parser.parseFromString(`<r>${reference}</r>`, "application/xml");
+            println(`${reference}: ${document.querySelector("parsererror") ? "error" : "parsed"}`);
+        }
+
+        const root = parser.parseFromString("<r/>", "application/xml").documentElement;
+        try {
+            root.innerHTML = `<a>${text}</a>`;
+            println("XML fragment parsed");
+        } catch (error) {
+            println(`XML fragment: ${error.name}`);
+        }
+    });
+</script>

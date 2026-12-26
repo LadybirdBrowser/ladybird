@@ -23,7 +23,6 @@ use crate::dom::attributes::{reserve_attributes, set_an_attribute_value};
 use crate::dom::character_data::replace_data;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
-use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLoadingFlag;
@@ -42,6 +41,7 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
+use crate::dom::xml_serialization::serialize_an_attribute_value;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
 use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
@@ -158,6 +158,17 @@ fn validate_and_extract_element_name(
     Some(extracted.name.expect("a name that validates has parts"))
 }
 
+// https://html.spec.whatwg.org/multipage/xhtml.html#templateTagXML
+// When an XML parser would append a node to a template element, it must instead append it to the template
+// element's template contents (a DocumentFragment node).
+fn insertion_target(node: NodeRef) -> NodeRef {
+    if node.class_id() == NodeClassId::HTMLTemplateElement {
+        template_contents(node)
+    } else {
+        node
+    }
+}
+
 struct XmlDocumentBuilder<'a> {
     document: NodeRef,
     scripting_enabled: bool,
@@ -233,15 +244,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             id(row + 1),
             id(row + 2),
         );
-        let first_child = self.document.first_child();
-        insert(
-            main_thread,
-            document_type,
-            &[document_type],
-            self.document,
-            first_child,
-            false,
-        );
+        Self::append(main_thread, self.document, document_type);
     }
 
     /// Appends `node` to `parent`, which the parser inserts it into.
@@ -405,18 +408,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         element: NodeRef,
         attributes: &[(usize, &'a str)],
     ) {
-        let current_node = self.current_node(open_elements);
-        // When an XML parser would append a node to a template element, it must instead append it to the template
-        // element's template contents (a DocumentFragment node).
-        let parent = if current_node.class_id() == NodeClassId::HTMLTemplateElement {
-            template_contents(current_node)
-        } else {
-            current_node
-        };
-        with_parser_changing_children(main_thread, current_node, |main_thread| {
-            let validity = pre_insert(main_thread, element, parent, None, &[element]);
-            assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
-        });
+        self.append_node(main_thread, open_elements, element);
 
         reserve_attributes(element, attributes.len());
         let xmlns_namespace = crate::namespace::XMLNS.clone();
@@ -547,7 +539,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         if self.has_error {
             return;
         }
-        let parent = self.current_node(open_elements);
+        let parent = insertion_target(self.current_node(open_elements));
         // NB: The parser gives no text outside the document element, which a Document would not take.
         if parent == self.document {
             return;
@@ -569,7 +561,7 @@ impl<'a> XmlDocumentBuilder<'a> {
     }
 
     fn append_node(&mut self, main_thread: &mut MainThread<'_>, open_elements: &RootedNodes<'_>, node: NodeRef) {
-        Self::append(main_thread, self.current_node(open_elements), node);
+        Self::append(main_thread, insertion_target(self.current_node(open_elements)), node);
     }
 
     fn pop_open_elements(&self, open_elements: &mut RootedNodes<'_>) {
@@ -674,7 +666,13 @@ fn parse_xml_document(
                         attributes.clear();
                         let start = row;
                         while rows.is(row + 1, kind::ATTR) {
-                            attributes.push((row + 1, rows.string(row + 2)));
+                            let attribute = row + 1;
+                            // INTEROP: Chromium and WebKit omit declarations of the predeclared xml prefix from the DOM.
+                            if !rows.has_flag(attribute, kind::NAMESPACE_DECLARATION)
+                                || rows.name(attribute) != "xmlns:xml"
+                            {
+                                attributes.push((attribute, rows.string(row + 2)));
+                            }
                             row += 2;
                         }
                         builder.element_start(main_thread, open_elements, &rows, start, &attributes);
@@ -854,6 +852,7 @@ fn parse_xml_fragment(
     //    return true.
     let mut feed = format!("<{qualified_name}");
     let mut declarations = Ok(());
+    let mut serialized_namespace = Vec::new();
     for_each_namespace_declaration_in_scope(context, |prefix, namespace| {
         feed.push_str(" xmlns");
         if let Some(prefix) = prefix {
@@ -864,7 +863,9 @@ fn parse_xml_fragment(
         }
         feed.push_str("=\"");
         if declarations.is_ok() {
-            declarations = push_units(&mut feed, namespace);
+            serialized_namespace.clear();
+            serialize_an_attribute_value(&mut serialized_namespace, namespace);
+            declarations = push_units(&mut feed, ak::Utf16StringUnits::Utf16(&serialized_namespace));
         }
         feed.push('"');
     });
@@ -932,12 +933,15 @@ fn parse_xml_fragment(
     }
 
     // 9. Let newChildren be the resulting Document node's document element's children, in tree order.
+    // INTEROP: When the wrapper is a template, browsers take the parsed children from its template contents.
+    let parent = insertion_target(document_element);
+
     // 10. Let fragment be a new DocumentFragment whose node document is context's node document.
     let fragment = node_objects::create_document_fragment(main_thread, context.document());
 
     // 11. For each node of newChildren, in tree order: append node to fragment.
-    // NB: Appending a child moves it out of the document element, which takes the next one first.
-    while let Some(child) = document_element.first_child() {
+    // NB: Appending a child moves it out of its parent, which takes the next one first.
+    while let Some(child) = parent.first_child() {
         XmlDocumentBuilder::append(main_thread, fragment, child);
     }
 

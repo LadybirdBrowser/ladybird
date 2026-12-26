@@ -246,6 +246,7 @@ pub struct HtmlTokenizer {
     input_stream_closed: bool,
     stop_at_insertion_point: bool,
     cdata_allowed: bool,
+    in_rcdata_fragment: bool,
     entity_matcher: NamedCharacterReferenceMatcher,
     // Where the input that a speculative HTML parser's preload scanner has been given ends, while it's still a place
     // the scanner can go on from.
@@ -538,6 +539,7 @@ impl HtmlTokenizer {
             input_stream_closed: true,
             stop_at_insertion_point: false,
             cdata_allowed: false,
+            in_rcdata_fragment: false,
             entity_matcher: NamedCharacterReferenceMatcher::new(),
             speculative_scan_end: None,
         }
@@ -546,6 +548,11 @@ impl HtmlTokenizer {
     /// Set the tokenizer state.
     pub fn switch_to(&mut self, state: State) {
         self.state = state;
+    }
+
+    pub(crate) fn switch_to_rcdata_for_fragment(&mut self) {
+        self.switch_to(State::RCDATA);
+        self.in_rcdata_fragment = true;
     }
 
     // -- Insertion point management --
@@ -680,6 +687,22 @@ impl HtmlTokenizer {
         true
     }
 
+    pub(crate) fn parser_will_run(&mut self, stop_at_insertion_point: bool) {
+        self.stop_at_insertion_point = stop_at_insertion_point;
+
+        // https://html.spec.whatwg.org/multipage/parsing.html#preprocessing-the-input-stream
+        // Before the tokenization stage, the input stream must be preprocessed by normalizing newlines.
+        // NB: A CR at the end of document.write() has already produced a line feed. If the next input
+        //     starts with LF, skip it before the tree builder can take a run of text.
+        if self.current_offset > 0
+            && self.current_offset < self.fast_scan_limit()
+            && self.input.code_unit_at(self.current_offset - 1) == 0x0D
+            && self.input.code_unit_at(self.current_offset) == 0x0A
+        {
+            self.current_offset += 1;
+        }
+    }
+
     pub fn parser_did_run(&mut self) {
         if !self.can_discard_consumed_input() {
             return;
@@ -713,6 +736,10 @@ impl HtmlTokenizer {
         self.input_stream_closed = true;
     }
 
+    pub(crate) fn may_be_in_start_tag(&self) -> bool {
+        self.state == State::TagOpen || self.current_token.token_type == TokenType::StartTag
+    }
+
     pub fn is_input_stream_closed(&self) -> bool {
         self.input_stream_closed
     }
@@ -744,20 +771,16 @@ impl HtmlTokenizer {
 
     #[inline(always)]
     fn code_point_at(&self, offset: usize) -> Option<(u32, usize)> {
-        let limit = self.fast_scan_limit();
         let first = self.input.get(offset)?;
-        if is_utf16_high_surrogate(first) {
-            if offset + 1 < limit {
-                let second = self.input.code_unit_at(offset + 1);
-                if is_utf16_low_surrogate(second) {
-                    return Some((decode_utf16_surrogate_pair(first, second), 2));
-                }
+        if is_utf16_high_surrogate(first) && offset + 1 < self.fast_scan_limit() {
+            let second = self.input.code_unit_at(offset + 1);
+            if is_utf16_low_surrogate(second) {
+                return Some((decode_utf16_surrogate_pair(first, second), 2));
             }
-            return Some((0xFFFD, 1));
         }
-        if is_utf16_low_surrogate(first) {
-            return Some((0xFFFD, 1));
-        }
+        // https://html.spec.whatwg.org/multipage/parsing.html#parse-error-surrogate-in-input-stream
+        // Such code points are parsed as-is and usually, where parsing rules don't apply any additional
+        // restrictions, make their way into the DOM.
         Some((u32::from(first), 1))
     }
 
@@ -1170,17 +1193,9 @@ impl HtmlTokenizer {
         if self.stop_at_insertion_point
             && let Some(ip) = self.insertion_point
         {
-            if self.current_offset >= ip {
-                return true;
-            }
-
-            if self.current_offset < self.input.len()
-                && (self.input.code_unit_at(self.current_offset) == 0x0D
-                    || is_utf16_high_surrogate(self.input.code_unit_at(self.current_offset)))
-                && self.current_offset + 1 == ip
-            {
-                return true;
-            }
+            // INTEROP: document.write() exposes all the inserted text immediately, including a final
+            //          carriage return or high surrogate. Network input can wait for the next chunk.
+            return self.current_offset >= ip;
         }
 
         if self.input_stream_closed {
@@ -1275,12 +1290,16 @@ impl HtmlTokenizer {
             if ONE_CHARACTER_REFERENCE && (self.state == self.return_state || self.state == State::AmbiguousAmpersand) {
                 return self.take_queued_token(out);
             }
-            // Check insertion point before consuming.
-            if self.should_pause_before_next_input_character() {
-                return false;
-            }
-
-            let current_input_character = self.next_code_point();
+            let current_input_character = if self.should_pause_before_next_input_character() {
+                // NB: The numeric character reference end state consumes no input. Flush a completed
+                //     reference even when its semicolon was the last character in document.write().
+                if self.state != State::NumericCharacterReferenceEnd {
+                    return false;
+                }
+                None
+            } else {
+                self.next_code_point()
+            };
 
             match self.state {
                 // 13.2.5.1 Data state
@@ -1325,6 +1344,9 @@ impl HtmlTokenizer {
                         self.state = State::RCDATALessThanSign;
                         continue;
                     }
+                    // INTEROP: Chromium and Firefox ignore literal nulls when the fragment context is
+                    //          a title or textarea, but replace them after an actual start tag.
+                    Some(0x00) if self.in_rcdata_fragment => continue,
                     Some(0x00) => {
                         return self.return_character_token(out, 0xFFFD);
                     }
@@ -2867,37 +2889,27 @@ impl HtmlTokenizer {
                 // https://html.spec.whatwg.org/multipage/parsing.html#named-character-reference-state
                 // Named character reference state
                 State::NamedCharacterReference => {
-                    // Insertion-point path: feed one character at a time.
-                    if self.stop_at_insertion_point && self.insertion_point.is_some() {
-                        if let Some(cp) = current_input_character {
-                            if self.entity_matcher.try_consume_code_point(cp) {
-                                self.temporary_buffer.push(cp);
-                                continue;
-                            }
-                            // Character not accepted by matcher. Reconsume it.
-                            self.restore_to(self.prev_offset);
-                        } else if self.can_run_out_at(self.current_offset) {
-                            // At insertion point with no more chars -- pause.
-                            return false;
+                    // Consume the maximum number of characters possible, where the consumed characters are
+                    // one of the identifiers in the first column of the named character references table.
+                    // Append each character to the temporary buffer when it's consumed.
+                    if current_input_character.is_some() {
+                        self.restore_to(self.prev_offset);
+                    }
+                    let limit = self.fast_scan_limit();
+                    while self.current_offset < limit {
+                        let cp = u32::from(self.input.code_unit_at(self.current_offset));
+                        if !self.entity_matcher.try_consume_code_point(cp) {
+                            break;
                         }
-                        // Fall through to resolution.
-                    } else {
-                        // Normal path: feed all remaining chars in a tight loop.
-                        if current_input_character.is_some() {
-                            self.restore_to(self.prev_offset);
-                        }
-                        let limit = self.input.len();
-                        while self.current_offset < limit {
-                            let cp = u32::from(self.input.code_unit_at(self.current_offset));
-                            if !self.entity_matcher.try_consume_code_point(cp) {
-                                break;
-                            }
-                            self.temporary_buffer.push(cp);
-                            self.advance(1);
-                        }
-                        if !self.input_stream_closed && self.current_offset >= limit {
-                            return false;
-                        }
+                        self.temporary_buffer.push(cp);
+                        self.advance(1);
+                    }
+                    // NB: More input can extend a partial match, but never one that ends in a semicolon.
+                    if self.current_offset == limit
+                        && self.can_run_out_at(limit)
+                        && !self.entity_matcher.last_match_ends_with_semicolon()
+                    {
+                        return false;
                     }
 
                     // Resolution: backtrack overconsumed characters.

@@ -1,0 +1,7 @@
+application/xml: r ["a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀"]
+text/xml: r ["a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀"]
+application/xhtml+xml: r ["a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀"]
+image/svg+xml: r ["a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀","a�b�c😀"]
+&#xD800;: error
+&#xDC00;: error
+XML fragment: SyntaxError

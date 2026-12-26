@@ -1,0 +1,15 @@
+<title>Text</title>: windows-1252, Ã©
+text: windows-1252, Ã©
+&#x41;: windows-1252, Ã©
+<object></object>: windows-1252, Ã©
+<object>fallback</object>: windows-1252, Ã©
+<object><param></object>: UTF-8, é
+<link><base>: windows-1252, Ã©
+<basefont>: UTF-8, é
+<bgsound>: UTF-8, é
+<noframes>text</noframes>: UTF-8, é
+</unknown>: UTF-8, é
+</p>: UTF-8, é
+</title>: windows-1252, Ã©
+</head>: UTF-8, é
+<body>: UTF-8, é

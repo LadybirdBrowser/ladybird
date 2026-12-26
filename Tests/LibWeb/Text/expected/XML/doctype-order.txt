@@ -1,0 +1,6 @@
+8 #comment before
+7 note first
+10 root null
+7 note second
+8 #comment after
+1 root null

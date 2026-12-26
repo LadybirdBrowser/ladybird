@@ -1,0 +1,8 @@
+text/html [255,254]: UTF-16LE ""
+text/html [254,255]: UTF-16BE ""
+text/html [239,187,191]: UTF-8 ""
+text/html [239,187]: windows-1252 "ï»"
+application/xml [255,254]: UTF-16LE
+application/xml [254,255]: UTF-16BE
+application/xml [239,187,191]: UTF-8
+application/xml [239,187]: windows-1252

@@ -122,7 +122,7 @@ pub struct IncrementalDocumentParser {
     processed_implied_eof: Cell<bool>,
     processed_link_headers: Cell<bool>,
 
-    /// Finds an encoding declaration in input_bytes, as far as prescanned_byte_count, before the parser starts.
+    /// Finds an encoding declaration in input_bytes, as far as prescanned_byte_count.
     prescan: RefCell<Option<EncodingDeclarationPrescan>>,
     prescanned_byte_count: Cell<usize>,
     sniff_bytes: RefCell<Vec<u8>>,
@@ -240,6 +240,16 @@ impl IncrementalDocumentParser {
         self.html_parser().encoding_confidence() == ParserEncodingConfidence::Tentative
     }
 
+    fn can_change_encoding(&self) -> bool {
+        // NB: document.write() can affect the tokens seen by the tree builder, but the
+        //     prescan still sees only response bytes.
+        if self.prescan.borrow().is_some() {
+            self.encoding_is_tentative()
+        } else {
+            self.html_parser().can_change_encoding_from_meta()
+        }
+    }
+
     fn ready_to_run_scripts(&self) -> bool {
         self.document
             .document_core()
@@ -277,8 +287,8 @@ impl IncrementalDocumentParser {
         {
             self.set_encoding(result);
         } else {
-            // The prescan can need bytes past the ones for sniffing, as far as the end of the head, so it reads them
-            // as they arrive, and the parser gets them once it's done.
+            // NB: The prescan may need more bytes than were available for sniffing. The parser can
+            //     consume encoding-independent body text while the prescan waits for the next tag.
             *self.sniff_bytes.borrow_mut() = sniff_bytes.to_vec();
             let scripting_enabled = !hooks::scripting_is_disabled(main_thread, self.document);
             *self.prescan.borrow_mut() = Some(EncodingDeclarationPrescan::new(scripting_enabled));
@@ -297,31 +307,60 @@ impl IncrementalDocumentParser {
             let Some(prescan) = prescan.as_mut() else {
                 return;
             };
+            if !self.encoding_is_tentative() {
+                return;
+            }
             let new_bytes = &input_bytes[self.prescanned_byte_count.get()..];
             self.prescanned_byte_count.set(input_bytes.len());
-            prescan.scan(new_bytes, input_complete)
+            let result = prescan.scan(new_bytes, input_complete);
+            if result == EncodingDeclarationScanResult::NeedMoreInput
+                && (self.decoder.borrow().is_some() || !prescan.can_start_parsing())
+            {
+                return;
+            }
+            result
         };
 
         let encoding = match result {
-            EncodingDeclarationScanResult::NeedMoreInput => return,
             EncodingDeclarationScanResult::Found(encoding) => SniffedEncoding {
                 encoding,
                 confidence: EncodingConfidence::Tentative,
             },
-            EncodingDeclarationScanResult::NotFound => {
-                with_document_facts(self.document, self.container_document, |facts| {
+            EncodingDeclarationScanResult::NeedMoreInput | EncodingDeclarationScanResult::NotFound => {
+                let mut encoding = with_document_facts(self.document, self.container_document, |facts| {
                     sniff_encoding_after_prescan(&self.sniff_bytes.borrow(), facts)
-                })
+                });
+                // NB: The fallback encoding is provisional while the prescan can still find a declaration.
+                if result == EncodingDeclarationScanResult::NeedMoreInput {
+                    encoding.confidence = EncodingConfidence::Tentative;
+                }
+                encoding
             }
         };
+        if result != EncodingDeclarationScanResult::NeedMoreInput {
+            self.finish_prescan();
+        }
+        self.set_encoding(encoding);
+    }
+
+    fn finish_prescan(&self) {
         *self.prescan.borrow_mut() = None;
         *self.sniff_bytes.borrow_mut() = Vec::new();
-        self.set_encoding(encoding);
     }
 
     fn set_encoding(&self, sniffed: SniffedEncoding) {
         let encoding = Encoding::for_label(sniffed.encoding.as_bytes()).expect("the sniffed encoding is an encoding");
-        *self.decoder.borrow_mut() = Some(StreamingDecoder::new(encoding, false, false));
+        // NB: The prescan may finish after we decoded an ASCII prefix. A U+FEFF at the start of
+        //     the next chunk is part of the text even if we need to switch decoders.
+        if self
+            .decoder
+            .borrow()
+            .as_ref()
+            .is_none_or(|decoder| decoder.encoding() != encoding)
+        {
+            let ignore_bom = self.decoded_byte_count.get() != 0;
+            *self.decoder.borrow_mut() = Some(StreamingDecoder::new(encoding, false, ignore_bom));
+        }
 
         // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
         // The document's character encoding must immediately be set to the value returned from this algorithm, at the
@@ -402,8 +441,7 @@ impl IncrementalDocumentParser {
 
     /// Hands the parser the bytes withheld while its tokenizer could not consume them, for when it can again.
     pub(crate) fn feed_parser(&self) {
-        // The parser gets no bytes until the prescan has found their encoding.
-        if self.prescan.borrow().is_some() {
+        if self.decoder.borrow().is_none() {
             return;
         }
 
@@ -422,7 +460,7 @@ impl IncrementalDocumentParser {
 
             let mut length_to_decode = self.undecoded_input_length();
 
-            if self.encoding_is_tentative() {
+            if self.can_change_encoding() {
                 let current_encoding = self
                     .decoder
                     .borrow()
@@ -442,6 +480,12 @@ impl IncrementalDocumentParser {
                             &undecoded_bytes[..undecoded_bytes.len().min(MAXIMUM_BYTES_TO_PROCESS_AT_ONCE)],
                         )
                     };
+
+                    // NB: Keep encoding-sensitive bytes for the prescan, even if the tokenizer has
+                    //     caught up. A declaration in a later chunk can still select a different decoder.
+                    if prefix_length == 0 && self.prescan.borrow().is_some() {
+                        return;
+                    }
 
                     // Step 5 of the change-the-encoding algorithm only swaps the decoder for bytes that read the same
                     // in both encodings, so converting an encoding-sensitive byte commits any declaration behind it to
@@ -470,7 +514,7 @@ impl IncrementalDocumentParser {
             }
         }
 
-        if !self.should_continue() || !self.encoding_is_tentative() {
+        if !self.should_continue() || !self.can_change_encoding() {
             self.release_encoding_change_buffers();
         }
 
@@ -623,6 +667,7 @@ impl IncrementalDocumentParser {
     }
 
     fn release_encoding_change_buffers(&self) {
+        self.finish_prescan();
         // Only bytes the decoder has yet to convert are still needed; the rest were kept solely to compare decoders.
         let decoded_byte_count = self.decoded_byte_count.replace(0);
         let mut input_bytes = self.input_bytes.borrow_mut();

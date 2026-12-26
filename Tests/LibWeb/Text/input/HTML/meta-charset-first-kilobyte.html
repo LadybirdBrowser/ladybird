@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // Put a non-ASCII character before the declaration so decoding it requires finding it in the prescan.
+        const prefix = "<!DOCTYPE html><!--é--><body>";
+        const prefixLength = new TextEncoder().encode(prefix).length;
+        const declaration = "<meta charset=windows-1252>";
+        for (const [offset, tag] of [
+            [1024 - declaration.length, declaration],
+            [1025 - declaration.length, declaration],
+            [1023, declaration],
+            [1024, declaration],
+            [100, `<meta data-padding="${"a".repeat(1500)}" charset=windows-1252>`],
+        ]) {
+            const html = prefix + " ".repeat(offset - prefixLength) + tag + "é";
+            const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => (frame.onload = resolve));
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+
+            const doc = frame.contentDocument;
+            println(`[${offset}, ${offset + tag.length}): ${doc.characterSet}, ${doc.body.textContent.trim()}`);
+            frame.remove();
+            URL.revokeObjectURL(url);
+        }
+        done();
+    });
+</script>
