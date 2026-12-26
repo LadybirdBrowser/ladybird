@@ -700,7 +700,7 @@ static Optional<u64> last_focused_window_for_testing(ViewImplementation const& v
 
 static String window_request_json(u64 id, WindowRequest const& request)
 {
-    static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv };
+    static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv, "removeTab"sv };
     JsonObject object;
     object.set("id"sv, id);
     object.set("kind"sv, kind_names[to_underlying(request.kind)]);
@@ -1576,12 +1576,30 @@ private:
 
     void answer(bool closes)
     {
+        // Closing the last tab can still require the user's consent to stop downloads.
+        // Leave the page alone until the UI has actually agreed to remove its tab.
+        if (closes && m_view && *s_ui_window_request_handler) {
+            WindowRequest request;
+            request.kind = WindowRequest::Kind::RemoveTab;
+            request.view_id = m_view_id;
+            (*s_ui_window_request_handler)(request, [self = NonnullRefPtr { *this }](Optional<String> error, Optional<u64>) {
+                self->notify_waiters(!self->m_view || !error.has_value());
+                if (!error.has_value() && self->m_view)
+                    self->m_view->prepare_for_close_without_prompting()();
+            });
+            return;
+        }
+        notify_waiters(closes);
+        if (closes && m_view)
+            close_tab(*m_view);
+    }
+
+    void notify_waiters(bool closes)
+    {
         running_checks().remove(m_view_id);
         auto waiters = move(m_waiters);
         for (auto& waiter : waiters)
             waiter(closes);
-        if (closes && m_view)
-            close_tab(*m_view);
     }
 
     WeakPtr<ViewImplementation> m_view;

@@ -69,10 +69,12 @@ struct WindowRequest {
         ChangeWindow,
         // Closes the window once its pages may close, as when the user closes it.
         RemoveWindow,
+        // The pages agreed to close. The UI can still keep the tab open for a download.
+        RemoveTab,
     };
     Kind kind { Kind::MoveTabs };
     Vector<TabMove> moves;
-    // The tab that ActivateTab shows, that SetTabPinned pins, and that OpenWindow moves.
+    // The tab that ActivateTab shows, SetTabPinned pins, OpenWindow moves or RemoveTab closes.
     Optional<u64> view_id;
     // The window that ChangeWindow and RemoveWindow change.
     u64 window_key { 0 };
