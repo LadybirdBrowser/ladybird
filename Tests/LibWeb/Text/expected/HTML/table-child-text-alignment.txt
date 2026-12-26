@@ -1,0 +1,48 @@
+thead "middle": -webkit-center
+thead "absmiddle": center
+thead "ABSMIDDLE": center
+thead "left": -webkit-left
+thead " left ": left
+thead " end ": end
+thead "ri\67 ht": right
+thead "justify": justify
+tbody "middle": -webkit-center
+tbody "absmiddle": center
+tbody "ABSMIDDLE": center
+tbody "left": -webkit-left
+tbody " left ": left
+tbody " end ": end
+tbody "ri\67 ht": right
+tbody "justify": justify
+tfoot "middle": -webkit-center
+tfoot "absmiddle": center
+tfoot "ABSMIDDLE": center
+tfoot "left": -webkit-left
+tfoot " left ": left
+tfoot " end ": end
+tfoot "ri\67 ht": right
+tfoot "justify": justify
+tr "middle": -webkit-center
+tr "absmiddle": center
+tr "ABSMIDDLE": center
+tr "left": -webkit-left
+tr " left ": left
+tr " end ": end
+tr "ri\67 ht": right
+tr "justify": justify
+td "middle": -webkit-center
+td "absmiddle": center
+td "ABSMIDDLE": center
+td "left": -webkit-left
+td " left ": left
+td " end ": end
+td "ri\67 ht": right
+td "justify": justify
+th "middle": -webkit-center
+th "absmiddle": center
+th "ABSMIDDLE": center
+th "left": -webkit-left
+th " left ": left
+th " end ": end
+th "ri\67 ht": right
+th "justify": justify

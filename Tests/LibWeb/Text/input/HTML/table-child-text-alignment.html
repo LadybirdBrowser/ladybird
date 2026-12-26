@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<table>
+    <thead><tr><th>Heading</th></tr></thead>
+    <tbody><tr><td>Cell</td></tr></tbody>
+    <tfoot><tr><td>Footer</td></tr></tfoot>
+</table>
+<script>
+    test(() => {
+        for (const tag of ["thead", "tbody", "tfoot", "tr", "td", "th"]) {
+            const element = document.querySelector(tag);
+            const style = getComputedStyle(element);
+            for (const align of ["middle", "absmiddle", "ABSMIDDLE", "left", " left ", " end ", String.raw`ri\67 ht`, "justify"]) {
+                element.setAttribute("align", align);
+                println(`${tag} "${align}": ${style.textAlign}`);
+            }
+            element.removeAttribute("align");
+        }
+    });
+</script>
