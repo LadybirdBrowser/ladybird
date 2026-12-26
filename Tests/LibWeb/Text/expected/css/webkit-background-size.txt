@@ -1,0 +1,12 @@
+stylesheet: 15px 15px
+-webkit-background-size: 20% -> 20% 20%
+-Webkit-Background-Size: 2em -> 20px 20px
+-webkit-background-size: calc(10px + 30%) -> calc(30% + 10px) calc(30% + 10px)
+-webkit-background-size: 5px auto -> 5px auto
+-webkit-background-size: contain -> contain
+-webkit-background-size: var(--size) -> 12px auto
+background-size: 15px -> 15px auto
+-webkit-mask-size: 15px -> 15px auto
+layer 0: 5px auto
+layer 1: 6px auto
+layer 2: 7px 7px
