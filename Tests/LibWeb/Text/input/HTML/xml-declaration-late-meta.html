@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        for (const [prefix, offset] of [["<body>", 1023], ["<body>", 1024], ["<head>", 1024], ["</head>", 1024]]) {
+            const start = '<?xml version="1.0" encoding="windows-1252"?><!DOCTYPE html>' + prefix;
+            const source = start.padEnd(offset, " ") + '<meta charset="windows-1251"><body><span id="text">é</span>';
+            const url = URL.createObjectURL(new Blob([source], { type: "text/html" }));
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.onload = resolve);
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+            const doc = frame.contentDocument;
+            println(`${prefix} at ${offset}: ${doc.characterSet} ${doc.getElementById("text").textContent}`);
+            frame.remove();
+            URL.revokeObjectURL(url);
+        }
+        done();
+    });
+</script>
