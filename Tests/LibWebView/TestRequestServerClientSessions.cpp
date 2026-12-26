@@ -138,8 +138,14 @@ TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
 
     auto a_ui_client_id = a.instance->ui_client().request_server_client_id();
     auto browser_ui_client_id = browser_instance->ui_client().request_server_client_id();
-    EXPECT_EQ(retrieve(*a.instance, a_ui_client_id, a, a.context), "name=a"sv);
-    EXPECT_EQ(retrieve(*browser_instance, browser_ui_client_id, b, {}), "name=b"sv);
+    for (auto client_id : { a_ui_client_id, browser_ui_client_id }) {
+        auto& instance = client_id == a_ui_client_id ? *a.instance : *browser_instance;
+        for (auto const& context : { Optional<HTTP::Cookie::PartitionContext> {}, Optional<HTTP::Cookie::PartitionContext> { a.context } }) {
+            EXPECT_EQ(retrieve(instance, client_id, a, context), ""sv);
+            store(instance, client_id, a, context, "name=changed"sv);
+            EXPECT_EQ(cookie_of(a), "name=a"sv);
+        }
+    }
 
     for (auto client_id : { a.client->client_id(), a_ui_client_id, b.client->client_id(), b.instance->ui_client().request_server_client_id(), browser_ui_client_id }) {
         for (auto const& context : { Optional<HTTP::Cookie::PartitionContext> {}, Optional<HTTP::Cookie::PartitionContext> { a.context }, Optional<HTTP::Cookie::PartitionContext> { b.context } }) {

@@ -41,7 +41,8 @@ impl RequestOptions {
         Self {
             method: Span::new(b"GET"),
             include_credentials: true,
-            no_store: false,
+            // Caching the response would keep what was typed into the address bar on the disk.
+            no_store: true,
             response_header: Span::new(b"Content-Type"),
         }
     }
@@ -190,7 +191,7 @@ mod tests {
 
         let suggestions = RequestOptions::suggestions();
         assert_eq!(suggestions.method.as_slice(), b"GET");
-        assert!(!suggestions.no_store);
+        assert!(suggestions.no_store);
         assert!(suggestions.include_credentials);
         assert_eq!(suggestions.response_header.as_slice(), b"Content-Type");
     }
