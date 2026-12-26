@@ -3297,11 +3297,7 @@ pub(crate) fn serialize_shorthand(
         let (Some(start), Some(end)) = (longhand(start_id), longhand(end_id)) else {
             unreachable!("Shorthand style values must have valid value graphs");
         };
-        let end_is_auto_placement = matches!(end, StyleValueData::GridTrackPlacement(placement) if placement.kind == 0);
-        // NB: When the start line is a lone <custom-ident>, omitting the end line would make it copy
-        //     that ident on re-parse, so "/ auto" must be kept.
-        let start_is_lone_custom_ident = crate::css::parser::grid_parser::is_custom_ident_placement(start);
-        if start == end || (end_is_auto_placement && !start_is_lone_custom_ident) {
+        if shorthand::can_omit_grid_line(start, end) {
             return serialize_style_value(sink, start, mode);
         }
         serialize_style_value(sink, start, mode);

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const property of ["grid-row", "grid-column"]) {
+            for (const value of [
+                "2 / 2",
+                "-1 / -1",
+                "2 item / item 2",
+                "span 2 / span 2",
+                "span item / span item",
+                "calc(2) / calc(2)",
+                "item / item",
+                "item / auto",
+                "span 2 / auto",
+                "auto / auto",
+            ]) {
+                target.style.cssText = `${property}: ${value}`;
+                const shorthand = target.style.getPropertyValue(property);
+                const computed = getComputedStyle(target).getPropertyValue(property);
+                target.style.cssText = target.style.cssText;
+                const end = target.style.getPropertyValue(property + "-end");
+                println(`${property}: ${value} -> ${shorthand}, computed ${computed}, reparsed end ${end}`);
+            }
+        }
+    });
+</script>
