@@ -4022,8 +4022,8 @@ fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: 
             //     parser path.
             return ParseOutcome::NotHandled;
         }
-        // INTEROP: Chromium and WebKit only accept CSS boxes in the prefixed grammar
-        //          and preserve their short names until computed-value time.
+        // INTEROP: Chromium and WebKit only accept CSS boxes and the mask clip keyword
+        //          text in the prefixed grammar. Short box names compute to their long forms.
         if legacy_boxes {
             let Some(name) = value.ident().and_then(keyword_from_ascii_case_insensitive) else {
                 return ParseOutcome::Invalid;
@@ -4035,6 +4035,7 @@ fn parse_coordinating_value_list(context: &ParseContext, property: u16, values: 
                 | keyword::BORDER_BOX
                 | keyword::PADDING_BOX
                 | keyword::CONTENT_BOX => {}
+                keyword::TEXT if property == property_id::MASK_CLIP => {}
                 _ => return ParseOutcome::Invalid,
             }
             parsed_values.push(StyleValueData::Keyword { keyword: name });

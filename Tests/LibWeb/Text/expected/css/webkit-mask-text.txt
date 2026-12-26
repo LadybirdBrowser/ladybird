@@ -1,0 +1,11 @@
+-webkit-mask-clip: true
+mask-clip: false
+-webkit-mask-origin: false
+mask-origin: false
+-webkit-mask: true
+mask: false
+clip: text -> text
+text: border-box, text
+padding-box text: padding-box, text
+text content: content-box, text
+text text: border-box, border-box
