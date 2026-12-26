@@ -8,7 +8,7 @@
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::Trace;
-use libweb_rust::parse_svg_integer;
+use libweb_rust::{parse_svg_integer, parse_svg_order};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
@@ -69,51 +69,42 @@ impl SVGAnimatedInteger {
     }
 }
 
-/// The strings of the value that are separated by U+0020 SPACE characters, leaving out empty ones.
-fn split_on_spaces(value: &[u16]) -> Vec<&[u16]> {
-    value
-        .split(|unit| *unit == u16::from(b' '))
-        .filter(|part| !part.is_empty())
-        .collect()
-}
-
 impl SVGAnimatedInteger {
-    fn attribute_value(&self) -> Option<Utf16String> {
-        self.element.get_attribute_ns(None, &self.reflected_attribute)
+    fn attribute_value(&self) -> Utf16String {
+        self.element
+            .get_attribute_ns(None, &self.reflected_attribute)
+            .unwrap_or_default()
     }
 
-    fn parse_value_or_initial(&self, number_value: &[u16]) -> i32 {
-        parse_svg_integer(number_value).unwrap_or(self.initial_value)
+    fn integer_pair(&self) -> (i32, i32) {
+        // INTEROP: Chromium and WebKit parse order as a pair of SVG numbers and truncate each to an integer.
+        let Some((first, second)) = parse_svg_order(self.attribute_value().as_units()) else {
+            return (self.initial_value, self.initial_value);
+        };
+        (first as i32, second.unwrap_or(first) as i32)
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedInteger__baseVal
     fn get_base_or_anim_value(&self) -> i32 {
         // 1. Let value be the value of the reflected attribute (using the attribute's initial value if it is not
         //    present or invalid).
-        let attribute_value = self.attribute_value();
-        let value = attribute_value.as_ref().map(Utf16String::to_utf16).unwrap_or_default();
-
         // 2. If the reflected attribute is defined to take an integer followed by an optional second integer, then:
         if self.supports_second_value {
+            let (first, second) = self.integer_pair();
+
             // 1. If this SVGAnimatedInteger object reflects the first integer, then return the first value in value.
-            let values = split_on_spaces(&value);
-            let Some(first) = values.first() else {
-                return self.initial_value;
-            };
             if self.value_represented == ValueRepresented::First {
-                return self.parse_value_or_initial(first);
+                return first;
             }
 
             // 2. Otherwise, this SVGAnimatedInteger object reflects the second integer. Return the second value in
             //    value if it has been explicitly specified, and if not, return the implicit value as described in the
             //    definition of the attribute.
-            // NB: All known usages of <number-optional-number> specify that a missing second number defaults to the
-            //     value of the first number.
-            return self.parse_value_or_initial(values.get(1).unwrap_or(first));
+            return second;
         }
 
         // 3. Otherwise, the reflected attribute is defined to take a single integer value. Return value.
-        self.parse_value_or_initial(&value)
+        parse_svg_integer(&self.attribute_value().to_utf16()).unwrap_or(self.initial_value)
     }
 
     // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedInteger__baseVal
@@ -134,22 +125,10 @@ impl SVGAnimatedInteger {
         if self.supports_second_value {
             // 1. Let current be the value of the reflected attribute (using the attribute's initial value if it is not
             //    present or invalid).
-            let attribute_value = self.attribute_value();
-            let current = attribute_value.as_ref().map(Utf16String::to_utf16).unwrap_or_default();
-            let current_values = split_on_spaces(&current);
-
             // 2. Let first be the first integer in current.
-            let mut first = current_values
-                .first()
-                .map_or(self.initial_value, |first| self.parse_value_or_initial(first));
-
             // 3. Let second be the second integer in current if it has been explicitly specified, and if not, the
             //    implicit value as described in the definition of the attribute.
-            // NB: All known usages of <number-optional-number> specify that a missing second number defaults to the
-            //     value of the first number.
-            let mut second = current_values
-                .get(1)
-                .map_or(first, |second| self.parse_value_or_initial(second));
+            let (mut first, mut second) = self.integer_pair();
 
             // 4. If this SVGAnimatedInteger object reflects the first integer, then set first to value. Otherwise, set
             //    second to value.

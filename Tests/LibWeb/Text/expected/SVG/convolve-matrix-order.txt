@@ -1,0 +1,26 @@
+"5,7" -> base 5 7, anim 5 7
+"5" -> base 5 5, anim 5 5
+"5 7" -> base 5 7, anim 5 7
+" 5, 7 " -> base 5 7, anim 5 7
+"5 ,7" -> base 5 7, anim 5 7
+"5\t7" -> base 5 7, anim 5 7
+"5\n7" -> base 5 7, anim 5 7
+"5\r7" -> base 5 7, anim 5 7
+"5\f7" -> base 5 7, anim 5 7
+"5," -> base 3 3, anim 3 3
+"5 7," -> base 3 3, anim 3 3
+"5,,7" -> base 3 3, anim 3 3
+"5+7" -> base 3 3, anim 3 3
+"5 7 9" -> base 3 3, anim 3 3
+"5 x" -> base 3 3, anim 3 3
+"x 7" -> base 3 3, anim 3 3
+"5 7x" -> base 3 3, anim 3 3
+"5.2,7.8" -> base 5 7, anim 5 7
+"5e0" -> base 5 5, anim 5 5
+"5 7e0" -> base 5 7, anim 5 7
+"5. 7" -> base 3 3, anim 3 3
+"05 07" -> base 5 7, anim 5 7
+"+5 +7" -> base 5 7, anim 5 7
+After setting X: 11 7
+After setting Y: 3 13
+Single integer: 0
