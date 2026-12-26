@@ -1496,12 +1496,14 @@ impl ArrayBuffer {
         order: Order,
         is_little_endian: bool,
     ) {
+        let data_block = self.data_block.borrow();
+
         // 1. Assert: IsDetachedBuffer(arrayBuffer) is false.
-        assert!(!self.is_detached());
+        assert!(!matches!(data_block.byte_buffer, DataBlockStorage::Empty));
 
         // 2. Assert: There are sufficient bytes in arrayBuffer starting at byteIndex to represent a value of type.
-        assert!(byte_index <= self.byte_length());
-        assert!(element_type.size() <= self.byte_length() - byte_index);
+        assert!(byte_index <= data_block.size());
+        assert!(element_type.size() <= data_block.size() - byte_index);
 
         // 3. Assert: value is a BigInt if IsBigIntElementType(type) is true; otherwise, value is a Number.
         if element_type.is_bigint() {
@@ -1518,8 +1520,6 @@ impl ArrayBuffer {
         // 7. Let rawBytes be NumericToRawBytes(type, value, isLittleEndian).
         let raw_bytes = numeric_to_raw_bytes(vm, element_type, value, is_little_endian);
         let element_size = element_type.size();
-
-        let data_block = self.data_block.borrow();
 
         // 8. If IsSharedArrayBuffer(arrayBuffer) is true, then
         if data_block.is_shared == Shared::Yes {
