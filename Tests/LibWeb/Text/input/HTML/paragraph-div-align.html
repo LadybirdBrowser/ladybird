@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<section style="text-align: right"></section>
+<script>
+    test(() => {
+        for (const tag of ["p", "div"]) {
+            const element = document.querySelector("section").appendChild(document.createElement(tag));
+            element.style.width = "100px";
+            const child = element.appendChild(document.createElement("span"));
+            child.style.cssText = "display: block; width: 20px; height: 1px";
+            const style = getComputedStyle(element);
+            for (const value of ["center", "MIDDLE", "left", "Right", "justify", " center ", "end", "ri\\67 ht", "absmiddle", "var(--missing, center)"]) {
+                element.setAttribute("align", value);
+                const offset = child.getBoundingClientRect().left - element.getBoundingClientRect().left;
+                println(`${tag} ${JSON.stringify(value)}: ${style.textAlign}, offset ${offset}`);
+            }
+        }
+    });
+</script>
