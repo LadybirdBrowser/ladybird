@@ -993,6 +993,37 @@ handler Outer() {
     }
 
     #[test]
+    fn loads_sequence_elements_into_machine_registers() {
+        let source = r#"
+handler Switch(index: u8) {
+    let vm = load_vm();
+    dispatch = vm.dispatch_tables[u32(load(index)) & DISPATCH_TABLE_INDEX_MASK];
+    dispatch_next;
+}
+"#;
+        for (architecture, load) in [
+            (Architecture::X86_64, "mov r12, QWORD PTR ["),
+            (Architecture::Aarch64, "ldr x19, ["),
+        ] {
+            let assembly = compiler(architecture)
+                .compile(CompilationUnit {
+                    source: SourceInput {
+                        name: "test.flap",
+                        contents: source,
+                    },
+                    constants: Some(SourceInput {
+                        name: "layout.conf",
+                        contents: include_str!("../tests/interpreter-layout.conf"),
+                    }),
+                })
+                .unwrap();
+            let assembly = assembly.as_str();
+            let handler = &assembly[assembly.find("asm_handler_Switch:").unwrap()..];
+            assert!(handler.contains(load), "{handler}");
+        }
+    }
+
+    #[test]
     fn compiles_from_in_memory_sources_for_each_target() {
         for architecture in [Architecture::X86_64, Architecture::Aarch64] {
             let assembly = compiler(architecture)
