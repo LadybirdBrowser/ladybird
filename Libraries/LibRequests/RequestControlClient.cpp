@@ -205,10 +205,10 @@ void RequestControlClient::disk_cache_size_changed(u64 size)
         on_disk_cache_size_changed(size);
 }
 
-NonnullRefPtr<Core::Promise<Empty>> RequestControlClient::designate_request_adopter(RequestTransferLeaseKey transfer_lease, int adopter_client_id)
+NonnullRefPtr<Core::Promise<Empty>> RequestControlClient::designate_request_adopter(RequestTransferLeaseKey transfer_lease, int adopter_client_id, BodyOnly body_only)
 {
     auto promise = Core::Promise<Empty>::construct();
-    async_designate_request_adopter(transfer_lease.source_client_id, transfer_lease.source_request_id, adopter_client_id, IPC::settling(promise));
+    async_designate_request_adopter(transfer_lease.source_client_id, transfer_lease.source_request_id, adopter_client_id, body_only == BodyOnly::Yes, IPC::settling(promise));
     return promise;
 }
 
