@@ -89,7 +89,7 @@ addEventListener("message", async event => {
     properties.push("mutedInfo");
     chrome.tabs.onUpdated.addListener(onStatus);
 
-    const updated = await browser.tabs.update(tab.id, { url: second });
+    const updated = await browser.tabs.update(tab.id, { url: second, loadReplace: false });
     report(`update: ${updated.id === tab.id}`);
     report(`updated: ${(await complete(tab.id, second)).tab.title.replace(id, "ID")}`);
 
@@ -256,6 +256,20 @@ addEventListener("message", async event => {
     );
     report(`language of second page: ${await browser.tabs.detectLanguage(tab.id)}`);
     report(`language after going back: ${await browser.tabs.detectLanguage(copy.id)}`);
+
+    // Replacing the second entry should leave the first one reachable with a single Back.
+    const replacement = `${second}?replacement`;
+    await browser.tabs.update(tab.id, { url: replacement, loadReplace: true });
+    await complete(tab.id, replacement);
+    const [afterReplace] = await browser.tabs.executeScript(tab.id, { code: "history.length" });
+    report(`history length after loadReplace: ${afterReplace}`);
+    if (afterReplace === 2) {
+        const back = traversed(first);
+        await browser.tabs.goBack(tab.id);
+        report(`back after loadReplace: ${(await back).tab.title.replace(id, "ID")}`);
+    }
+    report(`invalid loadReplace: ${await describe(browser.tabs.update(tab.id, { loadReplace: 1 }))}`);
+
     report(`captureVisibleTab: ${await describe(browser.tabs.captureVisibleTab())}`);
     report(`toggleReaderMode: ${await describe(browser.tabs.toggleReaderMode(tab.id))}`);
     report(`saveAsPDF: ${await describe(browser.tabs.saveAsPDF({}))}, hide: ${typeof browser.tabs.hide}`);
