@@ -1,0 +1,9 @@
+initial: x=5px, y=10px, width=auto, height=auto
+lengths: 80 x 40
+instance: 80 x 40
+percentages: x=5px, y=10px, width=auto, height=auto
+lengths: 40 x 20
+instance: 40 x 20
+style: x=5px, y=10px, width=100px, height=50px
+lengths: 40 x 20
+instance: 40 x 20
