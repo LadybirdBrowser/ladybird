@@ -282,6 +282,7 @@
                     : `Unexpected properties: ${call(ArrayPrototypeJoin, call(ArrayPrototypeSort, unexpected), ", ")}`;
             throw new TypeErrorConstructor(`Type error for parameter ${parameter} (${reason}) for ${method}.`);
         }
+        return keys;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onUpdated
@@ -1884,11 +1885,11 @@
         );
     }
 
-    function checkedStrings(values, item) {
+    function checkedStrings(values, error) {
         const strings = [];
         for (let i = 0, count = values.length; i < count; ++i) {
             const value = values[i];
-            if (typeof value !== "string") throw new TypeErrorConstructor(`A ${item} must be a string`);
+            if (typeof value !== "string") throw new TypeErrorConstructor(error);
             call(ArrayPrototypePush, strings, value);
         }
         return strings;
@@ -2139,29 +2140,68 @@
         }
     }
 
-    function downloadQuery(input) {
-        const query = { ...input };
-        // A non-finite number would turn into null in JSON, dropping a filter even for erase().
-        const keys = ObjectKeys(query);
-        const times = ["startedBefore", "startedAfter", "endedBefore", "endedAfter"];
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadQuery
+    // Check filters before serializing them. Dropping a misspelled field or converting a
+    // Date to a matching startTime can erase downloads the extension wanted to keep.
+    const downloadQueryTypes = {
+        id: "number",
+        url: "string",
+        urlRegex: "string",
+        filename: "string",
+        filenameRegex: "string",
+        mime: "string",
+        error: "string",
+        danger: "string",
+        cookieStoreId: "string",
+        state: "string",
+        startTime: "string",
+        endTime: "string",
+        startedBefore: "time",
+        startedAfter: "time",
+        endedBefore: "time",
+        endedAfter: "time",
+        bytesReceived: "number",
+        fileSize: "number",
+        totalBytes: "number",
+        totalBytesGreater: "number",
+        totalBytesLess: "number",
+        paused: "boolean",
+        exists: "boolean",
+        limit: "number",
+        query: "strings",
+        orderBy: "strings",
+    };
+    const downloadQueryKeys = ObjectKeys(downloadQueryTypes);
+
+    function downloadQuery(input, method) {
+        const query = { __proto__: null, ...input };
+        const keys = checkPropertyNames(query, downloadQueryKeys, "query", method);
         for (let i = 0; i < keys.length; ++i) {
             const key = keys[i];
             const value = query[key];
             if (value == null) continue;
-            if (typeof value === "number" && !NumberIsFinite(value))
-                throw new TypeErrorConstructor(`The ${key} is not a number`);
-            if (key === "danger" || key === "error") {
+            const type = downloadQueryTypes[key];
+            if (type === "time") {
+                query[key] = queryTime(value);
+            } else if (type === "strings") {
+                const error = `${key} is not a list of strings`;
+                if (!ArrayIsArray(value)) throw new TypeErrorConstructor(error);
+                query[key] = checkedStrings(value, error);
+            } else if (typeof value !== type || (type === "number" && !NumberIsFinite(value))) {
+                throw new TypeErrorConstructor(`The ${key} is not a ${type}`);
+            } else if (key === "danger" || key === "error") {
                 const values =
                     key === "danger" ? schemaEnums.downloads.DangerType : schemaEnums.downloads.InterruptReason;
                 if (!call(ArrayPrototypeIncludes, values, value))
                     throw new TypeErrorConstructor(`Invalid enumeration value ${JSONStringify(value)} for ${key}`);
-            } else if (call(ArrayPrototypeIncludes, times, key)) query[key] = queryTime(value);
+            }
         }
         return query;
     }
 
-    async function queryDownloads(input, erase) {
-        const query = downloadQuery(input);
+    async function queryDownloads(input, method) {
+        const erase = method === "downloads.erase";
+        const query = downloadQuery(input, method);
         const filename = downloadPattern(query.filenameRegex, "filenameRegex");
         const url = downloadPattern(query.urlRegex, "urlRegex");
         delete query.filenameRegex;
@@ -2284,7 +2324,7 @@
                 const { ids } = queryObject(args, method, ["ids"], "filter");
                 if (ids == null) return [null];
                 if (!ArrayIsArray(ids)) throw new TypeErrorConstructor("ids is not an array");
-                return [{ ids: checkedStrings(ids, "script ID") }];
+                return [{ ids: checkedStrings(ids, "A script ID must be a string") }];
             });
         return {
             executeScript: promiseFunction(takesCallbacks, args => {
@@ -2319,7 +2359,7 @@
         const keys = args[0];
         if (keys == null && method !== "remove") return [null];
         if (typeof keys === "string") return [keys];
-        if (ArrayIsArray(keys)) return [checkedStrings(keys, "storage key")];
+        if (ArrayIsArray(keys)) return [checkedStrings(keys, "A storage key must be a string")];
         // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
         if (method === "get" && isPlainObject(keys)) return [ObjectKeys(keys), keys];
         throw new TypeErrorConstructor(`Incorrect argument types for storage.StorageArea.${method}.`);
@@ -3548,7 +3588,7 @@
                     atMostArguments(method, 1, args => {
                         if (!isPlainObject(args[0]))
                             throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
-                        return queryDownloads(args[0], method === "downloads.erase");
+                        return queryDownloads(args[0], method);
                     })
                 );
             const byDownloadId = name =>
