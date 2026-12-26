@@ -1,0 +1,10 @@
+opacity: sin(atan2(12px, 10%)) -> false, false
+flex-grow: cos(atan2(10%, 12px)) -> false, false
+z-index: tan(atan2(12s, 10%)) -> false, false
+scale: sin(atan2(12deg, 10%)) -> false, false
+opacity: sin(atan2(12px + 10%, 12px)) -> false, false
+border-top-width: calc(1px * sin(atan2(12px, 10%))) -> false, false
+width: calc(1px * sin(atan2(12px, 10%))) -> true, true
+opacity: sin(atan2(1em, 2px)) -> true, true
+opacity: cos(atan2(12s, 100ms)) -> true, true
+background-image: conic-gradient(red atan2(12%, 10%), blue) -> true, true
