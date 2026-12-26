@@ -12,6 +12,17 @@ browser.menus.onClicked.addListener((info, tab) => {
 });
 
 const commands = {
+    async watch() {
+        const { id } = await browser.tabs.getCurrent();
+        browser.menus.onShown.addListener((info, tab) => {
+            info.menuIds.length = 0;
+            tab.id = 0;
+        });
+        chrome.menus.onShown.addListener((info, tab) => {
+            if (tab.id === id) parent.postMessage({ shown: info }, "*");
+        });
+        return [];
+    },
     async create() {
         const create = properties => new Promise(resolve => browser.menus.create(properties, resolve));
         await create({ id: "box", type: "checkbox", title: "Box", contexts: ["action"] });

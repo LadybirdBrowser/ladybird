@@ -1679,15 +1679,17 @@ fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext)
 /// Calls `on_items` with the JSON of the items that a context menu of a page shows, see menus::shown_items(), for the
 /// JSON of the menu, see menu_context(). An extension without the permission has none, and no page of the browser or of
 /// another extension shows any, see offers_items_on().
+/// For the menus permission, also reports the JSON of the event that the extension sees when the menu opens.
 ///
 /// # Safety
-/// `extension` must be live, the bytes must be lent for the call, and `on_items` must be safe to call with `ctx`.
+/// `extension` must be live, the bytes must be lent for the call, and both callbacks must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_menu_items(
     extension: &FfiExtension,
     context_json: FfiBytes,
     ctx: *mut c_void,
     on_items: OnString,
+    on_shown: OnString,
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
@@ -1698,8 +1700,15 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
             .and_then(|json| {
                 let menus = extension.menus.as_ref()?;
                 let context = menu_context(&json)?;
-                (context.for_button || offers_items_on(extension, context.page_url))
-                    .then(|| menus.shown_items(&context))
+                if !context.for_button && !offers_items_on(extension, context.page_url) {
+                    return None;
+                }
+                let items = menus.shown_items(&context);
+                if extension.extension.manifest.permissions.has("menus") {
+                    let info = menus.shown_info(&context, &items, access_to_menu(extension, &json, &context));
+                    report(ctx, on_shown, &info.to_string());
+                }
+                Some(items)
             })
             .unwrap_or_else(|| Value::Array(Vec::new()));
         report(ctx, on_items, &items.to_string());

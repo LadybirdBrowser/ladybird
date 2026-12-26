@@ -23,6 +23,8 @@
                 println(`${label}: ${all.filter(item => item.extension === id).map(describe).join(", ")}`);
                 // NB: Other tests load extensions of their own at the same time, whose page items may show.
                 if (context.buttonOf) println(`    of other extensions: ${all.some(item => item.extension !== id)}`);
+                const { shown } = await nextMessage(message => message.shown);
+                println(`    shown: ${JSON.stringify(shown)}`);
                 return all;
             };
             const click = async (all, title, modifiers = 0) => {
@@ -34,7 +36,9 @@
             };
 
             await run("create");
+            await run("watch");
             await items("page", {});
+            await items("link without host access", { linkUrl: "https://example.com/", selectionText: "selected", editable: true });
             // NB: A click names an item of the last menu.
             const button = await items("button", { buttonOf: id });
             await click(button, "Box");

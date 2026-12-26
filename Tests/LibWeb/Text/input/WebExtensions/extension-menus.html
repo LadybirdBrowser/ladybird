@@ -62,7 +62,10 @@
             };
 
             await run("create");
+            await run("watch");
             const linkItems = await items("link", { linkUrl: "https://a.example/" });
+            const { shown } = await nextMessage(message => message.shown);
+            println(`onShown page: ${shown.pageUrl === location.href}, link: ${shown.linkUrl}, IDs: ${shown.menuIds.join()}`);
             println(`click without host access: "${await internals.extensionMenuItemClickForTesting(linkItems.without[0].id)}"`);
             const { clickedWithoutHosts, tabHasUrl, tabHasTitle } = await nextMessage(
                 message => message.clickedWithoutHosts !== undefined

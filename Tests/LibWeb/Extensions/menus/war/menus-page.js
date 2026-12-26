@@ -27,6 +27,12 @@ browser.menus.onClicked.addListener((info, tab) => {
 });
 
 const commands = {
+    async watch() {
+        const { id } = await browser.tabs.getCurrent();
+        browser.menus.onShown.addListener((info, tab) => {
+            if (tab.id === id) parent.postMessage({ shown: info }, "*");
+        });
+    },
     async create() {
         report(`same API: ${browser.menus.onClicked === browser.contextMenus.onClicked}`);
         report(`page: ${browser.menus.create({ id: "page", title: "Page item", onclick: onclick("page") })}`);

@@ -62,13 +62,13 @@ impl Kind {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/ContextType
 const CONTEXTS: [(&str, u16); 8] = [
     ("page", 1 << 0),
-    ("frame", 1 << 1),
-    ("selection", 1 << 2),
-    ("link", 1 << 3),
-    ("editable", 1 << 4),
-    ("image", 1 << 5),
-    ("video", 1 << 6),
-    ("audio", 1 << 7),
+    ("audio", 1 << 1),
+    ("editable", 1 << 2),
+    ("frame", 1 << 3),
+    ("image", 1 << 4),
+    ("link", 1 << 5),
+    ("selection", 1 << 6),
+    ("video", 1 << 7),
 ];
 
 /// "all" stands for every context of a page, and for BUTTON_CONTEXT.
@@ -173,6 +173,39 @@ impl MenuContext<'_> {
             contexts = bit("page");
         }
         contexts
+    }
+
+    // Both onShown and onClicked describe the menu, but only a click can grant activeTab access.
+    fn fill_event_info(&self, info: &mut Map<String, Value>, access: PageAccess) {
+        // NB: The menu of the toolbar button is for no document of the page.
+        if !self.for_button {
+            info.insert("viewType".to_owned(), json!("tab"));
+        }
+        if let Some(media_type) = self.media_type {
+            info.insert("mediaType".to_owned(), json!(media_type));
+        }
+        info.insert("editable".to_owned(), json!(self.editable));
+        if !self.for_button {
+            info.insert("frameId".to_owned(), json!(self.frame_id));
+        }
+        if access.page {
+            info.insert("pageUrl".to_owned(), json!(self.page_url));
+        }
+        if access.documents {
+            if let Some(frame_url) = self.frame_url {
+                info.insert("frameUrl".to_owned(), json!(frame_url));
+            }
+            if let Some(link_url) = self.link_url {
+                info.insert("linkUrl".to_owned(), json!(link_url));
+            }
+            if let Some(src_url) = self.src_url {
+                info.insert("srcUrl".to_owned(), json!(src_url));
+            }
+            if let Some(text) = self.selection_text.filter(|text| !text.is_empty()) {
+                let text: String = text.chars().take(MAX_SELECTION_TEXT_LENGTH).collect();
+                info.insert("selectionText".to_owned(), json!(text));
+            }
+        }
     }
 }
 
@@ -607,6 +640,29 @@ impl ExtensionMenus {
         Value::Array(items)
     }
 
+    /// The OnShownData of the items actually shown, even if none of the extension's items matched.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onShown
+    pub fn shown_info(&self, context: &MenuContext, items: &Value, access: PageAccess) -> Value {
+        let mask = context.contexts();
+        let mut contexts = Vec::new();
+        if context.for_button {
+            contexts.push(self.button_context);
+        } else {
+            for (name, bit) in CONTEXTS {
+                if mask & bit != 0 {
+                    contexts.push(name);
+                }
+            }
+        }
+        contexts.push("all");
+        let ids: Vec<_> = items.as_array().into_iter().flatten().map(|item| &item["id"]).collect();
+        let mut info = Map::new();
+        info.insert("menuIds".to_owned(), json!(ids));
+        info.insert("contexts".to_owned(), json!(contexts));
+        context.fill_event_info(&mut info, access);
+        Value::Object(info)
+    }
+
     /// The document whose onclick runs when the user clicks the item with the ID, see Item::onclick_document.
     pub fn onclick_document(&self, id: &Value) -> Option<DocumentKey> {
         self.items[self.find(id)?].onclick_document
@@ -644,35 +700,7 @@ impl ExtensionMenus {
         if let Some(parent) = &item.parent {
             info.insert("parentMenuItemId".to_owned(), parent.clone());
         }
-        // NB: The menu of the toolbar button is for no document of the page.
-        if !context.for_button {
-            info.insert("viewType".to_owned(), json!("tab"));
-        }
-        if let Some(media_type) = context.media_type {
-            info.insert("mediaType".to_owned(), json!(media_type));
-        }
-        info.insert("editable".to_owned(), json!(context.editable));
-        if !context.for_button {
-            info.insert("frameId".to_owned(), json!(context.frame_id));
-        }
-        if access.page {
-            info.insert("pageUrl".to_owned(), json!(context.page_url));
-        }
-        if access.documents {
-            if let Some(frame_url) = context.frame_url {
-                info.insert("frameUrl".to_owned(), json!(frame_url));
-            }
-            if let Some(link_url) = context.link_url {
-                info.insert("linkUrl".to_owned(), json!(link_url));
-            }
-            if let Some(src_url) = context.src_url {
-                info.insert("srcUrl".to_owned(), json!(src_url));
-            }
-            if let Some(text) = context.selection_text.filter(|text| !text.is_empty()) {
-                let text: String = text.chars().take(MAX_SELECTION_TEXT_LENGTH).collect();
-                info.insert("selectionText".to_owned(), json!(text));
-            }
-        }
+        context.fill_event_info(&mut info, access);
         if matches!(item.kind, Kind::Checkbox | Kind::Radio) {
             info.insert("wasChecked".to_owned(), json!(was_checked));
             info.insert("checked".to_owned(), json!(item.checked));
