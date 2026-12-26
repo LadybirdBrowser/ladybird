@@ -79,7 +79,9 @@ pub enum RequestReferrer {
     Url(Url),
 }
 
-#[repr(u8)]
+// NB: This crosses to Rust as a parameter in 32 bits. rustc takes the upper bits of a narrower one to be zero, which GCC
+//     does not hold to.
+#[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RequestReferrerKind {
     NoReferrer,
