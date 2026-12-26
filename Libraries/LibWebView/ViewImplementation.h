@@ -167,6 +167,7 @@ public:
     virtual ~ViewImplementation();
 
     static void for_each_view(Function<IterationDecision(ViewImplementation&)>);
+    static void for_each_session_storage(BrowsingSession const&, Function<void(StorageJar&)> const&);
     static Optional<ViewImplementation&> find_view_by_id(u64);
 
     IsPrivate is_private() const { return m_is_private; }

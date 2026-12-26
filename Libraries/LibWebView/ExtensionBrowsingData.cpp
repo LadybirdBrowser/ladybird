@@ -1,0 +1,108 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/HashTable.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
+#include <LibURL/Parser.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CookieJar.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionBrowsingData.h>
+#include <LibWebView/ExtensionPlaces.h>
+#include <LibWebView/StorageJar.h>
+#include <LibWebView/ViewImplementation.h>
+
+namespace WebView::ExtensionBrowsingData {
+
+static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const& options, UnixDateTime since, Optional<HashTable<String>> const& hosts)
+{
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeLocalStorage
+    if (options.get_bool("localStorage"sv).value()) {
+        auto matches = [&](String const& storage_key, StorageEndpointType endpoint) {
+            // A storage key is the serialized origin. Only clear website storage, leaving
+            // the browser's own pages and extensions alone even when no hosts were given.
+            auto url = URL::Parser::basic_parse(storage_key);
+            if (!url.has_value() || !url->scheme().is_one_of("http"sv, "https"sv, "file"sv))
+                return false;
+            if (!hosts.has_value())
+                return true;
+            // Firefox includes the port in the comparison for local storage only.
+            if (endpoint == StorageEndpointType::LocalStorage && url->port().has_value())
+                return hosts->contains(MUST(String::formatted("{}:{}", url->serialized_host(), *url->port())));
+            return hosts->contains(url->serialized_host());
+        };
+        TRY(session.storage_jar->clear_matching(StorageEndpointType::LocalStorage, [&](auto const& key) {
+            return matches(key, StorageEndpointType::LocalStorage);
+        }));
+        ViewImplementation::for_each_session_storage(session, [&](StorageJar& jar) {
+            // Session storage is always transient.
+            MUST(jar.clear_matching(StorageEndpointType::SessionStorage, [&](auto const& key) {
+                return matches(key, StorageEndpointType::SessionStorage);
+            }));
+        });
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCookies
+    if (options.get_bool("cookies"sv).value()) {
+        // Firefox compares the cookie's domain exactly, including for domain cookies. In particular,
+        // a request for example.com leaves host-only cookies of store.example.com in place.
+        session.cookie_jar->expire_cookies_matching([&](HTTP::Cookie::Cookie const& cookie) {
+            return cookie.creation_time >= since && (!hosts.has_value() || hosts->contains(cookie.domain));
+        });
+    }
+    return {};
+}
+
+static ErrorOr<void> clear_site_data(JsonObject const& options, UnixDateTime since, bool include_private_data)
+{
+    Optional<HashTable<String>> hosts;
+    if (auto hostnames = options.get_array("hostnames"sv); hostnames.has_value()) {
+        hosts.emplace();
+        for (auto const& hostname : hostnames->values())
+            hosts->set(hostname.as_string());
+    }
+    if (options.get_bool("defaultStore"sv).value())
+        TRY(clear_site_data(Application::default_session(), options, since, hosts));
+    if (options.get_bool("privateStore"sv).value() && include_private_data) {
+        if (auto session = Application::private_session_if_open())
+            TRY(clear_site_data(*session, options, since, hosts));
+    }
+    return {};
+}
+
+// The Hub validates the complete selection and its filters in web_extensions/browsing_data.rs
+// before asking the UI to clear history or clearing any data here.
+void remove(Extension const& extension, StringView options_json, ExtensionAPIReply reply)
+{
+    auto removal = MUST(JsonValue::from_string(options_json));
+    bool clear_history = removal.as_object().get_bool("history"sv).value();
+    auto clear_data = [include_private_data = extension.may_run_in(IsPrivate::Yes), removal = move(removal)](ExtensionAPIReply reply) {
+        auto const& data = removal.as_object();
+        using Delete = Application::ClearBrowsingDataOptions::Delete;
+        Application::ClearBrowsingDataOptions options {
+            .since = UnixDateTime::from_milliseconds_since_epoch(data.get_i64("since"sv).value()),
+            .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
+            .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
+            .include_private_data = include_private_data,
+        };
+        if (data.get_bool("cookies"sv).value() || data.get_bool("localStorage"sv).value()) {
+            if (auto result = clear_site_data(data, options.since, include_private_data); result.is_error()) {
+                warnln("Unable to clear Web Storage: {}", result.error());
+                return reply("Could not clear Web Storage"_string, {});
+            }
+        }
+        Application::the().clear_browsing_data(options)->when_resolved([reply = move(reply)](Empty) { reply({}, {}); });
+    };
+    if (clear_history)
+        ExtensionPlaces::clear_history(extension, move(reply), move(clear_data));
+    else
+        clear_data(move(reply));
+}
+
+}

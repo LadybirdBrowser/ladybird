@@ -19,13 +19,18 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
         return Err("Expected browsing data removal options and types".to_owned());
     };
     for (name, value) in selected {
-        if !matches!(name.as_str(), "cache" | "cookies" | "downloads" | "history") || value != true {
+        if !matches!(
+            name.as_str(),
+            "cache" | "cookies" | "downloads" | "history" | "localStorage"
+        ) || value != true
+        {
             return Err(format!("Unsupported browsing data type: {name}"));
         }
     }
     let cache = selected.contains_key("cache");
     let downloads = selected.contains_key("downloads");
     let history = selected.contains_key("history");
+    let local_storage = selected.contains_key("localStorage");
     let mut since = 0;
     let mut clear = true;
     for (key, value) in options {
@@ -73,12 +78,17 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     if history && (since != 0 || hosts.is_some() || store.is_some()) {
         return Err("Cannot clear part of the history".to_owned());
     }
+    // Web Storage records access times, not when a value was created.
+    if local_storage && since != 0 {
+        return Err("Cannot clear Web Storage by time".to_owned());
+    }
     Ok(Answer::RemoveBrowsingData(
         json!({
             "cache": cache,
             "cookies": selected.contains_key("cookies"),
             "downloads": downloads,
             "history": history,
+            "localStorage": local_storage,
             "since": since,
             "hostnames": hosts,
             "defaultStore": store != Some(PRIVATE_STORE_ID),

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -139,30 +138,6 @@ static void remove_cookie(CookieJar& jar, StringView json)
         .path = object.get_string("path"sv).value_or({}),
         .partition_key = Utf16String::from_utf8(object.get_string("partitionKey"sv).value_or({})),
     });
-}
-
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCookies
-void clear(Extension const& extension, JsonObject const& options)
-{
-    auto since = UnixDateTime::from_milliseconds_since_epoch(options.get_i64("since"sv).value());
-    Optional<HashTable<String>> hosts;
-    if (auto hostnames = options.get_array("hostnames"sv); hostnames.has_value()) {
-        hosts.emplace();
-        for (auto const& hostname : hostnames->values())
-            hosts->set(hostname.as_string());
-    }
-
-    // Firefox compares the cookie's domain exactly, including for domain cookies. In particular,
-    // a request for example.com leaves host-only cookies of store.example.com in place.
-    Function<bool(HTTP::Cookie::Cookie const&)> matches = [&](HTTP::Cookie::Cookie const& cookie) {
-        return cookie.creation_time >= since && (!hosts.has_value() || hosts->contains(cookie.domain));
-    };
-    if (options.get_bool("defaultStore"sv).value())
-        Application::default_session().cookie_jar->expire_cookies_matching(matches);
-    if (options.get_bool("privateStore"sv).value() && extension.may_run_in(IsPrivate::Yes)) {
-        if (auto session = Application::private_session_if_open())
-            session->cookie_jar->expire_cookies_matching(matches);
-    }
 }
 
 void handle_request(WebContentPage& page, Extension const& extension, ExtensionAPIReply reply, StringView function_name, StringView arguments_json)

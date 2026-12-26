@@ -4311,6 +4311,7 @@
                 removeCookies: removal("removeCookies", "cookies"),
                 removeDownloads: removal("removeDownloads", "downloads"),
                 removeHistory: removal("removeHistory", "history"),
+                removeLocalStorage: removal("removeLocalStorage", "localStorage"),
             };
         }
 
