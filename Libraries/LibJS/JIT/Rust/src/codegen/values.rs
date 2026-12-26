@@ -33,24 +33,31 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .expect("the target has enough floating point registers")
     }
 
-    /// Branches on the truthiness of `value`, which is neither a boolean nor
-    /// an int32, whose tag is in the scratch register: to `if_true` or
-    /// `if_false` for objects (falsy only if they are `[[IsHTMLDDA]]`),
-    /// strings (falsy only if empty), undefined, null and doubles other than
-    /// NaN, and to `fallback` for everything else.
-    pub(super) fn emit_truthiness_of_other_values(
+    /// Branches on the truthiness of `value`: to `if_true` or `if_false` for
+    /// objects (falsy only if they are `[[IsHTMLDDA]]`), strings (falsy only
+    /// if empty) and doubles other than NaN, to `low_bits` for booleans,
+    /// int32s, undefined, null and NaN, which are falsy if their low 32 bits
+    /// are zero, and to `fallback` for everything else.
+    pub(super) fn emit_truthiness(
         &mut self,
         value: Gpr,
+        low_bits: Label,
         if_true: Label,
         if_false: Label,
         fallback: Label,
     ) {
+        const { assert!(value::BASE_TAG.trailing_zeros() == 3) };
         let scratch = self.pinned.scratch;
-        let not_object = self.masm.new_label();
         let not_string = self.masm.new_label();
+        // NB: The top 13 bits are the same for all values that are neither doubles nor cells, and for NaN.
+        self.masm.shr64_imm(scratch, value, value::TAG_SHIFT + 3);
         self.masm
-            .branch32_imm(Condition::NotEqual, scratch, i32::from(value::OBJECT_TAG), not_object);
+            .branch32_imm(Condition::Equal, scratch, i32::from(value::BASE_TAG >> 3), low_bits);
+        self.masm.shr64_imm(scratch, value, value::TAG_SHIFT);
+        let object = i32::from(value::OBJECT_TAG);
         if self.htmldda_objects_may_exist() {
+            let not_object = self.masm.new_label();
+            self.masm.branch32_imm(Condition::NotEqual, scratch, object, not_object);
             self.emit_unbox_cell(scratch, value);
             self.masm.load16(
                 scratch,
@@ -63,10 +70,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 if_true,
             );
             self.masm.jump(if_false);
+            self.masm.bind(not_object);
         } else {
-            self.masm.jump(if_true);
+            self.masm.branch32_imm(Condition::Equal, scratch, object, if_true);
         }
-        self.masm.bind(not_object);
         self.masm
             .branch32_imm(Condition::NotEqual, scratch, i32::from(value::STRING_TAG), not_string);
         self.emit_unbox_cell(scratch, value);
@@ -77,11 +84,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test32(Condition::NonZero, scratch, u32::MAX, if_true);
         self.masm.jump(if_false);
         self.masm.bind(not_string);
-        self.masm.or32_imm(scratch, scratch, 1);
-        self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(value::NULL_TAG), if_false);
-        // NB: Doubles are falsy only as +0, -0 and NaN, which goes to the
-        //     fallback with the values that are not doubles.
+        // NB: The doubles that get here are falsy only as +0 and -0.
         self.branch_if_not_double(value, fallback);
         self.masm.shl64_imm(scratch, value, 1);
         self.masm.branch_test64(Condition::NonZero, scratch, u64::MAX, if_true);

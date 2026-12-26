@@ -428,14 +428,14 @@ extern "C" fn call_forwarding_arguments(vm: *mut u64, frame: *mut u64, pc: u32) 
 
 /// A fake `asm_helper_to_boolean`, for values that are no strings, symbols
 /// or bigints: doubles by their value, and other values truthy unless they
-/// are undefined or null.
+/// are undefined, null or empty.
 #[jit_abi]
 extern "C" fn to_boolean(value: u64) -> u64 {
     const NAN_BASE_TAG: u64 = 0x7FF8;
     if (value >> 48) & NAN_BASE_TAG != NAN_BASE_TAG {
         return u64::from(value << 1 != 0);
     }
-    u64::from(value != value::UNDEFINED && value != value::NULL && value != NAN_BASE_TAG << 48)
+    u64::from(![value::UNDEFINED, value::NULL, value::EMPTY, value::CANONICAL_NAN].contains(&value))
 }
 
 /// A fake `asm_helper_strictly_equals`, for values that are equal only if their bits are.
