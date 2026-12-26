@@ -1006,8 +1006,15 @@ impl Extension {
         // Some extensions append "/file" to runtime.getURL(""), which already ends in "/".
         // For the extension's own requests, Firefox looks up the file from the package root
         // regardless of the number of leading slashes. Keep the rest of the path as given.
-        while access == ResourceAccess::All && url_path.starts_with("//") {
-            url_path = &url_path[1..];
+        if access == ResourceAccess::All && url_path.starts_with("//") {
+            while url_path.starts_with("//") {
+                url_path = &url_path[1..];
+            }
+            // Only the canonical URL of the generated page holds back inserted scripts and
+            // extension events until parsing finishes. It isn't a file in the package.
+            if url_path == GENERATED_BACKGROUND_PAGE_PATH {
+                return Err(ResourcePathError::NotFound);
+            }
         }
 
         // NB: The path is reserved for the generated page, which renderers treat in a way of its own, so a file of the
