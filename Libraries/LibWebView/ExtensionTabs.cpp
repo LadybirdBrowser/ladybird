@@ -583,10 +583,20 @@ void close_tab(ViewImplementation& view)
 }
 
 static NeverDestroyed<WindowRequestHandler> s_ui_window_request_handler;
+static bool s_ui_is_starting;
 
 void set_ui_window_request_handler(WindowRequestHandler handler)
 {
+    s_ui_is_starting = !!handler;
     *s_ui_window_request_handler = move(handler);
+    if (!s_ui_is_starting)
+        settle_awaited_tabs();
+}
+
+void ui_did_start()
+{
+    s_ui_is_starting = false;
+    settle_awaited_tabs();
 }
 
 // The windows that the pages of tests reported, by their keys, with the views of those pages.
@@ -598,6 +608,7 @@ static HashMap<u64, u64>& test_window_owners()
 
 // The requests that the page of a test plays the UI for and did not ask for yet, and its question for the next one.
 struct TestUi {
+    bool starting { false };
     HashTable<String> extension_uuids;
     Vector<String> requests;
     Function<void(String)> waiting;
@@ -620,6 +631,17 @@ static HashMap<u64, TestUi>& test_uis()
 void register_extension_for_testing(u64 test_view_id, String const& uuid)
 {
     test_uis().ensure(test_view_id).extension_uuids.set(uuid);
+}
+
+static bool ui_is_starting_for(String const& extension_uuid)
+{
+    if (Application::web_content_options().is_test_mode == IsTestMode::No)
+        return s_ui_is_starting;
+    for (auto const& entry : test_uis()) {
+        if (entry.value.starting && entry.value.extension_uuids.contains(extension_uuid))
+            return true;
+    }
+    return false;
 }
 
 static Optional<u64> last_focused_window_for_testing(ViewImplementation const& view)
@@ -873,6 +895,14 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
 
 void play_ui_for_testing(ViewImplementation& view, StringView action, StringView json, Function<void(String)> answer)
 {
+    if (action.is_one_of("window-starting"sv, "window-started"sv)) {
+        auto& ui = test_uis().ensure(view.view_id());
+        ui.starting = action == "window-starting"sv;
+        if (!ui.starting)
+            settle_awaited_tabs();
+        answer({});
+        return;
+    }
     if (action == "window-report"sv) {
         report_window_for_testing(view, json, move(answer));
         return;
@@ -1106,11 +1136,12 @@ static bool is_ready(ViewImplementation const& view, bool needs_activation)
     return !needs_activation || placement->active || !view.on_activate_tab;
 }
 
-// The tab calls that wait for tabs that are not in a window yet to be placed or gone.
+// A call can wait for particular tabs to be placed or gone, or for the UI to report its initial windows.
 struct PlacementWaiter {
     Vector<WeakPtr<ViewImplementation>> views;
     RefPtr<WebContentPage> page;
     Function<void()> callback;
+    Optional<String> startup_extension_uuid;
 };
 
 // NB: A page may name tabs that are not placed yet in a loop, so the Hub holds a bounded number of its calls.
@@ -1140,7 +1171,8 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
     auto& waiters = placement_waiters();
     for (size_t i = 0; i < waiters.size();) {
         auto is_waiting_for = [&](auto const& view) { return view && view->view_id() != closing_view_id && !placement_of(*view).has_value(); };
-        if (any_of(waiters[i].views, is_waiting_for)) {
+        auto const& startup = waiters[i].startup_extension_uuid;
+        if ((startup.has_value() && ui_is_starting_for(*startup)) || any_of(waiters[i].views, is_waiting_for)) {
             ++i;
             continue;
         }
@@ -1148,6 +1180,19 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
         //     and extensions hear of that change first.
         Core::deferred_invoke(waiters.take(i).callback);
     }
+}
+
+static bool can_wait_for_placement(WebContentPage const& page)
+{
+    auto& waiters = placement_waiters();
+    if (waiters.size() >= max_placement_waiters)
+        return false;
+    size_t waiters_of_page = 0;
+    for (auto const& waiter : waiters) {
+        if (waiter.page == &page)
+            ++waiters_of_page;
+    }
+    return waiters_of_page < max_placement_waiters_per_page;
 }
 
 // Calls the callback once each tab with one of the IDs is placed or gone, if each is a tab that is not placed yet, and
@@ -1164,17 +1209,9 @@ bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void(
             return false;
         views.unchecked_append(view->make_weak_ptr());
     }
-    auto& waiters = placement_waiters();
-    if (waiters.size() >= max_placement_waiters)
+    if (!can_wait_for_placement(page))
         return false;
-    size_t waiters_of_page = 0;
-    for (auto const& waiter : waiters) {
-        if (waiter.page == &page)
-            ++waiters_of_page;
-    }
-    if (waiters_of_page >= max_placement_waiters_per_page)
-        return false;
-    waiters.append({ move(views), page, move(callback) });
+    placement_waiters().append({ move(views), page, move(callback), {} });
     return true;
 }
 
@@ -1643,6 +1680,31 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     else if (sender_view.has_value() && sender_view->is_extension_background_page() && Application::web_content_options().is_test_mode == IsTestMode::Yes)
         sender_window_id = last_focused_window_for_testing(*sender_view);
 
+    auto retry = [&](String error) {
+        return [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = move(error)] {
+            if (!call->page->is_open())
+                return;
+            if (!sender || !call->extension->is_loaded()) {
+                call->respond(error);
+                return;
+            }
+            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, WaitForPlacement::No);
+        };
+    };
+
+    // Background scripts often query the current window as soon as they run. The UI can still be opening its
+    // startup tabs, so use the first complete snapshot. Listener registrations above must take effect immediately.
+    if (wait_for_placement == WaitForPlacement::Yes && sender_view.has_value() && sender_view->is_extension_background_page()
+        && function_name.is_one_of("query"sv, "windows.get"sv, "windows.getCurrent"sv, "windows.getLastFocused"sv, "windows.getAll"sv)
+        && ui_is_starting_for(extension.uuid())) {
+        if (!can_wait_for_placement(page)) {
+            reject("Too many calls waiting for the first browser windows"_string);
+            return;
+        }
+        placement_waiters().append({ {}, page, retry("The extension page is gone"_string), extension.uuid() });
+        return;
+    }
+
     auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);
     // NB: A tab that a page opened is named in other events, as of webNavigation, before the UI reports its window, so a
     //     call that names such a tab runs again once it is placed or gone. That is soon, as a tab that the UI does not
@@ -1657,16 +1719,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
                 return;
             }
         }
-        auto retry = [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = action.string] {
-            if (!call->page->is_open())
-                return;
-            if (!sender) {
-                call->respond(error);
-                return;
-            }
-            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, WaitForPlacement::No);
-        };
-        if (when_placed(page, action.tab_ids, move(retry)))
+        if (when_placed(page, action.tab_ids, retry(action.string)))
             return;
     }
     // NB: The tab of an action is one of the tabs that the request was given.

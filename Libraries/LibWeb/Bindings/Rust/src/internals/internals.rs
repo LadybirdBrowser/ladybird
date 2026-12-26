@@ -2615,6 +2615,18 @@ impl Internals {
         ))
     }
 
+    pub(crate) fn set_window_startup_for_testing<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        starting: bool,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(ask(
+            cx,
+            if starting { "window-starting" } else { "window-started" },
+            Utf16String::default(),
+        ))
+    }
+
     pub(crate) fn report_window_for_testing<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
