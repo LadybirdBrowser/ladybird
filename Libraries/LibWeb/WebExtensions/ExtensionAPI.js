@@ -2130,13 +2130,26 @@
         }
     }
 
-    async function searchDownloads(args) {
-        const input = args[0];
+    function downloadQuery(input) {
         if (input === null || typeof input !== "object" || ArrayIsArray(input))
             throw new TypeErrorConstructor("The details are not an object");
-        const { filenameRegex, urlRegex, ...query } = input;
-        const filename = downloadPattern(filenameRegex, "filenameRegex");
-        const url = downloadPattern(urlRegex, "urlRegex");
+        const query = { ...input };
+        // A non-finite number would turn into null in JSON, dropping a filter even for erase().
+        const keys = ObjectKeys(query);
+        for (let i = 0; i < keys.length; ++i) {
+            const value = query[keys[i]];
+            if (typeof value === "number" && !NumberIsFinite(value))
+                throw new TypeErrorConstructor(`The ${keys[i]} is not a number`);
+        }
+        return query;
+    }
+
+    async function searchDownloads(args) {
+        const query = downloadQuery(args[0]);
+        const filename = downloadPattern(query.filenameRegex, "filenameRegex");
+        const url = downloadPattern(query.urlRegex, "urlRegex");
+        delete query.filenameRegex;
+        delete query.urlRegex;
         if (filename === null && url === null) return withDownloadOwner(await request("downloads", "search", [query]));
 
         // The limit counts only downloads that also match the regular expressions.
@@ -3503,7 +3516,7 @@
                 download: downloadsFunction("download"),
                 search: promiseFunction(takesCallbacks, searchDownloads),
                 cancel: downloadsFunction("cancel"),
-                erase: downloadsFunction("erase"),
+                erase: downloadsFunction("erase", args => [downloadQuery(args[0])]),
                 pause: downloadsNotSupported("pause"),
                 resume: downloadsNotSupported("resume"),
                 open: downloadsNotSupported("open"),
