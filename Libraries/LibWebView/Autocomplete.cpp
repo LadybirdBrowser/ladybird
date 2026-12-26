@@ -85,7 +85,7 @@ size_t autocomplete_preliminary_limit(size_t max_suggestions)
 
 String autocomplete_suggestion_display_text(AutocompleteSuggestion const& suggestion)
 {
-    if (suggestion.source == AutocompleteSuggestionSource::Search)
+    if (suggestion.source == AutocompleteSuggestionSource::Search || suggestion.source == AutocompleteSuggestionSource::Extension)
         return suggestion.text;
     // NB: Choosing a search engine leaves the query in the field, rather than the address of the settings.
     if (suggestion.source == AutocompleteSuggestionSource::ChooseSearchEngine)

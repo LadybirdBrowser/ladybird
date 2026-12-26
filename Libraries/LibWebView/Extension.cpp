@@ -22,6 +22,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionIdle.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -1711,6 +1712,7 @@ void Extension::did_unload(Badge<ExtensionRegistry>)
 {
     m_is_unloading = true;
     ExtensionIdle::extension_did_unload(*this);
+    ExtensionOmnibox::extension_did_unload(*this);
     if (m_alarm_timer)
         m_alarm_timer->stop();
     m_background_page = nullptr;

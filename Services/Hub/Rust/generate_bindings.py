@@ -140,6 +140,7 @@ CUSTOM_VIEW_CALLS = {
     "prefer_higher_quality_translation",
     "click_extension_menu_item",
     "hide_extension_menu",
+    "extension_omnibox_query",
     "extension_omnibox_entered",
     "dump_gc_graph",
     "paste",

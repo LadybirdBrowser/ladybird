@@ -20,6 +20,38 @@
             for (const text of ["book", "books", "bookshelf lamp", "my books", "books\ttitle"]) {
                 println(`${JSON.stringify(text)} unclaimed: ${(await input("currentTab", text)) === ""}`);
             }
+            const rows = async () => JSON.parse(await input("suggestions", "books "));
+            if ((await input("input", "books ")) !== id) {
+                println("no keyword session");
+                return;
+            }
+            const change = async text => {
+                await input("input", `books ${text}`);
+                const update = await nextMessage(m => m.changed);
+                const suggestions = await rows();
+                println(`Events: ${JSON.stringify(update.changed)}, tab: ${update.title}`);
+                println(`Suggestions: ${suggestions.map(row => row.content).join(", ") || "none"}`);
+                return suggestions;
+            };
+            const [old] = await change("a");
+            const [beforeReopen] = await change("ab");
+            const [afterReopen] = await change("ab");
+            println(`Fresh suggestions when reopened: ${beforeReopen.id !== afterReopen.id}`);
+            await change("");
+            await input("cancel", "books ");
+            const cancelled = await nextMessage(m => m.cancelled);
+            println(`After cancellation: ${(await rows()).length} rows, tab: ${cancelled.title}`);
+
+            await change("many");
+            const [row] = await change("pick");
+            println(`Selected label: ${row.description}`);
+            println(`Old row ignored: ${(await input("select", "books " + old.id)) === ""}`);
+            if ((await input("select", "books " + row.id)) === id) {
+                const { entered, title } = await nextMessage(m => m.entered);
+                await nextMessage(m => m.chrome);
+                println(`Selected: ${JSON.stringify(entered)} in ${title}, ${(await rows()).length} rows left`);
+            }
+
             for (const [disposition, text] of [
                 ["currentTab", "books A Study in Scarlet"],
                 ["newForegroundTab", "books  two spaces"],

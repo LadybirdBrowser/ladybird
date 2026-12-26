@@ -195,7 +195,7 @@ pub enum Answer {
     DetectLanguage(String),
     /// notifications: the browser manages notifications with the platform backend.
     Notification(String),
-    /// A description for the first row of the address bar, in plain text.
+    /// The default description or a batch of suggestions for an address bar keyword.
     Omnibox(String),
     LaunchWebAuthFlow(String),
     /// permissions.request(): the browser asks the user for the permissions, as JSON, unless permissions::needs_prompt()
@@ -245,6 +245,32 @@ pub struct Context<'a> {
     pub uninstall_url: Option<&'a mut Option<String>>,
     /// The directories with the manifests of native messaging hosts, for runtime.connectNative().
     pub native_messaging_directories: &'a [PathBuf],
+}
+
+// Keep the original value returned to onInputEntered distinct from what the browser can show on one line.
+fn omnibox_suggestions(arguments: &[Value]) -> Result<Answer, String> {
+    use super::ui_text::{MAX_TEXT_LENGTH, MAX_TITLE_LENGTH, sanitize_ui_text};
+
+    let [token, Value::Array(items)] = arguments else {
+        return Err("Expected a callback ID and suggestions".to_owned());
+    };
+    let token = token.as_u64().ok_or("Expected a callback ID")?;
+    let suggestions: Vec<_> = items
+        .iter()
+        .take(32)
+        .filter_map(|item| {
+            let content = item.get("content")?.as_str()?;
+            let description = item.get("description")?.as_str()?;
+            Some(json!({
+                "content": content,
+                "display": sanitize_ui_text(content, MAX_TEXT_LENGTH),
+                "description": sanitize_ui_text(description, MAX_TITLE_LENGTH),
+            }))
+        })
+        .collect();
+    Ok(Answer::Omnibox(
+        json!({ "token": token, "items": suggestions }).to_string(),
+    ))
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
@@ -527,6 +553,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
                 _ => Err("Expected a non-empty description".to_owned()),
             }
         }
+        ("omnibox", "suggest") if !context.is_content_script => omnibox_suggestions(&arguments),
         ("notifications", _) => {
             if context.is_content_script || !context.permissions.has("notifications") {
                 return Answer::Error("The extension does not have the notifications permission".to_owned());
@@ -634,7 +661,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("downloads", "download") => Some(SMALL_ARGUMENTS_LENGTH + 2 * downloads::MAX_URL_LENGTH),
         ("downloads", "search" | "erase") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
         ("downloads", "cancel" | "pause" | "resume") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("omnibox", "setDefaultSuggestion") => Some(MAX_ACTION_ARGUMENTS_LENGTH),
+        ("omnibox", "setDefaultSuggestion" | "suggest") => Some(MAX_ACTION_ARGUMENTS_LENGTH),
         ("notifications", "create" | "update" | "clear") => Some(MAX_NOTIFICATION_ARGUMENTS_LENGTH),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         // The renderer sends at most PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH UTF-16 code units.

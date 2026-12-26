@@ -136,6 +136,11 @@ static Optional<size_t> index_of_suggestion(String const& suggestion_text, Vecto
 
 static Optional<size_t> index_of_suggestion(AutocompleteSuggestion const& needle, Vector<AutocompleteSuggestion> const& suggestions)
 {
+    if (needle.source == AutocompleteSuggestionSource::Extension) {
+        return suggestions.find_first_index_if([&](auto const& suggestion) {
+            return suggestion.source == needle.source && suggestion.extension_suggestion_id == needle.extension_suggestion_id;
+        });
+    }
     return index_of_suggestion_with_same_destination(needle, suggestions);
 }
 
@@ -702,7 +707,10 @@ void Omnibox::abandon_popup_session()
     m_active_query_id = {};
     m_delivery_held_while_suspended = {};
     close_popup();
-    m_provider->cancel();
+    // Closing just the list leaves an extension keyword active until the user edits it away,
+    // accepts the text or leaves the field.
+    if (m_suggestions.is_empty() || m_suggestions.first().source != AutocompleteSuggestionSource::Extension || m_popup_query != m_query)
+        m_provider->cancel();
 }
 
 bool Omnibox::select_next_suggestion()
@@ -719,6 +727,13 @@ bool Omnibox::select_adjacent_suggestion(StepDirection direction)
 {
     if (!m_is_editing || m_suggestions.is_empty())
         return false;
+
+    // When reopening the list, ask the extension again. Results from the previous callback
+    // are no longer current, and may have changed while the list was closed.
+    if (!m_popup_visible && m_suggestions.first().source == AutocompleteSuggestionSource::Extension) {
+        start_query();
+        return true;
+    }
 
     auto count = m_suggestions.size();
     auto step = direction == StepDirection::Next ? 1 : count - 1;
@@ -781,7 +796,7 @@ void Omnibox::display_suggestion(size_t suggestion_index)
 void Omnibox::commit_suggestion(AutocompleteSuggestion suggestion, bool should_record_engagement, bool was_explicit)
 {
     if (suggestion.source == AutocompleteSuggestionSource::Extension) {
-        accept_extension_input(suggestion.text, suggestion.extension_load_serial);
+        accept_extension_input(suggestion.text, suggestion.extension_load_serial, suggestion.extension_suggestion_id);
         return;
     }
     auto destination_kind = suggestion.source == AutocompleteSuggestionSource::Search
@@ -809,9 +824,9 @@ void Omnibox::commit_suggestion_text(String text, OmniboxDestinationKind destina
     commit(move(text), destination_kind);
 }
 
-bool Omnibox::accept_extension_input(String const& text, Optional<u64> load_serial)
+bool Omnibox::accept_extension_input(String const& text, Optional<u64> load_serial, u64 suggestion_id)
 {
-    if (!m_provider->accept_extension_input(text, load_serial))
+    if (!m_provider->accept_extension_input(text, load_serial, suggestion_id))
         return false;
     close_popup();
     if (on_extension_input_accepted)
