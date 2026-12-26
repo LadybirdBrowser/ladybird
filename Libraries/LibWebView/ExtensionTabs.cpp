@@ -1648,12 +1648,15 @@ private:
     WeakPtr<ViewImplementation> m_sender_tab;
 };
 
-enum class WaitForPlacement : u8 {
-    No,
-    Yes,
+// The first window report need not include a tab that webNavigation has already
+// named. Allow a call to wait once for startup and then once for its tabs.
+enum class RequestStage : u8 {
+    Initial,
+    AfterStartup,
+    AfterPlacement,
 };
 
-static void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, ExtensionAPIReply reply, StringView function_name, StringView arguments_json, WaitForPlacement wait_for_placement)
+static void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, ExtensionAPIReply reply, StringView function_name, StringView arguments_json, RequestStage stage)
 {
     auto call = adopt_ref(*new PendingCall(page, extension, document_id, move(reply)));
     auto reject = [&](String error) {
@@ -1684,28 +1687,28 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     else if (sender_view.has_value() && sender_view->is_extension_background_page() && Application::web_content_options().is_test_mode == IsTestMode::Yes)
         sender_window_id = last_focused_window_for_testing(*sender_view);
 
-    auto retry = [&](String error) {
-        return [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = move(error)] {
+    auto retry = [&](String error, RequestStage next_stage) {
+        return [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = move(error), next_stage] {
             if (!call->page->is_open())
                 return;
             if (!sender || !call->extension->is_loaded()) {
                 call->respond(error);
                 return;
             }
-            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, WaitForPlacement::No);
+            handle_request(call->page, call->extension, *sender, sender_url, call->document_id, move(call->reply), function_name, arguments_json, next_stage);
         };
     };
 
-    // Background scripts often query the current window as soon as they run. The UI can still be opening its
-    // startup tabs, so use the first complete snapshot. Listener registrations above must take effect immediately.
-    if (wait_for_placement == WaitForPlacement::Yes && sender_view.has_value() && sender_view->is_extension_background_page()
-        && function_name.is_one_of("query"sv, "windows.get"sv, "windows.getCurrent"sv, "windows.getLastFocused"sv, "windows.getAll"sv)
-        && ui_is_starting_for(extension.uuid())) {
+    // Background scripts can act on the current window or its active tab while the UI is still opening its startup
+    // tabs. Wait for the first complete snapshot. Only the listeners above, tabs.getCurrent() (a background page
+    // never has a tab) and search.get() are independent of the tabs and windows the UI reports.
+    if (stage == RequestStage::Initial && sender_view.has_value() && sender_view->is_extension_background_page()
+        && !function_name.is_one_of("getCurrent"sv, "search.get"sv) && ui_is_starting_for(extension.uuid())) {
         if (!can_wait_for_placement(page)) {
             reject("Too many calls waiting for the first browser windows"_string);
             return;
         }
-        placement_waiters().append({ {}, page, retry("The extension page is gone"_string), extension.uuid() });
+        placement_waiters().append({ {}, page, retry("The extension page is gone"_string, RequestStage::AfterStartup), extension.uuid() });
         return;
     }
 
@@ -1713,7 +1716,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     // NB: A tab that a page opened is named in other events, as of webNavigation, before the UI reports its window, so a
     //     call that names such a tab runs again once it is placed or gone. That is soon, as a tab that the UI does not
     //     report gets a window of its own. A call that also names an ID of no such tab fails at once.
-    if (wait_for_placement == WaitForPlacement::Yes && action.kind == ExtensionTabsAction::Kind::Error) {
+    if (stage != RequestStage::AfterPlacement && action.kind == ExtensionTabsAction::Kind::Error) {
         // NB: The error names the first unknown ID, which may be that of a tab that is not placed yet, so the call fails
         //     for an ID of no tab with an error that names it.
         for (auto tab_id : action.tab_ids) {
@@ -1723,7 +1726,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
                 return;
             }
         }
-        if (when_placed(page, action.tab_ids, retry(action.string)))
+        if (when_placed(page, action.tab_ids, retry(action.string, RequestStage::AfterPlacement)))
             return;
     }
     // NB: The tab of an action is one of the tabs that the request was given.
@@ -2070,7 +2073,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
 
 void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, ExtensionAPIReply reply, StringView function_name, StringView arguments_json)
 {
-    handle_request(page, extension, sender, sender_url, document_id, move(reply), function_name, arguments_json, WaitForPlacement::Yes);
+    handle_request(page, extension, sender, sender_url, document_id, move(reply), function_name, arguments_json, RequestStage::Initial);
 }
 
 }

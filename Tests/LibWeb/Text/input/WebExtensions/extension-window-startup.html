@@ -18,13 +18,29 @@
         const first = { tabs: ["this", "new"], focused: true, current: 0 };
         const { window, tabs } = JSON.parse(await internals.reportWindowForTesting(JSON.stringify(first)));
         println(`settled before UI ready: ${(await ask("pending")).settled}`);
+
+        // webNavigation can name a tab that will only be placed after the first window is ready.
+        const opener = document.createElement("iframe");
+        opener.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/unplaced-tabs-page.html";
+        document.body.appendChild(opener);
+        await nextMessage(message => message.ready);
+        await internals.holdTabPlacementForTesting();
+        opener.contentWindow.postMessage({ step: "open" }, "*");
+        const { tabId } = await nextMessage(message => message.tabId);
+        await ask({ tabId });
+
         await internals.setWindowStartupForTesting(false);
         const result = await ask("result");
         if (result.error) throw new Error(result.error);
         println(`current window matches get and getAll: ${result.same}`);
         println(`saw onCreated: ${result.created}`);
+        println(`default zoom: ${result.zoom}, language: ${result.language}, updated active: ${result.updated === tabs[0]}`);
         println(`current tabs: ${JSON.stringify(tabs) === JSON.stringify(result.tabs)}`);
         println(`populated tabs: ${JSON.stringify(tabs) === JSON.stringify(result.populated)}`);
+        await internals.releaseTabPlacementForTesting();
+        println(`found tab placed after startup: ${await ask("lookup")}`);
+        opener.contentWindow.postMessage({ step: "close" }, "*");
+        await nextMessage(() => true);
         await internals.reportWindowForTesting(JSON.stringify({ window, tabs: [], closing: true, close: [tabs[1]] }));
         await internals.unloadExtension(id);
     });
