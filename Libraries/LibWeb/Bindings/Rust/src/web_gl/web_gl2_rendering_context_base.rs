@@ -34,7 +34,7 @@ use super::host::RemoteContext;
 use super::proxy::recorder::Proxy;
 use super::proxy::recorder::bytes_of;
 use super::state::{
-    Binding, RenderingContext, TextureTargets, UploadSource, VertexArrayBinding, VertexAttribPointerKind,
+    Binding, ContextState, RenderingContext, TextureTargets, UploadSource, VertexArrayBinding, VertexAttribPointerKind,
     VertexAttribValueType, WebGL2,
 };
 use super::types::Float32List;
@@ -234,6 +234,9 @@ impl RenderingContext<WebGL2> {
         internalformat: u32,
         pname: u32,
     ) -> WebIdlResult<Value> {
+        if ContextState::is_context_lost(self) {
+            return Ok(Value::NULL);
+        }
         match pname {
             GL_SAMPLES => {
                 let mut num_sample_counts = [0];
@@ -1275,6 +1278,9 @@ impl RenderingContext<WebGL2> {
         target: u32,
         pname: u32,
     ) -> WebIdlResult<Option<Ref<WebGLQuery>>> {
+        if ContextState::is_context_lost(self) {
+            return Ok(None);
+        }
         if pname != GL_CURRENT_QUERY {
             self.set_error(GL_INVALID_ENUM);
             return Ok(None);
