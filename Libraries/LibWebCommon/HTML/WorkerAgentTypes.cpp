@@ -41,4 +41,25 @@ ErrorOr<Web::HTML::WorkerAgentStartRequest> decode(Decoder& decoder)
     };
 }
 
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::WorkerScriptResponse const& response)
+{
+    TRY(encoder.encode(response.url));
+    TRY(encoder.encode(response.status));
+    TRY(encoder.encode(response.header_list));
+    TRY(encoder.encode(response.body));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::WorkerScriptResponse> decode(Decoder& decoder)
+{
+    return Web::HTML::WorkerScriptResponse {
+        .url = TRY(decoder.decode<URL::URL>()),
+        .status = TRY(decoder.decode<u16>()),
+        .header_list = TRY(decoder.decode<Vector<HTTP::Header>>()),
+        .body = TRY(decoder.decode<Web::HTML::WorkerScriptBody>()),
+    };
+}
+
 }

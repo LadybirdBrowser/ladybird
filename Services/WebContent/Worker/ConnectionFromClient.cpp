@@ -6,6 +6,7 @@
 
 #include <AK/Debug.h>
 #include <LibCore/EventLoop.h>
+#include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
 #include <LibRequests/RequestClient.h>
@@ -158,7 +159,8 @@ void ConnectionFromClient::close_worker()
 
 void ConnectionFromClient::begin_closing()
 {
-    if (m_worker_host) {
+    cancel_script_body_read();
+    if (m_worker_host && m_worker_host->global_scope()) {
         m_worker_host->terminate();
         return;
     }
@@ -226,7 +228,8 @@ void ConnectionFromClient::release_agent_state()
             m_dedicated_worker_thread_link->report_close_to_owner();
     }
 
-    if (m_worker_host)
+    cancel_script_body_read();
+    if (m_worker_host && m_worker_host->global_scope())
         m_worker_host->run_closing_steps();
     m_worker_host = nullptr;
     if (m_service_worker_host)
@@ -348,11 +351,11 @@ Web::Page const& ConnectionFromClient::page() const
     return m_page_host->page();
 }
 
-void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type, Web::HTML::RequestCredentials credentials, String name, Web::HTML::TransferDataEncoder implicit_port, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, Web::HTML::AgentType agent_type, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker)
+void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type, Web::HTML::RequestCredentials credentials, String name, Web::HTML::TransferDataEncoder implicit_port, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, Web::HTML::AgentType agent_type, URL::Origin origin, Web::HTML::EnvironmentId environment_id, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker, Optional<Web::HTML::WorkerScriptResponse> script_response)
 {
     // Shutting down the agent drains the event queue after the agent state is released, and that can deliver a start
     // the client sent before the worker was closed. Then there's no page to run the worker in, and nobody waits for it.
-    if (!m_page_host)
+    if (!m_page_host || m_was_told_to_close || m_lost_browser_connection)
         return;
 
     m_worker_host = make_ref_counted<WorkerHost>(move(url), type, move(name));
@@ -370,7 +373,106 @@ void ConnectionFromClient::start_worker(URL::URL url, Web::HTML::WorkerType type
             connection->run_transform_init(entry.key, move(entry.value));
     }));
 
-    m_worker_host->run(page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself, move(active_service_worker));
+    if (!script_response.has_value()) {
+        m_worker_host->run(page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself, unsafe_worker_creation_time, move(active_service_worker), {});
+        return;
+    }
+
+    m_pending_script_controller = move(active_service_worker);
+    auto body = move(script_response->body);
+    read_script_body(move(body), [weak_this = make_weak_ptr<ConnectionFromClient>(), implicit_port = move(implicit_port), outside_settings = move(outside_settings), credentials, is_shared, origin = move(origin), environment_id = move(environment_id), has_process_to_itself, unsafe_worker_creation_time, response = script_response.release_value()](Optional<Core::ImmutableBytes> bytes) mutable {
+        auto self = weak_this.strong_ref();
+        if (!self || !self->m_page_host || self->m_was_told_to_close || self->m_lost_browser_connection)
+            return;
+        self->m_script_request = nullptr;
+        self->m_script_body_reader = nullptr;
+        if (!bytes.has_value()) {
+            self->page_host().did_fail_loading_worker_script();
+            return;
+        }
+        WorkerHost::MainScriptResponse main_script {
+            .url = move(response.url),
+            .status = response.status,
+            .header_list = move(response.header_list),
+            .body = bytes.release_value(),
+        };
+        self->m_worker_host->run(self->page(), move(implicit_port), outside_settings, credentials, is_shared, move(origin), move(environment_id), has_process_to_itself, unsafe_worker_creation_time, exchange(self->m_pending_script_controller, {}), move(main_script));
+    });
+}
+
+void ConnectionFromClient::read_script_body(Web::HTML::WorkerScriptBody body, Function<void(Optional<Core::ImmutableBytes>)> steps)
+{
+    if (auto* handle = body.get_pointer<Web::HTML::NavigationResponseBodyHandle>()) {
+        auto client = Web::ResourceLoader::the().request_client_for_top_level_site(handle->request_server_top_level_site);
+        if (!client || !client->is_open()) {
+            steps({});
+            return;
+        }
+        m_script_request = client->adopt_request(handle->request_server_client_id, handle->request_server_request_id, Requests::RequestClient::TransferLease::No);
+        if (!m_script_request) {
+            steps({});
+            return;
+        }
+
+        struct ScriptBody final : public RefCounted<ScriptBody> {
+            ByteBuffer bytes;
+            Core::ImmutableBytes file;
+            Function<void(Optional<Core::ImmutableBytes>)> finish;
+        };
+        auto script = make_ref_counted<ScriptBody>();
+        script->finish = move(steps);
+        m_script_request->set_unbuffered_request_callbacks(
+            [](auto, auto, auto const&, auto) { },
+            [script, &request = *m_script_request](Requests::ResponseData data) {
+                if (auto* slice = data.file_backed_slice()) {
+                    script->file = slice->payload;
+                    return;
+                }
+                if (!script->file.is_valid() && script->bytes.try_append(data.bytes()).is_error()) {
+                    auto finish = move(script->finish);
+                    request.stop();
+                    finish({});
+                }
+            },
+            [script](Core::ImmutableBytes file) {
+                script->bytes.clear();
+                script->file = move(file);
+            },
+            [script](u64 total_size, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError> error) {
+                auto bytes = script->file.is_valid() ? move(script->file) : Core::ImmutableBytes::adopt(move(script->bytes));
+                if (error.has_value() || bytes.size() != total_size)
+                    script->finish({});
+                else
+                    script->finish(move(bytes));
+            });
+        return;
+    }
+
+    if (auto* channel = body.get_pointer<IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>>()) {
+        auto reader = Web::ServiceWorker::ResponseBodyReader::create(*channel, nullptr);
+        if (reader.is_error()) {
+            steps({});
+            return;
+        }
+        m_script_body_reader = reader.release_value();
+        Web::Fetch::Engine::read_whole_body({ m_script_body_reader->channel(), {} }, [steps = move(steps)](Web::Fetch::Engine::WholeBodyReadResult result) {
+            if (auto* bytes = result.get_pointer<ByteBuffer>())
+                steps(Core::ImmutableBytes::adopt(move(*bytes)));
+            else
+                steps({});
+        });
+        return;
+    }
+
+    steps(Core::ImmutableBytes::adopt_anonymous_buffer(move(body.get<Core::AnonymousBuffer>())));
+}
+
+void ConnectionFromClient::cancel_script_body_read()
+{
+    if (auto request = move(m_script_request))
+        request->stop();
+    if (auto reader = move(m_script_body_reader))
+        reader->channel()->cancel();
 }
 
 void ConnectionFromClient::start_service_worker(Web::ServiceWorker::ServiceWorkerStartRequest request, IPC::Reply<Web::ServiceWorker::RunServiceWorkerResult, Vector<String>> reply)
@@ -457,6 +559,11 @@ void ConnectionFromClient::service_worker_message_to_client(Web::HTML::Environme
 
 void ConnectionFromClient::service_worker_controller_changed(Web::HTML::EnvironmentId client_id, Web::ServiceWorker::ServiceWorkerDescriptor controller)
 {
+    // NB: The shared worker has no settings object until the main script body arrives.
+    if (m_worker_host && !m_worker_host->global_scope()) {
+        m_pending_script_controller = move(controller);
+        return;
+    }
     Web::ServiceWorker::service_worker_controller_changed(client_id, move(controller));
 }
 

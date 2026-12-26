@@ -59,9 +59,9 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(
 
     // 5. Set settings object's id to a new unique opaque string, creation URL to worker global scope's url, top-level
     //    creation URL to null, target browsing context to null, and active service worker to null.
-    // NB: The browser process generates the id, as it holds the worker's environment too. WorkerHost sets (ad-hoc) the
-    //     global scope's url to be the worker URL before redirects, as the spec does not do so at that point. See
-    //     https://github.com/whatwg/html/issues/11340.
+    // NB: The Hub generates the id, as it holds the worker's environment too. WorkerHost sets (ad-hoc) the global scope's
+    //     url, as the spec does not do so at that point. It is the URL before redirects for a dedicated worker, and that
+    //     of the response for a shared one. See https://github.com/whatwg/html/issues/11340.
     settings_object->set_id(id);
     settings_object->set_creation_url(worker->url());
 

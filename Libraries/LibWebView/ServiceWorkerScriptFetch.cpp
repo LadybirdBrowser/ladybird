@@ -5,11 +5,11 @@
  */
 
 #include <AK/StringBuilder.h>
-#include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Fetch/Fetching/RemoteClientContext.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
+#include <LibFetch/HTML/WorkerScriptRequests.h>
 #include <LibHTTP/Header.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Parser.h>
@@ -28,37 +28,12 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::create(Job job
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
-    // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator
-    //    type is "other", mode is "same-origin", credentials mode is "same-origin", parser metadata is
-    //    "not-parser-inserted", and whose use-URL-credentials flag is set.
     auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(client.settings);
-    auto request = Request::create();
-    request->set_url(job.script_url);
-    request->set_client(fetch_client);
-    request->set_destination(Request::Destination::ServiceWorker);
-    request->set_initiator_type(Request::InitiatorType::Other);
-    request->set_mode(Request::Mode::SameOrigin);
-    request->set_credentials_mode(Request::CredentialsMode::SameOrigin);
-    request->set_parser_metadata(Request::ParserMetadata::NotParserInserted);
-    request->set_use_url_credentials(true);
+    auto request = job.worker_type == Web::HTML::WorkerType::Module
+        ? Web::HTML::create_a_module_worker_script_request(job.script_url, move(fetch_client), Request::Destination::ServiceWorker, Request::CredentialsMode::SameOrigin)
+        : Web::HTML::create_a_classic_worker_script_request(job.script_url, move(fetch_client), Request::Destination::ServiceWorker);
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
-    // 8. Let request be a new request whose URL is url, mode is "cors", referrer is referrer, and client is
-    //    fetchClient.
-    // 9. Set request's destination to the result of running the fetch destination from module type steps given
-    //    destination and moduleType.
-    // 10. If destination is "worker", "sharedworker", or "serviceworker", and isTopLevel is true, then set request's
-    //     mode to "same-origin".
-    // 11. Set request's initiator type to "script".
-    // 12. Set up the module script request given request and options.
-    // NB: A module worker's script is fetched as a single module script, with the "same-origin" credentials mode that
-    //     Update gives. Its request differs from that of a classic worker's script in these two fields.
-    if (job.worker_type == Web::HTML::WorkerType::Module) {
-        request->set_initiator_type(Request::InitiatorType::Script);
-        request->set_use_url_credentials(false);
-    }
-
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
     // 2. If performFetch was given, run performFetch with request, true, and with processResponseConsumeBody as defined
     //    below.
 
@@ -311,25 +286,11 @@ void ServiceWorkerScriptFetch::process_response(NonnullRefPtr<Web::Fetch::Infras
 
 void ServiceWorkerScriptFetch::read_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body)
 {
-    auto const* delivered_body = body.get_pointer<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
-    if (!delivered_body) {
-        process_response_consume_body(move(response), {});
-        return;
-    }
-    if (auto const* bytes = delivered_body->handle().get_pointer<Core::ImmutableBytes>()) {
-        process_response_consume_body(move(response), MUST(ByteBuffer::copy(bytes->bytes())));
-        return;
-    }
-    auto const& channel = delivered_body->handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
-    auto length = response->body().has_value() ? response->body()->length() : Optional<u64> {};
-    Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [weak_this = make_weak_ptr(), response = move(response)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+    auto const& record = *response;
+    read_delivered_body(record, body, maximum_worker_script_size, [weak_this = make_weak_ptr(), response = move(response)](Optional<ByteBuffer> body_bytes) mutable {
         auto self = weak_this.strong_ref();
-        if (!self || self->m_cancelled)
-            return;
-        if (auto* bytes = result.get_pointer<ByteBuffer>())
-            self->process_response_consume_body(move(response), move(*bytes));
-        else
-            self->process_response_consume_body(move(response), {});
+        if (self && !self->m_cancelled)
+            self->process_response_consume_body(move(response), move(body_bytes));
     });
 }
 

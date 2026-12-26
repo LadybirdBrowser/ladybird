@@ -1,0 +1,2 @@
+Allowed shared worker: loaded
+Cancelled shared worker: error

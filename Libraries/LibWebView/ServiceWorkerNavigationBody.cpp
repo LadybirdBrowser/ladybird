@@ -9,6 +9,7 @@
 #include <LibFetch/ServiceWorker/ServiceWorkerResponseBodySinkEndpoint.h>
 #include <LibFetch/ServiceWorker/ServiceWorkerResponseBodySourceEndpoint.h>
 #include <LibIPC/ConnectionToServer.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/ServiceWorkerNavigationBody.h>
 
 namespace WebView {
@@ -181,6 +182,42 @@ void ServiceWorkerNavigationBody::run_waiting_steps()
         auto on_end = move(m_on_end);
         on_end(*m_ended);
     }
+}
+
+// https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
+RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult& result, URL::Origin const& served_origin, BlobURLStore const* blob_url_store)
+{
+    using Response = Web::Fetch::Infrastructure::Response;
+
+    return result.visit(
+        // 21.4. Return null.
+        [](Web::ServiceWorker::FetchEventFallback) -> RefPtr<Response> { return nullptr; },
+        // 21.1.2. Return networkError.
+        // 22.2. Return networkError.
+        [](Web::ServiceWorker::FetchEventNetworkError) -> RefPtr<Response> {
+            return Response::network_error("The service worker did not respond to the fetch event with a response"_string);
+        },
+        // 24. Return response.
+        [&](Web::ServiceWorker::FetchEventResponseWithBody& response_with_body) -> RefPtr<Response> {
+            auto& descriptor = response_with_body.response;
+
+            // AD-HOC: The response's URL decides the origin of a navigation's document, and becomes the URL of a
+            //         worker, so a URL list from the service worker's process is used only if every URL in it is of the
+            //         origin of the request's current URL. Main fetch sets an empty URL list to a clone of the
+            //         request's URL list.
+            for (auto& url : descriptor.url_list)
+                (void)rebind_blob_url_entry(blob_url_store, url);
+            if (any_of(descriptor.url_list, [&](URL::URL const& url) { return !url.origin().is_same_origin(served_origin); }))
+                descriptor.url_list.clear();
+
+            if (descriptor.type == Response::Type::Error)
+                return Response::network_error("The service worker responded with a network error"_string);
+
+            // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
+            // 10.2.5.7. Set potentialResponse's body to a new body whose stream is newStream.
+            // NB: The caller has newStream. The response has no body here.
+            return Web::ServiceWorker::response_of_type(descriptor.type, Web::ServiceWorker::internal_response_from(descriptor));
+        });
 }
 
 }

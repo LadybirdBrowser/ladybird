@@ -15,9 +15,10 @@ namespace {
 // Takes a channel's bytes as they arrive, until the channel ends.
 class ChannelRead final : public FetchByteChannelConsumerSink {
 public:
-    ChannelRead(NonnullRefPtr<FetchByteChannel> channel, Function<void(WholeBodyReadResult)> steps)
+    ChannelRead(NonnullRefPtr<FetchByteChannel> channel, Function<void(WholeBodyReadResult)> steps, size_t maximum_size)
         : m_channel(move(channel))
         , m_steps(move(steps))
+        , m_maximum_size(maximum_size)
     {
     }
 
@@ -47,7 +48,7 @@ private:
     {
         auto taken = m_channel->take_all();
         for (auto const& chunk : taken.taken) {
-            if (m_bytes.try_append(chunk.bytes()).is_error()) {
+            if (chunk.bytes().size() > m_maximum_size - m_bytes.size() || m_bytes.try_append(chunk.bytes()).is_error()) {
                 m_channel->cancel();
                 finish(WholeBodyReadFailure {});
                 return;
@@ -71,6 +72,7 @@ private:
 
     RefPtr<FetchByteChannel> m_channel;
     Function<void(WholeBodyReadResult)> m_steps;
+    size_t m_maximum_size { 0 };
     ByteBuffer m_bytes;
     bool m_reading { false };
     bool m_woken { false };
@@ -78,10 +80,14 @@ private:
 
 }
 
-void read_whole_body(Infrastructure::ResponseBody const& body, Function<void(WholeBodyReadResult)> steps)
+void read_whole_body(Infrastructure::ResponseBody const& body, Function<void(WholeBodyReadResult)> steps, size_t maximum_size)
 {
     body.bytes().visit(
         [&](Core::ImmutableBytes const& bytes) {
+            if (bytes.size() > maximum_size) {
+                steps(WholeBodyReadFailure {});
+                return;
+            }
             auto copy = ByteBuffer::copy(bytes.bytes());
             if (copy.is_error()) {
                 steps(WholeBodyReadFailure {});
@@ -90,7 +96,7 @@ void read_whole_body(Infrastructure::ResponseBody const& body, Function<void(Who
             steps(copy.release_value());
         },
         [&](NonnullRefPtr<FetchByteChannel> const& channel) {
-            auto read = adopt_ref(*new ChannelRead(channel, move(steps)));
+            auto read = adopt_ref(*new ChannelRead(channel, move(steps), maximum_size));
             read->start();
         },
         [](Infrastructure::ResponseBody::ReadThroughStream) { VERIFY_NOT_REACHED(); });

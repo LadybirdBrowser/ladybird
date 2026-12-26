@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NumericLimits.h>
 #include <LibFetch/Fetch/Engine/FetchByteChannel.h>
 #include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibTest/TestCase.h>
@@ -17,9 +18,10 @@ namespace {
 class CreditRecordingProducerSink final : public FetchByteChannelProducerSink {
 public:
     virtual void grant_credit(u64 byte_count) override { granted += byte_count; }
-    virtual void consumer_cancelled() override { }
+    virtual void consumer_cancelled() override { was_cancelled = true; }
 
     u64 granted { 0 };
+    bool was_cancelled { false };
 };
 
 // Writes to its channel at the first credit the channel grants it, and closes the channel at the second.
@@ -49,10 +51,10 @@ struct ReadResults : RefCounted<ReadResults> {
 
 }
 
-static NonnullRefPtr<ReadResults> read(ResponseBody const& body)
+static NonnullRefPtr<ReadResults> read(ResponseBody const& body, size_t maximum_size = NumericLimits<size_t>::max())
 {
     auto results = make_ref_counted<ReadResults>();
-    read_whole_body(body, [results](WholeBodyReadResult result) { results->results.append(move(result)); });
+    read_whole_body(body, [results](WholeBodyReadResult result) { results->results.append(move(result)); }, maximum_size);
     return results;
 }
 
@@ -176,4 +178,27 @@ TEST_CASE(a_transferred_channel_fails_the_read)
     auto read_body = read(ResponseBody { channel, {} });
     (void)channel->transfer_out();
     EXPECT(failed(read_body));
+}
+
+TEST_CASE(a_body_larger_than_the_maximum_size_fails_the_read)
+{
+    EXPECT(read_bytes(read(ResponseBody::from_bytes(bytes_of("whole body"sv)), 10), "whole body"sv));
+    EXPECT(failed(read(ResponseBody::from_bytes(bytes_of("whole body"sv)), 9)));
+
+    auto channel_at_the_maximum = create_channel();
+    auto read_body = read(ResponseBody { channel_at_the_maximum, {} }, 10);
+    EXPECT_EQ(channel_at_the_maximum->write(bytes_of("whole "sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT_EQ(channel_at_the_maximum->write(bytes_of("body"sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT_EQ(channel_at_the_maximum->close(), FetchByteChannel::TerminateResult::Terminated);
+    EXPECT(read_bytes(read_body, "whole body"sv));
+
+    // The read cancels a channel that goes past the maximum size, and does not wait for its end.
+    auto producer = adopt_ref(*new CreditRecordingProducerSink);
+    auto endless_channel = create_channel(producer);
+    auto read_endless_body = read(ResponseBody { endless_channel, {} }, 9);
+    EXPECT_EQ(endless_channel->write(bytes_of("whole "sv)), FetchByteChannel::WriteResult::Accepted);
+    EXPECT(read_endless_body->results.is_empty());
+    (void)endless_channel->write(bytes_of("body"sv));
+    EXPECT(failed(read_endless_body));
+    EXPECT(producer->was_cancelled);
 }

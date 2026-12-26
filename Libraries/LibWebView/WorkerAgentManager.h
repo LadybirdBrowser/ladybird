@@ -23,6 +23,7 @@
 #include <LibURL/Origin.h>
 #include <LibWebCommon/HTML/BroadcastChannelMessage.h>
 #include <LibWebCommon/HTML/WorkerAgentTypes.h>
+#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 #include <LibWebCommon/Loader/NavigatorCompatibilityMode.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/Permissions/Permissions.h>
@@ -30,6 +31,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/SharedWorkerScriptFetch.h>
 
 class WebWorkerClientEndpoint;
 class WebWorkerServerEndpoint;
@@ -138,13 +140,18 @@ private:
     bool has_reached_worker_limit(IsPrivate, Optional<URL::Origin> const& top_level_origin) const;
     ErrorOr<NonnullRefPtr<WebWorkerClient>> create_worker_client(IPC::ChannelEnd<WebWorkerClientEndpoint> const&, Web::HTML::WorkerAgentId, Web::HTML::AgentType, WebContentClient& host, Function<void(RequestServerSiteBindings&)> const& bind_sites);
     static NonnullOwnPtr<CanonicalWorkerEnvironmentSettingsObject> set_up_a_worker_environment_settings_object(Web::HTML::WorkerAgentStartRequest const&, CanonicalEnvironmentSettingsObject const& outside_settings);
-    static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, CanonicalEnvironmentSettingsObject const& outside_settings, bool owner_may_read_local_files, bool has_process_to_itself);
+    static void set_up_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest&, CanonicalEnvironmentSettingsObject const& outside_settings, bool owner_may_read_local_files);
+    static void start_worker(WebWorkerClient&, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject const& outside_settings, bool has_process_to_itself, Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, Optional<Web::HTML::WorkerScriptResponse>);
 
     void notify_worker_script_load_failure(Owner const&);
     void notify_worker_content_security_policy_violation(Owner const&, u64 policy_index, String const& effective_directive, URL::URL const& resource);
     void notify_worker_close(Owner const&);
     void notify_worker_death(Owner const&);
 
+    struct WorkerAgent;
+    void run_a_shared_worker(BrowsingSession&, WorkerAgent&, Web::HTML::WorkerAgentStartRequest, Web::HTML::SerializedEnvironmentSettingsObject outside_settings, bool has_process_to_itself);
+    void process_shared_worker_script_response(Web::HTML::WorkerAgentId, NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<Web::HTML::WorkerScriptBody> body_bytes);
+    void run_a_shared_worker_from_a_main_script_response(WorkerAgent&, Web::HTML::WorkerScriptResponse);
     void worker_did_finish_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_fail_loading_script(Web::HTML::WorkerAgentId);
     void worker_did_report_outside_settings_content_security_policy_violation(Web::HTML::WorkerAgentId, u64 policy_index, String effective_directive, URL::URL resource);
@@ -161,6 +168,19 @@ private:
     void remove_agent(Web::HTML::WorkerAgentId, AgentRemovalCause);
     void remove_owner(Web::HTML::WorkerAgentId, Owner const& identity);
 
+    struct SharedWorkerConnection {
+        Web::HTML::TransferDataEncoder outside_port;
+        Web::HTML::SerializedEnvironmentSettingsObject outside_settings;
+    };
+
+    struct PendingStart {
+        Web::HTML::WorkerAgentStartRequest start_request;
+        Web::HTML::SerializedEnvironmentSettingsObject outside_settings;
+        bool has_process_to_itself { false };
+        Web::HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time { 0 };
+        Vector<SharedWorkerConnection> waiting_connections {};
+    };
+
     struct WorkerAgent {
         Web::HTML::WorkerAgentId id { 0 };
         NonnullRefPtr<WebWorkerClient> client;
@@ -171,6 +191,8 @@ private:
         bool closing { false };
         SharedWorkerKey shared_worker_key;
         Vector<Owner> owners;
+        RefPtr<SharedWorkerScriptFetch> script_fetch;
+        Optional<PendingStart> pending_start;
         // The owner that started the worker, whose outside settings are the client of the worker's script fetch, until
         // that fetch completes or the owner goes away.
         Optional<Owner> outside_settings_owner;

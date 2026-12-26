@@ -101,13 +101,14 @@ void WebWorkerClient::did_set_execution_ready_flag(Optional<URL::URL> creation_u
         return;
 
     // 2. Set inside settings's creation URL to response's URL.
-    // NB: A worker's script is of the origin of the URL that was requested, wherever a redirect leads.
-    if (creation_url.has_value()) {
+    if (m_agent_type == Web::HTML::AgentType::DedicatedWorker && creation_url.has_value()) {
         auto session = m_session.strong_ref();
         (void)rebind_blob_url_entry(session ? session->blob_url_store.ptr() : nullptr, *creation_url);
+
+        // NB: A worker's script is of the origin of the URL that was requested, wherever a redirect leads.
+        if (auto requested_url = m_inside_settings->creation_url(); requested_url.has_value() && creation_url->origin().is_same_origin(requested_url->origin()))
+            m_inside_settings->set_creation_url(creation_url.release_value());
     }
-    if (auto requested_url = m_inside_settings->creation_url(); creation_url.has_value() && requested_url.has_value() && creation_url->origin().is_same_origin(requested_url->origin()))
-        m_inside_settings->set_creation_url(creation_url.release_value());
 
     // 9. Set inside settings's execution ready flag.
     m_inside_settings->set_execution_ready_flag(true);
@@ -506,9 +507,9 @@ void WebWorkerClient::did_request_service_worker_match(Web::HTML::EnvironmentId 
     if (!session)
         return;
 
-    // A service worker is not a service worker client, so its environment never uses a registration.
-    if (m_agent_type == Web::HTML::AgentType::ServiceWorker) {
-        did_misbehave("did_request_service_worker_match"sv, "a service worker asked to be matched with a registration"sv);
+    // A service worker is not a service worker client, and the Hub fetches the script of a shared worker itself.
+    if (m_agent_type != Web::HTML::AgentType::DedicatedWorker) {
+        did_misbehave("did_request_service_worker_match"sv, "a worker that is not a dedicated worker asked to be matched with a registration"sv);
         return;
     }
 

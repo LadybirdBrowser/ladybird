@@ -7,9 +7,14 @@
 #pragma once
 
 #include <AK/Utf16String.h>
+#include <AK/Vector.h>
+#include <LibCore/AnonymousBuffer.h>
+#include <LibGC/HoldsNoCellEdges.h>
+#include <LibHTTP/Header.h>
 #include <LibIPC/Forward.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Export.h>
+#include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 #include <LibWebCommon/HTML/WorkerAgentForward.h>
@@ -35,6 +40,17 @@ struct WEBCOMMON_API WorkerAgentStartRequest {
     WorkerAgentOwnerToken owner_token { 0 };
 };
 
+using WorkerScriptBody = Variant<NavigationResponseBodyHandle, IPC::ChannelEnd<ServiceWorkerResponseBodySinkEndpoint>, Core::AnonymousBuffer>;
+
+struct WEBCOMMON_API WorkerScriptResponse {
+    GC_HOLDS_NO_CELL_EDGES;
+
+    URL::URL url;
+    u16 status { 200 };
+    Vector<HTTP::Header> header_list;
+    WorkerScriptBody body;
+};
+
 }
 
 namespace IPC {
@@ -44,5 +60,11 @@ WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::WorkerAgentStartRequest 
 
 template<>
 WEBCOMMON_API ErrorOr<Web::HTML::WorkerAgentStartRequest> decode(Decoder&);
+
+template<>
+WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::WorkerScriptResponse const&);
+
+template<>
+WEBCOMMON_API ErrorOr<Web::HTML::WorkerScriptResponse> decode(Decoder&);
 
 }

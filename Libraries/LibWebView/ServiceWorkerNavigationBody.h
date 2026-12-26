@@ -13,16 +13,20 @@
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Weakable.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibIPC/ChannelEnd.h>
+#include <LibURL/Origin.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
 
 class ServiceWorkerResponseBodySinkEndpoint;
 
 namespace WebView {
 
-// The body of a response that a service worker gave the fetch event of a navigation, which the service worker's
-// process delivers through a channel. Letting go of the body cancels it.
+// The body of a response that a service worker gave a fetch event of the Hub, which the service worker's process
+// delivers through a channel. Letting go of the body cancels it.
 class WEBVIEW_API ServiceWorkerNavigationBody final
     : public RefCounted<ServiceWorkerNavigationBody>
     , public Weakable<ServiceWorkerNavigationBody> {
@@ -58,5 +62,8 @@ private:
     Function<void(ReadonlyBytes)> m_on_bytes;
     Function<void(bool succeeded)> m_on_end;
 };
+
+// The caller takes the body channel from the fetch event result.
+RefPtr<Web::Fetch::Infrastructure::Response> response_from_fetch_event_result(Web::ServiceWorker::FetchEventResult&, URL::Origin const& served_origin, BlobURLStore const*);
 
 }
