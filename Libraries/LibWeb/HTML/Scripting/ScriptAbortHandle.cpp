@@ -41,9 +41,11 @@ ScriptAbortHandle::~ScriptAbortHandle()
 
 void ScriptAbortHandle::abort_script()
 {
+    // NB: Script must stop first. A canceled sync request doesn't wait, so script that makes one in a loop would flood the
+    //     browser process with requests until it stops.
+    bool const script_was_interrupted = web_html_script_interrupter_interrupt(m_interrupter);
     m_sync_request_canceller->cancel();
-
-    if (!web_html_script_interrupter_interrupt(m_interrupter))
+    if (!script_was_interrupted)
         return;
 
     // NB: A nested event loop may be sleeping, with nothing to wake it up but this.
