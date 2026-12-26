@@ -22,4 +22,11 @@ context of the tab: 1 TAB true frame 0, window true, origin true, incognito fals
 context of the background page: tab -1, window -1, ids true
 getContexts() by contextId: true
 getContexts() in private: 0
-getContexts(): error: The filter is not an object
+getContexts(): error: Incorrect argument types for runtime.getContexts.
+getContexts() empty filter list: 0
+getContexts() rejects array: true
+getContexts() rejects tabId: true
+getContexts() rejects tabIds: true
+getContexts() rejects frameIds: true
+getContexts() rejects documentIds: true
+getContexts() rejects contextTypes: true
