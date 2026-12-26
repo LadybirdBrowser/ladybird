@@ -58,6 +58,7 @@ pub(crate) struct PublishedRows {
     pub(crate) ink_overflow_stamp: u64,
     pub(crate) hit_test_items_stamp: u64,
     pub(super) paint_change_stamps: ColumnSnapshot<PaintChangeStamps, PAINTABLE_SLOTS_PER_CHUNK>,
+    pub(super) reset_sites: ColumnSnapshot<Option<super::paintable_rows::RowReset>, PAINTABLE_SLOTS_PER_CHUNK>,
     pub(super) nodes: ColumnSnapshot<PaintNode, PUBLISHED_ROWS_PER_CHUNK>,
     pub(super) paint_facts: PublishedPaintFacts,
     pub(super) rows: ColumnSnapshot<PaintableData, PAINTABLE_SLOTS_PER_CHUNK>,
@@ -107,12 +108,26 @@ impl PublishedRows {
             .rows
             .get(id.slot_index() as usize)
             .expect("invalid paintable arena slot ID");
-        assert_eq!(
-            data.slot_generation,
-            id.generation(),
-            "paintable arena read a stale or unused slot"
-        );
+        if data.slot_generation != id.generation() {
+            self.panic_on_stale_row(id, data.slot_generation);
+        }
         data
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn panic_on_stale_row(&self, id: NodeSlotId, found_generation: u8) -> ! {
+        let index = id.slot_index() as usize;
+        let reset = self.reset_sites.get(index).copied().flatten();
+        panic!(
+            "paintable arena read a stale or unused slot: slot {index} has generation {found_generation}, not {}; \
+             last reset at {}",
+            id.generation(),
+            reset.map_or_else(
+                || "no recorded site".to_owned(),
+                |reset| format!("{}, ending generation {}", reset.site, reset.generation)
+            )
+        );
     }
 
     pub(crate) fn paintable_row_is_populated(&self, id: NodeSlotId) -> bool {
@@ -488,6 +503,59 @@ mod tests {
                 row.is_floating(),
             ]
         })
+    }
+
+    #[test]
+    #[should_panic(expected = "last reset at Libraries/LibWeb/Rust/src/painting/published_frame.rs:")]
+    fn a_read_of_a_reset_row_names_where_it_was_reset() {
+        let mut arena = LayoutNodeArena::new();
+        let node = arena.allocate_for_test().slot;
+        arena.populate_paintable_row(node);
+        arena.clear_committed_box(node);
+        let published = arena.publish_rows();
+        published.paintable_data(node);
+    }
+
+    #[test]
+    fn rows_freed_in_one_chunk_keep_where_each_was_freed() {
+        #[track_caller]
+        fn free_row(arena: &mut LayoutNodeArena, node: NodeSlotId) -> u32 {
+            let line = std::panic::Location::caller().line();
+            arena
+                .free_subtree(node)
+                .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+            line
+        }
+
+        fn assert_each_names_where_it_was_freed(published: &PublishedRows, rows: &[(NodeSlotId, u32)]) {
+            for &(node, freed_at) in rows {
+                let reset = published
+                    .reset_sites
+                    .get(node.slot_index() as usize)
+                    .copied()
+                    .flatten()
+                    .expect("a freed row keeps where it was freed");
+                assert_eq!(
+                    (reset.site.file(), reset.site.line(), reset.generation),
+                    (file!(), freed_at, node.generation())
+                );
+            }
+        }
+
+        let mut arena = LayoutNodeArena::new();
+        let first = arena.allocate_for_test().slot;
+        let second = arena.allocate_for_test().slot;
+        arena.populate_paintable_row(first);
+        arena.populate_paintable_row(second);
+        let rows = [
+            (first, free_row(&mut arena, first)),
+            (second, free_row(&mut arena, second)),
+        ];
+        assert_each_names_where_it_was_freed(&arena.publish_rows(), &rows);
+
+        let reused = arena.allocate_for_test().slot;
+        arena.populate_paintable_row(reused);
+        assert_each_names_where_it_was_freed(&arena.publish_rows(), &rows);
     }
 
     #[test]
