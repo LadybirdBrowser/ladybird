@@ -1,0 +1,8 @@
+Ladybird moves Qt focus to the web view when AT-SPI requests focus,
+and checks the widget before reporting a focused element. In the
+sources, Gecko’s LocalAccessible::TakeFocus() uses nsFocusManager
+to focus the target. Blink’s AXNodeObject::OnNativeFocusAction()
+uses its focus controller or focuses the DOM element. WebKit’s
+AccessibilityObject::setFocused() can focus the page through its
+focus controller. Ladybird uses Qt for the widget part of that
+request and DOM focusing steps for the target in the page.
