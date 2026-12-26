@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
-use super::parse_url;
 use super::tabs::{details, optional_bool, optional_string};
+use super::{cookies, parse_url};
 
 /// The most downloads of one extension that run at once. A call that would start one more rejects.
 pub const MAX_ACTIVE_DOWNLOADS: usize = 16;
@@ -275,6 +275,7 @@ struct Query<'a> {
     id: Option<u64>,
     url: Option<&'a str>,
     filename: Option<&'a str>,
+    cookie_store_id: Option<&'a str>,
     state: Option<&'a str>,
     exists: Option<bool>,
     limit: Option<usize>,
@@ -283,7 +284,7 @@ struct Query<'a> {
 fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     for (key, value) in details {
         let supported = match key.as_str() {
-            "id" | "url" | "filename" | "state" | "exists" | "limit" => true,
+            "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" => true,
             // NB: The default order is the only one, which is the order the downloads started in.
             "orderBy" => value.as_array().is_some_and(Vec::is_empty),
             _ => value.is_null(),
@@ -310,6 +311,7 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         id: number("id")?,
         url: text("url")?,
         filename: text("filename")?,
+        cookie_store_id: text("cookieStoreId")?,
         state: text("state")?,
         exists: optional_bool(details, "exists")?,
         // A limit of zero asks for all matching downloads.
@@ -394,6 +396,7 @@ impl ExtensionDownloads {
             if (include == Include::Ended && item.state == State::InProgress)
                 || query.id.is_some_and(|id| id != item.id)
                 || query.url.is_some_and(|url| url != item.url)
+                || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
                 || query.state.is_some_and(|state| state != item.state.name())
             {
@@ -557,6 +560,10 @@ enum Include {
 }
 
 impl Item {
+    fn cookie_store_id(&self) -> &'static str {
+        cookies::store_id(self.private_session.is_some())
+    }
+
     /// The bytes of text that the Hub keeps for the download.
     fn text_length(&self) -> usize {
         self.url.len() + self.filename.len()
@@ -569,6 +576,7 @@ impl Item {
             "url": self.url,
             "filename": self.filename,
             "incognito": self.private_session.is_some(),
+            "cookieStoreId": self.cookie_store_id(),
             "danger": "safe",
             "mime": "",
             "startTime": self.start_time,
