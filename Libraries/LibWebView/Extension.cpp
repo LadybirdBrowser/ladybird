@@ -1336,6 +1336,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::Remove:
             action.kind = ExtensionTabsAction::Kind::Remove;
             break;
+        case FFI::FfiTabsActionKind::DetectLanguage:
+            action.kind = ExtensionTabsAction::Kind::DetectLanguage;
+            break;
         case FFI::FfiTabsActionKind::Reload:
             action.kind = ExtensionTabsAction::Kind::Reload;
             break;
