@@ -11,6 +11,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
@@ -138,6 +139,7 @@ void connect_to_tab(Extension const& extension, PortEnd opener, URL::URL const& 
     JsonObject sender;
     sender.set("id"sv, extension.id());
     sender.set("url"sv, sender_url.serialize());
+    sender.set("documentId"sv, Web::WebExtensions::document_id_for_api(opener.document_id));
     Vector<PortEnd> receivers;
     ExtensionContentScripts::for_each_messaging_context(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable, String const& context_id) {
         if (&page.traversable() != &traversable || (frame_id.has_value() && navigable.extension_frame_id() != *frame_id))

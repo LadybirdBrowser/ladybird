@@ -125,10 +125,11 @@
     report(`name: ${echo.name === `echo:${id}`}, sender: ${echo.sender}, error: ${echo.error}`);
     let message = nextMessage(echo);
     echo.postMessage({ a: [1] });
-    report(`echo: ${JSON.stringify(await message)}`);
+    const describeEcho = data => JSON.stringify({ ...data, senderDocumentId: typeof data.senderDocumentId });
+    report(`echo: ${describeEcho(await message)}`);
     message = nextMessage(echo);
     echo.postMessage("again");
-    report(`echo again: ${JSON.stringify(await message)}`);
+    report(`echo again: ${describeEcho(await message)}`);
     message = nextMessage(echo);
     echo.postMessage([new Blob(["over the port"], { type: "text/plain" })]);
     const echoedBlob = (await message).echo[0];

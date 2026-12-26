@@ -17,9 +17,11 @@
         active: false,
     });
     const sender = await fromTab;
+    const [context] = await browser.runtime.getContexts({ tabIds: [tab.id] });
     lines.push(
         `page in a tab: tab ${sender.tab?.id === tab.id}, frameId ${sender.frameId}, url ${new URL(sender.url).pathname}, origin ${sender.origin === location.origin}, windowId ${sender.windowId === tab.windowId}`
     );
+    lines.push(`tab document matches context: ${sender.documentId === context.documentId}`);
     await browser.tabs.remove(tab.id);
 
     const fromBackground = senderOf("sent back");
@@ -28,5 +30,7 @@
     lines.push(
         `background page: tab ${typeof back.tab}, frameId ${typeof back.frameId}, origin ${back.origin === location.origin}, windowId ${typeof back.windowId}`
     );
+    const [background] = await browser.runtime.getContexts({ contextTypes: ["BACKGROUND"] });
+    lines.push(`background document matches context: ${back.documentId === background.documentId}`);
     parent.postMessage(lines, "*");
 })();

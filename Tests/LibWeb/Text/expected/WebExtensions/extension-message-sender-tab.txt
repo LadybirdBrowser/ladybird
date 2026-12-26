@@ -1,2 +1,4 @@
 page in a tab: tab true, frameId 0, url /war/sender-tab-target.html, origin true, windowId true
+tab document matches context: true
 background page: tab undefined, frameId undefined, origin true, windowId undefined
+background document matches context: true

@@ -19,6 +19,7 @@
             answer: isTop ? "top" : "frame",
             fromExtensionPage: sender.url.startsWith(browser.runtime.getURL("")),
             senderId: sender.id === browser.runtime.id,
+            senderDocumentId: typeof sender.documentId,
         });
     });
 
@@ -29,6 +30,7 @@
                 message,
                 name: port.name,
                 fromExtensionPage: port.sender.url.startsWith(browser.runtime.getURL("")),
+                senderDocumentId: typeof port.sender.documentId,
             })
         );
     });
@@ -80,11 +82,15 @@
         const port = browser.runtime.connect({ name: "echo:content script" });
         const echoed = new Promise(resolve => port.onMessage.addListener(resolve));
         port.postMessage("from a content script");
-        const { echo: portEcho, senderTab } = await echoed;
+        const { echo: portEcho, senderTab, senderDocumentId } = await echoed;
         report(`port: ${portEcho}, sender tab ${senderTab}`);
+        report(`port and message from same document: ${senderDocumentId === sender.documentId}`);
         port.disconnect();
     } else {
         report(`frame sender: url ${sender.url === location.href}, frameId ${sender.frameId > 0}`);
     }
-    window.top.opener.postMessage({ url: location.href, script: "api", lines, tabId: sender.tab.id }, "*");
+    window.top.opener.postMessage(
+        { url: location.href, script: "api", lines, tabId: sender.tab.id, documentId: sender.documentId },
+        "*"
+    );
 })();
