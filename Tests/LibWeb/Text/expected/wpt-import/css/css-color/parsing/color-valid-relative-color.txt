@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 1147 tests
 
-1146 Pass
-1 Fail
+1147 Pass
 Pass	e.style['color'] = "rgb(from rebeccapurple r g b)" should set the property value
 Pass	e.style['color'] = "rgb(from rebeccapurple r g b / alpha)" should set the property value
 Pass	e.style['color'] = "rgb(from rgb(20%, 40%, 60%, 80%) r g b / alpha)" should set the property value
@@ -1139,7 +1138,7 @@ Pass	e.style['color'] = "color(from currentColor xyz-d65 x y z)" should set the 
 Pass	e.style['color'] = "color(from color-mix(in xyz-d65, color(xyz-d65 0.7 0.5 0.3), color(xyz-d65 0.7 0.5 0.3)) xyz-d65 x y z / alpha)" should set the property value
 Pass	e.style['color'] = "rgb(from var(--bg-color) r g b / 80%)" should set the property value
 Pass	e.style['color'] = "lch(from var(--color) calc(l / 2) c h)" should set the property value
-Fail	e.style['color'] = "rgb(from var(--color) calc(r * .3 + g * .59 + b * .11) calc(r * .3 + g * .59 + b * .11) calc(r * .3 + g * .59 + b * .11))" should set the property value
+Pass	e.style['color'] = "rgb(from var(--color) calc(r * .3 + g * .59 + b * .11) calc(r * .3 + g * .59 + b * .11) calc(r * .3 + g * .59 + b * .11))" should set the property value
 Pass	e.style['color'] = "lch(from var(--color) l 0 h)" should set the property value
 Pass	e.style['color'] = "rgb(from indianred 255 g b)" should set the property value
 Pass	e.style['color'] = "hsl(from var(--accent) calc(h + 180) s l)" should set the property value

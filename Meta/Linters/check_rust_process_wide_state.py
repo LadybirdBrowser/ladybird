@@ -174,13 +174,11 @@ def render_state_entries(reason, entries, crate=RENDER_STATE_CRATE):
 
 RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/css/cascaded_properties.rs:STORE_POOL": SCRATCH,
-    f"{CSS_SYNTAX_CRATE}/src/serialize.rs:SERIALIZATION_SINK": SCRATCH,
     f"{CSS_SYNTAX_CRATE}/src/standalone.rs:FLY_STRINGS": "the standalone compiler and test binaries intern their own fly strings",
     **render_state_entries(
         SCRATCH,
         [
             "css/parser/syntax_parser/structure.rs:CHILDREN",
-            "css/parser/value_parser.rs:UNRESOLVED_SOURCE",
         ],
         CSS_PARSER_CRATE,
     ),
