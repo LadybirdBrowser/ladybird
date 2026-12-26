@@ -30,12 +30,13 @@ pub struct DirectiveState {
 const _: () = assert!(size_of::<DirectiveState>() == 32);
 
 impl DirectiveState {
-    pub fn create(value: Option<Vec<u8>>) -> Rc<Self> {
+    pub fn create(cross_process_id: Option<CrossProcessId>, value: Option<Vec<u8>>) -> Rc<Self> {
         let directive_state = Self {
             value: OptionalBytesField::default(),
             cross_process_id: OptionalCrossProcessIdField::none(),
         };
         directive_state.value.set(value.map(Rc::new));
+        directive_state.cross_process_id.set(cross_process_id);
         Rc::new(directive_state)
     }
 
@@ -48,7 +49,7 @@ impl DirectiveState {
 /// The caller takes the reference.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_directive_state_create() -> *const DirectiveState {
-    Rc::into_raw(DirectiveState::create(None))
+    Rc::into_raw(DirectiveState::create(None, None))
 }
 
 /// # Safety

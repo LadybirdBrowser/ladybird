@@ -378,7 +378,7 @@ fn take_lazy_load_resumption_steps(
     Some(resumption_steps)
 }
 
-fn stop_lazy_loading(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+pub(crate) fn stop_lazy_loading(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
     take_lazy_load_resumption_steps(main_thread, iframe);
 }
 
@@ -418,7 +418,7 @@ pub(super) fn cross_origin_isolated_capability(_: &mut MainThread<'_>, iframe: N
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#iframe-load-event-steps
-pub(super) fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
+pub(crate) fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, iframe: NodeRef) {
     // 1. Assert: element's content navigable is not null.
     // AD-HOC: The steps run from a queued task, and the iframe can be removed from its document before the task runs,
     //         which destroys its content navigable. There is no load event to fire then.
@@ -496,19 +496,6 @@ pub(super) fn run_iframe_load_event_steps(main_thread: &mut MainThread<'_>, ifra
     }
 }
 
-/// Can run script.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_iframe_element_run_load_event_steps(iframe: EntryNode<'_>) {
-    let (mut main_thread, iframe) = iframe.enter();
-    run_iframe_load_event_steps(&mut main_thread, iframe);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_iframe_element_will_lazy_load(iframe: EntryNode<'_>) -> bool {
-    let (mut main_thread, iframe) = iframe.enter();
-    will_lazy_load_element(&mut main_thread, iframe)
-}
-
 /// Stops intersection-observing `iframe` as a lazy loading element, and sets its lazy load resumption steps to null.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_iframe_element_stop_lazy_loading(iframe: EntryNode<'_>) {
@@ -541,7 +528,7 @@ pub extern "C" fn rust_html_iframe_element_fullscreen_flag(iframe: EntryNode<'_>
 ///
 /// # Safety
 ///
-/// As for [`rust_html_iframe_element_run_load_event_steps`], and the string must be live.
+/// `navigation_id` must be the raw word of a live string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_iframe_element_clear_pending_resource_timing_start_time(
     iframe: EntryNode<'_>,
