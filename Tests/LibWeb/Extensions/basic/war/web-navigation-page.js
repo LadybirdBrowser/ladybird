@@ -167,6 +167,22 @@
         report(`missing tab: ${error.message}`);
     }
 
+    for (const [label, name, ...args] of [
+        ["misspelled document", "getFrame", { tabId, frameId: 0, documentID: "other" }],
+        ["invalid process", "getFrame", { tabId, frameId: 0, processId: "other" }],
+        ["extra frame argument", "getFrame", { tabId, frameId: 0 }, {}],
+        ["frame in all frames", "getAllFrames", { tabId, frameId: 0 }],
+        ["boxed tab ID", "getAllFrames", { tabId: new Number(tabId) }],
+        ["extra tab argument", "getAllFrames", { tabId }, 1],
+    ]) {
+        try {
+            await browser.webNavigation[name](...args);
+            report(`${label}: resolved`);
+        } catch (error) {
+            report(`${label}: ${error.message}`);
+        }
+    }
+
     // A frame whose navigation fails sees it end with an error, and then shows that it failed.
     // NB: Nothing listens on port 2.
     const refusedURL = `http://${url.hostname}:2/refused`;

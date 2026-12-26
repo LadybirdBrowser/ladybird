@@ -4164,11 +4164,29 @@
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {
             const webNavigationFunction = hubFunctions("webNavigation");
+            const frameQuery = (name, keys) =>
+                webNavigationFunction(
+                    name,
+                    objectArgument(`webNavigation.${name}`, keys, "details", details => {
+                        for (let i = 0; i < keys.length; ++i) {
+                            const key = keys[i];
+                            const value = details[key];
+                            if (value == null) continue;
+                            if (key === "documentId") {
+                                if (typeof value !== "string")
+                                    throw new TypeErrorConstructor("documentId must be a string");
+                            } else if (!NumberIsSafeInteger(value)) {
+                                throw new TypeErrorConstructor(`${key} must be an integer`);
+                            }
+                        }
+                        return details;
+                    })
+                );
             const webNavigation = {
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getFrame
-                getFrame: webNavigationFunction("getFrame"),
+                getFrame: frameQuery("getFrame", ["tabId", "frameId", "documentId", "processId"]),
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
-                getAllFrames: webNavigationFunction("getAllFrames"),
+                getAllFrames: frameQuery("getAllFrames", ["tabId"]),
             };
             for (let i = 0; i < webNavigationEventNames.length; ++i)
                 webNavigation[webNavigationEventNames[i]] = webNavigationEvents[webNavigationEventNames[i]];
