@@ -88,10 +88,18 @@
         println(`reopened: ${await otherPage("getTabValue", reopened.id, "")}`);
         println(`other extension after reopening: ${JSON.stringify(await otherExtension("getTabValue", reopened.id, ""))}`);
 
+        // When unloading a background tab, the UI can create its replacement while the old view
+        // is still waiting for deletion. Closing that view must leave the reloaded tab's values alone.
+        const replacement = await call("tabs.create", { active: false, url: "about:blank" });
         await change("sessions-keep-values", reopened.id);
+        await change("sessions-release-values", reopened.id, replacement.id);
         await call("tabs.remove", reopened.id);
-        await change("sessions-release-values", reopened.id);
-        await change("sessions-release-values", reopened.id, copy.id);
+        println(`loaded again: ${await call("getTabValue", replacement.id, "")}`);
+
+        await change("sessions-keep-values", replacement.id);
+        await call("tabs.remove", replacement.id);
+        await change("sessions-release-values", replacement.id);
+        await change("sessions-release-values", replacement.id, copy.id);
         println(`after forgetting: ${await call("getTabValue", copy.id, "")}`);
         await call("tabs.remove", copy.id);
 
