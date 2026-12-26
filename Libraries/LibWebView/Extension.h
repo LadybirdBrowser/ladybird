@@ -284,6 +284,7 @@ struct ExtensionTab {
     bool pinned { false };
     bool audible { false };
     bool muted { false };
+    Optional<String> last_mute_extension_id;
     ExtensionTabSharingState sharing_state;
     bool loading { false };
     double zoom { 1 };
