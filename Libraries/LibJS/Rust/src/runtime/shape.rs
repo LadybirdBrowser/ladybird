@@ -1247,11 +1247,10 @@ impl Shape {
         assert!(self.is_dictionary());
         let removed = self.with_property_table(vm, |property_table| {
             let removed = property_table.shift_remove(property_key).is_some();
-            for metadata in property_table.values_mut() {
-                assert!(metadata.offset != offset);
-                if metadata.offset > offset {
-                    metadata.offset -= 1;
-                }
+            // NB: The table has the properties in the order of their offsets.
+            for metadata in property_table[offset as usize..].values_mut() {
+                assert!(metadata.offset > offset);
+                metadata.offset -= 1;
             }
             removed
         });
