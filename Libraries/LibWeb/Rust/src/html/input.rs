@@ -413,38 +413,37 @@ fn convert_date_to_string(type_state: u8, input: f64) -> String {
     }
 }
 
+fn numeric_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: usize) -> Option<f64> {
+    let value = attribute_units(main_thread, input, name)?;
+    convert_string_to_number(type_state(input), &value)
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-min
 pub(crate) fn minimum(main_thread: &MainThread<'_>, input: NodeRef) -> Option<f64> {
-    let type_state = type_state(input);
     // If the element has a min attribute, and the result of applying the algorithm to convert a string to a number to
     // the value of the min attribute is a number, then that number is the element's minimum; otherwise, if the type
     // attribute's current state defines a default minimum, then that is the minimum; otherwise, the element has no
     // minimum.
-    if let Some(min) = attribute_units(main_thread, input, ak::fly_string_raw!("min"))
-        .and_then(|min_string| convert_string_to_number(type_state, &min_string))
-    {
+    if let Some(min) = numeric_attribute(main_thread, input, ak::fly_string_raw!("min")) {
         return Some(min);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-min-default
-    (type_state == INPUT_TYPE_STATE_RANGE).then_some(0.0)
+    (type_state(input) == INPUT_TYPE_STATE_RANGE).then_some(0.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-max
 pub(crate) fn maximum(main_thread: &MainThread<'_>, input: NodeRef) -> Option<f64> {
-    let type_state = type_state(input);
     // If the element has a max attribute, and the result of applying the algorithm to convert a string to a number to
     // the value of the max attribute is a number, then that number is the element's maximum; otherwise, if the type
     // attribute's current state defines a default maximum, then that is the maximum; otherwise, the element has no
     // maximum.
-    if let Some(max) = attribute_units(main_thread, input, ak::fly_string_raw!("max"))
-        .and_then(|max_string| convert_string_to_number(type_state, &max_string))
-    {
+    if let Some(max) = numeric_attribute(main_thread, input, ak::fly_string_raw!("max")) {
         return Some(max);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-max-default
-    (type_state == INPUT_TYPE_STATE_RANGE).then_some(100.0)
+    (type_state(input) == INPUT_TYPE_STATE_RANGE).then_some(100.0)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-step-default
@@ -533,24 +532,20 @@ pub(crate) fn allowed_value_step(main_thread: &MainThread<'_>, input: NodeRef) -
 
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-min-zero
 fn step_base(main_thread: &MainThread<'_>, input: NodeRef) -> f64 {
-    let type_state = type_state(input);
-
     // 1. If the element has a min content attribute, and the result of applying the algorithm to convert a string to
     //    a number to the value of the min content attribute is not an error, then return that result.
-    if let Some(min) = minimum(main_thread, input) {
+    if let Some(min) = numeric_attribute(main_thread, input, ak::fly_string_raw!("min")) {
         return min;
     }
 
     // 2. If the element has a value content attribute, and the result of applying the algorithm to convert a string
     //    to a number to the value of the value content attribute is not an error, then return that result.
-    if let Some(value) = attribute_units(main_thread, input, ak::fly_string_raw!("value"))
-        .and_then(|value| convert_string_to_number(type_state, &value))
-    {
+    if let Some(value) = numeric_attribute(main_thread, input, ak::fly_string_raw!("value")) {
         return value;
     }
 
     // 3. If a default step base is defined for this element given its type attribute's state, then return it.
-    if type_state == INPUT_TYPE_STATE_WEEK {
+    if type_state(input) == INPUT_TYPE_STATE_WEEK {
         // The default step base is −259,200,000 (the start of week 1970-W01).
         return -259_200_000.0;
     }
