@@ -86,13 +86,8 @@ fn channel_map_for(channel_count: u16, speaker_position_mask: u32) -> ChannelMap
         return ChannelMap::from_slice(&channels);
     }
 
-    match channel_count {
-        1 => return ChannelMap::mono(),
-        2 => return ChannelMap::stereo(),
-        4 => return ChannelMap::quadrophonic(),
-        6 => return ChannelMap::surround_5_1(),
-        8 => return ChannelMap::surround_7_1(),
-        _ => {}
+    if let Some(channel_map) = ChannelMap::default_for_channel_count(usize::from(channel_count)) {
+        return channel_map;
     }
     channels.clear();
     channels.resize(usize::from(channel_count), Channel::Unknown);

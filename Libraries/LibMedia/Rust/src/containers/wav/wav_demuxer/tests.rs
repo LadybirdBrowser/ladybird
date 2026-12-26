@@ -376,11 +376,25 @@ fn demuxer_reads_speaker_positions_from_an_extensible_header() {
         ChannelMap::mono()
     );
 
+    for (channel_count, channel_map) in [
+        (3, ChannelMap::surround_3_0()),
+        (5, ChannelMap::surround_5_0()),
+        (7, ChannelMap::surround_6_1()),
+    ] {
+        assert_eq!(
+            channel_map_of(&WaveLayout {
+                channel_count,
+                ..Default::default()
+            }),
+            channel_map
+        );
+    }
+
     let unplaced = channel_map_of(&WaveLayout {
-        channel_count: 3,
+        channel_count: 9,
         ..Default::default()
     });
-    assert_eq!(unplaced.channel_count(), 3);
+    assert_eq!(unplaced.channel_count(), 9);
     assert_eq!(unplaced.channel_at(0), Channel::Unknown);
 }
 

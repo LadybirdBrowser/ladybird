@@ -57,6 +57,11 @@ public:
         return ChannelMap(Channel::FrontLeft, Channel::FrontRight);
     }
 
+    static constexpr ChannelMap surround_3_0()
+    {
+        return ChannelMap(Channel::FrontLeft, Channel::FrontRight, Channel::FrontCenter);
+    }
+
     static constexpr ChannelMap quadrophonic()
     {
         return ChannelMap(
@@ -77,6 +82,28 @@ public:
             Channel::BackRight);
     }
 
+    static constexpr ChannelMap surround_5_0()
+    {
+        return ChannelMap(
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::SideLeft,
+            Channel::SideRight);
+    }
+
+    static constexpr ChannelMap surround_6_1()
+    {
+        return ChannelMap(
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::LowFrequency,
+            Channel::BackCenter,
+            Channel::SideLeft,
+            Channel::SideRight);
+    }
+
     static constexpr ChannelMap surround_7_1()
     {
         return ChannelMap(
@@ -88,6 +115,31 @@ public:
             Channel::BackRight,
             Channel::SideLeft,
             Channel::SideRight);
+    }
+
+    // The speakers a stream's channels are taken to be for when nothing says, or invalid for a count with no default.
+    static constexpr ChannelMap default_for_channel_count(size_t channel_count)
+    {
+        switch (channel_count) {
+        case 1:
+            return mono();
+        case 2:
+            return stereo();
+        case 3:
+            return surround_3_0();
+        case 4:
+            return quadrophonic();
+        case 5:
+            return surround_5_0();
+        case 6:
+            return surround_5_1();
+        case 7:
+            return surround_6_1();
+        case 8:
+            return surround_7_1();
+        default:
+            return invalid();
+        }
     }
 
     template<typename... Channels>

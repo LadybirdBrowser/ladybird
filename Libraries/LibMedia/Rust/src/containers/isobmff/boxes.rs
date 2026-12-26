@@ -429,14 +429,7 @@ pub fn track_type_from_handler_type(handler_type: HandlerType) -> TrackType {
 }
 
 pub fn channel_map_from_channel_count(channel_count: u16) -> ChannelMap {
-    match channel_count {
-        1 => ChannelMap::mono(),
-        2 => ChannelMap::stereo(),
-        4 => ChannelMap::quadrophonic(),
-        6 => ChannelMap::surround_5_1(),
-        8 => ChannelMap::surround_7_1(),
-        _ => ChannelMap::invalid(),
-    }
+    ChannelMap::default_for_channel_count(usize::from(channel_count)).unwrap_or(ChannelMap::invalid())
 }
 
 pub fn track_from_track_entry(track_entry: &TrackEntry, is_first_of_type: bool) -> Track {

@@ -93,6 +93,8 @@ static_assert(sizeof(void*) != 8 || (sizeof(AVChannelCustom) == 32 && offsetof(A
 // Audio is only ever converted through the bundled libswresample.
 #define FFMPEG_ENUMERATE_BUNDLED_FUNCTIONS(F) \
     F(swr_alloc_set_opts2)                    \
+    F(swr_build_matrix2)                      \
+    F(swr_set_matrix)                         \
     F(swr_init)                               \
     F(swr_free)                               \
     F(swr_get_delay)                          \

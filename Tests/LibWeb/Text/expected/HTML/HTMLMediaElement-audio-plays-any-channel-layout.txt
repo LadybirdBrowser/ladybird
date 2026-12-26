@@ -1,13 +1,13 @@
-3 channels: error 3
-5 channels: error 3
-7 channels: error 3
-9 channels: error 3
-21 channels: error 3
+3 channels: ended
+5 channels: ended
+7 channels: ended
+9 channels: ended
+21 channels: ended
 22 channels: error 4
-3 channels, with a stereo mask: error 3
-3 channels, with a 5.1 mask: error 3
-5 channels, with one back speaker: error 3
-2 channels, with back speakers only: error 3
-2 channels, with side speakers only: error 3
-2 channels, with left and center speakers: error 3
+3 channels, with a stereo mask: ended
+3 channels, with a 5.1 mask: ended
+5 channels, with one back speaker: ended
+2 channels, with back speakers only: ended
+2 channels, with side speakers only: ended
+2 channels, with left and center speakers: ended
 stereo: ended
