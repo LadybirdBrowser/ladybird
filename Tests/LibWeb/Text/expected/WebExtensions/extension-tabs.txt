@@ -1,4 +1,5 @@
 getCurrent: tab number, url hidden
+tab size matches the viewport: true
 active in the current window: true, true
 create: number, number, number
 loaded: ID first
@@ -11,6 +12,7 @@ update: true
 updated: ID second
 reload: complete
 goBack and goForward: complete
+zoom keeps the tab size: true
 zoom: 1,1.5,1, out of range: error: Zoom value 9 out of range (must be between 0.3 and 5)
 onZoomChange: 1 to 1.5, per-origin
 zoom settings: {"mode":"automatic","scope":"per-origin","defaultZoomFactor":1}, manual: error: Unsupported zoom settings: {"mode":"manual"}

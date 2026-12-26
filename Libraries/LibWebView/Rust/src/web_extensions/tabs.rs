@@ -163,6 +163,8 @@ pub struct Tab<'a> {
     pub zoom: f64,
     /// The zoom factor that the browser gives a page by default, which tabs.setZoom() with 0 sets.
     pub default_zoom: f64,
+    pub width: i32,
+    pub height: i32,
     pub url: &'a str,
     pub title: &'a str,
     pub fav_icon_url: Option<&'a str>,
@@ -760,6 +762,8 @@ impl TabAccess {
         object.insert("id".to_owned(), json!(tab.id));
         object.insert("index".to_owned(), json!(tab.index));
         object.insert("windowId".to_owned(), json!(tab.window_id));
+        object.insert("width".to_owned(), json!(tab.width));
+        object.insert("height".to_owned(), json!(tab.height));
         object.insert("active".to_owned(), json!(tab.active));
         object.insert("highlighted".to_owned(), json!(tab.active));
         object.insert("pinned".to_owned(), json!(tab.pinned));
