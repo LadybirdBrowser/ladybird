@@ -83,16 +83,19 @@ use libcompositing_rust::ipc_types::{
     Compositing_DisplayListImageFrameResource, Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind,
     Compositing_WebGL_WebGLVersion, Compositing_WheelEventAnswer as WheelEventAnswer,
     Compositing_WheelStepLetThrough as WheelStepLetThrough,
-    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, Gfx_DecodedImageFrame,
-    compositor_control_server, compositor_presentation_server, compositor_web_content_server, render_clock_server,
+    Compositing_WindowResizingInProgress as WindowResizingInProgress, Core_AnonymousBuffer, Gfx_AlphaType,
+    Gfx_DecodedImageFrame, Gfx_ShareableBitmap, SharedBitmap, compositor_control_server,
+    compositor_presentation_server, compositor_web_content_server, render_clock_server,
 };
 use libcompositing_rust::scrolling::{
     CompositorContextId, KeyEvent, KeyModifier, MouseButton, MouseEvent, MouseEventType, PendingAsyncScrollUpdates,
     PinchEvent, ScrollRequest,
 };
+use libcore_rust::anonymous_buffer::{AnonymousBuffer, WritableSharedMemoryMapping};
 use libcore_rust::process::terminate_immediately;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{Color, FloatPoint, IntRect, IntSize};
+use libimagedecoderclient_rust::image::BitmapFormat;
 use libipc_rust::{DecodeError, DispatchError, EncodedMessage, EndpointMessage, Misbehavior};
 use std::io::Write;
 use std::rc::Rc;
@@ -265,14 +268,14 @@ impl MessagesFromWebContent<'_> {
                 self.commit_display_list_update(*message, Some(timing))?;
             }
             PreparedWebContentMessage::VisualContextTree(message) => self.commit_visual_context_update(*message)?,
-            PreparedWebContentMessage::RasterizeDisplayList(message) => {
+            PreparedWebContentMessage::RasterizeDisplayList(target, message) => {
                 let response = RasterizeDisplayListResponse {
-                    success: self.commit_staged_rasterization(*message, None)?,
+                    success: self.rasterize_into_bitmap(target, *message)?,
                 };
                 return Ok(Some(response.encode_message()?));
             }
-            PreparedWebContentMessage::RasterizeDisplayListWithoutReply(message) => {
-                self.commit_staged_rasterization(*message, None)?;
+            PreparedWebContentMessage::RasterizeDisplayListWithoutReply(target, message) => {
+                self.rasterize_into_bitmap(target, *message)?;
             }
             PreparedWebContentMessage::CreateSnapshot(message) => self.commit_snapshot(*message)?,
             PreparedWebContentMessage::Canvas2dStream(fonts, segments) => {
@@ -291,50 +294,49 @@ impl MessagesFromWebContent<'_> {
         Ok(None)
     }
 
-    /// Rasterizes a snapshot of a prepared list, which the core keeps for the client under the token it was staged
-    /// under.
+    /// Rasterizes a snapshot of a prepared list, which the core keeps for the client under the token.
     fn commit_snapshot(&mut self, message: PreparedSnapshot) -> Result<(), Misbehavior> {
-        let PreparedSnapshot { size, rasterization } = message;
-        let raster = self.core.raster();
-        let (client, token) = (self.client_id, rasterization.token);
-        let refusal = if !is_valid_snapshot_size(size) {
-            Some("WebContent asked for a snapshot of a size the compositor does not make")
-        } else if !self.core.may_keep_snapshot(client, token) {
-            Some("WebContent asked for a snapshot under a token in use, or for more snapshots than it may keep")
-        } else {
-            None
-        };
-        if let Some(refusal) = refusal {
-            raster.discard_staged_rasterization(client.0, token);
-            return Err(Misbehavior(refusal));
+        let PreparedSnapshot {
+            token,
+            size,
+            rasterization,
+        } = message;
+        if !is_valid_snapshot_size(size) {
+            return Err(Misbehavior(
+                "WebContent asked for a snapshot of a size the compositor does not make",
+            ));
         }
+        if !self.core.may_keep_snapshot(self.client_id, token) {
+            return Err(Misbehavior(
+                "WebContent asked for a snapshot under a token in use, or for more snapshots than it may keep",
+            ));
+        }
+        let raster = self.core.raster();
         let Some(snapshot) = raster.create_surface(size, None, false, PixelRange::Standard) else {
-            raster.discard_staged_rasterization(client.0, token);
             return Ok(());
         };
-        raster.clear(&snapshot, Color::TRANSPARENT);
-        if self.commit_staged_rasterization(rasterization, Some(&snapshot))? {
-            self.core.keep_snapshot(client, token, snapshot);
+        if self.rasterize(rasterization, &snapshot)? {
+            self.core.keep_snapshot(self.client_id, token, snapshot);
         }
         Ok(())
     }
 
-    /// Rasterizes a prepared list into the snapshot, or else into the bitmap staged for it, and answers whether it did.
-    fn commit_staged_rasterization(
-        &mut self,
+    /// Rasterizes a prepared list into the bitmap, and answers whether it did.
+    fn rasterize_into_bitmap(
+        &self,
+        target: Gfx_ShareableBitmap,
         message: PreparedRasterization,
-        snapshot: Option<&Rc<PaintingSurface>>,
     ) -> Result<bool, Misbehavior> {
-        let raster = self.core.raster();
-        let (client, token) = (self.client_id.0, message.token);
-        let not_rasterized = |reason: &str| {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Not rasterizing display list from WebContent: {reason}"
-            );
-            raster.discard_staged_rasterization(client, token);
-            Ok(false)
+        let Some((size, pixels)) = target.and_then(map_target_bitmap) else {
+            return Ok(not_rasterized("The target bitmap cannot be drawn into"));
         };
+        let target = self.core.raster().create_surface_over_pixels(size, pixels);
+        self.rasterize(message, &target)
+    }
+
+    /// Rasterizes a prepared list into the surface, in place of what it holds, and answers whether it did.
+    fn rasterize(&self, message: PreparedRasterization, target: &Rc<PaintingSurface>) -> Result<bool, Misbehavior> {
+        let raster = self.core.raster();
         let Rasterization {
             storage,
             tree,
@@ -349,29 +351,24 @@ impl MessagesFromWebContent<'_> {
                     std::io::stderr(),
                     "Compositor: Rejecting display list to rasterize from WebContent: {error}",
                 );
-                raster.discard_staged_rasterization(client, token);
                 return Err(Misbehavior(
                     "WebContent asked to rasterize a display list its shared buffer does not hold",
                 ));
             }
             Err(RasterizationFailure::Misbehavior(reason)) => {
-                raster.discard_staged_rasterization(client, token);
                 return Err(Misbehavior(reason));
             }
-            Err(RasterizationFailure::Skip(reason)) => return not_rasterized(reason),
+            Err(RasterizationFailure::Skip(reason)) => return Ok(not_rasterized(reason)),
         };
         let resources = DrawnResources::default();
         let registered = raster.resources();
-        if let Err(misbehavior) = registered.take_described_fonts(&resources, self.client_id, &message.fonts) {
-            raster.discard_staged_rasterization(client, token);
-            return Err(misbehavior);
-        }
+        registered.take_described_fonts(&resources, self.client_id, &message.fonts)?;
         if !resources.holds_fonts(&storage.summary().font_ids)
             || !registered.take_registered_image_frames(&resources, self.client_id, &image_frame_ids)
         {
-            return not_rasterized(
+            return Ok(not_rasterized(
                 "Display list draws fonts that did not come with it, or image frames that are not registered",
-            );
+            ));
         }
         let time_ns = self.now.nanoseconds();
         let current_video_frame = |sink_handle| -> Option<OpaqueVideoFrame> {
@@ -382,7 +379,8 @@ impl MessagesFromWebContent<'_> {
             let surface = raster.surface_shown_by_canvas(self.client_id, canvas_id)?;
             Some(surface)
         };
-        let success = raster.rasterize_staged(client, token, snapshot, &resources, |painter| {
+        raster.clear(target, Color::TRANSPARENT);
+        raster.rasterize(target, &resources, |painter| {
             let frame = ReplayFrame {
                 scroll_offsets: &scroll_offsets,
                 current_video_frame: &current_video_frame,
@@ -407,8 +405,41 @@ impl MessagesFromWebContent<'_> {
                 ReplayCanvas::new(start, painter, &mut RasterCaches::default()),
             );
         });
-        Ok(success)
+        Ok(true)
     }
+}
+
+fn not_rasterized(reason: &str) -> bool {
+    let _ = writeln!(
+        std::io::stderr(),
+        "Compositor: Not rasterizing display list from WebContent: {reason}"
+    );
+    false
+}
+
+/// The largest frame WebContent rasterizes for an SVG image.
+const MAXIMUM_TARGET_BITMAP_LENGTH: i32 = 16384;
+
+fn map_target_bitmap(bitmap: SharedBitmap) -> Option<(IntSize, WritableSharedMemoryMapping)> {
+    let SharedBitmap {
+        pixels,
+        size,
+        format,
+        alpha_type,
+    } = bitmap;
+    let is_valid_length = |length| (1..=MAXIMUM_TARGET_BITMAP_LENGTH).contains(&length);
+    if format != BitmapFormat::BGRA8888 as u32
+        || alpha_type != Gfx_AlphaType::Premultiplied as u32
+        || !is_valid_length(size.width)
+        || !is_valid_length(size.height)
+    {
+        return None;
+    }
+    let byte_count = size.width as usize * size.height as usize * size_of::<u32>();
+    let pixels = AnonymousBuffer {
+        shared_memory: Some((byte_count as u64, pixels.into_shared_memory().ok()?)),
+    };
+    Some((size, pixels.map_read_write().ok()?))
 }
 
 pub(super) fn receive_image_frame(frame: Gfx_DecodedImageFrame) -> Result<ImageFrameHandle, Misbehavior> {

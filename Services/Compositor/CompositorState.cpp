@@ -211,35 +211,6 @@ void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, R
     raster_cache.keep_only_layer_filters(resources.layer_filter_cache_keys);
 }
 
-bool CompositorState::stage_rasterization(WebContentClientId client, u64 token, Optional<Gfx::ShareableBitmap> target_bitmap)
-{
-    // WebContent stages each rasterization right before the message that uses it up, so it has only the one in flight per
-    // thread that rasterizes.
-    static constexpr size_t maximum_staged_rasterizations_per_client = 16;
-    auto& staged = m_staged_rasterizations.ensure(client);
-    if (staged.contains(token) || staged.size() >= maximum_staged_rasterizations_per_client)
-        return false;
-    auto rasterization = make<StagedRasterization>();
-    if (target_bitmap.has_value())
-        rasterization->target_bitmap = target_bitmap.release_value();
-    staged.set(token, move(rasterization));
-    return true;
-}
-
-CompositorState::StagedRasterization* CompositorState::staged_rasterization(WebContentClientId client, u64 token)
-{
-    auto staged = m_staged_rasterizations.find(client);
-    if (staged == m_staged_rasterizations.end())
-        return nullptr;
-    auto rasterization = staged->value.find(token);
-    if (rasterization == staged->value.end())
-        return nullptr;
-    return rasterization->value.ptr();
-}
-
-// The largest frame WebContent rasterizes for an SVG image.
-static constexpr int max_rasterization_target_dimension = 16384;
-
 CanvasHost& CompositorState::canvas_host_of(WebContentClientId client_id)
 {
     auto* client = web_content_client_if_present(client_id);
@@ -247,49 +218,24 @@ CanvasHost& CompositorState::canvas_host_of(WebContentClientId client_id)
     return client->canvas_host();
 }
 
-bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 token, Gfx::PaintingSurface* snapshot, DrawnResources const& drawn_resources, Compositing::RustFFI::FfiRasterPainter& painter)
-{
-    auto* rasterization = staged_rasterization(client, token);
-    // A snapshot is rasterized into a surface of the compositor, and any other display list into its target bitmap.
-    if (!rasterization || rasterization->target_bitmap.is_valid() == (snapshot != nullptr))
-        return false;
-    if (snapshot) {
-        rasterization->target_surface = *snapshot;
-    } else {
-        if (!rasterization->target_bitmap.bitmap())
-            return false;
-        auto& target = *rasterization->target_bitmap.bitmap();
-        if (target.format() != Gfx::BitmapFormat::BGRA8888 || target.alpha_type() != Gfx::AlphaType::Premultiplied) {
-            dbgln("Compositor: Not rasterizing display list from WebContent: Target bitmap is not BGRA8888 with premultiplied alpha");
-            return false;
-        }
-        if (target.width() > max_rasterization_target_dimension || target.height() > max_rasterization_target_dimension) {
-            dbgln("Compositor: Not rasterizing display list from WebContent: Target bitmap is too large");
-            return false;
-        }
-        __builtin_memset(target.scanline_u8(0), 0, target.size_in_bytes());
-        rasterization->target_surface = Gfx::PaintingSurface::wrap_bitmap(target);
-    }
-    rasterization->painter_resources.emplace(rasterization->target_surface->skia_backend_context(), drawn_resources, rasterization->raster_cache);
-    Compositing::RustFFI::CanvasAtStart whole_surface_as_it_is { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = rasterization->target_surface->rect(), .allows_lcd_text = false };
-    rasterization->painter = make<SkiaPainter>(*rasterization->target_surface, whole_surface_as_it_is, *rasterization->painter_resources, PainterOptions { .gain_map_headroom = 1.f });
-    painter = rasterization->painter->raster_painter();
-    return true;
-}
+// The painting of a surface that no context shows.
+struct Rasterization {
+    AK_MAKE_NONCOPYABLE(Rasterization);
+    AK_MAKE_NONMOVABLE(Rasterization);
 
-void CompositorState::finish_staged_rasterization(WebContentClientId client, u64 token)
-{
-    auto staged = m_staged_rasterizations.find(client);
-    if (staged == m_staged_rasterizations.end())
-        return;
-    auto rasterization = staged->value.take(token);
-    if (!rasterization.has_value())
-        return;
-    if ((*rasterization)->painter) {
-        (*rasterization)->painter = nullptr;
-        (*rasterization)->target_surface->flush_and_submit();
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    Rasterization(Gfx::PaintingSurface& surface, DrawnResources const& resources)
+        : painter_resources(surface.skia_backend_context(), resources, raster_cache)
+        , painter(surface, { .matrix = Gfx::FloatMatrix4x4::identity(), .clip_bounds = surface.rect(), .allows_lcd_text = false }, painter_resources, {})
+    {
     }
-}
+
+    DisplayListRasterCache raster_cache;
+    DisplayListPainterResources painter_resources;
+    SkiaPainter painter;
+};
 
 bool CompositorState::window_server_gpu_device([[maybe_unused]] RustFFI::FfiWindowServerGpuDevice& device)
 {
@@ -531,7 +477,6 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             state_of(host).m_web_content_clients.set(id, make<WebContentClient>(state_of(host), id)); },
         .destroy_web_content_client = [](void* host, u64 client_id) {
             WebContentClientId id { client_id };
-            state_of(host).m_staged_rasterizations.remove(id);
             state_of(host).m_web_content_clients.remove(id); },
         .handle_message_from_web_content = [](void* host, u64 client_id, ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments) { return state_of(host).web_content_client_if_present(WebContentClientId { client_id })->handle_message(bytes, attachments); },
         .set_font_service = [](void*, LadybirdIPCTransportHandle handle, Core::Handle::NativeType catalog, u64 catalog_size, u64 generation) {
@@ -674,8 +619,11 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             .unmap = [](void* mapping) { delete static_cast<SharedMemoryMapping*>(mapping); },
         },
         .set_drawn_resources = [](void* host, u64 context_id, RustFFI::FfiDrawnResources const* resources) { state_of(host).set_drawn_resources(Context { context_id }, *resources); },
-        .begin_staged_rasterization = [](void* host, u64 client, u64 token, Gfx::PaintingSurface const* snapshot, DrawnResources const* drawn_resources, Compositing::RustFFI::FfiRasterPainter* painter) { return state_of(host).begin_staged_rasterization(WebContentClientId { client }, token, const_cast<Gfx::PaintingSurface*>(snapshot), *drawn_resources, *painter); },
-        .finish_staged_rasterization = [](void* host, u64 client, u64 token) { state_of(host).finish_staged_rasterization(WebContentClientId { client }, token); },
+        .begin_rasterization = [](Gfx::PaintingSurface const* surface, DrawnResources const* resources, Compositing::RustFFI::FfiRasterPainter* painter, RustFFI::FfiCppObject* painting) {
+            auto rasterization = make<Rasterization>(mutable_surface(surface), *resources);
+            *painter = rasterization->painter.raster_painter();
+            painting->object = rasterization.leak_ptr();
+            painting->destroy = [](void* object) { delete static_cast<Rasterization*>(object); }; },
         .create_canvas_2d_surface = [](void* host, Gfx::IntSize size, bool alpha, bool in_memory, Web::Bindings::PredefinedColorSpace color_space) -> Gfx::PaintingSurface const* {
             auto surface = Gfx::PaintingSurface::try_create_with_size(size, alpha ? Gfx::BitmapFormat::BGRA8888 : Gfx::BitmapFormat::BGRx8888, Gfx::AlphaType::Premultiplied, in_memory ? nullptr : state_of(host).m_skia_backend_context, Compositing::gfx_color_space_for(color_space));
             // NB: Memory for a canvas of a valid size can still run out.

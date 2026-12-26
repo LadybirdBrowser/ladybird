@@ -420,15 +420,24 @@ void CompositorConnection::commit_placeholder_canvas(Web::Compositor::Placeholde
     async_commit_placeholder_canvas(link.canvas_id, link.secret, source_canvas_id, size, origin_clean);
 }
 
+static Layout::RustFFI::FfiTargetBitmap ffi_target_bitmap(Gfx::Bitmap const& bitmap)
+{
+    // The compositor draws straight into the target, so it has to be memory both processes can map.
+    VERIFY(bitmap.anonymous_buffer().is_valid());
+    return {
+        .pixels = bitmap.anonymous_buffer().handle().native(),
+        .size = bitmap.size(),
+        .format = static_cast<u32>(bitmap.format()),
+        .alpha_type = static_cast<u32>(bitmap.alpha_type()),
+    };
+}
+
 bool CompositorConnection::rasterize_image(Layout::RustFFI::FfiImageRasterization const& image, NonnullRefPtr<Gfx::Bitmap> target)
 {
     if (!can_send_message_to_compositor())
         return false;
 
-    // The compositor draws straight into the target, so it has to be memory both processes can map.
-    VERIFY(target->anonymous_buffer().is_valid());
-    auto token = m_next_rasterization_token++;
-    return did_rasterize(Layout::RustFFI::render_state_rasterize_image(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), token, &image, target.ptr()));
+    return did_rasterize(Layout::RustFFI::render_state_rasterize_image(to_ffi_with_one_reference(), m_poster->to_ffi_with_one_reference(), &image, ffi_target_bitmap(target)));
 }
 
 bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, NonnullRefPtr<Gfx::Bitmap> target)
@@ -436,10 +445,7 @@ bool CompositorConnection::rasterize_last_recording(Layout::RustFFI::DocumentHos
     if (!can_send_message_to_compositor())
         return false;
 
-    // The compositor draws straight into the target, so it has to be memory both processes can map.
-    VERIFY(target->anonymous_buffer().is_valid());
-    auto token = m_next_rasterization_token++;
-    return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(m_poster->to_ffi_with_one_reference(), token, &document_host, &read, target.ptr()));
+    return did_rasterize(Layout::RustFFI::render_state_rasterize_last_recording(m_poster->to_ffi_with_one_reference(), &document_host, &read, ffi_target_bitmap(target)));
 }
 
 Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImageRasterization const& image, Gfx::IntSize size)
@@ -447,7 +453,7 @@ Optional<Snapshot> CompositorConnection::snapshot_image(Layout::RustFFI::FfiImag
     if (!can_send_message_to_compositor())
         return {};
 
-    auto token = m_next_rasterization_token++;
+    auto token = m_next_snapshot_token++;
     if (!did_rasterize(Layout::RustFFI::render_state_snapshot_image(m_poster->to_ffi_with_one_reference(), token, &image, size)))
         return {};
     return Snapshot { *this, token };
@@ -458,7 +464,7 @@ Optional<Snapshot> CompositorConnection::snapshot_element(DOM::Document const& d
     if (!can_send_message_to_compositor())
         return {};
 
-    auto token = m_next_rasterization_token++;
+    auto token = m_next_snapshot_token++;
     if (!did_rasterize(Layout::RustFFI::render_state_snapshot_element(m_poster->to_ffi_with_one_reference(), token, &document, &document_host, &read, viewport, inputs, element, publish, maximum_size.has_value() ? &*maximum_size : nullptr, point_in_viewport.has_value() ? &*point_in_viewport : nullptr, &size, &point_in_raster)))
         return {};
     return Snapshot { *this, token };
@@ -905,7 +911,6 @@ extern "C" WEB_API bool web_compositor_connection_for_sync_requests(Web::Composi
 extern "C" WEB_API bool web_compositor_connection_register_image_frames(Web::Compositor::CompositorConnection*, void const* const* image_frames, size_t image_frame_count);
 extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, void* request);
 extern "C" WEB_API void web_screenshot_request_destroy(void* request);
-extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* target_bitmap);
 
 extern "C" WEB_API bool web_compositor_register_fonts_and_images(void* poster, void const* const* fonts, size_t font_count, Web::Compositor::FfiDrawnImage const* images, size_t image_count)
 {
@@ -987,15 +992,6 @@ extern "C" WEB_API bool web_compositor_post_screenshot_request(void* poster, voi
 extern "C" WEB_API void web_screenshot_request_destroy(void* request)
 {
     delete static_cast<Web::Compositor::ScreenshotRequestForPaintThread*>(request);
-}
-
-extern "C" WEB_API bool web_compositor_stage_rasterization(void* poster, u64 token, void const* target_bitmap)
-{
-    Optional<Gfx::ShareableBitmap> target;
-    if (target_bitmap)
-        target = Gfx::ShareableBitmap { const_cast<Gfx::Bitmap&>(*static_cast<Gfx::Bitmap const*>(target_bitmap)), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
-    auto encoded_message = MUST(Messages::CompositorWebContentServer::StageRasterization::static_encode(token, move(target)));
-    return static_cast<IPC::ThreadSafeMessagePoster*>(poster)->try_post(encoded_message);
 }
 
 extern "C" WEB_API Web::Compositor::EncodedImage* web_encoded_image_create(i32 natural_width, i32 natural_height, bool can_decode_at_reduced_sizes, Core::Handle::NativeType encoded_data, u64 encoded_data_size, u64* id);

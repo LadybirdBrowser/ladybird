@@ -43,10 +43,4 @@ void WebContentClient::did_misbehave(StringView reason)
     m_has_misbehaved = true;
 }
 
-void WebContentClient::stage_rasterization(u64 token, Optional<Gfx::ShareableBitmap> target_bitmap)
-{
-    if (!m_compositor_state.stage_rasterization(m_id, token, move(target_bitmap)))
-        did_misbehave("WebContent staged a rasterization under a token in use"sv);
-}
-
 }

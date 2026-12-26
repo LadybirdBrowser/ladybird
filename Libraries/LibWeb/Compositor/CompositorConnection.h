@@ -174,7 +174,7 @@ private:
     IPC::ReplyScope m_still_image_decodes;
     // What the compositor process scrolled since the last rendering update adopted it, per context.
     HashMap<Web::CompositorContextId, Compositing::PendingAsyncScrollUpdates> m_pending_async_scroll_updates;
-    Atomic<u64> m_next_rasterization_token { 1 };
+    Atomic<u64> m_next_snapshot_token { 1 };
     u64 m_serial { 0 };
     bool m_has_lost_compositor { false };
     // The media server whose presentation channel the Compositor holds; a replacement server needs a new channel.

@@ -29,7 +29,6 @@
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
-#include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/RawAttachment.h>
@@ -52,9 +51,6 @@ public:
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
 
-    // The bitmap that the next rasterization under the token goes into, if it is not a snapshot. Answers false for a token in
-    // use, or for more rasterizations than a client can have in flight.
-    bool stage_rasterization(WebContentClientId, u64 token, Optional<Gfx::ShareableBitmap> target_bitmap);
     void presented_bitmap_ready_to_paint(Web::CompositorContextId, i32 bitmap_id);
 
 private:
@@ -91,10 +87,6 @@ private:
     static void end_painting(void* painter);
     bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&, Function<void(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>)> const& take_shared_image);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
-    struct StagedRasterization;
-    StagedRasterization* staged_rasterization(WebContentClientId, u64 token);
-    bool begin_staged_rasterization(WebContentClientId, u64 token, Gfx::PaintingSurface* snapshot, DrawnResources const&, Compositing::RustFFI::FfiRasterPainter&);
-    void finish_staged_rasterization(WebContentClientId, u64 token);
     CanvasHost& canvas_host_of(WebContentClientId);
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
     Gfx::PaintingSurface const* wrap_d3d12_resource_as_surface(void* resource, Gfx::IntSize);
@@ -109,25 +101,6 @@ private:
     VSyncScheduler& vsync_scheduler_for_display(Optional<u64> display_id);
 
     HashMap<Web::CompositorContextId, NonnullOwnPtr<PresentedContext>> m_presented_contexts;
-
-    struct StagedRasterization {
-        AK_MAKE_NONCOPYABLE(StagedRasterization);
-        AK_MAKE_NONMOVABLE(StagedRasterization);
-
-    public:
-        AK_ALLOC_WITH_KMALLOC;
-
-        StagedRasterization() = default;
-
-        DisplayListRasterCache raster_cache;
-        Gfx::ShareableBitmap target_bitmap;
-        RefPtr<Gfx::PaintingSurface> target_surface;
-        // The painter is there while the target is painted into. It rasters a bitmap on the CPU, so the pixels match a
-        // raster of the same list in any other process.
-        Optional<DisplayListPainterResources> painter_resources;
-        OwnPtr<SkiaPainter> painter;
-    };
-    HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 
     HashMap<WebContentClientId, NonnullOwnPtr<WebContentClient>> m_web_content_clients;
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;

@@ -908,13 +908,12 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     };
     let outcome = crate::painting::rasterize::rasterize(
         &poster,
-        token,
         &display_list,
         tree,
         scroll_offsets,
         libgfx_rust::Color::TRANSPARENT,
         &output.resources,
-        crate::painting::rasterize::RasterTarget::Snapshot(device_size, Some(inside_context)),
+        crate::painting::rasterize::RasterTarget::Snapshot(token, device_size, Some(inside_context)),
     );
     *out_size = crate::layout::used_values::FfiCssPixelSize {
         width: rect.width.scaled(scale),

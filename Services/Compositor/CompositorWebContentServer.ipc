@@ -92,11 +92,10 @@ endpoint CompositorWebContentServer
     // The pixels come back as premultiplied BGRA8888 rows of the size answered, in sRGB.
     [RustReceiver, RustSender] get_placeholder_canvas_pixels(Compositing::CanvasId canvas_id, Gfx::IntRect rect, Core::AnonymousBuffer pixels) => (Gfx::IntSize size, bool origin_clean)
 
-    // A display list is rasterized into the target bitmap staged for it under a token that the next rasterize_display_list or
-    // rasterize_display_list_without_reply names, or else into the snapshot of the next create_snapshot. The bitmap holds the raster for every message that comes after them.
-    stage_rasterization(u64 token, Optional<Gfx::ShareableBitmap> target_bitmap) =|
-    [RustReceiver, RustSender] rasterize_display_list(u64 token, Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) => (bool success)
-    [RustReceiver, RustSender] rasterize_display_list_without_reply(u64 token, Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) =|
+    // A display list is rasterized into the target bitmap, which is premultiplied BGRA8888 and holds the raster for
+    // every message that comes after.
+    [RustReceiver, RustSender] rasterize_display_list(Gfx::ShareableBitmap target_bitmap, Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) => (bool success)
+    [RustReceiver, RustSender] rasterize_display_list_without_reply(Gfx::ShareableBitmap target_bitmap, Vector<Compositing::FontDescription> fonts, Compositing::DisplayList display_list, Compositing::VisualContextTree visual_context_tree, Vector<Gfx::FloatPoint> scroll_offsets) =|
     // The compositor rasterizes the display list into a snapshot of the size as this message arrives, and keeps it until
     // release_snapshot names the token. Given `inside_context`, only what the list draws inside that context is
     // rasterized, without the transforms, effects and clips around it.

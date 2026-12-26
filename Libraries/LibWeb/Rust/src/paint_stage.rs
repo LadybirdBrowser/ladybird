@@ -42,7 +42,6 @@ unsafe extern "C" {
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
     fn web_compositor_post_screenshot_request(poster: *mut c_void, request: *mut c_void) -> bool;
     fn web_screenshot_request_destroy(request: *mut c_void);
-    fn web_compositor_stage_rasterization(poster: *mut c_void, token: u64, target_bitmap: *const c_void) -> bool;
 }
 
 /// Shared memory C++ made for a message, which the caller writes and then releases: `Web::Compositor::FfiSharedBuffer`.
@@ -161,17 +160,6 @@ impl CompositorPoster {
         Some(Core_AnonymousBuffer {
             shared_memory: Some((size as u64, descriptor)),
         })
-    }
-
-    /// Stages `target_bitmap`, a shareable `Gfx::Bitmap` or null for a snapshot, for the rasterization `token` names, and
-    /// answers whether the compositor could still be reached.
-    ///
-    /// # Safety
-    ///
-    /// `target_bitmap` must be null or live for the call.
-    pub(crate) unsafe fn stage_rasterization(&self, token: u64, target_bitmap: *const c_void) -> bool {
-        // SAFETY: This holds a reference to the poster, and the caller keeps any bitmap live for the call.
-        unsafe { web_compositor_stage_rasterization(self.0.as_cpp_poster(), token, target_bitmap) }
     }
 
     /// The `IPC::ThreadSafeMessagePoster` this posts through, for C++ to post what it encodes.
@@ -417,9 +405,4 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_screenshot_request_destroy(_: *mut c_void) {}
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_compositor_stage_rasterization(_: *mut c_void, _: u64, _: *const c_void) -> bool {
-        true
-    }
 }
