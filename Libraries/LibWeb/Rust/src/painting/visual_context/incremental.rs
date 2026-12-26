@@ -18,6 +18,11 @@ use crate::painting::paint_order;
 use crate::painting::paintable_rows::{PaintableRowsRead, PaintableRowsWrite};
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::record::paint::background_resolution::has_attached_background;
+#[cfg(debug_assertions)]
+use crate::painting::space::PlacedContext;
+use crate::painting::space::SpaceOrigins;
+#[cfg(debug_assertions)]
+use libgfx_rust::IntPoint;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ChildCascade {
@@ -785,6 +790,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
         std::sync::Arc::make_mut(tree)
             .set_visual_viewport_transform(super::node_values::visual_viewport_transform_data(&tree_inputs));
     }
+    let space_origins = SpaceOrigins::new(tree_inputs.device_pixels_per_css_pixel);
     let mut stack: Vec<PendingBox> = Vec::new();
     let push_children = |layout_arena: &Arena,
                          stack: &mut Vec<PendingBox>,
@@ -883,6 +889,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             };
             let tree = std::sync::Arc::make_mut(state.tree.as_mut().expect("the tree exists throughout the pass"));
             let existing_handles = layout_arena.paintable_visual_context_node_handles(slot);
+            let spaces_before = existing_handles.and_then(|handles| handles.spaces);
             let mut writer = BoxNodeWriter::new(tree, existing_handles, &mut delta);
             if state.trace.is_some() && scope != VisualContextUpdateScope::FreshTree {
                 writer.note_events();
@@ -890,6 +897,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             let environment = BoxBuildEnvironment {
                 layout_arena: &*layout_arena,
                 pixel_ratio: tree_inputs.device_pixels_per_css_pixel,
+                space_origins,
                 force_dark: tree_inputs.force_dark,
                 root_background_source,
             };
@@ -916,6 +924,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                         && assignment.accumulated_visual_context_for_descendants
                             == data.accumulated_visual_context_for_descendants
                         && assignment.own_scroll_node_index == data.own_scroll_node_index
+                        && assignment.space_owner == data.space_owner
                         && assignment
                             .record
                             .stacking_context
@@ -948,6 +957,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                 state.backgrounds_clipped_by_other_boxes.remove(&slot);
             }
             let new_output = assignment.record.output_for_descendants;
+            let origin_of_own_space_changed = handles.spaces != spaces_before;
             assignment.node_handles = handles;
             assignment.record.owns_geometry_dependent_nodes = box_owns_geometry_dependent_nodes(
                 &*layout_arena,
@@ -1008,7 +1018,9 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                 input_changed: previous_output != Some(new_output),
                 clip_reparented: pending.cascade.clip_reparented
                     || (reconcile.clip_reparented && !state.positioned_descendants.is_empty()),
-                geometry_walk: pending.cascade.geometry_walk || work_bits.is_some_and(|bits| bits.moves_descendants()),
+                geometry_walk: pending.cascade.geometry_walk
+                    || work_bits.is_some_and(|bits| bits.moves_descendants())
+                    || origin_of_own_space_changed,
             };
             (cascade, Some(new_output))
         } else {
@@ -1128,6 +1140,57 @@ pub(crate) fn debug_assert_every_live_node_is_owned(
     _layout_arena: &impl PaintableRowsRead,
     _tree: &VisualContextTree,
     _viewport: NodeSlotId,
+) {
+}
+
+/// Asserts that every box measures what it paints from where the transform nodes above it put the origin of its space.
+#[cfg(debug_assertions)]
+pub(crate) fn debug_assert_spaces_follow_transform_nodes(
+    layout_arena: &impl PaintableRowsRead,
+    tree: &VisualContextTree,
+    viewport: NodeSlotId,
+    device_pixels_per_css_pixel: f64,
+) {
+    let origins = SpaceOrigins::new(device_pixels_per_css_pixel);
+    let origin_by_transform_nodes = |mut spatial: SpatialNodeIndex| {
+        let mut origin = IntPoint::default();
+        while spatial != VISUAL_VIEWPORT_NODE_INDEX {
+            let node = &tree.spatial_nodes[spatial.0 as usize];
+            if let SpatialData::Transform(transform) = &node.data {
+                // NB: The user space of an SVG viewport stands in for the page.
+                if transform.role == TransformDataRole::SvgViewportTransform {
+                    break;
+                }
+                origin.x += transform.position.x;
+                origin.y += transform.position.y;
+            }
+            spatial = node.parent;
+        }
+        origin
+    };
+    paint_order::for_each_in_paint_subtree(layout_arena, viewport, |slot| {
+        if layout_arena.paintable_visual_context_record(slot).is_none() {
+            return;
+        }
+        for placed in [
+            PlacedContext::of_box(layout_arena, slot),
+            PlacedContext::of_descendants_of(layout_arena, slot),
+        ] {
+            assert_eq!(
+                origins.device_origin_on_page(placed.space),
+                origin_by_transform_nodes(placed.context.spatial),
+                "a box measures what it paints from another origin than its transform nodes put it at"
+            );
+        }
+    });
+}
+
+#[cfg(not(debug_assertions))]
+pub(crate) fn debug_assert_spaces_follow_transform_nodes(
+    _layout_arena: &impl PaintableRowsRead,
+    _tree: &VisualContextTree,
+    _viewport: NodeSlotId,
+    _device_pixels_per_css_pixel: f64,
 ) {
 }
 

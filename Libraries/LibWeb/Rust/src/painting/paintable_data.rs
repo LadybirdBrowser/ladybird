@@ -61,6 +61,9 @@ pub struct PaintableData {
     pub node_identity: i64,
     pub accumulated_visual_context: ContextRef,
     pub accumulated_visual_context_for_descendants: ContextRef,
+    /// The box that has the origin of the space that this one paints in: the box itself or an ancestor, or none for the
+    /// page's.
+    pub space_owner: NodeSlotId,
 }
 
 const _: () = assert!(size_of::<PaintableData>() == 48);
@@ -76,6 +79,7 @@ impl Default for PaintableData {
             node_identity: 0,
             accumulated_visual_context: ContextRef::default(),
             accumulated_visual_context_for_descendants: ContextRef::default(),
+            space_owner: NodeSlotId::INVALID,
         }
     }
 }

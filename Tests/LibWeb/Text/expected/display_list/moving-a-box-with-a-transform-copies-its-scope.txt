@@ -1,0 +1,2 @@
+PASS: move the box by whole pixels (work + checks)
+PASS: move the box by a half pixel (work + checks)

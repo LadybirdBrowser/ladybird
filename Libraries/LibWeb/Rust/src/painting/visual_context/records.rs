@@ -11,6 +11,7 @@ use super::{ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, Visual
 use crate::css::css_pixels::CssPixelPoint;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::host::FfiCompositorAnimationPublishOutcome;
+use crate::painting::space::SpacesOfBox;
 use crate::painting::visual_animation::VisualAnimation;
 
 #[derive(Clone, Default)]
@@ -136,6 +137,8 @@ pub struct BoxVisualContextNodeHandles {
     pub effects: Vec<EffectNodeIndex>,
     // Sorted by part, attachment and background-clip. The nodes themselves are owned by descendant_clips.
     pub(crate) backgrounds: BackgroundContexts,
+    /// The spaces around and inside the box, where its transform node has the origin of a space of its own.
+    pub(crate) spaces: Option<SpacesOfBox>,
 }
 
 pub static EMPTY_BOX_VISUAL_CONTEXT_NODE_HANDLES: BoxVisualContextNodeHandles = BoxVisualContextNodeHandles {
@@ -144,6 +147,7 @@ pub static EMPTY_BOX_VISUAL_CONTEXT_NODE_HANDLES: BoxVisualContextNodeHandles = 
     descendant_clips: Vec::new(),
     effects: Vec::new(),
     backgrounds: Vec::new(),
+    spaces: None,
 };
 
 impl BoxVisualContextNodeHandles {
@@ -182,6 +186,8 @@ pub(crate) struct PositioningContext {
     pub clip: ClipNodeIndex,
     pub nearest_scroll_like_node: SpatialNodeIndex,
     pub plane_root: SpatialNodeIndex,
+    /// The box that has the origin of the space of `spatial`, or none where that is the page's or an SVG viewport's.
+    pub space_owner: NodeSlotId,
 }
 
 impl PositioningContext {

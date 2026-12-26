@@ -361,6 +361,7 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
         clip: ClipNodeIndex::NONE,
         nearest_scroll_like_node: viewport_scroll_node,
         plane_root: viewport_scroll_node,
+        space_owner: NodeSlotId::INVALID,
     };
     let viewport_contexts = DescendantVisualContexts {
         effect: root_isolation_effect,

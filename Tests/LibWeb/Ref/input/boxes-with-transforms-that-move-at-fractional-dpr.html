@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/boxes-that-may-have-a-transform-at-fractional-dpr-ref.html">
+<meta name="fuzzy" content="maxDifference=0-8;totalPixels=0-26000">
+<style>.box { will-change: transform; }</style>
+<body></body>
+<script>internals.setDevicePixelRatio(1.5);</script>
+<script src="../data/boxes-that-may-have-a-transform.js"></script>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+    placeBoxes(33);
+    addEventListener("load", async () => {
+        await nextFrame();
+        placeBoxes(-21);
+        await nextFrame();
+        placeBoxes(0);
+        await nextFrame();
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>

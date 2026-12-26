@@ -2,13 +2,13 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-        [s2] transform=[1,0,0,1,5,5] origin=(70,70) bounds=[20,20 100x100] (BlockContainer<DIV>#transformed)
-        [s3] transform=[1,0,0,1,5,5] origin=(250,70) bounds=[200,20 100x100] (BlockContainer<DIV>#plain)
+        [s2] transform=[1,0,0,1,5,5] position=(20,20) origin=(50,50) bounds=[0,0 100x100] (BlockContainer<DIV>#transformed)
+        [s3] transform=[1,0,0,1,5,5] position=(200,20) origin=(50,50) bounds=[0,0 100x100] (BlockContainer<DIV>#plain)
   clips:
-    [c0 in s2] clip_path=[bounds: 20,20 50x100, path: M20 20L70 20L70 120L20 120L20 20Z] (BlockContainer<DIV>#transformed)
+    [c0 in s2] clip_path=[bounds: 0,0 50x100, path: M0 0L50 0L50 100L0 100L0 0Z] (BlockContainer<DIV>#transformed)
   effects:
     [e0 in s0] effects=[]
-      [e1 in s2 out=c0] effects=[opacity=0.5 backdrop-filter=[region=[20,20 100x100] corner_radii=[10x10,10x10,10x10,10x10] filter=[Invert(1)]]] (BlockContainer<DIV>#transformed)
+      [e1 in s2 out=c0] effects=[opacity=0.5 backdrop-filter=[region=[0,0 100x100] corner_radii=[10x10,10x10,10x10,10x10] filter=[Invert(1)]]] (BlockContainer<DIV>#transformed)
       [e2 in s1] effects=[opacity=0.5] (BlockContainer<DIV>#plain)
       [e3 in s1] effects=[backdrop-filter=[region=[400,20 50x50] filter=[blur(2,2)]]] (BlockContainer<DIV>#empty)
 
@@ -20,7 +20,7 @@ Layers (for a window server that shows tiles and filters what is below layers):
   composited e3 space=viewport reads=[391,11 68x68]: it filters the page below it, can be composited by the window server
 
 DisplayList:
-L1 BackdropFilterRegion@s2/c0/e1 rect=[20,20 100x100] owner=BlockContainer<DIV>#transformed phase=background
-L0 FillRect@s3/e2 rect=[200,20 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#plain phase=background
+L1 BackdropFilterRegion@s2/c0/e1 rect=[0,0 100x100] owner=BlockContainer<DIV>#transformed phase=background
+L0 FillRect@s3/e2 rect=[0,0 100x100] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#plain phase=background
 L2 BackdropFilterRegion@s1/e3 rect=[400,20 50x50] owner=BlockContainer<DIV>#empty phase=background
 

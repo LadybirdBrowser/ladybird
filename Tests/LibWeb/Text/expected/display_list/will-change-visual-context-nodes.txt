@@ -3,7 +3,7 @@ AccumulatedVisualContext Tree:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
         [s2] transform=[1,0,0,1,0,0] origin=(25,25) bounds=[0,0 50x50] (BlockContainer<DIV>#transform)
-        [s3] transform=[1,0,0,1,0,0] origin=(25,75) bounds=[0,50 50x50] (BlockContainer<DIV>#translate)
+        [s3] transform=[1,0,0,1,0,0] position=(0,50) origin=(25,25) bounds=[0,0 50x50] (BlockContainer<DIV>#translate)
   effects:
     [e0 in s0] effects=[]
       [e1 in s1] effects=[] (BlockContainer<DIV>#opacity)
@@ -15,7 +15,7 @@ Layers (for a window server that shows tiles and filters what is below layers):
 DisplayList:
 L0 FillRect@s1/e0 rect=[0,200 50x50] color=rgb(128, 128, 128) owner=BlockContainer<DIV>#other phase=background
 L0 FillRect@s2/e0 rect=[0,0 50x50] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#transform phase=background
-L0 FillRect@s3/e0 rect=[0,50 50x50] color=rgb(0, 0, 255) owner=BlockContainer<DIV>#translate phase=background
+L0 FillRect@s3/e0 rect=[0,0 50x50] color=rgb(0, 0, 255) owner=BlockContainer<DIV>#translate phase=background
 L0 FillRect@s1/e1 rect=[0,100 50x50] color=rgb(255, 0, 0) owner=BlockContainer<DIV>#opacity phase=background
 L0 FillRect@s1/e2 rect=[0,150 50x50] color=rgb(255, 255, 0) owner=BlockContainer<DIV>#filter phase=background
 

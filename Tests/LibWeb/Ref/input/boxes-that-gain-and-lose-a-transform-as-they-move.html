@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/boxes-that-may-have-a-transform-ref.html">
+<meta name="fuzzy" content="maxDifference=0-8;totalPixels=0-26000">
+<style>.has-a-transform { will-change: transform; }</style>
+<body></body>
+<script src="../data/boxes-that-may-have-a-transform.js"></script>
+<script>
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+    placeBoxes(33);
+    addEventListener("load", async () => {
+        const page = document.getElementById("page");
+        await nextFrame();
+        // The boxes stay where they are while the space around them starts at another place.
+        page.classList.add("has-a-transform");
+        await nextFrame();
+        for (const box of document.querySelectorAll(".box")) box.classList.add("has-a-transform");
+        await nextFrame();
+        placeBoxes(-21);
+        await nextFrame();
+        page.classList.remove("has-a-transform");
+        placeBoxes(0);
+        await nextFrame();
+        // Nothing moves here, so that nodes are only updated for the new origins of the spaces they are in.
+        for (const box of boxes.slice(0, 8)) box.classList.remove("has-a-transform");
+        await nextFrame();
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>

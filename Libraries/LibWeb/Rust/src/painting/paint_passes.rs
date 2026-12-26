@@ -20,7 +20,8 @@ use crate::painting::visual_context::compositor_scroll_table::{
 };
 use crate::painting::visual_context::dirty::VisualContextUpdateScope;
 use crate::painting::visual_context::incremental::{
-    IncrementalUpdateResult, debug_assert_every_live_node_is_owned, update_visual_context_tree,
+    IncrementalUpdateResult, debug_assert_every_live_node_is_owned, debug_assert_spaces_follow_transform_nodes,
+    update_visual_context_tree,
 };
 use crate::painting::visual_context::{VisualContextState, VisualContextTree};
 use crate::render_state::{BegunRead, DocumentHost};
@@ -847,6 +848,12 @@ pub(crate) fn update_accumulated_visual_contexts(
                         viewport,
                     );
                 }
+                debug_assert_spaces_follow_transform_nodes(
+                    &arena.paintable_rows(),
+                    state.tree.as_deref().expect("an applied walk keeps the tree"),
+                    viewport,
+                    inputs.device_pixels_per_css_pixel,
+                );
                 state.dirty_boxes.clear();
                 state.last_tree_inputs = Some(inputs);
                 if let (Some(trace), Some(header)) = (state.trace.as_mut(), trace_header) {
@@ -926,6 +933,12 @@ fn fresh_visual_context_tree_build(
         &arena.paintable_rows(),
         state.tree.as_deref().expect("a fresh tree walk keeps the tree"),
         viewport,
+    );
+    debug_assert_spaces_follow_transform_nodes(
+        &arena.paintable_rows(),
+        state.tree.as_deref().expect("a fresh tree walk keeps the tree"),
+        viewport,
+        inputs.device_pixels_per_css_pixel,
     );
     VisualContextUpdateOutcome {
         performed_full_build: true,
