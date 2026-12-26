@@ -666,7 +666,13 @@ fn parse_xml_document(
                         attributes.clear();
                         let start = row;
                         while rows.is(row + 1, kind::ATTR) {
-                            attributes.push((row + 1, rows.string(row + 2)));
+                            let attribute = row + 1;
+                            // INTEROP: Chromium and WebKit omit declarations of the predeclared xml prefix from the DOM.
+                            if !rows.has_flag(attribute, kind::NAMESPACE_DECLARATION)
+                                || rows.name(attribute) != "xmlns:xml"
+                            {
+                                attributes.push((attribute, rows.string(row + 2)));
+                            }
                             row += 2;
                         }
                         builder.element_start(main_thread, open_elements, &rows, start, &attributes);

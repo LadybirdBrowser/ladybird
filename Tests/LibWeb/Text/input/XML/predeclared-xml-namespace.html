@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const xml = "http://www.w3.org/XML/1998/namespace";
+        const xmlns = "http://www.w3.org/2000/xmlns/";
+        const parser = new DOMParser();
+        const parse = source => parser.parseFromString(source, "application/xml").documentElement;
+        function describe(element) {
+            println(`${element.nodeName} (${element.namespaceURI}): ${element.getAttributeNames().join(", ")}`);
+            println(`xmlns:xml = ${element.getAttributeNS(xmlns, "xml")}, xml:lang = ${element.getAttributeNS(xml, "lang")}`);
+        }
+
+        const child = `<xml:child xmlns:xml="${xml}" xml:lang="fr"/>`;
+        const root = parse(`<root xmlns:xml="${xml}" xml:lang="en" xmlns:p="urn:p" p:id="one">${child}</root>`);
+        describe(root);
+        describe(root.firstElementChild);
+        root.innerHTML = child;
+        describe(root.firstElementChild);
+        describe(parse(`<!DOCTYPE r [<!ATTLIST r xmlns:xml CDATA "${xml}">]><r xml:lang="de"/>`));
+
+        root.setAttributeNS(xmlns, "xmlns:xml", xml);
+        println(`setAttributeNS: ${root.getAttributeNS(xmlns, "xml")}`);
+    });
+</script>

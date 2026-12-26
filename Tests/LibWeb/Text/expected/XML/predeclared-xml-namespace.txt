@@ -1,0 +1,9 @@
+root (null): xmlns:p, xml:lang, p:id
+xmlns:xml = null, xml:lang = en
+xml:child (http://www.w3.org/XML/1998/namespace): xml:lang
+xmlns:xml = null, xml:lang = fr
+xml:child (http://www.w3.org/XML/1998/namespace): xml:lang
+xmlns:xml = null, xml:lang = fr
+r (null): xml:lang
+xmlns:xml = null, xml:lang = de
+setAttributeNS: http://www.w3.org/XML/1998/namespace

@@ -1,5 +1,5 @@
-application/xml: #comment " kept ", attributes: xmlns:xml
-text/xml: #comment " kept ", attributes: xmlns:xml
-application/xhtml+xml: #comment " kept ", attributes: xmlns:xml
-image/svg+xml: #comment " kept ", attributes: xmlns:xml
+application/xml: #comment " kept ", attributes: (none)
+text/xml: #comment " kept ", attributes: (none)
+application/xhtml+xml: #comment " kept ", attributes: (none)
+image/svg+xml: #comment " kept ", attributes: (none)
 innerHTML: #comment " in a fragment ", then b
