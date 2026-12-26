@@ -109,13 +109,7 @@ void RequestServerSiteBindings::bind_sites_of(RequestServerSiteBindings const& o
 
 bool RequestServerSiteBindings::may_use_cookies_under(int client_id, Utf16String const& top_level_site) const
 {
-    // A client of a site's RequestServer makes requests under that site alone.
-    for (auto const& [client_top_level_site, site_client_id] : m_site_client_ids) {
-        if (site_client_id == client_id && client_top_level_site != top_level_site)
-            return false;
-    }
-
-    return any_of(m_sites, [&](Site const& site) { return site.top_level_site == top_level_site; });
+    return m_site_client_ids.get(top_level_site) == client_id;
 }
 
 ErrorOr<void> RequestServerSiteBindings::reconnect_lost_clients(RequestServerInstance& instance, HashTable<int> const& lost_client_ids)

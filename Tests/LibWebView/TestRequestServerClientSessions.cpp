@@ -270,8 +270,14 @@ TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
 
     auto a_ui_client_id = a.instance->ui_client().request_server_client_id();
     auto browser_ui_client_id = browser_instance->ui_client().request_server_client_id();
-    EXPECT_EQ(retrieve(*a.instance, a_ui_client_id, a, a.context), "name=a"sv);
-    EXPECT_EQ(retrieve(*browser_instance, browser_ui_client_id, b, {}), "name=b"sv);
+    for (auto client_id : { a_ui_client_id, browser_ui_client_id }) {
+        auto& instance = client_id == a_ui_client_id ? *a.instance : *browser_instance;
+        for (auto const& context : { Optional<HTTP::Cookie::PartitionContext> {}, Optional<HTTP::Cookie::PartitionContext> { a.context } }) {
+            EXPECT_EQ(retrieve(instance, client_id, a, context), ""sv);
+            store(instance, client_id, a, context, "name=changed"sv);
+            EXPECT_EQ(cookie_of(a), "name=a"sv);
+        }
+    }
 
     for (auto client_id : { a.client->client_id(), a_ui_client_id, b.client->client_id(), b.instance->ui_client().request_server_client_id(), browser_ui_client_id }) {
         for (auto const& context : { Optional<HTTP::Cookie::PartitionContext> {}, Optional<HTTP::Cookie::PartitionContext> { a.context }, Optional<HTTP::Cookie::PartitionContext> { b.context } }) {
@@ -283,6 +289,34 @@ TEST_CASE(a_request_server_uses_the_cookies_of_its_own_clients_alone)
 
     a.instance->control_client().on_client_disconnected(b.client->client_id());
     EXPECT_EQ(app->session_for_request_server_client(b.client->client_id()).ptr(), &session);
+}
+
+TEST_CASE(a_request_of_the_browser_itself_has_the_cookies_of_the_site_it_is_for)
+{
+    Test::HeadlessTestEnvironment environment { "TestBrowserRequestCookies"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    ByteString request_head;
+    Test::PageServer server([&](StringView, StringView head) -> Test::PageResponse {
+        request_head = head;
+        return {};
+    });
+    auto url = server.url("127.0.0.1"sv, "/"sv);
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    WebView::Application::default_session().cookie_jar->set_cookie(url, *HTTP::Cookie::parse_cookie(url, "name=value; HttpOnly; SameSite=Strict"sv), HTTP::Cookie::Source::Http, {}, same_site);
+
+    for (auto include_credentials : { HTTP::Cookie::IncludeCredentials::Yes, HTTP::Cookie::IncludeCredentials::No }) {
+        WebView::UIRequestSession session { WebView::IsPrivate::No };
+        auto request = session.start_request("GET"sv, url, HTTP::HeaderList::create(), {}, HTTP::CacheMode::NoStore, include_credentials);
+        VERIFY(request);
+        bool finished = false;
+        request->set_buffered_request_finished_callback([&](auto, auto const&, auto const& error, auto const&...) {
+            EXPECT(!error.has_value());
+            finished = true;
+        });
+        Core::EventLoop::current().spin_until([&] { return finished; });
+        EXPECT_EQ(request_head.contains("name=value"sv), include_credentials == HTTP::Cookie::IncludeCredentials::Yes);
+    }
 }
 
 TEST_CASE(a_request_server_reports_the_network_use_of_its_own_clients_alone)

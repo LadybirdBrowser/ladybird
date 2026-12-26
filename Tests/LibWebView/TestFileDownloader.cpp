@@ -33,6 +33,7 @@
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Utilities.h>
 #include <signal.h>
@@ -634,12 +635,16 @@ struct AdoptedDownloadOptions {
 // Makes a request, and has a download adopt the response once its headers are there.
 u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_t body_size, AdoptedDownloadOptions const& options, WebView::BrowsingSession& session = WebView::Application::default_session())
 {
-    auto& request_client = *MUST(WebView::Application::request_server_client(session));
     auto url = file_url(server);
     auto saved = options.request_context;
     saved.original_same_site_status = saved.same_site_context.status;
     WebView::DownloadRequestContext request_context { saved, url, url };
-    auto request = request_client.start_request("GET"sv, url, request_context.same_site_context(), {}, {}, HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials::Yes, Requests::RequestClient::TransferLease::Yes, {}, Requests::RequestClient::CacheMissNotification::No, 0, request_context.network_isolation_key());
+    auto key = request_context.network_isolation_key();
+    RefPtr<WebView::PartitionedRequestServerClient> partitioned_client;
+    if (key.has_value())
+        partitioned_client = MUST(WebView::PartitionedRequestServerClient::connect(session, WebView::NavigationRequestSites { .top_level_site = key->top_level_site, .frame_site = key->frame_site }, {}));
+    auto& request_client = partitioned_client ? partitioned_client->client() : *MUST(WebView::Application::request_server_client(session));
+    auto request = request_client.start_request("GET"sv, url, request_context.same_site_context(), {}, {}, HTTP::CacheMode::Default, HTTP::Cookie::IncludeCredentials::Yes, Requests::RequestClient::TransferLease::Yes, {}, Requests::RequestClient::CacheMissNotification::No, 0, move(key));
     VERIFY(request);
 
     bool received_headers = false;

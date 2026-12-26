@@ -10,6 +10,7 @@
 #include <LibURL/Parser.h>
 #include <LibURL/Site.h>
 #include <LibWebView/DownloadRequestContext.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 
 namespace WebView {
 
@@ -148,9 +149,9 @@ HTTP::Cookie::SameSiteContext DownloadRequestContext::same_site_context() const
 
 Optional<HTTP::NetworkIsolationKey> DownloadRequestContext::network_isolation_key() const
 {
-    if (!is_started_by_page())
-        return {};
-    return Web::Fetch::Infrastructure::determine_the_network_partition_key(*m_request);
+    if (is_started_by_page())
+        return Web::Fetch::Infrastructure::determine_the_network_partition_key(*m_request);
+    return first_party_network_isolation_key(m_request->current_url());
 }
 
 bool DownloadRequestContext::is_started_by_page() const
@@ -160,7 +161,7 @@ bool DownloadRequestContext::is_started_by_page() const
 
 bool DownloadRequestContext::may_include_credentials() const
 {
-    return !is_started_by_page() || network_isolation_key().has_value();
+    return network_isolation_key().has_value();
 }
 
 DownloadRequestContext::Saved DownloadRequestContext::save() const
@@ -171,7 +172,7 @@ DownloadRequestContext::Saved DownloadRequestContext::save() const
         .original_same_site_status = m_original_request->same_site_status(),
         .has_fixed_same_site_status = !m_request->client_snapshot() || m_request->reloaded_document_same_site_status().has_value(),
     };
-    if (auto key = network_isolation_key(); key.has_value() && !saved.same_site_context.is_top_level_navigation) {
+    if (auto key = network_isolation_key(); key.has_value() && saved.is_started_by_page && !saved.same_site_context.is_top_level_navigation) {
         saved.top_level_site = move(key->top_level_site);
         saved.frame_site = move(key->frame_site);
         saved.is_subframe_document = key->is_subframe_document;

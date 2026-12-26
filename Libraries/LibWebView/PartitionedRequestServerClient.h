@@ -9,12 +9,17 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefCounted.h>
+#include <LibHTTP/NetworkIsolationKey.h>
 #include <LibRequests/RequestClient.h>
+#include <LibURL/Forward.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/RequestServerManager.h>
 
 namespace WebView {
+
+// The key of a request that the browser itself makes: a first-party one of whichever site the URL is of.
+WEBVIEW_API Optional<HTTP::NetworkIsolationKey> first_party_network_isolation_key(URL::URL const&);
 
 // A RequestServer client bound to the sites of one network partition key, or to none.
 class WEBVIEW_API PartitionedRequestServerClient : public RefCounted<PartitionedRequestServerClient> {
