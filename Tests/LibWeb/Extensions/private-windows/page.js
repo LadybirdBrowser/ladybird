@@ -25,6 +25,12 @@ const calls = {
     createWindow: async () => (await browser.windows.create({ incognito: true })).incognito,
     windowOf: async tabId => (await browser.tabs.get(tabId)).windowId,
     move: async ({ tabId, windowId }) => (await browser.tabs.move(tabId, { windowId, index: 0 })).length,
+    download: async options => {
+        const id = await browser.downloads.download({ url: "data:,test", ...options });
+        const [item] = await browser.downloads.search({ id });
+        await browser.downloads.erase({ id });
+        return [item.incognito, item.cookieStoreId];
+    },
     openOptionsPage: async () => (await browser.runtime.openOptionsPage()) === undefined,
     remove: async tabId => (await browser.tabs.remove(tabId)) === undefined,
 };

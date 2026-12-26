@@ -431,6 +431,7 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
         ffi_extension.downloads = ExtensionDownloads::default();
     }
     ffi_extension.downloads.private_browsing_allowed = extension.private_browsing_allowed;
+    ffi_extension.downloads.has_cookies_permission = permissions.has("cookies");
     // NB: An extension that loses the sessions permission loses the session IDs that it was given.
     if !permissions.has("sessions") {
         ffi_extension.session_ids = SessionIds::default();

@@ -18,6 +18,11 @@ query ["other","firefox-private"]: {"normal":false,"private":true}
 query ["firefox-default","firefox-private"]: {"normal":true,"private":true}
 move to normal window: 0
 move to private window: 0
+download in normal with firefox-default: [false,"firefox-default"]
+download in private with firefox-private: [true,"firefox-private"]
+download in normal with firefox-private: error: Illegal to set private cookieStoreId in a non-private window
+download in private with firefox-default: error: Illegal to set non-private cookieStoreId in a private window
+download in normal with unknown: error: Illegal cookieStoreId: unknown
 open options page: true
 options page opened in a new tab: true
 deny: ""

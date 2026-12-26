@@ -92,6 +92,17 @@
             `move to private window: ${await call(allowedPage, "move", { tabId: normalTab, windowId: privateWindow })}`
         );
 
+        for (const [incognito, cookieStoreId] of [
+            [false, "firefox-default"],
+            [true, "firefox-private"],
+            [false, "firefox-private"],
+            [true, "firefox-default"],
+            [false, "unknown"],
+        ]) {
+            const result = await call(allowedPage, "download", { filename: `${uniqueID()}.txt`, incognito, cookieStoreId });
+            println(`download in ${incognito ? "private" : "normal"} with ${cookieStoreId}: ${result}`);
+        }
+
         // NB: The options page in the private tab is not the one that a page outside private windows opens.
         const optionsUrl = `moz-extension://${allowed.uuid}/options.html`;
         await call(allowedPage, "update", { tabId: privateTab, url: optionsUrl });
