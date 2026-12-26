@@ -89,6 +89,8 @@
             const found = await call(page, "search", { id: first, cookieStoreId });
             println(`search in ${cookieStoreId}: ${found.length}`);
         }
+        println(`search bad state: ${await call(page, "search", { state: "done" })}`);
+        println(`erase bad state: ${await call(page, "erase", { state: "done" })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
         println(`erase: ${JSON.stringify(await call(page, "erase", { id: first })) === JSON.stringify([first])}`);
         const erased = await nextMessage(message => message.data.event === "onErased");

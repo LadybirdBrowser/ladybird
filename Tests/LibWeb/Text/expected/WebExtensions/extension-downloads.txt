@@ -25,6 +25,8 @@ file URL: error: Access denied for URL file:///etc/passwd
 blob of the page: error: Access denied for URL
 search in firefox-default: 1
 search in firefox-private: 0
+search bad state: error: Invalid enumeration value "done" for state
+erase bad state: error: Invalid enumeration value "done" for state
 search with limit 0: 1
 erase: true
 onErased: true
