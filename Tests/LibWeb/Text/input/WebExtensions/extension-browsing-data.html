@@ -44,6 +44,8 @@
             await load();
             await run("callback");
             await load();
+            await run("remove");
+            await load();
         } finally {
             internals.setHttpMemoryCacheEnabled(previous);
             await internals.unloadExtension(id);

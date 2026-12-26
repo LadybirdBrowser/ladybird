@@ -2411,6 +2411,46 @@
         return options;
     }
 
+    function removeBrowsingDataArguments(args) {
+        const method = "browsingData.remove";
+        const options = browsingDataOptions({
+            __proto__: null,
+            ...queryObject([args[0]], method, browsingDataKeys, "options"),
+        });
+        const types = ObjectCreate(null);
+        const data = args[1];
+        if (!isPlainObject(data)) throw new TypeErrorConstructor("Incorrect argument types for browsingData.remove.");
+        const keys = checkPropertyNames(
+            data,
+            [
+                "appcache",
+                "cache",
+                "cacheStorage",
+                "cookies",
+                "downloads",
+                "fileSystems",
+                "formData",
+                "history",
+                "indexedDB",
+                "localStorage",
+                "passwords",
+                "pluginData",
+                "serverBoundCertificates",
+                "serviceWorkers",
+                "webSQL",
+            ],
+            "dataToRemove",
+            method
+        );
+        for (let i = 0; i < keys.length; ++i) {
+            const value = data[keys[i]];
+            if (value != null && typeof value !== "boolean")
+                throw new TypeErrorConstructor("Invalid browsingData type selection");
+            if (value) types[keys[i]] = true;
+        }
+        return [options, types];
+    }
+
     function dnsArguments(args) {
         const hostname = args[0];
         const flags = args[1] ?? [];
@@ -4259,6 +4299,11 @@
                     nothing
                 );
             api.browsingData = {
+                remove: browsingData(
+                    "remove",
+                    atMostArguments("browsingData.remove", 2, removeBrowsingDataArguments),
+                    nothing
+                ),
                 removeCache: removal("removeCache"),
                 removeCookies: removal("removeCookies"),
             };

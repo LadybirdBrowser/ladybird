@@ -40,6 +40,12 @@ addEventListener("message", async ({ data: command }) => {
     } else if (command === "clear") {
         await browsingData.removeCache({});
         lines.push("cleared with a promise");
+    } else if (command === "remove") {
+        if (!browsingData.remove) lines.push("missing browsingData.remove");
+        else {
+            await browsingData.remove({}, { cache: true });
+            lines.push("cleared with remove");
+        }
     } else if (command === "callback") {
         await new Promise(resolve => {
             chrome.browsingData.removeCache({ since: 0 }, () => {

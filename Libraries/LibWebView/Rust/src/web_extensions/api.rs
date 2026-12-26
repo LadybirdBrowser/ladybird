@@ -517,7 +517,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         ("runtime", "setUninstallURL") if !context.is_content_script => {
             set_uninstall_url(context.uninstall_url, &arguments)
         }
-        ("browsingData", "removeCache" | "removeCookies") => {
+        ("browsingData", "remove" | "removeCache" | "removeCookies") => {
             if context.is_content_script || !context.permissions.has("browsingData") {
                 return Answer::Error("The extension does not have the browsingData permission".to_owned());
             }
@@ -618,7 +618,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("history", "addUrl" | "deleteUrl") => Some(MAX_HISTORY_ARGUMENTS_LENGTH),
         // The options can include a list of hostnames.
-        ("browsingData", "removeCache" | "removeCookies") => Some(64 * 1024),
+        ("browsingData", "remove" | "removeCache" | "removeCookies") => Some(64 * 1024),
         ("topSites", "get") => Some(SMALL_ARGUMENTS_LENGTH),
         ("bookmarks", "create" | "update" | "move") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent" | "remove" | "removeTree") => {

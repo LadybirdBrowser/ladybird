@@ -15,12 +15,23 @@ use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID};
 use super::tabs::{optional_string, optional_strings};
 
 pub(super) fn request(function: &str, arguments: &[Value]) -> Result<Answer, String> {
-    let [Value::Object(options)] = arguments else {
-        return Err("Expected browsing data removal options".to_owned());
+    let (options, cache, cookies) = match (function, arguments) {
+        ("removeCache", [Value::Object(options)]) => (options, true, false),
+        ("removeCookies", [Value::Object(options)]) => (options, false, true),
+        ("remove", [Value::Object(options), Value::Object(selected)]) => {
+            for (name, value) in selected {
+                if !matches!(name.as_str(), "cache" | "cookies") || value != true {
+                    return Err(format!("Unsupported browsing data type: {name}"));
+                }
+            }
+            (
+                options,
+                selected.contains_key("cache"),
+                selected.contains_key("cookies"),
+            )
+        }
+        _ => return Err("Expected browsing data removal options".to_owned()),
     };
-
-    let cache = function == "removeCache";
-    let cookies = function == "removeCookies";
     let mut since = 0;
     let mut clear = true;
     for (key, value) in options {
@@ -53,7 +64,7 @@ pub(super) fn request(function: &str, arguments: &[Value]) -> Result<Answer, Str
     {
         return Err(format!("Invalid cookieStoreId: {id}"));
     }
-    if !clear || hosts.as_ref().is_some_and(Vec::is_empty) {
+    if !clear || (!cache && !cookies) || hosts.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Answer::Result("null".to_owned()));
     }
     // A WebContent process can currently only clear its entire in-memory cache.

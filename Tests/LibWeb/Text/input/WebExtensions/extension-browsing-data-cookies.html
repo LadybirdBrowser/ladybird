@@ -25,8 +25,9 @@
                 if (answer.error) throw new Error(answer.error);
                 return answer.result;
             };
-            const remove = async (options, expected = "resolved") => {
-                actor.postMessage({ call: "removeCookies", args: [options] }, "*");
+            const remove = async (options, expected = "resolved", selection) => {
+                const command = selection ? { call: "remove", args: [options, selection] } : { call: "removeCookies", args: [options] };
+                actor.postMessage(command, "*");
                 const { result } = await nextMessage(message => message.result === "resolved" || message.result === "rejected");
                 if (result !== expected) println(`unexpected ${result}, expected ${expected}`);
             };
@@ -52,6 +53,12 @@
             await remove({ hostnames: [host], originTypes: { extension: true } }, "rejected");
             await remove({ hostnames: [host], originTypes: {} });
             await remove({ hostnames: [host], originTypes: { unprotectedWeb: null } });
+            await remove({ hostnames: [host], originTypes: { extension: false } }, "resolved", { cookies: true });
+            // Reject the whole request before removing any of its supported data.
+            await remove({ hostnames: [host] }, "rejected", { cookies: true, cache: true });
+            await remove({ hostnames: [host] }, "rejected", { cookies: true, passwords: true });
+            await remove({ hostnames: [host] }, "rejected", { cookies: "yes" });
+            await remove({ hostnames: [host] }, "resolved", { cookies: false });
             await report("unchanged");
 
             await remove({
@@ -60,7 +67,7 @@
                 originTypes: { unprotectedWeb: true },
             });
             await report("after parent domain");
-            await remove({ hostnames: [host], since: 1 });
+            await remove({ hostnames: [host], since: 1 }, "resolved", { cookies: true, passwords: false });
             await report("after host");
             const removals = messages
                 .map(message => message.changed)
