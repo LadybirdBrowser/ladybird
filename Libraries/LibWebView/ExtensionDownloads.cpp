@@ -36,8 +36,10 @@ namespace WebView::ExtensionDownloads {
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/InterruptReason
 static StringView interruption_reason(FileDownloader::Download const& download)
 {
+    if (download.failed_to_save || !download.url.scheme().is_one_of("http"sv, "https"sv))
+        return "FILE_FAILED"sv;
     if (!download.http_error_status.has_value())
-        return download.url.scheme().is_one_of("http"sv, "https"sv) ? "NETWORK_FAILED"sv : "FILE_FAILED"sv;
+        return "NETWORK_FAILED"sv;
     switch (*download.http_error_status) {
     case 204:
     case 205:

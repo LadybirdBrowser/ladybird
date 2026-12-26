@@ -171,6 +171,7 @@ pub struct Download {
     pub total_size: Option<u64>,
     pub error: Option<String>,
     pub http_error_status: Option<u32>,
+    pub failed_to_save: bool,
     response_policy: DownloadResponsePolicy,
     /// Whether its private session has ended, so it is not listed anymore.
     pub is_detached: bool,
@@ -508,6 +509,7 @@ impl Downloads {
             total_size: new.total_size,
             error: None,
             http_error_status: None,
+            failed_to_save: false,
             response_policy: new.response_policy,
             is_detached,
             can_resume: false,
@@ -545,12 +547,14 @@ impl Downloads {
     /// Makes the temporary file. The download fails if that is not possible.
     fn open_transfer(&mut self, id: DownloadId) -> Option<&mut Transfer> {
         let index = self.index_of(id)?;
-        let download = &self.entries[index].download;
-        let opened = files::temporary_path(&self.entries[index].temporary_directory, &download.destination, id)
+        let entry = &mut self.entries[index];
+        let download = &mut entry.download;
+        let opened = files::temporary_path(&entry.temporary_directory, &download.destination, id)
             .and_then(|path| Ok((files::open(&path, MustBeNew::Yes)?, path)));
         let (file, temporary_path) = match opened {
             Ok(opened) => opened,
             Err(error) => {
+                download.failed_to_save = true;
                 self.fail(id, format!("Unable to save downloaded file: {error}"));
                 return None;
             }
@@ -818,6 +822,7 @@ impl Downloads {
             return;
         }
         if let Err(error) = transfer.write(segment_index, bytes) {
+            download.failed_to_save = true;
             self.fail_or_pause(id, format!("Unable to save downloaded file: {error}"));
             return;
         }
@@ -1133,6 +1138,7 @@ impl Downloads {
         // NB: Truncating leaves the file positioned wherever it was, so the next write has to seek.
         transfer.file_offset = None;
         if let Some(Err(error)) = transfer.file.as_ref().map(|file| file.set_len(0)) {
+            download.failed_to_save = true;
             self.fail(id, format!("Unable to save downloaded file: {error}"));
             return;
         }
@@ -1177,6 +1183,7 @@ impl Downloads {
         let file = match files::open(&transfer.temporary_path, MustBeNew::No) {
             Ok(file) => file,
             Err(error) => {
+                download.failed_to_save = true;
                 self.fail(id, format!("Unable to resume downloading file: {error}"));
                 return;
             }
@@ -1210,6 +1217,7 @@ impl Downloads {
         transfer.rate_sample = None;
         download.error = None;
         download.http_error_status = None;
+        download.failed_to_save = false;
         download.downloaded_size = transfer.downloaded_size();
 
         let segment_count = transfer.segments.len();
@@ -1239,6 +1247,7 @@ impl Downloads {
         download.total_size = None;
         download.error = None;
         download.http_error_status = None;
+        download.failed_to_save = false;
         download.can_resume = false;
         download.can_retry = false;
         download.bytes_per_second = None;
@@ -1355,6 +1364,7 @@ impl Downloads {
         match moved {
             Ok(destination) => download.destination = destination,
             Err(error) => {
+                download.failed_to_save = true;
                 self.fail(id, format!("Unable to save downloaded file: {error}"));
                 return;
             }

@@ -140,6 +140,7 @@ static FileDownloader::Download to_download(FFI::FfiDownload const& download)
         .total_size = to_optional(download.total_size),
         .error = download.error.data ? MUST(String::from_utf8(string_view(download.error))) : Optional<String> {},
         .http_error_status = to_optional(download.http_error_status),
+        .failed_to_save = download.failed_to_save,
         .is_detached = download.is_detached,
         .can_resume = download.can_resume,
         .can_retry = download.can_retry,
