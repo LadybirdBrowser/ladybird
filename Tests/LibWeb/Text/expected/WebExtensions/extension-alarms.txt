@@ -12,6 +12,11 @@ create() with an unknown key: Type error for parameter alarmInfo (Unexpected pro
 create() with extra arguments: Incorrect argument types for alarms.create.
 period after failed replacements: 5
 chrome callback: later, lastError: undefined
+invalid get(): TypeError
+invalid getAll(): TypeError
+invalid clear(): TypeError
+invalid clearAll(): TypeError
+after invalid calls: later, repeating
 clear(): true
 clear() again: false
 clear() of the repeating alarm: true

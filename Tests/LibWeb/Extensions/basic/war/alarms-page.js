@@ -46,6 +46,19 @@
             resolve();
         })
     );
+    for (const [method, ...args] of [
+        ["get", 42],
+        ["getAll", name],
+        ["clear", name, "other"],
+        ["clearAll", name],
+    ]) {
+        try {
+            await browser.alarms[method](...args);
+        } catch (error) {
+            report(`invalid ${method}(): ${error.name}`);
+        }
+    }
+    report(`after invalid calls: ${ownNames(await browser.alarms.getAll(null))}`);
     report(`clear(): ${await browser.alarms.clear(`${prefix}later`)}`);
     report(`clear() again: ${await browser.alarms.clear(`${prefix}later`)}`);
     report(`clear() of the repeating alarm: ${await browser.alarms.clear(`${prefix}repeating`)}`);
