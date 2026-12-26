@@ -1127,8 +1127,26 @@ impl TabAccess {
             ("create", [create_properties]) => {
                 let empty = Map::new();
                 let object = properties(create_properties, "create properties")?.unwrap_or(&empty);
-                let url = optional_string(object, "url")?;
+                let url = optional_string(object, "url")?
+                    .map(|url| self.resolve_url(url))
+                    .transpose()?;
                 let active = optional_bool(object, "active")?;
+                let pinned = optional_bool(object, "pinned")?.unwrap_or(false);
+                let discarded = optional_bool(object, "discarded")?.unwrap_or(false);
+                let title = optional_string(object, "title")?.filter(|title| !title.is_empty());
+                if discarded {
+                    if url.as_deref().is_none_or(|url| url.starts_with("about:")) {
+                        return Err(r#"Cannot create a discarded new tab or "about" urls."#.to_owned());
+                    }
+                    if active == Some(true) {
+                        return Err("Active tabs cannot be created and discarded.".to_owned());
+                    }
+                    if pinned {
+                        return Err("Pinned tabs cannot be created and discarded.".to_owned());
+                    }
+                } else if title.is_some() {
+                    return Err("Title may only be set for discarded tabs.".to_owned());
+                }
                 let opener = match object.get("openerTabId") {
                     None | Some(Value::Null) => None,
                     Some(id) => Some(find(tab_id_of(id)?)?),
@@ -1142,7 +1160,6 @@ impl TabAccess {
                 {
                     return Err(format!("Tab {} is not in window {}", opener.id, window.id));
                 }
-                let pinned = optional_bool(object, "pinned")?.unwrap_or(false);
                 let index = optional_index(object)?;
                 let store = optional_string(object, "cookieStoreId")?.filter(|id| !id.is_empty());
                 let needs_ui = pinned || index.is_some() || opener.is_some() || window.is_some();
@@ -1173,8 +1190,8 @@ impl TabAccess {
                     .filter(|_| needs_ui)
                     .and_then(|window_id| created_tab_placement(window_id, pinned, index, tabs, windows));
                 Ok(Action::Create {
-                    url: url.map(|url| self.resolve_url(url)).transpose()?,
-                    active: active.unwrap_or(true),
+                    url,
+                    active: active.unwrap_or(!discarded),
                     muted: optional_bool(object, "muted")?.unwrap_or(false),
                     source_tab,
                     opens_window: false,
