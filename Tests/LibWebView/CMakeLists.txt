@@ -195,6 +195,7 @@ if (NOT WIN32)
         TestChildFrameReports.cpp
         TestCompositorRelaunchFailure.cpp
         TestCompositorStartup.cpp
+        TestPickers.cpp
         TestCrashOverlay.cpp
         TestCrashReportSubmission.cpp
         TestExtensionCommands.cpp

@@ -229,7 +229,7 @@ endpoint HubServer
     view_show_only_compositor_layers(u64 view_id, Vector<u64> layer_ids) =|
     view_show_all_compositor_layers(u64 view_id) =|
     view_reset_compositor_layer_raster_counts(u64 view_id) =|
-    view_file_picker_closed(u64 view_id, Vector<Web::HTML::SelectedFile> selected_files) =|
+    view_file_picker_closed(u64 view_id, u64 picker_id, Vector<Web::HTML::SelectedFile> selected_files) =|
     view_save_screenshot(u64 view_id, Gfx::ShareableBitmap bitmap) =|
     view_request_selected_text(u64 view_id, u64 request_id) =|
     view_request_close_preflight(u64 view_id, u64 request_id) =|
@@ -381,8 +381,8 @@ endpoint HubServer
     view_prompt_closed(u64 view_id, Optional<Utf16String> response) =|
     // username: nothing if the user gave no credentials.
     view_authentication_closed(u64 view_id, u64 request_id, Optional<Utf16String> username, Utf16String password) =|
-    view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
-    view_date_picker_closed(u64 view_id, Optional<Utf16String> picked_value) =|
+    view_color_picker_update(u64 view_id, u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
+    view_date_picker_closed(u64 view_id, u64 picker_id, Optional<Utf16String> picked_value) =|
     view_select_dropdown_closed(u64 view_id, u64 request_id, Optional<u32> selected_item_id) =|
     view_set_marked_text_from_input_method(u64 view_id, Utf16String text) =|
     view_commit_text_from_input_method(u64 view_id, Utf16String text, i32 replacement_start, i32 replacement_length) =|
