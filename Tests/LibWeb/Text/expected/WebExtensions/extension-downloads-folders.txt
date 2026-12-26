@@ -1,0 +1,13 @@
+Save_webP/image.png: complete, Save_webP/image.png, exists: true, size: 8
+Save_webP/image.png: complete, Save_webP/image (1).png, exists: true, size: 9
+100%/My files/image.png: complete, 100_/My files/image.png, exists: true, size: 5
+My files/例.txt: complete, My files/例.txt, exists: true, size: 6
+file as directory: interrupted
+original: exists true, size 8
+a//b: error: filename must not contain illegal characters
+a/.hidden/x: error: filename must not contain illegal characters
+a/../x: error: filename must not contain back-references (..)
+a/b./c: error: filename must not contain illegal characters
+a/b /c: error: filename must not contain illegal characters
+a/con.txt/b: error: filename must not contain illegal characters
+a/c:d/b: error: filename must not contain illegal characters

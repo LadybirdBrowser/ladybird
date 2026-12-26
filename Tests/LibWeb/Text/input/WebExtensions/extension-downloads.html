@@ -4,8 +4,8 @@
 <script src="downloads-helpers.js"></script>
 <script>
     // An extension with the downloads permission saves data: and blob: URLs of its own to a file in the downloads
-    // directory, hears of their progress, and finds and erases those that ended. Names that name a directory, could
-    // leave the directory or mean something else are refused. Without the permission, the API is absent.
+    // directory, hears of their progress, and finds and erases those that ended. Names that could leave the directory or mean
+    // something else are refused. Without the permission, the API is absent.
     promiseTest(async () => {
         const server = httpTestServer();
         const { id: extensionId, call, ended, nextMessage, token, relative, search } = await loadDownloadsExtension();
@@ -39,7 +39,7 @@
         const first = await save("downloadBlob", { text: "blob bytes", type: "Text/CSV; charset=utf-8", filename: `${token}-blob.txt` }, "blob bytes");
         const second = await save("downloadBlob", { text: "more blob bytes", filename: `${token}-blob.txt` }, "more blob bytes");
 
-        for (const filename of ["a/b.txt", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
+        for (const filename of ["a/", "../x", "/abs", "a/../../b", "con.txt", "a\u0001b", ".hidden", "a:b", "ab:c", "x\\y"])
             println(`${JSON.stringify(filename)}: ${await call("download", { url: "data:,x", filename })}`);
         println(`overwrite: ${await call("download", { url: "data:,x", filename: `${token}-o.txt`, conflictAction: "overwrite" })}`);
         println(`file URL: ${await call("download", { url: "file:///etc/passwd" })}`);

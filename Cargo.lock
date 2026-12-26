@@ -2652,6 +2652,7 @@ dependencies = [
  "liburl_rust",
  "libwebcommon_rust",
  "rustc-demangle",
+ "rustix",
  "serde_json",
  "windows 0.62.2",
 ]

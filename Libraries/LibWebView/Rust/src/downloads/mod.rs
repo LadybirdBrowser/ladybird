@@ -139,6 +139,8 @@ pub struct Session {
 pub struct NewDownload {
     pub url: Url,
     pub destination: PathBuf,
+    /// The downloads directory, if the destination has subdirectories supplied by an extension.
+    pub temporary_directory: Option<PathBuf>,
     pub is_private: bool,
     /// Private downloads that belong to no window have none.
     pub private_session: Option<Session>,
@@ -390,6 +392,8 @@ struct Retry {
 
 struct Entry {
     download: Download,
+    /// The directory of the partial file, also on retry.
+    temporary_directory: PathBuf,
     /// Stays for a turn of the event loop once the download has ended.
     transfer: Option<Transfer>,
     retry: Option<Retry>,
@@ -513,6 +517,9 @@ impl Downloads {
             self.actions.push_back(Action::Added(download.clone()));
         }
         self.entries.push(Entry {
+            temporary_directory: new
+                .temporary_directory
+                .unwrap_or_else(|| files::directory_of(&download.destination).to_owned()),
             download,
             transfer: None,
             retry,
@@ -536,7 +543,7 @@ impl Downloads {
     fn open_transfer(&mut self, id: DownloadId) -> Option<&mut Transfer> {
         let index = self.index_of(id)?;
         let download = &self.entries[index].download;
-        let opened = files::temporary_path(&download.destination, id)
+        let opened = files::temporary_path(&self.entries[index].temporary_directory, &download.destination, id)
             .and_then(|path| Ok((files::open(&path, MustBeNew::Yes)?, path)));
         let (file, temporary_path) = match opened {
             Ok(opened) => opened,

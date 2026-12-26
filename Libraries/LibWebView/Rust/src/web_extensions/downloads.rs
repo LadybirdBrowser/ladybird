@@ -138,13 +138,9 @@ pub fn file_name(filename: &str) -> Result<String, String> {
     if filename.split(['/', '\\']).any(|component| component == "..") {
         return Err("filename must not contain back-references (..)".to_owned());
     }
-    // FIXME: Create the directories that a name may have, as other browsers do.
-    if filename.contains(['/', '\\']) {
-        return Err("Directories are not supported".to_owned());
-    }
     // NB: Other browsers take '%' as '_', as it is common in names that extensions give.
     let filename = filename.replace('%', "_");
-    if !is_valid_component(&filename) {
+    if !filename.split('/').all(is_valid_component) {
         return Err("filename must not contain illegal characters".to_owned());
     }
     Ok(filename)
@@ -855,6 +851,9 @@ mod tests {
     fn file_names() {
         let accepted: &[(&str, &str)] = &[
             ("page.html", "page.html"),
+            ("folder/page.html", "folder/page.html"),
+            ("a/b/c.txt", "a/b/c.txt"),
+            ("100%/x%.txt", "100_/x_.txt"),
             ("100%.txt", "100_.txt"),
             ("name with spaces.html", "name with spaces.html"),
             ("Ünïcode ページ.html", "Ünïcode ページ.html"),
@@ -875,12 +874,10 @@ mod tests {
             ("../x", "filename must not contain back-references (..)"),
             ("a/../../b", "filename must not contain back-references (..)"),
             ("a\\..", "filename must not contain back-references (..)"),
-            ("folder/page.html", "Directories are not supported"),
-            ("a/b/c.txt", "Directories are not supported"),
-            ("a\\b", "Directories are not supported"),
-            ("a//b", "Directories are not supported"),
-            ("a/", "Directories are not supported"),
-            ("./a", "Directories are not supported"),
+            ("a\\b", "filename must not contain illegal characters"),
+            ("a//b", "filename must not contain illegal characters"),
+            ("a/", "filename must not contain illegal characters"),
+            ("./a", "filename must not contain illegal characters"),
             (".hidden", "filename must not contain illegal characters"),
             ("trailing.", "filename must not contain illegal characters"),
             ("trailing ", "filename must not contain illegal characters"),
@@ -1008,8 +1005,8 @@ mod tests {
                 "filename must not contain back-references (..)",
             ),
             (
-                json!({ "url": "data:,x", "filename": "a/b" }),
-                "Directories are not supported",
+                json!({ "url": "data:,x", "filename": "a/.hidden/b" }),
+                "filename must not contain illegal characters",
             ),
             (json!({ "filename": "x" }), "The url is missing"),
         ] {
