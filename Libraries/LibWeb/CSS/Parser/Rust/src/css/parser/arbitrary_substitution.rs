@@ -375,21 +375,24 @@ fn names_a_custom_property(values: &[ComponentValue]) -> bool {
 // https://drafts.csswg.org/css-env-1/#env-function
 // env() = env( <custom-ident> <integer [0,inf]>*, <declaration-value>? )
 // INTEROP: Chromium, Firefox and WebKit accept any identifier as the name, including CSS-wide keywords and default.
-fn names_an_environment_variable(values: &[ComponentValue]) -> bool {
-    let mut parts = first_argument(values).iter().filter(|value| !value.is_whitespace());
-    if parts.next().and_then(ComponentValue::ident).is_none() {
-        return false;
-    }
-    parts.all(|value| {
-        matches!(
-            value.kind,
-            ComponentKind::Token(ParserTokenKind::Number {
-                value,
-                number_type: crate::css::css_tokenizer::CssNumberType::Integer
-                    | crate::css::css_tokenizer::CssNumberType::IntegerWithExplicitSign,
-            }) if value >= 0.0
-        )
-    })
+pub fn parse_environment_variable_name(values: &[ComponentValue]) -> Option<(&[u16], &[ComponentValue])> {
+    let (name, indices) = values.split_first()?;
+    let name = name.ident()?;
+    let indices = trim_whitespace(indices);
+    indices
+        .iter()
+        .filter(|value| !value.is_whitespace())
+        .all(|value| {
+            matches!(
+                value.kind,
+                ComponentKind::Token(ParserTokenKind::Number {
+                    value,
+                    number_type: crate::css::css_tokenizer::CssNumberType::Integer
+                        | crate::css::css_tokenizer::CssNumberType::IntegerWithExplicitSign,
+                }) if value >= 0.0
+            )
+        })
+        .then_some((name, indices))
 }
 
 pub fn arguments_are_valid(function: ArbitrarySubstitutionFunction, values: &[ComponentValue]) -> bool {
@@ -403,7 +406,7 @@ pub fn arguments_are_valid(function: ArbitrarySubstitutionFunction, values: &[Co
         ArbitrarySubstitutionFunction::Env => {
             parse_declaration_value_then_optional_declaration_value(values, &mut position, EndToken::Comma)
                 && position == values.len()
-                && names_an_environment_variable(values)
+                && parse_environment_variable_name(first_argument(values)).is_some()
         }
         // https://drafts.csswg.org/css-values-5/#ident
         // <ident-args> = ident( <declaration-value> )

@@ -1,0 +1,7 @@
+env(viewport-segment-width 9 9): none
+env(viewport-segment-width 9 9, 20px): 20px
+env(viewport-segment-height 9 9, var(--fallback)): 17px
+env(viewport-segment-width 9 9, env(unknown, 12px)): 12px
+env(viewport-segment-left 9, 25px): 25px
+env(safe-area-inset-top 1, 30px): 30px
+env(unknown 9 9, 40px): 40px
