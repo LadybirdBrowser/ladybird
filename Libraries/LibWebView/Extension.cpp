@@ -603,8 +603,8 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         case FFI::FfiAnswerKind::DetectLanguage:
             answer.kind = ExtensionAPIAnswer::Kind::DetectLanguage;
             break;
-        case FFI::FfiAnswerKind::ClearCache:
-            answer.kind = ExtensionAPIAnswer::Kind::ClearCache;
+        case FFI::FfiAnswerKind::RemoveBrowsingData:
+            answer.kind = ExtensionAPIAnswer::Kind::RemoveBrowsingData;
             break;
         case FFI::FfiAnswerKind::Notification:
             answer.kind = ExtensionAPIAnswer::Kind::Notification;

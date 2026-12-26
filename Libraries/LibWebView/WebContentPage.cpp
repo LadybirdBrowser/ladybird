@@ -2032,7 +2032,15 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::DetectLanguage:
         detect_extension_text_language(answer.value, move(reply));
         break;
-    case ExtensionAPIAnswer::Kind::ClearCache: {
+    case ExtensionAPIAnswer::Kind::RemoveBrowsingData: {
+        auto removal = MUST(JsonValue::from_string(answer.value));
+        auto const& data = removal.as_object();
+        if (data.get_bool("cookies"sv).value())
+            ExtensionCookies::clear(*extension, data);
+        if (!data.get_bool("cache"sv).value()) {
+            reply({}, {});
+            break;
+        }
         Application::ClearBrowsingDataOptions options {
             .delete_cached_files = Application::ClearBrowsingDataOptions::Delete::Yes,
             .include_private_data = extension->may_run_in(IsPrivate::Yes),
@@ -2175,7 +2183,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, reply, answer.port_id);
         break;
     case ExtensionAPIAnswer::Kind::Notification:
-    case ExtensionAPIAnswer::Kind::ClearCache:
+    case ExtensionAPIAnswer::Kind::RemoveBrowsingData:
     case ExtensionAPIAnswer::Kind::Reload:
     case ExtensionAPIAnswer::Kind::LaunchWebAuthFlow:
     case ExtensionAPIAnswer::Kind::ResolveHost:

@@ -193,8 +193,8 @@ pub enum Answer {
     ResolveHost(String),
     /// i18n.detectLanguage(): the browser asks the platform for the language of the text.
     DetectLanguage(String),
-    /// Clear the HTTP caches and resolve when the request servers have answered.
-    ClearCache,
+    /// Clear the requested browsing data, after validating every filter.
+    RemoveBrowsingData(String),
     /// notifications: the browser manages notifications with the platform backend.
     Notification(String),
     LaunchWebAuthFlow(String),
@@ -245,42 +245,6 @@ pub struct Context<'a> {
     pub uninstall_url: Option<&'a mut Option<String>>,
     /// The directories with the manifests of native messaging hosts, for runtime.connectNative().
     pub native_messaging_directories: &'a [PathBuf],
-}
-
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCache
-fn remove_cache(arguments: &[Value]) -> Result<Answer, String> {
-    let [Value::Object(options)] = arguments else {
-        return Err("Expected cache removal options".to_owned());
-    };
-
-    // Never broaden a request for a subset of the cache to clearing all of it. In particular,
-    // a WebContent process can currently only clear its entire in-memory cache.
-    let mut clear = true;
-    for (key, value) in options {
-        match (key.as_str(), value) {
-            ("since" | "cookieStoreId" | "hostnames" | "originTypes", Value::Null) => {}
-            ("since", value) if value.as_u64() == Some(0) => {}
-            ("hostnames", Value::Array(hostnames)) if hostnames.is_empty() => clear = false,
-            ("originTypes", Value::Object(types)) => {
-                // With no originTypes filter, ordinary sites are selected by default.
-                // With a filter, only clear the data of explicitly selected types.
-                clear &= types.get("unprotectedWeb").and_then(Value::as_bool) == Some(true);
-                for (name, enabled) in types {
-                    match (name.as_str(), enabled) {
-                        ("unprotectedWeb", Value::Bool(_) | Value::Null)
-                        | ("extension" | "protectedWeb", Value::Bool(false) | Value::Null) => {}
-                        _ => return Err(format!("Unsupported origin type: {name}")),
-                    }
-                }
-            }
-            _ => return Err(format!("Cannot clear the cache with '{key}'")),
-        }
-    }
-    Ok(if clear {
-        Answer::ClearCache
-    } else {
-        Answer::Result("null".to_owned())
-    })
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
@@ -553,11 +517,11 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         ("runtime", "setUninstallURL") if !context.is_content_script => {
             set_uninstall_url(context.uninstall_url, &arguments)
         }
-        ("browsingData", "removeCache") => {
+        ("browsingData", "removeCache" | "removeCookies") => {
             if context.is_content_script || !context.permissions.has("browsingData") {
                 return Answer::Error("The extension does not have the browsingData permission".to_owned());
             }
-            remove_cache(&arguments)
+            super::browsing_data::request(function, &arguments)
         }
         ("notifications", _) => {
             if context.is_content_script || !context.permissions.has("notifications") {
@@ -653,7 +617,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: JSON writes a character of the text in at most six bytes.
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("history", "addUrl" | "deleteUrl") => Some(MAX_HISTORY_ARGUMENTS_LENGTH),
-        ("browsingData", "removeCache") => Some(SMALL_ARGUMENTS_LENGTH),
+        // The options can include a list of hostnames.
+        ("browsingData", "removeCache" | "removeCookies") => Some(64 * 1024),
         ("topSites", "get") => Some(SMALL_ARGUMENTS_LENGTH),
         ("bookmarks", "create" | "update" | "move") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent" | "remove" | "removeTree") => {

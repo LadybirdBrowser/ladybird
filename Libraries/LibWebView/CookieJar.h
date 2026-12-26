@@ -87,6 +87,7 @@ public:
     void expire_cookies_with_time_offset(AK::Duration);
     void delete_all_cookies(URL::URL const&);
     void expire_cookies_accessed_since(UnixDateTime since);
+    void expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
     // Calls the function with each cookie that the jar takes or removes.
@@ -112,7 +113,7 @@ private:
         size_t size() const { return m_cookies.size(); }
 
         UnixDateTime purge_expired_cookies(Optional<AK::Duration> offset = {});
-        void expire_and_purge_cookies_accessed_since(UnixDateTime since);
+        void expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches);
 
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 

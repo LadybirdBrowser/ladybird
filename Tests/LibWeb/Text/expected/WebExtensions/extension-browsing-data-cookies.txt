@@ -1,0 +1,5 @@
+before: domain, host, root
+unchanged: domain, host, root
+after parent domain: host
+after host: none
+removals: domain explicit, host explicit, root explicit

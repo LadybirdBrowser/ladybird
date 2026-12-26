@@ -3,6 +3,14 @@ addEventListener("message", async ({ data: command }) => {
     const lines = [];
     if (!browsingData) {
         lines.push("missing browsingData");
+    } else if (command.call) {
+        try {
+            await browsingData[command.call](...command.args);
+            parent.postMessage({ result: "resolved" }, "*");
+        } catch (error) {
+            parent.postMessage({ result: "rejected" }, "*");
+        }
+        return;
     } else if (command === "filtered") {
         const refuse = async (...args) => {
             try {

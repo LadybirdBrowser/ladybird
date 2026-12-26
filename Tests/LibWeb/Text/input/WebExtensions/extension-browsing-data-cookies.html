@@ -1,0 +1,76 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // The extension clearing cookies has browsingData alone. A second extension with the cookies
+    // and host permissions sees what remains, and hears about each removal.
+    promiseTest(async () => {
+        const { messages, nextMessage } = messageQueue();
+        const reader = JSON.parse(await internals.loadTestExtension("cookies"));
+        const eraser = JSON.parse(await internals.loadTestExtension("browsing-data"));
+        const frame = async (extension, path) => {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${extension.uuid}/${path}.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            return iframe.contentWindow;
+        };
+        try {
+            const observer = await frame(reader, "cookies-page");
+            const actor = await frame(eraser, "page");
+            const cookies = async (call, details) => {
+                const id = uniqueID();
+                observer.postMessage({ id, call, details, extra: [] }, "*");
+                const answer = await nextMessage(message => message.id === id);
+                if (answer.error) throw new Error(answer.error);
+                return answer.result;
+            };
+            const remove = async (options, expected = "resolved") => {
+                actor.postMessage({ call: "removeCookies", args: [options] }, "*");
+                const { result } = await nextMessage(message => message.result === "resolved" || message.result === "rejected");
+                if (result !== expected) println(`unexpected ${result}, expected ${expected}`);
+            };
+            const domain = `data-${uniqueID()}.shared.localhost`;
+            const host = `store.${domain}`;
+            const root = `http://${domain}/`;
+            const url = `http://${host}/`;
+            const report = async label => {
+                const items = await cookies("getAll", { domain });
+                println(`${label}: ${items.map(c => c.name).sort().join(", ") || "none"}`);
+            };
+
+            await cookies("set", { url: root, name: "root", value: "one", httpOnly: true });
+            await cookies("set", { url, name: "host", value: "two" });
+            await cookies("set", { url, name: "domain", domain, value: "three" });
+            await report("before");
+
+            await remove({ hostnames: [] });
+            await remove({ hostnames: [domain], since: Date.now() + 60000 });
+            await remove({ hostnames: [host], cookieStoreId: "firefox-private" });
+            await remove({ hostnames: [domain], cookieStoreId: "unknown" }, "rejected");
+            await remove({ hostnames: [host, ""] }, "rejected");
+            await remove({ hostnames: [host], originTypes: { extension: true } }, "rejected");
+            await remove({ hostnames: [host], originTypes: {} });
+            await remove({ hostnames: [host], originTypes: { unprotectedWeb: null } });
+            await report("unchanged");
+
+            await remove({
+                hostnames: [domain],
+                cookieStoreId: "firefox-default",
+                originTypes: { unprotectedWeb: true },
+            });
+            await report("after parent domain");
+            await remove({ hostnames: [host], since: 1 });
+            await report("after host");
+            const removals = messages
+                .map(message => message.changed)
+                .filter(change => change?.removed && [host, domain].includes(change.cookie.domain.replace(/^\./, "")))
+                .map(({ cookie, cause }) => `${cookie.name} ${cause}`)
+                .sort();
+            println(`removals: ${removals.join(", ")}`);
+        } finally {
+            await internals.unloadExtension(eraser.id);
+            await internals.unloadExtension(reader.id);
+        }
+    });
+</script>

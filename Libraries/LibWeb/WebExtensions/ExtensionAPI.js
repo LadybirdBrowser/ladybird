@@ -2392,6 +2392,10 @@
         if (hostnames != null) {
             if (!ArrayIsArray(hostnames)) throw new TypeErrorConstructor(invalid);
             options.hostnames = checkedStrings(hostnames, invalid);
+            for (let i = 0; i < options.hostnames.length; ++i) {
+                const hostname = options.hostnames[i];
+                if (new URLConstructor(`http://${hostname}`).host !== hostname) throw new TypeErrorConstructor(invalid);
+            }
         }
         if (originTypes != null) {
             if (!isPlainObject(originTypes)) throw new TypeErrorConstructor(invalid);
@@ -4245,14 +4249,18 @@
                 onErased: onDownloadErased.event,
             };
         }
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCache
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData
         if (hasPermission("browsingData")) {
-            api.browsingData = {
-                removeCache: hubFunctions("browsingData")(
-                    "removeCache",
-                    objectArgument("browsingData.removeCache", browsingDataKeys, "options", browsingDataOptions),
+            const browsingData = hubFunctions("browsingData");
+            const removal = name =>
+                browsingData(
+                    name,
+                    objectArgument(`browsingData.${name}`, browsingDataKeys, "options", browsingDataOptions),
                     nothing
-                ),
+                );
+            api.browsingData = {
+                removeCache: removal("removeCache"),
+                removeCookies: removal("removeCookies"),
             };
         }
 

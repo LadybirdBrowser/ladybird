@@ -674,7 +674,12 @@ void CookieJar::delete_all_cookies(URL::URL const& url)
 
 void CookieJar::expire_cookies_accessed_since(UnixDateTime since)
 {
-    m_transient_storage.expire_and_purge_cookies_accessed_since(since);
+    expire_cookies_matching([&](auto const& cookie) { return cookie.last_access_time >= since; });
+}
+
+void CookieJar::expire_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches)
+{
+    m_transient_storage.expire_and_purge_cookies_matching(matches);
 }
 
 Requests::CacheSizes CookieJar::estimate_storage_size_accessed_since(UnixDateTime since) const
@@ -841,10 +846,10 @@ UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Dur
     return now;
 }
 
-void CookieJar::TransientStorage::expire_and_purge_cookies_accessed_since(UnixDateTime since)
+void CookieJar::TransientStorage::expire_and_purge_cookies_matching(Function<bool(HTTP::Cookie::Cookie const&)> const& matches)
 {
     for (auto& [key, value] : m_cookies) {
-        if (value.last_access_time >= since) {
+        if (matches(value)) {
             if (m_on_cookie_change && value.expiry_time != UnixDateTime::earliest())
                 m_on_cookie_change(value, { .removed = true, .cause = CookieChange::Cause::Explicit });
             // NB: Expire the cookie in place, as inserting into m_cookies while iterating over it may rehash the table.

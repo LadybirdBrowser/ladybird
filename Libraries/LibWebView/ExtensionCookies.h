@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/JsonObject.h>
 #include <AK/StringView.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -17,6 +18,9 @@
 // LibWebView/Rust/src/web_extensions/cookies.rs.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
 namespace WebView::ExtensionCookies {
+
+// browsingData can clear cookies of the selected hosts without reading them.
+void clear(Extension const&, JsonObject const& options);
 
 void handle_request(WebContentPage&, Extension const&, ExtensionAPIReply reply, StringView function_name, StringView arguments_json);
 
