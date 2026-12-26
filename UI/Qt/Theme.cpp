@@ -99,7 +99,7 @@ static ChromeColors const dark_chrome {
     .toolbar = rgb(0x2e2e31),
     .sidebar = rgb(0x2e2e31),
     .field = rgba(255, 255, 255, 0.08),
-    .field_focused = rgb(0x3a3a3e),
+    .field_focused = rgb(0x2e2e31),
     .text = rgb(0xf2f2f5),
     .muted = rgb(0xacacb4),
     .icon = rgb(0xdcdce1),
@@ -121,7 +121,7 @@ static ChromeColors const private_chrome {
     .toolbar = rgb(0x2f2347),
     .sidebar = rgb(0x2f2347),
     .field = rgba(255, 255, 255, 0.09),
-    .field_focused = rgb(0x3b2e55),
+    .field_focused = rgb(0x2f2347),
     .text = rgb(0xf3f0fa),
     .muted = rgb(0xb3aac4),
     .icon = rgb(0xe2dcef),
@@ -222,7 +222,7 @@ static PanelColors const dark_panel {
 };
 
 static PanelColors const private_panel {
-    .surface = private_chrome.field_focused,
+    .surface = rgb(0x3b2e55),
     .text = private_chrome.text,
     .body = private_chrome.icon,
     .muted = private_chrome.muted,
@@ -377,8 +377,29 @@ void set_color_theme(WebView::ColorTheme theme)
 // NB: With increased contrast, the chrome stays neutral whatever the color theme.
 ChromeColors const& chrome()
 {
-    if (has_increased_contrast())
+    if (has_increased_contrast()) {
+#if defined(AK_OS_MACOS)
         return is_dark() ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
+#else
+        // A system contrast theme supplies its own surface and foreground colors.
+        auto palette = QGuiApplication::palette();
+        static QPalette previous_palette;
+        static ChromeColors colors;
+        if (colors.toolbar.isValid() && previous_palette == palette)
+            return colors;
+        previous_palette = palette;
+        colors = palette.color(QPalette::Window).lightness() < 128 ? dark_increased_contrast_chrome : light_increased_contrast_chrome;
+        colors.strip = colors.sidebar = palette.color(QPalette::Window);
+        colors.toolbar = palette.color(QPalette::Button);
+        colors.field = colors.field_focused = palette.color(QPalette::Base);
+        colors.text = palette.color(QPalette::Text);
+        colors.muted = palette.color(QPalette::WindowText);
+        colors.icon = palette.color(QPalette::ButtonText);
+        colors.disabled = palette.color(QPalette::Disabled, QPalette::ButtonText);
+        colors.divider = colors.active_tab_edge = colors.field_edge = colors.separator = colors.muted;
+        return colors;
+#endif
+    }
     return is_dark() ? s_dark_chrome : s_light_chrome;
 }
 
@@ -407,7 +428,13 @@ bool is_private(QPalette const& palette)
 
 ChromeColors const& chrome(QPalette const& palette)
 {
-    return is_private(palette) ? private_chrome : chrome();
+    if (!is_private(palette))
+        return chrome();
+#if defined(AK_OS_MACOS)
+    return has_increased_contrast() ? dark_increased_contrast_chrome : private_chrome;
+#else
+    return has_increased_contrast() ? chrome() : private_chrome;
+#endif
 }
 
 ChromeColors const& chrome(QWidget const& widget)

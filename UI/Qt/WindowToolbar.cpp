@@ -8,6 +8,7 @@
  */
 
 #include <AK/AnyOf.h>
+#include <AK/Array.h>
 #include <AK/GenericShorthands.h>
 #include <AK/kmalloc.h>
 #include <LibURL/InternalURLs.h>
@@ -57,6 +58,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QPointer>
 #include <QProgressBar>
@@ -764,6 +766,50 @@ static constexpr int FIELD_PANEL_DIVIDER_INSET = 8;
 static constexpr int FIELD_PANEL_LIST_VERTICAL_PADDING = 6;
 static constexpr int FIELD_PANEL_LIST_HORIZONTAL_PADDING = 3;
 
+// The field panel is a separate surface. Continue the toolbar gradient through it in toolbar coordinates.
+static QLinearGradient toolbar_gradient(WindowToolbar const& toolbar, int top)
+{
+    auto palette = Theme::chrome_palette(toolbar);
+    auto dark = Theme::is_dark(palette);
+    QLinearGradient gradient(0, top + 0.5, 0, top + toolbar.height() - TOOLBAR_BOTTOM_LINE_HEIGHT - 0.5);
+    gradient.setColorAt(0, ChromeStyle::horizontal_toolbar_top(palette));
+    gradient.setColorAt(1, ChromeStyle::mix(Theme::chrome(palette).toolbar, dark ? Qt::white : Qt::black, dark ? 0.03 : 0.04));
+    return gradient;
+}
+
+void WindowToolbar::paintEvent(QPaintEvent*)
+{
+    if (property("verticalTabs").toBool() || Theme::has_increased_contrast())
+        return;
+    QPainter painter(this);
+    painter.fillRect(rect().adjusted(0, 0, 0, -TOOLBAR_BOTTOM_LINE_HEIGHT), toolbar_gradient(*this, 0));
+}
+
+static void paint_recessed_field(QPainter& painter, QRectF const& field, bool dark, bool hovered)
+{
+    constexpr auto radius = ChromeStyle::LOCATION_EDIT_CORNER_RADIUS;
+    QPainterPath shape;
+    shape.addRoundedRect(field, radius, radius);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillPath(shape.translated(0, 1).subtracted(shape), QColor(255, 255, 255, dark ? 33 : 255));
+
+    auto fill = QColor(Qt::black);
+    fill.setAlphaF((dark ? 0.38 : 0.08) + (hovered ? 0.03 : 0));
+    painter.fillPath(shape, fill);
+
+    // Blur the inside edge with nested rounded cutouts, centered 1.5 px below the field.
+    painter.setClipPath(shape);
+    auto shadow = dark ? QColor(7, 7, 9) : QColor(23, 25, 36);
+    constexpr Array<double, 7> weights { 0.04, 0.11, 0.22, 0.26, 0.22, 0.11, 0.04 };
+    for (int i = -3; i <= 3; ++i) {
+        QPainterPath layer;
+        layer.addRect(field.adjusted(-5, -5, 5, 5));
+        layer.addRoundedRect(field.translated(0, 1.5).adjusted(i, i, -i, -i), radius - i, radius - i);
+        shadow.setAlphaF((dark ? 0.25 : 0.07) * weights[i + 3]);
+        painter.fillPath(layer, shadow);
+    }
+}
+
 // The address field floats over its place in the toolbar, in a panel that stacks above the page and the sidebar, so that
 // it can grow over the page while the field keeps the keyboard focus. On macOS, the panel is a native child of the
 // window. On Windows, it is shown in a layer of the window's composition tree. Elsewhere, the page steps aside while the
@@ -772,8 +818,9 @@ class FieldPanel final : public QWidget {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit FieldPanel(QWidget& window)
-        : QWidget(&window)
+    explicit FieldPanel(WindowToolbar& toolbar)
+        : QWidget(toolbar.window())
+        , m_toolbar(toolbar)
     {
         setObjectName("LadybirdFieldPanel");
 #if defined(AK_OS_MACOS)
@@ -841,7 +888,16 @@ private:
         // At rest, the panel is the toolbar or the sidebar under the field.
         auto const& chrome = Theme::chrome(*this);
         if (!m_expanded) {
-            painter.fillRect(rect(), m_in_sidebar ? chrome.sidebar : chrome.toolbar);
+            if (m_toolbar.property("verticalTabs").toBool() || Theme::has_increased_contrast()) {
+                painter.fillRect(rect(), m_in_sidebar ? chrome.sidebar : chrome.toolbar);
+                return;
+            }
+            auto top = m_toolbar.mapTo(window(), QPoint()).y() - y();
+            painter.fillRect(rect(), toolbar_gradient(m_toolbar, top));
+            if (auto* edit = m_toolbar.m_location_edit.data(); edit && !edit->hasFocus()) {
+                QRectF field(edit->mapTo(this, QPoint()), edit->size());
+                paint_recessed_field(painter, field, Theme::is_dark(*this), edit->property("fieldHovered").toBool());
+            }
             return;
         }
 #if defined(AK_OS_MACOS)
@@ -859,6 +915,7 @@ private:
             painter.fillRect(QRect(FIELD_PANEL_DIVIDER_INSET, m_suggestions_area->y(), width() - (2 * FIELD_PANEL_DIVIDER_INSET), 1), Theme::panel(*this).separator_soft);
     }
 
+    WindowToolbar& m_toolbar;
     bool m_expanded { false };
     bool m_in_sidebar { false };
     QPointer<QWidget> m_shadow;
@@ -1665,7 +1722,7 @@ void WindowToolbar::host_field_in_panel()
 
 void WindowToolbar::create_field_panel()
 {
-    m_field_panel = new FieldPanel(*window());
+    m_field_panel = new FieldPanel(*this);
     m_field_panel->setStyleSheet(styleSheet());
     m_field_panel->installEventFilter(this);
     auto* panel_layout = new QVBoxLayout(m_field_panel);
@@ -1786,6 +1843,9 @@ bool WindowToolbar::eventFilter(QObject* watched, QEvent* event)
             m_location_edit->clearFocus();
         return false;
     }
+
+    if (watched == m_location_edit && m_field_panel && first_is_one_of(type, QEvent::FocusIn, QEvent::FocusOut, QEvent::DynamicPropertyChange))
+        m_field_panel->update();
 
     if (watched == m_location_edit && type == QEvent::DynamicPropertyChange) {
         if (static_cast<QDynamicPropertyChangeEvent*>(event)->propertyName() == "autocompleteOpen")
@@ -1967,6 +2027,7 @@ void WindowToolbar::show_location_edit(LocationEdit* location_edit)
     }
     m_location_edit = location_edit;
     if (location_edit) {
+        update_location_edit_background();
         location_edit->set_shows_host_only(m_arrangement == ToolbarArrangement::Sidebar);
         location_edit->set_suggestions_host(m_suggestions_area);
         QObject::connect(location_edit, &LocationEdit::editing_location_changed, this, &WindowToolbar::update_field_panel, Qt::UniqueConnection);
@@ -2113,10 +2174,23 @@ void WindowToolbar::update_window_control_icons()
     m_close_window_button->setIcon(create_chrome_icon(ChromeIcon::WindowClose, Theme::chrome_palette(*this)));
 }
 
+void WindowToolbar::update_location_edit_background()
+{
+    if (m_field_panel)
+        m_field_panel->update();
+    auto tabs_on_top = !property("verticalTabs").toBool();
+    if (!m_location_edit || m_location_edit->property("tabsOnTop").toBool() == tabs_on_top)
+        return;
+    m_location_edit->setProperty("tabsOnTop", tabs_on_top);
+    m_location_edit->style()->unpolish(m_location_edit);
+    m_location_edit->style()->polish(m_location_edit);
+}
+
 void WindowToolbar::set_vertical_tabs_enabled(bool enabled)
 {
     // The page's separator supplies the bottom border, leaving the toolbar open above the sidebar.
     setProperty("verticalTabs", enabled);
+    update_location_edit_background();
     style()->unpolish(this);
     style()->polish(this);
     update();
