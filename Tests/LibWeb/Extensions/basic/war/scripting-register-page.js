@@ -56,6 +56,9 @@ addEventListener("message", async event => {
         `unregister of none: ${await describe(browser.scripting.unregisterContentScripts({ ids: [`${scriptId}-6`] }))}`
     );
     for (const [description, method, ...args] of [
+        ["unknown key", "registerContentScripts", [{ ...script, id: `${scriptId}-bad`, match: script.matches }]],
+        ["unknown key", "updateContentScripts", [{ id: scriptId, runAT: "document_start", allFrames: true }]],
+        ["extra argument", "updateContentScripts", [{ id: scriptId, runAt: "document_start" }], []],
         ["unknown key", "getRegisteredContentScripts", { id: scriptId }],
         ["invalid ID", "unregisterContentScripts", { ids: [42] }],
         ["unknown key", "unregisterContentScripts", { id: scriptId }],
@@ -69,8 +72,10 @@ addEventListener("message", async event => {
         }
     }
     await browser.scripting.unregisterContentScripts({ ids: [] });
-    const stillRegistered = await browser.scripting.getRegisteredContentScripts({ ids: [scriptId] });
+    const stillRegistered = await browser.scripting.getRegisteredContentScripts({ ids: [scriptId, `${scriptId}-bad`] });
     lines.push(`after bad and empty filters: ${stillRegistered.length}`);
+    const [remaining] = stillRegistered;
+    lines.push(`unchanged: runAt ${remaining.runAt}, allFrames ${remaining.allFrames}`);
     lines.push(`unregister: ${await describe(browser.scripting.unregisterContentScripts({ ids: [scriptId] }))}`);
     lines.push(
         `get after unregister: ${await describe(browser.scripting.getRegisteredContentScripts({ ids: [scriptId] }))}`
