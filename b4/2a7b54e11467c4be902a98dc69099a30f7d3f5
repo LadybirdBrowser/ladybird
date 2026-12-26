@@ -1,0 +1,12 @@
+When a worker ends, Ladybird releases what the worker’s unfinished
+fetches load their network requests through, before it destroys the
+worker’s heap. Blink ends a worker’s loads before its heap goes, too:
+Its WorkerOrWorkletGlobalScope::Dispose() calls StopFetching() and
+ClearContext() on each of the worker’s ResourceFetchers. WebKit’s
+WorkerOrWorkletGlobalScope::prepareForDestruction() stops the worker’s
+active DOM objects, with a comment that what refers to the JS heap
+would dangle once the heap is destroyed. And in Gecko, a worker that
+is canceled while its script loads has the load canceled on the main
+thread, in ScriptLoaderRunnable::CancelMainThreadWithBindingAborted().
+All of that comes from reading the engines’ source, not from running
+them: A page can’t observe any of it.
