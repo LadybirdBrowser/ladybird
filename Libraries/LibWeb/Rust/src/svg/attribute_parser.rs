@@ -287,8 +287,11 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
         parser.parse_whitespace();
         if parser.current_ascii() == Some(b',') {
             parser.consume();
+            parser.parse_whitespace();
+            if parser.done() {
+                return None;
+            }
         }
-        parser.parse_whitespace();
     }
     Some(transforms)
 }

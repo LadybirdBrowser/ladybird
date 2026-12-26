@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg><g id="group"></g></svg>
+<script>
+    test(() => {
+        for (const value of ["scale(2),", "scale(2),  ", "translate(1 2), scale(2),", "translate(1 2), scale(2) "]) {
+            group.setAttribute("transform", value);
+            println(`${JSON.stringify(value)}: ${group.transform.baseVal.numberOfItems}`);
+        }
+    });
+</script>
