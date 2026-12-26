@@ -233,14 +233,6 @@ void CompositorState::unregister_presentation(ConnectionFromPresentation& presen
     m_presentations_by_id.remove(presentation.presentation_id());
 }
 
-ConnectionFromPresentation* CompositorState::presentation_for_context(Web::CompositorContextId context_id) const
-{
-    u64 presentation_id = 0;
-    if (!RustFFI::compositor_core_bound_presentation(m_core, context_id.value(), &presentation_id))
-        return nullptr;
-    return presentation_if_present(PresentationId { presentation_id });
-}
-
 CompositorState::ContextOwnerCheckResult CompositorState::check_context_owner(Web::CompositorContextId context_id, WebContentClientId client)
 {
     return RustFFI::compositor_core_check_context_owner(m_core, context_id.value(), client.value());
@@ -353,24 +345,6 @@ void CompositorState::set_context_visibility(Web::CompositorContextId context_id
         return;
     dbgln_if(COMPOSITOR_DEBUG, "[Compositor] Context {} is {}", context_id, visibility == Compositing::ContextVisibility::Visible ? "visible" : "hidden");
     RustFFI::compositor_core_set_visibility(m_core, context_id.value(), visibility == Compositing::ContextVisibility::Visible, now_nanoseconds());
-}
-
-Optional<Gfx::ShareableBitmap> CompositorState::take_frame_snapshot(Web::CompositorContextId context_id)
-{
-    if (!presented_context_if_present(context_id))
-        return {};
-    Gfx::IntSize frame_size;
-    auto const* presented_surface = RustFFI::compositor_core_presented_frame_for_snapshot(m_core, context_id.value(), now_nanoseconds(), &frame_size);
-    if (!presented_surface)
-        return {};
-    auto surface = adopt_ref(const_cast<Gfx::PaintingSurface&>(*presented_surface));
-
-    auto bitmap_or_error = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, frame_size);
-    if (bitmap_or_error.is_error())
-        return {};
-    auto bitmap = bitmap_or_error.release_value();
-    surface->read_into_bitmap(*bitmap);
-    return Gfx::ShareableBitmap { move(bitmap), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
 }
 
 void CompositorState::presented_bitmap_ready_to_paint(Web::CompositorContextId context_id, i32 bitmap_id)

@@ -40,7 +40,8 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     HandleAndDispatchKeyEvent, HandleAndDispatchMouseEvent, HandleAndDispatchPinchEvent, PresentedBitmapReadyToPaint,
-    SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
+    SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown, TakeFrameSnapshot,
+    TakeFrameSnapshotResponse,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     AddVideoSink, AllocatePlaceholderCanvas, AllocatePlaceholderCanvasResponse, AnimatedImageStateForTesting,
@@ -1464,6 +1465,19 @@ impl compositor_presentation_server::Stub for MessagesFromPresentation<'_> {
             self.core
                 .presented_store_released(message.context_id, message.bitmap_id, self.now);
         }
+        Ok(())
+    }
+
+    fn take_frame_snapshot(
+        &mut self,
+        message: TakeFrameSnapshot,
+        reply: libipc_rust::Reply<TakeFrameSnapshotResponse>,
+    ) -> Result<(), Misbehavior> {
+        let is_bound = self.core.is_bound_to(message.context_id, self.presentation_id);
+        let snapshot = is_bound.then(|| self.core.take_frame_snapshot(message.context_id, self.now));
+        reply.send(TakeFrameSnapshotResponse {
+            snapshot: snapshot.flatten().map(Some),
+        });
         Ok(())
     }
 

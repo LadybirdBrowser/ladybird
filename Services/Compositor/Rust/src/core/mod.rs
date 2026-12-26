@@ -343,13 +343,6 @@ impl CompositorCore {
         !context.borrow().presents_to_client() && parent_context_id != context_id
     }
 
-    pub fn bound_presentation(&self, context_id: CompositorContextId) -> Option<PresentationId> {
-        let _entered = self.enter();
-
-        self.context_if_present(context_id)
-            .and_then(|context| context.borrow().bound_presentation())
-    }
-
     pub fn set_parent_context(
         &self,
         context_id: CompositorContextId,
