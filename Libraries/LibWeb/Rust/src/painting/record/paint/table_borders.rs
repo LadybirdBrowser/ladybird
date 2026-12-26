@@ -139,10 +139,10 @@ fn device_rect<O: Observer>(
     bottom: CssPixels,
 ) -> Option<IntRect> {
     let converter = recorder.converter;
-    let x = converter.rounded_device_pixels(left);
-    let y = converter.rounded_device_pixels(top);
-    let width = converter.rounded_device_pixels(right) - x;
-    let height = converter.rounded_device_pixels(bottom) - y;
+    let x = converter.rounded_device_coordinate(left);
+    let y = converter.rounded_device_coordinate(top);
+    let width = converter.rounded_device_coordinate(right) - x;
+    let height = converter.rounded_device_coordinate(bottom) - y;
     (width > 0 && height > 0).then_some(IntRect { x, y, width, height })
 }
 

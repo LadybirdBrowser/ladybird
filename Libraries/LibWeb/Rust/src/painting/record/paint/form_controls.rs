@@ -104,8 +104,8 @@ fn centered_square_device_rect<O: Observer>(
     let center_y = outer_rect.y + outer_rect.height / 2usize;
     let device_size = recorder.converter.enclosing_device_pixels(size);
     IntRect::new(
-        recorder.converter.floored_device_pixels(center_x - size / 2usize),
-        recorder.converter.floored_device_pixels(center_y - size / 2usize),
+        recorder.converter.floored_device_coordinate(center_x - size / 2usize),
+        recorder.converter.floored_device_coordinate(center_y - size / 2usize),
         device_size,
         device_size,
     )
