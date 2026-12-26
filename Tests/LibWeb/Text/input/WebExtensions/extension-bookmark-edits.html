@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("bookmarks"));
+        const { nextMessage, messages } = messageQueue();
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/bookmarks-page.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        let token = 0;
+        const call = async (method, ...args) => {
+            const id = ++token;
+            iframe.contentWindow.postMessage({ id, call: method, args }, "*");
+            const reply = await nextMessage(message => message.id === id);
+            if (reply.error) throw new Error(reply.error);
+            return reply.result;
+        };
+        const reject = async (description, method, ...args) => {
+            try {
+                await call(method, ...args);
+                println(`${description}: unexpected success`);
+            } catch {
+                println(`${description}: rejected`);
+            }
+        };
+        const event = async (name, id) => (await nextMessage(message => message.event === name && message.id === id)).info;
+        const children = async id => (await call("getChildren", id)).map(node => node.title).join(", ");
+        const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+        const create = async details => {
+            const node = await call("create", details);
+            const info = await event("onCreated", node.id);
+            const [stored] = await call("get", node.id);
+            println(`created ${node.type} "${node.title}" at ${node.index}, matching event: ${same(node, info)}, stored: ${same(node, stored)}`);
+            return node;
+        };
+        const toolbar = "toolbar_____";
+        const folder = await create({ title: "News" });
+        println(`default parent: ${folder.parentId}, dated: ${folder.dateGroupModified >= folder.dateAdded && folder.dateAdded > 0}`);
+        const parentId = folder.id;
+        const page = await create({ parentId, title: "Home", url: "https://EXAMPLE.test" });
+        println(`canonical URL: ${page.url}, same parent: ${page.parentId === parentId}`);
+        const first = await create({ parentId, index: 0, type: "bookmark", title: "First", url: "https://example.test/first" });
+        const nested = await create({ parentId, type: "folder", title: "Nested", index: 100 });
+        const other = await create({ parentId: toolbar, title: "Other" });
+        await reject("invalid URL", "create", { parentId, url: "invalid" });
+        await reject("missing URL", "create", { parentId, type: "bookmark" });
+        await reject("negative index", "create", { parentId, index: -1 });
+        await reject("invalid index", "create", { parentId, index: NaN });
+        await reject("missing parent", "create", { parentId: "missing" });
+        await reject("bookmark as parent", "create", { parentId: page.id });
+        await reject("root", "create", { parentId: "root________" });
+        await reject("unexpected property", "create", { parentId, name: "typo" });
+        println(`toolbar: ${await children(toolbar)}`);
+        println(`folder: ${await children(parentId)}`);
+
+        await internals.unloadExtension(id);
+    });
+</script>

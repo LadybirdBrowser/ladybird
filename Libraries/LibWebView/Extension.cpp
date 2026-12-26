@@ -929,15 +929,21 @@ void Extension::for_each_bookmark_event(StringView change_json, Function<void(St
     });
 }
 
-Optional<String> Extension::bookmarks_check(StringView function_name, StringView arguments_json) const
+ErrorOr<Optional<String>, String> Extension::bookmarks_request(StringView function_name, StringView arguments_json) const
 {
     if (!m_extension)
         return "The extension is not loaded"_string;
-    Optional<String> error;
-    FFI::web_extensions_extension_bookmarks_check(m_extension, bytes_of(function_name), bytes_of(arguments_json), &error, [](void* context, FFI::FfiBytes message) {
-        *static_cast<Optional<String>*>(context) = string_of(message);
-    });
-    return error;
+    struct Context {
+        Optional<String> edit;
+        Optional<String> error;
+    } context;
+    FFI::web_extensions_extension_bookmarks_request(
+        m_extension, bytes_of(function_name), bytes_of(arguments_json), &context,
+        [](void* context, FFI::FfiBytes edit) { static_cast<Context*>(context)->edit = string_of(edit); },
+        [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); });
+    if (context.error.has_value())
+        return context.error.release_value();
+    return move(context.edit);
 }
 
 ExtensionAPIAnswer Extension::bookmarks_result(StringView function_name, StringView arguments_json, StringView items_json)

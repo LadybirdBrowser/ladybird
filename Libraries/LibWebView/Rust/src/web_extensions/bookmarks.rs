@@ -4,16 +4,17 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The bookmarks API, which reads the bookmarks of the browser. The UI keeps the bookmarks, so the Hub checks a call
-//! here, asks the UI for its bookmarks, and builds the answer here from them.
+//! The bookmarks API. The Hub checks the call here, asks the UI for the tree or to make one edit, and builds
+//! the answer here from the tree or the item that changed.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use liburl_rust::url::ExcludeFragment;
 
 use super::api::expect_properties;
 use super::parse_url;
+use super::tabs::optional_string;
 
 /// The longest JSON of the bookmarks that the Hub reads from the UI.
 pub const MAX_TREE_JSON_LENGTH: usize = 64 * 1024 * 1024;
@@ -102,13 +103,27 @@ fn node_json(
     object
 }
 
+// A single item returned by the UI after editing it, or included in a bookmark event.
+fn edited_node(item: &Value, with_dates: bool) -> Option<Value> {
+    let text = |key: &str| item.get(key).and_then(Value::as_str);
+    let time = |key: &str| item.get(key).and_then(Value::as_i64).unwrap_or_default();
+    Some(node_json(
+        text("id")?,
+        text("title").unwrap_or_default(),
+        item.get("index")?.as_u64()? as usize,
+        Some(text("parentId").unwrap_or(TOOLBAR_ID)),
+        text("url"),
+        with_dates.then(|| (time("dateAdded"), time("lastModified"))),
+    ))
+}
+
 /// The events for one edit reported by the UI. Items at the top level belong to the toolbar folder.
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks#events
 pub fn events(change_json: &str, mut emit: impl FnMut(&str, String)) {
     if change_json.len() > MAX_ANSWER_LENGTH {
         return;
     }
-    let Ok(Value::Object(change)) = serde_json::from_str(change_json) else {
+    let Ok(change @ Value::Object(_)) = serde_json::from_str(change_json) else {
         return;
     };
     let text = |key: &str| change.get(key).and_then(Value::as_str);
@@ -128,25 +143,15 @@ pub fn events(change_json: &str, mut emit: impl FnMut(&str, String)) {
     };
     let parent = text("parentId").unwrap_or(TOOLBAR_ID);
     let location = || json!({ "parentId": parent, "index": index });
-    let node = |dates| {
-        node_json(
-            id,
-            text("title").unwrap_or_default(),
-            index as usize,
-            Some(parent),
-            text("url"),
-            dates,
-        )
-    };
     match kind {
         Some("created") => {
-            let time = |key: &str| change.get(key).and_then(Value::as_i64).unwrap_or_default();
-            let item = node(Some((time("dateAdded"), time("lastModified"))));
-            emit("bookmarks.onCreated", json!([id, item]).to_string());
+            if let Some(item) = edited_node(&change, true) {
+                emit("bookmarks.onCreated", json!([id, item]).to_string());
+            }
         }
         Some("removed") => {
             let mut info = location();
-            info["node"] = node(None);
+            info["node"] = edited_node(&change, false).unwrap_or_default();
             emit("bookmarks.onRemoved", json!([id, info]).to_string());
         }
         Some("moved") => {
@@ -406,21 +411,73 @@ impl Search {
     }
 }
 
-/// Checks the arguments of the function of the bookmarks API before the Hub asks the UI for the bookmarks.
-pub fn check(function: &str, arguments: &[Value]) -> Result<(), String> {
+fn destination(details: &Map<String, Value>) -> Result<(Option<&str>, Option<u32>), String> {
+    let index = match details.get("index") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or("Invalid bookmark index")?,
+        ),
+    };
+    let parent = match optional_string(details, "parentId")? {
+        // The store uses the top level for the toolbar. An omitted parent leaves the choice to the operation.
+        Some(TOOLBAR_ID) => Some(""),
+        Some("") => return Err(NOT_FOUND.to_owned()),
+        Some(id) if id == ROOT_ID || STANDARD_FOLDERS.iter().any(|folder| folder.0 == id) => {
+            return Err("Cannot write to this bookmark folder".to_owned());
+        }
+        other => other,
+    };
+    Ok((parent, index))
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks/create
+fn create(arguments: &[Value]) -> Result<Value, String> {
+    let [Value::Object(details)] = arguments else {
+        return Err("bookmarks.create() takes a bookmark object".to_owned());
+    };
+    expect_properties(details, &["title", "url", "type", "parentId", "index"])?;
+    let (parent, index) = destination(details)?;
+    let title = optional_string(details, "title")?.unwrap_or_default();
+    let url = optional_string(details, "url")?;
+    let url = match optional_string(details, "type")? {
+        Some("folder") => None,
+        Some("bookmark") if url.is_none() => return Err("A bookmark needs a URL".to_owned()),
+        Some("bookmark") | None => url,
+        _ => return Err("Unsupported bookmark type".to_owned()),
+    };
+    Ok(json!({ "operation": "create", "parentId": parent, "index": index, "title": title, "url": url }))
+}
+
+/// Checks a call before asking the UI for the bookmark tree. For a write, returns the edit to send instead.
+pub fn request(function: &str, arguments: &[Value]) -> Result<Option<Value>, String> {
     match function {
+        "create" => return create(arguments).map(Some),
         "getTree" => Ok(()),
         "getSubTree" | "getChildren" => id_argument(arguments).map(|_| ()),
         "get" => ids_of(arguments).map(|_| ()),
         "search" => search_of(arguments).map(|_| ()),
         "getRecent" => count_of(arguments).map(|_| ()),
         _ => Err(format!("bookmarks.{function}() is not supported")),
+    }?;
+    Ok(None)
+}
+
+fn edit_result(json: &str) -> Result<Value, String> {
+    let item: Value = serde_json::from_str(json).map_err(|_| "Could not read the edited bookmark")?;
+    if let Some(error) = item.get("error").and_then(Value::as_str) {
+        return Err(error.to_owned());
     }
+    edited_node(&item, true).ok_or_else(|| "Could not read the edited bookmark".to_owned())
 }
 
 /// Runs the function of the bookmarks API with its arguments on the bookmarks that the UI gave, see Tree::read().
 pub fn handle(function: &str, arguments: &[Value], items_json: &str) -> Result<Value, String> {
-    check(function, arguments)?;
+    if request(function, arguments)?.is_some() {
+        return edit_result(items_json);
+    }
     let tree = Tree::read(items_json)?;
     match function {
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/bookmarks/getTree
@@ -562,7 +619,7 @@ mod tests {
             deep = json!([{ "id": "d", "type": "folder", "children": deep }]);
         }
         assert!(handle("getTree", &[], &deep.to_string()).is_err());
-        assert!(check("create", &[]).is_err());
+        assert!(request("create", &[]).is_err());
     }
 
     #[test]

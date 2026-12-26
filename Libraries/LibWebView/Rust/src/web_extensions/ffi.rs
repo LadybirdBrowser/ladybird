@@ -5482,17 +5482,18 @@ pub unsafe extern "C" fn web_extensions_bookmark_events(
 }
 
 /// Checks a call of the function of the bookmarks API with the arguments, a JSON array, before the Hub asks the UI for
-/// the bookmarks. Calls `on_error` with the error of the call, if it has one.
+/// the bookmarks. Calls `on_edit` with the edit to make for a write, or `on_error` on failure.
 ///
 /// # Safety
-/// `extension` must be live, the strings must lend their bytes for the call, and `on_error` must be safe to call with
+/// `extension` must be live, the strings must lend their bytes for the call, and the callbacks must be safe with
 /// `ctx`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_extension_bookmarks_check(
+pub unsafe extern "C" fn web_extensions_extension_bookmarks_request(
     extension: &FfiExtension,
     function: FfiBytes,
     arguments_json: FfiBytes,
     ctx: *mut c_void,
+    on_edit: OnString,
     on_error: OnString,
 ) {
     abort_on_panic(|| {
@@ -5502,9 +5503,10 @@ pub unsafe extern "C" fn web_extensions_extension_bookmarks_check(
         }
         // SAFETY: The caller lends the bytes.
         let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
-        if let Err(error) = arguments_of(&arguments_json).and_then(|arguments| bookmarks::check(&function, &arguments))
-        {
-            report(ctx, on_error, &error);
+        match arguments_of(&arguments_json).and_then(|arguments| bookmarks::request(&function, &arguments)) {
+            Ok(Some(edit)) => report(ctx, on_edit, &edit.to_string()),
+            Ok(None) => {}
+            Err(error) => report(ctx, on_error, &error),
         }
     });
 }

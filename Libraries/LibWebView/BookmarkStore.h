@@ -99,12 +99,12 @@ public:
     bool is_bookmarked(URL::URL const&) const;
 
     Optional<BookmarkItem const&> find_bookmark_by_url(URL::URL const&) const;
-    Optional<BookmarkItem const&> find_item_by_id(StringView id) const;
+    Optional<BookmarkItem const&> find_item_by_id(StringView id, BookmarkPosition* = nullptr) const;
 
     void import_items(JsonArray const& items_array);
 
-    void add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false);
-    String add_folder(Optional<String> title, Optional<String const&> target_folder_id = {});
+    String add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false, Optional<size_t> index = {});
+    String add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {});
 
     void edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false);
     void edit_folder(StringView id, Optional<String> title);
@@ -136,7 +136,7 @@ private:
 
     JsonValue serialize_store() const;
     void persist_bookmarks();
-    void append_item(BookmarkItem, Optional<String const&> target_folder_id);
+    String insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index);
     void notify_change(BookmarkChange const&);
     void notify_observers();
 

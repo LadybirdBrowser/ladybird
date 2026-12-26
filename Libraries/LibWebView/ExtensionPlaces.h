@@ -62,6 +62,7 @@ struct UI {
     Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;
     Function<void(URL::URL const&, Function<void(IPC::ReplyOr<bool>)>)> remove_history_entry;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
+    Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
     Function<void(Optional<u64> closed_tab_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_tab;
 };
@@ -73,6 +74,9 @@ WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&);
 
 // The tabs that were closed outside private windows changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_tabs_changed();
+
+// Make one checked edit to the current tree. Return the item or an error as JSON.
+WEBVIEW_API String edit_bookmarks(BookmarkStore&, String const& edit_json);
 
 // The item and position to report to extensions, without favicons or children.
 WEBVIEW_API String bookmark_change_json(BookmarkChange const&);

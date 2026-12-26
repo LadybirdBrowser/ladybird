@@ -42,6 +42,9 @@ const MAX_WEB_REQUEST_FILTER_LENGTH: usize = 16 * 1024 * 1024;
 /// The longest JSON of the arguments of the functions of the tabs API that take URLs.
 const MAX_TABS_URL_ARGUMENTS_LENGTH: usize = 8 * 1024 * 1024;
 
+/// The URL, title and target folder of a bookmark edit.
+const MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
 /// The URL and title of a visit made by an extension.
 const MAX_HISTORY_ARGUMENTS_LENGTH: usize = 64 * 1024;
 
@@ -604,6 +607,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: JSON writes a character of the text in at most six bytes.
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("history", "addUrl" | "deleteUrl") => Some(MAX_HISTORY_ARGUMENTS_LENGTH),
+        ("bookmarks", "create") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: A query has a text, a URL and a title.
         ("bookmarks", "search") => Some(SMALL_ARGUMENTS_LENGTH + 3 * 6 * bookmarks::MAX_QUERY_LENGTH),
