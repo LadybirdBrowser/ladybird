@@ -1,0 +1,13 @@
+Ladybird answers every WebSocket ping, until 16 pongs are waiting to be
+written. From then on, it keeps only the latest ping, and answers that
+one once there’s room.
+
+Blink and Gecko answer every ping, with no limit on the pongs that wait:
+Blink’s WebSocketChannel::HandleFrameByOpcode() sends a pong frame for
+each ping, and SendFrameInternal() appends it to data_to_send_next_ while
+a write is in progress. Gecko’s WebSocketChannel::GeneratePong() adds
+each pong to mOutgoingPongMessages. WebKit leaves pings to the
+networking library of the platform. This comes from reading the sources.
+
+So Ladybird differs only for a server that doesn’t read its pongs.
+Section 5.5.3 of RFC 6455 allows answering just the latest ping.
