@@ -32,13 +32,13 @@ static bool is_shown(u64 tab_id)
 
 // What the toolbar button of the extension shows for a tab that no window shows its own values for, and for each tab
 // that a window shows.
-static Vector<Optional<ExtensionActionState>> shown_states(Extension const& extension)
+static Vector<Optional<ExtensionActionState>> shown_states(Extension const& extension, ExtensionButton button)
 {
     Vector<Optional<ExtensionActionState>> states;
-    states.append(extension.action_state({}));
+    states.append(extension.action_state({}, button));
     for (auto tab_id : ExtensionTabs::tab_ids_of(extension)) {
         if (is_shown(tab_id))
-            states.append(extension.action_state(tab_id));
+            states.append(extension.action_state(tab_id, button));
     }
     return states;
 }
@@ -160,7 +160,8 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
 //     activeTab, and it does not fire onClicked for a button with no popup.
 static ErrorOr<void, String> open_popup(Extension& extension, Optional<u64> current_window, bool user_activation, StringView namespace_name, StringView arguments_json)
 {
-    if (extension.action_namespace() != namespace_name)
+    auto button = namespace_name == "pageAction"sv ? ExtensionButton::PageAction : ExtensionButton::Action;
+    if (extension.action_namespace(button) != namespace_name)
         return MUST(String::formatted("The extension has no {} API", namespace_name));
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction/openPopup
     if (namespace_name == "pageAction"sv && !user_activation)
@@ -203,7 +204,7 @@ static ErrorOr<void, String> open_popup(Extension& extension, Optional<u64> curr
     if (window != focused_window)
         return String::from_utf8_without_validation(window_is_inactive.bytes());
 
-    auto state = extension.action_state(tab->view_id());
+    auto state = extension.action_state(tab->view_id(), button);
     if (!state.has_value() || !state->enabled)
         return "Popup is disabled"_string;
     if (state->opens_sidebar || !state->popup_url_path.has_value())
@@ -211,11 +212,11 @@ static ErrorOr<void, String> open_popup(Extension& extension, Optional<u64> curr
     auto& app = Application::the();
     if (auto* popup = app.extension_popup_of_tab(tab->view_id())) {
         // NB: A popup that is open stays as it is.
-        if (popup->extension_id() == extension.id())
+        if (popup->extension_id() == extension.id() && popup->button() == button)
             return {};
         return "openPopup() cannot be called while another panel is open"_string;
     }
-    return app.open_extension_popup(*tab, extension.id());
+    return app.open_extension_popup(*tab, extension.id(), button);
 }
 
 void handle_request(Extension& extension, Optional<u64> current_window, bool user_activation, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
@@ -236,7 +237,8 @@ void handle_request(Extension& extension, Optional<u64> current_window, bool use
         return;
     }
     auto tab_ids = ExtensionTabs::tab_ids_of(extension);
-    auto states_before = shown_states(extension);
+    auto button = namespace_name == "pageAction"sv ? ExtensionButton::PageAction : ExtensionButton::Action;
+    auto states_before = shown_states(extension, button);
     auto answer = extension.handle_action_request(namespace_name, function_name, arguments_json, tab_ids, current_window);
     if (answer.is_error)
         reply(move(answer.value), {});
@@ -244,7 +246,7 @@ void handle_request(Extension& extension, Optional<u64> current_window, bool use
         reply({}, move(answer.value));
     // NB: The UI hears of a change only if a window shows it, so that an extension that sets the values of tabs in the
     //     background, or the same values again, does not make the toolbars draw their buttons again.
-    if (answer.changed && !shows_the_same(states_before, shown_states(extension)))
+    if (answer.changed && !shows_the_same(states_before, shown_states(extension, button)))
         Application::the().extensions_did_change();
 }
 
@@ -358,16 +360,21 @@ String command_shortcut(Web::KeyEvent const& event)
     return shortcut.to_string_without_validation();
 }
 
-Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const& extension, StringView name)
+Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const& extension, StringView name, CommandDispatch dispatch)
 {
     if (name == "_execute_sidebar_action"sv)
-        return extension.has_sidebar_action() && !toggle_sidebar(tab, extension.id()).is_error();
-    if (name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv)) {
-        auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
-                                                                                                     : "pageAction"sv;
-        return extension.action_namespace() == action && !click(tab, extension.id()).is_error();
-    }
-    return {};
+        return extension.has_sidebar_action() && (dispatch == CommandDispatch::CheckOnly || !toggle_sidebar(tab, extension.id()).is_error());
+    if (!name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv))
+        return {};
+    auto button = name == "_execute_page_action"sv ? ExtensionButton::PageAction : ExtensionButton::Action;
+    auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
+                                                                                                 : "pageAction"sv;
+    if (extension.action_namespace(button) != action)
+        return false;
+    auto state = extension.action_state(tab.view_id(), button);
+    if (!state.has_value() || (!state->opens_sidebar && !state->enabled))
+        return false;
+    return dispatch == CommandDispatch::CheckOnly || !click(tab, extension.id(), 0, 0, button).is_error();
 }
 
 void commands_changed(Extension const& extension, String const& change)
@@ -395,22 +402,10 @@ bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDi
         return false;
 
     auto const& name = target->name;
-    if (name == "_execute_sidebar_action"sv && !extension->has_sidebar_action())
-        return false;
-    if (name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv)) {
-        auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
-                                                                                                     : "pageAction"sv;
-        if (extension->action_namespace() != action)
-            return false;
-        auto state = extension->action_state(tab->view_id());
-        if (!state.has_value() || (!state->opens_sidebar && !state->enabled))
-            return false;
-    }
+    if (auto executed = dispatch_action_command(*tab, *extension, name, dispatch); executed.has_value())
+        return *executed;
     if (dispatch == CommandDispatch::CheckOnly)
         return true;
-
-    if (auto executed = dispatch_action_command(*tab, *extension, name); executed.has_value())
-        return *executed;
 
     extension->grant_active_tab(*tab);
     auto tab_json = ExtensionTabs::tab_json(*extension, *tab);
@@ -458,7 +453,7 @@ JsonArray modifier_names(u32 modifiers)
     return names;
 }
 
-ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u32 button, u32 modifiers)
+ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u32 button, u32 modifiers, Optional<ExtensionButton> requested)
 {
     if (button > 1)
         return "Only a primary or middle click can run an extension action"_string;
@@ -471,14 +466,15 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u3
         return "The extension does not run in private browsing"_string;
     if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
-    auto state = extension->action_state(tab.view_id());
-    if (!state.has_value() || state->opens_sidebar) {
+    auto kind = requested.value_or(extension->primary_button());
+    auto state = extension->action_state(tab.view_id(), kind);
+    if (kind == ExtensionButton::Sidebar || (state.has_value() && state->opens_sidebar)) {
         if (button == 1)
             return {};
         return toggle_sidebar(tab, extension_id);
     }
     // NB: A disabled button does nothing, as a page action that is not shown for the tab does.
-    if (!state->enabled)
+    if (!state.has_value() || !state->enabled)
         return {};
     extension->grant_active_tab(tab);
     // NB: The click granted activeTab, so the tab of the event may tell more.
@@ -486,11 +482,11 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u3
     if (!tab_json.has_value())
         return "The tab is in no window yet"_string;
     if (button == 0 && state->popup_url_path.has_value())
-        return Application::the().open_extension_popup(tab, extension_id);
+        return Application::the().open_extension_popup(tab, extension_id, kind);
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action/onClicked
     // NB: A document that has yet to commit may listen already, as its scripts run before it commits.
-    auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace()));
+    auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace(kind)));
     JsonObject info;
     info.set("modifiers"sv, modifier_names(modifiers));
     info.set("button"sv, button);
@@ -543,7 +539,7 @@ String click_for_testing(ViewImplementation& tab, StringView argument)
 String state_for_testing(ViewImplementation const& tab, StringView extension_id)
 {
     auto extension = loaded_extension(extension_id);
-    auto state = extension ? extension->toolbar_state(tab.view_id(), !extension->has_browser_action()) : Optional<ExtensionActionState> {};
+    auto state = extension ? extension->toolbar_state(tab.view_id(), extension->primary_button()) : Optional<ExtensionActionState> {};
     if (!state.has_value())
         return "null"_string;
     auto color = [](Optional<Array<u8, 4>> const& rgba) -> JsonValue {
@@ -561,7 +557,7 @@ String state_for_testing(ViewImplementation const& tab, StringView extension_id)
     json.set("badgeTextColor"sv, color(state->badge_text_color));
     json.set("enabled"sv, state->enabled);
     json.set("hasOptionsPage"sv, extension_with_options_page_for(tab, extension_id) != nullptr);
-    auto popup_url = extension->popup_url(tab.view_id());
+    auto popup_url = extension->popup_url(tab.view_id(), extension->primary_button());
     json.set("popup"sv, popup_url.is_error() ? JsonValue {} : JsonValue { popup_url.value().serialize() });
     if (state->icon_serial != 0) {
         // NB: The color of the icon's first pixel tells which icon it is.
@@ -607,7 +603,7 @@ void tab_did_become_shown(u64 tab_id)
         return;
     }
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (extension->is_loaded() && (extension->has_sidebar() || extension->opens_sidebar_on_click() || extension->action_tabs().contains_slow(tab_id))) {
+        if (extension->is_loaded() && (extension->has_sidebar() || extension->opens_sidebar_on_click() || extension->action_tabs(ExtensionButton::Action).contains_slow(tab_id) || extension->action_tabs(ExtensionButton::PageAction).contains_slow(tab_id))) {
             Application::the().extensions_did_change();
             return;
         }

@@ -3,7 +3,7 @@ default enabled: false, false
 enabled for this tab: false, true
 invalid disable rejected: true
 title: "Action"
-page title: Page, shown: false
+page title: Page, shown: true
 invalid tab: error: A non-finite number cannot be sent
 invalid window: error: A non-finite number cannot be sent
 missing title: error: The title property is required

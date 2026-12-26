@@ -2384,7 +2384,7 @@ void WindowToolbar::update_extensions_button()
     // NB: A page action that the extension hides for the tab takes its button, and the popup that it anchors, away.
     if (m_extension_popover && m_extension_popover_extension_id.has_value()) {
         auto still_there = any_of(actions, [&](auto const& action) {
-            return action.extension_id == *m_extension_popover_extension_id && (!action.is_page_action || extension_action_state(action, tab_id).enabled);
+            return action.extension_id == *m_extension_popover_extension_id && action.button == m_extension_popover_button && (action.button != WebView::ExtensionButton::PageAction || extension_action_state(action, tab_id).enabled);
         });
         if (!still_there)
             m_extension_popover->dismiss();
@@ -2396,7 +2396,7 @@ void WindowToolbar::update_extensions_button()
     for (auto const& action : actions) {
         // NB: A page action shows only for the tabs that the extension shows it for, and a disabled browser action
         //     shows greyed out.
-        if (action.pinned && (!action.is_page_action || extension_action_state(action, tab_id).enabled))
+        if (action.pinned && (action.button != WebView::ExtensionButton::PageAction || extension_action_state(action, tab_id).enabled))
             pinned.append(&action);
     }
     auto show_state = [&](QToolButton& button, Hub::ExtensionAction const& action) {
@@ -2411,7 +2411,7 @@ void WindowToolbar::update_extensions_button()
         button.setToolTip(qstring_from_ak_string(state.title));
         button.setAccessibleName(qstring_from_ak_string(action.display_name));
         // NB: The button stays checked while the popup of its extension is open.
-        button.setChecked(m_extension_popover && m_extension_popover->is_open() && m_extension_popover_extension_id == action.extension_id);
+        button.setChecked(m_extension_popover && m_extension_popover->is_open() && m_extension_popover_extension_id == action.extension_id && m_extension_popover_button == action.button);
         button.setEnabled(runs_in(m_is_private, action));
     };
 
@@ -2419,7 +2419,7 @@ void WindowToolbar::update_extensions_button()
     //     under the pointer. Only a change in which buttons there are, or in their order, makes them again.
     auto has_same_buttons = m_extension_buttons.size() == pinned.size();
     for (size_t i = 0; has_same_buttons && i < pinned.size(); ++i)
-        has_same_buttons = m_extension_buttons[i]->property("extensionId").toString() == qstring_from_ak_string(pinned[i]->extension_id);
+        has_same_buttons = m_extension_buttons[i]->property("extensionId").toString() == qstring_from_ak_string(pinned[i]->extension_id) && m_extension_buttons[i]->property("extensionButton").toUInt() == to_underlying(pinned[i]->button);
     if (has_same_buttons) {
         for (size_t i = 0; i < pinned.size(); ++i)
             show_state(*m_extension_buttons[i], *pinned[i]);
@@ -2443,18 +2443,19 @@ void WindowToolbar::update_extensions_button()
         button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         // FIXME: Give the toolbar button of an extension a keyboard shortcut.
         button->setProperty("extensionId", qstring_from_ak_string(action.extension_id));
+        button->setProperty("extensionButton", to_underlying(action.button));
         show_state(*button, action);
-        button->on_click = [this, button, extension_id = action.extension_id](Qt::MouseButton mouse_button) {
+        button->on_click = [this, button, extension_id = action.extension_id, kind = action.button](Qt::MouseButton mouse_button) {
             // NB: The Hub decides what the click does: it opens the popup that is in effect for the tab, or tells the
             //     extension of the click.
-            auto is_open = m_extension_popover && m_extension_popover->is_open() && m_extension_popover_extension_id == extension_id;
+            auto is_open = m_extension_popover && m_extension_popover->is_open() && m_extension_popover_extension_id == extension_id && m_extension_popover_button == kind;
             button->setChecked(is_open);
             if (is_open) {
                 m_extension_popover->dismiss();
                 if (mouse_button == Qt::LeftButton)
                     return;
             }
-            click_extension_action(extension_id, mouse_button);
+            click_extension_action(extension_id, mouse_button, kind);
         };
         button->setContextMenuPolicy(Qt::CustomContextMenu);
         QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, extension_id = action.extension_id](QPoint const&) {
@@ -2466,12 +2467,12 @@ void WindowToolbar::update_extensions_button()
     m_extension_buttons_bar->setVisible(!m_extension_buttons.is_empty());
 }
 
-void WindowToolbar::click_extension_action(String const& extension_id, Qt::MouseButton button, bool sidebar)
+void WindowToolbar::click_extension_action(String const& extension_id, Qt::MouseButton button, WebView::ExtensionButton kind)
 {
-    if (!m_tab || !m_tab->is_loaded() || (sidebar && button == Qt::MiddleButton))
+    if (!m_tab || !m_tab->is_loaded() || (kind == WebView::ExtensionButton::Sidebar && button == Qt::MiddleButton))
         return;
     auto modifiers = get_modifiers_from_qt_keyboard_modifiers(QGuiApplication::keyboardModifiers());
-    HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id, sidebar, button == Qt::MiddleButton ? 1 : 0, modifiers);
+    HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id, kind, button == Qt::MiddleButton ? 1 : 0, modifiers);
 }
 
 // NB: The menu belongs to the toolbar, as the buttons are made again whenever an extension changes, as when its icon is
@@ -2527,7 +2528,11 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     open_button->setObjectName("extensionMenuOpenButton");
     // NB: A button takes '&' as the start of a shortcut, so the name escapes it to show as written.
     auto name = escape_ampersands(qstring_from_ak_string(action.display_name));
-    open_button->setText(action.is_sidebar ? QString("Toggle %1 Sidebar").arg(name) : name);
+    if (action.secondary && action.button == WebView::ExtensionButton::Sidebar)
+        name = QString("Toggle %1 Sidebar").arg(name);
+    if (action.secondary && action.button == WebView::ExtensionButton::PageAction)
+        name = QString("%1 (Page Action)").arg(name);
+    open_button->setText(name);
     show_extension_menu_row_state(*open_button, state, can_open);
     open_button->on_click = [&menu, on_open = move(on_open)](Qt::MouseButton button) {
         menu.close();
@@ -2536,7 +2541,7 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     layout->addWidget(open_button, 1);
 
     auto* pin_button = new QToolButton(row);
-    pin_button->setVisible(!action.is_sidebar);
+    pin_button->setVisible(!action.secondary || action.button != WebView::ExtensionButton::Sidebar);
     pin_button->setAutoRaise(true);
     pin_button->setText("Pin");
     pin_button->setToolTip("Pin to Toolbar");
@@ -2549,7 +2554,7 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
 
     row_action->setDefaultWidget(row);
     row_action->setProperty("extensionId", qstring_from_ak_string(action.extension_id));
-    row_action->setProperty("sidebar", action.is_sidebar);
+    row_action->setProperty("extensionButton", to_underlying(action.button));
     return row_action;
 }
 
@@ -2567,7 +2572,7 @@ void WindowToolbar::update_extensions_menu_rows(Optional<u64> tab_id)
         if (!open_button)
             continue;
         for (auto const& action : extension_actions()) {
-            if (qstring_from_ak_string(action.extension_id) != extension_id || row_action->property("sidebar").toBool() != action.is_sidebar)
+            if (qstring_from_ak_string(action.extension_id) != extension_id || row_action->property("extensionButton").toUInt() != to_underlying(action.button))
                 continue;
             auto const& state = extension_action_state(action, tab_id);
             show_extension_menu_row_state(*open_button, state, state.enabled && runs_in(m_is_private, action));
@@ -2589,10 +2594,10 @@ void WindowToolbar::show_extensions_menu()
         if (action.pinned)
             continue;
         auto const& state = extension_action_state(action, tab_id);
-        if (action.is_page_action && !state.enabled)
+        if (action.button == WebView::ExtensionButton::PageAction && !state.enabled)
             continue;
         auto can_open = state.enabled && runs_in(m_is_private, action);
-        auto open = [this, extension_id = action.extension_id, sidebar = action.is_sidebar](Qt::MouseButton button) { click_extension_action(extension_id, button, sidebar); };
+        auto open = [this, extension_id = action.extension_id, kind = action.button](Qt::MouseButton button) { click_extension_action(extension_id, button, kind); };
         auto pin = [extension_id = action.extension_id] { HubConnection::the().async_set_extension_pinned(extension_id, true); };
         m_extensions_menu->addAction(extension_menu_row(*m_extensions_menu, action, state, can_open, AK::move(open), AK::move(pin)));
         has_rows = true;
@@ -2621,7 +2626,7 @@ QToolButton& WindowToolbar::extension_popup_anchor() const
     if (m_extension_popover_extension_id.has_value()) {
         auto id = qstring_from_ak_string(*m_extension_popover_extension_id);
         for (auto* button : m_extension_buttons) {
-            if (button->property("extensionId").toString() == id)
+            if (button->property("extensionId").toString() == id && button->property("extensionButton").toUInt() == to_underlying(m_extension_popover_button))
                 return *button;
         }
     }
@@ -2630,7 +2635,7 @@ QToolButton& WindowToolbar::extension_popup_anchor() const
 
 // The popup opens only for the tab that the window shows, as the user opened it there. Its button shows that it is open
 // from here on, and another click closes it, though its page may take a while to have something to show.
-void WindowToolbar::open_extension_popup(RemoteView const& owner_view, u64 view_id, String const& extension_id, QString const& extension_name, Gfx::IntSize page_size)
+void WindowToolbar::open_extension_popup(RemoteView const& owner_view, u64 view_id, String const& extension_id, WebView::ExtensionButton button, QString const& extension_name, Gfx::IntSize page_size)
 {
     if (m_extension_popover && m_extension_popover->isVisible())
         m_extension_popover->close_immediately();
@@ -2640,6 +2645,7 @@ void WindowToolbar::open_extension_popup(RemoteView const& owner_view, u64 view_
     auto* popover = new ExtensionPopover(this, owner_view, view_id, extension_name);
     m_extension_popover = popover;
     m_extension_popover_extension_id = extension_id;
+    m_extension_popover_button = button;
     popover->on_visibility_change = [this, popover](bool visible) {
         if (m_extension_popover != popover)
             return;

@@ -12,6 +12,7 @@
 #include <AK/Weakable.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/Forward.h>
 
 namespace ImageDecoderClient {
@@ -42,7 +43,7 @@ public:
     };
 
     // The icon of the toolbar button of the extension, if it is decoded. One that is not yet starts decoding.
-    Optional<Gfx::ShareableBitmap> icon_of(Extension const&, Web::CSS::PreferredColorScheme, bool sidebar = false, RetryFailedIcon = RetryFailedIcon::Yes);
+    Optional<Gfx::ShareableBitmap> icon_of(Extension const&, Web::CSS::PreferredColorScheme, ExtensionButton = ExtensionButton::Action, RetryFailedIcon = RetryFailedIcon::Yes);
 
     static constexpr size_t maximum_menu_icons = 32;
     void prepare_for_menu();

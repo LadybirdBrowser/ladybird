@@ -29,6 +29,7 @@
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Forward.h>
@@ -464,6 +465,13 @@ public:
     void pages_process_lost();
 
     bool has_browser_action() const { return m_has_browser_action; }
+    bool has_page_action() const { return m_has_page_action; }
+    ExtensionButton primary_button() const
+    {
+        if (has_browser_action())
+            return ExtensionButton::Action;
+        return has_page_action() ? ExtensionButton::PageAction : ExtensionButton::Sidebar;
+    }
     bool has_sidebar_action() const { return m_has_sidebar_action; }
     bool has_side_panel_permission() const { return m_has_side_panel_permission; }
     bool opens_sidebar_on_click() const;
@@ -477,10 +485,11 @@ public:
     bool has_sidebar() const { return has_sidebar_action() || has_side_panel_permission(); }
     ExtensionToolbarIcons& menu_icons() const;
     Optional<String> const& action_icon_url_path(Web::CSS::PreferredColorScheme) const;
+    Optional<String> const& page_action_icon_url_path() const { return m_page_action_icon_url_path; }
     Optional<String> const& sidebar_icon_url_path() const { return m_sidebar_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
     // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
-    ErrorOr<URL::URL, String> popup_url(Optional<u64> tab_id = {}) const;
+    ErrorOr<URL::URL, String> popup_url(Optional<u64> tab_id, ExtensionButton) const;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/options_ui
     Optional<URL::URL> options_url() const;
 
@@ -488,15 +497,15 @@ public:
     // tabs are those that the extension sees.
     ExtensionActionAnswer handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids, Optional<u64> current_window = {});
     // The name of the API of the extension's toolbar button, if it has one: action, browserAction or pageAction.
-    Optional<String> action_namespace() const;
+    Optional<String> action_namespace(ExtensionButton = ExtensionButton::Action) const;
     // The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.
     Optional<String> uninstall_url() const;
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
-    Optional<ExtensionActionState> toolbar_state(Optional<u64> tab_id, bool sidebar) const;
+    Optional<ExtensionActionState> toolbar_state(Optional<u64> tab_id, ExtensionButton) const;
     bool has_side_panel(Optional<u64> tab_id) const;
     Optional<ExtensionSidebarState> sidebar_state(Optional<u64> tab_id, Optional<u64> window_id = {}) const;
-    Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
-    Vector<u64> action_tabs() const;
+    Optional<ExtensionActionState> action_state(Optional<u64> tab_id, ExtensionButton = ExtensionButton::Action) const;
+    Vector<u64> action_tabs(ExtensionButton) const;
     // Forgets what the extension set its toolbar button to show for the tab. Returns whether it set anything.
     bool clear_action_tab(u64 tab_id);
 
@@ -741,12 +750,14 @@ private:
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
+    bool m_has_page_action { false };
     bool m_has_sidebar_action { false };
     bool m_has_side_panel_permission { false };
     HashTable<u64> m_side_panel_windows;
     HashTable<u64> m_side_panel_tabs;
     Optional<String> m_action_icon_url_path;
     Optional<String> m_dark_theme_action_icon_url_path;
+    Optional<String> m_page_action_icon_url_path;
     Optional<String> m_sidebar_icon_url_path;
     Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;

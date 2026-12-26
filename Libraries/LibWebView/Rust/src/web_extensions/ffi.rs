@@ -63,6 +63,7 @@ pub struct FfiExtension {
     background_page_url_path: Option<String>,
     action_icon_url_path: Option<String>,
     dark_theme_action_icon_url_path: Option<String>,
+    page_action_icon_url_path: Option<String>,
     sidebar_icon_url_path: Option<String>,
     options_url_path: Option<String>,
     storage: Option<ExtensionStorage>,
@@ -75,6 +76,7 @@ pub struct FfiExtension {
     registered_content_scripts: Option<RegisteredContentScripts>,
     user_scripts: Option<registered_content_scripts::UserScripts>,
     action: Option<ActionState>,
+    page_action: Option<ActionState>,
     sidebar: Option<super::sidebar::Sidebar>,
     /// The items of the context menus, with the menus or contextMenus permission.
     menus: Option<ExtensionMenus>,
@@ -265,6 +267,8 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     };
     let action_icon_url_path = action_path(false);
     let dark_theme_action_icon_url_path = action_path(true);
+    let page_action_icon_url_path =
+        toolbar::page_action_icon_path(&extension.manifest, toolbar::TOOLBAR_ICON_SIZE).and_then(registry::url_path_of);
     let options_url_path = extension
         .manifest
         .options_ui
@@ -273,7 +277,8 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     let mut tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
     tabs.private_browsing_allowed = extension.private_browsing_allowed;
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
-    let action = ActionState::new(&extension);
+    let action = ActionState::new(&extension, false);
+    let page_action = ActionState::new(&extension, true);
     let user_scripts = (extension.manifest.manifest_version == 3
         && extension.manifest.optional_permissions.has("userScripts"))
     .then(|| {
@@ -303,6 +308,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         background_page_url_path,
         action_icon_url_path,
         dark_theme_action_icon_url_path,
+        page_action_icon_url_path,
         sidebar_icon_url_path,
         options_url_path,
         storage: None,
@@ -314,6 +320,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         content_scripts,
         registered_content_scripts: None,
         action,
+        page_action,
         sidebar: None,
         menus: None,
         cookies: None,
@@ -415,10 +422,12 @@ fn permissions_did_change(registry: &ExtensionRegistry, ffi_extension: &mut FfiE
     {
         scripts.scripting_permission_did_change(has_scripting_permission.then(load));
     }
-    let button_context = match action::namespace_of(&extension.manifest) {
-        Some("pageAction") => "page_action",
-        _ if extension.manifest.manifest_version >= 3 => "action",
-        _ => "browser_action",
+    let button_context = if extension.manifest.browser_action.is_none() && extension.manifest.page_action.is_some() {
+        "page_action"
+    } else if extension.manifest.manifest_version >= 3 {
+        "action"
+    } else {
+        "browser_action"
     };
     update(
         &mut ffi_extension.menus,
@@ -1247,11 +1256,13 @@ pub struct FfiExtensionInfo {
     pub has_background: bool,
     pub background_page_url_path: FfiBytes,
     pub has_browser_action: bool,
+    pub has_page_action: bool,
     pub has_sidebar_action: bool,
     pub has_side_panel_permission: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
     pub dark_theme_action_icon_url_path: FfiBytes,
+    pub page_action_icon_url_path: FfiBytes,
     pub sidebar_icon_url_path: FfiBytes,
     /// The path of the extension URL of the options page, or empty if it has none.
     pub options_url_path: FfiBytes,
@@ -1291,10 +1302,12 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             has_background: extension.background_page_url_path.is_some(),
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
             has_browser_action: inner.manifest.browser_action.is_some(),
+            has_page_action: inner.manifest.page_action.is_some(),
             has_sidebar_action: inner.manifest.sidebar_action.is_some(),
             has_side_panel_permission: inner.manifest.permissions.has("sidePanel"),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
             dark_theme_action_icon_url_path: bytes(extension.dark_theme_action_icon_url_path.as_deref().unwrap_or("")),
+            page_action_icon_url_path: bytes(extension.page_action_icon_url_path.as_deref().unwrap_or("")),
             sidebar_icon_url_path: bytes(extension.sidebar_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
             uses_web_requests: extension.web_requests.is_some(),
@@ -1315,11 +1328,12 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_popup_url_path(
     extension: &FfiExtension,
+    page_action: bool,
     ctx: *mut c_void,
     on_path: OnString,
     on_error: OnString,
 ) -> bool {
-    abort_on_panic(|| match popup::popup_url_path(&extension.extension) {
+    abort_on_panic(|| match popup::popup_url_path(&extension.extension, page_action) {
         Ok(path) => {
             report(ctx, on_path, &path);
             true
@@ -5127,6 +5141,14 @@ pub unsafe extern "C" fn web_extensions_extension_may_inject_into(
 }
 
 impl FfiExtension {
+    fn action_state(&self, page_action: bool) -> Option<&ActionState> {
+        if page_action {
+            self.page_action.as_ref()
+        } else {
+            self.action.as_ref()
+        }
+    }
+
     fn rule_observations(&self) -> Option<&declarative_net_request::Observations> {
         let rules = self.rules.as_ref()?;
         Some(rules.observations(&self.extension.manifest.permissions, self.tabs.active_tab_origins()))
@@ -5186,7 +5208,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
             sidebar.clear_tab(tab_id);
         }
         let page_action_changed = extension
-            .action
+            .page_action
             .as_mut()
             .is_some_and(|state| state.tab_url_changed(&extension.extension.manifest, tab_id, url));
         let revoked = extension.tabs.tab_did_change(tab_id, url);
@@ -5339,8 +5361,12 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
                     .ok_or_else(unavailable)?
                     .handle(&extension.extension, request)
             } else {
-                extension
-                    .action
+                let action = if namespace == "pageAction" {
+                    &mut extension.page_action
+                } else {
+                    &mut extension.action
+                };
+                action
                     .as_mut()
                     .ok_or_else(unavailable)?
                     .handle(&extension.extension, request)
@@ -5363,13 +5389,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
 pub unsafe extern "C" fn web_extensions_extension_action_state(
     extension: &FfiExtension,
     model: &WindowModel,
+    page_action: bool,
     has_tab: bool,
     tab_id: u64,
     ctx: *mut c_void,
     on_state: unsafe extern "C" fn(ctx: *mut c_void, state: &FfiActionState),
 ) {
     abort_on_panic(|| {
-        let Some(state) = &extension.action else {
+        let Some(state) = extension.action_state(page_action) else {
             return;
         };
         let tab_id = has_tab.then_some(tab_id);
@@ -5377,10 +5404,10 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
         let resolved = state.resolved(target);
         let shown = state.shown(&resolved);
         let icon = resolved.icon;
-        let opens_sidebar = extension
-            .sidebar
-            .as_ref()
-            .is_some_and(|sidebar| sidebar.open_on_click && sidebar.enabled(tab_id) && sidebar.path(target).is_some());
+        let opens_sidebar = !page_action
+            && extension.sidebar.as_ref().is_some_and(|sidebar| {
+                sidebar.open_on_click && sidebar.enabled(tab_id) && sidebar.path(target).is_some()
+            });
         let ffi_state = FfiActionState {
             title: FfiBytes::from_slice(shown.title.as_bytes()),
             badge_text: FfiBytes::from_slice(shown.badge_text.as_bytes()),
@@ -5423,11 +5450,12 @@ pub unsafe extern "C" fn web_extensions_extension_action_namespace(
 pub unsafe extern "C" fn web_extensions_extension_action_tabs(
     extension: &FfiExtension,
     model: &WindowModel,
+    page_action: bool,
     ctx: *mut c_void,
     on_tab: unsafe extern "C" fn(ctx: *mut c_void, tab_id: u64),
 ) {
     abort_on_panic(|| {
-        let Some(state) = &extension.action else {
+        let Some(state) = extension.action_state(page_action) else {
             return;
         };
         for tab_id in state.tabs_with_values(model) {
@@ -5441,7 +5469,14 @@ pub unsafe extern "C" fn web_extensions_extension_action_tabs(
 /// `extension` must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_clear_action_tab(extension: &mut FfiExtension, tab_id: u64) -> bool {
-    abort_on_panic(|| extension.action.as_mut().is_some_and(|state| state.clear_tab(tab_id)))
+    abort_on_panic(|| {
+        let action_changed = extension.action.as_mut().is_some_and(|state| state.clear_tab(tab_id));
+        let page_action_changed = extension
+            .page_action
+            .as_mut()
+            .is_some_and(|state| state.clear_tab(tab_id));
+        action_changed || page_action_changed
+    })
 }
 
 #[cfg(test)]

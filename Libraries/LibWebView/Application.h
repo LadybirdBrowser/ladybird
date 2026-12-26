@@ -62,6 +62,7 @@
 #include <LibWebView/BrowserProcess.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/DownloadStore.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/ExternalURLHandler.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/Forward.h>
@@ -221,9 +222,13 @@ public:
 
     // Opens the popup of the toolbar button of the extension with the ID, as part of the tab of the view, and closes the
     // one that the tab had open. See ExtensionPopup.h.
-    ErrorOr<void, String> open_extension_popup(ViewImplementation& owner_view, StringView extension_id);
+    ErrorOr<void, String> open_extension_popup(ViewImplementation& owner_view, StringView extension_id, Optional<ExtensionButton> = {});
     // The URL of the popup that open_extension_popup() would open, or why it would not.
-    ErrorOr<URL::URL, String> extension_popup_url(ViewImplementation const& owner_view, StringView extension_id) const;
+    struct PopupTarget {
+        URL::URL url;
+        ExtensionButton button;
+    };
+    ErrorOr<PopupTarget, String> extension_popup_target(ViewImplementation const& owner_view, StringView extension_id, Optional<ExtensionButton> = {}) const;
     ErrorOr<void, String> open_extension_sidebar(u64 window_id, Extension const&);
     ErrorOr<void, String> open_extension_sidebar(u64 window_id, Extension const&, Optional<u64> tab_id);
     ErrorOr<void, String> close_extension_side_panel(u64 window_id, Extension const&, Optional<u64> tab_id);
@@ -312,7 +317,7 @@ public:
 
     virtual OwnPtr<PictureInPictureWindow> create_picture_in_picture_window(WebContentPage& requesting_page, CanonicalTraversable&, Gfx::IntSize video_size);
     virtual OwnPtr<ExtensionSidebar> create_extension_sidebar(ViewImplementation&, u64 window_id, String extension_id);
-    virtual OwnPtr<ExtensionPopup> create_extension_popup(ViewImplementation& owner_view, String extension_id);
+    virtual OwnPtr<ExtensionPopup> create_extension_popup(ViewImplementation& owner_view, String extension_id, ExtensionButton);
     // An extension was loaded.
     virtual Vector<String> browser_shortcuts() const { return {}; }
     virtual void extensions_did_change() { }

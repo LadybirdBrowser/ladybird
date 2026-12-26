@@ -275,6 +275,7 @@
     const onOmniboxInputEntered = makeEvent();
     const onDeleteSuggestion = makeEvent();
     const onActionClicked = makeEvent();
+    const onPageActionClicked = makeEvent();
     const onUserSettingsChanged = makeEvent();
     const onPanelOpened = makeEvent();
     const onPanelClosed = makeEvent();
@@ -1669,6 +1670,10 @@
         }
         if (text === "action.onUserSettingsChanged") {
             dispatchJSONEvent(onUserSettingsChanged, json);
+            return;
+        }
+        if (bootstrap.pageAction && text === "pageAction.onClicked") {
+            dispatchClick(id, onPageActionClicked, JSONParse(json));
             return;
         }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
@@ -3238,12 +3243,6 @@
         return false;
     }
 
-    // A string of the manifest, which the Hub localized already, or an empty string for any other value.
-    // NB: A translation may itself read "__MSG_name__", which is no message to look up again.
-    function localizedManifestString(value) {
-        return typeof value === "string" ? value : "";
-    }
-
     // The types with an enum of the namespaces, as the schemas of the other browser define them, each a list of its
     // values. A namespace that the extension has gets an object per type, with each value under its name in upper case.
     // A value that is an array holds only for that manifest version. Values the browser does not support are listed too,
@@ -3576,28 +3575,6 @@
     // permission or the key of the manifest that it needs.
     function addStubs(api, isChrome) {
         const manifest = bootstrap.manifest;
-
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
-        // FIXME: Give an extension with both kinds of action a separate button for its page action.
-        if (
-            (bootstrap.action === "browserAction" || bootstrap.action === "action") &&
-            manifest.page_action !== null &&
-            typeof manifest.page_action === "object"
-        ) {
-            const title =
-                localizedManifestString(manifest.page_action.default_title) || localizedManifestString(manifest.name);
-            api.pageAction = {
-                show: stubFunction(takesCallbacks, nothing),
-                hide: stubFunction(takesCallbacks, nothing),
-                isShown: stubFunction(takesCallbacks, () => false),
-                setTitle: stubFunction(takesCallbacks, nothing),
-                getTitle: stubFunction(takesCallbacks, () => title),
-                setIcon: stubFunction(takesCallbacks, nothing),
-                setPopup: stubFunction(isChrome, nothing),
-                getPopup: stubFunction(takesCallbacks, () => ""),
-                onClicked: makeEvent().event,
-            };
-        }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/theme/getCurrent
         // Every extension page can read the theme. With no theme installed Firefox gives null for
@@ -4836,6 +4813,7 @@
         }
         // NB: Only an extension with a toolbar button has the API of the button.
         if (bootstrap.action !== null) api[bootstrap.action] = buildAction(bootstrap.action, isChrome);
+        if (bootstrap.pageAction) api.pageAction = buildAction("pageAction", isChrome);
         if (bootstrap.sidebarAction) api.sidebarAction = buildSidebarAction(isChrome);
         if (hasPermission("sidePanel") || (isChrome && call(ArrayPrototypeIncludes, previousNames, "sidePanel"))) {
             const panel = hubFunctions("sidePanel");
@@ -5170,7 +5148,7 @@
                 )
             ),
             openPopup: hubFunction("openPopup", openArguments, nothing, isChrome),
-            onClicked: onActionClicked.event,
+            onClicked: namespaceName === "pageAction" ? onPageActionClicked.event : onActionClicked.event,
         };
         if (namespaceName === "pageAction") {
             action.show = setter("show");

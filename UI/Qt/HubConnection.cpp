@@ -721,7 +721,7 @@ void HubConnection::extension_sidebar_close(u64 view_id)
 
 // The popup opens in the window of the tab that it is part of, while that window shows the tab. Otherwise, the user has
 // moved on before it opened, so it closes. It stays hidden until its page is ready to be seen.
-void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size)
+void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, WebView::ExtensionButton button, Gfx::IntSize size)
 {
     auto* owner_view = RemoteView::find(owner_view_id);
     auto* window = Application::the().window_of_view(owner_view_id);
@@ -737,7 +737,7 @@ void HubConnection::extension_popup_open(u64 view_id, u64 owner_view_id, String 
         if (action.extension_id == extension_id)
             extension_name = qstring_from_ak_string(action.display_name);
     }
-    window->toolbar().open_extension_popup(*owner_view, view_id, extension_id, extension_name, size);
+    window->toolbar().open_extension_popup(*owner_view, view_id, extension_id, button, extension_name, size);
 }
 
 void HubConnection::extension_popup_resize(u64 view_id, Gfx::IntSize size)

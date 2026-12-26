@@ -3867,7 +3867,7 @@ TEST_CASE(hub_closes_an_extension_sidebar_when_its_view_is_destroyed)
     auto& hub = HubConnection::the();
     auto tab_id = window.view().view_id();
     hub.async_ui_did_start();
-    hub.async_extension_action_clicked(tab_id, MUST(String::from_utf8(slow_popup_extension_id)), true, 0, 0);
+    hub.async_extension_action_clicked(tab_id, MUST(String::from_utf8(slow_popup_extension_id)), WebView::ExtensionButton::Sidebar, 0, 0);
     VERIFY(QTest::qWaitFor([&] { return window.tab_widget().extension_side_panel() != nullptr; }));
     auto& panel = *window.tab_widget().extension_side_panel();
     EXPECT_EQ(panel.extension_id(), slow_popup_extension_id);
@@ -4044,7 +4044,7 @@ TEST_CASE(extension_side_panel_header_in_a_private_window_has_the_icon_for_its_o
         bitmap->set_pixel(0, 0, color);
         return bitmap->to_shareable_bitmap();
     };
-    set_extension_actions({ { .extension_id = "example"_string, .state = { .icon = bitmap_of(Gfx::Color::Red), .dark_icon = bitmap_of(Gfx::Color::Blue) }, .is_sidebar = true } }, true);
+    set_extension_actions({ { .extension_id = "example"_string, .state = { .icon = bitmap_of(Gfx::Color::Red), .dark_icon = bitmap_of(Gfx::Color::Blue) }, .button = WebView::ExtensionButton::Sidebar } }, true);
     auto& window = Application::the().open_new_window(WebView::IsPrivate::Yes);
     auto close_window = delete_after_test(window);
 
@@ -4072,7 +4072,8 @@ TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)
     Hub::ExtensionAction sidebar {
         .extension_id = "example"_string,
         .state = { .title = "Default"_string },
-        .is_sidebar = true,
+        .button = WebView::ExtensionButton::Sidebar,
+        .secondary = true,
     };
     sidebar.tabs.append({ .tab_id = window.view().view_id(), .state = { .title = "<b>Books</b>"_string, .icon = bitmap->to_shareable_bitmap() } });
     set_extension_actions({ button, sidebar }, true);
@@ -4088,7 +4089,7 @@ TEST_CASE(extension_side_panel_header_uses_the_selected_tabs_sidebar_action)
     window.activate_tab(1);
     EXPECT(title->text() == "Default");
     EXPECT(icon->icon().isNull());
-    sidebar.is_sidebar = false;
+    sidebar.secondary = false;
     sidebar.state.title = "Updated"_string;
     set_extension_actions({ sidebar }, true);
     window.update_extension_side_panel_header();

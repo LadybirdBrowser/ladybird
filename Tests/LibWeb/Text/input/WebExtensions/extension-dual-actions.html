@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // Only the first copy of the extension to load gets the suggested shortcut.
+    promiseTest(() => httpTestServer().withLock("extension-dual-actions", runTest));
+
+    async function runTest() {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("dual-actions"));
+        const { nextMessage } = messageQueue();
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/page.html`;
+        document.body.appendChild(frame);
+        try {
+            const { lines, shown, shortcut } = await nextMessage(message => message.lines);
+            for (const line of lines) println(line);
+            println(`Page button visible: ${shown}`);
+            if (!shown) return;
+            println(`Page shortcut: ${shortcut}`);
+            if (!shortcut) return;
+            internals.sendKeyThroughUIProcess("7", internals.MOD_ALT | internals.MOD_SHIFT);
+            await nextMessage(message => message.pageClicked);
+            await internals.clickExtensionAction(id);
+            println(`Clicks: ${JSON.stringify((await nextMessage(message => message.clicks)).clicks)}`);
+        } finally {
+            frame.remove();
+            await internals.unloadExtension(id);
+        }
+    }
+</script>

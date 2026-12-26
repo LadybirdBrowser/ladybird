@@ -154,6 +154,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo, i
         "nativeMessaging": permissions.has("nativeMessaging"),
         // NB: The name of the API of the extension's toolbar button, if it has one.
         "action": action::namespace_of(&extension.manifest),
+        "pageAction": extension.manifest.page_action.is_some(),
         "sidebarAction": extension.manifest.sidebar_action.is_some(),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
         // NB: The names of the settings of the privacy and browserSettings APIs that the extension may read.

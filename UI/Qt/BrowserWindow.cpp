@@ -2933,7 +2933,7 @@ void BrowserWindow::update_extension_side_panel_header()
         if (action.extension_id != panel->extension_id())
             continue;
         sidebar = &action;
-        if (action.is_sidebar)
+        if (action.button == WebView::ExtensionButton::Sidebar)
             break;
     }
     if (!sidebar)

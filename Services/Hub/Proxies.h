@@ -47,7 +47,7 @@ class ExtensionPopupInUI final : public WebView::ExtensionPopup {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    ExtensionPopupInUI(View&, u64 owner_view_id, String extension_id);
+    ExtensionPopupInUI(View&, u64 owner_view_id, String extension_id, WebView::ExtensionButton);
     virtual ~ExtensionPopupInUI() override;
 
     virtual WebView::ViewImplementation& view() override { return m_view; }

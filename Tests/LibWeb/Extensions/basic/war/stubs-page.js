@@ -226,9 +226,9 @@
     report(`browserAction.getTitle(): ${await settle(browser.browserAction.getTitle({}))}`);
     report(`browserAction.getPopup(): ${await settle(browser.browserAction.getPopup({}))}`);
     report(`browserAction.onClicked: ${isEvent(browser.browserAction.onClicked)}`);
-    report(`pageAction.show(): ${await settle(browser.pageAction.show(1))}`);
-    report(`pageAction.isShown(): ${await settle(browser.pageAction.isShown({ tabId: 1 }))}`);
-    report(`pageAction.getTitle(): ${await settle(browser.pageAction.getTitle({ tabId: 1 }))}`);
+    report(`pageAction.show(): ${await settle(browser.pageAction.show(tab.id))}`);
+    report(`pageAction.isShown(): ${await settle(browser.pageAction.isShown({ tabId: tab.id }))}`);
+    report(`pageAction.getTitle(): ${await settle(browser.pageAction.getTitle({ tabId: tab.id }))}`);
     report(`pageAction.onClicked: ${isEvent(browser.pageAction.onClicked)}`);
 
     report(`storage.managed.get(): ${await settle(browser.storage.managed.get())}`);

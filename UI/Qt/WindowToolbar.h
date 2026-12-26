@@ -10,6 +10,7 @@
 #include <AK/String.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/Settings.h>
@@ -116,14 +117,14 @@ public:
     void update_feedback_button();
     void update_home_button();
     void update_extensions_button();
-    void open_extension_popup(RemoteView const& owner_view, u64 view_id, String const& extension_id, QString const& extension_name, Gfx::IntSize page_size);
+    void open_extension_popup(RemoteView const& owner_view, u64 view_id, String const& extension_id, WebView::ExtensionButton button, QString const& extension_name, Gfx::IntSize page_size);
 
     void set_update_button(Optional<QString> const& label, bool is_enabled);
     void show_update_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> link, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept);
     void show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss, MessagePopover::Action accept = { "OK", {} });
 
 private:
-    void click_extension_action(String const& extension_id, Qt::MouseButton, bool sidebar = false);
+    void click_extension_action(String const& extension_id, Qt::MouseButton, WebView::ExtensionButton);
     void show_extension_button_menu(String const& extension_id);
     void show_extensions_menu();
     void update_extensions_menu_rows(Optional<u64> tab_id);
@@ -229,6 +230,7 @@ private:
     QPointer<ExtensionPopover> m_extension_popover;
     // The extension whose popup is open, which hangs from its button, or from the extensions button if it has none.
     Optional<String> m_extension_popover_extension_id;
+    WebView::ExtensionButton m_extension_popover_button { WebView::ExtensionButton::Action };
 
     QPushButton* m_update_button { nullptr };
     QMargins m_update_button_margins;

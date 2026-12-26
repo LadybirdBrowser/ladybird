@@ -77,11 +77,14 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_version = string_of(info.version);
     m_content_security_policy = string_of(info.content_security_policy);
     m_has_browser_action = info.has_browser_action;
+    m_has_page_action = info.has_page_action;
     m_has_sidebar_action = info.has_sidebar_action;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
     if (info.dark_theme_action_icon_url_path.length != 0)
         m_dark_theme_action_icon_url_path = string_of(info.dark_theme_action_icon_url_path);
+    if (info.page_action_icon_url_path.length != 0)
+        m_page_action_icon_url_path = string_of(info.page_action_icon_url_path);
     if (info.sidebar_icon_url_path.length != 0)
         m_sidebar_icon_url_path = string_of(info.sidebar_icon_url_path);
     if (info.options_url_path.length != 0)
@@ -339,12 +342,12 @@ Optional<URL::URL> Extension::options_url() const
     return url.release_value();
 }
 
-ErrorOr<URL::URL, String> Extension::popup_url(Optional<u64> tab_id) const
+ErrorOr<URL::URL, String> Extension::popup_url(Optional<u64> tab_id, ExtensionButton button) const
 {
     if (!m_extension)
         return "The extension is not loaded"_string;
     // NB: The path that the extension set names a file of the extension, which this checks again on the URL it makes.
-    if (auto state = action_state(tab_id); state.has_value() && state->popup_is_set) {
+    if (auto state = action_state(tab_id, button); state.has_value() && state->popup_is_set) {
         if (!state->popup_url_path.has_value())
             return "The extension has no popup"_string;
         auto url = URL::Parser::basic_parse(*state->popup_url_path, m_base_url);
@@ -358,7 +361,7 @@ ErrorOr<URL::URL, String> Extension::popup_url(Optional<u64> tab_id) const
     } context;
     auto on_path = [](void* context, FFI::FfiBytes path) { static_cast<Context*>(context)->path = string_of(path); };
     auto on_error = [](void* context, FFI::FfiBytes error) { static_cast<Context*>(context)->error = string_of(error); };
-    if (!FFI::web_extensions_extension_popup_url_path(m_extension, &context, on_path, on_error))
+    if (!FFI::web_extensions_extension_popup_url_path(m_extension, button == ExtensionButton::PageAction, &context, on_path, on_error))
         return context.error.value_or("The extension has no popup"_string);
     // NB: The path starts with "/" and names a file of the extension, which this checks again on the URL it makes.
     auto url = URL::Parser::basic_parse(*context.path, m_base_url);
@@ -382,8 +385,12 @@ ExtensionActionAnswer Extension::handle_action_request(StringView namespace_name
     return answer;
 }
 
-Optional<String> Extension::action_namespace() const
+Optional<String> Extension::action_namespace(ExtensionButton button) const
 {
+    if (button == ExtensionButton::PageAction)
+        return has_page_action() ? Optional<String> { "pageAction"_string } : Optional<String> {};
+    if (button == ExtensionButton::Sidebar)
+        return {};
     Optional<String> result;
     if (m_extension) {
         FFI::web_extensions_extension_action_namespace(m_extension, &result, [](void* context, FFI::FfiBytes name) {
@@ -404,10 +411,10 @@ Optional<String> Extension::uninstall_url() const
     return result;
 }
 
-Optional<ExtensionActionState> Extension::toolbar_state(Optional<u64> tab_id, bool sidebar) const
+Optional<ExtensionActionState> Extension::toolbar_state(Optional<u64> tab_id, ExtensionButton button) const
 {
-    if (!sidebar)
-        return action_state(tab_id);
+    if (button != ExtensionButton::Sidebar)
+        return action_state(tab_id, button);
     if (!has_sidebar())
         return {};
     if (auto panel = sidebar_state(tab_id); panel.has_value())
@@ -490,12 +497,12 @@ Optional<ExtensionSidebarState> Extension::sidebar_state(Optional<u64> tab_id, O
     return result;
 }
 
-Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) const
+Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id, ExtensionButton button) const
 {
-    if (!m_extension)
+    if (!m_extension || button == ExtensionButton::Sidebar)
         return {};
     Optional<ExtensionActionState> result;
-    FFI::web_extensions_extension_action_state(m_extension, &ExtensionTabs::window_model(), tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiActionState const* ffi_state) {
+    FFI::web_extensions_extension_action_state(m_extension, &ExtensionTabs::window_model(), button == ExtensionButton::PageAction, tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiActionState const* ffi_state) {
         ExtensionActionState state;
         state.title = string_of(ffi_state->title);
         state.badge_text = string_of(ffi_state->badge_text);
@@ -525,11 +532,11 @@ Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) con
     return result;
 }
 
-Vector<u64> Extension::action_tabs() const
+Vector<u64> Extension::action_tabs(ExtensionButton button) const
 {
     Vector<u64> tab_ids;
     if (m_extension) {
-        FFI::web_extensions_extension_action_tabs(m_extension, &ExtensionTabs::window_model(), &tab_ids, [](void* context, u64 tab_id) {
+        FFI::web_extensions_extension_action_tabs(m_extension, &ExtensionTabs::window_model(), button == ExtensionButton::PageAction, &tab_ids, [](void* context, u64 tab_id) {
             static_cast<Vector<u64>*>(context)->append(tab_id);
         });
     }

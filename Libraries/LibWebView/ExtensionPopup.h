@@ -17,6 +17,7 @@
 #include <LibURL/Origin.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/PixelUnits.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/Forward.h>
 
 namespace WebView {
@@ -52,6 +53,7 @@ public:
     virtual ViewImplementation& view() = 0;
     u64 owner_view_id() const { return m_owner_view_id; }
     String const& extension_id() const { return m_extension_id; }
+    ExtensionButton button() const { return m_button; }
     Gfx::IntSize size() const { return m_size; }
 
     void load(URL::URL const&);
@@ -65,7 +67,7 @@ public:
     void set_on_load_for_testing(Function<void(String)> on_load) { m_on_load_for_testing = move(on_load); }
 
 protected:
-    ExtensionPopup(u64 owner_view_id, String extension_id);
+    ExtensionPopup(u64 owner_view_id, String extension_id, ExtensionButton);
 
     // Takes over the callbacks of the view that shows the popup's page, once there is one.
     void attach_to_view();
@@ -86,6 +88,7 @@ private:
 
     u64 m_owner_view_id { 0 };
     String m_extension_id;
+    ExtensionButton m_button;
     Gfx::IntSize m_size { minimum_size };
     Gfx::IntSize m_pending_size { minimum_size };
     Vector<Gfx::IntSize> m_sizes_taken_before_show;

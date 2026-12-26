@@ -13,6 +13,7 @@
 #include <LibWebCommon/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/Forward.h>
 
 // The Hub's side of the action, browserAction and pageAction APIs.
@@ -41,7 +42,7 @@ enum class CommandDispatch {
 WEBVIEW_API bool dispatch_command(ViewImplementation&, StringView shortcut, CommandDispatch = CommandDispatch::Execute);
 
 // Whether the extension ran its action. An ordinary command, which only a shortcut can run, returns no value.
-Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const&, StringView name);
+Optional<bool> dispatch_action_command(ViewImplementation& tab, Extension const&, StringView name, CommandDispatch = CommandDispatch::Execute);
 
 WEBVIEW_API ErrorOr<void, String> toggle_sidebar(ViewImplementation&, StringView extension_id);
 
@@ -49,7 +50,7 @@ JsonArray modifier_names(u32 modifiers);
 
 // A primary click opens the popup, if any. Otherwise a primary or middle click fires onClicked in the pages
 // of the extension, unless the extension disabled the button for the tab.
-WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u32 button = 0, u32 modifiers = 0);
+WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id, u32 button = 0, u32 modifiers = 0, Optional<ExtensionButton> = {});
 
 // The user chose the browser's own entry for the options page in the menu of the toolbar button of the extension in the
 // tab: it opens the page as runtime.openOptionsPage() does.

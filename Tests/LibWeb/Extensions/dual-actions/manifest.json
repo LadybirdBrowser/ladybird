@@ -1,0 +1,12 @@
+{
+    "manifest_version": 2,
+    "name": "Two buttons",
+    "version": "1.0",
+    "browser_action": { "default_title": "All tabs", "default_popup": "popup.html?browser" },
+    "page_action": { "default_title": "This page", "default_popup": "popup.html?page" },
+    "commands": {
+        "_execute_browser_action": {},
+        "_execute_page_action": { "suggested_key": { "default": "Alt+Shift+7" } }
+    },
+    "web_accessible_resources": ["page.html", "page.js"]
+}
