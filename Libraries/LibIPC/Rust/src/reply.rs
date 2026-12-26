@@ -85,6 +85,7 @@ impl ReplyTo {
             }
             Some(Poster::Cpp(poster)) => {
                 poster.try_post_encoded(&bytes, attachments);
+                poster.forget_cancellation_callback(self.request_id);
             }
             None => {}
         }
@@ -119,7 +120,7 @@ impl<Response: EndpointMessage> Reply<Response> {
                     poster.set_cancellation_callback(to.request_id, Some(Box::new(callback)));
                 }
             }
-            Some(Poster::Cpp(_)) => unimplemented!("a C++ connection does not tell Rust of a cancelled request"),
+            Some(Poster::Cpp(poster)) => poster.set_cancellation_callback(to.request_id, Box::new(callback)),
             None => {}
         }
     }
