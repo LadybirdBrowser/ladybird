@@ -65,8 +65,6 @@ private:
 
     virtual void synchronize_for_testing() override { }
     virtual ErrorOr<OwnPtr<IPC::MessageBuffer>> handle_raw(IPC::RawMessage&) override;
-    virtual void prepare_remote_descendants_for_screenshot(Compositing::ScreenshotRequestId, Web::CompositorContextId, IPC::Reply<>) override;
-    virtual void screenshot_frame_ready(Compositing::ScreenshotRequestId, Web::CompositorContextId, Gfx::IntSize, Gfx::IntPoint origin) override;
 
     bool context_is_owned_by_this_connection(Web::CompositorContextId);
 

@@ -1450,7 +1450,8 @@ impl CompositorCore {
         self.finish_entry(now);
     }
 
-    pub(super) fn paint_screenshot_inner(
+    /// Paints a screenshot of the context into the target, answering false for a context with nothing to paint yet.
+    pub(super) fn paint_screenshot(
         &self,
         context_id: CompositorContextId,
         target: &Rc<PaintingSurface>,

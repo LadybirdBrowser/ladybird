@@ -32,7 +32,7 @@ use libcompositing_rust::display_list::storage::{
 use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libcompositing_rust::webgl::ImageSource;
-use libcore_rust::anonymous_buffer::into_raw_shared_memory_handle;
+use libcore_rust::anonymous_buffer::{WritableSharedMemoryMapping, into_raw_shared_memory_handle};
 use libgfx_rust::{Color, IntPoint, IntRect, IntSize};
 use libmedia_rust::video_frame::VideoFrame;
 use std::cell::{RefCell, RefMut};
@@ -188,6 +188,15 @@ pub struct FfiRasterHost {
     /// LCD text for pixel-aligned copies.
     pub create_surface:
         unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, bool, PixelRange) -> *const PaintingSurface,
+    /// A new surface in memory with one reference that the caller takes over. Arguments: the size, the start of the
+    /// premultiplied BGRA8888 pixels it draws into, and what holds the pixels, which goes to the function given once
+    /// the surface is gone.
+    pub create_surface_over_pixels: unsafe extern "C" fn(
+        IntSize,
+        *mut u8,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void),
+    ) -> *const PaintingSurface,
     /// Clears what the clip of the state leaves of the surface.
     pub surface_clear: unsafe extern "C" fn(*const PaintingSurface, *const TargetState, Color),
     /// Arguments: the target, the state that the draw starts with, the source, the rect of the source drawn, the rect
@@ -614,6 +623,26 @@ impl RasterHost {
                 pixel_range,
             ))
         }
+    }
+
+    /// A surface in memory that draws into premultiplied BGRA8888 pixels, which the mapping has room for.
+    pub fn create_surface_over_pixels(
+        &self,
+        size: IntSize,
+        pixels: WritableSharedMemoryMapping,
+    ) -> Rc<PaintingSurface> {
+        unsafe extern "C" fn unmap(mapping: *mut c_void) {
+            // SAFETY: The surface gives up the mapping below.
+            drop(unsafe { Box::from_raw(mapping.cast::<WritableSharedMemoryMapping>()) });
+        }
+        assert!(pixels.len() >= size.width as usize * size.height as usize * size_of::<u32>());
+        let start = pixels.as_mut_ptr();
+        let mapping = Box::into_raw(Box::new(pixels)).cast();
+        // SAFETY: The mapping has room for the pixels, and the host keeps it for as long as the surface.
+        let surface = unsafe {
+            PaintingSurface::adopted_from_ffi((self.0.create_surface_over_pixels)(size, start, mapping, unmap))
+        };
+        surface.expect("a surface over pixels needs no memory of its own")
     }
 
     pub fn clear(&self, surface: &Rc<PaintingSurface>, color: Color) {

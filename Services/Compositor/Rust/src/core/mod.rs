@@ -17,6 +17,7 @@ pub mod messages;
 mod placeholder_canvases;
 pub mod presenting;
 mod remote_layers;
+mod screenshots;
 pub mod still_images;
 mod testing;
 pub mod video_sinks;
@@ -39,9 +40,11 @@ use crate::surfaces::painting_surface::PaintingSurface;
 use crate::wheel_gesture_routing::WheelGestureIdAllocator;
 use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::summary::DisplayListSummary;
-use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
+use libcompositing_rust::ipc_types::{
+    Compositing_ContextVisibility as ContextVisibility, Compositing_ScreenshotRequestId as ScreenshotRequestId,
+};
 use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, ScrollStateSnapshot};
-use libgfx_rust::{FloatPoint, IntPoint, IntSize};
+use libgfx_rust::{FloatPoint, IntSize};
 use placeholder_canvases::PlaceholderCanvases;
 use presenting::{PendingAsyncPresent, PresentationCapabilities};
 use std::borrow::Cow;
@@ -80,6 +83,7 @@ pub struct CompositorCore {
     pub(crate) canvas_captures: RefCell<crate::canvas_capture::CanvasCaptures>,
     canvases_coming_to_rest_timer_is_set: Cell<bool>,
     snapshots: RefCell<HashMap<WebContentClientId, HashMap<u64, Rc<PaintingSurface>>>>,
+    screenshots: RefCell<HashMap<ScreenshotRequestId, screenshots::Screenshot>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +226,7 @@ impl CompositorCore {
             canvas_captures: RefCell::default(),
             canvases_coming_to_rest_timer_is_set: Cell::new(false),
             snapshots: RefCell::default(),
+            screenshots: RefCell::default(),
         }
     }
 
@@ -336,13 +341,6 @@ impl CompositorCore {
 
         let context = self.context_if_present(context_id).expect("context exists");
         !context.borrow().presents_to_client() && parent_context_id != context_id
-    }
-
-    pub fn parent_context(&self, context_id: CompositorContextId) -> Option<CompositorContextId> {
-        let _entered = self.enter();
-
-        self.context_if_present(context_id)
-            .and_then(|context| context.borrow().parent_context_id())
     }
 
     pub fn bound_presentation(&self, context_id: CompositorContextId) -> Option<PresentationId> {
@@ -705,20 +703,6 @@ impl CompositorCore {
         self.finish_entry(now);
     }
 
-    pub fn paint_screenshot(
-        &self,
-        context_id: CompositorContextId,
-        target: &Rc<PaintingSurface>,
-        origin: IntPoint,
-        now: MonotonicTime,
-    ) -> bool {
-        let _entered = self.enter();
-
-        let painted = self.paint_screenshot_inner(context_id, target, origin, now);
-        self.finish_entry(now);
-        painted
-    }
-
     // Returns false, leaving everything as it was, for scrolling state with numbers no scroll can be calculated with.
     pub fn install_display_list_update(
         &self,
@@ -858,6 +842,9 @@ impl CompositorCore {
             Some(Timer::UnpaintedVideoSinksAreDueForUpdate) => self.unpainted_video_sinks_are_due_for_update(now),
             Some(Timer::StillImagesAreDue) => self.still_images_are_due(),
             Some(Timer::AnimatedImagesAreDue) => self.update_animated_images(now),
+            Some(Timer::ScreenshotsMayBeReady | Timer::ScreenshotWaitedLongEnough) => {
+                self.check_waiting_screenshots(now);
+            }
             None => {}
         }
         self.finish_entry(now);

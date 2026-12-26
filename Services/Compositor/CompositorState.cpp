@@ -21,6 +21,7 @@
 #include <LibCompositing/RustFFI.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/ForeignCallbackContext.h>
 #include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/Timer.h>
@@ -28,8 +29,6 @@
 #include <LibGfx/ExportFormat.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
-#include <LibIPC/ReplyScope.h>
-#include <LibWebCommon/Page/Screenshot.h>
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
 #include <core/SkSurface.h>
@@ -203,7 +202,8 @@ CompositorState::~CompositorState()
 
 WebContentClientId CompositorState::register_web_content_client(ConnectionFromWebContent& client)
 {
-    WebContentClientId client_id { m_next_web_content_client_id++ };
+    // The Browser numbers the connections, and names one by its number.
+    WebContentClientId client_id { static_cast<u64>(client.client_id()) };
     m_web_content_clients.set(client_id, &client);
     RustFFI::compositor_core_register_web_content_client(m_core, client_id.value());
     return client_id;
@@ -261,20 +261,7 @@ void CompositorState::destroy_contexts_for_web_content_client(ConnectionFromWebC
 
     m_staged_rasterizations.remove(client.web_content_client_id());
 
-    // A process that goes away paints nothing more, and is told of nothing, so the screenshots of its contexts fail.
-    Vector<Compositing::ScreenshotRequestId> failed_screenshots;
-    for (auto const& [request_id, screenshot_client] : m_requested_screenshots) {
-        if (screenshot_client == client.web_content_client_id())
-            failed_screenshots.append(request_id);
-    }
-    for (auto const& [_, screenshot] : m_pending_screenshots) {
-        if (screenshot.frame.client == client.web_content_client_id())
-            failed_screenshots.append(screenshot.frame.request_id);
-    }
     m_web_content_clients.remove(client.web_content_client_id());
-    for (auto request_id : failed_screenshots)
-        cancel_screenshot(request_id);
-    paint_screenshots_whose_content_is_ready();
 }
 
 RefPtr<Compositing::RegisteredImageFrame> CompositorState::registered_image_frame_of(WebContentClientId client_id, Compositing::ImageFrameResourceId image_frame_id) const
@@ -366,191 +353,6 @@ void CompositorState::set_context_visibility(Web::CompositorContextId context_id
         return;
     dbgln_if(COMPOSITOR_DEBUG, "[Compositor] Context {} is {}", context_id, visibility == Compositing::ContextVisibility::Visible ? "visible" : "hidden");
     RustFFI::compositor_core_set_visibility(m_core, context_id.value(), visibility == Compositing::ContextVisibility::Visible, now_nanoseconds());
-}
-
-void CompositorState::request_screenshot(Compositing::ScreenshotRequestId request_id, ConnectionFromWebContent& client, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
-{
-    // The Browser asks for each screenshot once, and again only of a Compositor that has replaced the one it asked.
-    VERIFY(!m_requested_screenshots.contains(request_id));
-    m_requested_screenshots.set(request_id, client.web_content_client_id());
-    reply.on_cancelled([this, request_id] { cancel_screenshot(request_id); });
-    m_screenshot_replies.set(request_id, move(reply));
-}
-
-void CompositorState::screenshot_frame_ready(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, Gfx::IntSize size, Gfx::IntPoint origin)
-{
-    // A screenshot the Browser didn't ask this client for, or one that it already named the frame of, is not taken.
-    auto requested_client = m_requested_screenshots.get(request_id);
-    if (!requested_client.has_value() || *requested_client != client.web_content_client_id())
-        return;
-    m_requested_screenshots.remove(request_id);
-
-    auto is_owned = check_context_owner(context_id, client.web_content_client_id()) == ContextOwnerCheckResult::OwnedByClient;
-    auto is_within_limits = !size.is_empty() && size.width() <= Web::maximum_screenshot_dimension && size.height() <= Web::maximum_screenshot_dimension;
-    if (!is_owned || !is_within_limits) {
-        finish_screenshot(request_id, {});
-        return;
-    }
-    take_screenshot_of_frame({ client.web_content_client_id(), request_id, context_id, size, origin });
-}
-
-void CompositorState::cancel_screenshot(Compositing::ScreenshotRequestId request_id)
-{
-    if (m_requested_screenshots.remove(request_id)) {
-        finish_screenshot(request_id, {});
-        return;
-    }
-    for (auto& [screenshot_id, screenshot] : m_pending_screenshots) {
-        if (screenshot.frame.request_id != request_id)
-            continue;
-        screenshot.deadline->stop();
-        RustFFI::compositor_core_screenshot_no_longer_waits(m_core, screenshot_id);
-        m_pending_screenshots.remove(screenshot_id);
-        finish_screenshot(request_id, {});
-        return;
-    }
-}
-
-void CompositorState::finish_screenshot(Compositing::ScreenshotRequestId request_id, Optional<Gfx::ShareableBitmap> screenshot)
-{
-    if (auto reply = m_screenshot_replies.take(request_id); reply.has_value())
-        (*reply)(screenshot);
-}
-
-void CompositorState::take_screenshot_of_frame(ScreenshotFrame frame)
-{
-    if (!presented_context_if_present(frame.context_id)) {
-        finish_screenshot(frame.request_id, {});
-        return;
-    }
-    auto bitmap_or_error = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, frame.size);
-    if (bitmap_or_error.is_error()) {
-        finish_screenshot(frame.request_id, {});
-        return;
-    }
-    auto target_bitmap = Gfx::ShareableBitmap { bitmap_or_error.release_value(), Gfx::ShareableBitmap::ConstructWithKnownGoodBitmap };
-
-    auto screenshot_id = m_next_pending_screenshot_id++;
-    PendingScreenshot screenshot { frame, move(target_bitmap), MonotonicTime::now(), {} };
-    screenshot.deadline = Core::Timer::create_single_shot(AK::Duration::zero(), [this] { paint_screenshots_whose_content_is_ready(); });
-    m_pending_screenshots.set(screenshot_id, move(screenshot));
-    paint_screenshots_whose_content_is_ready();
-}
-
-// Painting may update the sinks, so it waits until whatever found them caught up is done with them.
-void CompositorState::paint_screenshots_whose_content_is_ready()
-{
-    if (m_pending_screenshots.is_empty() || m_screenshot_check_is_scheduled)
-        return;
-    m_screenshot_check_is_scheduled = true;
-    Core::deferred_invoke([self = NonnullRefPtr(*this)] {
-        self->m_screenshot_check_is_scheduled = false;
-        Vector<u64> screenshots_to_paint;
-        for (auto& [screenshot_id, screenshot] : self->m_pending_screenshots) {
-            auto now = MonotonicTime::now();
-            auto time_left = AK::Duration::from_nanoseconds(RustFFI::compositor_core_time_left_to_wait_for_screenshot(self->m_core, screenshot_id, screenshot.frame.context_id.value(), (now - screenshot.waits_since).to_nanoseconds(), now.nanoseconds()));
-            if (time_left.is_zero())
-                screenshots_to_paint.append(screenshot_id);
-            else
-                screenshot.deadline->restart(time_left);
-        }
-        for (auto screenshot_id : screenshots_to_paint)
-            self->paint_pending_screenshot(screenshot_id);
-    });
-}
-
-void CompositorState::paint_pending_screenshot(u64 screenshot_id)
-{
-    auto screenshot = m_pending_screenshots.take(screenshot_id);
-    if (!screenshot.has_value())
-        return;
-    screenshot->deadline->stop();
-    RustFFI::compositor_core_screenshot_no_longer_waits(m_core, screenshot_id);
-
-    auto const& frame = screenshot->frame;
-    auto painted = false;
-    if (presented_context_if_present(frame.context_id) && screenshot->target_bitmap.is_valid() && screenshot->target_bitmap.bitmap()) {
-        auto target_surface = Gfx::PaintingSurface::wrap_bitmap(*screenshot->target_bitmap.bitmap());
-        painted = RustFFI::compositor_core_paint_screenshot(m_core, frame.context_id.value(), target_surface.ptr(), frame.origin.x(), frame.origin.y(), now_nanoseconds());
-    }
-
-    Optional<Gfx::ShareableBitmap> taken_screenshot;
-    if (painted)
-        taken_screenshot = move(screenshot->target_bitmap);
-    finish_screenshot(frame.request_id, move(taken_screenshot));
-}
-
-// How long a screenshot waits for the processes that paint its context's descendants. One whose script never yields
-// keeps its connection open without answering, and the screenshot then goes ahead with the frames it last handed over.
-static constexpr auto SCREENSHOT_PREPARATION_LIMIT = AK::Duration::from_seconds(10);
-
-void CompositorState::prepare_remote_descendants_for_screenshot(ConnectionFromWebContent& client, Compositing::ScreenshotRequestId request_id, Web::CompositorContextId context_id, IPC::Reply<> reply)
-{
-    auto requested_client = m_requested_screenshots.get(request_id);
-    auto is_requested = requested_client.has_value() && *requested_client == client.web_content_client_id();
-    if (!is_requested || check_context_owner(context_id, client.web_content_client_id()) != ContextOwnerCheckResult::OwnedByClient) {
-        reply();
-        return;
-    }
-
-    HashMap<Web::CompositorContextId, Vector<Web::CompositorContextId>> children;
-    for (auto const& [child_id, _] : m_presented_contexts) {
-        if (u64 parent_context_id = 0; RustFFI::compositor_core_parent_context(m_core, child_id.value(), &parent_context_id))
-            children.ensure(Web::CompositorContextId { parent_context_id }).append(child_id);
-    }
-
-    // From the first context of a branch that another process owns on down, each process paints the contexts it owns
-    // there, the client's included. Above that point, the client paints its own once they have.
-    HashMap<WebContentClientId, Vector<Web::CompositorContextId>> contexts_by_painter;
-    HashTable<Web::CompositorContextId> visited;
-    Vector<Web::CompositorContextId> to_visit { context_id };
-    HashTable<Web::CompositorContextId> below_another_process;
-    while (!to_visit.is_empty()) {
-        auto id = to_visit.take_last();
-        if (visited.set(id) != HashSetResult::InsertedNewEntry)
-            continue;
-        auto context = m_presented_contexts.get(id);
-        if (!context.has_value())
-            continue;
-        auto owner = (*context)->web_content_client.web_content_client_id();
-        bool painted_by_owner = below_another_process.contains(id) || owner != client.web_content_client_id();
-        if (painted_by_owner)
-            contexts_by_painter.ensure(owner).append(id);
-        auto child_ids = children.find(id);
-        if (child_ids == children.end())
-            continue;
-        for (auto child_id : child_ids->value) {
-            if (painted_by_owner)
-                below_another_process.set(child_id);
-            to_visit.append(child_id);
-        }
-    }
-
-    struct Preparation final : public RefCounted<Preparation> {
-        explicit Preparation(IPC::Reply<> reply)
-            : reply(move(reply))
-        {
-        }
-
-        void reply_if_painted()
-        {
-            if (painters.is_empty())
-                reply();
-        }
-
-        IPC::ReplyScope painters;
-        IPC::Reply<> reply;
-    };
-    auto preparation = make_ref_counted<Preparation>(move(reply));
-    preparation->reply.on_cancelled([preparation] { preparation->painters.close(); });
-    for (auto const& [painter, context_ids] : contexts_by_painter) {
-        if (auto* connection = web_content_client_if_present(painter)) {
-            // A painter that disconnects has no more frames to hand over.
-            auto on_painted = [preparation](IPC::ReplyOr<void>) { preparation->reply_if_painted(); };
-            connection->async_paint_contexts_for_screenshot(context_ids, preparation->painters.track(move(on_painted), SCREENSHOT_PREPARATION_LIMIT));
-        }
-    }
-    preparation->reply_if_painted();
 }
 
 Optional<Gfx::ShareableBitmap> CompositorState::take_frame_snapshot(Web::CompositorContextId context_id)
@@ -1086,6 +888,10 @@ static MonotonicTime time_of(i64 nanoseconds)
     return MonotonicTime {} + AK::Duration::from_nanoseconds(nanoseconds);
 }
 
+// How long a screenshot waits for the processes that paint its context's descendants. One whose script never yields
+// keeps its connection open without answering, and the screenshot then goes ahead with the frames it last handed over.
+static constexpr auto SCREENSHOT_PREPARATION_LIMIT = AK::Duration::from_seconds(10);
+
 RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state)
 {
     return {
@@ -1129,7 +935,15 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             if (has_font_family)
                 font_family_view = StringView { font_family };
             context->raster_targets.shape_overlay_label(font_family_view, font_size_in_points, device_pixel_ratio, StringView { text }, receiver, receive); },
-        .screenshots_may_be_ready = [](void* host) { state_of(host).paint_screenshots_whose_content_is_ready(); },
+        .paint_contexts_for_screenshot = [](void* host, u64 client_id, ReadonlySpan<u64> ids, void* kept_until_painted, void (*release)(void*)) {
+            Core::ForeignCallbackContext kept { kept_until_painted, release };
+            auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id });
+            if (!client)
+                return;
+            Vector<Web::CompositorContextId> context_ids;
+            for (auto id : ids)
+                context_ids.append(Web::CompositorContextId { id });
+            client->async_paint_contexts_for_screenshot(context_ids, { [kept = move(kept)](IPC::ReplyOr<void>) { }, { .time_limit = SCREENSHOT_PREPARATION_LIMIT } }); },
         .replace_pixels_of_image = [](void* host, u64 client_id, u64 image_id, void const* new_frame, bool forgets_images_of_old_pixels, void* receiver, void (*receive)(void*, ReadonlySpan<u64>)) {
             auto const& client = *state_of(host).web_content_client_if_present(WebContentClientId { client_id });
             Compositing::ImageFrameResourceId id { image_id };
@@ -1162,6 +976,11 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             if (surface.is_error())
                 return nullptr;
             return &surface.release_value().leak_ref();
+        },
+        .create_surface_over_pixels = [](Gfx::IntSize size, u8* pixels, void* holder_of_pixels, void (*release)(void*)) -> Gfx::PaintingSurface const* {
+            auto pitch = Gfx::Bitmap::minimum_pitch(size.width(), Gfx::BitmapFormat::BGRA8888);
+            auto bitmap = MUST(Gfx::Bitmap::create_wrapper(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size, pitch, pixels, [holder_of_pixels, release] { release(holder_of_pixels); }));
+            return &Gfx::PaintingSurface::wrap_bitmap(*bitmap).leak_ref();
         },
         .surface_clear = [](Gfx::PaintingSurface const* surface, RustFFI::TargetState const* target_state, Gfx::Color color) {
             auto& canvas = canvas_of(surface);

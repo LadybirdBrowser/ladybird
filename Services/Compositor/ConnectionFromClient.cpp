@@ -103,14 +103,6 @@ void ConnectionFromClient::set_context_visibility(Web::CompositorContextId conte
     m_compositor_state->set_context_visibility(context_id, visibility);
 }
 
-void ConnectionFromClient::take_screenshot(i32 web_content_connection_id, Compositing::ScreenshotRequestId request_id, IPC::Reply<Optional<Gfx::ShareableBitmap>> reply)
-{
-    auto connection = m_web_content_connections.get(web_content_connection_id);
-    if (!connection.has_value())
-        return reply({});
-    m_compositor_state->request_screenshot(request_id, **connection, move(reply));
-}
-
 void ConnectionFromClient::crash()
 {
     warnln("Crashing Compositor process by request from Browser");
