@@ -260,6 +260,12 @@ pub fn move_to_destination(
                 index += 1;
                 path = numbered(directory_of(destination), name_of(destination), index);
             }
+            Err(error) if error.kind() == std::io::ErrorKind::CrossesDevices && directory.is_some() => {
+                return Err(Error::new(
+                    error.kind(),
+                    "The destination folder must be on the same filesystem as the downloads folder",
+                ));
+            }
             Err(error) => return Err(error),
         }
     }
