@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<ul><li class="x">1</li><li class="x">2</li><li>3</li><li class="x">4</li><li class="x">5</li><li>6</li></ul>
+<script>
+    test(() => {
+        const list = document.querySelector("ul");
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            ":nth-child(2n- 1)",
+            ":nth-last-child(2n- 1)",
+            ":nth-of-type(+3N- 1)",
+            ":nth-last-of-type(2n-\n01)",
+            ":nth-child(2n- 1 of .x)",
+            ":nth-child(2n-/**/ 1)",
+            ":nth-child(-2n- 1)",
+            ":nth-child(n- 1)",
+            ":nth-child(2n-1)",
+            ":nth-child(2n- +1)",
+            ":nth-child(2n- -1)",
+            ":nth-child(2n- )",
+        ]) {
+            sheet.replaceSync(`${selector} {}`);
+            const supported = CSS.supports(`selector(${selector})`);
+            let result;
+            try {
+                result = Array.from(list.querySelectorAll(selector), item => item.textContent).join("") || "none";
+            } catch (error) {
+                result = error.name;
+            }
+            println(`${JSON.stringify(selector)}: rules=${sheet.cssRules.length}, supports=${supported}, ${result}`);
+        }
+    });
+</script>

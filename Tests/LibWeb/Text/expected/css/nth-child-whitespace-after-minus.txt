@@ -1,0 +1,12 @@
+":nth-child(2n- 1)": rules=1, supports=true, 135
+":nth-last-child(2n- 1)": rules=1, supports=true, 246
+":nth-of-type(+3N- 1)": rules=1, supports=true, 25
+":nth-last-of-type(2n-\n01)": rules=1, supports=true, 246
+":nth-child(2n- 1 of .x)": rules=1, supports=true, 14
+":nth-child(2n-/**/ 1)": rules=1, supports=true, 135
+":nth-child(-2n- 1)": rules=1, supports=true, none
+":nth-child(n- 1)": rules=1, supports=true, 123456
+":nth-child(2n-1)": rules=1, supports=true, 135
+":nth-child(2n- +1)": rules=0, supports=false, SyntaxError
+":nth-child(2n- -1)": rules=0, supports=false, SyntaxError
+":nth-child(2n- )": rules=0, supports=false, SyntaxError

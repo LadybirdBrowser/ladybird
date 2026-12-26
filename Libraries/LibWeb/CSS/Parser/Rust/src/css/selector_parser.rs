@@ -207,6 +207,7 @@ fn parse_an_plus_b(stream: &mut Values<'_>) -> Option<AnPlusBPattern> {
         }
         if ascii_eq(&unit, "n-") {
             stream.skip();
+            stream.discard_whitespace();
             if let Some((offset, false)) = stream.peek().and_then(integer) {
                 stream.skip();
                 return Some(AnPlusBPattern {
