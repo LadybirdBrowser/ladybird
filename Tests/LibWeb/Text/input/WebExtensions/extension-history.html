@@ -65,6 +65,13 @@
         println(`no text: ${await search(ownPage, { startTime: 0 })}`);
         println(`zero results: ${await search(ownPage, { text: prefix, maxResults: 0 })}`);
 
+        println(`wrong property: ${await search(ownPage, { text: prefix, maxResult: 1 })}`);
+        println(`non-finite limit: ${await search(ownPage, { text: prefix, maxResults: NaN })}`);
+        for (const startTime of [true, [1], -1, 1.5])
+            println(`startTime ${JSON.stringify(startTime)}: ${await search(ownPage, { text: prefix, startTime })}`);
+        println(`invalid date: ${await search(ownPage, { text: prefix, endTime: new Date(NaN) })}`);
+        println(`ISO date: ${await search(ownPage, { text: prefix, startTime: "1970-01-01T00:00:02.500Z" })}`);
+
         for (const url of [pageA, pageB]) {
             println(`remove: ${await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }))}`);
             const { removed } = await nextMessage(message => message.removed?.urls?.includes(url));

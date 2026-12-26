@@ -14,6 +14,14 @@ last day:
 reversed: error: The startTime cannot be after the endTime
 no text: error: The text of the query is not a string
 zero results: error: maxResults must be an integer of at least 1
+wrong property: error: Type error for parameter query (Unexpected property "maxResult") for history.search.
+non-finite limit: error: maxResults must be an integer of at least 1
+startTime true: error: startTime is not a valid date
+startTime [1]: error: startTime is not a valid date
+startTime -1: error: startTime is not a valid date
+startTime 1.5: error: startTime is not a valid date
+invalid date: error: endTime is not a valid date
+ISO date: http://<prefix>.history.test/a "Page A again <prefix>" visits=2 at=3000
 remove: 
 onVisitRemoved: all=false http://<prefix>.history.test/a
 remove: 

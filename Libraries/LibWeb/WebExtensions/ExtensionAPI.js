@@ -1957,26 +1957,32 @@
         throw new ErrorConstructor("Missing activeTab permission");
     }
 
-    // The arguments of a function that takes one, which the Hub reads as null if it is left out.
-    // The time of a date of the history API in milliseconds since the epoch, which may be given as a Date, a number, or
-    // a string, as other browsers read it. The Hub rejects a date that is not valid.
+    // The time of a date of the history API in milliseconds since the epoch. Pass invalid dates
+    // through as "invalid" so the Hub can name the offending argument in its error.
     function historyTime(value) {
-        if (value === undefined || value === null) return null;
-        if (typeof value === "string" && call(RegExpPrototypeExec, /^\d+$/, value) !== null)
-            value = NumberParseInt(value, 10);
-        const time = call(DatePrototypeGetTime, new DateConstructor(value));
-        return time === time ? time : "invalid";
+        if (value == null) return null;
+        if (typeof value === "number") return NumberIsInteger(value) && value >= 0 ? value : "invalid";
+        if (typeof value === "string") {
+            if (call(RegExpPrototypeExec, /^\d+$/, value) !== null) value = NumberParseInt(value, 10);
+            value = new DateConstructor(value);
+        }
+        // Date's constructor would also accept booleans and arrays, which the API does not.
+        try {
+            const time = call(DatePrototypeGetTime, value);
+            return NumberIsFinite(time) ? time : "invalid";
+        } catch {
+            return "invalid";
+        }
     }
 
     // The query of history.search(), with its dates in milliseconds.
     function historyQuery(query) {
         if (typeof query !== "object" || query === null) return query ?? null;
-        return {
-            text: query.text,
-            startTime: historyTime(query.startTime),
-            endTime: historyTime(query.endTime),
-            maxResults: query.maxResults ?? null,
-        };
+        checkPropertyNames(query, ["text", "startTime", "endTime", "maxResults"], "query", "history.search");
+        const { text, startTime, endTime, maxResults } = query;
+        if (maxResults != null && !NumberIsInteger(maxResults))
+            throw new TypeErrorConstructor("maxResults must be an integer of at least 1");
+        return { text, startTime: historyTime(startTime), endTime: historyTime(endTime), maxResults };
     }
 
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
@@ -1989,6 +1995,7 @@
         };
     }
 
+    // The arguments of a function that takes one, which the Hub reads as null if it is left out.
     function firstArgument(args) {
         return [args[0] ?? null];
     }
