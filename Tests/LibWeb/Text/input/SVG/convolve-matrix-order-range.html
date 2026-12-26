@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const matrix = document.createElementNS("http://www.w3.org/2000/svg", "feConvolveMatrix");
+        const { orderY, orderX } = matrix;
+        function printOrder(label) {
+            println(`${label}: base ${orderX.baseVal} ${orderY.baseVal}, anim ${orderX.animVal} ${orderY.animVal}`);
+        }
+        for (const value of ["0", "-5", "0 1", "5 -7", "5-7", "1 0", "0,0", "0.5 2", "1.5 1.5", "0 2"]) {
+            matrix.setAttribute("order", value);
+            printOrder(value);
+        }
+        orderY.baseVal = 9;
+        printOrder("Set Y");
+        orderX.baseVal = -1;
+        printOrder("Set X");
+        orderY.baseVal = 0;
+        matrix.setAttribute("class", "other");
+        printOrder("Set Y to zero");
+        matrix.setAttribute("order", matrix.getAttribute("order"));
+        printOrder("Rewrite order");
+        orderY.baseVal = 7;
+        orderX.baseVal = 5;
+        printOrder("Set both");
+        matrix.removeAttribute("order");
+        printOrder("Remove order");
+    });
+</script>
