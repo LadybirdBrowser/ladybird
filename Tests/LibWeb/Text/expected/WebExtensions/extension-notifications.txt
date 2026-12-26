@@ -23,6 +23,8 @@ icon retained: true, test.svg
 missing icon: false, Keep it
 cleared while loading: pending,true
 backend failed: ["unavailable",false], remaining: {}
+failed update: retry, by user: false, left: 0, listed: 0
+failed create: retry, by user: false, left: 0, listed: 0
 evicted: ["0",false], remaining: 1,2,3,4,5,6,7,8
 invalid replacement: Missing notification title
 original still shown: Body

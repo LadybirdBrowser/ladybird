@@ -13,6 +13,9 @@ namespace WebView {
 void RecordingNotificationBackend::show(PlatformNotification const& notification)
 {
     if (m_pages_holding_next_show.remove_first_matching([&](auto page_id) { return page_id == notification.page_id; })) {
+        // The held show will fail, so there is no replacement to take down the original.
+        if (notification.replaces.has_value())
+            close(*notification.replaces);
         m_held.set(notification.id, notification.page_id);
         return;
     }

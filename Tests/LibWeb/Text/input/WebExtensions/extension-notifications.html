@@ -91,6 +91,16 @@
             await call("create", "unavailable", options);
             await call("fail");
             println(`backend failed: ${JSON.stringify(await event("onClosed"))}, remaining: ${JSON.stringify(await call("getAll"))}`);
+            for (const method of ["update", "create"]) {
+                await call("create", "retry", options);
+                await event("onShown");
+                await call("hold");
+                await call(method, "retry", { ...options, message: "Replacement" });
+                if (method === "create") await event("onClosed");
+                await call("fail");
+                const [id, byUser] = await event("onClosed");
+                println(`failed ${method}: ${id}, by user: ${byUser}, left: ${(await call("shown")).length}, listed: ${Object.keys(await call("getAll")).length}`);
+            }
             // Keep the same upper bound as notifications from a single web origin.
             for (let index = 0; index < 9; ++index) {
                 await call("create", String(index), options);

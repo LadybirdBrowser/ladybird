@@ -26,7 +26,8 @@ struct PlatformNotification {
     u64 id { 0 };
     // The page that asked for it, for a backend that keeps per-page state.
     Web::PageId page_id;
-    // The notification with the same origin and tag that this one takes the place of, if any.
+    // The notification this one takes the place of, if any. The manager retires that ID
+    // when it submits the replacement, so a failed show must take the old notification down too.
     Optional<u64> replaces;
     Web::NotificationsAPI::NotificationData data;
     // The origin the notification is shown as coming from. See attribution_for_origin().
