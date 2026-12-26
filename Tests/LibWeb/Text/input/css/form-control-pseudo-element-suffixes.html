@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "input::file-selector-button:hover",
+            "input::file-selector-button:not(:focus)",
+            "input::file-selector-button:disabled",
+            "input::file-selector-button:not(.active)",
+            "input::file-selector-button:where(.active)",
+            "input::file-selector-button[value]",
+            "input::placeholder#name",
+            "input::placeholder:valid",
+            "input::placeholder:is(.active)",
+            "input:disabled::placeholder",
+        ]) {
+            sheet.replaceSync(`${selector} { color: red }`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>
