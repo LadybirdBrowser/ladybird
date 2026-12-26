@@ -1,0 +1,14 @@
+(--x type(<len/**/gth>)): false
+() returns type(<len/**/gth>): false
+(--x type(<length> | <num/**/ber>)): false
+() returns type(<length> | <num/**/ber>): false
+(--x type(foo/**/bar)): false
+() returns type(foo/**/bar): false
+(--x type(<length>/**/+)): true
+() returns type(<length>/**/+): true
+(--x type(<length> /* comment */ | <percentage>)): true
+() returns type(<length> /* comment */ | <percentage>): true
+1/**/px var(--empty,): 0px
+var(--empty,) 1p/**/x: 0px
+calc/**/(12px) var(--empty,): 0px
+1px var(--empty,): 1px

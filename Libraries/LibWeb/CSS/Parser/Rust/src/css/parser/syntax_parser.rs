@@ -31,7 +31,8 @@ use crate::css::parser::arbitrary_substitution::{
     first_argument, single_css_wide_keyword,
 };
 use crate::css::parser::component_value::{
-    ComponentKind, ComponentSerializationMode, ComponentValue, consume_a_list_of_component_values, trim_whitespace,
+    ComponentKind, ComponentSerializationMode, ComponentValue, component_values_source_text,
+    consume_a_list_of_component_values, trim_whitespace,
 };
 use crate::css::parser::descriptor_parser::parse_descriptor;
 use crate::css::parser::query_parser::{
@@ -2529,12 +2530,7 @@ fn component_list_source(values: &[ComponentValue]) -> Cow<'_, [u16]> {
     if values.is_empty() {
         return Cow::Borrowed(&[]);
     }
-    Cow::Owned(
-        values
-            .iter()
-            .flat_map(|value| value.original_source_text.iter())
-            .collect(),
-    )
+    Cow::Owned(component_values_source_text(values).into_vec())
 }
 
 fn descriptor_at_rule(rule_context: RuleContext) -> Option<u8> {
