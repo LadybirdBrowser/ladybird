@@ -1612,6 +1612,15 @@ struct PendingCall : public RefCounted<PendingCall> {
         reply(error, json);
     }
 
+    // Check before starting a close, and again if other calls filled the queue during approval.
+    bool check_removal_limit() const
+    {
+        if (can_wait_for_placement(page))
+            return true;
+        respond("Too many calls waiting for tabs to close"_string);
+        return false;
+    }
+
     // Answers with the tab, or, if it closed before extensions heard of it, with that.
     void answer_with_tab(ViewImplementation const& view) const
     {
@@ -1822,7 +1831,9 @@ public:
             return;
         // A close check reports approval before closing the tab. Wait for the approved
         // tabs to leave the model and for their onRemoved events before replying.
-        if (!m_closing_tabs.is_empty() && can_wait_for_placement(m_call->page)) {
+        if (!m_closing_tabs.is_empty()) {
+            if (!m_call->check_removal_limit())
+                return;
             placement_waiters().append({
                 .views = move(m_closing_tabs),
                 .page = m_call->page,
@@ -2147,6 +2158,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             else
                 tabs.append(view);
         }
+        if (!tabs.is_empty() && !call->check_removal_limit())
+            return;
         auto removal = adopt_ref(*new TabRemoval(call, move(sender_tab)));
         for (auto* view : tabs)
             removal->check(*view);
@@ -2206,6 +2219,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             request.window_key = window_key;
             break;
         default:
+            if (!call->check_removal_limit())
+                return;
             request.kind = WindowRequest::Kind::RemoveWindow;
             request.window_key = window_key;
             break;
@@ -2235,7 +2250,9 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             case ExtensionTabsAction::Kind::RemoveWindow:
                 // The UI can have approved the close while the Hub still has tabs in this window.
                 // The model stops taking reports of a closing window until it drops the window.
-                if (!FFI::web_extensions_window_model_takes_reports_of(&window_model(), action.window_key) && can_wait_for_placement(call->page)) {
+                if (!FFI::web_extensions_window_model_takes_reports_of(&window_model(), action.window_key)) {
+                    if (!call->check_removal_limit())
+                        return;
                     placement_waiters().append({ {}, call->page, [call] { call->respond({}); }, {}, action.window_key });
                     return;
                 }

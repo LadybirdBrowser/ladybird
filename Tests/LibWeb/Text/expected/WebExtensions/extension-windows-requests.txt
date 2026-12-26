@@ -44,3 +44,6 @@ new tab in a closing window: The browser did not take the report
 waiting for the last tab: true
 remove: undefined, event, resolved
 removed window gone: true
+window at limit: error: Too many calls waiting for tabs to close
+tab at limit: error: Too many calls waiting for tabs to close
+settled after removal: 64
