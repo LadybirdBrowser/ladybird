@@ -240,6 +240,16 @@ impl IncrementalDocumentParser {
         self.html_parser().encoding_confidence() == ParserEncodingConfidence::Tentative
     }
 
+    fn can_change_encoding(&self) -> bool {
+        // NB: document.write() can affect the tokens seen by the tree builder, but the
+        //     prescan still sees only response bytes.
+        if self.prescan.borrow().is_some() {
+            self.encoding_is_tentative()
+        } else {
+            self.html_parser().can_change_encoding_from_meta()
+        }
+    }
+
     fn ready_to_run_scripts(&self) -> bool {
         self.document
             .document_core()
@@ -450,7 +460,7 @@ impl IncrementalDocumentParser {
 
             let mut length_to_decode = self.undecoded_input_length();
 
-            if self.encoding_is_tentative() {
+            if self.can_change_encoding() {
                 let current_encoding = self
                     .decoder
                     .borrow()
@@ -504,7 +514,7 @@ impl IncrementalDocumentParser {
             }
         }
 
-        if !self.should_continue() || !self.encoding_is_tentative() {
+        if !self.should_continue() || !self.can_change_encoding() {
             self.release_encoding_change_buffers();
         }
 
