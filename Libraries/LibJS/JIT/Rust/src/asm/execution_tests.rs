@@ -1291,6 +1291,32 @@ fn double_conversions() {
     }
 
     let code = assemble(|masm| {
+        let (fail, nan) = (masm.new_label(), masm.new_label());
+        masm.branch_convert_double_to_int32_or_nan(RAX, XMM0, fail, nan);
+        masm.move_imm64(RDX, 0);
+        masm.ret();
+        for (label, status) in [(fail, 1), (nan, 2)] {
+            masm.bind(label);
+            masm.move_imm64(RAX, 0);
+            masm.move_imm64(RDX, status);
+            masm.ret();
+        }
+    });
+    // SAFETY: The code implements `FromDoublePair`.
+    let function: FromDoublePair = unsafe { code.function() };
+    for (value, status) in [
+        (7.0, 0),
+        (0.0, 0),
+        (-0.0, 1),
+        (0.5, 1),
+        (4e9, 1),
+        (f64::NAN, 2),
+        (-f64::NAN, 2),
+    ] {
+        assert_eq!(function(value).status, status, "{value}");
+    }
+
+    let code = assemble(|masm| {
         let fail = masm.new_label();
         masm.branch_convert_double_to_int32(RAX, XMM0, fail);
         masm.move_imm64(RDX, 0);

@@ -1375,12 +1375,15 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.scvtf(W64, dst, src);
     }
 
-    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label) {
+    fn branch_convert_double_to_int32_or_nan(&mut self, dst: Gpr, src: Fpr, fail: Label, nan: Label) {
         // fcvtzs saturates and turns NaN into 0, so converting back and
         // comparing catches every inexact case ("ne" includes unordered).
         self.assembler.fcvtzs(W32, dst, src);
         self.assembler.scvtf(W32, FP_SCRATCH, dst);
         self.assembler.fcmp(FP_SCRATCH, src);
+        if nan != fail {
+            self.assembler.b_cond(Cond::Vs, nan);
+        }
         self.assembler.b_cond(Cond::Ne, fail);
         let done = self.assembler.new_label();
         self.assembler.cbnz(W32, dst, done);

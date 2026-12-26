@@ -1323,13 +1323,14 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.cvtsi2sd(W64, dst, src);
     }
 
-    fn branch_convert_double_to_int32(&mut self, dst: Gpr, src: Fpr, fail: Label) {
+    fn branch_convert_double_to_int32_or_nan(&mut self, dst: Gpr, src: Fpr, fail: Label, nan: Label) {
         self.assembler.cvttsd2si(W32, dst, src);
         self.assembler.xorpd(FP_SCRATCH, FP_SCRATCH);
         self.assembler.cvtsi2sd(W32, FP_SCRATCH, dst);
         self.assembler.ucomisd(FP_SCRATCH, src);
+        // Unordered operands set the zero flag too, so only ordered ones are not equal.
         self.assembler.jcc(Cond::NotEqual, fail);
-        self.assembler.jcc(Cond::Parity, fail);
+        self.assembler.jcc(Cond::Parity, nan);
         let done = self.assembler.new_label();
         self.branch_group(|m| {
             m.assembler.test_rr(W32, dst, dst);
