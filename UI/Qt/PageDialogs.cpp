@@ -348,6 +348,11 @@ void PageDialogs::connect_questions()
     };
 }
 
+bool PageDialogs::is_asking_user() const
+{
+    return m_javascript_dialog->is_open() || m_external_url_confirmation_dialog || m_file_picker_dialog;
+}
+
 void PageDialogs::open_modal_dialog(QDialog& dialog)
 {
     if (on_open_modal_dialog)
@@ -509,6 +514,8 @@ void PageDialogs::connect_pickers()
             reply({});
             return;
         }
+        if (on_open)
+            on_open();
         QStringList accepted_file_filters;
         QMimeDatabase mime_database;
 

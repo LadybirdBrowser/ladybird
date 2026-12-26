@@ -133,6 +133,8 @@ private:
     size_t m_height { 0 };
 };
 bool start_appkit_window_drag(QWidget&);
+// AppKit brings a window to the front once it has left full screen, so a window that opened meanwhile is raised again.
+void raise_window_after_fullscreen_exit(QWidget& window, QWidget& window_leaving_fullscreen);
 Qt::DropAction execute_appkit_tab_drag(QWidget&, QDrag&);
 void show_appkit_dictionary_lookup(QWidget&, WebView::DictionaryLookup const&, Gfx::IntPoint);
 #endif

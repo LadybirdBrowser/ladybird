@@ -247,6 +247,8 @@ private:
     void position_private_session_popover();
     QWidget& site_settings_anchor() const;
     void hide_hover_label();
+    // The user sees the address of the page while answering what the browser asks for it.
+    void leave_fullscreen_to_ask_user();
     bool hover_text_belongs_on_right(QPoint pointer) const;
     QImage render_hover_text(QString const&) const;
     void set_loading(bool);

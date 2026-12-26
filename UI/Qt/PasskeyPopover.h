@@ -48,6 +48,7 @@ public:
 
     // The ceremony went on or ended without the user. A message stays for the user to read.
     void dismiss();
+    bool is_asking_user() const { return m_step != Step::None; }
 
     // Hides the prompt while its tab isn't shown in the active window, without answering it.
     void suspend();
