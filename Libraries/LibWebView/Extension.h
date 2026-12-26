@@ -498,9 +498,13 @@ public:
     // as private as given.
     String const& api_bootstrap_json(IsPrivate) const;
 
-    // The JSON list of the items of the extension that a context menu shows, for the context as JSON, see
-    // LibWebView/Rust/src/web_extensions/menus.rs.
-    String menu_items_json(StringView context_json) const;
+    // The JSON list of the items that a context menu shows and the OnShownData for extensions with the menus
+    // permission. See LibWebView/Rust/src/web_extensions/menus.rs.
+    struct MenuItems {
+        String items_json { "[]"_string };
+        Optional<String> on_shown_json;
+    };
+    MenuItems menu_items(StringView context_json) const;
     // The user clicked the item with the ID, as JSON, in a menu for the context. Returns the JSON of the OnClickData of
     // menus.onClicked, if the item is still there for the menu. The tab shows the page with the URL now.
     Optional<String> click_menu_item(StringView item_id_json, StringView context_json, URL::URL const& tab_url) const;

@@ -1,19 +1,26 @@
 create without an ID: menus.create requires an id for non-persistent background scripts.
 page: Page, All
+    shown: {"menuIds":["page","all"],"contexts":["page","all"],"viewType":"tab","editable":false,"frameId":0}
+link without host access: All
+    shown: {"menuIds":["all"],"contexts":["editable","link","selection","all"],"viewType":"tab","editable":true,"frameId":0}
 button: Box, First (checked), Second, ---, Parent, Child (child), Off (disabled)
     of other extensions: false
+    shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}
 click Box: ""
 onClicked: {"menuItemId":"box","editable":false,"wasChecked":false,"checked":true,"modifiers":[],"button":0}, tab: true
 click Second: ""
 onClicked: {"menuItemId":"second","editable":false,"wasChecked":false,"checked":true,"modifiers":["Shift","Alt","Command"],"button":0}, tab: true
 button after clicks: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
     of other extensions: false
+    shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}
 click Child: ""
 onClicked: {"menuItemId":"child","parentMenuItemId":"parent","editable":false,"modifiers":[],"button":0}, tab: true
 update box: undefined
 remove first: undefined
 button after update: Box again (checked), Second (checked), ---, Parent, Child (child), Off (disabled), All
     of other extensions: false
+    shown: {"menuIds":["box","second","separator","parent","child","off","all"],"contexts":["action","all"],"editable":false}
 removeAll: undefined
 button after removeAll: 
     of other extensions: false
+    shown: {"menuIds":[],"contexts":["action","all"],"editable":false}

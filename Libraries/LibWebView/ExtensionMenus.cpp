@@ -87,7 +87,13 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->is_loaded() || !extension->may_run_in(view.is_private()) || (only_extension_id.has_value() && extension->id() != *only_extension_id))
             continue;
-        auto items = JsonValue::from_string(extension->menu_items_json(context_json));
+        auto contents = extension->menu_items(context_json);
+        if (contents.on_shown_json.has_value()) {
+            auto tab = ExtensionTabs::tab_json(*extension, view);
+            auto arguments = MUST(String::formatted("[{},{}]", *contents.on_shown_json, tab.value_or("null"_string)));
+            WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "menus.onShown"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+        }
+        auto items = JsonValue::from_string(contents.items_json);
         if (items.is_error() || !items.value().is_array() || items.value().as_array().is_empty())
             continue;
         ExtensionMenu menu { .extension_id = extension->id(), .extension_name = extension->name(), .items = {} };

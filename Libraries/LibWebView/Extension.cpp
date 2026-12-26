@@ -122,13 +122,11 @@ void Extension::read_permission_state()
     }
 }
 
-String Extension::menu_items_json(StringView context_json) const
+Extension::MenuItems Extension::menu_items(StringView context_json) const
 {
-    String items = "[]"_string;
+    MenuItems items;
     if (m_extension) {
-        FFI::web_extensions_extension_menu_items(m_extension, bytes_of(context_json), &items, [](void* context, FFI::FfiBytes json) {
-            *static_cast<String*>(context) = string_of(json);
-        });
+        FFI::web_extensions_extension_menu_items(m_extension, bytes_of(context_json), &items, [](void* context, FFI::FfiBytes json) { static_cast<MenuItems*>(context)->items_json = string_of(json); }, [](void* context, FFI::FfiBytes json) { static_cast<MenuItems*>(context)->on_shown_json = string_of(json); });
     }
     return items;
 }

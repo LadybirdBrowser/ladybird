@@ -9,6 +9,7 @@ update missing: error: Cannot find menu item with id missing
 getTargetElement: null
 without host access: Everywhere
 link: Open %s
+onShown page: true, link: https://a.example/, IDs: link
 click without host access: ""
 onClicked without host access: {"menuItemId":"everywhere","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
 tab without host access has url: false, title: false
