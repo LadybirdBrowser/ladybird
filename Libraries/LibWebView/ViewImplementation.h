@@ -242,6 +242,7 @@ public:
     void did_cancel_loading(Badge<CanonicalNavigable>, bool canceled_navigation);
     void did_stop_loading(Badge<CanonicalTraversable>, bool stopped_navigation);
     void did_change_ongoing_navigation(Badge<CanonicalNavigable>);
+    void did_change_which_server_navigation_waits_for(Badge<NavigationLoader, NavigationParamsCreation>);
     void did_change_active_document(Badge<CanonicalTraversable>);
     void did_traverse_to_another_document(Badge<CanonicalTraversable>, Web::HTML::CrossProcessId previous_document_id);
 
@@ -1018,6 +1019,8 @@ protected:
     void update_displayed_url();
     // Nothing draws in a new tab, nor in a crashed one until another document is active in it.
     bool page_can_draw() const;
+    void start_browser_ui_load_timer();
+    void stop_showing_overdue_load();
     void did_start_navigation();
     void did_finish_navigation();
     void did_end_uncommitted_navigation(StringView reason);
@@ -1149,13 +1152,18 @@ protected:
     NonnullRefPtr<BrowsingSession> m_session;
 
     // A load the browser's UI carries out, for the user or for a page. While it is the ongoing navigation, a crash of the
-    // tab's process is taken for a failure to load its URL.
+    // tab's process is taken for a failure to load its URL. The page in the tab can keep the load from completing, so if
+    // that takes longer than the timer allows, not counting the time spent waiting for a server of the site that the address
+    // bar shows, the address bar shows the page's own URL again.
     struct BrowserUILoad {
         Utf16String navigation_id;
         URL::URL url;
         ShowPendingURL show_pending_url;
+        bool has_begun { false };
+        bool is_overdue { false };
     };
     Optional<BrowserUILoad> m_browser_ui_load;
+    RefPtr<Core::Timer> m_browser_ui_load_timer;
     URL::URL m_displayed_url { URL::about_blank() };
     bool m_text_fragment_indication_is_visible { false };
     String m_echo_server_hostname;

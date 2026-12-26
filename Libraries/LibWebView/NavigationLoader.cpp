@@ -295,7 +295,26 @@ void NavigationLoader::did_create_navigation_params(NavigationPopulationResult r
         complete_population(nullptr);
         return;
     }
+    set_is_waiting_for_response_body(false);
     process_navigation_response();
+}
+
+Optional<URL::URL const&> NavigationLoader::url_awaited_from_server() const
+{
+    if (m_is_waiting_for_response_body)
+        return m_request.history_entry.url;
+    if (m_navigation_params_creation)
+        return m_navigation_params_creation->url_being_fetched();
+    return {};
+}
+
+void NavigationLoader::set_is_waiting_for_response_body(bool is_waiting)
+{
+    m_is_waiting_for_response_body = is_waiting;
+    if (!m_navigable || !m_navigable->is_top_level_traversable())
+        return;
+    if (auto view = m_navigable->top_level_traversable().view(); view.has_value())
+        view->did_change_which_server_navigation_waits_for({});
 }
 
 bool NavigationLoader::navigation_response_is_current() const
@@ -444,6 +463,7 @@ void NavigationLoader::load_document()
         return;
     }
 
+    set_is_waiting_for_response_body(true);
     if (auto body = result().navigation_params.get<NavigationParams>().service_worker_response_body) {
         body->read_prefix(bytes_to_read->byte_count, [weak_this = make_weak_ptr()](Optional<ReadonlyBytes> prefix) {
             auto self = weak_this.strong_ref();
@@ -498,6 +518,8 @@ void NavigationLoader::did_decide_response_handling(Web::HTML::NavigationRespons
     if (!m_navigable)
         return;
     NonnullRefPtr protector = *this;
+    if (m_is_waiting_for_response_body)
+        set_is_waiting_for_response_body(false);
 
     handling.visit(
         [&](Web::HTML::NavigationResponseHandledAsADownload) {
