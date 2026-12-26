@@ -85,6 +85,11 @@
         api.runtime.connect(null, { name: "test", includeTlsChannelId: true })
     );
     checkConnect("runtime.connect with bad TLS option", api => api.runtime.connect({ includeTlsChannelId: 1 }));
+    checkConnect("runtime.connect with a Map", api => api.runtime.connect(new Map()));
+    checkConnect("tabs.connect with a Date", api => api.tabs.connect(tabId, new Date(0)));
+    checkConnect("tabs.connect with a string ID", api => api.tabs.connect(String(tabId)));
+    checkConnect("tabs.connect with a negative ID", api => api.tabs.connect(-1));
+    checkConnect("tabs.connect with extra options", api => api.tabs.connect(tabId, {}, { frameId: 0 }));
     checkConnect("tabs.connect with negative frame", api => api.tabs.connect(tabId, { frameId: -1 }));
     checkConnect("tabs.connect with bad document", api => api.tabs.connect(tabId, { documentId: 42 }));
     const hiddenName = Object.defineProperty({}, "name", { value: "hidden", enumerable: false });

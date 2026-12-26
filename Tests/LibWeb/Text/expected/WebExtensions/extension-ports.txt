@@ -20,6 +20,11 @@ tabs.connect with {"name":null}: port ""
 runtime.connect(42): Error: Incorrect argument types for runtime.connect.
 runtime.connect with no ID: port "test"
 runtime.connect with bad TLS option: Error: Type error for parameter connectInfo (Error processing includeTlsChannelId: Expected boolean instead of 1) for runtime.connect.
+runtime.connect with a Map: Error: Incorrect argument types for runtime.connect.
+tabs.connect with a Date: Error: Incorrect argument types for tabs.connect.
+tabs.connect with a string ID: Error: Incorrect argument types for tabs.connect.
+tabs.connect with a negative ID: Error: Incorrect argument types for tabs.connect.
+tabs.connect with extra options: Error: Incorrect argument types for tabs.connect.
 tabs.connect with negative frame: Error: Type error for parameter connectInfo (Error processing frameId: Integer -1 is too small (must be at least 0)) for tabs.connect.
 tabs.connect with bad document: Error: Type error for parameter connectInfo (Error processing documentId: Expected string instead of 42) for tabs.connect.
 runtime.connect with an inherited name: port ""
