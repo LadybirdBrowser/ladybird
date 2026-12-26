@@ -1,0 +1,12 @@
+from { opacity: 0 } garbage: 0, ignored
+from {} to: 0, ignored
+from {};: 0, ignored
+from {} }: 0, ignored
+from {} color: red;: 0, ignored
+from {} @media all {}: 0, ignored
+from {} to {}: 0, ignored
+; from {}: 0, ignored
+color: red; from {}: 0, ignored
+from { opacity: 0 } /* comment */: 1, 0%
+  25%, 75% { opacity: 0.5 }  : 1, 25%, 75%
+to { opacity: 1: 1, 100%

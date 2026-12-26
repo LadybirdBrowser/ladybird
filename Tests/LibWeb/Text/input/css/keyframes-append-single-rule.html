@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const text of [
+            "from { opacity: 0 } garbage",
+            "from {} to",
+            "from {};",
+            "from {} }",
+            "from {} color: red;",
+            "from {} @media all {}",
+            "from {} to {}",
+            "; from {}",
+            "color: red; from {}",
+            "from { opacity: 0 } /* comment */",
+            "  25%, 75% { opacity: 0.5 }  ",
+            "to { opacity: 1",
+        ]) {
+            sheet.replaceSync("@keyframes example {}");
+            const keyframes = sheet.cssRules[0];
+            keyframes.appendRule(text);
+            println(`${text}: ${keyframes.cssRules.length}, ${keyframes.cssRules[0]?.keyText ?? "ignored"}`);
+        }
+    });
+</script>
