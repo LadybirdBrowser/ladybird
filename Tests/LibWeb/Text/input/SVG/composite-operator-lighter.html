@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg>
+    <filter>
+        <feComposite id="composite" operator="lighter" />
+    </filter>
+</svg>
+<script>
+    test(() => {
+        const composite = document.getElementById("composite");
+        const operator = composite.operator;
+        println(`Lighter constant: ${SVGFECompositeElement.SVG_FECOMPOSITE_OPERATOR_LIGHTER}`);
+        println(`In markup: ${operator.baseVal}, ${operator.animVal}`);
+        for (const value of ["Lighter", "lighter ", "plus-lighter", "arithmetic", "lighter"]) {
+            composite.setAttribute("operator", value);
+            println(`${JSON.stringify(value)}: ${operator.baseVal}, ${operator.animVal}`);
+        }
+        operator.baseVal = SVGFECompositeElement.SVG_FECOMPOSITE_OPERATOR_OVER;
+        try {
+            operator.baseVal = 7;
+            println(`After assignment: ${composite.getAttribute("operator")}`);
+        } catch (error) {
+            println(error.name);
+        }
+    });
+</script>
