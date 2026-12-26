@@ -174,6 +174,7 @@ pub struct Tab<'a> {
     pub zoom: f64,
     /// The zoom factor that the browser gives a page by default, which tabs.setZoom() with 0 sets.
     pub default_zoom: f64,
+    pub zoom_is_per_tab: bool,
     /// When the tab was last active, in milliseconds since the epoch.
     pub last_accessed: i64,
     pub width: i32,
@@ -370,6 +371,11 @@ pub enum Action {
     SetZoom {
         tab_id: u64,
         zoom: f64,
+    },
+    /// tabs.setZoomSettings(): whether to keep this document's zoom independent of other tabs.
+    SetZoomScope {
+        tab_id: u64,
+        per_tab: bool,
     },
     /// tabs.sendMessage(): sends the message, as JSON, to the content scripts of the extension in the tab, or in the
     /// frame of the tab with the ID, and resolves with the first answer.
@@ -590,7 +596,8 @@ pub(super) fn tab_id_of(value: &Value) -> Result<u64, String> {
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/ZoomSettings
 fn zoom_settings(tab: &Tab) -> Value {
-    json!({ "mode": "automatic", "scope": "per-origin", "defaultZoomFactor": tab.default_zoom })
+    let scope = if tab.zoom_is_per_tab { "per-tab" } else { "per-origin" };
+    json!({ "mode": "automatic", "scope": scope, "defaultZoomFactor": tab.default_zoom })
 }
 
 /// The moves that tabs.move() asks the UI for, as other browsers do them: each tab in turn to the index of the window, or
@@ -1400,28 +1407,29 @@ impl TabAccess {
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/getZoomSettings
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoomSettings
-            // NB: The browser zooms the pages of a host alike, and has no other way to zoom, so only the settings
-            //     that it has can be set.
             ("getZoomSettings", [id]) => Ok(Action::Result(zoom_settings(find(tab_or_current(id)?)?).to_string())),
             ("setZoomSettings", [id, settings]) => {
-                let current = zoom_settings(find(tab_or_current(id)?)?);
-                let is_current = properties(settings, "zoom settings")?
-                    .ok_or("The zoom settings are not an object")?
-                    .iter()
-                    .all(|(key, value)| {
-                        // NB: A page sends a whole number such as 1 as an integer, which JSON equality tells apart
-                        //     from the float 1.0.
-                        current
-                            .get(key)
-                            .is_some_and(|current| match (current.as_f64(), value.as_f64()) {
-                                (Some(current), Some(value)) => (current - value).abs() < 1e-9,
-                                _ => current == value,
-                            })
-                    });
-                if !is_current {
+                let tab = find(tab_or_current(id)?)?;
+                let options = properties(settings, "zoom settings")?.ok_or("The zoom settings are not an object")?;
+                if !options.iter().all(|(key, value)| match key.as_str() {
+                    "mode" => value == "automatic",
+                    "scope" => value == "per-tab" || value == "per-origin",
+                    "defaultZoomFactor" => value
+                        .as_f64()
+                        .is_some_and(|zoom| (tab.default_zoom - zoom).abs() < 1e-9),
+                    _ => false,
+                }) {
                     return Err(format!("Unsupported zoom settings: {settings}"));
                 }
-                Ok(Action::Result("null".to_owned()))
+                // INTEROP: In Chromium an omitted scope restores automatic per-origin zoom.
+                let per_tab = options.get("scope").is_some_and(|scope| scope == "per-tab");
+                if tab.zoom_is_per_tab == per_tab {
+                    return Ok(Action::Result("null".to_owned()));
+                }
+                Ok(Action::SetZoomScope {
+                    tab_id: tab.id,
+                    per_tab,
+                })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/warmup
             // NB: The browser prepares no tab before the user sees it, so there is nothing to do for a tab that exists.

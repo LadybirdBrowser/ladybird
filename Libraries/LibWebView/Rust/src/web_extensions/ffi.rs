@@ -3346,6 +3346,7 @@ pub struct FfiTab {
     pub loading: bool,
     pub zoom: f64,
     pub default_zoom: f64,
+    pub zoom_is_per_tab: bool,
     pub last_accessed: i64,
     pub width: i32,
     pub height: i32,
@@ -3402,6 +3403,7 @@ impl FfiTab {
             loading: self.loading,
             zoom: self.zoom,
             default_zoom: self.default_zoom,
+            zoom_is_per_tab: self.zoom_is_per_tab,
             last_accessed: self.last_accessed,
             width: self.width,
             height: self.height,
@@ -3873,6 +3875,7 @@ pub enum FfiTabsActionKind {
     GoBack,
     GoForward,
     SetZoom,
+    SetZoomScope,
     MoveTabs,
     ActivateTab,
     OpenWindow,
@@ -3911,6 +3914,7 @@ pub struct FfiTabsAction {
     pub auto_discardable: i8,
     /// The zoom factor that SetZoom sets, or 0 for the default one.
     pub zoom: f64,
+    pub zoom_is_per_tab: bool,
     pub bypass_cache: bool,
     /// The tabs that Remove closes, or that an Error names as ones that the Hub does not know.
     pub tab_ids: *const u64,
@@ -4157,6 +4161,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             muted: -1,
             auto_discardable: -1,
             zoom: 0.0,
+            zoom_is_per_tab: false,
             bypass_cache: false,
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
@@ -4393,6 +4398,11 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     FfiTabsActionKind::GoForward
                 };
                 action.tab_id = *tab_id;
+            }
+            Ok(tabs::Action::SetZoomScope { tab_id, per_tab }) => {
+                action.kind = FfiTabsActionKind::SetZoomScope;
+                action.tab_id = *tab_id;
+                action.zoom_is_per_tab = *per_tab;
             }
             Ok(tabs::Action::SetZoom { tab_id, zoom }) => {
                 action.kind = FfiTabsActionKind::SetZoom;

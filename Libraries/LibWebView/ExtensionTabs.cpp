@@ -154,6 +154,7 @@ struct TabState {
     bool auto_discardable { true };
     ExtensionTabSharingState sharing_state;
     double zoom { 1 };
+    bool zoom_is_per_tab { false };
 };
 
 static HashMap<u64, TabState>& tab_states()
@@ -215,6 +216,7 @@ static TabState state_of(ViewImplementation const& view)
         .auto_discardable = view.is_auto_discardable(),
         .sharing_state = sharing_state_of(view),
         .zoom = view.zoom_level(),
+        .zoom_is_per_tab = view.zoom_is_per_tab(),
     };
 }
 
@@ -277,6 +279,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .loading = state.loading,
         .zoom = state.zoom,
         .default_zoom = Application::settings().zoom_for_host({}, IsPrivate::No),
+        .zoom_is_per_tab = state.zoom_is_per_tab,
         .last_accessed = placement.last_accessed,
         // The size of the tab in UI pixels stays the same when the page is zoomed.
         .size = view.viewport_size().to_type<int>().to_type<double>().scaled(1.0 / view.device_pixel_ratio()).to_rounded<int>(),
@@ -1095,7 +1098,8 @@ void view_did_change(ViewImplementation const& view)
     };
     auto old_zoom = previous->zoom;
     auto new_zoom = state.zoom;
-    if (changes.is_empty() && old_zoom == new_zoom)
+    bool zoom_changed = old_zoom != new_zoom || previous->zoom_is_per_tab != state.zoom_is_per_tab;
+    if (changes.is_empty() && !zoom_changed)
         return;
     tab_states().set(view.view_id(), move(state));
     if (changes.url) {
@@ -1107,8 +1111,9 @@ void view_did_change(ViewImplementation const& view)
     if (!changes.is_empty())
         fire_tab_updated(view, changes);
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onZoomChange
-    if (old_zoom != new_zoom) {
-        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"per-origin\",\"defaultZoomFactor\":{}}}}}]", view.view_id(), old_zoom, new_zoom, Application::settings().zoom_for_host({}, IsPrivate::No)));
+    if (zoom_changed) {
+        auto scope = view.zoom_is_per_tab() ? "per-tab"sv : "per-origin"sv;
+        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"{}\",\"defaultZoomFactor\":{}}}}}]", view.view_id(), old_zoom, new_zoom, scope, Application::settings().zoom_for_host({}, IsPrivate::No)));
         fire(Event::ZoomChange, view.is_private(), "tabs.onZoomChange"_string, [&](Extension const&) -> Optional<String> {
             return arguments;
         });
@@ -2021,17 +2026,20 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         view_of_tab(action.tab_id)->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
         resolve({});
         return;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoomSettings
+    case ExtensionTabsAction::Kind::SetZoomScope:
+        view_of_tab(action.tab_id)->set_zoom_is_per_tab(action.zoom_is_per_tab);
+        resolve({});
+        return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
     case ExtensionTabsAction::Kind::SetZoom: {
         auto* view = view_of_tab(action.tab_id);
-        // NB: As the browser's own zoom controls do, the zoom is that of the host of the tab, which its other tabs and
-        //     its later loads share, and 0 is the zoom that the user set for every host.
+        // A zoom factor of 0 resets to the user's default in either scope.
         if (action.zoom != 0 && (action.zoom < ZOOM_MIN_LEVEL || action.zoom > ZOOM_MAX_LEVEL)) {
             reject(MUST(String::formatted("Zoom value {} out of range (must be between {} and {})", action.zoom, ZOOM_MIN_LEVEL, ZOOM_MAX_LEVEL)));
             return;
         }
-        view->set_zoom(action.zoom == 0 ? Application::settings().zoom_for_host({}, IsPrivate::No) : action.zoom);
-        Application::settings().set_zoom_for_host(view->current_host_for_settings(), view->zoom_level(), view->is_private());
+        view->set_zoom_and_update_settings(action.zoom == 0 ? Application::settings().zoom_for_host({}, IsPrivate::No) : action.zoom);
         resolve({});
         return;
     }

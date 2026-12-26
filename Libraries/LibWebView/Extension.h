@@ -290,6 +290,7 @@ struct ExtensionTab {
     bool loading { false };
     double zoom { 1 };
     double default_zoom { 1 };
+    bool zoom_is_per_tab { false };
     i64 last_accessed { 0 };
     Gfx::IntSize size;
     ByteString url;
@@ -329,6 +330,7 @@ struct ExtensionTabsAction {
         GoBack,
         GoForward,
         SetZoom,
+        SetZoomScope,
         DeliverMessage,
         Connect,
         ExecuteScript,
@@ -357,6 +359,7 @@ struct ExtensionTabsAction {
     Optional<bool> muted;
     Optional<bool> auto_discardable;
     double zoom { 0 };
+    bool zoom_is_per_tab { false };
     bool bypass_cache { false };
     Optional<u64> frame_id;
     Vector<u64> tab_ids;

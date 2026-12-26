@@ -397,6 +397,9 @@ public:
     void zoom_in();
     void zoom_out();
     void set_zoom(double zoom_level);
+    void set_zoom_and_update_settings(double zoom_level);
+    void set_zoom_is_per_tab(bool);
+    bool zoom_is_per_tab() const { return m_zoom_is_per_tab; }
     void reset_zoom();
     double zoom_level() const { return m_zoom_level; }
 
@@ -1169,6 +1172,8 @@ protected:
     Optional<CrashState> m_crash_state;
 
     double m_zoom_level { 1.0 };
+    // An extension can keep the document's zoom independent of other tabs on its host.
+    bool m_zoom_is_per_tab { false };
     // The zoom of the host of the view when the view last took it. The view takes it again only once it changes, so that
     // a change to the settings of another host does not undo a zoom that the host does not keep, as for a file page.
     Optional<double> m_zoom_level_of_host;

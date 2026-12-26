@@ -547,6 +547,8 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
     m_permissions_requested_by_page.clear();
     // NB: Extensions hear of the new URL only together with the title and favicon that no longer are the old document's.
     ExtensionTabs::change_view(*this, [&] {
+        // The next document inherits its host's zoom, even when the previous one had a zoom of its own.
+        set_zoom_is_per_tab(false);
         set_title(Utf16String::from_utf8(url().serialize()));
         set_favicon({});
         did_update_url();
@@ -1493,20 +1495,14 @@ void ViewImplementation::zoom_in()
 {
     if (m_zoom_level >= ZOOM_MAX_LEVEL)
         return;
-    m_zoom_level = round_to<int>((m_zoom_level + ZOOM_STEP) * 100) / 100.0;
-    update_zoom();
-
-    Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
+    set_zoom_and_update_settings(round_to<int>((m_zoom_level + ZOOM_STEP) * 100) / 100.0);
 }
 
 void ViewImplementation::zoom_out()
 {
     if (m_zoom_level <= ZOOM_MIN_LEVEL)
         return;
-    m_zoom_level = round_to<int>((m_zoom_level - ZOOM_STEP) * 100) / 100.0;
-    update_zoom();
-
-    Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
+    set_zoom_and_update_settings(round_to<int>((m_zoom_level - ZOOM_STEP) * 100) / 100.0);
 }
 
 void ViewImplementation::set_zoom(double zoom_level)
@@ -1515,12 +1511,27 @@ void ViewImplementation::set_zoom(double zoom_level)
     update_zoom();
 }
 
+void ViewImplementation::set_zoom_and_update_settings(double zoom_level)
+{
+    set_zoom(zoom_level);
+    if (!m_zoom_is_per_tab)
+        Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
+}
+
+void ViewImplementation::set_zoom_is_per_tab(bool per_tab)
+{
+    if (m_zoom_is_per_tab == per_tab)
+        return;
+    m_zoom_is_per_tab = per_tab;
+    if (!per_tab)
+        apply_zoom_for_current_host();
+    ExtensionTabs::view_did_change(*this);
+}
+
 void ViewImplementation::reset_zoom()
 {
-    set_zoom(1.0);
+    set_zoom_and_update_settings(1.0);
     page().async_reset_zoom();
-
-    Application::settings().set_zoom_for_host(current_host_for_settings(), m_zoom_level, m_is_private);
 }
 
 void ViewImplementation::set_display_metadata(Optional<u64> display_id, double maximum_frames_per_second, Optional<float> high_dynamic_range_headroom)
@@ -4483,7 +4494,7 @@ void ViewImplementation::apply_zoom_for_current_host()
 {
     // A popup can fill its entire size limit in CSS pixels. Applying the browser's page zoom would put part of it
     // outside the viewport, even at the end of its own scroll range.
-    if (is_extension_popup())
+    if (is_extension_popup() || m_zoom_is_per_tab)
         return;
 
     auto zoom_level = Application::settings().zoom_for_host(current_host_for_settings(), m_is_private);
