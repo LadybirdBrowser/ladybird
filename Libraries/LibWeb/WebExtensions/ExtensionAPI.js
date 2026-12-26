@@ -26,6 +26,7 @@
     encodeMessage,
     decodeMessage,
     targetId,
+    getMenuTargetElement,
     requestSites,
     currentWindowId,
     compileTabUrlFilter,
@@ -3539,6 +3540,13 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/overrideContext
     // The choice is synchronous and belongs to the contextmenu event being dispatched.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement
+    function getTargetElement(...args) {
+        if (args.length !== 1 || !NumberIsInteger(args[0]))
+            throw new TypeErrorConstructor("Incorrect argument types for menus.getTargetElement.");
+        return getMenuTargetElement(args[0]);
+    }
+
     function overrideMenuContext(...args) {
         const { context, showDefaults, tabId, bookmarkId } = queryObject(
             args,
@@ -3654,8 +3662,7 @@
                 menuItemOnclicks = new MapConstructor();
             }),
             refresh: menusFunction("refresh", atMostArguments("menus.refresh", 0), nothing, isChrome),
-            // NB: No click tells of a target element, so none is found.
-            getTargetElement: () => null,
+            getTargetElement,
             onShown: onMenuShown.event,
             onHidden: onMenuHidden.event,
             onClicked: onMenuClicked.event,
@@ -3944,6 +3951,7 @@
                 typeof userScriptsKey.api_script === "string"
             )
                 api.userScripts = { onBeforeScript: onBeforeUserScript.event };
+            if (hasPermission("menus")) api.menus = { getTargetElement };
             addSchemaEnums(api, true);
             return api;
         }

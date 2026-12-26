@@ -26,7 +26,7 @@ use crate::bindings::conversions::{
     BufferSource, to_usv_string, window_proxy_cell, window_proxy_from_object, window_proxy_of_realm,
 };
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{DomNode, wrap_node_in_realm};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::realm_data::{realm_data, weak_map_in};
@@ -322,6 +322,18 @@ fn target_id(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     // SAFETY: The callee gave up the string.
     let id = unsafe { Utf16String::from_raw_owned(id) };
     Ok(Value::from_string(PrimitiveString::create(vm, id)))
+}
+
+fn get_menu_target_element(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let id = vm.argument(0).to_double(vm)? as u64;
+    if let Some(realm) = vm.current_realm()
+        && let Some(window) = window_from_global_object(realm.global_object())
+        && let Some(document) = window.associated_document_if_any()
+        && let Some(element) = crate::page::pointers::context_menu_target_element(vm, &document, id)
+    {
+        return Ok(Value::from_object(wrap_node_in_realm(realm, element.cell())));
+    }
+    Ok(Value::NULL)
 }
 
 fn override_context_menu(vm: &Vm) -> ThrowCompletionOr<Value> {
@@ -743,6 +755,15 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(target_id.upcast::<Object>()));
+        arguments.push(Value::from_object(RawNativeFunction::create(
+            vm,
+            web_native!(get_menu_target_element),
+            1,
+            &PropertyKey::from_utf8("getMenuTargetElement"),
+            Some(realm),
+            None,
+            None,
+        )));
         if is_content_script {
             let sites = weak_map_in(vm, realm, &realm_data(vm, realm).extension_request_sites);
             arguments.push(Value::from_object(sites.upcast::<Object>()));

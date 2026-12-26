@@ -58,6 +58,7 @@
                 delete clicked.pageUrl;
                 // NB: The IDs of frames are not the same from run to run.
                 if (clicked.frameId !== 0) clicked.frameId = typeof clicked.frameId;
+                if ("targetElementId" in clicked) clicked.targetElementId = typeof clicked.targetElementId;
                 println(`onClicked: ${JSON.stringify(clicked)}`);
             };
 

@@ -1,0 +1,10 @@
+argument errors: 5
+shown: label, true, true, undefined, undefined
+same ID: true
+clicked: label, true, true, undefined, undefined
+shown: button, true, true, undefined, undefined
+same ID: true
+clicked: button, true, true, undefined, undefined
+old menu: none
+detached: none
+reattached: button, true, true, undefined, undefined
