@@ -1318,6 +1318,15 @@ pub(super) fn build_rule_cache_if_needed(scope: NodeRef) {
     }
 }
 
+/// Calls `read` with what `scope` holds that is about the program rather than about any element, or none.
+pub(super) fn with_rule_cache<R>(scope: NodeRef, read: impl FnOnce(Option<&StyleRuleCache>) -> R) -> R {
+    build_rule_cache_if_needed(scope);
+    match field_of(scope).get() {
+        Some(data) => with_cell(&data.rule_cache, |cache| read(cache.map(|cache| &**cache))),
+        None => read(None),
+    }
+}
+
 fn invalidate_style_cache(scope: NodeRef) {
     let document = scope.document();
     document.document_core().note_style_sheet_set_change();
@@ -1334,7 +1343,7 @@ fn invalidate_style_cache(scope: NodeRef) {
 
 /// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name-global
 /// The scope a global tree-scoped name `scope` does not define is looked up in next, if any.
-fn parent_style_scope(scope: NodeRef) -> Option<NodeRef> {
+pub(super) fn parent_style_scope(scope: NodeRef) -> Option<NodeRef> {
     if !scope.is_shadow_root() {
         return None;
     }
@@ -1637,32 +1646,6 @@ fn publish_counter_styles_if_changed(scope: NodeRef, parent_tree_scope: Option<u
     to_publish.store(scope);
 }
 
-/// What the scope `scope` holds that is about the program rather than about any element, or null for none.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`]. The cache lives until the scope's sheets change.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_rule_cache(scope: &NodeCell) -> *const StyleRuleCache {
-    // SAFETY: Guaranteed by the caller.
-    let scope = unsafe { node(scope) };
-    build_rule_cache_if_needed(scope);
-    field_of(scope).get().map_or(std::ptr::null(), |data| {
-        with_cell(&data.rule_cache, |cache| {
-            cache.map_or(std::ptr::null(), |cache| &raw const **cache)
-        })
-    })
-}
-
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_build_rule_cache_if_needed(scope: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    build_rule_cache_if_needed(unsafe { node(scope) });
-}
-
 /// # Safety
 ///
 /// As for [`rust_style_scope_for_each_sheet`].
@@ -1741,9 +1724,7 @@ pub(crate) fn shadow_root_left_document(document: NodeRef, shadow_root: NodeRef)
 /// Brings what the style engine holds of the rule caches of the scopes of `document` up to date, for a style update to
 /// look up `@keyframes` in. Gives up what the shadow roots that left published, and builds the rule cache of every
 /// scope.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_scope_publish_rule_caches_of_document(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(super) fn publish_rule_caches_of_document(document: NodeRef) {
     let data = data_of(document);
     // OPTIMIZATION: Only a change of the style sheet set invalidates a rule cache, and a shadow root that leaves changes
     //               it too.
@@ -1800,17 +1781,6 @@ pub unsafe extern "C" fn rust_style_scope_list_style_type_depends_on_counter_val
     let chain = counter_style_lookup_chain(unsafe { node(scope) }, read);
     let scopes: smallvec::SmallVec<[&RegisteredCounterStyles; 4]> = chain.iter().map(|styles| &**styles).collect();
     crate::css::counter_representation::list_style_type_depends_on_counter_value(list_style_type, &scopes)
-}
-
-/// The scope a global tree-scoped name `scope` does not define is looked up in next, or null.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`]. The caller roots or wraps the answer before it next calls into C++.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_parent(scope: &NodeCell) -> *const NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    parent_style_scope(unsafe { node(scope) }).map_or(std::ptr::null(), |parent| std::ptr::from_ref(parent.cell()))
 }
 
 /// Has `scope` drop what it collected from its sheets, and its counter styles where `has_counter_style_rules` or its

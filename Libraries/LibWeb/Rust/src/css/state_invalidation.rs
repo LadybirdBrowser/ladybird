@@ -372,13 +372,17 @@ pub(crate) fn invalidate_after_form_control_left(_: &mut MainThread<'_>, old_anc
     }
 }
 
+pub(crate) fn record_validity_states(element: NodeRef) {
+    // SAFETY: The element is live.
+    unsafe { web_css_record_validity_states(element.cell()) };
+}
+
 /// Has the style engine hear the validity states of `element`, whose validity may have changed, and those of its form
 /// and its ancestor fieldsets.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 pub(crate) fn invalidate_after_validity_change(_: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { web_css_record_validity_states(element.cell()) };
+    record_validity_states(element);
 
     if let Some(form) = form_owner(element) {
         // SAFETY: The element is live.

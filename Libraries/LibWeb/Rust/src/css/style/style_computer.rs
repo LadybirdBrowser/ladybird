@@ -99,7 +99,6 @@ unsafe extern "C" {
         style_node: u32,
     ) -> u64;
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
-    fn web_css_last_style_update_has_starting_style_rules(document: &NodeCell) -> bool;
     fn web_css_transition_step_facts(document: &NodeCell) -> FfiTransitionStepFacts;
     fn web_css_request_frame_for_started_transitions(document: &NodeCell, needed_animated_style_update: bool);
     /// Runs `run` with the document's side of the environment that styles compute in, which lives for the call.
@@ -513,11 +512,6 @@ pub extern "C" fn style_engine_viewport_rect_is(host: &DocumentHost, viewport_re
     host.engine_memo().style_computer.viewport_rect.get() == *viewport_rect
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_viewport_rect(host: &DocumentHost, viewport_rect: &mut FfiCssPixelRect) {
-    *viewport_rect = host.engine_memo().style_computer.viewport_rect.get();
-}
-
 /// The environment as a compositor animation request names it: the document's version and the viewport's.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_style_environment_version_for_sharing(document: EntryNode<'_>) -> u64 {
@@ -528,9 +522,7 @@ pub extern "C" fn style_engine_style_environment_version_for_sharing(document: E
 }
 
 /// The media features of the current style update, or null, which stay readable until it ends.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_media_features_for_style_update(document: EntryNode<'_>) -> *const c_void {
-    let (_, document) = document.enter();
+pub(super) fn media_features_for_style_update(document: NodeRef) -> *const MediaFeatureEnvironment {
     let style_computer = &sheet_input::host_of(document).engine_memo().style_computer;
     // NB: Outside a style update nothing clears the features, so they are always gathered anew.
     let is_gathered =
@@ -543,7 +535,7 @@ pub extern "C" fn style_engine_media_features_for_style_update(document: EntryNo
     features
         .as_ref()
         .and_then(Option::as_deref)
-        .map_or(std::ptr::null(), |features| std::ptr::from_ref(features).cast())
+        .map_or(std::ptr::null(), std::ptr::from_ref)
 }
 
 /// The engine keeps every style record it holds until the outermost epoch of `host` ends.
@@ -1463,8 +1455,11 @@ fn starting_style(
     if is_in_display_none_subtree(after_change_style) {
         return None;
     }
-    // SAFETY: The document is live.
-    if !unsafe { web_css_last_style_update_has_starting_style_rules(target.element.document().cell()) } {
+    if !sheet_input::host_of(target.element.document())
+        .engine_memo()
+        .last_style_update_has_starting_style_rules
+        .get()
+    {
         return None;
     }
 

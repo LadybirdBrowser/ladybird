@@ -920,19 +920,6 @@ void RustFFI::web_dom_document_schedule_scroll_container_resnap(Node* document)
     as<Document>(*document).schedule_scroll_container_resnap();
 }
 
-void RustFFI::web_dom_element_invalidate_style_after_children_changed(Node* node)
-{
-    auto& element = as<Element>(*node);
-    auto& style_engine = element.document().style_computer().style_engine();
-
-    // NB: The style update that flew counted the children as they were when it was sealed, and a child whose
-    //     style it found to read its place among them is known to only once its drain installs that style.
-    if (element.document().has_flown_style_update()) [[unlikely]]
-        style_engine.note_children_changed_beside_flown_transaction(element.style_node_id());
-    if (element.child_style_uses_tree_counting_function())
-        style_engine.restyle_children_reading_sibling_position(element);
-}
-
 void Element::record_style_environment_change()
 {
     document().bump_style_environment_version();

@@ -71,7 +71,6 @@ use super::tree::shadow_including_inclusive_descendants;
 use crate::css::css_enums::scroll_snap_strictness;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::element_states::link_href;
-use crate::css::element_states::note_local_link_state_withheld;
 use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::css::style::arrival_walk::has_pending_list_box_updates;
 use crate::css::style::bridge::FfiStateFact;
@@ -705,12 +704,12 @@ pub(crate) fn respond_to_base_url_changes(
     }
 
     // OPTIMIZATION: Where no selector tests :local-link, the links publish whether they are local links once one does.
-    let local_link_is_known_untested = document
+    let host_without_local_link_selectors = document
         .document_core()
         .style_engine_host()
-        .is_some_and(|host| host.known_selectors_test_local_link() == Some(false));
-    if local_link_is_known_untested {
-        note_local_link_state_withheld(main_thread, document);
+        .filter(|host| host.known_selectors_test_local_link() == Some(false));
+    if let Some(host) = host_without_local_link_selectors {
+        host.engine_memo().local_link_state_is_withheld.set(true);
     } else {
         record_changed_local_links(
             main_thread,

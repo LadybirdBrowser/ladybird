@@ -37,7 +37,8 @@ use super::element_core::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT;
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
 use super::element_style::{
-    clear_styles, play_or_cancel_animations_after_display_property_change, record_partial_relayout_escape,
+    clear_styles, invalidate_style_after_children_changed, play_or_cancel_animations_after_display_property_change,
+    record_partial_relayout_escape,
 };
 use super::fullscreen;
 use super::hooks;
@@ -112,7 +113,6 @@ use crate::stage::OnMainThread;
 
 unsafe extern "C" {
     /// Has the children of `element` whose style reads their place among their siblings restyled.
-    fn web_dom_element_invalidate_style_after_children_changed(element: RawNodeRef);
 
     /// `value` is a raw word, or 0 where the element takes no declarations from the attribute.
     fn web_dom_element_set_inline_style_from_attribute(element: RawNodeRef, value: usize);
@@ -666,8 +666,7 @@ pub(super) fn removing_steps(
 pub(super) fn children_changed_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = element.element_core().expect("the node is an element");
     if element.style_node_id().is_some() || core.flags() & ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION != 0 {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_invalidate_style_after_children_changed(element) };
+        invalidate_style_after_children_changed(main_thread, element);
     }
 
     // NB: Option labels include descendant text, so mutations below a wrapper must update their cached labels too.

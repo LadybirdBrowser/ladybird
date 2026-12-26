@@ -224,11 +224,6 @@ u64 StyleEngineFFI::web_css_timeline_declarations_generation(DOM::Node const* do
     return as<DOM::Document>(*document).timeline_declarations_generation();
 }
 
-bool StyleEngineFFI::web_css_last_style_update_has_starting_style_rules(DOM::Node const* document)
-{
-    return as<DOM::Document>(*document).style_computer().style_engine().last_style_update_has_starting_style_rules();
-}
-
 StyleEngineFFI::FfiTransitionStepFacts StyleEngineFFI::web_css_transition_step_facts(DOM::Node const* document_node)
 {
     auto const& document = as<DOM::Document>(*document_node);

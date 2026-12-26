@@ -66,7 +66,6 @@ unsafe extern "C" {
     );
     /// Takes in the subtrees that wait to arrive in `document`, under a read of its render state.
     fn web_css_take_in_pending_style_arrivals(document: &NodeCell);
-    fn web_css_note_css_transitions_may_observe_style_changes(document: &NodeCell);
     /// Notes that script asked for a dark color scheme with a media query that matches `document`.
     fn web_css_note_matching_dark_color_scheme_query(document: &NodeCell);
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
@@ -346,8 +345,10 @@ fn invalidate_counter_style_caches(sheet: &NativeStyleSheet, document: Option<No
 }
 
 fn note_css_transitions_may_observe_style_changes(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_css_note_css_transitions_may_observe_style_changes(document.cell()) };
+    host_of(document)
+        .engine_memo()
+        .css_transitions_may_observe_style_changes
+        .set(true);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1536,8 +1537,6 @@ mod ffi_test_stubs {
     }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_take_in_pending_style_arrivals(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_note_css_transitions_may_observe_style_changes(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_note_matching_dark_color_scheme_query(_: &NodeCell) {}
     #[unsafe(no_mangle)]

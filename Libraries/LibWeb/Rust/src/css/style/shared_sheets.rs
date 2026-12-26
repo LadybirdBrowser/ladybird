@@ -42,6 +42,10 @@ impl SharedCompiledSheet {
         &self.contents
     }
 
+    pub(super) fn base_url(&self) -> &[u8] {
+        &self.base_url
+    }
+
     fn has_key(&self, contents_lookup: PointerLookup, base_url: &[u8]) -> bool {
         self.contents_lookup == contents_lookup && *self.base_url == *base_url
     }
@@ -284,28 +288,6 @@ pub unsafe extern "C" fn rust_style_sheets_evaluate_shared_compiled_media(
         // SAFETY: Guaranteed by the caller.
         unsafe { lend_environment(environment_context, with_environment, &mut evaluate) };
     }
-}
-
-/// The native identity and base URL of the contents `sheet` takes its compiled program from, if it shares one, and, where
-/// `rules` is given, a reference to their rules. The URL stays valid while the sheet shares the program.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_shared_compiled_contents(
-    sheet: &NativeStyleSheet,
-    identity: &mut u64,
-    base_url: &mut *const u8,
-    base_url_length: &mut usize,
-    rules: Option<&mut *const NativeRuleList>,
-) -> bool {
-    let Some(shared) = sheet.shared_compiled() else {
-        return false;
-    };
-    *identity = shared.contents.identity();
-    *base_url = shared.base_url.as_ptr();
-    *base_url_length = shared.base_url.len();
-    if let Some(rules) = rules {
-        *rules = Rc::into_raw(shared.contents.shared_rules().clone());
-    }
-    true
 }
 
 /// The rules of the document's shared compiled sheet whose contents have the native identity `identity`.

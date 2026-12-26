@@ -8,6 +8,7 @@
 //! reads and writes in place.
 
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
+use ak::time::Duration;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::MaybeUninit;
@@ -504,9 +505,33 @@ pub struct TimerMember(WrappableMember);
 unsafe extern "C" {
     fn web_platform_timer_start(timer: NonNull<c_void>);
     fn web_platform_timer_stop(timer: NonNull<c_void>);
+    fn web_platform_timer_restart(timer: NonNull<c_void>, nanoseconds: i64);
+    fn web_platform_timer_is_active(timer: NonNull<c_void>) -> bool;
 }
 
 impl TimerMember {
+    pub(crate) const fn null() -> Self {
+        Self(WrappableMember::null())
+    }
+
+    pub(crate) fn is_set(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    pub(crate) fn is_active(&self) -> bool {
+        // SAFETY: The field keeps the timer alive.
+        self.0
+            .get()
+            .is_some_and(|timer| unsafe { web_platform_timer_is_active(timer) })
+    }
+
+    pub(crate) fn restart(&self, delay: Duration) {
+        if let Some(timer) = self.0.get() {
+            // SAFETY: The field keeps the timer alive.
+            unsafe { web_platform_timer_restart(timer, delay.to_nanoseconds()) };
+        }
+    }
+
     pub(crate) fn set(&self, timer: NonNull<c_void>) {
         self.0.set(timer);
     }
@@ -1289,8 +1314,8 @@ impl DocumentCore {
             view_transitions: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
-            parser_start_hold_cap: TimerMember(WrappableMember::null()),
-            active_refresh_timer: TimerMember(WrappableMember::null()),
+            parser_start_hold_cap: TimerMember::null(),
+            active_refresh_timer: TimerMember::null(),
             load_timing_info: Cell::default(),
             previous_document_unload_timing: Cell::default(),
             style_sheet_set_generation: Cell::new(0),

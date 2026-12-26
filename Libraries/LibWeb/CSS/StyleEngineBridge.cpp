@@ -4,27 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/HashTable.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Time.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/StyleValueRustFFI.h>
 
 namespace Web::CSS {
@@ -47,42 +40,17 @@ StyleEngine::~StyleEngine() = default;
 void StyleEngine::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_style_computer);
-    visitor.visit(m_scratch_trim_timer);
 }
 
-void StyleEngine::note_style_update_for_scratch_trim()
+void StyleEngineFFI::web_css_trim_style_scratch(DOM::Node const* document_node)
 {
-    // NB: An update only notes its time, so that a document styling every frame does not move the timer each frame.
-    //     The timer, once it fires, waits again for what is left of the delay after the last update.
-    m_last_style_update_time = MonotonicTime::now();
-    if (!m_style_computer)
+    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
+    // NB: A destroyed document has nothing left to trim.
+    if (document.has_been_destroyed())
         return;
-    if (!m_scratch_trim_timer) {
-        m_scratch_trim_timer = Platform::Timer::create_single_shot(GC::Heap::the(), scratch_trim_delay, GC::create_function(GC::Heap::the(), GC::captures(*m_style_computer), [](StyleComputer& style_computer) {
-            // NB: The timer captures the style computer, so it fires for none that is gone, but a destroyed document
-            //     has nothing left to trim.
-            if (!style_computer.document().has_been_destroyed())
-                style_computer.style_engine().trim_scratch();
-        }));
-    }
-    if (!m_scratch_trim_timer->is_active())
-        m_scratch_trim_timer->start(scratch_trim_delay);
-}
-
-void StyleEngine::trim_scratch()
-{
-    auto since_last_update = MonotonicTime::now() - m_last_style_update_time;
-    if (since_last_update < scratch_trim_delay) {
-        m_scratch_trim_timer->start(scratch_trim_delay - since_last_update);
-        return;
-    }
-    // NB: An update that still flies is a document that is still styling.
-    if (StyleEngineFFI::style_engine_style_update_flies(host())) {
-        m_scratch_trim_timer->start(scratch_trim_delay);
-        return;
-    }
-    Layout::ForcedReadScope read { *m_render_document };
-    StyleEngineFFI::style_engine_trim_scratch(host(), read);
+    auto* host = document.style_computer().style_engine().host();
+    if (style_engine_scratch_trim_is_due(host))
+        style_engine_trim_scratch(host, Layout::ForcedReadScope { document });
 }
 
 StyleNodeID StyleEngine::mint_style_node()
@@ -106,8 +74,7 @@ Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_co
 
 void StyleEngine::set_element_inline_style_properties(StyleNodeID node, Parser::ValueParserFFI::DeclarationBlock const* declarations)
 {
-    if (StyleEngineFFI::style_engine_set_element_inline_style_properties(host(), node.value(), declarations))
-        note_css_transitions_may_observe_style_changes();
+    StyleEngineFFI::style_engine_set_element_inline_style_properties(host(), node.value(), declarations);
 }
 
 void StyleEngine::set_element_presentational_hint_properties(StyleNodeID node, StyleEngineFFI::FfiElementDeclarationKind kind, ReadonlySpan<PresentationalHint> hints)
@@ -122,8 +89,7 @@ void StyleEngine::set_element_presentational_hint_properties(StyleNodeID node, S
             .name = {},
         });
     }
-    if (StyleEngineFFI::style_engine_set_element_presentational_hint_properties(host(), node.value(), kind, declarations.data(), declarations.size()))
-        note_css_transitions_may_observe_style_changes();
+    StyleEngineFFI::style_engine_set_element_presentational_hint_properties(host(), node.value(), kind, declarations.data(), declarations.size());
 }
 
 #define ASSERT_DEMANDED_PSEUDO_ELEMENT_KIND(name) \
@@ -147,32 +113,14 @@ StyleEngineFFI::FfiRecordDemandAnswer StyleEngine::answer_record_demand(Layout::
     return StyleEngineFFI::style_engine_answer_record_demand(m_render_document->host(), &read, node.value(), to_underlying(demand));
 }
 
-// Whether a style scope of the document holds a @starting-style rule, without which every element's starting style is
-// its after-change style.
-// OPTIMIZATION: Only a change to the document's style sheets or shadow roots moves the answer.
 bool StyleEngine::has_starting_style_rules()
 {
-    auto& document = m_style_computer->document();
-    if (m_starting_style_rules_checked_generation != document.style_sheet_set_generation()) {
-        m_starting_style_rules_checked_generation = document.style_sheet_set_generation();
-        m_document_has_starting_style_rules = false;
-        m_document_has_size_dependent_starting_style = false;
-        auto check_scope = [&](StyleScope const& scope) {
-            auto const* cache = scope.rule_cache();
-            m_document_has_starting_style_rules |= StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(cache);
-            m_document_has_size_dependent_starting_style |= StyleEngineFFI::style_engine_rule_cache_has_size_dependent_starting_style(cache);
-        };
-        check_scope(document.style_scope());
-        document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-            check_scope(StyleScope { shadow_root });
-        });
-    }
-    return m_document_has_starting_style_rules;
+    return StyleEngineFFI::style_engine_document_has_starting_style_rules(&m_style_computer->document());
 }
 
 bool StyleEngine::has_size_dependent_starting_style()
 {
-    return has_starting_style_rules() && m_document_has_size_dependent_starting_style;
+    return StyleEngineFFI::style_engine_document_has_size_dependent_starting_style(&m_style_computer->document());
 }
 
 StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
@@ -183,17 +131,7 @@ StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
 StyleEngine::WithheldFeaturesNowRead StyleEngine::take_withheld_features_now_read(Layout::BegunRead const& read)
 {
     WithheldFeaturesNowRead now_read;
-    if (m_local_link_state_is_withheld || m_validity_state_is_withheld) {
-        StyleEngineFFI::document_host_learn_selector_requirements(host(), &read);
-        if (m_local_link_state_is_withheld && !local_link_is_known_untested()) {
-            m_local_link_state_is_withheld = false;
-            now_read.local_link_state = true;
-        }
-        if (m_validity_state_is_withheld && !validity_is_known_untested()) {
-            m_validity_state_is_withheld = false;
-            now_read.validity_state = true;
-        }
-    }
+    now_read.states = StyleEngineFFI::document_host_take_withheld_states_now_read(host(), &read);
     StyleEngineFFI::document_host_take_withheld_attribute_names_now_read(host(), &read, &now_read.attributes, [](void* context, size_t local_name, size_t namespace_uri) {
         static_cast<Vector<WithheldAttributeName>*>(context)->append({
             .local_name = Utf16FlyString::from_raw(local_name),
@@ -381,24 +319,18 @@ Vector<StyleNodeID> StyleEngine::viewport_dependent_style_nodes(Layout::BegunRea
 
 bool StyleEngine::has_recorded_input() const
 {
-    return StyleEngineFFI::style_engine_has_recorded_input(host()) || !m_nodes_with_deferred_validity_states.is_empty();
+    return StyleEngineFFI::style_engine_has_recorded_input(host());
 }
 
-// A form's or fieldset's validity is a statement about each control under it, so recording it as each of its controls
-// moves would check every control of the form again for each one. The parser inserting a form's controls one by one
-// into a styled document would check them a quadratic number of times.
 void StyleEngine::defer_element_validity_states(DOM::Element& element)
 {
     request_frame_for_first_recorded_input(*this, m_style_computer);
-    m_nodes_with_deferred_validity_states.set(element.style_node_id());
+    StyleEngineFFI::style_engine_defer_element_validity_states(host(), element.style_node_id().value());
 }
 
 void StyleEngine::record_deferred_validity_states()
 {
-    for (auto node : exchange(m_nodes_with_deferred_validity_states, {})) {
-        if (auto element = m_style_computer->element_for_style_node(node))
-            Invalidation::record_validity_states(*element);
-    }
+    StyleEngineFFI::style_engine_record_deferred_validity_states(&m_style_computer->document());
 }
 
 void StyleEngine::submit_recorded_input()
@@ -432,179 +364,37 @@ void StyleEngine::discard_style_update_outputs()
     StyleEngineFFI::style_engine_end_style_update(m_render_document->host());
 }
 
-namespace {
-
-struct StyleSheetResourceContextCollection {
-    GC::Ref<DOM::Document> document;
-    // The base URL of the document's sheets that have neither a base URL nor a location of their
-    // own, which StyleSheetState::style_resource_base_url() resolves against the document.
-    String const& document_api_base_url;
-    HashTable<StyleSheetState const*> collected {};
-    HashTable<u64> collected_shared_contents {};
-    Vector<CollectedStyleSheetResourceContext> contexts {};
-};
-
-Optional<String> style_resource_base_url(StyleSheetState const& sheet, StyleSheetResourceContextCollection const& collection)
+void StyleEngineFFI::web_css_lend_api_base_url(DOM::Node const* document, void* context, void (*call)(void*, ReadonlySpan<u8>))
 {
-    if (!sheet.base_url().has_value() && !sheet.location().has_value() && sheet.owning_document() == collection.document)
-        return collection.document_api_base_url;
-    if (auto base_url = sheet.style_resource_base_url(); base_url.has_value())
-        return base_url->to_string();
-    return {};
+    auto serialized_api_base_url = HTML::relevant_settings_object(*document).api_base_url().serialize();
+    call(context, serialized_api_base_url.bytes());
 }
 
-void collect_style_sheet_resource_context(StyleSheetState& sheet, StyleSheetResourceContextCollection& collection)
+void StyleEngineFFI::web_css_fill_document_computation_inputs(DOM::Node const* document_node, FfiDocumentStyleComputationInputs* inputs)
 {
-    // A sheet's context is its own, whichever scope reaches it: a constructed sheet adopted by many
-    // shadow roots is collected once.
-    if (collection.collected.set(&sheet) != AK::HashSetResult::InsertedNewEntry)
-        return;
-    auto base_url = style_resource_base_url(sheet, collection);
-    collection.contexts.append({
-        .source_identity = sheet.native_sheet().identity(),
-        .base_url = base_url.value_or(String {}),
-        .has_base_url = base_url.has_value(),
-        .origin_clean = sheet.is_origin_clean(),
-    });
-    for (auto const& import : sheet.import_rules()) {
-        if (auto* imported = import->loaded_style_sheet())
-            collect_style_sheet_resource_context(*imported, collection);
-    }
-    // A sheet whose rules are compiled from a shared snapshot has those rules name the snapshot's
-    // native sheet, which shares the sheet's base URL.
-    u64 identity = 0;
-    u8 const* base_url_data = nullptr;
-    size_t base_url_length = 0;
-    if (!sheet.shares_compiled_style_sheet() || !Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(sheet.native_sheet().handle(), &identity, &base_url_data, &base_url_length, nullptr))
-        return;
-    if (collection.collected_shared_contents.set(identity) != AK::HashSetResult::InsertedNewEntry)
-        return;
-    collection.contexts.append({
-        .source_identity = identity,
-        .base_url = MUST(String::from_utf8({ base_url_data, base_url_length })),
-        .has_base_url = true,
-        .origin_clean = true,
-    });
-}
-
-Vector<CollectedStyleSheetResourceContext> collect_style_sheet_resource_contexts(DOM::Document& document, String const& document_api_base_url)
-{
-    StyleSheetResourceContextCollection collection { .document = document, .document_api_base_url = document_api_base_url };
-    Function<void(StyleSheetState&)> collect = [&](StyleSheetState& sheet) { collect_style_sheet_resource_context(sheet, collection); };
-    for (auto origin : { CascadeOrigin::UserAgent, CascadeOrigin::User, CascadeOrigin::Author })
-        document.style_scope().for_each_stylesheet(origin, collect);
-    document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-        StyleScope { shadow_root }.for_each_stylesheet(CascadeOrigin::Author, collect);
-    });
-    return move(collection.contexts);
-}
-
-}
-
-// What a style update's document computation inputs lend the engine for the call that takes them, which copies
-// what it keeps.
-struct StyleEngine::LentComputationInputs {
-    ~LentComputationInputs() { StyleEngineFFI::style_engine_lent_custom_functions_release(custom_functions); }
-
-    StyleEngineFFI::FfiDocumentStyleComputationInputs inputs {};
-    StyleEngineFFI::LentCustomFunctions* custom_functions { nullptr };
-};
-
-void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
-{
-    if (!m_style_computer)
-        return;
-    auto& document = m_style_computer->document();
-    StyleEngineFFI::rust_style_scope_publish_rule_caches_of_document(&document);
+    auto const& document = as<DOM::Document>(*document_node);
     auto document_base_url = document.serialized_base_url();
-    auto document_api_base_url = HTML::relevant_settings_object(document).api_base_url();
-    if (!m_style_sheet_resource_contexts.has_value()
-        || m_style_sheet_resource_contexts->style_sheet_set_generation != document.style_sheet_set_generation()
-        || m_style_sheet_resource_contexts->document_api_base_url != document_api_base_url) {
-        auto contexts = collect_style_sheet_resource_contexts(document, document_api_base_url.to_string());
-        Vector<StyleEngineFFI::FfiStyleSheetResourceContextEntry> entries;
-        entries.ensure_capacity(contexts.size());
-        for (auto const& context : contexts) {
-            entries.unchecked_append({
-                .source_identity = context.source_identity,
-                .base_url = context.base_url.bytes().data(),
-                .base_url_length = context.base_url.bytes().size(),
-                .has_base_url = context.has_base_url,
-                .origin_clean = context.origin_clean,
-            });
-        }
-        m_style_sheet_resource_contexts = StyleSheetResourceContexts {
-            .contexts = move(contexts),
-            .entries = move(entries),
-            .style_sheet_set_generation = document.style_sheet_set_generation(),
-            .document_api_base_url = move(document_api_base_url),
-            .version = ++m_style_sheet_resource_contexts_version,
-        };
-    }
-    CSSPixelRect viewport_rect;
-    StyleEngineFFI::style_engine_viewport_rect(host(), &viewport_rect);
-    auto const* media_features = StyleEngineFFI::style_engine_media_features_for_style_update(&document);
-    // Each scope's @function rules, published after the media environment is settled: a media
-    // change rebuilds the definitions. The style engine decides which of them a call names. Most
-    // documents hold none, and then no scope is published.
-    // OPTIMIZATION: Only a change to the document's style sheets or shadow roots moves the answer, so a style update
-    //               visits them only after one, and a document with many shadow trees pays nothing per update.
-    if (m_function_rules_checked_generation != document.style_sheet_set_generation()) {
-        m_function_rules_checked_generation = document.style_sheet_set_generation();
-        auto has_function_rules = [](StyleScope const& scope) { return StyleEngineFFI::style_engine_rule_cache_has_functions(scope.rule_cache()); };
-        m_document_has_function_rules = has_function_rules(document.style_scope());
-        document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) {
-            m_document_has_function_rules = m_document_has_function_rules || has_function_rules(StyleScope { shadow_root });
-        });
-    }
-    if (m_document_has_function_rules) {
-        lent.custom_functions = StyleEngineFFI::style_engine_lent_custom_functions_create();
-        auto publish_scope = [&](StyleScope const& scope) {
-            auto const* parent = StyleEngineFFI::rust_style_scope_parent(&scope.node());
-            StyleEngineFFI::style_engine_lent_custom_functions_add_scope(
-                lent.custom_functions, host(), scope.rule_cache(), bit_cast<FlatPtr>(&scope.node()),
-                bit_cast<FlatPtr>(parent), scope.style_engine_tree_scope().value());
-        };
-        publish_scope(document.style_scope());
-        document.for_each_shadow_root([&](DOM::ShadowRoot& shadow_root) { publish_scope(StyleScope { shadow_root }); });
-    }
-    m_last_style_update_has_starting_style_rules = has_starting_style_rules();
-    lent.inputs = {
-        .in_quirks_mode = m_style_computer->document().in_quirks_mode(),
-        .viewport_width = viewport_rect.width().to_double(),
-        .viewport_height = viewport_rect.height().to_double(),
-        .initial_font_size_raw = InitialValues::font_size().raw_value(),
-        .default_font_size_raw = StyleComputer::default_user_font_size().raw_value(),
-        .device_pixels_per_css_pixel = m_style_computer->document().page().client().device_pixels_per_css_pixel(),
-        .font_environment_generation = web_css_font_computer_environment_generation(m_style_computer->document().font_computer()),
-        .preferred_color_scheme = static_cast<u8>(to_underlying(m_style_computer->document().page().preferred_color_scheme())),
-        .has_document_supported_schemes = false,
-        .document_supported_scheme_count = 0,
-        .document_supported_scheme_codes = {},
-        .custom_property_registry = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(m_style_computer->document().rust_custom_property_registry()),
-        .custom_property_registration_generation = m_style_computer->document().custom_property_registration_generation(),
-        .document_base_url = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(document_base_url.bytes().data()),
-        .document_base_url_length = document_base_url.bytes().size(),
-        .style_sheet_resource_contexts = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(m_style_sheet_resource_contexts->entries.data()),
-        .style_sheet_resource_context_count = m_style_sheet_resource_contexts->entries.size(),
-        .style_sheet_resource_contexts_version = m_style_sheet_resource_contexts->version,
-        .media_features = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_features),
-        .custom_functions = lent.custom_functions ? reinterpret_cast<StyleEngineFFI::FfiHostHandle>(StyleEngineFFI::style_engine_lent_custom_functions_entries(lent.custom_functions)) : StyleEngineFFI::FfiHostHandle {},
-        .custom_function_count = lent.custom_functions ? StyleEngineFFI::style_engine_lent_custom_functions_count(lent.custom_functions) : 0,
-        .has_starting_style_rules = m_last_style_update_has_starting_style_rules,
-    };
-    if (auto supported = m_style_computer->document().supported_color_schemes(); supported.has_value()) {
-        lent.inputs.has_document_supported_schemes = true;
+    inputs->initial_font_size_raw = InitialValues::font_size().raw_value();
+    inputs->default_font_size_raw = StyleComputer::default_user_font_size().raw_value();
+    inputs->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
+    inputs->font_environment_generation = web_css_font_computer_environment_generation(document.font_computer());
+    inputs->preferred_color_scheme = static_cast<u8>(to_underlying(document.page().preferred_color_scheme()));
+    inputs->custom_property_registry = reinterpret_cast<FfiHostHandle>(document.rust_custom_property_registry());
+    inputs->custom_property_registration_generation = document.custom_property_registration_generation();
+    inputs->document_base_url = reinterpret_cast<FfiHostHandle>(document_base_url.bytes().data());
+    inputs->document_base_url_length = document_base_url.bytes().size();
+    if (auto supported = document.supported_color_schemes(); supported.has_value()) {
+        inputs->has_document_supported_schemes = true;
         for (auto const& scheme : *supported) {
             auto preferred_scheme = preferred_color_scheme_from_string(scheme);
             if (preferred_scheme == PreferredColorScheme::Auto)
                 continue;
             auto code = static_cast<u8>(to_underlying(preferred_scheme));
-            auto supported_codes = Span<u8> { lent.inputs.document_supported_scheme_codes };
-            if (supported_codes.trim(lent.inputs.document_supported_scheme_count).contains_slow(code))
+            auto supported_codes = Span<u8> { inputs->document_supported_scheme_codes };
+            if (supported_codes.trim(inputs->document_supported_scheme_count).contains_slow(code))
                 continue;
-            VERIFY(lent.inputs.document_supported_scheme_count < supported_codes.size());
-            supported_codes[lent.inputs.document_supported_scheme_count++] = code;
+            VERIFY(inputs->document_supported_scheme_count < supported_codes.size());
+            supported_codes[inputs->document_supported_scheme_count++] = code;
         }
     }
 }
@@ -620,14 +410,14 @@ static StyleEngine::StyleUpdateTimings style_update_timings(MonotonicTime submis
 StyleEngine::StyleUpdateTimings StyleEngine::run_style_update(Layout::BegunRead const& read, StyleNodeID root)
 {
     auto submission_started_at = MonotonicTime::now();
-    LentComputationInputs lent;
     submit_recorded_input();
-    gather_computation_inputs(lent);
+    auto* computation_inputs = m_style_computer ? StyleEngineFFI::style_engine_gather_computation_inputs(&m_style_computer->document()) : nullptr;
     auto bridge_started_at = MonotonicTime::now();
     if (m_style_computer)
         publish_font_faces(m_style_computer->document());
-    StyleEngineFFI::style_engine_run_style_update(m_render_document->host(), &read, root.value(), lent.inputs);
-    note_style_update_for_scratch_trim();
+    StyleEngineFFI::style_engine_run_style_update(m_render_document->host(), &read, root.value(), computation_inputs);
+    if (m_style_computer)
+        StyleEngineFFI::style_engine_note_style_update_for_scratch_trim(&m_style_computer->document());
     return style_update_timings(submission_started_at, bridge_started_at);
 }
 
@@ -638,7 +428,8 @@ StyleEngine::StyleUpdateTimings StyleEngine::drain_flown_style_update(Layout::Be
     submit_recorded_input();
     auto bridge_started_at = MonotonicTime::now();
     StyleEngineFFI::style_engine_drain_flown_style_update(m_render_document->host(), &read);
-    note_style_update_for_scratch_trim();
+    if (m_style_computer)
+        StyleEngineFFI::style_engine_note_style_update_for_scratch_trim(&m_style_computer->document());
     // The transaction's reactions were read inside the style record view epoch its seal opened.
     if (m_style_computer)
         m_style_computer->end_style_record_view_epoch();
@@ -648,16 +439,13 @@ StyleEngine::StyleUpdateTimings StyleEngine::drain_flown_style_update(Layout::Be
 void StyleEngine::end_flown_style_drain()
 {
     // NB: Where the host set its writes aside, those made beside the transaction are queued only once it queues them again.
-    if (!StyleEngineFFI::style_engine_end_flown_style_drain(m_render_document->host())) {
-        m_changes_wait_for_writes_set_aside = true;
-        return;
-    }
-    queue_changes_that_waited_for_flown_style_drain();
+    if (StyleEngineFFI::style_engine_end_flown_style_drain(m_render_document->host()))
+        queue_changes_that_waited_for_flown_style_drain();
 }
 
 void StyleEngine::did_queue_writes_set_aside()
 {
-    if (exchange(m_changes_wait_for_writes_set_aside, false))
+    if (StyleEngineFFI::style_engine_take_changes_wait_for_writes_set_aside(host()))
         queue_changes_that_waited_for_flown_style_drain();
 }
 
@@ -665,32 +453,15 @@ void StyleEngine::queue_changes_that_waited_for_flown_style_drain()
 {
     // Behind the writes made beside the transaction, the children it counted whose siblings changed beside it are
     // counted again.
-    for (auto parent : exchange(m_parents_whose_children_changed_beside_flown_transaction, {})) {
-        if (auto element = m_style_computer->element_for_style_node(parent); element && element->child_style_uses_tree_counting_function())
-            restyle_children_reading_sibling_position(*element);
-    }
+    DOM::RustFFI::rust_dom_document_restyle_children_changed_beside_flown_transaction(&m_style_computer->document());
     // So are the elements whose styles use a font that resolves differently since the transaction flew.
     web_css_font_computer_did_end_flown_style_drain(m_style_computer->document().font_computer());
 }
 
 void StyleEngine::take_in_fonts_resolved_against_older_tables()
 {
-    if (!m_style_computer)
-        return;
-    // NB: A pass resolves against an older table than the memo's only while the one the engine holds is behind.
-    auto& font_computer = m_style_computer->document().font_computer();
-    if (m_published_font_environment_generation != web_css_font_computer_environment_generation(font_computer))
-        web_css_font_computer_take_in_resolutions_against_older_tables(font_computer);
-}
-
-void StyleEngine::restyle_children_reading_sibling_position(DOM::Element& parent)
-{
-    parent.for_each_child_of_type<DOM::Element>([&](DOM::Element& element) {
-        // The engine recomputes the element's record against its new place among its siblings.
-        if (element.style_uses_tree_counting_function())
-            record_derived_element_style_input_change(element.style_node_id(), PublishedStyle | RecomputeStyle);
-        return IterationDecision::Continue;
-    });
+    if (m_style_computer)
+        web_css_font_computer_take_in_resolutions_against_older_tables(m_style_computer->document().font_computer());
 }
 
 bool StyleEngine::has_flown_style_update() const
@@ -703,13 +474,12 @@ bool StyleEngine::let_style_update_fly(StyleUpdateInputs const&, StyleNodeID roo
     if (!m_style_computer)
         return false;
     submit_recorded_input();
-    LentComputationInputs lent;
-    gather_computation_inputs(lent);
+    auto* computation_inputs = StyleEngineFFI::style_engine_gather_computation_inputs(&m_style_computer->document());
     publish_font_faces(m_style_computer->document());
     // The reactions are read inside the style record view epoch the transaction is taken in, which stays open until
     // run_style_update() takes them.
     m_style_computer->begin_style_record_view_epoch();
-    if (StyleEngineFFI::style_engine_let_style_update_fly(m_render_document->host(), root.value(), lent.inputs, blocker))
+    if (StyleEngineFFI::style_engine_let_style_update_fly(m_render_document->host(), root.value(), computation_inputs, blocker))
         return true;
     m_style_computer->end_style_record_view_epoch();
     return false;
@@ -730,24 +500,23 @@ bool StyleEngine::has_deferred_geometry_transaction(Layout::BegunRead const& rea
 {
     // Only a geometry read defers a transaction, so until one has, every input recorded meanwhile is spared the
     // question.
-    if (!m_geometry_read_deferred_transaction)
+    if (!may_have_deferred_geometry_transaction())
         return false;
-    set_geometry_read_deferred_transaction(StyleEngineFFI::style_engine_has_deferred_geometry_transaction(m_render_document->host(), &read));
-    return m_geometry_read_deferred_transaction;
+    auto has_deferred_transaction = StyleEngineFFI::style_engine_has_deferred_geometry_transaction(m_render_document->host(), &read);
+    m_style_computer->document().set_may_have_deferred_style_change_event(has_deferred_transaction);
+    return has_deferred_transaction;
 }
 
-void StyleEngine::set_geometry_read_deferred_transaction(bool value) const
+bool StyleEngine::may_have_deferred_geometry_transaction() const
 {
-    m_geometry_read_deferred_transaction = value;
-    // NB: libweb_rust reads from the document whether a mutation has a deferred style change event to consume.
-    if (m_style_computer)
-        m_style_computer->document().set_may_have_deferred_style_change_event(value);
+    return m_style_computer && m_style_computer->document().may_have_deferred_style_change_event();
 }
 
 void StyleEngine::defer_pending_transaction_for_geometry_read(Layout::BegunRead const& read)
 {
     submit_recorded_input();
-    set_geometry_read_deferred_transaction(true);
+    if (m_style_computer)
+        m_style_computer->document().set_may_have_deferred_style_change_event(true);
     StyleEngineFFI::style_engine_defer_pending_transaction_for_geometry_read(m_render_document->host(), &read);
 }
 
@@ -764,7 +533,7 @@ static_assert(to_underlying(PseudoElement::KnownPseudoElementCount) <= 64);
 // declaring some around an element, which the table carries.
 void StyleEngine::publish_font_faces(DOM::Document const& document)
 {
-    m_published_font_environment_generation = web_css_font_computer_publish(document.font_computer(), m_published_font_environment_generation);
+    web_css_font_computer_publish(document.font_computer());
 }
 
 }

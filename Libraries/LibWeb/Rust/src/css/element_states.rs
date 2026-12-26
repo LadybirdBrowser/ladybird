@@ -6,10 +6,7 @@
 
 //! The boolean pseudo-classes an element is in, as the style engine publishes them as facts and the matchers ask them.
 
-use crate::css::style::arrival_walk::{
-    ARRIVAL_ASKS_LOCAL_LINK, ARRIVAL_ASKS_MEDIA_STATES, ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD,
-    ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD,
-};
+use crate::css::style::arrival_walk::{ARRIVAL_ASKS_LOCAL_LINK, ARRIVAL_ASKS_MEDIA_STATES};
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
@@ -55,16 +52,8 @@ unsafe extern "C" {
     /// Whether `element` is in the state `fact`, one of those whose input C++ keeps: `:hover`, `:local-link`, `:target`,
     /// `:picture-in-picture` and the states of a media element.
     fn web_css_element_matches_state_fact(element: &NodeCell, fact: u8) -> bool;
-    /// Notes that the style engine did not hear which links of `document` are local links.
-    fn web_css_note_local_link_state_withheld(document: &NodeCell);
     /// Publishes the hints of `element`, a link, again where its document has an active link color.
     fn web_css_republish_active_link_color_hint(element: &NodeCell);
-}
-
-/// Has the links of `document` publish whether they are local links once a selector tests `:local-link`.
-pub(crate) fn note_local_link_state_withheld(_main_thread: &mut MainThread<'_>, document: NodeRef) {
-    // SAFETY: The document is live, and the main thread token proves the call runs on the main thread.
-    unsafe { web_css_note_local_link_state_withheld(document.cell()) };
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -553,7 +542,7 @@ pub(crate) fn arrival_states(
         set(FfiStateFact::Visited, is_visited);
         set(FfiStateFact::AnyLink, is_link || is_visited);
         if is_link && host.known_selectors_test_local_link() == Some(false) {
-            asks |= ARRIVAL_ASKS_NOTE_LOCAL_LINK_WITHHELD;
+            host.engine_memo().local_link_state_is_withheld.set(true);
         } else if is_link || is_visited {
             asks |= ARRIVAL_ASKS_LOCAL_LINK;
         }
@@ -564,7 +553,7 @@ pub(crate) fn arrival_states(
             form_associated || class.is_a(NodeClassId::HTMLFormElement) || class.is_a(NodeClassId::HTMLFieldSetElement);
         let ask_validity = !(can_have_validity && host.known_selectors_test_validity() == Some(false));
         if !ask_validity {
-            asks |= ARRIVAL_ASKS_NOTE_VALIDITY_WITHHELD;
+            host.engine_memo().validity_state_is_withheld.set(true);
         }
 
         let checked = matches_checked(element);

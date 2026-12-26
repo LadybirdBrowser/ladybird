@@ -25,14 +25,35 @@ use super::pipeline::compute::DocumentFonts;
 use super::pipeline::projection::ProjectionPublication;
 use super::publication::RecordDemand;
 use super::random_bases::ParkedBaseValues;
+use super::sheet_input::host_of;
+use super::style_nodes::node_for_style_node;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::custom_properties::CustomPropertyStore;
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
+use crate::dom::entry_node::EntryNode;
+use crate::dom::node::NodeCell;
+use crate::dom::node_core::TimerMember;
+use crate::fast_hash::FastSet;
 use crate::platform::font_plugin::FontPlugin;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
+use ak::time::{Duration, MonotonicTime};
+use libgc_api::Trace;
 use std::ffi::c_void;
+use std::ptr::NonNull;
 use std::sync::Arc;
+
+unsafe extern "C" {
+    /// A timer, not started yet, that calls `steps` with `cell`, which it keeps alive, and `data`.
+    fn web_platform_timer_create_restartable(
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void, usize),
+        data: usize,
+        repeating: bool,
+    ) -> NonNull<c_void>;
+    /// Trims the scratch of the style engine of `document` where that is due.
+    fn web_css_trim_style_scratch(document: &NodeCell);
+}
 
 /// One hand-written write of the host to a document's style engine.
 pub(crate) enum EngineWrite {
@@ -461,13 +482,47 @@ pub extern "C" fn style_engine_stage_element_declaration_delta(
     unpublished.declarations.push(*delta);
 }
 
-/// Whether the host has arrivals, changes to placeholder visibility or unpublished writes.
+/// Whether the host has arrivals, changes to placeholder visibility, unpublished writes or deferred validity states.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
     let memo = host.engine_memo();
     memo.arrivals.has_pending()
         || memo.has_unpublished_element_writes()
         || memo.initial_features.pending_placeholder_styles.get()
+        || !memo.nodes_with_deferred_validity_states.borrow().is_empty()
+}
+
+/// Has the engine hear the validity states of the element `node` names once its input is next submitted.
+///
+/// A form's or fieldset's validity is a statement about each control under it, so recording it as each of its controls
+/// moves would check every control of the form again for each one.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_defer_element_validity_states(host: &DocumentHost, node: u32) {
+    if let Some(node) = StyleNodeID::from_raw(node) {
+        host.engine_memo()
+            .nodes_with_deferred_validity_states
+            .borrow_mut()
+            .insert(node);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_record_deferred_validity_states(document: EntryNode<'_>) {
+    let (_, document) = document.enter();
+    let nodes = host_of(document)
+        .engine_memo()
+        .nodes_with_deferred_validity_states
+        .take();
+    for node in nodes {
+        if let Some(element) = node_for_style_node(document, node.raw()).filter(|node| node.element_core().is_some()) {
+            crate::css::state_invalidation::record_validity_states(element);
+        }
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_css_transitions_may_observe_style_changes(host: &DocumentHost) -> bool {
+    host.engine_memo().css_transitions_may_observe_style_changes.get()
 }
 
 /// Publishes what the host wrote of its elements since its last barrier, which the engine takes in order with the
@@ -639,9 +694,39 @@ pub(crate) struct EngineMemo {
     pub(super) style_self_check: super::pipeline::SelfCheckSettings,
     /// Whether the self-check of a style update that flew is yet to run: it is the next update's to run.
     pub(super) flown_update_awaits_self_check: std::cell::Cell<bool>,
+    pub(super) style_sheet_resource_contexts:
+        std::cell::RefCell<Option<super::computation_inputs::StyleSheetResourceContexts>>,
+    pub(super) function_rules_checked_generation: std::cell::Cell<Option<u64>>,
+    pub(super) document_has_function_rules: std::cell::Cell<bool>,
+    pub(super) starting_style_rules_checked_generation: std::cell::Cell<Option<u64>>,
+    pub(super) document_has_starting_style_rules: std::cell::Cell<bool>,
+    /// Whether the document had `@starting-style` rules as the last style update gathered its inputs.
+    pub(super) last_style_update_has_starting_style_rules: std::cell::Cell<bool>,
+    pub(super) document_has_size_dependent_starting_style: std::cell::Cell<bool>,
+    pub(super) published_font_environment_generation: std::cell::Cell<u64>,
+    scratch_trim_timer: TimerMember,
+    last_style_update_time: std::cell::Cell<MonotonicTime>,
+    /// The transaction that flew counted the children of these as they were when it was sealed. A child whose style it
+    /// found to read their count is known to only once the drain installs that style, so the drain's end recounts them.
+    pub(crate) parents_whose_children_changed_beside_flown_transaction: std::cell::RefCell<FastSet<StyleNodeID>>,
+    /// Whether what waited for the drain of a style update that flew waits for the writes set aside, too.
+    pub(super) changes_wait_for_writes_set_aside: std::cell::Cell<bool>,
+    nodes_with_deferred_validity_states: std::cell::RefCell<FastSet<StyleNodeID>>,
+    /// Whether the engine did not hear of some link whether it is a local link, as no selector tested `:local-link`.
+    pub(crate) local_link_state_is_withheld: std::cell::Cell<bool>,
+    /// Whether the engine did not hear of the validity of some control, as no selector tested that.
+    pub(crate) validity_state_is_withheld: std::cell::Cell<bool>,
+    /// Geometry reads establish the before-change style used by CSS transitions. This never goes back to false, because
+    /// an inactive rule or a later inline edit can expose the transition only after that boundary.
+    pub(super) css_transitions_may_observe_style_changes: std::cell::Cell<bool>,
 }
 
 impl EngineMemo {
+    pub(super) fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        self.style_nodes.trace(visitor);
+        self.scratch_trim_timer.trace(visitor);
+    }
+
     /// Forgets the atoms the engine reclaimed, whose numbers may name other names from now on: those the host interned,
     /// and what the catalogs its projection rows are spelled with spell of them.
     pub(crate) fn forget_reclaimed_atoms(&self, reclaimed: &[super::atoms::ReclaimedStyleAtom]) {
@@ -746,6 +831,22 @@ impl Default for EngineMemo {
             unpublished: Default::default(),
             style_self_check: super::pipeline::SelfCheckSettings::from_environment(),
             flown_update_awaits_self_check: Default::default(),
+            style_sheet_resource_contexts: Default::default(),
+            function_rules_checked_generation: Default::default(),
+            document_has_function_rules: Default::default(),
+            starting_style_rules_checked_generation: Default::default(),
+            document_has_starting_style_rules: Default::default(),
+            last_style_update_has_starting_style_rules: Default::default(),
+            document_has_size_dependent_starting_style: Default::default(),
+            published_font_environment_generation: Default::default(),
+            scratch_trim_timer: TimerMember::null(),
+            last_style_update_time: std::cell::Cell::new(MonotonicTime::now()),
+            parents_whose_children_changed_beside_flown_transaction: Default::default(),
+            changes_wait_for_writes_set_aside: Default::default(),
+            nodes_with_deferred_validity_states: Default::default(),
+            local_link_state_is_withheld: Default::default(),
+            validity_state_is_withheld: Default::default(),
+            css_transitions_may_observe_style_changes: Default::default(),
         }
     }
 }
@@ -1110,6 +1211,51 @@ pub(crate) fn memory_report(
     host.engine_memo().projection.borrow().report_memory(&mut report);
     host.engine_memo().report_memory(&mut report);
     report
+}
+
+/// How long the document goes without a style update before the engine gives back what its passes keep for the next one.
+/// Each update starts the wait over, so a document that styles every frame, as an animation does, keeps it.
+const SCRATCH_TRIM_DELAY: Duration = Duration::from_seconds(1);
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_note_style_update_for_scratch_trim(document: EntryNode<'_>) {
+    unsafe extern "C" fn trim(document: *mut c_void, _: usize) {
+        // SAFETY: The timer keeps the document alive.
+        unsafe { web_css_trim_style_scratch(&*document.cast::<NodeCell>()) };
+    }
+
+    let (_, document) = document.enter();
+    let memo = host_of(document).engine_memo();
+    // NB: An update only notes its time, so that a document styling every frame does not move the timer each frame.
+    //     The timer, once it fires, waits again for what is left of the delay after the last update.
+    memo.last_style_update_time.set(MonotonicTime::now());
+    if !memo.scratch_trim_timer.is_set() {
+        // SAFETY: The document is live, and the memo keeps the timer alive.
+        memo.scratch_trim_timer.set(unsafe {
+            web_platform_timer_create_restartable(std::ptr::from_ref(document.cell()).cast_mut().cast(), trim, 0, false)
+        });
+    }
+    if !memo.scratch_trim_timer.is_active() {
+        memo.scratch_trim_timer.restart(SCRATCH_TRIM_DELAY);
+    }
+}
+
+/// Whether the document of `host` has not styled for long enough to trim its scratch. Where it has, the timer waits
+/// again.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_scratch_trim_is_due(host: &DocumentHost) -> bool {
+    let memo = host.engine_memo();
+    let since_last_update = MonotonicTime::now() - memo.last_style_update_time.get();
+    if since_last_update < SCRATCH_TRIM_DELAY {
+        memo.scratch_trim_timer.restart(SCRATCH_TRIM_DELAY - since_last_update);
+        return false;
+    }
+    // NB: An update that still flies is a document that is still styling.
+    if super::style_job::style_engine_style_update_flies(host) {
+        memo.scratch_trim_timer.restart(SCRATCH_TRIM_DELAY);
+        return false;
+    }
+    true
 }
 
 /// Lets go of what the style passes of `host`'s document work in and keep for the next one, for a document that has not
