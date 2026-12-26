@@ -1187,8 +1187,9 @@
     }
 
     function normalizeConnectInfo(namespaceName, info) {
-        const keys = messageOptionKeys(info);
-        if (keys === null) throw new ErrorConstructor(`Incorrect argument types for ${namespaceName}.connect.`);
+        if (info != null && !isPlainObject(info))
+            throw new ErrorConstructor(`Incorrect argument types for ${namespaceName}.connect.`);
+        const keys = info == null ? [] : ObjectKeys(info);
 
         const invalid = reason =>
             new ErrorConstructor(`Type error for parameter connectInfo (${reason}) for ${namespaceName}.connect.`);
@@ -1237,8 +1238,10 @@
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
-    function connectToTab(tabId, connectInfo, setsLastError) {
-        return connect("tabs", tabId, connectInfo, setsLastError);
+    function connectToTab(args, setsLastError) {
+        if (args.length > 2 || !NumberIsInteger(args[0]) || args[0] < 0)
+            throw new ErrorConstructor("Incorrect argument types for tabs.connect.");
+        return connect("tabs", args[0], args[1], setsLastError);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onConnect
@@ -3892,7 +3895,7 @@
             group: notSupported(takesCallbacks, "tabs.group"),
             ungroup: byTabId("ungroup", ungroupArguments, nothing, isChrome),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
-            connect: (tabId, info) => connectToTab(tabId, info, isChrome),
+            connect: (...args) => connectToTab(args, isChrome),
             sendMessage: messageFunction("tabs", takesCallbacks, args => [args[0] ?? null, args[1], args[2] ?? null]),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
