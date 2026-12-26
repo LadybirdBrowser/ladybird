@@ -69,7 +69,7 @@ mod tests {
                     "[start] '雪 雨' minmax(10px, 1fr) [end] / 1fr 2fr",
                     "[start] \"雪 雨\" minmax(10px, 1fr) [end] / 1fr 2fr",
                 ),
-                (property_id::ROTATE, "calc(1 + 1) 0 0 30deg", "x 30deg"),
+                (property_id::ROTATE, "calc(1 + 1) 0 0 30deg", "calc(2) 0 0 30deg"),
                 (property_id::SCALE, "calc(1 + 1) calc(50%)", "calc(2) calc(50%)"),
                 (
                     property_id::TRANSFORM,

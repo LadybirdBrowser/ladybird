@@ -1,0 +1,7 @@
+2 0 0 30deg: x 30deg, computed x 30deg
+calc(1 + 1) 0 0 30deg: calc(2) 0 0 30deg, computed x 30deg
+calc(-1) 0 0 30deg: calc(-1) 0 0 30deg, computed x -30deg
+1 calc(0) 0 25deg: 1 calc(0) 0 25deg, computed x 25deg
+30deg calc(1) 2 3: calc(1) 2 3 30deg, computed 1 2 3 30deg
+0 0 calc(1) 1turn: 0 0 calc(1) 1turn, computed 360deg
+calc(2) calc(0) calc(0) calc(10deg): calc(2) calc(0) calc(0) calc(10deg), computed x 10deg
