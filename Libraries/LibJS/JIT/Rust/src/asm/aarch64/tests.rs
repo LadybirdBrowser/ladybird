@@ -788,6 +788,7 @@ mod macro_assembler {
     use super::super::super::PortableMacroAssembler;
     use super::super::super::Scale;
     use super::*;
+    use crate::asm::StoreAddress;
 
     fn base(register: Gpr, displacement: i32) -> Address {
         Address::new(register, displacement)
@@ -873,6 +874,12 @@ mod macro_assembler {
             "mov x0, x1" => |m| m.or64_imm(X0, X1, 0);
             "mov w0, w0" => |m| m.and32_imm(X0, X0, 0xffff_ffff);
             "mvn x0, x1" => |m| m.xor64_imm(X0, X1, u64::MAX);
+            "eor x0, x1, #0x10000000000; movk x0, #0xfff9, lsl #0x30" => |m| m.xor64_imm_of_u48(X0, X1, 0xfff9_0100_0000_0000);
+            "mov x0, x1; movk x0, #0xfff9, lsl #0x30" => |m| m.xor64_imm_of_u48(X0, X1, 0xfff9 << 48);
+            "movk x0, #0xfff9, lsl #0x30" => |m| m.xor64_imm_of_u48(X0, X0, 0xfff9 << 48);
+            // No logical instruction has these low bits as its immediate.
+            "mov x17, #0x50000000000; movk x17, #0xfff9, lsl #0x30; eor x0, x1, x17" => |m| m.xor64_imm_of_u48(X0, X1, 0xfff9_0500_0000_0000);
+            "add x17, x1, x2; str x17, [x0, #0x8]" => |m| m.store_sum64(&StoreAddress::outside_heap(Address::new(X0, 8)), X1, X2);
             "mov w0, w0" => |m| m.shl32_imm(X0, X0, 32);
             "asr w0, w1, #0x1" => |m| m.sar32_imm(X0, X1, 33);
             "cmp w1, #0x1, lsl #0xc; cset w0, hi" => |m| m.compare32_imm_set(Condition::Above, X0, X1, 4096);
