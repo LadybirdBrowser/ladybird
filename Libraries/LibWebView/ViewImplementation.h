@@ -336,7 +336,7 @@ public:
     void set_has_system_focus(bool);
 
     void load_from_browser_ui(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
-    void load_for_extension(URL::URL const&);
+    void load_for_extension(URL::URL const&, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
 
     // Shown by about:certificate so only the user, never a web page, can answer it.
     struct CertificateWarning {

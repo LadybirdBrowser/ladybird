@@ -1173,10 +1173,10 @@ void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings
     load(traversable().prepare_navigation(url, {}, history_handling), WebContentPage::BrowserUI {});
 }
 
-void ViewImplementation::load_for_extension(URL::URL const& url)
+void ViewImplementation::load_for_extension(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
     // NB: An extension can load a URL that a page gave it.
-    load(traversable().prepare_navigation(url), WebContentPage::BrowserUI {}, ShowPendingURL::No);
+    load(traversable().prepare_navigation(url, {}, history_handling), WebContentPage::BrowserUI {}, ShowPendingURL::No);
 }
 
 // A navigation a page asked the browser's UI to start for it — a link opened with a middle-click, e.g. — whose
