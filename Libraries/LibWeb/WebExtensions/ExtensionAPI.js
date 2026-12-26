@@ -271,7 +271,7 @@
         "onDetached",
         "onHighlighted",
     ];
-    const windowsEventNames = ["onCreated", "onRemoved", "onFocusChanged"];
+    const windowsEventNames = ["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"];
     const hubEventNames = [];
     for (let i = 0; i < tabsEventNames.length; ++i)
         call(ArrayPrototypePush, hubEventNames, ["tabs", tabsEventNames[i]]);
@@ -3801,8 +3801,7 @@
             onCreated: windowsEvent("onCreated"),
             onRemoved: windowsEvent("onRemoved"),
             onFocusChanged: windowsEvent("onFocusChanged"),
-            // NB: The other browser does not tell when a window moves or changes size either.
-            onBoundsChanged: makeEvent().event,
+            onBoundsChanged: windowsEvent("onBoundsChanged"),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
         const requestPermissions = permissionArguments("request");

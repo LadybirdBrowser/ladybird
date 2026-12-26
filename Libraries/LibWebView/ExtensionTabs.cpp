@@ -60,6 +60,7 @@ enum class Event : u16 {
     WindowCreated = 1 << 9,
     WindowRemoved = 1 << 10,
     WindowFocusChanged = 1 << 11,
+    WindowBoundsChanged = 1 << 12,
 };
 
 // The event with the qualified name, such as tabs.onCreated.
@@ -82,6 +83,7 @@ static Optional<Event> event_named(StringView name)
         NamedEvent { "windows.onCreated"sv, Event::WindowCreated },
         NamedEvent { "windows.onRemoved"sv, Event::WindowRemoved },
         NamedEvent { "windows.onFocusChanged"sv, Event::WindowFocusChanged },
+        NamedEvent { "windows.onBoundsChanged"sv, Event::WindowBoundsChanged },
     };
     for (auto const& event : events) {
         if (event.name == name)
@@ -96,6 +98,8 @@ static u16 events_of(FFI::FfiPlacementEvent const& event)
     switch (event.kind) {
     case FFI::FfiPlacementEventKind::WindowCreated:
         return to_underlying(Event::WindowCreated);
+    case FFI::FfiPlacementEventKind::WindowBoundsChanged:
+        return to_underlying(Event::WindowBoundsChanged);
     case FFI::FfiPlacementEventKind::TabCreated:
         return to_underlying(Event::Created);
     case FFI::FfiPlacementEventKind::TabRemoved:
@@ -839,6 +843,12 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         return;
     }
     report.is_popup = object.get_bool("popup"sv).value_or(false);
+    report.bounds = {
+        object.get_i32("left"sv).value_or(0),
+        object.get_i32("top"sv).value_or(0),
+        object.get_i32("width"sv).value_or(0),
+        object.get_i32("height"sv).value_or(0),
+    };
     report.title_preface = object.get_string("titlePreface"sv).value_or(String {});
     report.is_private = object.get_bool("private"sv).value_or(false);
     report.is_focused = object.get_bool("focused"sv).value_or(false);

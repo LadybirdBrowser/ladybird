@@ -3504,6 +3504,7 @@ pub struct FfiPlacement {
 #[derive(Clone, Copy)]
 pub enum FfiPlacementEventKind {
     WindowCreated,
+    WindowBoundsChanged,
     TabCreated,
     TabRemoved,
     TabDetached,
@@ -3553,6 +3554,10 @@ impl FfiPlacementEvent {
             Event::WindowCreated(id) => Self {
                 window_id: id,
                 ..Self::new(Kind::WindowCreated)
+            },
+            Event::WindowBoundsChanged(id) => Self {
+                window_id: id,
+                ..Self::new(Kind::WindowBoundsChanged)
             },
             Event::TabCreated(id) => Self {
                 tab_id: id,
@@ -3626,6 +3631,7 @@ impl FfiPlacementEvent {
         let nonzero = |id: u64| (id != 0).then_some(id);
         match self.kind {
             Kind::WindowCreated => Event::WindowCreated(self.window_id),
+            Kind::WindowBoundsChanged => Event::WindowBoundsChanged(self.window_id),
             Kind::TabCreated => Event::TabCreated(self.tab_id),
             Kind::TabRemoved => Event::TabRemoved {
                 tab_id: self.tab_id,
