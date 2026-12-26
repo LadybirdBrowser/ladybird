@@ -2513,6 +2513,21 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
     return Optional<ClosedSessionUnit> { move(result) };
 }
 
+ErrorOr<bool> SessionStore::forget_closed_tab(SessionWindowId source_window_id, SessionWindowId unit_id)
+{
+    auto unit = m_transient_storage.closed_units().first_matching([&](auto const& entry) { return entry.session_id == unit_id; });
+    if (!unit.has_value() || unit->kind != UnitKind::ClosedTab || unit->source_window_id != source_window_id)
+        return false;
+
+    // Keep the entry available for reopening if deleting its rows fails.
+    if (m_persisted_storage.has_value())
+        TRY(m_persisted_storage->clear_closed_units({ .closed_units = { unit_id }, .pending_tabs = {}, .pending_windows = {} }));
+    (void)m_transient_storage.take_closed_unit(unit_id);
+    if (on_closed_units_changed)
+        on_closed_units_changed();
+    return true;
+}
+
 ErrorOr<void> SessionStore::remove_entries_accessed_since(UnixDateTime since)
 {
     auto closed_units = m_transient_storage.remove_closed_units_since(since);

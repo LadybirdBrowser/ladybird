@@ -17,6 +17,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/String.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibCore/Forward.h>
 #include <LibGfx/Rect.h>
@@ -568,13 +569,17 @@ public:
     ErrorOr<Optional<String>, String> bookmarks_request(StringView function_name, StringView arguments_json) const;
     // The answer to the call, from the tree or the single edited item returned by the UI.
     static ExtensionAPIAnswer bookmarks_result(StringView function_name, StringView arguments_json, StringView items_json);
-    // What a call of the sessions API asks the UI for: the closed tabs, at most max_results, or to reopen the closed tab
-    // with the ID, or else the most recently closed tab.
-    struct SessionsRequest {
-        bool restore { false };
-        u64 max_results { 0 };
+    struct GetRecentlyClosed {
+        u64 max_results;
+    };
+    struct RestoreClosedTab {
         Optional<u64> closed_tab_id;
     };
+    struct ForgetClosedTab {
+        Optional<u64> window_id;
+        u64 closed_tab_id;
+    };
+    using SessionsRequest = Variant<GetRecentlyClosed, RestoreClosedTab, ForgetClosedTab>;
     ErrorOr<SessionsRequest, String> sessions_request(StringView function_name, StringView arguments_json) const;
     // The answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave, see ExtensionPlaces.h.
     ExtensionAPIAnswer sessions_recently_closed_result(StringView closed_tabs_json, u64 max_results);

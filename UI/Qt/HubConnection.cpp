@@ -476,6 +476,18 @@ void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
     reply(array.serialized());
 }
 
+void HubConnection::extension_forget_closed_tab(u64 window_key, u64 closed_tab_id, IPC::Reply<bool> reply)
+{
+    auto* window = as_if<BrowserWindow>(Application::window_with_hub_key(window_key));
+    if (!window || window->is_private() == WebView::IsPrivate::Yes || !window->session_window_id().has_value()) {
+        reply(false);
+        return;
+    }
+    auto& session = Application::session_store(WebView::IsPrivate::No);
+    auto result = session.forget_closed_tab(*window->session_window_id(), static_cast<SessionWindowId>(closed_tab_id));
+    reply(!result.is_error() && result.value());
+}
+
 void HubConnection::extension_restore_closed_tab(Optional<u64> closed_tab_id, IPC::Reply<Optional<String>, u64> reply)
 {
     auto& session = Application::session_store(WebView::IsPrivate::No);

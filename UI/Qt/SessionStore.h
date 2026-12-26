@@ -209,6 +209,7 @@ public:
     // The closed units, most recently closed first.
     Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit) const;
     ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId);
+    ErrorOr<bool> forget_closed_tab(SessionWindowId source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
 
     // The windows startup recovery kept open, in activation order with the frontmost last. It's handed over once.
@@ -219,7 +220,7 @@ public:
 
     void flush_dirty_state();
 
-    // Fired when a flush completes a previously failed close.
+    // Fired when a flush completes a previously failed close or an entry is forgotten.
     Function<void()> on_closed_units_changed;
 
 private:
