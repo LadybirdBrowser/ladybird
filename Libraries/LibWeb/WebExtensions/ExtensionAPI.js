@@ -2331,6 +2331,16 @@
         return { text, startTime: queryTime(startTime), endTime: queryTime(endTime), maxResults };
     }
 
+    function checkedCalls(namespaceName) {
+        // Check before promiseFunction removes the callback; a null slot before it is still an extra argument.
+        return (name, count, takesCallback, invoke) =>
+            (...args) => {
+                if (args.length > count + (takesCallback ? 1 : 0))
+                    throw new TypeErrorConstructor(`Incorrect argument types for ${namespaceName}.${name}.`);
+                return ReflectApply(invoke, undefined, args);
+            };
+    }
+
     // Validate the argument count before normalization drops extra arguments. A null or undefined callback
     // can stand in for an omitted one.
     function atMostArguments(method, count, normalize, takesCallback = true) {
@@ -3599,11 +3609,43 @@
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
         if (manifest.commands !== null && typeof manifest.commands === "object") {
-            const command = hubFunctions("commands");
+            const invoke = hubFunctions("commands");
+            const checkedCall = checkedCalls("commands");
+            const command = (name, count, normalize, result, takesCallback) =>
+                checkedCall(
+                    name,
+                    count,
+                    takesCallback,
+                    invoke(
+                        name,
+                        atMostArguments(`commands.${name}`, count, normalize, takesCallback),
+                        result,
+                        takesCallback
+                    )
+                );
+            function updateArguments(args) {
+                const { name, description, shortcut } = queryObject(
+                    args,
+                    "commands.update",
+                    ["name", "description", "shortcut"],
+                    "detail"
+                );
+                if (typeof name !== "string") throw new TypeErrorConstructor("Expected a string for name");
+                if (description != null && typeof description !== "string")
+                    throw new TypeErrorConstructor("Expected a string for description");
+                if (shortcut != null && typeof shortcut !== "string")
+                    throw new TypeErrorConstructor("Expected a string for shortcut");
+                // Null leaves an optional field unchanged. An empty shortcut removes the binding.
+                return [{ name, description: description ?? undefined, shortcut: shortcut ?? undefined }];
+            }
+            function resetArguments(args) {
+                if (typeof args[0] !== "string") throw new TypeErrorConstructor("Expected a string for name");
+                return args;
+            }
             api.commands = {
-                getAll: command("getAll", () => []),
-                update: command("update", firstArgument, nothing, isChrome),
-                reset: command("reset", firstArgument, nothing, isChrome),
+                getAll: command("getAll", 0, null, null, true),
+                update: command("update", 1, updateArguments, nothing, isChrome),
+                reset: command("reset", 1, resetArguments, nothing, isChrome),
                 onCommand: onCommand.event,
                 onChanged: onCommandChanged.event,
             };
@@ -4810,14 +4852,7 @@
     // The API of the extension's toolbar button, whose state the Hub keeps.
     function buildAction(namespaceName, isChrome) {
         const hubFunction = hubFunctions(namespaceName);
-        // Check before promiseFunction removes the callback; a null slot before it is still an extra argument.
-        const checkedCall =
-            (name, count, takesCallback, invoke) =>
-            (...args) => {
-                if (args.length > count + (takesCallback ? 1 : 0))
-                    throw new TypeErrorConstructor(`Incorrect argument types for ${namespaceName}.${name}.`);
-                return ReflectApply(invoke, undefined, args);
-            };
+        const checkedCall = checkedCalls(namespaceName);
         const getter = (name, takesCallback = true) =>
             checkedCall(
                 name,
