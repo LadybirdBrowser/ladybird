@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        const doc = frame.contentDocument;
+        doc.open();
+        doc.write("<!DOCTYPE html><body>");
+        for (const parts of [
+            ["&amp;"],
+            ["&NotEqualTilde;"],
+            ["&not", "in;"],
+            ["&#65;"],
+            ["&#x1F", "600;"],
+            ["&#13;", "\n"],
+            ["&#xD800;"],
+        ]) {
+            doc.write("<p>");
+            const paragraph = doc.body.lastElementChild;
+            const snapshots = [];
+            for (const part of parts) {
+                doc.write(part);
+                snapshots.push(paragraph.textContent);
+            }
+            doc.write("</p>");
+            println(`${parts.join("").trim()}: ${JSON.stringify(snapshots)}`);
+        }
+        doc.close();
+        frame.remove();
+    });
+</script>
