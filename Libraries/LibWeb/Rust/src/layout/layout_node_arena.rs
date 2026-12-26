@@ -1335,6 +1335,17 @@ enum ArenaStylePin {
     PinnedAfterHost,
 }
 
+/// Which style record of a row the host pinned for its readers of the row.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum HostStylePin {
+    #[default]
+    None,
+    /// The record the row shows.
+    ShownRecord,
+    /// A record the row showed earlier, which `LayoutNodeArena::earlier_style_records_pinned_by_host` holds.
+    EarlierRecord,
+}
+
 /// What a sample a clock tick shows in a box samples: the animations the host runs on the box's element, or transitions
 /// a hover beside the host started on it, which leave a record the host pinned for its own readers theirs until the
 /// host starts the transitions in its turn.
@@ -1430,12 +1441,13 @@ pub(crate) struct LayoutNodeArena {
     image_resources_owed: ForkVec<bool>,
     style_record_pins: ForkVec<ArenaStylePin>,
     /// The style record the host pinned for its readers of a row that outlive the row's place in
-    /// the tree (a detached box is read until its row is freed), or zero. A pin is counted, so this
-    /// is a pin of its own beside the arena's, and it names the record it took rather than whichever
-    /// record the row holds when it goes. Few rows hold one, so a row says only whether it does, and
-    /// `host_pinned_style_records` holds the record by slot index for those that do.
-    style_records_pinned_by_host: ForkVec<bool>,
-    host_pinned_style_records: CowMap<u32, u64>,
+    /// the tree (a detached box is read until its row is freed). A pin is counted, so this is a pin
+    /// of its own beside the arena's, and it names the record it took rather than whichever record
+    /// the row holds when it goes. Most rows that hold one leave the tree and never take another
+    /// record, so `earlier_style_records_pinned_by_host` holds the record by slot index only for
+    /// those that did.
+    style_records_pinned_by_host: ForkVec<HostStylePin>,
+    earlier_style_records_pinned_by_host: CowMap<u32, u64>,
     derived_styles_shown_before_host_installs: CowMap<NodeSlotId, DerivedStyleRecord>,
     /// The StyleNodeID of the element or text node each row is bound to, or of the element it is
     /// generated for. Rows carrying one identity are chained through `next_rows_with_same_style_node`
@@ -1698,7 +1710,7 @@ impl LayoutNodeArena {
             + self.image_resources_owed.row_bytes()
             + self.style_record_pins.row_bytes()
             + self.style_records_pinned_by_host.row_bytes()
-            + self.host_pinned_style_records.heap_size()
+            + self.earlier_style_records_pinned_by_host.heap_size()
     }
 
     pub(crate) fn new() -> Self {
@@ -1716,7 +1728,7 @@ impl LayoutNodeArena {
             image_resources_owed: ForkVec::default(),
             style_record_pins: ForkVec::default(),
             style_records_pinned_by_host: ForkVec::default(),
-            host_pinned_style_records: CowMap::default(),
+            earlier_style_records_pinned_by_host: CowMap::default(),
             derived_styles_shown_before_host_installs: Default::default(),
             style_nodes: ForkVec::default(),
             next_rows_with_same_style_node: ForkVec::default(),
@@ -2066,7 +2078,7 @@ impl LayoutNodeArena {
             self.style_records.push(0);
             self.image_resources_owed.push(false);
             self.style_record_pins.push(ArenaStylePin::None);
-            self.style_records_pinned_by_host.push(false);
+            self.style_records_pinned_by_host.push(HostStylePin::None);
             self.style_nodes.push(None);
             self.next_rows_with_same_style_node.push(NodeSlotId::INVALID);
             self.next_rows_built_for_same_node.push(NodeSlotId::INVALID);
@@ -3753,6 +3765,10 @@ impl LayoutNodeArena {
     fn replace_style_record(&mut self, index: usize, record: u64) -> u64 {
         let previous = std::mem::replace(&mut self.style_records[index], record);
         if previous != record {
+            if self.style_records_pinned_by_host[index] == HostStylePin::ShownRecord {
+                self.style_records_pinned_by_host[index] = HostStylePin::EarlierRecord;
+                self.earlier_style_records_pinned_by_host.insert(index as u32, previous);
+            }
             self.image_resources_owed[index] = false;
             self.rows_naming_uninstalled_records += u32::from(crate::css::style::names_an_uninstalled_record(record));
             self.rows_naming_uninstalled_records -= u32::from(crate::css::style::names_an_uninstalled_record(previous));
@@ -3817,8 +3833,7 @@ impl LayoutNodeArena {
         let index = id.slot_index() as usize;
         let pinned = self.node_style_record_pinned_by_host(id);
         if pinned == 0 {
-            self.style_records_pinned_by_host[index] = true;
-            self.host_pinned_style_records.insert(index as u32, record);
+            self.note_style_record_pinned_by_host(index, record);
             self.with_style_engine(|engine| engine.pin_layout_style_record(record));
             return;
         }
@@ -3829,6 +3844,15 @@ impl LayoutNodeArena {
             self.style_record_pins[index] = ArenaStylePin::PinnedAfterHost;
             self.with_style_engine(|engine| engine.pin_layout_style_record(record));
         }
+    }
+
+    fn note_style_record_pinned_by_host(&mut self, index: usize, record: u64) {
+        self.style_records_pinned_by_host[index] = if self.style_records[index] == record {
+            HostStylePin::ShownRecord
+        } else {
+            self.earlier_style_records_pinned_by_host.insert(index as u32, record);
+            HostStylePin::EarlierRecord
+        };
     }
 
     /// Releases the pin the host holds on `id`'s style record, if it holds one.
@@ -3842,21 +3866,32 @@ impl LayoutNodeArena {
     /// The style record the host pinned for `id`, or zero.
     pub(crate) fn node_style_record_pinned_by_host(&self, id: NodeSlotId) -> u64 {
         let index = id.slot_index() as usize;
-        if !self.style_records_pinned_by_host[index] {
-            return 0;
+        match self.style_records_pinned_by_host[index] {
+            HostStylePin::None => 0,
+            HostStylePin::ShownRecord => self.style_records[index],
+            HostStylePin::EarlierRecord => self
+                .earlier_style_records_pinned_by_host
+                .get(&(index as u32))
+                .copied()
+                .unwrap_or(0),
         }
-        self.host_pinned_style_records
-            .get(&(index as u32))
-            .copied()
-            .unwrap_or(0)
     }
 
     /// Clears the host's pin of the row at `index` without releasing it, and answers the record it named, or zero.
     fn take_style_record_pinned_by_host(&mut self, index: usize) -> u64 {
-        if !std::mem::replace(&mut self.style_records_pinned_by_host[index], false) {
-            return 0;
+        match self.style_records_pinned_by_host[index] {
+            HostStylePin::None => 0,
+            HostStylePin::ShownRecord => {
+                self.style_records_pinned_by_host[index] = HostStylePin::None;
+                self.style_records[index]
+            }
+            HostStylePin::EarlierRecord => {
+                self.style_records_pinned_by_host[index] = HostStylePin::None;
+                self.earlier_style_records_pinned_by_host
+                    .remove(&(index as u32))
+                    .unwrap_or(0)
+            }
         }
-        self.host_pinned_style_records.remove(&(index as u32)).unwrap_or(0)
     }
 
     pub(crate) fn set_style_engine(&mut self, style_engine: crate::css::style::StyleEngineHandle) {
@@ -8863,9 +8898,15 @@ mod tests {
     fn freeing_a_row_releases_the_style_record_its_host_pinned_once() {
         let mut arena = LayoutNodeArena::new();
         let element = arena.allocate(test_construction_facts_with_kind(NodeKind::InlineNode));
+        let index = element.slot_index() as usize;
+        arena.replace_style_record(index, 11);
         // The host's pin, as pin_node_style_record_for_host takes it, without an engine to count it.
-        arena.style_records_pinned_by_host[element.slot_index() as usize] = true;
-        arena.host_pinned_style_records.insert(element.slot_index(), 11);
+        arena.note_style_record_pinned_by_host(index, 11);
+        assert_eq!(arena.node_style_record_pinned_by_host(element), 11);
+        // The pin names the record it took, whatever the row shows later.
+        arena.replace_style_record(index, 12);
+        assert_eq!(arena.node_style_record_pinned_by_host(element), 11);
+        arena.replace_style_record(index, 11);
         assert_eq!(arena.node_style_record_pinned_by_host(element), 11);
 
         let freed = arena.free_subtree(element);
