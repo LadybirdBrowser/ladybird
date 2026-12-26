@@ -1854,7 +1854,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     case ExtensionTabsAction::Kind::Update: {
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
-            view->load_from_browser_ui(*action.url);
+            view->load_from_browser_ui(*action.url, action.load_replace ? Web::Bindings::NavigationHistoryBehavior::Replace : Web::Bindings::NavigationHistoryBehavior::Auto);
         if (action.opener_tab_id.has_value() && FFI::web_extensions_window_model_set_opener(&window_model(), view->view_id(), *action.opener_tab_id))
             fire_tab_updated(*view, { .opener = true });
         if (action.auto_discardable.has_value())

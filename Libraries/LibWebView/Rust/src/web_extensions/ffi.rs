@@ -3916,6 +3916,7 @@ pub struct FfiTabsAction {
     pub zoom: f64,
     pub zoom_is_per_tab: bool,
     pub bypass_cache: bool,
+    pub load_replace: bool,
     /// The tabs that Remove closes, or that an Error names as ones that the Hub does not know.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
@@ -4163,6 +4164,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             zoom: 0.0,
             zoom_is_per_tab: false,
             bypass_cache: false,
+            load_replace: false,
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
             string: FfiBytes::from_slice(&[]),
@@ -4290,12 +4292,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 tab_id,
                 url,
                 active,
+                load_replace,
                 muted,
                 auto_discardable,
                 opener,
                 pinned,
             }) => {
                 action.kind = FfiTabsActionKind::Update;
+                action.load_replace = *load_replace;
                 action.tab_id = *tab_id;
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = active_of(*active);

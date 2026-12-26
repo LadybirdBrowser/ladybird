@@ -1415,6 +1415,7 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         action.zoom = ffi_action->zoom;
         action.zoom_is_per_tab = ffi_action->zoom_is_per_tab;
         action.bypass_cache = ffi_action->bypass_cache;
+        action.load_replace = ffi_action->load_replace;
         if (ffi_action->frame_id >= 0)
             action.frame_id = static_cast<u64>(ffi_action->frame_id);
         if (ffi_action->tab_id_count > 0)

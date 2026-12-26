@@ -361,6 +361,7 @@ struct ExtensionTabsAction {
     double zoom { 0 };
     bool zoom_is_per_tab { false };
     bool bypass_cache { false };
+    bool load_replace { false };
     Optional<u64> frame_id;
     Vector<u64> tab_ids;
     // For ExecuteScript, InsertCSS and RemoveCSS: the scripts or the style sheets, with the extension's URL for code,
