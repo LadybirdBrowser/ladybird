@@ -1,0 +1,9 @@
+Ladybird computes style beside the main thread while scripts keep
+running, so it queues the engine writes that scripts cause meanwhile,
+and gives new nodes’ identities to the engine ahead of them, in order.
+From reading their sources, no other engine lets a script run during a
+style update, so none has an ordering like this to keep. Blink runs
+StyleEngine::UpdateStyleAndLayoutTree() on the main thread. WebKit does
+the same with Document::resolveStyle(), under a ScriptDisallowedScope.
+Gecko’s traverse_dom() can use a thread pool, but the main thread waits
+in ServoStyleSet::StyleDocument() until the traversal is done.
