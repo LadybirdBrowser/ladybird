@@ -883,6 +883,7 @@ mod macro_assembler {
             "fcvt s0, d1; fcvt d0, s0" => |m| m.round_double_to_float(D0, D1);
             "rev w0, w1" => |m| m.byte_swap32(X0, X1);
             "rev w30, w30" => |m| m.byte_swap32(X30, X30);
+            "mov w0, w1; movk x0, #0x7ffa, lsl #0x30" => |m| m.zero_extend32_with_high16(X0, X1, 0x7ffa);
             "rev x0, x1" => |m| m.byte_swap64(X0, X1);
             "rev x29, x2" => |m| m.byte_swap64(X29, X2);
             "fmov s0, w1; fcvt d0, s0" => |m| m.move_float_bits_to_double(D0, X1);
