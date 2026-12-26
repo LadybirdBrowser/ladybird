@@ -18,12 +18,23 @@ button after clicks: Box (checked), First, Second (checked), ---, Parent, Child 
     shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}
 click Child: ""
 onClicked: {"menuItemId":"child","parentMenuItemId":"parent","editable":false,"modifiers":[],"button":0}, tab: true
+button before update: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
+    of other extensions: false
+    shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}
 update box: undefined
 remove first: undefined
-button after update: Box again (checked), Second (checked), ---, Parent, Child (child), Off (disabled), All
+before refresh: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)
+refresh: undefined
+after refresh: Box again (checked), Second (checked), ---, Parent, Child (child), Off (disabled), All
+click Box again: ""
+onClicked: {"menuItemId":"box","editable":false,"wasChecked":true,"checked":false,"modifiers":[],"button":0}, tab: true
+button after update: Box again, Second (checked), ---, Parent, Child (child), Off (disabled), All
     of other extensions: false
     shown: {"menuIds":["box","second","separator","parent","child","off","all"],"contexts":["action","all"],"editable":false}
 removeAll: undefined
-button after removeAll: 
+refresh: undefined
+after removing all: (empty)
+button after removeAll: (empty)
     of other extensions: false
     shown: {"menuIds":[],"contexts":["action","all"],"editable":false}
+additional onShown events: 0

@@ -51,6 +51,9 @@ const commands = {
             `remove first: ${await describe(browser.menus.remove("first"))}`,
         ];
     },
+    async refresh() {
+        return [`refresh: ${await describe(browser.menus.refresh())}`];
+    },
     async removeAll() {
         return [`removeAll: ${await describe(browser.menus.removeAll())}`];
     },

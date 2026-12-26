@@ -214,6 +214,11 @@ static auto forward_event(View& view)
 
 void View::forward_callbacks_to_ui(bool is_tab)
 {
+    on_refresh_extension_menu = [this](u64 request_id, WebView::ExtensionMenu const& menu) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->send<Messages::HubClient::ViewRefreshExtensionMenu>(view_id(), request_id, menu);
+    };
+
     on_favicon_change = [this](Optional<Gfx::Bitmap const&> favicon, Optional<URL::URL const&> icon_url) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();

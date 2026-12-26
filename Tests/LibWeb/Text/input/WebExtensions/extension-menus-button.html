@@ -19,8 +19,11 @@
             const describe = item =>
                 `${item.type === "separator" ? "---" : item.title}${item.parentId !== null ? " (child)" : ""}${item.enabled ? "" : " (disabled)"}${item.checked ? " (checked)" : ""}`;
             const items = async (label, context) => {
-                const all = JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify(context)));
-                println(`${label}: ${all.filter(item => item.extension === id).map(describe).join(", ")}`);
+                // With no new context, inspect the open menu instead of opening another one.
+                const all = JSON.parse(await internals.extensionMenuItemsForTesting(context ? JSON.stringify(context) : ""));
+                const titles = all.filter(item => item.extension === id).map(describe);
+                println(`${label}: ${titles.join(", ") || "(empty)"}`);
+                if (!context) return all;
                 // NB: Other tests load extensions of their own at the same time, whose page items may show.
                 if (context.buttonOf) println(`    of other extensions: ${all.some(item => item.extension !== id)}`);
                 const { shown } = await nextMessage(message => message.shown);
@@ -53,10 +56,18 @@
             // NB: The modifiers are Alt, Shift and Super, which name the same keys on every platform.
             await click(button, "Second", 1 | 4 | 8);
             await click(await items("button after clicks", { buttonOf: id }), "Child");
+            await items("button before update", { buttonOf: id });
             await run("update");
+            await items("before refresh");
+            await run("refresh");
+            const refreshed = await items("after refresh");
+            await click(refreshed, "Box again");
             await items("button after update", { buttonOf: id });
             await run("removeAll");
+            await run("refresh");
+            await items("after removing all");
             await items("button after removeAll", { buttonOf: id });
+            println(`additional onShown events: ${messages.filter(message => message.shown).length}`);
         } finally {
             await internals.unloadExtension(id);
         }

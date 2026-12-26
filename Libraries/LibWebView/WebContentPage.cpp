@@ -2019,6 +2019,8 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         Application::the().extension_settings_may_have_changed();
     switch (answer.kind) {
     case ExtensionAPIAnswer::Kind::Result:
+        if (namespace_name == "menus"sv && function_name == "refresh"sv)
+            ExtensionMenus::refresh(*extension);
         reply({}, move(answer.value));
         break;
     case ExtensionAPIAnswer::Kind::Error:

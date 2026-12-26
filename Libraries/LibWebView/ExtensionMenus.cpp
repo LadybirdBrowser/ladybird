@@ -105,10 +105,75 @@ static void append_document_urls(ViewImplementation& view, WebContentPage const&
     });
 }
 
+static ExtensionMenu make_menu(ShownMenu& shown, Extension const& extension, String const& items_json)
+{
+    static u64 s_next_item_id = 1;
+    ExtensionMenu menu { .extension_id = extension.id(), .extension_name = extension.name(), .items = {} };
+    auto items = JsonValue::from_string(items_json);
+    if (items.is_error() || !items.value().is_array())
+        return menu;
+    HashMap<String, u64> ids;
+    for (auto const& value : items.value().as_array().values()) {
+        if (!value.is_object())
+            continue;
+        auto const& item = value.as_object();
+        auto item_id_json = item.get("id"sv).value_or(JsonValue {}).serialized();
+        auto parent = item.get("parentId"sv);
+        Optional<u64> parent_id;
+        if (parent.has_value() && !parent->is_null()) {
+            // NB: An item comes after its parent, as the Hub lists them.
+            parent_id = ids.get(parent->serialized());
+            if (!parent_id.has_value())
+                continue;
+        }
+        auto id = s_next_item_id++;
+        ids.set(item_id_json, id);
+        shown.items.set(id, { .extension_id = extension.id(), .item_id_json = move(item_id_json) });
+        menu.items.append({
+            .id = id,
+            .parent_id = parent_id,
+            .type = item.get_string("type"sv).value_or("normal"_string),
+            .title = item.get_string("title"sv).value_or({}),
+            .enabled = item.get_bool("enabled"sv).value_or(true),
+            .checked = item.get_bool("checked"sv).value_or(false),
+        });
+    }
+    return menu;
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/refresh
+void refresh(Extension const& extension)
+{
+    for (auto& [view_id, shown] : shown_menus()) {
+        if (!shown.notified_extensions.contains(extension.load_serial()))
+            continue;
+        auto view = ViewImplementation::find_view_by_id(view_id);
+        if (!view.has_value() || !extension.may_run_in(view->is_private()))
+            continue;
+
+        // Only this extension's changes take effect. Keep the IDs of all other extensions' items.
+        auto index = shown.menus.find_first_index_if([&](auto const& menu) { return menu.extension_id == extension.id(); });
+        if (index.has_value()) {
+            for (auto const& item : shown.menus[*index].items)
+                shown.items.remove(item.id);
+        }
+        auto menu = make_menu(shown, extension, extension.menu_items(shown.context_json).items_json);
+        if (index.has_value()) {
+            if (menu.items.is_empty())
+                shown.menus.remove(*index);
+            else
+                shown.menus[*index] = menu;
+        } else if (!menu.items.is_empty()) {
+            shown.menus.append(menu);
+        }
+        if (view->on_refresh_extension_menu)
+            view->on_refresh_extension_menu(shown.request_id, menu);
+    }
+}
+
 // The items of each loaded extension for the context, or of the one extension, which the view keeps.
 static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json, u64 request_id, Optional<StringView> only_extension_id = {})
 {
-    static u64 s_next_item_id = 1;
     ShownMenu shown { .request_id = request_id, .notified_extensions = {}, .context_json = context_json, .items = {}, .menus = {} };
     Vector<ExtensionMenu> menus;
     for (auto const& extension : Application::extension_registry().extensions()) {
@@ -121,36 +186,7 @@ static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json
             auto arguments = MUST(String::formatted("[{},{}]", *contents.on_shown_json, tab.value_or("null"_string)));
             WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "menus.onShown"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
         }
-        auto items = JsonValue::from_string(contents.items_json);
-        if (items.is_error() || !items.value().is_array() || items.value().as_array().is_empty())
-            continue;
-        ExtensionMenu menu { .extension_id = extension->id(), .extension_name = extension->name(), .items = {} };
-        HashMap<String, u64> ids;
-        for (auto const& value : items.value().as_array().values()) {
-            if (!value.is_object())
-                continue;
-            auto const& item = value.as_object();
-            auto item_id_json = item.get("id"sv).value_or(JsonValue {}).serialized();
-            auto parent = item.get("parentId"sv);
-            Optional<u64> parent_id;
-            if (parent.has_value() && !parent->is_null()) {
-                // NB: An item comes after its parent, as the Hub lists them.
-                parent_id = ids.get(parent->serialized());
-                if (!parent_id.has_value())
-                    continue;
-            }
-            auto id = s_next_item_id++;
-            ids.set(item_id_json, id);
-            shown.items.set(id, { .extension_id = extension->id(), .item_id_json = move(item_id_json) });
-            menu.items.append({
-                .id = id,
-                .parent_id = parent_id,
-                .type = item.get_string("type"sv).value_or("normal"_string),
-                .title = item.get_string("title"sv).value_or({}),
-                .enabled = item.get_bool("enabled"sv).value_or(true),
-                .checked = item.get_bool("checked"sv).value_or(false),
-            });
-        }
+        auto menu = make_menu(shown, *extension, contents.items_json);
         if (!menu.items.is_empty())
             menus.append(move(menu));
     }

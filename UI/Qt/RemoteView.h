@@ -50,6 +50,7 @@ public:
     static RemoteView* find(u64 view_id);
     static void for_each(Function<void(RemoteView&)> const&);
 
+    Function<void(u64 request_id, WebView::ExtensionMenu const&)> on_refresh_extension_menu;
     virtual void did_request_context_menu(WebView::ContextMenuRequest const&) = 0;
     void did_make_link_to_highlight(Optional<URL::URL>);
 
