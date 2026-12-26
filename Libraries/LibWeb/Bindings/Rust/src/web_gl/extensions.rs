@@ -71,6 +71,7 @@ enums_of_extension_interfaces! {
     web_gl_compressed_texture_s3tc_srgb::WebGLCompressedTextureS3tcSrgb,
     web_gl_debug_renderer_info::WebGLDebugRendererInfo,
     web_gl_draw_buffers::WebGLDrawBuffers,
+    web_gl_lose_context::WebGLLoseContext,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +95,7 @@ static AVAILABLE_WEBGL_EXTENSIONS: [Extension; 53] = [
     Extension { name: "OES_fbo_render_mipmap", required_angle_extensions: &["GL_OES_fbo_render_mipmap"], kind: Kind::NotImplemented, only_for_webgl_version: Some(WebGLVersion::WebGL1) },
     Extension { name: "OES_texture_float", required_angle_extensions: &["GL_OES_texture_float"], kind: Kind::Interface(ExtensionInterface::OESTextureFloat), only_for_webgl_version: Some(WebGLVersion::WebGL1) },
     Extension { name: "EXT_texture_mirror_clamp_to_edge", required_angle_extensions: &["GL_EXT_texture_mirror_clamp_to_edge"], kind: Kind::NotImplemented, only_for_webgl_version: None },
-    Extension { name: "WEBGL_lose_context", required_angle_extensions: &[], kind: Kind::NotImplemented, only_for_webgl_version: None },
+    Extension { name: "WEBGL_lose_context", required_angle_extensions: &[], kind: Kind::Interface(ExtensionInterface::WebGLLoseContext), only_for_webgl_version: None },
     Extension { name: "EXT_texture_norm16", required_angle_extensions: &["GL_EXT_texture_norm16"], kind: Kind::Interface(ExtensionInterface::EXTTextureNorm16), only_for_webgl_version: Some(WebGLVersion::WebGL2) },
     Extension { name: "NV_shader_noperspective_interpolation", required_angle_extensions: &["GL_NV_shader_noperspective_interpolation"], kind: Kind::NotImplemented, only_for_webgl_version: Some(WebGLVersion::WebGL2) },
     Extension { name: "OES_element_index_uint", required_angle_extensions: &["GL_OES_element_index_uint"], kind: Kind::Interface(ExtensionInterface::OESElementIndexUint), only_for_webgl_version: Some(WebGLVersion::WebGL1) },
@@ -151,6 +152,12 @@ pub(crate) struct EnabledExtension {
     #[gc(untraced)]
     name: &'static str,
     object: ExtensionObject,
+}
+
+impl EnabledExtension {
+    pub(crate) fn stays_enabled_when_context_is_lost(&self) -> bool {
+        matches!(self.object, ExtensionObject::WebGLLoseContext(_))
+    }
 }
 
 pub(crate) struct EnabledEmptyExtension {

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const errorNames = { 0: "NO_ERROR", 0x502: "INVALID_OPERATION", 0x9242: "CONTEXT_LOST_WEBGL" };
+
+    function createContext(version) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 2;
+        const gl = canvas.getContext(version);
+        const extension = gl.getExtension("WEBGL_lose_context");
+        const printError = label => println(`${label}: ${errorNames[gl.getError()]}`);
+        const nextEvent = type => new Promise(resolve => canvas.addEventListener(type, resolve, { once: true }));
+        return { canvas, gl, extension, printError, nextEvent };
+    }
+
+    function clearAndReadPixel(gl, color) {
+        gl.clearColor(...color);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const pixel = new Uint8Array(4);
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return pixel;
+    }
+
+    async function testRestoring(version) {
+        const { canvas, gl, extension, printError, nextEvent } = createContext(version);
+        println(`Advertised: ${gl.getSupportedExtensions().includes("WEBGL_lose_context")}`);
+        println(`Drawn before the loss: ${clearAndReadPixel(gl, [1, 0, 0, 1])}`);
+        const oldBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, oldBuffer);
+        const oldFloatLinear = gl.getExtension("OES_texture_float_linear");
+
+        extension.restoreContext();
+        printError("restoreContext() before the loss");
+
+        let lostEventFired = false;
+        const lost = nextEvent("webglcontextlost").then(() => (lostEventFired = true));
+        canvas.addEventListener("webglcontextlost", event => {
+            event.preventDefault();
+            printError("getError() in the lost event");
+            extension.restoreContext();
+            printError("restoreContext() in the lost event");
+        });
+        let restoredEventCount = 0;
+        canvas.addEventListener("webglcontextrestored", () => ++restoredEventCount);
+
+        extension.loseContext();
+        println(`Lost after loseContext(): ${gl.isContextLost()}, event fired: ${lostEventFired}`);
+        printError("First getError() after the loss");
+        printError("Second getError() after the loss");
+        extension.loseContext();
+        printError("loseContext() on a lost context");
+        extension.restoreContext();
+        printError("restoreContext() before the lost event");
+
+        await lost;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        println(`Lost until restoreContext(): ${gl.isContextLost()}`);
+
+        const restored = nextEvent("webglcontextrestored");
+        extension.restoreContext();
+        extension.restoreContext();
+        printError("restoreContext() twice");
+        println(`Lost after restoreContext(): ${gl.isContextLost()}`);
+        await restored;
+        println(`Lost in the restored event: ${gl.isContextLost()}`);
+        printError("getError() in the restored event");
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, oldBuffer);
+        printError("Binding a buffer from before the loss");
+        println(`Same WEBGL_lose_context object: ${gl.getExtension("WEBGL_lose_context") === extension}`);
+        println(`Same OES_texture_float_linear object: ${gl.getExtension("OES_texture_float_linear") === oldFloatLinear}`);
+        println(`Drawn after the restore: ${clearAndReadPixel(gl, [0, 1, 0, 1])}`);
+
+        const lostAgain = nextEvent("webglcontextlost");
+        extension.loseContext();
+        println(`Lost again: ${gl.isContextLost()}`);
+        await lostAgain;
+        println(`Restored events: ${restoredEventCount}`);
+    }
+
+    async function testNotRestoringWithoutPreventDefault(version) {
+        const { gl, extension, printError, nextEvent } = createContext(version);
+        const lost = nextEvent("webglcontextlost");
+        extension.loseContext();
+        gl.getError();
+        await lost;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        extension.restoreContext();
+        printError("restoreContext() without preventDefault()");
+        println(`Still lost: ${gl.isContextLost()}`);
+    }
+
+    function runInWorker() {
+        const canvas = new OffscreenCanvas(2, 2);
+        const gl = canvas.getContext("webgl");
+        const extension = gl.getExtension("WEBGL_lose_context");
+        const events = [];
+        canvas.addEventListener("webglcontextlost", event => {
+            event.preventDefault();
+            events.push(`${event.type} ${gl.isContextLost()}`);
+            setTimeout(() => extension.restoreContext(), 0);
+        });
+        canvas.addEventListener("webglcontextrestored", event => {
+            events.push(`${event.type} ${gl.isContextLost()}`);
+            postMessage(events.join(", "));
+        });
+        extension.loseContext();
+    }
+
+    async function testWorker() {
+        const url = URL.createObjectURL(new Blob([`(${runInWorker})()`], { type: "text/javascript" }));
+        const worker = new Worker(url);
+        println(await new Promise(resolve => (worker.onmessage = event => resolve(event.data))));
+        worker.terminate();
+    }
+
+    promiseTest(async () => {
+        for (const version of ["webgl", "webgl2"]) {
+            println(`--- ${version}`);
+            await testRestoring(version);
+            await testNotRestoringWithoutPreventDefault(version);
+        }
+        println("--- worker");
+        await testWorker();
+    });
+</script>

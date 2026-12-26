@@ -165,6 +165,14 @@ pub(crate) enum TextureTargets {
     Texture3D,
 }
 
+/// Whether the page lost the context with WEBGL_lose_context, which keeps it lost until the page calls restoreContext().
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LossByPage {
+    None,
+    UntilRestoreContext,
+    RestoreContextCalled,
+}
+
 /// Where a texture upload reads its pixels from.
 #[derive(Clone, Copy)]
 pub(crate) enum UploadSource<'a> {
@@ -201,6 +209,8 @@ pub(crate) struct ContextState {
     context_lost: Cell<bool>,
     #[gc(untraced)]
     context_restore_requested: Cell<bool>,
+    #[gc(untraced)]
+    loss_by_page: Cell<LossByPage>,
     #[gc(untraced)]
     context_generation: Cell<u64>,
 
@@ -299,6 +309,7 @@ impl ContextState {
             error: Cell::new(GL_NO_ERROR),
             context_lost: Cell::new(false),
             context_restore_requested: Cell::new(false),
+            loss_by_page: Cell::new(LossByPage::None),
             context_generation: Cell::new(0),
             unpack_state: Cell::new(PixelUnpackState::default()),
             unpack_flip_y: Cell::new(false),
@@ -381,9 +392,13 @@ impl ContextState {
     /// context has no effect, so after the one CONTEXT_LOST_WEBGL, getError() returns NO_ERROR.
     // TODO: The specification of glGetError allows for a queue of errors, which this could keep.
     pub(crate) fn set_error(&self, error: u32) {
-        if self.context_lost.get() {
-            return;
+        if !self.context_lost.get() {
+            self.set_error_even_if_lost(error);
         }
+    }
+
+    /// The methods of WEBGL_lose_context generate their errors on a lost context, too.
+    pub(crate) fn set_error_even_if_lost(&self, error: u32) {
         if self.error.get() == GL_NO_ERROR {
             self.error.set(error);
         }
@@ -892,15 +907,38 @@ impl ContextState {
         self.context_restore_requested.set(requested);
     }
 
+    /// Returns false if the context was lost already.
+    pub(crate) fn mark_lost_by_page(&self) -> bool {
+        if !self.mark_lost() {
+            return false;
+        }
+        self.loss_by_page.set(LossByPage::UntilRestoreContext);
+        self.proxy.destroy_context();
+        true
+    }
+
+    /// Returns false if the page did not lose the context, or has not canceled the "webglcontextlost" event of the loss.
+    pub(crate) fn allow_restoring_context_lost_by_page(&self) -> bool {
+        if self.loss_by_page.get() == LossByPage::None || !self.context_restore_requested.get() {
+            return false;
+        }
+        self.loss_by_page.set(LossByPage::RestoreContextCalled);
+        true
+    }
+
     pub(crate) fn wants_restoring(&self) -> bool {
-        self.context_lost.get() && self.context_restore_requested.get()
+        self.context_lost.get()
+            && self.context_restore_requested.get()
+            && self.loss_by_page.get() != LossByPage::UntilRestoreContext
     }
 
     /// The new replayer context has no GL objects: the page creates its objects anew once told of the restore.
-    pub(crate) fn restore(&self, transport: RemoteContext, supported_opengl_extensions: Vec<Vec<u8>>) {
+    pub(crate) fn restore(&self, vm: &Vm, transport: RemoteContext, supported_opengl_extensions: Vec<Vec<u8>>) {
         self.proxy.restore(transport);
         self.supported_opengl_extensions.replace(supported_opengl_extensions);
-        self.enabled_extensions.replace(Vec::new());
+        self.enabled_extensions
+            .borrow_mut(vm)
+            .retain(EnabledExtension::stays_enabled_when_context_is_lost);
         self.enabled_empty_extensions.replace(Vec::new());
         self.enabled_compressed_texture_formats.replace(Vec::new());
 
@@ -913,6 +951,7 @@ impl ContextState {
 
         self.context_lost.set(false);
         self.context_restore_requested.set(false);
+        self.loss_by_page.set(LossByPage::None);
         self.error.set(GL_NO_ERROR);
     }
 
