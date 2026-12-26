@@ -2936,9 +2936,10 @@ impl<'context> InlineFormattingContext<'context> {
         self.measure_resolved_items(prepared, text_indentation)
     }
 
-    /// With just words and spaces in a text node, all advances and wrap
-    /// opportunities are already in the prepared text. Measure both widths
-    /// without expanding each word and space into a resolved layout item.
+    /// With just words and spaces, in inline boxes that add no edges, all
+    /// advances and wrap opportunities are already in the prepared text.
+    /// Measure both widths without expanding each word and space into a
+    /// resolved layout item.
     fn measure_prepared_text(
         &self,
         prepared: &prepared_inline_content::PreparedInlineContent,
@@ -2946,38 +2947,37 @@ impl<'context> InlineFormattingContext<'context> {
     ) -> Option<sizing_context::ContentInlineSizes> {
         use prepared_inline_content::PreparedItem;
 
-        if !prepared.box_events.is_empty()
-            || !prepared.tab_stops.is_empty()
-            || prepared.has_soft_hyphen
-            || !prepared.autospace_gaps.is_empty()
-        {
+        if !prepared.can_resolve_text_directly || prepared.has_soft_hyphen || !prepared.autospace_gaps.is_empty() {
             return None;
         }
-        let first = prepared.items.first()?;
-        if first.type_() != inline_level_iterator::ItemType::Text {
-            return None;
-        }
-        let style = self.style(self.parent_node(first.node()));
-        if style.text_wrap_mode() != text_wrap_mode::WRAP
-            || breaks_between_graphemes(style)
-            || !matches!(
-                style.white_space_collapse(),
-                white_space_collapse::COLLAPSE
-                    | white_space_collapse::PRESERVE_BREAKS
-                    | white_space_collapse::BREAK_SPACES
-            )
-        {
+        let wraps_at_words_and_spaces = |style: StyleValues<'_>| {
+            style.text_wrap_mode() == text_wrap_mode::WRAP
+                && !breaks_between_graphemes(style)
+                && matches!(
+                    style.white_space_collapse(),
+                    white_space_collapse::COLLAPSE
+                        | white_space_collapse::PRESERVE_BREAKS
+                        | white_space_collapse::BREAK_SPACES
+                )
+        };
+        let mut text_node = prepared.items.first()?.node();
+        let mut style = self.style(self.parent_node(text_node));
+        if !wraps_at_words_and_spaces(style) {
             return None;
         }
 
         let mut min = LinesWithoutLineBoxes::<true>::indented_by(text_indentation);
         let mut max = LinesWithoutLineBoxes::<false>::indented_by(text_indentation);
         for (item_index, item) in prepared.items.iter().enumerate() {
-            if item.node() != first.node()
-                || item.type_() != inline_level_iterator::ItemType::Text
-                || item.length_in_node() == 0
-                || item.has(PreparedItem::CONTINUES_GRAPHEME)
-            {
+            if item.node() != text_node {
+                let white_space_collapse = style.white_space_collapse();
+                text_node = item.node();
+                style = self.style(self.parent_node(text_node));
+                if !wraps_at_words_and_spaces(style) || style.white_space_collapse() != white_space_collapse {
+                    return None;
+                }
+            }
+            if item.length_in_node() == 0 || item.has(PreparedItem::CONTINUES_GRAPHEME) {
                 return None;
             }
             let width = CssPixels::nearest_value_for_f32(item.shape().width());
