@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use liburl_rust::url::ExcludeFragment;
 
+use super::api::expect_properties;
 use super::parse_url;
 
 /// The longest JSON of the bookmarks that the Hub reads from the UI.
@@ -239,6 +240,7 @@ fn id_argument(arguments: &[Value]) -> Result<&str, String> {
 fn ids_of(arguments: &[Value]) -> Result<Vec<&str>, String> {
     match arguments {
         [Value::String(id)] => Ok(vec![id]),
+        [Value::Array(ids)] if ids.is_empty() => Err("At least one bookmark ID is required".to_owned()),
         [Value::Array(ids)] if ids.len() <= MAX_IDS => ids
             .iter()
             .map(|id| id.as_str().ok_or_else(|| "An ID is not a string".to_owned()))
@@ -277,14 +279,18 @@ fn text_of(value: Option<&Value>, name: &str) -> Result<Option<String>, String> 
 fn search_of(arguments: &[Value]) -> Result<Search, String> {
     let (query, url, title) = match arguments {
         [query @ Value::String(_)] => (text_of(Some(query), "query")?, None, None),
-        [Value::Object(object)] => (
-            text_of(object.get("query"), "query")?,
-            text_of(object.get("url"), "URL")?,
-            text_of(object.get("title"), "title")?,
-        ),
+        [Value::Object(object)] => {
+            expect_properties(object, &["query", "url", "title"])?;
+            (
+                text_of(object.get("query"), "query")?,
+                text_of(object.get("url"), "URL")?,
+                text_of(object.get("title"), "title")?,
+            )
+        }
         _ => return Err("Query must be an object or a string".to_owned()),
     };
-    let url = match url.filter(|url| !url.is_empty()) {
+    let url = match url {
+        Some(url) if url.is_empty() => return Err("The URL is empty".to_owned()),
         Some(url) => Some(
             parse_url(&url)
                 .ok_or_else(|| format!("Invalid URL: {url}"))?

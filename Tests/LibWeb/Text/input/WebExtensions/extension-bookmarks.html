@@ -39,12 +39,15 @@
         println(`getSubTree: ${await call("getSubTree", "f1")}`);
         println(`getChildren: ${await call("getChildren", "toolbar_____")}`);
         println(`get: ${await call("get", ["b2", "b1"])}`);
+        println(`get empty list: ${await call("get", [])}`);
         println(`get missing: ${await call("get", "missing")}`);
         println(`search: ${await call("search", "two path")}`);
         // "First page" comes before "Folder" on the toolbar, but was created later.
         const matches = JSON.parse(await call("search", "f"));
         println(`search in creation order: ${matches.map(node => node.title).join(", ")}`);
         println(`search title: ${await call("search", { title: "Folder" })}`);
+        println(`search empty URL: ${await call("search", { url: "" })}`);
+        println(`search unknown field: ${await call("search", { text: "Folder" })}`);
         println(`getRecent: ${await call("getRecent", 1)}`);
         println(`getRecent 0: ${await call("getRecent", 0)}`);
     });
