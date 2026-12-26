@@ -4,10 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::HashMap;
 use super::font_cascade::{names_any_family, resolve_font_cascade};
 use super::font_face_snapshot::FontFaceSnapshot;
 use super::font_resolution::FontRequest;
+use super::pointer_key::{PointerKey, PointerLookup};
+use super::{HashMap, HashSet};
 use libgfx_rust::font::{FrozenFontFills, FrozenFontList};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -209,6 +210,41 @@ impl FontCascadeMemo {
             forgotten.push(cascade.font_list.clone());
             false
         });
+    }
+
+    /// Forgets the cascades that nothing holds but the memo and the font resolution cache of the engine, and answers
+    /// them. `held_by_cache` says how many times that cache holds each, beside the key itself.
+    #[expect(
+        clippy::mutable_key_type,
+        reason = "a PointerKey hashes and compares the address of its font list"
+    )]
+    pub(super) fn forget_unused(
+        &self,
+        held_by_cache: &HashMap<PointerKey<Arc<FrozenFontList>>, usize>,
+    ) -> HashSet<PointerKey<Arc<FrozenFontList>>> {
+        // NB: This holds what the memo forgets, which goes away outside the lock.
+        let mut forgotten = HashSet::default();
+        self.state().cascades.retain(|_, cascade| {
+            let font_list = &cascade.font_list;
+            let held = held_by_cache
+                .get(&PointerLookup::new(font_list, ()))
+                .map_or(0, |count| count + 1);
+            if Arc::strong_count(font_list) > held + 1 {
+                return true;
+            }
+            forgotten.insert(PointerKey::new(font_list, ()));
+            false
+        });
+        forgotten
+    }
+
+    #[cfg(test)]
+    pub(super) fn remember_for_test(&self, request: FontRequest, font_list: Arc<FrozenFontList>) {
+        self.state().remember(MemoKey(request), font_list);
+    }
+
+    pub(super) fn cascade_count(&self) -> usize {
+        self.state().cascades.len()
     }
 
     pub(super) fn has_resolutions_against_older_tables(&self) -> bool {

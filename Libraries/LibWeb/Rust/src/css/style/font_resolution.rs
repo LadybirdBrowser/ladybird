@@ -12,6 +12,7 @@ use super::bridge::{
 use super::font_cascade::font_size_adjust_aspect_value;
 use super::font_cascade_memo::{FontCascadeMemo, ResolvedFor};
 use super::font_face_snapshot::FontFaceSnapshot;
+use super::pointer_key::{PointerKey, PointerLookup};
 use super::tree::TreeScopeID;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::fork::ForkShared;
@@ -303,6 +304,19 @@ impl HeldResolvedFont {
     }
 }
 
+impl HeldResolvedFont {
+    /// A reference of its own to the cascade.
+    fn cascade(&self) -> Arc<FrozenFontList> {
+        let cascade = self.0.font_cascade_list.as_pointer().cast::<FrozenFontList>();
+        // SAFETY: This owns one reference to the cascade, which an Arc made, so it is live. The Arc made here owns the
+        //         one taken here.
+        unsafe {
+            Arc::increment_strong_count(cascade);
+            Arc::from_raw(cascade)
+        }
+    }
+}
+
 impl Clone for HeldResolvedFont {
     fn clone(&self) -> Self {
         // SAFETY: This owns one reference, so the cascade is live. The copy owns the one taken here.
@@ -384,6 +398,8 @@ pub(super) struct FontResolutionCache {
     /// The requests the earlier generations resolved, which the next one is likely to be asked
     /// for again.
     carried: Vec<FontRequest>,
+    /// How many resolutions there were after unused ones were last let go of.
+    kept_by_last_trim: usize,
     /// The shadow tree scopes whose own `@font-feature-values` the published table carries.
     feature_values_shadow_scopes: Box<[TreeScopeID]>,
 }
@@ -437,6 +453,7 @@ impl FontResolutionCache {
     /// Forget every resolution, keeping the requests they answered.
     fn carry_requests(&mut self) {
         let resolutions = self.resolutions.take();
+        self.kept_by_last_trim = 0;
         self.carried
             .extend(resolutions.resolutions.into_iter().map(|resolution| resolution.request));
     }
@@ -524,6 +541,43 @@ impl FontResolutionCache {
             .entry(request_content_hash(&request_ffi))
             .or_default()
             .push(index);
+    }
+}
+
+/// How many resolutions the cache holds before it lets go of those that no style uses.
+const RESOLUTIONS_KEPT_UNUSED: usize = 256;
+
+impl FontResolutionCache {
+    /// Lets go of the resolutions whose cascades no style uses, here and in the memo of `resolver`, once there are many
+    /// more than there were after the last time. Styles that come and go name few fonts, but a font size that follows
+    /// the size of the viewport or an animation names a font for each size it takes.
+    #[expect(
+        clippy::mutable_key_type,
+        reason = "a PointerKey hashes and compares the address of its font list"
+    )]
+    pub(super) fn trim_unused(&mut self, resolver: &FontResolverHost) {
+        // NB: A canvas resolves its fonts through the memo alone.
+        let memo = &resolver.font_faces.memo;
+        let count = self.resolutions.resolutions.len().max(memo.cascade_count());
+        if count <= RESOLUTIONS_KEPT_UNUSED.max(self.kept_by_last_trim * 2) {
+            return;
+        }
+        // NB: A fork that shares the resolutions may ask for any of them.
+        let Some(resolutions) = self.resolutions.unshared_mut() else {
+            return;
+        };
+        let mut held: HashMap<PointerKey<Arc<FrozenFontList>>, usize> = HashMap::default();
+        for resolution in &resolutions.resolutions {
+            *held.entry(PointerKey::new(&resolution.ffi.cascade(), ())).or_default() += 1;
+        }
+        let unused = memo.forget_unused(&held);
+        let kept = std::mem::take(resolutions).resolutions;
+        for resolution in kept {
+            if !unused.contains(&PointerLookup::new(&resolution.ffi.cascade(), ())) {
+                self.insert(resolution.request, resolution.ffi);
+            }
+        }
+        self.kept_by_last_trim = self.resolutions.resolutions.len().max(memo.cascade_count());
     }
 }
 
@@ -740,6 +794,76 @@ mod tests {
 
         drop(resolver);
         assert_eq!(Arc::strong_count(&LIST), references);
+    }
+
+    #[test]
+    fn trimming_lets_go_of_the_cascades_that_no_style_uses() {
+        let family = RetainedStyleValueData::from_owned(StyleValueData::Keyword { keyword: 3 });
+        let host = FontResolverHost::new(PublishedFontFaces::default());
+        let mut cache = FontResolutionCache::default();
+        cache.prepare(1);
+        let request_of_size = |font_size_raw| FontResolutionRequest {
+            font_family: FfiHostHandle::from_pointer(family.pointer().cast()),
+            font_feature_values: [FfiHostHandle::from_pointer(std::ptr::null()); FONT_RESOLUTION_FEATURE_INPUT_COUNT],
+            font_size_raw,
+            font_slope: 0,
+            font_weight: 400.0,
+            font_width: 100.0,
+            font_optical_sizing: 0,
+            generic_font_language: GenericFontLanguage::Default,
+            font_oblique_angle: 14.0,
+            font_synthesis: 0,
+            font_size_adjust: FontSizeAdjustKind::None,
+            font_size_adjust_metric: 0,
+            font_size_adjust_value: 0.0,
+            font_feature_values_scope: 0,
+            font_environment_generation: 1,
+        };
+        let resolve = |cache: &mut FontResolutionCache, size| {
+            let cascade = Arc::new(FrozenFontList::empty());
+            let request = FontRequest::new(request_of_size(size));
+            host.font_faces.memo.remember_for_test(request.clone(), cascade.clone());
+            let font_cascade_list = FfiHostHandle::from_pointer(Arc::into_raw(cascade.clone()).cast());
+            cache.insert(
+                request,
+                HeldResolvedFont(ResolvedFont {
+                    font_cascade_list,
+                    ..Default::default()
+                }),
+            );
+            cascade
+        };
+
+        // Few resolutions stay, whether or not a style uses them.
+        let kept_unused = i32::try_from(RESOLUTIONS_KEPT_UNUSED).unwrap();
+        let used = resolve(&mut cache, 0);
+        for size in 1..kept_unused {
+            resolve(&mut cache, size);
+        }
+        cache.trim_unused(&host);
+        assert_eq!(cache.resolutions.resolutions.len(), RESOLUTIONS_KEPT_UNUSED);
+
+        // One more is too many while a fork does not share them.
+        resolve(&mut cache, kept_unused);
+        let fork = cache.clone();
+        cache.trim_unused(&host);
+        assert_eq!(cache.resolutions.resolutions.len(), RESOLUTIONS_KEPT_UNUSED + 1);
+        drop(fork);
+        cache.trim_unused(&host);
+        assert_eq!(cache.resolutions.resolutions.len(), 1);
+        assert_eq!(host.font_faces.memo.cascade_count(), 1);
+        let kept = cache.lookup(request_of_size(0)).unwrap();
+        assert_eq!(kept.font_cascade_list.as_pointer(), Arc::as_ptr(&used).cast());
+        assert!(cache.lookup(request_of_size(1)).is_none());
+
+        // Those that only the memo holds count as well.
+        for size in 1..=kept_unused {
+            let request = FontRequest::new(request_of_size(size));
+            let cascade = Arc::new(FrozenFontList::empty());
+            host.font_faces.memo.remember_for_test(request, cascade);
+        }
+        cache.trim_unused(&host);
+        assert_eq!(host.font_faces.memo.cascade_count(), 1);
     }
 
     fn resolve_fork_font() -> HeldResolvedFont {
