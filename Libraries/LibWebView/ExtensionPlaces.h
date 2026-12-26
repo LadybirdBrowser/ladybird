@@ -13,9 +13,11 @@
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibIPC/Reply.h>
+#include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/HistoryVisitTransition.h>
 
 namespace WebView {
 
@@ -26,6 +28,13 @@ struct ExtensionHistoryPage {
     i64 visit_count { 0 };
     i64 typed_count { 0 };
     UnixDateTime last_visit_time;
+};
+
+struct ExtensionHistoryVisit {
+    URL::URL url;
+    Optional<String> title;
+    UnixDateTime time;
+    HistoryVisitTransition transition;
 };
 
 // What the Hub asks the UI to find in the history for history.search(): at most max_results pages whose URL or title
@@ -39,7 +48,7 @@ struct ExtensionHistorySearch {
 
 }
 
-// The Hub's side of the history and bookmarks APIs of extensions, which read what the UI keeps. The UI keeps the history
+// The Hub's side of the history and bookmarks APIs of extensions, which the UI keeps. The UI keeps the history
 // of the session that is not private, and records no visit of a private session, so extensions see nothing of private
 // sessions here.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
@@ -50,6 +59,7 @@ void handle_request(Extension const&, ExtensionAPIReply reply, StringView namesp
 
 struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Vector<ExtensionHistoryPage>>)>)> search_history;
+    Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_tabs;
     Function<void(Optional<u64> closed_tab_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_tab;

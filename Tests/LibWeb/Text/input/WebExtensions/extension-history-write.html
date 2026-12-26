@@ -1,0 +1,65 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("history"));
+        const { nextMessage, messages } = messageQueue();
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/history-page.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        let nextId = 0;
+        const call = async (method, query) => {
+            const id = ++nextId;
+            iframe.contentWindow.postMessage({ id, method, query }, "*");
+            const reply = await nextMessage(message => message.id === id);
+            if (reply.error) throw new Error(reply.error);
+            return reply.result;
+        };
+
+        // Other tests may also be changing history.
+        const host = `h${uniqueID()}.history.test`.toLowerCase();
+        const url = `https://${host}/page`;
+        const search = () => call("search", { text: host, startTime: 0 });
+        const add = async details => {
+            const result = await call("addUrl", { url, ...details });
+            const { visited } = await nextMessage(message => message.visited?.url === url);
+            println(`addUrl: ${result}, title="${visited.title}", visits=${visited.visitCount}, typed=${visited.typedCount}, at=${visited.lastVisitTime}`);
+            return visited.id;
+        };
+        // Fragments are not part of Ladybird's history keys.
+        const id = await add({ url: url + "#first", title: "First", transition: "typed", visitTime: new Date(5000) });
+        await add({ visitTime: "1970-01-01T00:00:06Z" });
+        await add({ title: "Second", transition: "reload", visitTime: 7000 });
+        const { titleChanged } = await nextMessage(message => message.titleChanged?.url === url);
+        println(`title change: ${titleChanged.title}, same id: ${titleChanged.id === id}`);
+        const [item] = await search();
+        println(`found "${item.title}", same id: ${item.id === id}, visits=${item.visitCount}, typed=${item.typedCount}`);
+
+        const before = Date.now();
+        await call("addUrl", { url });
+        const { visited } = await nextMessage(message => message.visited?.url === url);
+        println(`default time: ${before <= visited.lastVisitTime && visited.lastVisitTime <= Date.now()}`);
+
+        for (const details of [
+            { url: "not a URL" },
+            { url: "about:blank" },
+            { title: 42 },
+            { transition: "generated" },
+            { visitTime: new Date(NaN) },
+            { visitTime: Date.now() + 60000 },
+            { extra: true },
+        ]) {
+            try {
+                await call("addUrl", { url, ...details });
+                println("unexpected success");
+            } catch (error) {
+                println(`rejected ${Object.keys(details)}`);
+            }
+        }
+        println(`visits after invalid calls: ${(await search())[0].visitCount}`);
+        println(`unexpected visit: ${messages.some(message => message.visited?.url === url)}`);
+        await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }));
+    });
+</script>

@@ -5331,6 +5331,55 @@ pub unsafe extern "C" fn web_extensions_extension_history_search(
     });
 }
 
+type OnHistoryVisit = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    url: FfiBytes,
+    title: FfiBytes,
+    time: i64,
+    transition: history::HistoryTransition,
+);
+
+/// Reads a call of history.addUrl() and passes the visit to the Hub.
+///
+/// # Safety
+/// `extension` must be live, the arguments must lend their bytes for the call, and the callbacks must be safe to
+/// call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_history_visit(
+    extension: &FfiExtension,
+    arguments_json: FfiBytes,
+    now: i64,
+    ctx: *mut c_void,
+    on_visit: OnHistoryVisit,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        if !extension.extension.manifest.permissions.has("history") {
+            report(ctx, on_error, "The extension does not have the history permission");
+            return;
+        }
+        // SAFETY: The caller lends the bytes.
+        let arguments_json = unsafe { arguments_json.to_string_lossy() };
+        let result = arguments_of(&arguments_json).and_then(|arguments| {
+            let visit = history::visit(&arguments, now)?;
+            // SAFETY: The caller supplies the callback and the strings outlive the call.
+            unsafe {
+                on_visit(
+                    ctx,
+                    FfiBytes::from_slice(visit.url.as_bytes()),
+                    FfiBytes::from_slice(visit.title.as_bytes()),
+                    visit.time,
+                    visit.transition,
+                );
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            report(ctx, on_error, &error);
+        }
+    });
+}
+
 /// Calls `on_result` with the result of history.search(), see history::search_result().
 ///
 /// # Safety

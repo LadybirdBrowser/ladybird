@@ -458,6 +458,20 @@ void HubConnection::extension_restore_closed_tab(Optional<u64> closed_tab_id, IP
 }
 
 // NB: Extensions see no favicons of bookmarks, so the items go without them.
+bool HubConnection::record_history_visit(WebView::ExtensionHistoryVisit const& visit)
+{
+    auto recorded = Application::history_store().record_visit(visit.url, visit.title, visit.time, visit.transition);
+    if (!recorded.entry.has_value())
+        return false;
+    async_history_page_visited(WebView::ExtensionPlaces::history_page(*recorded.entry), recorded.title_changed);
+    return true;
+}
+
+void HubConnection::extension_add_history_visit(WebView::ExtensionHistoryVisit visit, IPC::Reply<bool> reply)
+{
+    reply(record_history_visit(visit));
+}
+
 void HubConnection::extension_bookmarks_read(IPC::Reply<String> reply)
 {
     reply(Application::bookmark_store().serialize_items().serialized());
