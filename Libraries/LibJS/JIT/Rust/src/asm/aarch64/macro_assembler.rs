@@ -1173,6 +1173,16 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b(target);
     }
 
+    fn jump_passing_index(&mut self, index: u32, target: Label) {
+        self.move_imm32(VALUE_SCRATCH, index);
+        self.jump(target);
+    }
+
+    fn store_passed_index(&mut self, address: &StoreAddress) {
+        // NB: Addressing only uses ADDRESS_SCRATCH.
+        self.store32(address, VALUE_SCRATCH);
+    }
+
     fn call(&mut self, target: Label) {
         self.position.calls += 1;
         self.assembler.bl(target);
