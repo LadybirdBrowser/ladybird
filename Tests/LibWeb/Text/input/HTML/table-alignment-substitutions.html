@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<table style="--side: right; --position: top" title="right">
+    <tbody>
+        <tr><td>Cell</td></tr>
+    </tbody>
+</table>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        for (const value of ["right", "var(--side)", "var(--missing, left)", "env(missing, left)", "attr(title type(<custom-ident>))"]) {
+            table.setAttribute("align", value);
+            println(`table ${value}: ${getComputedStyle(table).cssFloat}`);
+        }
+        for (const element of table.querySelectorAll("tbody, tr, td")) {
+            element.title = "top";
+            for (const value of ["top", "initial", "var(--position)", "env(missing, top)", "attr(title)", "attr(title type(<custom-ident>))"]) {
+                element.setAttribute("valign", value);
+                println(`${element.localName} ${value}: ${getComputedStyle(element).verticalAlign}`);
+            }
+            element.removeAttribute("valign");
+        }
+    });
+</script>

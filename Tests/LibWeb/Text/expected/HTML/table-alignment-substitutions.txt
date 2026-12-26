@@ -1,0 +1,23 @@
+table right: right
+table var(--side): none
+table var(--missing, left): none
+table env(missing, left): none
+table attr(title type(<custom-ident>)): none
+tbody top: top
+tbody initial: baseline
+tbody var(--position): middle
+tbody env(missing, top): middle
+tbody attr(title): middle
+tbody attr(title type(<custom-ident>)): middle
+tr top: top
+tr initial: baseline
+tr var(--position): middle
+tr env(missing, top): middle
+tr attr(title): middle
+tr attr(title type(<custom-ident>)): middle
+td top: top
+td initial: baseline
+td var(--position): middle
+td env(missing, top): middle
+td attr(title): middle
+td attr(title type(<custom-ident>)): middle
