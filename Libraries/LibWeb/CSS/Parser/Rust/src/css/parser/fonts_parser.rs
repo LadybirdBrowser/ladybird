@@ -81,12 +81,12 @@ fn keyword_value(value: &ComponentValue) -> Option<(u16, StyleValueData)> {
     Some((keyword, StyleValueData::Keyword { keyword }))
 }
 
-fn parse_family_name(_context: &ParseContext, values: &[ComponentValue]) -> Option<StyleValueData> {
+fn parse_family_name(values: &[ComponentValue]) -> Option<CssString> {
     let values = values.iter().filter(|value| !value.is_whitespace()).collect::<Vec<_>>();
     if let [value] = values.as_slice()
         && let Some(string) = value.string()
     {
-        return Some(string_style_value(string));
+        return Some(CssString::from_utf16(string));
     }
 
     let parts = values.iter().map(|value| value.ident()).collect::<Option<Vec<_>>>()?;
@@ -104,6 +104,9 @@ fn parse_family_name(_context: &ParseContext, values: &[ComponentValue]) -> Opti
         }
     }
 
+    // https://drafts.csswg.org/css-fonts-4/#family-name-syntax
+    // If a sequence of identifiers is given as a <font-family-name>, the computed value is the name converted
+    // to a string by joining all the identifiers in the sequence by single spaces.
     let mut complete_name = Vec::new();
     for (index, part) in parts.iter().enumerate() {
         if index != 0 {
@@ -111,8 +114,14 @@ fn parse_family_name(_context: &ParseContext, values: &[ComponentValue]) -> Opti
         }
         complete_name.extend_from_slice(part);
     }
-    Some(StyleValueData::CustomIdent {
-        custom_ident: CssString::from_utf16(&complete_name),
+    Some(CssString::from_utf16(&complete_name))
+}
+
+fn parse_family_name_value(values: &[ComponentValue]) -> Option<StyleValueData> {
+    let string = parse_family_name(values)?;
+    Some(StyleValueData::String {
+        serialize_without_quotes: font_family_name_can_be_unquoted(string.units()),
+        string,
     })
 }
 
@@ -144,7 +153,7 @@ fn font_family_name_can_be_unquoted(name: &[u16]) -> bool {
     })
 }
 
-fn parse_font_family(context: &ParseContext, values: &[ComponentValue]) -> Option<StyleValueData> {
+fn parse_font_family(values: &[ComponentValue]) -> Option<StyleValueData> {
     let families = values
         .split(ComponentValue::is_comma)
         .map(|family| {
@@ -157,18 +166,7 @@ fn parse_font_family(context: &ParseContext, values: &[ComponentValue]) -> Optio
             {
                 return (single.len() == 1).then_some(StyleValueData::Keyword { keyword });
             }
-            // https://drafts.csswg.org/css-fonts-4/#family-name-syntax
-            // If a sequence of identifiers is given as a <font-family-name>, the computed value is the name converted
-            // to a string by joining all the identifiers in the sequence by single spaces.
-            let string = match parse_family_name(context, family)? {
-                StyleValueData::String { string, .. } => string,
-                StyleValueData::CustomIdent { custom_ident } => custom_ident,
-                _ => unreachable!("a family name is a string or an identifier sequence"),
-            };
-            Some(StyleValueData::String {
-                serialize_without_quotes: font_family_name_can_be_unquoted(string.units()),
-                string,
-            })
+            parse_family_name_value(family)
         })
         .collect::<Option<Vec<_>>>()?;
     (!families.is_empty()).then(|| value_list(families, 1, true))
@@ -521,7 +519,7 @@ fn parse_font_source(context: &ParseContext, values: &[ComponentValue]) -> Optio
     if let Some((name, arguments)) = tokens.next_token().function()
         && equals_ascii_case_insensitive(name, b"local")
     {
-        let local_name = parse_family_name(context, arguments)?;
+        let local_name = parse_family_name(arguments)?;
         tokens.discard_a_token();
         tokens.discard_whitespace();
         if tokens.has_next_token() {
@@ -529,7 +527,10 @@ fn parse_font_source(context: &ParseContext, values: &[ComponentValue]) -> Optio
         }
         return Some(StyleValueData::FontSource(StyleValueBox::new(FontSourcePayload {
             is_local: true,
-            local_name: retained(local_name),
+            local_name: retained(StyleValueData::String {
+                string: local_name,
+                serialize_without_quotes: false,
+            }),
             url: RetainedString::from_ascii(String::new()),
             url_type: 0,
             url_modifiers: RetainedRequestUrlModifierList::from_vec(Vec::new()),
@@ -661,7 +662,7 @@ pub(crate) fn parse_font_descriptor(
         return ParseOutcome::NotHandled;
     }
     let parsed = match kind {
-        FontDescriptorKind::FamilyName => parse_family_name(context, values),
+        FontDescriptorKind::FamilyName => parse_family_name_value(values),
         FontDescriptorKind::SourceList => {
             let sources = values
                 .split(ComponentValue::is_comma)
@@ -712,7 +713,7 @@ pub(crate) fn parse_font_property(context: &ParseContext, property: u16, values:
         return ParseOutcome::Parsed(StyleValueArc::new(StyleValueData::Keyword { keyword }));
     }
     let parsed = match property {
-        property_id::FONT_FAMILY => parse_font_family(context, values),
+        property_id::FONT_FAMILY => parse_font_family(values),
         property_id::FONT_STYLE => parse_font_style(context, values),
         property_id::FONT_SIZE_ADJUST => parse_font_size_adjust(context, values),
         property_id::FONT_FEATURE_SETTINGS => parse_font_feature_settings(context, values),
