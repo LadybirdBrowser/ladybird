@@ -2456,16 +2456,6 @@ pub(crate) fn parse_html(
     Ok(document)
 }
 
-/// # Safety
-///
-/// `document` must be a live Document, and the call made on the main thread.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn web_dom_document_ancestor_origins_list_creation_steps(document: *mut c_void) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { CppDocument::from_raw(document) };
-    cell_into_abi(document.ancestor_origins_list_creation_steps(Vm::of_this_thread()))
-}
-
 /// What LibWeb lends create_and_initialize() of the navigation params and their document initialization.
 /// NB: Laid out as DocumentInitializationABI in DOM/Document.cpp.
 #[repr(C)]

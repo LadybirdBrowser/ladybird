@@ -90,7 +90,6 @@
 #include <LibWeb/HTML/BeforeUnloadEvent.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/DOMStringList.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -1269,16 +1268,6 @@ Optional<URL::URL> Document::about_base_url() const
     if (!RustFFI::rust_dom_document_about_base_url(this, &url, URL::URL::set_from_rust_callback))
         return {};
     return url;
-}
-
-void Document::set_about_base_url(Optional<URL::URL> const& url)
-{
-    if (!url.has_value()) {
-        RustFFI::rust_dom_document_set_about_base_url(this, nullptr);
-        return;
-    }
-    auto rust_url = url->to_rust();
-    RustFFI::rust_dom_document_set_about_base_url(this, &rust_url);
 }
 
 // https://dom.spec.whatwg.org/#document-base-url-override
@@ -2834,11 +2823,6 @@ Utf16String Document::dump_dom_tree_as_json() const
 
     MUST(json.finish());
     return builder.to_string();
-}
-
-void Document::set_referrer(Utf16String referrer)
-{
-    m_document_core.referrer = move(referrer);
 }
 
 // https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
@@ -5668,21 +5652,6 @@ Optional<Vector<URL::Origin>> Document::internal_ancestor_origin_objects_list() 
     if (!has_list)
         return {};
     return list;
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
-void Document::set_internal_ancestor_origin_objects_list(Vector<URL::Origin> const& list)
-{
-    RustFFI::rust_dom_document_set_internal_ancestor_origin_objects_list(this, origin_list_to_rust(list));
-}
-
-// Defined in Bindings/Rust/src/dom/document.rs.
-extern "C" void* web_dom_document_ancestor_origins_list_creation_steps(Document const*);
-
-// https://html.spec.whatwg.org/multipage/dom.html#ancestor-origins-list-creation-steps
-GC::Ref<HTML::DOMStringList> Document::ancestor_origins_list_creation_steps() const
-{
-    return *static_cast<HTML::DOMStringList*>(web_dom_document_ancestor_origins_list_creation_steps(this));
 }
 
 Utf16View to_string(SetNeedsLayoutReason reason)
