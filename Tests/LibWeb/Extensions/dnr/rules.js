@@ -77,6 +77,21 @@ async function checkRules() {
                 ++rejected;
             }
         }
+        // A typo anywhere in a replacement rule should leave the old rule in place.
+        const badActions = [
+            { type: "block", hidden: true },
+            { type: "block", redirect: { url: 3 } },
+            { type: "redirect", redirect: { extensionPath: "/file", path: "/other" } },
+            { type: "modifyHeaders", requestHeaders: [{ header: "X-Test", operation: "remove", ifPresent: true }] },
+            { type: "modifyHeaders", requestHeaders: [], responseHeaders: rule.action.responseHeaders },
+        ];
+        for (const invalid of [{ ...extra, priorty: 2 }, ...badActions.map(action => ({ ...extra, action }))]) {
+            try {
+                await update({ removeRuleIds: [1, 2, 4], addRules: [invalid] });
+            } catch {
+                ++rejected;
+            }
+        }
         await update({}, null);
         const unchanged = ids(await get(null, undefined)) === before;
         lines.push(`${type}: rejected ${rejected}, unchanged: ${unchanged}`);

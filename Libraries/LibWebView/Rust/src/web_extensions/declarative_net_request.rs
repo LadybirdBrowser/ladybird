@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPattern;
 
+use super::api::expect_properties;
 use super::manifest::Permissions;
 use super::parse_url;
 use super::profile_files::{self, MissingDirectory};
@@ -332,6 +333,10 @@ fn validate_headers(headers: &[Value]) -> Result<(), String> {
         return Err("Too many headers".into());
     }
     for op in headers {
+        expect_properties(
+            op.as_object().ok_or("Invalid header operation")?,
+            &["header", "operation", "value"],
+        )?;
         let name = op["header"].as_str().unwrap_or_default();
         if name.is_empty() {
             return Err("header must be non-empty".into());
@@ -403,8 +408,29 @@ fn expand_substitution(template: &str, captures: Option<&Captures<'_>>) -> Optio
 }
 
 fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
+    expect_properties(
+        action.as_object().ok_or("Missing rule action")?,
+        &["type", "redirect", "requestHeaders", "responseHeaders"],
+    )?;
+    if !action["redirect"].is_null() {
+        let redirect = action["redirect"].as_object().ok_or("Invalid redirect")?;
+        expect_properties(redirect, &["url", "extensionPath", "regexSubstitution", "transform"])?;
+        for key in ["url", "extensionPath", "regexSubstitution"] {
+            if redirect
+                .get(key)
+                .is_some_and(|value| !value.is_null() && !value.is_string())
+            {
+                return Err(format!("Expected a string for redirect.{key}"));
+            }
+        }
+    }
     let request = array(action, "requestHeaders")?;
     let response = array(action, "responseHeaders")?;
+    if (request.is_empty() && !action["requestHeaders"].is_null())
+        || (response.is_empty() && !action["responseHeaders"].is_null())
+    {
+        return Err("Header operations must not be empty".into());
+    }
     validate_headers(request)?;
     validate_headers(response)?;
     match action["type"].as_str() {
@@ -614,6 +640,10 @@ fn positive(value: &Value) -> Result<i64, String> {
 
 impl Rule {
     fn parse(mut raw: Value, session: bool) -> Result<Self, String> {
+        expect_properties(
+            raw.as_object().ok_or("Expected a rule")?,
+            &["id", "priority", "action", "condition"],
+        )?;
         let id = positive(&raw["id"])?;
         if raw["priority"].is_null() {
             raw["priority"] = json!(1);
