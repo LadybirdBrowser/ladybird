@@ -58,12 +58,12 @@ struct JS_API ExecutionContext {
     u64 frame_id { 0 };
     u32 program_counter { 0 };
 
-    static constexpr u32 no_yield_continuation = NumericLimits<u32>::max();
-    u32 yield_continuation { no_yield_continuation };
-
     bool caller_is_construct { false };
     bool frame_initialized { false };
     u8 suspend_kind { 0 }; // libjs_abi::SuspendKind
+
+    static constexpr u32 no_yield_continuation = NumericLimits<u32>::max();
+    u32 yield_continuation { no_yield_continuation };
 
     Optional<Value> this_value;
 

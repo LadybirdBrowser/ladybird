@@ -1170,13 +1170,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.store_imm32(&program_counter, next_pc);
         }
         // NB: The callee's frame is the top one on the interpreter stack.
-        let popped = registers[2];
-        self.masm.load64(popped, &vm_field(offsets.vm_interpreter_stack_top));
         let (_, frame_size) =
             direct_call_frame_size(&target, argument_count, &offsets).ok_or(invalid("frame too large"))?;
         let pushed_bytes = i64::from(frame_size) + site.as_ref().map_or(0, |site| i64::from(site.frame_bytes));
-        self.masm.sub64_imm(popped, popped, pushed_bytes);
-        self.masm.store64(&vm_field(offsets.vm_interpreter_stack_top), popped);
+        let pushed_bytes = i32::try_from(pushed_bytes).map_err(|_| invalid("frame too large"))?;
+        self.masm
+            .add64_to_memory_imm(&vm_field(offsets.vm_interpreter_stack_top), -pushed_bytes);
         self.masm
             .store64(&vm_field(offsets.vm_running_execution_context), frame);
         Ok(not_returned)
@@ -2122,7 +2121,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// not initialized, and whether its caller waits for it in native code
     /// (and so runs it in JIT code until the runtime finishes it, see
     /// `finish_direct_call`).
-    pub(super) fn new_frame_constants(&self, returns_to_native_caller: bool) -> [ConstantField; 8] {
+    pub(super) fn new_frame_constants(&self, returns_to_native_caller: bool) -> [ConstantField; 9] {
         let offsets = self.runtime.offsets;
         [
             (offsets.execution_context_program_counter, 4, Field::Bits(0)),
@@ -2130,6 +2129,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             (offsets.execution_context_caller_is_derived_construct, 1, Field::Bits(0)),
             (offsets.execution_context_returns_promise_to_caller, 1, Field::Bits(0)),
             (offsets.execution_context_frame_initialized, 1, Field::Bits(0)),
+            // OPTIMIZATION: The kind only matters once the frame is suspended. Clearing it and the byte of padding
+            //               after it lets one store clear their whole word.
+            (offsets.execution_context_suspend_kind, 2, Field::Bits(0)),
             (offsets.execution_context_new_target, 8, Field::Value(value::UNDEFINED)),
             (
                 offsets.execution_context_returns_to_native_caller,
@@ -2368,9 +2370,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     && offset.is_multiple_of(8)
                 {
                     let chunk = u128::from_le_bytes(bytes[index..index + 16].try_into().expect("16 bytes"));
-                    let vector_cost = if held_vector == Some(chunk) { 1 } else { 2 };
-                    let scalar_cost =
-                        word_cost(offset, chunk as u64, held) + word_cost(offset + 8, (chunk >> 64) as u64, held);
+                    // NB: A load pays off sooner if the same 16 bytes follow. Looking at one repeat is enough to tell.
+                    let repeats = bytes[index..]
+                        .as_chunks::<16>()
+                        .0
+                        .iter()
+                        .take(2)
+                        .take_while(|next| **next == chunk.to_le_bytes())
+                        .count();
+                    let vector_cost = repeats + usize::from(held_vector != Some(chunk));
+                    let words = [chunk as u64, (chunk >> 64) as u64];
+                    let scalar_cost = (0..2 * repeats)
+                        .map(|word| word_cost(offset + 8 * word as u32, words[word % 2], held))
+                        .sum::<usize>();
                     if vector_cost < scalar_cost {
                         if held_vector != Some(chunk) {
                             self.masm.load_imm128(vector, chunk);
