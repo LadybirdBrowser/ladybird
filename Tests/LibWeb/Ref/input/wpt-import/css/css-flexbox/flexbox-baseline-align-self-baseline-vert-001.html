@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!--
+     Any copyright is dedicated to the Public Domain.
+     http://creativecommons.org/publicdomain/zero/1.0/
+-->
+<!-- Testcase for how we compute the baseline of a vertical flex container with
+     several flex items, some of which have "align-self:baseline".  Since we're
+     vertical and the items' baselines are horizontal, they do not end up
+     participating in baseline alignment, so their "align-self:baseline"
+     computed style doesn't have any special effect on the container's
+     baseline.
+-->
+<html>
+<head>
+  <title>CSS Test: Testing the baseline of a vertical flex container with baseline-aligned flex items</title>
+  <link rel="author" title="Daniel Holbert" href="mailto:dholbert@mozilla.com">
+  <link rel="help" href="http://www.w3.org/TR/css-flexbox-1/#flex-baselines">
+  <link rel="match" href="../../../../expected/wpt-import/css/css-flexbox/flexbox-baseline-align-self-baseline-vert-001-ref.html">
+  <meta charset="utf-8">
+  <link rel="stylesheet" type="text/css" href="../../fonts/ahem.css">
+  <style>
+    body {
+      margin: 0;
+      font: 20px Ahem;
+      line-height: 20px;
+      /* Baseline is 0.8em = 16px from top */
+    }
+    .flexContainer {
+      display: inline-flex;
+      flex-direction: column;
+      background: lightblue;
+      align-items: baseline;
+    }
+    .hugeAndUnaligned {
+      font-size: 35px;
+      line-height: 35px;
+      /* This one flex item won't be baseline-aligned, so it won't impact
+         the flex container's positioning */
+      align-self: stretch;
+    }
+    .smallFont {
+      font-size: 10px;
+      line-height: 10px;
+      /* Baseline is 0.8em = 8px from top */
+    }
+  </style>
+</head>
+<body>
+  a
+  <div class="flexContainer">
+    <div class="smallFont">b</div>
+    <div>c</div>
+    <div class="hugeAndUnaligned">d</div>
+  </div>
+  <div class="flexContainer">
+    <div class="hugeAndUnaligned">e</div>
+    <div>f</div>
+    <div class="smallFont">g</div>
+  </div>
+  <div class="flexContainer">
+    <div class="hugeAndUnaligned">h</div>
+    <div class="smallFont">i</div>
+    <div>j</div>
+  </div>
+</body>
+</html>
