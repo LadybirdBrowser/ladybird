@@ -75,6 +75,7 @@ public:
         Optional<u64> private_session_id {};
         URL::URL url;
         LexicalPath destination;
+        String redirected_url {};
         DownloadStatus status { DownloadStatus::InProgress };
         String mime_type {};
         u64 downloaded_size { 0 };

@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { call, ended, nextMessage, token, search } = await loadDownloadsExtension();
+        const echo = (name, location) => httpTestServer().createEcho("GET", `/${token}/${name}`, {
+            status: location ? 302 : 200,
+            headers: location ? { Location: location } : { "Content-Type": "text/plain" },
+            body: "download",
+        });
+        const last = await echo("z-Destination");
+        const middle = await echo("middle", last);
+        const first = await echo("a-Original", middle);
+        const direct = await echo("direct");
+        const id = await call("download", { url: first, filename: `${token}-first.txt` });
+        const { argument } = await ended(id);
+        const second = await call("download", { url: direct, filename: `${token}-second.txt` });
+        await ended(second);
+
+        const [item] = await call("search", { id });
+        println(`original: ${item.url === first}, final: ${item.finalUrl === last}`);
+        if (item.finalUrl === last) {
+            const changed = argument.finalUrl ?? (await nextMessage(message =>
+                message.event === "onChanged" && message.argument.id === id && message.argument.finalUrl
+            )).argument.finalUrl;
+            println(`change: ${changed.previous === first} to ${changed.current === last}`);
+        }
+        const created = await nextMessage(message => message.event === "onCreated" && message.argument.id === second);
+        println(`direct: ${created.argument.url === direct && created.argument.finalUrl === direct}`);
+        println(`original filter: ${await search({ url: first })}`);
+        println(`final filter: ${await search({ finalUrl: last })}`);
+        println(`intermediate: ${await search({ finalUrl: middle }) || "none"}`);
+        println(`term: ${await search({ query: ["z-destination"] })}`);
+        println(`ordered: ${await search({ orderBy: ["finalUrl"] })}`);
+        println(`regular expression: ${await search({ urlRegex: "Original$", finalUrlRegex: "Destination$" })}`);
+        println(`case-sensitive: ${await search({ finalUrlRegex: "destination$" }) || "none"}`);
+        println(`erased: ${(await call("erase", { finalUrlRegex: "Destination$" }))[0] === id}`);
+        println(`remaining: ${await search({})}`);
+    });
+</script>

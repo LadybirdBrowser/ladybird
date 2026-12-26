@@ -504,7 +504,7 @@ public:
         Complete,
     };
     // The JSON of the delta of the download for downloads.onChanged, if anything that the event tells of changed.
-    Optional<String> download_changed(u64 id, DownloadState, StringView error, StringView path, StringView mime_type, u64 received_size, Optional<u64> total_size) const;
+    Optional<String> download_changed(u64 id, DownloadState, StringView error, StringView path, StringView mime_type, StringView redirected_url, u64 received_size, Optional<u64> total_size) const;
     bool download_erased(u64 id) const;
     // The save dialog of a download closed. Whether the download may start.
     bool download_save_as_ended() const;

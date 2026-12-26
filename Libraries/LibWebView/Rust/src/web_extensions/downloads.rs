@@ -86,6 +86,7 @@ impl State {
 pub struct Item {
     pub id: u64,
     pub url: String,
+    redirected_url: Option<String>,
     pub filename: String,
     pub state: State,
     pub mime_type: String,
@@ -107,6 +108,7 @@ pub struct Progress<'a> {
     pub error: Option<&'a str>,
     pub filename: &'a str,
     pub mime_type: &'a str,
+    pub redirected_url: Option<&'a str>,
     pub bytes_received: u64,
     pub total_bytes: Option<u64>,
 }
@@ -326,6 +328,7 @@ fn sort_keys(details: &Map<String, Value>) -> Result<Vec<SortKey>, String> {
             "mime" => |a, b| a.0.mime_type.cmp(&b.0.mime_type),
             "id" => |a, b| a.0.id.cmp(&b.0.id),
             "url" => |a, b| a.0.url.cmp(&b.0.url),
+            "finalUrl" => |a, b| a.0.final_url().cmp(b.0.final_url()),
             "filename" => |a, b| a.0.filename.encode_utf16().cmp(b.0.filename.encode_utf16()),
             "incognito" => |a, b| a.0.private_session.is_some().cmp(&b.0.private_session.is_some()),
             "cookieStoreId" => |a, b| a.0.cookie_store_id().cmp(b.0.cookie_store_id()),
@@ -356,6 +359,7 @@ struct Query<'a> {
     order_by: Vec<SortKey>,
     id: Option<i64>,
     url: Option<&'a str>,
+    final_url: Option<&'a str>,
     filename: Option<&'a str>,
     mime_type: Option<&'a str>,
     error: Option<&'a str>,
@@ -383,8 +387,8 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         let supported = match key.as_str() {
             "startTime" | "endTime" | "startedBefore" | "startedAfter" | "endedBefore" | "endedAfter" => true,
             "bytesReceived" | "fileSize" | "totalBytes" | "totalBytesGreater" | "totalBytesLess" => true,
-            "id" | "url" | "filename" | "mime" | "error" | "danger" | "cookieStoreId" | "state" | "paused"
-            | "exists" | "limit" | "query" | "orderBy" => true,
+            "id" | "url" | "finalUrl" | "filename" | "mime" | "error" | "danger" | "cookieStoreId" | "state"
+            | "paused" | "exists" | "limit" | "query" | "orderBy" => true,
             _ => value.is_null(),
         };
         if !supported {
@@ -421,6 +425,7 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         order_by: sort_keys(details)?,
         id: integer("id")?,
         url: text("url")?,
+        final_url: text("finalUrl")?,
         filename: text("filename")?,
         mime_type: text("mime")?,
         error: text("error")?,
@@ -579,6 +584,7 @@ impl ExtensionDownloads {
             if (include == Include::Ended && item.state == State::InProgress)
                 || query.id.is_some_and(|id| u64::try_from(id) != Ok(item.id))
                 || query.url.is_some_and(|url| url != item.url)
+                || query.final_url.is_some_and(|url| url != item.final_url())
                 || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
                 || query.mime_type.is_some_and(|mime| mime != item.mime_type)
@@ -593,8 +599,13 @@ impl ExtensionDownloads {
             }
             if !query.terms.is_empty() {
                 let url = item.url.to_lowercase();
+                let redirected_url = item.redirected_url.as_deref().map(str::to_lowercase);
                 let filename = item.filename.to_lowercase();
-                let contains = |term: &str| url.contains(term) || filename.contains(term);
+                let contains = |term: &str| {
+                    url.contains(term)
+                        || filename.contains(term)
+                        || redirected_url.as_ref().is_some_and(|url| url.contains(term))
+                };
                 if !query.terms.iter().all(|term| match term.strip_prefix('-') {
                     Some(excluded) => !contains(excluded),
                     None => contains(term),
@@ -683,6 +694,7 @@ impl ExtensionDownloads {
         let item = Item {
             id,
             url: url.to_owned(),
+            redirected_url: None,
             filename: filename.to_owned(),
             mime_type: mime_type.to_owned(),
             state: State::InProgress,
@@ -704,6 +716,7 @@ impl ExtensionDownloads {
     pub fn changed(&mut self, id: u64, progress: &Progress, now_ms: f64) -> Option<Value> {
         let Progress {
             state,
+            redirected_url,
             mime_type,
             paused,
             error,
@@ -719,6 +732,14 @@ impl ExtensionDownloads {
             }
         };
         change("filename", json!(item.filename), json!(filename));
+        if item.redirected_url.as_deref() != redirected_url {
+            change(
+                "finalUrl",
+                json!(item.final_url()),
+                json!(redirected_url.unwrap_or(&item.url)),
+            );
+            item.redirected_url = redirected_url.map(str::to_owned);
+        }
         if !mime_type.is_empty() && item.mime_type != mime_type {
             change("mime", json!(item.mime_type), json!(mime_type));
             item.mime_type = mime_type.to_owned();
@@ -806,9 +827,16 @@ impl Item {
         cookies::store_id(self.private_session.is_some())
     }
 
+    fn final_url(&self) -> &str {
+        self.redirected_url.as_deref().unwrap_or(&self.url)
+    }
+
     /// The bytes of text that the Hub keeps for the download.
     fn text_length(&self) -> usize {
-        self.url.len() + self.filename.len() + self.mime_type.len()
+        self.url.len()
+            + self.redirected_url.as_ref().map_or(0, String::len)
+            + self.filename.len()
+            + self.mime_type.len()
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadItem
@@ -816,6 +844,7 @@ impl Item {
         let mut object = json!({
             "id": self.id,
             "url": self.url,
+            "finalUrl": self.redirected_url,
             "filename": self.filename,
             "incognito": self.private_session.is_some(),
             "cookieStoreId": self.cookie_store_id(),
@@ -940,6 +969,7 @@ mod tests {
     fn progress(state: State, filename: &str, bytes_received: u64, total_bytes: Option<u64>) -> Progress<'_> {
         Progress {
             state,
+            redirected_url: None,
             mime_type: "",
             paused: false,
             error: None,

@@ -1663,7 +1663,7 @@
             return;
         }
         if (text === "downloads.onCreated") {
-            callListeners(onDownloadCreated.snapshot(), () => withDownloadOwner(JSONParse(json)));
+            callListeners(onDownloadCreated.snapshot(), () => withDownloadDetails(JSONParse(json)));
             return;
         }
         if (text === "downloads.onChanged") {
@@ -2120,21 +2120,23 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadItem
     // The Hub only returns downloads started by this extension. Add its details here so the name and ID
     // cross the process boundary once, instead of once per search result.
-    function withDownloadOwner(items) {
+    function withDownloadDetails(items) {
         for (let i = 0; i < items.length; ++i) {
             items[i].byExtensionId = bootstrap.id;
             items[i].byExtensionName = bootstrap.manifest.name;
+            // The Hub only sends a second URL when the download was redirected.
+            items[i].finalUrl ??= items[i].url;
         }
         return items;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/search
     // Run extension-supplied regular expressions in the renderer, as for webNavigation URL filters.
-    function downloadPattern(pattern, name) {
+    function downloadPattern(pattern, name, flags = "i") {
         if (pattern == null) return null;
         if (typeof pattern !== "string") throw new TypeErrorConstructor(`${name} is not a string`);
         try {
-            return new RegExpConstructor(pattern, "i");
+            return new RegExpConstructor(pattern, flags);
         } catch {
             throw new ErrorConstructor(`Invalid ${name}`);
         }
@@ -2147,6 +2149,8 @@
         id: "number",
         url: "string",
         urlRegex: "string",
+        finalUrl: "string",
+        finalUrlRegex: "string",
         filename: "string",
         filenameRegex: "string",
         mime: "string",
@@ -2204,11 +2208,14 @@
         const query = downloadQuery(input, method);
         const filename = downloadPattern(query.filenameRegex, "filenameRegex");
         const url = downloadPattern(query.urlRegex, "urlRegex");
+        // Chromium's finalUrlRegex is case-sensitive.
+        const finalUrl = downloadPattern(query.finalUrlRegex, "finalUrlRegex", "");
         delete query.filenameRegex;
         delete query.urlRegex;
-        if (filename === null && url === null) {
+        delete query.finalUrlRegex;
+        if (filename === null && url === null && finalUrl === null) {
             if (erase) return request("downloads", "erase", [query]);
-            return withDownloadOwner(await request("downloads", "search", [query]));
+            return withDownloadDetails(await request("downloads", "search", [query]));
         }
 
         // The limit counts only downloads that also match the regular expressions.
@@ -2216,19 +2223,20 @@
         if (limit != null && (!NumberIsInteger(limit) || limit < 0))
             throw new TypeErrorConstructor("The limit is not a non-negative integer");
         delete query.limit;
-        const items = await request("downloads", "search", [query]);
+        const items = withDownloadDetails(await request("downloads", "search", [query]));
         const matches = [];
         for (let i = 0; i < items.length; ++i) {
             const item = items[i];
             if (erase && item.state === "in_progress") continue;
             if (filename !== null && call(RegExpPrototypeExec, filename, item.filename) === null) continue;
             if (url !== null && call(RegExpPrototypeExec, url, item.url) === null) continue;
+            if (finalUrl !== null && call(RegExpPrototypeExec, finalUrl, item.finalUrl) === null) continue;
             call(ArrayPrototypePush, matches, erase ? item.id : item);
             if (matches.length === limit) break;
         }
         // The Hub checks the selected IDs against the extension's downloads again before erasing them.
         if (erase) return request("downloads", "erase", [matches]);
-        return withDownloadOwner(matches);
+        return matches;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript

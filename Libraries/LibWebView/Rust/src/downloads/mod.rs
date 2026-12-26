@@ -164,6 +164,8 @@ pub struct Download {
     pub is_private: bool,
     pub private_session: Option<u64>,
     pub url: Url,
+    /// The current target after following a redirect. Keep the original URL for display and retries.
+    redirected_url: Option<Url>,
     pub destination: PathBuf,
     pub status: DownloadStatus,
     pub mime_type: String,
@@ -180,6 +182,12 @@ pub struct Download {
     pub bytes_per_second: Option<u64>,
     pub is_waiting_to_retry: bool,
     pub created_time: UnixDateTime,
+}
+
+impl Download {
+    fn effective_url(&self) -> &Url {
+        self.redirected_url.as_ref().unwrap_or(&self.url)
+    }
 }
 
 /// A GET request for a file, or for a part of it.
@@ -310,7 +318,6 @@ struct Transfer {
     pending_update: Option<WakeId>,
     last_save: Option<Instant>,
 
-    effective_url: Url,
     redirect_count: u32,
     can_issue_own_requests: bool,
     can_restart_from_zero: bool,
@@ -331,7 +338,7 @@ struct Transfer {
 }
 
 impl Transfer {
-    fn new(temporary_path: PathBuf, effective_url: Url, segments: Vec<Segment>) -> Self {
+    fn new(temporary_path: PathBuf, segments: Vec<Segment>) -> Self {
         Self {
             segments,
             file: None,
@@ -340,7 +347,6 @@ impl Transfer {
             last_update: None,
             pending_update: None,
             last_save: None,
-            effective_url,
             redirect_count: 0,
             can_issue_own_requests: false,
             can_restart_from_zero: false,
@@ -502,6 +508,7 @@ impl Downloads {
             is_private: new.is_private,
             private_session: new.private_session.map(|session| session.id),
             url: new.url,
+            redirected_url: None,
             destination: new.destination,
             status: DownloadStatus::InProgress,
             mime_type: String::new(),
@@ -562,7 +569,7 @@ impl Downloads {
         self.host.mark_as_downloaded(&temporary_path, download.is_private);
 
         let segments = vec![Segment::whole_file(self.now)];
-        let mut transfer = Transfer::new(temporary_path, download.url.clone(), segments);
+        let mut transfer = Transfer::new(temporary_path, segments);
         transfer.file = Some(file);
         let directory = files::directory_of(&transfer.temporary_path).to_owned();
         self.entries[index].transfer = Some(transfer);
@@ -601,14 +608,14 @@ impl Downloads {
 
     fn request_whole_file(&mut self, id: DownloadId) {
         let request = RequestId(self.next_token());
-        let Some((_, transfer)) = self.in_progress(id) else {
+        let Some((download, transfer)) = self.in_progress(id) else {
             return;
         };
         let request = NewRequest {
             download: id,
             request,
             segment_index: 0,
-            url: transfer.effective_url.clone(),
+            url: download.effective_url().clone(),
             same_site_context: transfer.same_site_context,
             includes_credentials: transfer.credentials != DownloadCredentials::Omit,
             range: None,
@@ -619,7 +626,7 @@ impl Downloads {
 
     fn request_segment(&mut self, id: DownloadId, segment_index: usize) {
         let request = RequestId(self.next_token());
-        let Some((_, transfer)) = self.in_progress(id) else {
+        let Some((download, transfer)) = self.in_progress(id) else {
             return;
         };
         let segment = &mut transfer.segments[segment_index];
@@ -637,7 +644,7 @@ impl Downloads {
             download: id,
             request,
             segment_index: segment_index as u32,
-            url: transfer.effective_url.clone(),
+            url: download.effective_url().clone(),
             same_site_context: transfer.same_site_context,
             includes_credentials: true,
             range: Some(range),
@@ -652,7 +659,7 @@ impl Downloads {
     }
 
     fn follow_redirect(&mut self, id: DownloadId, headers: &impl HeaderListView) {
-        let Some((_, transfer)) = self.in_progress(id) else {
+        let Some((download, transfer)) = self.in_progress(id) else {
             return;
         };
         let Some(location) = headers.get(b"Location") else {
@@ -669,17 +676,17 @@ impl Downloads {
         }
 
         let location = String::from_utf8_lossy(&location);
-        let url = basic_parse(&*location, BasicParseOptions::new().base_url(&transfer.effective_url));
+        let url = basic_parse(&*location, BasicParseOptions::new().base_url(download.effective_url()));
         let Some(url) = url.filter(has_http_scheme) else {
             self.fail(id, "Received an invalid redirect location while downloading file");
             return;
         };
         if transfer.credentials == DownloadCredentials::SameOrigin
-            && !url.origin().is_same_origin(&transfer.effective_url.origin())
+            && !url.origin().is_same_origin(&download.effective_url().origin())
         {
             transfer.credentials = DownloadCredentials::Omit;
         }
-        transfer.effective_url = url;
+        download.redirected_url = Some(url);
         self.stop_request(id, 0);
         self.request_whole_file(id);
     }
@@ -1244,6 +1251,7 @@ impl Downloads {
         let download = &mut entry.download;
         download.status = DownloadStatus::InProgress;
         download.downloaded_size = 0;
+        download.redirected_url = None;
         download.total_size = None;
         download.error = None;
         download.http_error_status = None;
