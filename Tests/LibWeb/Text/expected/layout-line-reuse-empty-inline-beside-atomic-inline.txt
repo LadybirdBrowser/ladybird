@@ -1,0 +1,16 @@
+float: left, 20px, inserted before: PASS
+float: left, 20px, inserted after: PASS
+float: left, 20px, from display: none: PASS
+float: left, 20px, from display: contents: PASS
+float: left, 80px, inserted before: PASS
+float: left, 80px, inserted after: PASS
+float: left, 80px, from display: none: PASS
+float: left, 80px, from display: contents: PASS
+display: inline-block, 20px, inserted before: PASS
+display: inline-block, 20px, inserted after: PASS
+display: inline-block, 20px, from display: none: PASS
+display: inline-block, 20px, from display: contents: PASS
+display: inline-block, 80px, inserted before: PASS
+display: inline-block, 80px, inserted after: PASS
+display: inline-block, 80px, from display: none: PASS
+display: inline-block, 80px, from display: contents: PASS

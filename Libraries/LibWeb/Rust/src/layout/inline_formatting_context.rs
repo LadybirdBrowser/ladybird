@@ -2830,6 +2830,8 @@ impl<'context> InlineFormattingContext<'context> {
         if self.containing_block != self.run.box_
             || self.atomic_items_are_right_to_left
             || !previous.inline_box_pieces.is_empty()
+            // NB: An empty inline box is no item, but it goes on a line, and its strut may make that line taller.
+            || !iterator.entered_inline_boxes().is_empty()
             || iterator
                 .items()
                 .iter()
