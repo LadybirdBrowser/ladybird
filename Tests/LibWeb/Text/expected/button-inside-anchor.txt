@@ -14,6 +14,6 @@ Link activated by a button without a form owner: type=missing
 Link activated by a button without a form owner: type=submit
 Link activated by a button without a form owner: type=reset
 Disabled during click on span: canceled=true, link activated=false
-Disabled during click on span: canceled=false, link activated=false
+Disabled during click on span: canceled=false, link activated=true
 Disabled during click on input: canceled=true, link activated=false
-Disabled during click on input: canceled=false, link activated=false
+Disabled during click on input: canceled=false, link activated=true

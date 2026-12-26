@@ -782,8 +782,12 @@ fn activation_target_after_listeners(
     let Some(link_activation_target) = link_activation_target_above_button(main_thread, event, button) else {
         return activation_target;
     };
-    if is_disabled_form_control_element(main_thread, button)
-        || button_submits_or_resets_its_form(main_thread, button)
+    // INTEROP: A button disabled by a click listener can no longer perform its own action. It leaves the click
+    //          to the enclosing link, just like a plain button.
+    if is_disabled_form_control_element(main_thread, button) {
+        return link_activation_target;
+    }
+    if button_submits_or_resets_its_form(main_thread, button)
         || (button.class_id() == NodeClassId::HTMLButtonElement
             && get_the_attr_associated_element(
                 main_thread,
