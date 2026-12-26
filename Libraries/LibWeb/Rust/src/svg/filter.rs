@@ -449,6 +449,7 @@ fn filter_primitive(element: Element<'_>, dest_width: i32, dest_height: i32) -> 
                     ("atop", 4),
                     ("xor", 5),
                     ("arithmetic", 6),
+                    ("lighter", 7),
                 ],
                 0,
             ) as u8,
