@@ -812,14 +812,15 @@ impl KeyframeSet {
     ) -> Self {
         use crate::css::property_metadata::{property_id, property_is_inherited};
 
-        let mut declarations = Vec::new();
+        // NB: Most keyframes declare one property that is not custom, as both of a transition do.
+        let keyframes = keyframes.into_iter();
+        let mut declarations = Vec::with_capacity(keyframes.size_hint().0);
         let mut custom_declarations = Vec::new();
         let mut animates_what_a_tick_cannot = false;
         let mut animates_an_inherited_property = false;
         let mut has_additive_keyframe = false;
         let index = declaration_index;
         let keyframes = keyframes
-            .into_iter()
             .map(|keyframe| {
                 has_additive_keyframe |= matches!(
                     keyframe.composite,
@@ -854,7 +855,7 @@ impl KeyframeSet {
             })
             .collect();
 
-        let mut target_properties: Vec<u16> = Vec::new();
+        let mut target_properties: Vec<u16> = Vec::with_capacity(animated_properties.len());
         let mut target_custom_properties = Vec::new();
         for property in animated_properties {
             match property {
