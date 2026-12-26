@@ -3361,9 +3361,13 @@ impl<'pass> FlexFormattingContext<'pass> {
     /// The distance from the item's hypothetical outer cross-start edge to its baseline, as the item lays out at its
     /// used main size, for the items whose baselines size the line: those with a horizontal inline axis that
     /// participate in baseline alignment in a vertical cross axis.
+    // NB: Where the frame is transposed, only the items that synthesize their baselines centrally are measured.
     fn measured_baseline_from_cross_start(&self, index: usize) -> Option<CssPixels> {
+        let synthesizes_central_baseline_in_transposed_frame = self.run.pass.frame.is_transposed()
+            && self.item_baseline_is_synthesized(index)
+            && formatting_context::dominant_baseline_is_central(self.style(self.run.box_));
         if self.cross_axis_is_horizontal()
-            || self.run.pass.frame.is_transposed()
+            || (self.run.pass.frame.is_transposed() && !synthesizes_central_baseline_in_transposed_frame)
             || !self.item_participates_in_baseline_alignment(index)
         {
             return None;
@@ -3379,6 +3383,12 @@ impl<'pass> FlexFormattingContext<'pass> {
             Some(item.hypothetical_cross_size),
         );
         let collapsed = metrics.uses_collapsing_borders_model();
+        if synthesizes_central_baseline_in_transposed_frame {
+            return Some(
+                self.synthesized_baseline_of_item(index)
+                    .distance_from_margin_box_start(&metrics),
+            );
+        }
         if self.item_baseline_is_synthesized(index) {
             return Some(
                 metrics.margin_box_top(collapsed) + item.hypothetical_cross_size + metrics.border_box_bottom(collapsed),
@@ -3491,7 +3501,8 @@ impl<'pass> FlexFormattingContext<'pass> {
             && !item.margins.cross_after_is_auto
             && (!self.item_baseline_is_synthesized(index)
                 || !self.run.pass.frame.is_transposed()
-                || self.cross_axis_is_horizontal())
+                || self.cross_axis_is_horizontal()
+                || formatting_context::dominant_baseline_is_central(self.style(self.run.box_)))
     }
 
     /// Whether the item is placed flush against the right edge of the line, aligned with the other items there by the
@@ -3566,6 +3577,14 @@ impl<'pass> FlexFormattingContext<'pass> {
         }
         if self.item_baseline_is_synthesized(index) {
             let collapsed = metrics.uses_collapsing_borders_model();
+            // NB: Where the dominant baseline is central, it is synthesized halfway between the border box edges.
+            if self.run.pass.frame.is_transposed()
+                && formatting_context::dominant_baseline_is_central(self.style(self.run.box_))
+            {
+                return self
+                    .synthesized_baseline_of_item(index)
+                    .distance_from_margin_box_start(metrics);
+            }
             return metrics.margin_box_top(collapsed)
                 + metrics.content_block_size()
                 + metrics.border_box_bottom(collapsed);
