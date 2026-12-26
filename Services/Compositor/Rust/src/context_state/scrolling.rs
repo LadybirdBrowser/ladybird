@@ -1035,23 +1035,14 @@ mod tests {
         scroll_state::NO_SCROLL_STATE_SLOT,
     };
     use libgfx_rust::FloatMatrix4x4;
-    use libipc_rust::cpp_connection::RawAttachment;
     use libipc_rust::transport_handle_ffi::FfiTransportHandle;
     use libipc_rust::wire::{Decoder, EndpointMessage, decode_message_header};
     use std::ffi::c_void;
     use std::sync::Arc;
 
     extern "C" fn worker_started() {}
-    unsafe extern "C" fn create_web_content_client(_: *mut c_void, _: u64) {}
-    unsafe extern "C" fn destroy_web_content_client(_: *mut c_void, _: u64) {}
-    unsafe extern "C" fn handle_message_from_web_content(
-        _: *mut c_void,
-        _: u64,
-        _: ak::Span<'_, u8>,
-        _: ak::Span<'_, RawAttachment>,
-    ) -> bool {
-        false
-    }
+    unsafe extern "C" fn create_canvas_host(_: *mut c_void, _: u64) {}
+    unsafe extern "C" fn destroy_canvas_host(_: *mut c_void, _: u64) {}
     unsafe extern "C" fn set_font_service(_: *mut c_void, _: FfiTransportHandle, _: NativeHandle, _: u64, _: u64) {}
     unsafe extern "C" fn set_timer(_: *mut c_void, _: u64, _: i64) {}
     unsafe extern "C" fn cancel_timer(_: *mut c_void, _: u64) {}
@@ -1085,9 +1076,8 @@ mod tests {
                     FfiCompositorCoreHost {
                         host: std::ptr::null_mut(),
                         worker_started,
-                        create_web_content_client,
-                        destroy_web_content_client,
-                        handle_message_from_web_content,
+                        create_canvas_host,
+                        destroy_canvas_host,
                         set_font_service,
                         set_timer,
                         cancel_timer,

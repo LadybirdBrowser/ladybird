@@ -31,7 +31,10 @@ impl CompositorCore {
     /// # Safety
     ///
     /// The core must be alive, and nothing else may use it meanwhile. `take_next` must not keep it.
-    unsafe fn take_messages(core: *mut Self, mut take_next: impl FnMut(&'static mut Self, MonotonicTime) -> bool) {
+    pub(super) unsafe fn take_messages(
+        core: *mut Self,
+        mut take_next: impl FnMut(&'static mut Self, MonotonicTime) -> bool,
+    ) {
         loop {
             let now = MonotonicTime::now();
             // SAFETY: The caller makes sure of this.

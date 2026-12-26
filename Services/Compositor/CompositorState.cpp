@@ -15,7 +15,6 @@
 #include <Compositor/OverlayLabel.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
-#include <Compositor/WebContentClient.h>
 #include <LibCompositing/CanvasColorSpace.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibCore/AnonymousBuffer.h>
@@ -25,6 +24,7 @@
 #include <LibCore/StatsLog.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/ExportFormat.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibIPC/ChannelEnd.h>
@@ -104,17 +104,6 @@ CompositorState::~CompositorState()
         m_gpu_completion_timer->stop();
     }
     RustFFI::compositor_core_destroy(m_core);
-}
-
-WebContentClient* CompositorState::web_content_client_if_present(WebContentClientId client_id) const
-{
-    auto client = m_web_content_clients.find(client_id);
-    return client == m_web_content_clients.end() ? nullptr : client->value.ptr();
-}
-
-CompositorState::ContextOwnerCheckResult CompositorState::check_context_owner(Web::CompositorContextId context_id, WebContentClientId client)
-{
-    return RustFFI::compositor_core_check_context_owner(m_core, context_id.value(), client.value());
 }
 
 void CompositorState::presented_bitmap_ready_to_paint(Web::CompositorContextId context_id, i32 bitmap_id)
@@ -211,11 +200,9 @@ void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, R
     raster_cache.keep_only_layer_filters(resources.layer_filter_cache_keys);
 }
 
-CanvasHost& CompositorState::canvas_host_of(WebContentClientId client_id)
+CanvasHost& CompositorState::canvas_host_of(WebContentClientId client)
 {
-    auto* client = web_content_client_if_present(client_id);
-    VERIFY(client);
-    return client->canvas_host();
+    return *m_canvas_hosts.get(client).value();
 }
 
 // The painting of a surface that no context shows.
@@ -472,13 +459,8 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
         .worker_started = [] {
             if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
                 warnln("Could not set the QoS of a compositor client worker: {}", result.error()); },
-        .create_web_content_client = [](void* host, u64 client_id) {
-            WebContentClientId id { client_id };
-            state_of(host).m_web_content_clients.set(id, make<WebContentClient>(state_of(host), id)); },
-        .destroy_web_content_client = [](void* host, u64 client_id) {
-            WebContentClientId id { client_id };
-            state_of(host).m_web_content_clients.remove(id); },
-        .handle_message_from_web_content = [](void* host, u64 client_id, ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments) { return state_of(host).web_content_client_if_present(WebContentClientId { client_id })->handle_message(bytes, attachments); },
+        .create_canvas_host = [](void* host, u64 client) { state_of(host).m_canvas_hosts.set(WebContentClientId { client }, make<CanvasHost>(state_of(host).m_skia_backend_context)); },
+        .destroy_canvas_host = [](void* host, u64 client) { state_of(host).m_canvas_hosts.remove(WebContentClientId { client }); },
         .set_font_service = [](void*, LadybirdIPCTransportHandle handle, Core::Handle::NativeType catalog, u64 catalog_size, u64 generation) {
             IPC::ChannelEnd<FontClientEndpoint> end { IPC::transport_handle_from_ffi(handle) };
             MUST(Gfx::FontDatabase::install_font_service(end, IPC::File::adopt_handle(Core::Handle::adopt(catalog)), catalog_size, generation)); },

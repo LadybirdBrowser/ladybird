@@ -7,9 +7,9 @@
 //! The entry points of the compositor's logic for the C++ of the Compositor around it, which calls them from its event
 //! loop only.
 
+use crate::core::CompositorCore;
 use crate::core::video_sinks::VideoSinks;
-use crate::core::{CompositorCore, ContextOwnerCheckResult};
-use crate::host::{FfiCompositorCoreHost, Host, WebContentClientId};
+use crate::host::{FfiCompositorCoreHost, Host};
 use crate::raster_host::{FfiRasterHost, RasterHost};
 use crate::resources::Resources;
 use ak::time::MonotonicTime;
@@ -126,16 +126,4 @@ pub extern "C" fn compositor_core_frame_ready_for_hand_off(core: &CompositorCore
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_timer_fired(core: &CompositorCore, timer_number: u64, now_nanoseconds: i64) {
     core.timer_fired(timer_number, MonotonicTime::from_nanoseconds(now_nanoseconds));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn compositor_core_check_context_owner(
-    core: &CompositorCore,
-    context_id: u64,
-    web_content_client_id: u64,
-) -> ContextOwnerCheckResult {
-    core.check_context_owner(
-        CompositorContextId(context_id),
-        WebContentClientId(web_content_client_id),
-    )
 }

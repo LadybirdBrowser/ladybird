@@ -4,33 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The connection to a WebContent process. Workers prepare some of its messages as they arrive, and C++ handles those about
-//! what it draws with. The event loop takes all of them in the order they arrived.
+//! The connection to a WebContent process. Workers prepare some of its messages as they arrive, and the event loop
+//! takes all of them in the order they arrived.
 
 use super::CompositorCore;
 use super::messages::MessagesFromWebContent;
 use crate::host::WebContentClientId;
 use crate::hosted_connection::HostedConnection;
 use crate::prepared_web_content::PreparedWebContentMessage;
-use ak::time::MonotonicTime;
 use libcompositing_rust::ipc_types::{compositor_web_content_client, compositor_web_content_server};
 use libipc_rust::transport::ReceivedMessage;
 use libipc_rust::wire::EncodedMessage;
-use libipc_rust::{
-    ArrivedMessages, ChannelEnd, DecodeError, DispatchError, Endpoint, MessageHeader, Misbehavior, ReplyTo,
-};
+use libipc_rust::{ChannelEnd, DecodeError, DispatchError, Endpoint, MessageHeader, ReplyTo};
 
 /// The CompositorWebContentServer endpoint, whose messages stay undecoded until they are handled.
 pub struct WebContentServer;
 
 pub type WebContentConnection = HostedConnection<WebContentServer, compositor_web_content_client::Endpoint>;
-
-/// Handles the messages of a client. It borrows the core only for those that Rust takes, as C++ calls into the core.
-pub struct UndecodedMessages {
-    core: *mut CompositorCore,
-    client_id: WebContentClientId,
-    now: MonotonicTime,
-}
 
 fn is_prepared_by_worker(header: MessageHeader) -> bool {
     header.endpoint_magic == WebContentServer::MAGIC && PreparedWebContentMessage::handles(header.message_id)
@@ -40,46 +30,30 @@ impl Endpoint for WebContentServer {
     const MAGIC: u32 = compositor_web_content_server::ENDPOINT_MAGIC;
     type End = ChannelEnd<{ compositor_web_content_server::ENDPOINT_MAGIC }>;
     type Message = ReceivedMessage;
-    type Handler = UndecodedMessages;
+    type Handler = MessagesFromWebContent<'static>;
 
     fn decode(message: ReceivedMessage) -> Result<ReceivedMessage, DecodeError> {
         Ok(message)
     }
 
     fn handle(
-        &mut UndecodedMessages { core, client_id, now }: &mut UndecodedMessages,
+        messages: &mut Self::Handler,
         message: ReceivedMessage,
         reply_to: ReplyTo,
     ) -> Result<Option<EncodedMessage>, DispatchError> {
         let header = MessageHeader::read(message.bytes()).ok_or(DecodeError::InvalidValue("message header"))?;
-        if !compositor_web_content_server::stub_handles(header.message_id) {
-            // SAFETY: The core is there for as long as the connection, and is borrowed for no longer than this.
-            let host = unsafe { &*core }.host.clone();
-            if !host.handle_message_from_web_content(client_id, message) {
-                return Err(Misbehavior("WebContent sent a message that C++ refused").into());
-            }
-            return Ok(None);
-        }
-
-        // SAFETY: As above. Nothing else uses the core on this turn of the event loop.
-        let core = unsafe { &mut *core };
         if is_prepared_by_worker(header) {
-            let prepared = core.client_work_queues.take_completed(client_id);
-            return MessagesFromWebContent { core, client_id, now }
-                .commit_prepared_message(prepared.expect("the message is prepared"));
+            let prepared = messages.core.client_work_queues.take_completed(messages.client_id);
+            return messages.commit_prepared_message(prepared.expect("the message is prepared"));
         }
         let (bytes, attachments) = message.into_parts();
-        compositor_web_content_server::dispatch(
-            &mut MessagesFromWebContent { core, client_id, now },
-            bytes.as_ref(),
-            attachments,
-            reply_to,
-        )
+        compositor_web_content_server::dispatch(messages, bytes.as_ref(), attachments, reply_to)
     }
 
-    fn peer_disconnected(&mut UndecodedMessages { core, client_id, now }: &mut UndecodedMessages) {
-        // SAFETY: As above.
-        unsafe { &mut *core }.forget_web_content_client(client_id, now);
+    fn peer_disconnected(messages: &mut Self::Handler) {
+        messages
+            .core
+            .forget_web_content_client(messages.client_id, messages.now);
     }
 }
 
@@ -90,9 +64,20 @@ impl CompositorCore {
         end: <WebContentServer as Endpoint>::End,
     ) {
         let core: *mut Self = self;
-        let connection = WebContentConnection::take_up(end, move |messages| {
+        let connection = WebContentConnection::take_up(end, move |mut messages| {
             // SAFETY: The core keeps the connection, whose messages are taken on turns of the event loop of their own.
-            unsafe { Self::take_messages_of_web_content(core, client_id, messages) };
+            unsafe {
+                Self::take_messages(core, |core, now| {
+                    if messages.next_header().is_some_and(is_prepared_by_worker)
+                        && !core.client_work_queues.has_completed(client_id)
+                    {
+                        // The worker asks for another turn once it has prepared the message.
+                        messages.leave_messages();
+                        return false;
+                    }
+                    messages.dispatch_next(&mut MessagesFromWebContent { core, client_id, now })
+                });
+            }
         });
         let connection = match connection {
             Ok(connection) => connection,
@@ -122,31 +107,5 @@ impl CompositorCore {
             }
         });
         self.host.add_web_content(client_id, connection);
-    }
-
-    /// # Safety
-    ///
-    /// The core must be there, and nothing else may use it meanwhile, except for C++ that handles a message.
-    unsafe fn take_messages_of_web_content(
-        core: *mut Self,
-        client_id: WebContentClientId,
-        mut messages: ArrivedMessages<'_, WebContentServer, compositor_web_content_client::Endpoint>,
-    ) {
-        loop {
-            if messages.next_header().is_some_and(is_prepared_by_worker)
-                // SAFETY: The caller makes sure of this.
-                && !unsafe { &*core }.client_work_queues.has_completed(client_id)
-            {
-                // The worker asks for another turn once it has prepared the message.
-                messages.leave_messages();
-                return;
-            }
-            let now = MonotonicTime::now();
-            if !messages.dispatch_next(&mut UndecodedMessages { core, client_id, now }) {
-                return;
-            }
-            // SAFETY: As above.
-            unsafe { &*core }.finish_message(now);
-        }
     }
 }
