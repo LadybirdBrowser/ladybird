@@ -83,9 +83,9 @@ enum RowInstall {
 
 impl LayoutNodeArena {
     /// The box `row`, a style row, moves, where the render side installs it as the host would, or none where only
-    /// the host installs it. The render side installs a record in a plain box that shows the record the row moves from:
-    /// replaced content, form controls, list items, tables and SVG take facts from their element as the host styles
-    /// them, and a box that shows a style of the arena's, or an animation sample, is styled in a way of its own.
+    /// the host installs it. The render side installs a record in a box that takes style moves (see
+    /// [`Self::box_takes_style_moves`]) and shows the record the row moves from: a table box, and one that shows a
+    /// style of the arena's, or an animation sample, is styled in a way of its own.
     fn style_row_install(&self, row: &FfiStyleDelta, node: StyleNodeID, generated_for: u8) -> Option<RowInstall> {
         if row.composed_by_the_host {
             return None;
@@ -107,16 +107,14 @@ impl LayoutNodeArena {
             return None;
         }
         let parent = self.data(slot).parent.get();
-        let plain = matches!(
-            self.data(slot).kind.get(),
-            NodeKind::Box | NodeKind::BlockContainer | NodeKind::InlineNode
-        ) && (parent.is_invalid() || self.data(parent).kind.get() != NodeKind::TableWrapper);
+        let takes_moves = self.box_takes_style_moves(slot)
+            && (parent.is_invalid() || self.data(parent).kind.get() != NodeKind::TableWrapper);
         let shows_old_record = self.style_records[slot.slot_index() as usize] == row.old_style_record
             && !matches!(
                 self.style_record_pins[slot.slot_index() as usize],
                 ArenaStylePin::Derived | ArenaStylePin::Sampled
             );
-        (plain && shows_old_record).then_some(RowInstall::Box(slot))
+        (takes_moves && shows_old_record).then_some(RowInstall::Box(slot))
     }
 
     /// Whether `install_published_style_in_kept_box` would leave the box `slot` of `element` with the style record it

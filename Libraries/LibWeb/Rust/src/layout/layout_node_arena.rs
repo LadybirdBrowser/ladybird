@@ -1210,6 +1210,11 @@ impl LastRememberedSize {
     }
 }
 
+/// Whether a box of `kind` takes nothing but its style from its element.
+fn kind_is_plain_box(kind: NodeKind) -> bool {
+    matches!(kind, NodeKind::Box | NodeKind::BlockContainer | NodeKind::InlineNode)
+}
+
 /// The logical axes, inline and block, in which `style` has auto in contain-intrinsic-size.
 fn contain_intrinsic_size_auto_axes(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> (bool, bool) {
     let (width, height) = (
@@ -3267,16 +3272,15 @@ impl LayoutNodeArena {
         crate::css::computed_values::style_payloads_layout_inputs_equal(previous, new, is_svg_box)
     }
 
-    /// Whether the box `slot` is one only the host styles. Replaced content, form controls, list items, tables and SVG
-    /// take facts from their element the host publishes as it styles them, and a box that holds a style of the arena's
-    /// or one the host pins is styled in a way of its own. So is a table box, whose wrapper may take properties of it
-    /// and so give it a style of the arena's, which its layout node hears of only as the host installs its record.
+    /// Whether the box `slot` is one the host has work for as its style moves. Replaced content, form controls, list
+    /// items, tables and SVG take facts from their element the host publishes as it styles them, and a box that holds a
+    /// style of the arena's or one the host pins is styled in a way of its own. So is a table box, whose wrapper may
+    /// take properties of it and so give it a style of the arena's, which its layout node hears of only as the host
+    /// installs its record.
     fn box_is_styled_by_host(&self, slot: NodeSlotId) -> bool {
         let parent = self.data(slot).parent.get();
-        !matches!(
-            self.data(slot).kind.get(),
-            NodeKind::Box | NodeKind::BlockContainer | NodeKind::InlineNode
-        ) || self.node_style_record_is_derived(slot)
+        !kind_is_plain_box(self.data(slot).kind.get())
+            || self.node_style_record_is_derived(slot)
             || self.node_style_record_pinned_by_host(slot) != 0
             || (!parent.is_invalid() && self.data(parent).kind.get() == NodeKind::TableWrapper)
     }
@@ -3293,15 +3297,35 @@ impl LayoutNodeArena {
         }
     }
 
-    /// Whether the box of the element or pseudo-element `row` of a hover's style update moves takes the row's
-    /// record as the host's install of it would, without the host: the move rebuilds no box, and a box it styles is a
-    /// plain one that shows the record the row moves from. List items, images and SVG boxes, which take facts from their
-    /// element as the host styles them, take a move that only repaints them.
+    /// Whether the render side installs the style moves of the box `slot` ahead of the host. The host moves the content
+    /// of an SVG resource, which has a box under every reference to it.
+    fn box_takes_style_moves(&self, slot: NodeSlotId) -> bool {
+        let kind = self.data(slot).kind.get();
+        let takes_kind = kind_is_plain_box(kind)
+            || matches!(
+                kind,
+                NodeKind::ListItemBox
+                    | NodeKind::ListItemMarkerBox
+                    | NodeKind::ImageBox
+                    | NodeKind::VideoBox
+                    | NodeKind::SVGSVGBox
+                    | NodeKind::SVGGeometryBox
+                    | NodeKind::SVGGraphicsBox
+                    | NodeKind::SVGTextBox
+            );
+        takes_kind && self.next_rows_built_for_same_node[slot.slot_index() as usize].is_invalid()
+    }
+
     /// Whether the move of `row` builds boxes again, which the box takes only from a build.
     pub(crate) fn hover_row_builds_boxes_again(&self, row: &crate::css::style::bridge::FfiStyleDelta) -> bool {
         row.record_damage & crate::css::style::bridge::FfiStyleInvalidationField::LevelMask as u32 >= REBUILD_LEVEL
     }
 
+    /// Whether the box of the element or pseudo-element `row` of a hover's style update moves takes the row's
+    /// record as the host's install of it would, without the host: the move rebuilds no box, and a box it styles is
+    /// one that takes such moves (see [`Self::box_takes_style_moves`]) and shows the record the row moves from. List
+    /// items, images and SVG boxes, which take facts from their element as the host styles them, take a move that only
+    /// repaints them.
     pub(crate) fn takes_hover_row(&self, row: &crate::css::style::bridge::FfiStyleDelta, generated_for: u8) -> bool {
         self.hover_row_box_refusal(row, generated_for).is_none()
     }
@@ -3333,21 +3357,8 @@ impl LayoutNodeArena {
             return None;
         }
         let kind = self.data(slot).kind.get();
-        let repaints_only = level < RELAYOUT_LEVEL;
-        let plain = matches!(kind, NodeKind::Box | NodeKind::BlockContainer | NodeKind::InlineNode)
-            || (repaints_only
-                && matches!(
-                    kind,
-                    NodeKind::ListItemBox
-                        | NodeKind::ListItemMarkerBox
-                        | NodeKind::ImageBox
-                        | NodeKind::VideoBox
-                        | NodeKind::SVGSVGBox
-                        | NodeKind::SVGGeometryBox
-                        | NodeKind::SVGGraphicsBox
-                        | NodeKind::SVGTextBox
-                ));
-        if !plain {
+        // A hover lays out before the host publishes the facts boxes other than plain ones take from their element.
+        if !self.box_takes_style_moves(slot) || (level >= RELAYOUT_LEVEL && !kind_is_plain_box(kind)) {
             return Some(format!("a {kind:?} box at damage level {level}"));
         }
         // A record the host pinned for its own readers stays theirs until the host installs the row, beside the one
