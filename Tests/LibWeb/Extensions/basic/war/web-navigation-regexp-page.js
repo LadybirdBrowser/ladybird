@@ -5,6 +5,8 @@
     const url = new URL(location.hash.substring(1));
     const host = url.hostname;
     const seen = new Set();
+    // A listener editing its copy of the event should not change what the other matching listeners see.
+    browser.webNavigation.onCommitted.addListener(details => (details.frameId = 0), { url: [{ hostEquals: host }] });
     const listen = (name, filters) =>
         browser.webNavigation.onCommitted.addListener(
             details => {

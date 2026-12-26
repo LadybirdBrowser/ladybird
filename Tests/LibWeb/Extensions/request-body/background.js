@@ -22,6 +22,15 @@ function describe(requestBody) {
         .join(", ");
 }
 
+// Editing a form field or a byte in this listener must not affect the listener that describes the body.
+browser.webRequest.onBeforeRequest.addListener(
+    ({ requestBody }) => {
+        if (requestBody?.formData) requestBody.formData.edited = ["yes"];
+        if (requestBody?.raw) new Uint8Array(requestBody.raw[0].bytes)[0] = 0;
+    },
+    { urls: ["*://*.requestbody.localhost/*"] },
+    ["requestBody"]
+);
 browser.webRequest.onBeforeRequest.addListener(
     details => record(nameOf(details.url), `${details.method} ${details.type}: ${describe(details.requestBody)}`),
     { urls: ["*://*.requestbody.localhost/*"] },
