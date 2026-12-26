@@ -149,19 +149,21 @@ fn parse_transform_argument(
             stream.discard_a_token();
             value
         }
-        PARAMETER_LENGTH | PARAMETER_LENGTH_NONE => {
-            if parameter_type == PARAMETER_LENGTH_NONE
-                && stream
-                    .next_token()
-                    .ident()
-                    .is_some_and(|ident| equals_ascii_case_insensitive(ident, b"none"))
+        PARAMETER_LENGTH => parse_length_from_stream(context, property, &mut stream, NumericRange::INFINITE)?,
+        // https://drafts.csswg.org/css-transforms-2/#funcdef-perspective
+        // perspective() = perspective( [ <length [0,∞]> | none ] )
+        PARAMETER_LENGTH_NONE => {
+            if stream
+                .next_token()
+                .ident()
+                .is_some_and(|ident| equals_ascii_case_insensitive(ident, b"none"))
             {
                 stream.discard_a_token();
                 StyleValueData::Keyword {
                     keyword: crate::css::css_enums::keyword::NONE,
                 }
             } else {
-                parse_length_from_stream(context, property, &mut stream, NumericRange::INFINITE)?
+                parse_length_from_stream(context, property, &mut stream, NumericRange::NON_NEGATIVE)?
             }
         }
         PARAMETER_LENGTH_PERCENTAGE => parse_length_percentage_from_stream(

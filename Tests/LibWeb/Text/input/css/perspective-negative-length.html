@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of [
+            "perspective(-1px)",
+            "perspective(-0.2em) rotate(45deg)",
+            "translateX(10px) perspective(-5vw)",
+            "perspective(0)",
+            "perspective(0.5px)",
+            "perspective(none)",
+            "perspective(calc(-1px))",
+            "translateZ(-1px)",
+        ]) {
+            println(value + " -> " + CSS.supports("transform", value));
+        }
+    });
+</script>
