@@ -154,7 +154,11 @@ public:
         String result;
         String change;
     };
-    ErrorOr<CommandResponse, String> command_request(StringView id, StringView function, StringView arguments);
+    enum class CommandSource {
+        Extension,
+        Settings,
+    };
+    ErrorOr<CommandResponse, String> command_request(StringView id, StringView function, StringView arguments, CommandSource = CommandSource::Extension);
 
     // Whether the toolbar button of the extension with the ID shows in the toolbar, rather than only in the extensions
     // menu. Each one does until the user takes it off.

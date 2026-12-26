@@ -30,6 +30,10 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension&, Optional<u6
 void handle_request(Extension&, Optional<u64> current_window, bool user_activation, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
 
 WEBVIEW_API String command_shortcut(Web::KeyEvent const&);
+
+// Tells the UI and the extension of a change made by the extension or by the user in about:extensions.
+void commands_changed(Extension const&, String const& change);
+
 enum class CommandDispatch {
     Execute,
     CheckOnly,

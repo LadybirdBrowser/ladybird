@@ -1895,10 +1895,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             return;
         }
         if (function_name != "getAll"sv)
-            Application::the().extensions_did_change();
-        if (!answer.value().change.is_empty()) {
-            for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId id) { page.async_deliver_extension_event(id, {}, 0, "commands.onChanged"_string, answer.value().change); }, IncludeDocumentsToCommit::Yes);
-        }
+            ExtensionActions::commands_changed(*extension, answer.value().change);
         reply({}, move(answer.value().result));
         return;
     }
