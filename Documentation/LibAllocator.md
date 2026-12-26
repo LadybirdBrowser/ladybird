@@ -119,7 +119,7 @@ Return raw ownership only to the same owner type that released it.
 An [allocator](../Libraries/LibAllocator/src/heap.rs) chooses a layout
 on first use. Each of the 14 domains gets up to 1 GiB for slabs and
 4 GiB for runs, including guards. The largest layout occupies about
-73 GiB of virtual address space including side metadata. The OS supplies
+75 GiB of virtual address space including side metadata. The OS supplies
 physical pages on demand. On Linux, the heap opts out of transparent
 huge pages. Each domain touches a few pages at a time in ranges far
 apart, and each of those could otherwise cost 2 MiB. Windows charges memory when a process commits
@@ -143,7 +143,8 @@ low bits of their addresses, and with that the sets of the TLB and the
 caches. The runs of each domain therefore start at a different offset,
 which keeps the first and busiest pages of the domains apart.
 
-An exhausted slab pool can use a run in the same domain.
+If all slabs of a domain are in use, small requests use a run in the same
+domain.
 If the reservation or allocation fails, the raw interface returns null.
 A failed resize leaves the old block live. If a thread cannot create
 its cache, it uses the shared lists directly, as it does during
@@ -154,7 +155,11 @@ thread-local teardown.
 Requests up to 1 KiB with alignment up to 1 KiB use the same
 [size classes](../Libraries/LibAllocator/src/heap/classes.rs) in every
 domain. Each [16 KiB slab](../Libraries/LibAllocator/src/heap/bins.rs)
-belongs permanently to one domain and class.
+belongs permanently to one domain. It also keeps its class until the domain
+has handed out all of its slabs. From then on, a class that needs another
+slab can take an empty one from any class of the same domain. Otherwise, a
+process whose needs change over time could run out of slabs that it no longer
+uses.
 
 Each domain and class has one bin on Linux and macOS, which all threads
 share. Windows has eight, one for each shard of threads, as waiting for

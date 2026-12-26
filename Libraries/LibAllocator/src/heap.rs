@@ -296,6 +296,8 @@ const REPLACE_THRESHOLD: usize = 1024 * 1024;
 struct Counters {
     // Empty slabs that still have their pages, in all bins.
     dirty_slabs: AtomicUsize,
+    // Empty slabs on the spare lists of all bins of each partition.
+    spare_slabs: [AtomicU32; PARTITIONS],
     // Thread caches created so far, which spreads them over the shards.
     caches: AtomicUsize,
     // The bins and runs of every shard up to this one are committed.
@@ -372,6 +374,32 @@ impl Shared {
         let mut out = [null_mut()];
         self.bin(index, |bin, r| bin.take(r, &mut out));
         out[0]
+    }
+
+    // Once a partition has handed out all of its slabs, let every bin of it use
+    // the empty slabs of the others. Returns whether that may help. This takes
+    // one bin lock at a time, so the caller must not hold any.
+    #[cold]
+    #[inline(never)]
+    fn share_empty_slabs(&self, partition: usize) -> bool {
+        match self.pools[partition].with(|pool| (pool.is_exhausted(self), pool.has_free_slab())) {
+            Some((true, false)) => {}
+            // Another thread may have been here since the request failed.
+            Some((_, has_free_slab)) => return has_free_slab,
+            None => return false,
+        }
+        // Do not visit all bins for each request once every slab is in use.
+        if self.counters.spare_slabs[partition].load(Ordering::Relaxed) == 0 {
+            return false;
+        }
+        let mut found = false;
+        for shard in 0..self.shards_in_use().min(classes::BIN_SHARDS) {
+            let first = shard * classes::COUNT + partition * classes::CLASSES;
+            for i in first..first + classes::CLASSES {
+                found |= self.bin(i, |bin, r| bin.release_spares(r)).unwrap_or(false);
+            }
+        }
+        found
     }
 
     #[inline(never)]
@@ -867,11 +895,17 @@ impl Local<'_> {
     #[cold]
     #[inline(never)]
     fn refill_and_allocate(cache: *mut Cache, state: &Shared, i: usize, size: usize, alignment: usize) -> *mut u8 {
-        // SAFETY: As above.
-        let p = match unsafe { cache.as_mut() } {
-            Some(cache) => cache.refill(state, i),
-            None => state.take_one(i),
+        let refill = || {
+            // SAFETY: As above.
+            match unsafe { cache.as_mut() } {
+                Some(cache) => cache.refill(state, i),
+                None => state.take_one(i),
+            }
         };
+        let mut p = refill();
+        if p.is_null() && state.share_empty_slabs(i / classes::CLASSES) {
+            p = refill();
+        }
         if p.is_null() {
             // Exhausting the slab pool must not lose the alignment that
             // would have been provided by the slab base and stride.

@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Each slab belongs to one domain and one size class for its entire life.
-//! A bin fills the available slab with the lowest address first. Tags, free
-//! bitmaps and exact live starts are outside the payload.
+//! Each slab belongs to one domain for its entire life. It also keeps its size
+//! class, unless the domain runs out of slabs while others are empty. A bin
+//! fills the available slab with the lowest address first. Tags, free bitmaps
+//! and exact live starts are outside the payload.
 
 use super::classes::{BINS, CLASSES, COUNT, SIZES, size};
 use super::{Layout, Lock, PARTITIONS, Shared, Statistics, os};
-use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 
 // A slab is a whole number of pages on both 4 KiB and 16 KiB hosts.
 pub(super) const SLAB_SIZE: usize = 16 * 1024;
@@ -20,9 +21,12 @@ const MAX_SLOTS: usize = SLAB_SIZE / SIZES[0];
 const _: () = assert!(MAX_SLOTS <= 32 * 64 && super::classes::LIMIT <= 1024);
 const MASK_BYTES: usize = MAX_SLOTS / 8 + MAX_SLOTS;
 const _: () = assert!(MASK_BYTES.is_multiple_of(64));
+// A slab that changes its class to one that needs a longer mask gets a new one
+// that suits every class, so no slab ever has more than two.
+const MASK_SPACE: usize = 2 * MASK_BYTES;
 
 pub(super) const fn metadata_size(layout: Layout) -> usize {
-    metadata_count(layout) * (size_of::<Slab>() + MASK_BYTES) + tag_count(layout) * size_of::<AtomicU64>() + SLAB_SIZE
+    metadata_count(layout) * (size_of::<Slab>() + MASK_SPACE) + tag_count(layout) * size_of::<AtomicU64>() + SLAB_SIZE
 }
 
 // Side metadata packs the first slabs of every partition together, so a
@@ -72,13 +76,14 @@ fn tag_address(state: &Shared, n: usize) -> *mut AtomicU64 {
 #[inline(always)]
 unsafe fn read_tag(state: &Shared, n: usize) -> Tag {
     // SAFETY: n is the index of a slab in this heap.
-    // Once published, a tag never changes, including after decommit.
+    // Once published, a tag only changes while no slot of its slab is in use.
     let entry = unsafe { &*tag_address(state, n) };
     Tag::decode(entry.load(Ordering::Acquire))
 }
 
 // Publish the bin and the location of its live marks in one atomic word
-// per slab. Zero means unassigned. Tags are immutable after publication.
+// per slab. Zero means unassigned. A tag never changes while a client or a
+// cache has a slot of the slab.
 #[derive(Clone, Copy)]
 pub(super) struct Tag {
     pub index: usize,
@@ -124,7 +129,7 @@ impl Tag {
 
     #[inline]
     pub unsafe fn check(self, data: *mut u8, p: *mut u8) {
-        // SAFETY: A published slab tag names permanent side metadata.
+        // SAFETY: A slab tag names side metadata that is never unmapped.
         let live = unsafe { &*self.location(data, p) };
         assert!(p.addr().is_multiple_of(8) && live.load(Ordering::Relaxed) == Self::mark(p));
     }
@@ -184,6 +189,8 @@ struct Slab {
     prev: u32,
     child: u32,
     used: u16,
+    // How many words the mask and the live bytes can take.
+    mask_words: u16,
     activity: Activity,
     // When an empty slab joined its bin's spares, in milliseconds.
     since: usize,
@@ -249,6 +256,9 @@ pub(super) struct Pool {
     mask_words: usize,
     // Slabs that core dumps include.
     dumped: u32,
+    // Empty, clean slabs that the bins gave up, for any class. There are only
+    // any after the pool has handed out all of its slabs.
+    free: u32,
 }
 
 pub(super) struct Bin {
@@ -267,7 +277,7 @@ pub(super) struct Bin {
 }
 
 // IDs are one-based within a partition. Each slab has a single
-// descriptor, immutable tag and variable-size mask.
+// descriptor, tag and variable-size mask.
 pub(super) struct Region<'a> {
     data: *mut u8,
     state: &'a Shared,
@@ -310,38 +320,33 @@ impl<'a> Region<'a> {
     fn capacity(&self) -> usize {
         SLAB_SIZE / size(self.index)
     }
+
+    fn spare_slabs(&self) -> &AtomicU32 {
+        &self.state.counters.spare_slabs[self.index % COUNT / CLASSES]
+    }
+
+    // The words that a slab of this bin needs for its mask and live bytes.
+    // Keep those of each slab on their own cache lines.
+    fn mask_words(&self) -> usize {
+        let groups = SLAB_SIZE >> size(self.index).ilog2();
+        (self.capacity().div_ceil(64) + groups / 8).next_multiple_of(8)
+    }
 }
 
 impl Pool {
     fn take(&mut self, r: &Region) -> u32 {
-        // The last slab would overlap the guard page.
-        if self.count as usize == r.state.layout.slab_stride / SLAB_SIZE - 1 {
-            return 0;
+        if self.count as usize == Self::capacity(r.state) {
+            return self.take_free(r);
         }
         let id = self.count + 1;
-        let cap = r.capacity();
-        let words = cap.div_ceil(64);
-        let shift = size(r.index).ilog2();
-        let groups = SLAB_SIZE >> shift;
-        // Keep each slab's mask and live bytes on their own cache lines.
-        let mask_words = (words + groups / 8).next_multiple_of(8);
-        // A failed commit must leave both cursors unchanged. Give each
-        // Windows pool a disjoint range, sized for its densest slabs, so
-        // retrying never needs to roll back another pool's reservation.
+        let mask_words = r.mask_words();
+        // A failed commit must leave both cursors unchanged.
         #[cfg(windows)]
-        let mask = {
-            let words_per_slab = MASK_BYTES / size_of::<u64>();
-            let limit = r.state.layout.slab_stride / SLAB_SIZE * words_per_slab;
-            if mask_words > limit - self.mask_words {
-                return 0;
-            }
-            let mask = r.masks.wrapping_add(r.first * words_per_slab + self.mask_words);
-            // SAFETY: The pool lock protects the bounded range above.
-            if !unsafe { r.state.commit(mask.cast(), mask_words * size_of::<u64>()) } {
-                return 0;
-            }
-            mask
-        };
+        let mask = self.next_mask(r, mask_words);
+        #[cfg(windows)]
+        if mask.is_null() {
+            return 0;
+        }
         if id > self.dumped {
             let last = (r.state.layout.slab_stride / SLAB_SIZE - 1) as u32;
             // Steps are powers of two that divide what came before, so that
@@ -376,20 +381,108 @@ impl Pool {
             self.mask_words += mask_words;
         }
         #[cfg(not(windows))]
-        let mask = r
-            .masks
-            .wrapping_add(r.state.mask_words.fetch_add(mask_words, Ordering::Relaxed));
+        let mask = self.take_mask(r, mask_words);
         self.count = id;
-        // SAFETY: id names a new slab. Both the pool and target bin
-        // are locked and no slot is observable until the mask and tags agree.
+        // SAFETY: id names a new slab, whose mask is committed and zeroed.
+        unsafe {
+            (*r.slab(id)).mask = mask;
+            (*r.slab(id)).mask_words = mask_words as u16;
+            Self::assign(r, id);
+        }
+        id
+    }
+
+    // The last slab would overlap the guard page.
+    fn capacity(state: &Shared) -> usize {
+        state.layout.slab_stride / SLAB_SIZE - 1
+    }
+
+    pub fn is_exhausted(&self, state: &Shared) -> bool {
+        self.count as usize == Self::capacity(state)
+    }
+
+    pub fn has_free_slab(&self) -> bool {
+        self.free != 0
+    }
+
+    // Give an empty slab that another bin gave up to this one.
+    fn take_free(&mut self, r: &Region) -> u32 {
+        let id = self.free;
+        if id == 0 {
+            return 0;
+        }
+        // SAFETY: The pool owns the slab, and all slots in it are free. Nobody
+        // looks up its tag, except for statistics, which take the pool lock.
+        unsafe {
+            let slab = &mut *r.slab(id);
+            if r.mask_words() > slab.mask_words as usize {
+                const WORDS: usize = MASK_BYTES / size_of::<u64>();
+                let mask = self.take_mask(r, WORDS);
+                if mask.is_null() {
+                    return 0;
+                }
+                slab.mask = mask;
+                slab.mask_words = WORDS as u16;
+            }
+            if !os::commit(r.base(id), SLAB_SIZE) {
+                return 0;
+            }
+            self.free = core::mem::replace(&mut slab.next, 0);
+            // The old mask can be where the new live bytes go.
+            slab.mask.write_bytes(0, r.mask_words());
+            Self::assign(r, id);
+        }
+        id
+    }
+
+    // Returns null if the memory cannot be committed.
+    fn take_mask(&mut self, r: &Region, words: usize) -> *mut u64 {
+        #[cfg(windows)]
+        {
+            let mask = self.next_mask(r, words);
+            if !mask.is_null() {
+                self.mask_words += words;
+            }
+            mask
+        }
+        #[cfg(not(windows))]
+        r.masks
+            .wrapping_add(r.state.mask_words.fetch_add(words, Ordering::Relaxed))
+    }
+
+    // Commit the memory for the next mask of a pool. Each has a disjoint range,
+    // sized for its densest slabs, so retrying never needs to roll back another
+    // pool's reservation.
+    #[cfg(windows)]
+    fn next_mask(&self, r: &Region, words: usize) -> *mut u64 {
+        let words_per_slab = MASK_SPACE / size_of::<u64>();
+        let limit = r.state.layout.slab_stride / SLAB_SIZE * words_per_slab;
+        if words > limit - self.mask_words {
+            return core::ptr::null_mut();
+        }
+        let mask = r.masks.wrapping_add(r.first * words_per_slab + self.mask_words);
+        // SAFETY: The pool lock protects the bounded range above.
+        if !unsafe { r.state.commit(mask.cast(), words * size_of::<u64>()) } {
+            return core::ptr::null_mut();
+        }
+        mask
+    }
+
+    // SAFETY: The slab is empty and belongs to the bin of this region from now
+    // on. Its mask is long enough and zeroed. Both the pool and the bin are
+    // locked, and no slot is observable until the mask and tags agree.
+    unsafe fn assign(r: &Region, id: u32) {
+        let cap = r.capacity();
+        let words = cap.div_ceil(64);
+        let shift = size(r.index).ilog2();
+        // SAFETY: The caller keeps the contract.
         unsafe {
             let slab = &mut *r.slab(id);
             slab.words = u32::MAX >> (32 - words);
-            slab.mask = mask;
             slab.mask.write_bytes(0xff, words);
             *slab.mask.add(words - 1) >>= words * 64 - cap;
 
-            // The following live bytes are zero from the original mapping.
+            // The following live bytes are zero.
             let live = slab.mask.add(words).cast::<u8>();
             let tag = Tag {
                 index: r.index,
@@ -399,7 +492,6 @@ impl Pool {
             let n = (r.base(id).addr() - r.state.data.addr()) / SLAB_SIZE;
             (*tag_address(r.state, n)).store(tag.encode(), Ordering::Release);
         }
-        id
     }
 
     pub fn statistics(&self, state: &Shared, index: usize, total: &mut Statistics) {
@@ -408,9 +500,9 @@ impl Pool {
         // slots in every thread's cache and delayed reuse queue.
         for id in 0..self.count as usize {
             let offset = index * state.layout.slab_stride + id * SLAB_SIZE;
-            // SAFETY: The pool lock covers publication. Slab tags and
-            // live-byte locations never change after that point. Each
-            // live byte may change concurrently via atomic accesses.
+            // SAFETY: The pool lock covers every change of slab tags and
+            // live-byte locations. Each live byte may change concurrently
+            // via atomic accesses.
             unsafe {
                 let tag = read_tag(state, offset / SLAB_SIZE);
                 let stride = size(tag.index);
@@ -555,6 +647,7 @@ impl Bin {
                 (*r.slab(next)).prev = 0;
             }
         }
+        r.spare_slabs().fetch_sub(1, Ordering::Relaxed);
         // The most recently emptied slab is dirty if any is.
         if self.dirty != 0 {
             self.dirty -= 1;
@@ -579,6 +672,7 @@ impl Bin {
             }
         }
         self.spare = id;
+        r.spare_slabs().fetch_add(1, Ordering::Relaxed);
         if self.dirty == 0 {
             self.oldest = id;
         }
@@ -602,6 +696,37 @@ impl Bin {
         }
         self.dirty -= 1;
         r.state.counters.dirty_slabs.fetch_sub(1, Ordering::Relaxed);
+        true
+    }
+
+    // Let other bins of the partition use the empty slabs of this one. Returns
+    // whether it had any.
+    pub fn release_spares(&mut self, r: &Region) -> bool {
+        self.discard(r, 0);
+        // SAFETY: The bin lock protects the spare list. Slabs that could not be
+        // discarded come first and stay in this bin.
+        let mut id = unsafe {
+            let first = if self.dirty == 0 {
+                &mut self.spare
+            } else {
+                &mut (*r.slab(self.oldest)).next
+            };
+            core::mem::replace(first, 0)
+        };
+        if id == 0 {
+            return false;
+        }
+        r.pool.with(|pool| {
+            while id != 0 {
+                // SAFETY: Nothing else refers to this slab any more.
+                let slab = unsafe { &mut *r.slab(id) };
+                slab.prev = 0;
+                let next = core::mem::replace(&mut slab.next, pool.free);
+                pool.free = id;
+                r.spare_slabs().fetch_sub(1, Ordering::Relaxed);
+                id = next;
+            }
+        });
         true
     }
 
@@ -963,6 +1088,66 @@ fn failed_slab_commits_leave_the_pool_ready_to_retry() {
             assert_eq!(unsafe { (*r.slab(1)).mask }, r.masks);
         });
     });
+}
+
+#[test]
+fn an_exhausted_pool_moves_empty_slabs_between_classes() {
+    use crate::Domain;
+    let heap = super::Allocator::new();
+    let state = heap.initialize(Layout { slab_stride: 1 << 20 }).unwrap();
+    let local = heap.local();
+    let capacity = Pool::capacity(state) * SLAB_SIZE;
+    // Visit classes with long, short and irregular masks in turn. Each uses all
+    // slabs of the domain.
+    for (round, size) in [1024, 8, 576, 16, 1024, 8, 24].into_iter().enumerate() {
+        let fill = round as u8 + 1;
+        let index = super::classes::index(Domain::Data as usize, size, 8).unwrap();
+        let count = capacity / SLAB_SIZE * (SLAB_SIZE / size);
+        let mut slots = std::vec::Vec::with_capacity(count);
+        for _ in 0..count {
+            let p = local.allocate(Domain::Data, size, 8);
+            assert!(!p.is_null());
+            assert_eq!(state.tag(p).index % COUNT, index);
+            // SAFETY: The allocation is live and has this size.
+            unsafe { p.write_bytes(fill, size) };
+            slots.push(p);
+        }
+        assert_eq!(heap.statistics().live_bytes, count * size);
+        let spares = || state.counters.spare_slabs[Domain::Data as usize].load(Ordering::Relaxed);
+        assert_eq!(spares(), 0);
+        // Every slab is full now, so the next slot comes from the runs.
+        let run = local.allocate(Domain::Data, size, 8);
+        assert_eq!(state.tag(run).index, BINS);
+        // Other domains still have slabs of their own.
+        let other = local.allocate(Domain::String, size, 8);
+        assert_eq!(state.tag(other).index % COUNT / CLASSES, Domain::String as usize);
+        slots.sort();
+        assert!(slots.windows(2).all(|pair| pair[1].addr() - pair[0].addr() >= size));
+        // SAFETY: All allocations are live and freed once.
+        unsafe {
+            for p in slots {
+                assert_eq!((p.read(), p.add(size - 1).read()), (fill, fill));
+                assert_eq!(local.usable_size(p), size);
+                local.free(p);
+            }
+            local.free(run);
+            local.free(other);
+        }
+        local.flush();
+        assert_eq!(heap.statistics().live_bytes, 0);
+        assert_eq!(spares() as usize, Pool::capacity(state));
+    }
+    // One live slot keeps its slab, and all others can still move.
+    let p = local.malloc(Domain::Data, 24);
+    let mut small = std::vec::Vec::new();
+    while let q = local.malloc(Domain::Data, 512)
+        && state.tag(q).index != BINS
+    {
+        small.push(q);
+    }
+    assert_eq!(small.len(), (Pool::capacity(state) - 1) * (SLAB_SIZE / 512));
+    // SAFETY: The slot is live.
+    assert_eq!(unsafe { local.usable_size(p) }, 32);
 }
 
 #[test]
