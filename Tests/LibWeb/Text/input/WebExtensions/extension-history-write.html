@@ -10,13 +10,15 @@
         document.body.appendChild(iframe);
         await nextMessage(message => message.ready);
         let nextId = 0;
-        const call = async (method, query, ...optional) => {
+        const invoke = async (method, query, optional = [], inherited = false) => {
             const id = ++nextId;
-            iframe.contentWindow.postMessage({ id, method, query, optional }, "*");
+            iframe.contentWindow.postMessage({ id, method, query, optional, inherited }, "*");
             const reply = await nextMessage(message => message.id === id);
             if (reply.error) throw new Error(reply.error);
             return reply.result;
         };
+        const call = (method, query, ...optional) => invoke(method, query, optional);
+        const inheritedCall = (method, query) => invoke(method, query, [], true);
 
         // Other tests may also be changing history.
         const host = `h${uniqueID()}.history.test`.toLowerCase();
@@ -100,6 +102,25 @@
         const remaining = await search();
         println(`kept the other page: ${remaining.length === 1 && remaining[0].url === other}`);
         println(`repeated removal event: ${messages.some(message => message.removed?.urls.includes(url))}`);
+        // The last argument can stand in for an omitted callback. Inherited keys do not supply required options.
+        for (const [method, query] of [["search", { text: host }], ["addUrl", { url }], ["deleteUrl", { url: other }]]) {
+            for (const inherited of [false, true]) {
+                try {
+                    if (inherited)
+                        await inheritedCall(method, query);
+                    else
+                        await call(method, query, {});
+                    println(`unexpected success: ${method}`);
+                } catch {
+                    println(`rejected ${method} with ${inherited ? "inherited properties" : "an extra argument"}`);
+                }
+            }
+        }
+        println(`after invalid calls: ${(await search()).map(item => item.url === other)}`);
+        await call("addUrl", { url }, null);
+        println(`null callback: ${(await call("search", { text: host }, null)).length}`);
+        await call("deleteUrl", { url }, undefined);
+        println(`undefined callback: ${(await search()).length}`);
         await call("deleteUrl", { url: other });
         await call("deleteUrl", { url: ancient });
     });

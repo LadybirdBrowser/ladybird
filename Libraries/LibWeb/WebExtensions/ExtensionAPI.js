@@ -2270,8 +2270,6 @@
 
     // The query of history.search(), with its dates in milliseconds.
     function historyQuery(query) {
-        if (typeof query !== "object" || query === null) return query ?? null;
-        checkPropertyNames(query, ["text", "startTime", "endTime", "maxResults"], "query", "history.search");
         const { text, startTime, endTime, maxResults } = query;
         if (maxResults != null && !NumberIsInteger(maxResults))
             throw new TypeErrorConstructor("maxResults must be an integer of at least 1");
@@ -4180,25 +4178,31 @@
         if (hasPermission("history")) {
             const historyFunction = hubFunctions("history");
             api.history = {
-                search: historyFunction("search", args => [historyQuery(args[0])]),
+                search: historyFunction(
+                    "search",
+                    objectArgument(
+                        "history.search",
+                        ["text", "startTime", "endTime", "maxResults"],
+                        "query",
+                        historyQuery
+                    )
+                ),
                 addUrl: historyFunction(
                     "addUrl",
-                    atMostArguments("history.addUrl", 1, args => {
-                        const { url, title, transition, visitTime } = queryObject(
-                            args,
-                            "history.addUrl",
-                            ["url", "title", "transition", "visitTime"],
-                            "details"
-                        );
-                        return [{ url, title, transition, visitTime: queryTime(visitTime, true) }];
-                    }),
+                    objectArgument(
+                        "history.addUrl",
+                        ["url", "title", "transition", "visitTime"],
+                        "details",
+                        details => {
+                            details.visitTime = queryTime(details.visitTime, true);
+                            return details;
+                        }
+                    ),
                     nothing
                 ),
                 deleteUrl: historyFunction(
                     "deleteUrl",
-                    atMostArguments("history.deleteUrl", 1, args => [
-                        queryObject(args, "history.deleteUrl", ["url"], "details").url,
-                    ]),
+                    objectArgument("history.deleteUrl", ["url"], "details", details => details.url),
                     nothing
                 ),
                 onVisited: onHistoryVisited.event,
