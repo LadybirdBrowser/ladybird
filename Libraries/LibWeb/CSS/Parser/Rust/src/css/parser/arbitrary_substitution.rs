@@ -344,7 +344,7 @@ fn parse_dashed_function_argument(values: &[ComponentValue], position: &mut usiz
 // This mirrors parse_according_to_argument_grammar() in
 // CSS/Parser/ArbitrarySubstitutionFunctions.cpp.
 /// The argument of a substitution function before its first comma, without the whitespace around it.
-fn first_argument(values: &[ComponentValue]) -> &[ComponentValue] {
+pub(super) fn first_argument(values: &[ComponentValue]) -> &[ComponentValue] {
     let comma = values.iter().position(ComponentValue::is_comma).unwrap_or(values.len());
     crate::css::parser::component_value::trim_whitespace(&values[..comma])
 }

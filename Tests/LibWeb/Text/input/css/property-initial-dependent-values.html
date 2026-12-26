@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const syntax of ["*", "<length>"]) {
+            function parse(declarations) {
+                sheet.replaceSync(`@property --test { syntax: "${syntax}"; inherits: false; ${declarations} }`);
+                const rule = sheet.cssRules[0];
+                return rule ? JSON.stringify(rule.initialValue) : "invalid";
+            }
+            const valid = "initial-value: 2px";
+            for (const value of [
+                "env(safe-area-inset-top)",
+                "env(no-such-variable, 3px)",
+                "attr(data-width px, 3px)",
+                "attr(data-width type(<length>))",
+                "foo(attr(width))",
+                "[env(no-such-variable)]",
+                "if(else: 3px)",
+                "--size(3px)",
+                "var(--size, 3px)",
+                "var(missing)",
+                "attr(2)",
+                "env(test, var(missing))",
+                "if(var(--size))",
+                "var(--size; x)",
+                "var(--size, red !important)",
+                "attr(data-width; x)",
+                "var()",
+                "attr()",
+                "env()",
+                "var(--size, env())",
+            ]) {
+                const dependent = `initial-value: ${value}`;
+                const before = parse(valid + "; " + dependent);
+                const after = parse(dependent + "; " + valid);
+                println(`${syntax} ${value}: ${parse(dependent)}, ${before}, ${after}`);
+            }
+        }
+    });
+</script>
