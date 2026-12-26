@@ -11,6 +11,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
@@ -427,9 +428,9 @@ void navigation_did_fail(CanonicalNavigable const& navigable, URL::URL const& ur
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onCommitted
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onReferenceFragmentUpdated
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onHistoryStateUpdated
-void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& previous_url, Commit commit, Optional<URL::URL const&> committed_url)
+void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& previous_url, Commit commit, CommitDetails details)
 {
-    auto const& url = committed_url.has_value() ? *committed_url : navigable.active_document_url();
+    auto const& url = details.url.has_value() ? *details.url : navigable.active_document_url();
     StringView event_name;
     switch (commit) {
     case Commit::NewDocument:
@@ -455,10 +456,17 @@ void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& 
         event_name = "onHistoryStateUpdated"sv;
         break;
     }
-    fire(event_name, navigable, url, [&](ExtensionNavigation& navigation) {
-        // FIXME: Tell what made the navigation, as a link, the browser's UI, a reload or a form, and whether it went back
-        //        or forward in history.
-        navigation.transition_type = navigable.is_top_level_traversable() ? "link"sv : "auto_subframe"sv; }, commit == Commit::NewDocument ? parser_start_held_for(navigable) : Optional<u64> {});
+    auto describe_transition = [&](ExtensionNavigation& navigation) {
+        navigation.is_forward_back = details.navigation_type == Web::Bindings::NavigationType::Traverse;
+        // As in Firefox, a subframe keeps its transition type even on reload.
+        if (!navigable.is_top_level_traversable())
+            navigation.transition_type = "auto_subframe"sv;
+        else if (details.navigation_type == Web::Bindings::NavigationType::Reload)
+            navigation.transition_type = "reload"sv;
+        else
+            navigation.transition_type = "link"sv;
+    };
+    fire(event_name, navigable, url, move(describe_transition), commit == Commit::NewDocument ? parser_start_held_for(navigable) : Optional<u64> {});
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onDOMContentLoaded
