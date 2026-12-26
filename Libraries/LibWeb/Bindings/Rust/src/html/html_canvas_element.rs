@@ -22,6 +22,7 @@ use libgc_api::WeakImpl;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
 use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
+use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CanvasContextMode, CanvasPresentation, OnMainThread, ReflectedAttribute,
 };
@@ -41,7 +42,7 @@ use crate::bindings::world::{self, BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas;
 use crate::canvas_2d::exports::{create_on_screen_context, notify_backing_storage_lost};
-use crate::compositor_connection::{CompositorConnection, SharedBuffer};
+use crate::compositor_connection::SharedBuffer;
 use crate::file_api::blob::Blob;
 use crate::html::canvas_bitmap::{CanvasBitmap, ReadIn, bitmap_size_for_dimensions, read_in_for_serialization};
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
@@ -59,7 +60,8 @@ use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
 
 unsafe extern "C" {
     /// The Web::Compositor::CompositorConnection of the page of the canvas element, or null if it has none.
-    fn web_html_canvas_element_compositor_connection(canvas: *mut c_void) -> *mut c_void;
+    #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
+    fn web_html_canvas_element_compositor_connection(canvas: *mut c_void) -> *const CompositorConnection;
 
     /// Queues an element task on the canvas blob serialization task source given the canvas element, which runs the
     /// steps with the cell.
@@ -312,7 +314,7 @@ fn placeholder_frame(this: &DomNode, size: IntSize) -> Option<ImageFrameHandle> 
         .checked_mul(usize::try_from(height).ok()?)?
         .checked_mul(4)?;
     let pixels = SharedBuffer::create(byte_count)?;
-    let response = compositor_connection(this)?.send_sync(GetPlaceholderCanvasPixels {
+    let response = compositor_connection(this)?.request(GetPlaceholderCanvasPixels {
         canvas_id,
         rect: IntRect::new(0, 0, width, height),
         pixels: pixels.for_message(),
@@ -327,7 +329,7 @@ fn placeholder_frame(this: &DomNode, size: IntSize) -> Option<ImageFrameHandle> 
 /// Links the placeholder canvas element to a new canvas in the Compositor, if its page has one.
 fn link_placeholder(this: &DomNode) -> Option<PlaceholderLink> {
     let size = bitmap_size(this);
-    let response = compositor_connection(this)?.send_sync(AllocatePlaceholderCanvas { size })?;
+    let response = compositor_connection(this)?.request(AllocatePlaceholderCanvas { size })?;
     let canvas_id = response.canvas_id.0;
     presentation(this.cell()).placeholder_canvas_id.set(Some(canvas_id));
     // SAFETY: The node is a live cell.
@@ -352,12 +354,9 @@ fn push_paint_facts(this: &DomNode) {
 }
 
 /// The connection of the page of the canvas element to the Compositor, if it has one.
-fn compositor_connection(this: &DomNode) -> Option<CompositorConnection> {
+fn compositor_connection(this: &DomNode) -> Option<&CompositorConnection> {
     // SAFETY: The node is a live canvas element, whose page keeps its connection while this runs on the main thread.
-    unsafe {
-        NonNull::new(web_html_canvas_element_compositor_connection(this.as_ptr()))
-            .map(|connection| CompositorConnection::lent(connection))
-    }
+    unsafe { web_html_canvas_element_compositor_connection(this.as_ptr()).as_ref() }
 }
 
 /// Notes that the context of the canvas element drew something.

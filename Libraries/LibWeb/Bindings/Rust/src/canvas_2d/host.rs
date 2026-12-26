@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The transport of a 2D canvas in the product: the stream of its Web::Compositor::CompositorHost, and the
-//! CompositorConnection of LibWeb, through the C ABI that Libraries/LibWeb/Compositor/Canvas2DStreamFFI.cpp gives it.
+//! The transport of a 2D canvas in the product: the stream of its Web::Compositor::CompositorHost, and the connection
+//! to the compositor.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -23,8 +23,9 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{IntRect, IntSize};
+use libweb_rust::compositor::connection::CompositorConnection;
 
-use crate::compositor_connection::{CompositorConnection, SharedBuffer};
+use crate::compositor_connection::SharedBuffer;
 
 use super::stream::{Canvas2DStream, flush, shared_stream};
 
@@ -43,59 +44,55 @@ thread_local! {
     static RESERVED_CANVAS_IDS: RefCell<Option<ReservedCanvasIds>> = const { RefCell::new(None) };
 }
 
-// SAFETY (of every call below): The connection is live, and the fonts and image frames are lent for the call, in which
-// C++ takes references of its own.
-impl CompositorConnection {
-    fn reserve_context_id(self, size: IntSize) -> Option<CanvasId> {
-        // NB: The Compositor refuses the same sizes, so a context it is asked to create always exists afterwards.
-        if !is_valid_canvas_2d_size(size) {
-            return None;
-        }
-        let connection_serial = self.serial();
-        let reserved_id = RESERVED_CANVAS_IDS.with_borrow_mut(|reserved| {
-            reserved
-                .as_mut()
-                .filter(|reserved| reserved.connection_serial == connection_serial)
-                .and_then(|reserved| reserved.ids.next())
-        });
-        if let Some(canvas_id) = reserved_id {
-            return Some(CanvasId(canvas_id));
-        }
-        // OPTIMIZATION: Creating a context is asynchronous, under an ID from a range reserved up front. A synchronous
-        //               reply would wait for the Compositor to replay every canvas command queued before it.
-        let response = self.send_sync(ReserveCanvasIds)?;
-        let first_canvas_id = response.first_canvas_id.0;
-        let mut ids = first_canvas_id..first_canvas_id.checked_add(response.count)?;
-        let canvas_id = ids.next();
-        RESERVED_CANVAS_IDS.set(Some(ReservedCanvasIds { connection_serial, ids }));
-        canvas_id.map(CanvasId)
+fn reserve_canvas_id(connection: &CompositorConnection, size: IntSize) -> Option<CanvasId> {
+    // NB: The Compositor refuses the same sizes, so a context it is asked to create always exists afterwards.
+    if !is_valid_canvas_2d_size(size) {
+        return None;
     }
+    let connection_serial = connection.serial();
+    let reserved_id = RESERVED_CANVAS_IDS.with_borrow_mut(|reserved| {
+        reserved
+            .as_mut()
+            .filter(|reserved| reserved.connection_serial == connection_serial)
+            .and_then(|reserved| reserved.ids.next())
+    });
+    if let Some(canvas_id) = reserved_id {
+        return Some(CanvasId(canvas_id));
+    }
+    // OPTIMIZATION: Creating a context is asynchronous, under an ID from a range reserved up front. A synchronous
+    //               reply would wait for the Compositor to replay every canvas command queued before it.
+    let response = connection.request(ReserveCanvasIds)?;
+    let first_canvas_id = response.first_canvas_id.0;
+    let mut ids = first_canvas_id..first_canvas_id.checked_add(response.count)?;
+    let canvas_id = ids.next();
+    RESERVED_CANVAS_IDS.set(Some(ReservedCanvasIds { connection_serial, ids }));
+    canvas_id.map(CanvasId)
+}
 
-    fn read_back_pixels(
-        self,
-        canvas_id: CanvasId,
-        rect: IntRect,
-        alpha_type: AlphaType,
-        color_space: ColorSpace,
-    ) -> Option<ImageFrameHandle> {
-        let size = usize::try_from(rect.width)
-            .ok()?
-            .checked_mul(usize::try_from(rect.height).ok()?)?
-            .checked_mul(4)?;
-        let pixels = SharedBuffer::create(size)?;
-        let response = self.send_sync(ReadBackCanvas2dPixels {
-            canvas_id,
-            rect,
-            alpha_type,
-            color_space: color_space.into(),
-            pixels: pixels.for_message(),
-        })?;
-        let IntSize { width, height } = response.size;
-        if width <= 0 || height <= 0 {
-            return None;
-        }
-        pixels.into_image_frame(width, height, alpha_type, color_space)
+fn read_back_pixels(
+    connection: &CompositorConnection,
+    canvas_id: CanvasId,
+    rect: IntRect,
+    alpha_type: AlphaType,
+    color_space: ColorSpace,
+) -> Option<ImageFrameHandle> {
+    let size = usize::try_from(rect.width)
+        .ok()?
+        .checked_mul(usize::try_from(rect.height).ok()?)?
+        .checked_mul(4)?;
+    let pixels = SharedBuffer::create(size)?;
+    let response = connection.request(ReadBackCanvas2dPixels {
+        canvas_id,
+        rect,
+        alpha_type,
+        color_space: color_space.into(),
+        pixels: pixels.for_message(),
+    })?;
+    let IntSize { width, height } = response.size;
+    if width <= 0 || height <= 0 {
+        return None;
     }
+    pixels.into_image_frame(width, height, alpha_type, color_space)
 }
 
 pub(crate) struct VideoFrameHold(NonNull<c_void>);
@@ -134,22 +131,22 @@ impl Drop for VideoFrameHold {
 #[repr(C)]
 pub(crate) struct TransportAbi {
     pub(crate) stream: *mut c_void,
-    pub(crate) connection: *mut c_void,
+    /// With one reference, which goes to the caller.
+    pub(crate) connection: *const CompositorConnection,
 }
 
 impl Default for TransportAbi {
     fn default() -> Self {
         Self {
             stream: core::ptr::null_mut(),
-            connection: core::ptr::null_mut(),
+            connection: core::ptr::null(),
         }
     }
 }
 
 pub(crate) struct CompositorTransport {
     stream: Rc<RefCell<Canvas2DStream>>,
-    connection: CompositorConnection,
-    connection_serial: u64,
+    connection: Rc<CompositorConnection>,
     canvas_id: Cell<Option<CanvasId>>,
 }
 
@@ -159,14 +156,12 @@ impl CompositorTransport {
     /// The transport must be one that LibWeb has just handed over.
     pub(crate) unsafe fn adopt(transport: TransportAbi) -> Self {
         let stream = NonNull::new(transport.stream).expect("LibWeb passes the stream of the host");
-        let connection = NonNull::new(transport.connection).expect("LibWeb passes the connection");
-        // SAFETY: The value owns a reference to the connection, which it gives up when dropped.
-        let connection = unsafe { CompositorConnection::lent(connection) };
         Self {
             // SAFETY: The host keeps the stream while it hands it out.
             stream: unsafe { shared_stream(stream) },
-            connection,
-            connection_serial: connection.serial(),
+            // SAFETY: LibWeb hands over a reference to the connection.
+            connection: unsafe { CompositorConnection::adopt(transport.connection) }
+                .expect("LibWeb passes the connection"),
             canvas_id: Cell::new(None),
         }
     }
@@ -178,13 +173,6 @@ impl CompositorTransport {
     }
 }
 
-impl Drop for CompositorTransport {
-    fn drop(&mut self) {
-        // SAFETY: The value owns a reference to the connection.
-        unsafe { self.connection.release() };
-    }
-}
-
 impl Transport for CompositorTransport {
     type Font = FontHandle;
     type ImageFrame = ImageFrameHandle;
@@ -192,10 +180,7 @@ impl Transport for CompositorTransport {
 
     fn create_context(&self, size: IntSize, alpha: bool, will_read_frequently: bool, color_space: ColorSpace) -> bool {
         assert!(self.canvas_id.get().is_none(), "a transport creates one context");
-        let Some(canvas_id) = self.connection.reserve_context_id(size) else {
-            return false;
-        };
-        let Some(poster) = self.connection.poster_while_compositor_is_reachable() else {
+        let Some(canvas_id) = reserve_canvas_id(&self.connection, size) else {
             return false;
         };
         let message = CreateCanvas2dContext {
@@ -205,7 +190,7 @@ impl Transport for CompositorTransport {
             will_read_frequently,
             color_space: color_space.into(),
         };
-        if !self.connection.post_or_lose_compositor(&poster, message) {
+        if !self.connection.post_or_lose_compositor(message) {
             return false;
         }
         self.canvas_id.set(Some(canvas_id));
@@ -217,12 +202,9 @@ impl Transport for CompositorTransport {
     }
 
     fn destroy_context(&self) {
-        let Some(canvas_id) = self.canvas_id.take() else {
-            return;
-        };
-        if let Some(poster) = self.connection.poster_while_compositor_is_reachable() {
+        if let Some(canvas_id) = self.canvas_id.take() {
             self.connection
-                .post_or_lose_compositor(&poster, DestroyCanvas2dContext { canvas_id });
+                .post_or_lose_compositor(DestroyCanvas2dContext { canvas_id });
         }
     }
 
@@ -230,7 +212,7 @@ impl Transport for CompositorTransport {
         let canvas_id = self.recording_canvas_id();
         self.stream
             .borrow_mut()
-            .append_command(self.connection_serial, canvas_id, canvas_read, write);
+            .append_command(self.connection.serial(), canvas_id, canvas_read, write);
     }
 
     fn add_font(&self, font: &FontHandle) -> FontResourceId {
@@ -249,7 +231,7 @@ impl Transport for CompositorTransport {
         let canvas_id = self.recording_canvas_id();
         self.stream
             .borrow_mut()
-            .record_present(self.connection_serial, canvas_id);
+            .record_present(self.connection.serial(), canvas_id);
     }
 
     fn pending_batch(&self) -> PendingBatch {
@@ -257,7 +239,7 @@ impl Transport for CompositorTransport {
     }
 
     fn flush(&self) {
-        flush(&self.stream, self.connection);
+        flush(&self.stream, &self.connection);
     }
 
     fn read_back_pixels(
@@ -267,7 +249,6 @@ impl Transport for CompositorTransport {
         color_space: ColorSpace,
     ) -> Option<ImageFrameHandle> {
         let canvas_id = self.canvas_id.get()?;
-        self.connection
-            .read_back_pixels(canvas_id, rect, alpha_type, color_space)
+        read_back_pixels(&self.connection, canvas_id, rect, alpha_type, color_space)
     }
 }

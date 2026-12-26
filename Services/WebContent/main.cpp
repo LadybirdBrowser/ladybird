@@ -37,7 +37,6 @@
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -367,11 +366,7 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     Web::Platform::set_image_decoder_host({
         .connect = [webcontent_client](auto end) { webcontent_client->async_request_image_decoder_connection(end); },
         .release = [webcontent_client] { webcontent_client->async_did_release_image_decoder(); },
-        .ask_whether_frame_client_is_in_use = [webcontent_client](auto on_answer) {
-            if (auto* compositor = webcontent_client->compositor_process_connection())
-                compositor->ask_whether_image_decoder_is_in_use(move(on_answer));
-            else
-                on_answer(false); },
+        .connection_to_frame_client = [webcontent_client] { return webcontent_client->compositor_process_connection(); },
     });
 
     MediaClient::Client::set_server_connector([webcontent_client](auto client) {

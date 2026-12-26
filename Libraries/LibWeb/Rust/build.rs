@@ -24,6 +24,15 @@ fn expose_css_pixel_types_as_web_types(config: &mut cbindgen::Config) {
     config.includes.push("LibWebCommon/PixelUnits.h".to_string());
 }
 
+/// C++ knows a connection to the compositor as a class of its own, by pointer.
+fn expose_compositor_connection_as_cpp_type(config: &mut cbindgen::Config) {
+    config.export.exclude.push("CompositorConnection".to_string());
+    config.export.rename.insert(
+        "CompositorConnection".to_string(),
+        "Web::Compositor::CompositorConnection".to_string(),
+    );
+}
+
 fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
     config.export.exclude.extend(
         [
@@ -1958,16 +1967,27 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     // What C++ calls of the connection to the compositor - namespace Web::Compositor::RustFFI.
     let mut compositor_config = base_config.clone();
     compositor_config.namespaces = Some(vec!["Web".to_string(), "Compositor".to_string(), "RustFFI".to_string()]);
-    compositor_config.export.rename.insert(
-        "FfiThreadSafeMessagePoster".to_string(),
-        "IPC::FfiThreadSafeMessagePoster".to_string(),
-    );
+    expose_shared_abi_types_as_cpp_types(&mut compositor_config);
+    expose_compositor_connection_as_cpp_type(&mut compositor_config);
+    for (rust_name, cpp_name) in [
+        ("Span", "AK::ReadonlySpan"),
+        ("FfiTransportHandle", "LadybirdIPCTransportHandle"),
+    ] {
+        compositor_config
+            .export
+            .rename
+            .insert(rust_name.to_string(), cpp_name.to_string());
+        compositor_config.export.exclude.push(rust_name.to_string());
+    }
     compositor_config
         .includes
-        .push("LibIPC/ThreadSafeMessagePoster.h".to_string());
+        .extend(["AK/Span.h", "LibIPC/TransportHandleFFI.h"].map(String::from));
     generate_ffi_header(
         compositor_config,
-        &[manifest_dir.join("src/compositor/registered_resources.rs")],
+        &[
+            manifest_dir.join("src/compositor/ffi.rs"),
+            manifest_dir.join("src/compositor/ffi_for_testing.rs"),
+        ],
         out_dir,
         Path::new("Compositor/CompositorRustFFI.h"),
     );
@@ -1987,25 +2007,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     layout_config
         .includes
         .push("LibWeb/Layout/TreeBuilderRustFFI.h".to_string());
-    // Rust posts to the compositor through a poster C++ made.
-    layout_config
-        .export
-        .exclude
-        .push("FfiThreadSafeMessagePoster".to_string());
-    layout_config.export.rename.insert(
-        "FfiThreadSafeMessagePoster".to_string(),
-        "IPC::FfiThreadSafeMessagePoster".to_string(),
-    );
-    layout_config
-        .includes
-        .push("LibIPC/ThreadSafeMessagePoster.h".to_string());
-    // Rust sends synchronous requests to the compositor through the connection C++ made.
-    layout_config.export.exclude.push("FfiConnection".to_string());
-    layout_config
-        .export
-        .rename
-        .insert("FfiConnection".to_string(), "IPC::FfiConnection".to_string());
-    layout_config.includes.push("LibIPC/FfiConnection.h".to_string());
+    expose_compositor_connection_as_cpp_type(&mut layout_config);
     // A compositor animation carries its effect's timing as the animations header describes it.
     layout_config.export.exclude.push("AnimationEffectTiming".to_string());
     layout_config.export.rename.insert(

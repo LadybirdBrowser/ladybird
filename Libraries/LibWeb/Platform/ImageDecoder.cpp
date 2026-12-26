@@ -14,14 +14,11 @@ extern "C" {
 
 void web_rust_image_decoder_shut_down();
 void web_rust_image_decoder_disconnect();
-void web_rust_image_decoder_frame_client_answered(bool is_in_use);
-u64 web_rust_image_decoder_generation();
-void web_rust_image_decoder_connect_frame_client(LadybirdIPCTransportHandle);
 void web_rust_image_decoder_decode_first_frame(ReadonlyBytes encoded_data, OnDecoded*);
 
 void web_image_decoder_connect(LadybirdIPCTransportHandle);
 void web_image_decoder_release();
-void web_image_decoder_ask_whether_frame_client_is_in_use();
+Web::Compositor::CompositorConnection* web_image_decoder_connection_to_frame_client();
 void web_image_decoder_call(OnDecoded*, Gfx::DecodedImageFrame const*);
 void web_image_decoder_destroy_callback(OnDecoded*);
 }
@@ -47,18 +44,6 @@ void disconnect_image_decoder()
     web_rust_image_decoder_disconnect();
 }
 
-void connect_frame_client_to_image_decoder(IPC::ChannelEnd<ImageDecoderServerEndpoint> const& frame_client)
-{
-    auto handed_over = frame_client.handle().hand_over_to_rust([](auto handle) { web_rust_image_decoder_connect_frame_client(handle); });
-    if (handed_over.is_error())
-        dbgln("Could not hand a frame client to the image decoder: {}", handed_over.error());
-}
-
-u64 image_decoder_generation()
-{
-    return web_rust_image_decoder_generation();
-}
-
 void decode_first_frame(ReadonlyBytes encoded_data, OnDecoded on_decoded)
 {
     web_rust_image_decoder_decode_first_frame(encoded_data, new OnDecoded(move(on_decoded)));
@@ -79,9 +64,9 @@ void web_image_decoder_release()
     s_host->release();
 }
 
-void web_image_decoder_ask_whether_frame_client_is_in_use()
+Web::Compositor::CompositorConnection* web_image_decoder_connection_to_frame_client()
 {
-    s_host->ask_whether_frame_client_is_in_use([](bool is_in_use) { web_rust_image_decoder_frame_client_answered(is_in_use); });
+    return s_host->connection_to_frame_client();
 }
 
 void web_image_decoder_call(OnDecoded* on_decoded, Gfx::DecodedImageFrame const* frame)

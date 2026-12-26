@@ -18,11 +18,11 @@ use libcompositing_rust::ipc_types::compositor_web_content_server::messages::Upd
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::wire::{Decode, EndpointMessage, MessageHeader};
+use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::compositor::registered_resources::register_fonts_and_image_frames;
 
 use super::host::VideoFrameHold;
 use super::pending_segments::PendingSegments;
-use crate::compositor_connection::CompositorConnection;
 
 #[derive(Default)]
 pub(crate) struct Canvas2DStream {
@@ -108,13 +108,13 @@ impl Canvas2DStream {
 
 /// Posts what `stream` holds to the Compositor through `connection`. While the Compositor cannot be reached through
 /// it, the records stay in the stream for a flush through a connection that can reach one.
-pub(crate) fn flush(stream: &RefCell<Canvas2DStream>, connection: CompositorConnection) {
+pub(crate) fn flush(stream: &RefCell<Canvas2DStream>, connection: &CompositorConnection) {
     let mut batch = std::mem::take(&mut stream.borrow_mut().pending);
     if batch.segments.is_empty() {
         stream.borrow_mut().pending.put_back_ahead(batch);
         return;
     }
-    let Some(poster) = connection.poster_while_compositor_is_reachable() else {
+    let Some(poster) = connection.poster() else {
         stream.borrow_mut().pending.put_back_ahead(batch);
         return;
     };
@@ -160,7 +160,7 @@ pub(crate) fn flush(stream: &RefCell<Canvas2DStream>, connection: CompositorConn
     let (bytes, attachments) = message
         .encode_message_with_capacity(capacity)
         .expect("a message to the compositor encodes");
-    if !poster.try_post_encoded(&bytes, attachments) {
+    if !poster.post_encoded(bytes, attachments) {
         connection.lose_compositor();
         return;
     }
@@ -207,13 +207,11 @@ pub unsafe extern "C" fn web_canvas_2d_stream_destroy(stream: *mut c_void) {
 
 /// # Safety
 ///
-/// `stream` must be a stream that web_canvas_2d_stream_create() made, and `connection` a live
-/// Web::Compositor::CompositorConnection.
+/// `stream` must be a stream that web_canvas_2d_stream_create() made.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_canvas_2d_stream_flush(stream: *mut c_void, connection: *mut c_void) {
-    let connection = NonNull::new(connection).expect("C++ passes a connection");
+pub unsafe extern "C" fn web_canvas_2d_stream_flush(stream: *mut c_void, connection: &CompositorConnection) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { flush(stream_from_raw(stream), CompositorConnection::lent(connection)) };
+    flush(unsafe { stream_from_raw(stream) }, connection);
 }
 
 /// # Safety

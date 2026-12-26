@@ -365,6 +365,7 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:THREAD_SETUP": "set once before the first stage thread starts, which runs it; read-only after",
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:FLIGHT_FINISHED": "set once before the first job is submitted, which a stage thread calls when one finishes; read-only after",
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:RENDER_THREAD": "the process's one Render thread, which every thread hands its jobs to",
+    f"{RENDER_STATE_CRATE}/src/compositor/connection.rs:LAST_SERIAL": "atomic counter that numbers the connections of all threads to the compositor, so that a later one has a higher number",
     f"{RENDER_STATE_CRATE}/src/compositor/registered_resources.rs:COMPOSITORS": "what each compositor that the process is connected to holds of the typefaces and images that every thread draws, behind a mutex, which also orders what the threads post",
     f"{RENDER_STATE_CRATE}/src/paint_stage.rs:PAINT_THREAD": "the process's one Paint thread, which every thread hands its jobs to, and the stage only its own jobs reach",
     f"{RENDER_STATE_CRATE}/src/stage_thread.rs:THREAD": "test only",

@@ -40,8 +40,7 @@ pub(super) fn create_remote_context(
         antialias: context_attributes.antialias,
     };
     let connection = canvas.compositor_connection()?;
-    // SAFETY: The canvas handed over a reference to the connection.
-    unsafe { RemoteContext::create(connection, &creation) }
+    RemoteContext::create(connection, &creation)
 }
 
 /// Creates the WebGL context of the version for the canvas, or fires a "webglcontextcreationerror" event at the canvas

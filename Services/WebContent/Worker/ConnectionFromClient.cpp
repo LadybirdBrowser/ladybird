@@ -72,23 +72,26 @@ void ConnectionFromClient::simulate_request_server_connection_loss_and_reconnect
 void ConnectionFromClient::connect_to_compositor()
 {
     // NB: This process may host a page too, so a worker without a compositor goes on without one.
-    auto channel = IPC::open_channel<Web::Compositor::CompositorConnection>();
-    if (channel.is_error()) {
-        dbgln("Failed to connect to the compositor: {}", channel.error());
+    auto channel = IPC::create_channel<CompositorWebContentClientEndpoint, CompositorWebContentServerEndpoint>();
+    auto connection = channel.is_error() ? channel.release_error() : Web::Compositor::CompositorConnection::create(channel.value().first, *this);
+    if (connection.is_error()) {
+        dbgln("Failed to connect to the compositor: {}", connection.error());
         m_did_ask_for_compositor_connection = false;
         return;
     }
-    m_compositor_connection = channel.value().connection;
-    m_compositor_connection->on_compositor_lost = [this] {
-        m_page_host->compositor_process_lost();
-    };
+    m_compositor_connection = connection.release_value();
     m_compositor_generation = {};
-    async_request_compositor_connection(channel.value().peer_end, agent_requests().track([this](IPC::ReplyOr<u64> compositor_generation) {
+    async_request_compositor_connection(channel.value().second, agent_requests().track([this](IPC::ReplyOr<u64> compositor_generation) {
         if (compositor_generation.is_error())
             m_did_ask_for_compositor_connection = false;
         else
             m_compositor_generation = compositor_generation.value();
     }));
+}
+
+void ConnectionFromClient::compositor_was_lost()
+{
+    m_page_host->compositor_process_lost();
 }
 
 void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generation)
@@ -99,7 +102,7 @@ void ConnectionFromClient::compositor_process_reconnected(u64 compositor_generat
     // NB: The connection to the Compositor that went away may not have noticed yet, and must not later tell the page
     //     of a loss that this already did.
     if (m_compositor_connection)
-        m_compositor_connection->on_compositor_lost = nullptr;
+        m_compositor_connection->stop_telling_client();
     m_page_host->compositor_process_lost();
     m_compositor_connection = nullptr;
     m_did_ask_for_compositor_connection = false;
@@ -236,7 +239,7 @@ void ConnectionFromClient::release_agent_state()
     m_agent_requests.close();
     m_request_server_died_callback_for_testing = nullptr;
     if (m_compositor_connection)
-        m_compositor_connection->on_compositor_lost = nullptr;
+        m_compositor_connection->stop_telling_client();
     m_page_host = nullptr;
 }
 

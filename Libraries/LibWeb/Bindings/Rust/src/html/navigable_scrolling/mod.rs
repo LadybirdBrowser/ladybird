@@ -106,7 +106,7 @@ impl From<crate::css::css::ScrollBehavior> for ScrollBehavior {
 /// The facts of the navigable that its scrolls read, as C++ writes them.
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
-pub(crate) struct NavigableFacts {
+struct NavigableFacts {
     has_compositor_context: bool,
     device_pixels_per_css_pixel: f64,
     viewport_rect: FfiCssPixelRect,
@@ -189,7 +189,7 @@ fn scrolling_of_document(document: &NodeCell) -> Option<ScrollingRef> {
 /// it to `wait`.
 pub(crate) fn wait_for_wheel_scrolls(document: &CppDocument, wait: &mut dyn FnMut(StoredPromise)) {
     if let Some(scrolling) = scrolling_of_document(document.cell()) {
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         scrolling.wait_for_wheel_scrolls(wait);
     }
 }
@@ -210,7 +210,7 @@ pub(crate) fn wait_for_async_scroll_operation(
     let Some(scrolling) = scrolling else {
         return queue_resolution_of(vm, promise);
     };
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     let ended = scrolling
         .state
         .borrow_mut()
@@ -414,7 +414,7 @@ impl Drop for UserScrollGestureHold {
         let Some(scrolling) = self.scrolling.get() else {
             return;
         };
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         // NB: Ending the hold of a box can end the gesture of every box that is not held, this one's included, so each
         //     box is let go of before it is reported.
         while let Some(scroll_box) = self.held_boxes.get_mut().pop() {
@@ -756,13 +756,9 @@ impl NavigableScrolling {
         self.navigable.as_ptr()
     }
 
-    /// Notes a call into the cell from C++, which `facts`, if given, are the facts of the navigable for.
-    pub(crate) fn call_in(&self, facts: Option<&NavigableFacts>) -> CallIn<'_> {
-        let mut state = self.state.borrow_mut();
-        state.calls_in += 1;
-        if let Some(facts) = facts {
-            state.facts = Some(*facts);
-        }
+    /// Notes a call into the cell from C++.
+    pub(crate) fn call_in(&self) -> CallIn<'_> {
+        self.state.borrow_mut().calls_in += 1;
         CallIn(self)
     }
 
@@ -872,7 +868,7 @@ impl NavigableScrolling {
     }
 
     fn run_deadlines_that_passed(&self) {
-        let _call_in = self.call_in(None);
+        let _call_in = self.call_in();
         let now = MonotonicTime::now();
         let passed = {
             let mut state = self.state.borrow_mut();

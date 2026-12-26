@@ -42,6 +42,7 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -610,37 +611,43 @@ void ConnectionFromClient::disconnect_from_image_decoder()
 void ConnectionFromClient::connect_to_compositor_process(IPC::ChannelEnd<CompositorWebContentClientEndpoint> end, IPC::ChannelEnd<RenderClockClientEndpoint> render_clock_end, u64 last_keyboard_dispatch_id)
 {
     m_compositor_connection_replaced_another = !m_compositor_connection.is_null();
-    if (m_compositor_connection) {
-        m_compositor_connection->on_compositor_lost = nullptr;
-        m_compositor_connection->on_keyboard_scroll_finished = nullptr;
-        m_compositor_connection->on_mouse_event = nullptr;
-        m_compositor_connection->on_pinch_event = nullptr;
-    }
+    if (m_compositor_connection)
+        m_compositor_connection->stop_telling_client();
     // A nested event loop can leave keys in an older Hub batch. The new connection cannot
     // answer those keys, and its pointer events must still follow them.
     m_last_key_before_compositor_connection = max(m_last_key_before_compositor_connection, last_keyboard_dispatch_id);
     m_last_keyboard_scroll_result_id = m_last_key_before_compositor_connection;
-    m_compositor_connection = MUST(end.connect<Web::Compositor::CompositorConnection>());
-    m_compositor_connection->on_mouse_event = [this](Web::PageId page_id, Web::MouseEvent event) {
-        mouse_event(page_id, {}, move(event), m_last_keyboard_scroll_result_id);
-    };
-    m_compositor_connection->on_keyboard_scroll_finished = [this](u64 dispatch_id, bool performed_default_action, Optional<u64> scroll_count) {
-        finish_keyboard_scroll(dispatch_id, { performed_default_action, scroll_count });
-    };
-    m_compositor_connection->on_pinch_event = [this](Web::PageId page_id, Web::PinchEvent event) {
-        pinch_event(page_id, {}, event, m_last_keyboard_scroll_result_id);
-    };
-    m_compositor_connection->on_compositor_lost = [this] {
-        m_page_host->compositor_process_lost();
-        dispatch_ready_input();
-    };
-    m_compositor_connection->on_request_video_presentation_channel = [this] {
-        async_request_video_presentation_channel();
-    };
-
-    m_compositor_connection->attach_render_clock(render_clock_end);
-    m_compositor_connection->hand_poster_to_paint_thread();
+    m_compositor_connection = MUST(Web::Compositor::CompositorConnection::create(end, *this));
+    if (auto result = Web::Compositor::RenderClock::the().attach(render_clock_end); result.is_error())
+        dbgln("Failed to attach the render clock to the compositor: {}", result.error());
+    m_compositor_connection->present_frames();
     dispatch_ready_input();
+}
+
+void ConnectionFromClient::compositor_was_lost()
+{
+    m_page_host->compositor_process_lost();
+    dispatch_ready_input();
+}
+
+void ConnectionFromClient::compositor_forwarded_mouse_event(Web::PageId page_id, Web::MouseEvent event)
+{
+    mouse_event(page_id, {}, move(event), m_last_keyboard_scroll_result_id);
+}
+
+void ConnectionFromClient::compositor_forwarded_pinch_event(Web::PageId page_id, Web::PinchEvent event)
+{
+    pinch_event(page_id, {}, event, m_last_keyboard_scroll_result_id);
+}
+
+void ConnectionFromClient::compositor_finished_keyboard_scroll(u64 dispatch_id, bool performed_default_action, Optional<u64> user_input_scroll_count_with_nothing_to_scroll)
+{
+    finish_keyboard_scroll(dispatch_id, { performed_default_action, user_input_scroll_count_with_nothing_to_scroll });
+}
+
+void ConnectionFromClient::request_video_presentation_channel()
+{
+    async_request_video_presentation_channel();
 }
 
 void ConnectionFromClient::compositor_process_reconnected()
@@ -1068,7 +1075,7 @@ void ConnectionFromClient::dispatch_ready_input()
             return;
         if (!pending->value.scroll_result.has_value()
             && m_next_keyboard_dispatch_id > m_last_key_before_compositor_connection
-            && m_compositor_connection && m_compositor_connection->can_send_message_to_compositor())
+            && m_compositor_connection && m_compositor_connection->can_reach_compositor())
             return;
 
         auto page_id = pending->value.page_id;

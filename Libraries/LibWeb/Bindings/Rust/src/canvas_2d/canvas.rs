@@ -10,6 +10,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
@@ -25,6 +26,7 @@ use libweb_rust::canvas_values::{
     self, CanvasColorStyle, CanvasEnvironment, CanvasFilterEntry, CanvasFontEnvironment, CanvasFontMetrics,
     CanvasFontSelection, CanvasParsedFont, CanvasStyleValue, FfiColorResolutionStyle,
 };
+use libweb_rust::compositor::connection::CompositorConnection;
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE};
 use libweb_rust::dom::node::NodeCell;
@@ -41,7 +43,6 @@ use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
-use crate::compositor_connection::CompositorConnection;
 use crate::css::font_computer::{FontComputerRef, font_computer_for_font_source};
 use crate::dom::document::CppDocument;
 use crate::html::canvas_text_drawing_styles::{
@@ -55,6 +56,7 @@ use crate::web_gl::web_gl_rendering_context_base::HTMLCanvasElementOrOffscreenCa
 unsafe extern "C" {
     fn web_canvas_2d_canvas_did_change_content(canvas: *mut c_void);
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas: *mut c_void);
+    #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
     fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
     fn web_canvas_2d_canvas_font_environment(
@@ -92,6 +94,7 @@ unsafe extern "C" {
         out_rasterized: *mut bool,
     ) -> *mut c_void;
     fn web_canvas_2d_capture_video_frame(source: *mut c_void, out_frame: *mut CapturedVideoFrameAbi) -> bool;
+    #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_canvas_2d_video_transport(source: *mut c_void, out_transport: *mut TransportAbi) -> bool;
 }
 
@@ -321,11 +324,10 @@ impl Canvas {
     }
 
     /// The connection to the Compositor of the page of the canvas, if the page has a Compositor.
-    pub(crate) fn compositor_connection(self) -> Option<CompositorConnection> {
+    pub(crate) fn compositor_connection(self) -> Option<Rc<CompositorConnection>> {
         let transport = transport_for_settings_object(&self.settings_object())?;
-        let connection = NonNull::new(transport.connection).expect("LibWeb passes the connection");
-        // SAFETY: The caller takes over the reference to the connection, which outlives the value.
-        Some(unsafe { CompositorConnection::lent(connection) })
+        // SAFETY: LibWeb hands over a reference to the connection.
+        unsafe { CompositorConnection::adopt(transport.connection) }
     }
 
     pub(crate) fn bitmap_size(self) -> IntSize {

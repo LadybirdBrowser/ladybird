@@ -37,6 +37,7 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/Compositor/RenderClock.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -216,7 +217,9 @@ static String decoded_image_frame_size(DOM::Element& element)
     auto frame = shown_image->current_frame();
     auto size = frame.has_value() ? frame->size() : Gfx::IntSize {};
     if (auto* compositor = compositor_connection_of(image->document().page()); compositor && shown_image->data) {
-        if (auto size_in_compositor = compositor->still_image_pixels_for_testing(shown_image->data->still_image_id()); size_in_compositor.width() > size.width())
+        Gfx::IntSize size_in_compositor;
+        Compositor::RustFFI::compositor_connection_still_image_pixels_for_testing(compositor, shown_image->data->still_image_id(), &size_in_compositor);
+        if (size_in_compositor.width() > size.width())
             size = size_in_compositor;
     }
     if (size.is_empty())
@@ -1057,9 +1060,9 @@ static WebIDL::ExceptionOr<JsonObject> image_animation_state_for_url(HTML::Windo
 
     JsonObject object;
 
-    Compositor::AnimatedImageState state;
+    Compositor::RustFFI::AnimatedImageState state {};
     if (auto* compositor = compositor_connection_of(document.page()))
-        state = compositor->animated_image_state_for_testing(facts.image);
+        Compositor::RustFFI::compositor_connection_animated_image_state_for_testing(compositor, facts.image, &state);
     object.set("isAnimating"sv, state.is_animating);
     object.set("imageID"sv, static_cast<double>(state.image_id));
     object.set("frameIndex"sv, state.frame_index);
@@ -2183,7 +2186,7 @@ void web_internals_send_mismatched_visual_context_tree_update_to_compositor(HTML
 u64 web_internals_discard_pixels_of_still_images(HTML::Window& window, bool includes_needed_pixels)
 {
     auto* compositor = compositor_connection_of(window.page());
-    return compositor ? compositor->discard_pixels_of_still_images_for_testing(includes_needed_pixels) : 0;
+    return compositor ? Compositor::RustFFI::compositor_connection_discard_pixels_of_still_images_for_testing(compositor, includes_needed_pixels) : 0;
 }
 
 void web_internals_set_delay_before_decoding_still_images_smaller(HTML::Window& window, u32 milliseconds)
@@ -2202,7 +2205,7 @@ bool web_internals_has_pending_image_loads(HTML::Window& window)
     }
     // An image that is decoded once it is drawn is shown once it is decoded.
     auto* compositor = compositor_connection_of(window.associated_document().page());
-    return compositor && compositor->still_images_await_pixels_for_testing();
+    return compositor && Compositor::RustFFI::compositor_connection_still_images_await_pixels_for_testing(compositor);
 }
 
 u64 web_internals_describe_owners_of_visual_context_nodes(HTML::Window& window)

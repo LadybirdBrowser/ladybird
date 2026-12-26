@@ -10,16 +10,16 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
+use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::scrolling::ScrollRequest;
 use libipc_rust::wire::{Decoder, Encoder};
 use libjs_rust::api::{EmbedderCell, Value, Vm};
+use libweb_rust::compositor::connection::{AsyncScrollUpdateFreshness, CompositorConnection};
 use libweb_rust::dom::cssom_view;
 
-use super::adopt::FfiAsyncScrollUpdates;
 use super::{
-    CompositorScrollRequest, NavigableFacts, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior, ScrollBox,
-    ScrollRequestState, ScrollTrigger, ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread,
-    scrolling_of_document,
+    CompositorScrollRequest, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior, ScrollBox, ScrollRequestState,
+    ScrollTrigger, ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread, scrolling_of_document,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
 use crate::bindings::promise::promise_from_abi;
@@ -74,7 +74,7 @@ pub unsafe extern "C" fn web_navigable_scrolling_create(
 /// `document` must be the navigable's new active document or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_navigable_scrolling_set_active_document(scrolling: &Scrolling, document: *mut c_void) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     // SAFETY: Guaranteed by the caller.
     *scrolling.active_document.borrow_mut(scrolling.vm()) = unsafe { self::document(document) };
 }
@@ -86,7 +86,7 @@ pub extern "C" fn web_navigable_scrolling_store_scroll_offset(
     offset: FfiCssPixelPoint,
     request: CompositorScrollRequest,
 ) -> bool {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     scrolling.store_scroll_offset(id, offset.into(), request)
 }
 
@@ -97,7 +97,7 @@ pub extern "C" fn web_navigable_scrolling_did_store_viewport_scroll_offset(
     request: CompositorScrollRequest,
     moved: bool,
 ) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     if moved {
         let request = match request {
             CompositorScrollRequest::ProgrammaticJumpEvenIfUnmoved => CompositorScrollRequest::ProgrammaticJump,
@@ -124,37 +124,46 @@ pub extern "C" fn web_navigable_scrolling_re_snap(
     focused_node: Option<&NodeCell>,
     targeted_element: Option<&NodeCell>,
 ) -> bool {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     scrolling.re_snap(layout_box(document, slot), focused_node, targeted_element)
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_extend_user_scroll_gesture_of(scrolling: &Scrolling, id: StableId) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     scrolling.extend_user_scroll_gesture_of(id);
 }
 
-/// Only updates that change something need this called, see ScrollingWork.
+/// Only a navigable with a context in the compositor needs this called.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_adopt_async_scroll_updates(
     scrolling: &Scrolling,
-    facts: &NavigableFacts,
-    updates: &FfiAsyncScrollUpdates<'_>,
+    connection: Option<&CompositorConnection>,
+    context_id: u64,
+    freshness: AsyncScrollUpdateFreshness,
 ) {
-    let _call_in = scrolling.call_in(Some(facts));
-    scrolling.adopt_async_scroll_updates(updates);
+    if let Some(updates) = scrolling.take_async_scroll_updates(connection, CompositorContextId(context_id), freshness) {
+        let _call_in = scrolling.call_in();
+        scrolling.adopt_async_scroll_updates(&updates);
+    }
 }
 
-/// Only a navigable with such work needs this called, see ScrollingWork.
+/// Only a navigable with a context in the compositor or with such work needs this called, see ScrollingWork. The scroll
+/// updates are taken ahead of the navigable's own smooth scrolls, which take nothing from the compositor.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_run_scrolls_for_rendering_update(
     scrolling: &Scrolling,
-    facts: &NavigableFacts,
-    updates: Option<&FfiAsyncScrollUpdates<'_>>,
+    connection: Option<&CompositorConnection>,
+    context_id: u64,
 ) {
-    let _call_in = scrolling.call_in(Some(facts));
+    let context_id = CompositorContextId(context_id);
+    let updates = scrolling.take_async_scroll_updates(connection, context_id, AsyncScrollUpdateFreshness::Pushed);
+    if updates.is_none() && scrolling.work.get().flags & ScrollingWork::RUNS_SCROLLS_FOR_RENDERING_UPDATE == 0 {
+        return;
+    }
+    let _call_in = scrolling.call_in();
     scrolling.process_main_thread_smooth_scrolls();
-    if let Some(updates) = updates {
+    if let Some(updates) = &updates {
         scrolling.adopt_async_scroll_updates(updates);
     }
     if core::mem::take(&mut scrolling.state.borrow_mut().scroll_sequences_may_have_completed) {
@@ -165,7 +174,7 @@ pub extern "C" fn web_navigable_scrolling_run_scrolls_for_rendering_update(
 /// Only a navigable with gestures that await layout needs this called, see ScrollingWork.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_snap_user_scroll_gestures_that_awaited_layout(scrolling: &Scrolling) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     let mut any_gesture_awaited_layout = false;
     let mut sequences = scrolling.sequences.borrow_mut(scrolling.vm());
     let gestures = sequences
@@ -231,7 +240,7 @@ pub enum ScrollingTeardown {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_navigable_scrolling_tear_down(scrolling: &Scrolling, teardown: ScrollingTeardown) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     match teardown {
         ScrollingTeardown::HoverUpdate => scrolling.cancel_hover_update_after_async_scroll(),
         ScrollingTeardown::Destroyed | ScrollingTeardown::RemovedFromAllLocalNavigables => {
@@ -268,7 +277,7 @@ pub extern "C" fn web_navigable_scrolling_take_unsent_scroll_requests(
     bytes: &mut *const u8,
     size: &mut usize,
 ) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     let mut state = scrolling.state.borrow_mut();
     let mut requests: Vec<ScrollRequest> = state
         .scroll_request_states
@@ -302,7 +311,7 @@ pub unsafe extern "C" fn web_navigable_scrolling_give_back_unsent_scroll_request
     if size == 0 {
         return;
     }
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     // SAFETY: Guaranteed by the caller.
     let bytes = unsafe { ak::slice_from_raw_parts(bytes, size) };
     let scroll_requests: Vec<ScrollRequest> = Decoder::new(bytes, std::iter::empty())
@@ -374,7 +383,7 @@ pub extern "C" fn web_navigable_scrolling_move_middle_button_scroll_pointer(
     scrolling: &Scrolling,
     screen_position: &FfiCssPixelPoint,
 ) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     scrolling.move_middle_button_scroll_pointer((*screen_position).into());
 }
 
@@ -394,7 +403,7 @@ pub extern "C" fn web_navigable_scrolling_zoom_visual_viewport(
     position: FfiCssPixelPoint,
     scale_delta: f64,
 ) {
-    let _call_in = scrolling.call_in(None);
+    let _call_in = scrolling.call_in();
     let Some(document) = scrolling.active_document() else {
         return;
     };

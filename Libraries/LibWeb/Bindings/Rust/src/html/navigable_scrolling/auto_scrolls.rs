@@ -452,7 +452,7 @@ impl NavigableScrolling {
                 .get_or_insert_with(|| UserScrollGestureHold::new(scrolling, false));
             NonNull::from(&**hold)
         };
-        let _call_in = scrolling.call_in(None);
+        let _call_in = scrolling.call_in();
         // SAFETY: The state owns the hold, which a scroll neither drops nor replaces.
         scrolling.scroll_box_by_user_input(
             Some(unsafe { hold.as_ref() }),

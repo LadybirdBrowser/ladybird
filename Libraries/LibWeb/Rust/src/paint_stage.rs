@@ -11,6 +11,7 @@
 //! it, so frames reach the compositor in the order their jobs were handed out, and code that runs anywhere else cannot
 //! present a frame: it has no [`Presenting`] to present with.
 
+use crate::compositor::Poster;
 use crate::compositor::registered_resources::register_fonts_and_images;
 use crate::painting::display_list::chunks::{Chunk, ChunkId};
 use crate::painting::display_list::commands::CompositorContextId;
@@ -19,23 +20,20 @@ use crate::painting::drawn_image::DrawnImage;
 use crate::painting::presentation::SentDisplayListChunks;
 use crate::render_state::SampledFrame;
 use crate::stage_thread::{InFlight, Relay, Riding, StageThread};
+use libcompositing_rust::ipc_types::compositor_web_content_server::{self, messages::ScreenshotFrameReady};
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollingMetadata, Compositing_DisplayListProperties, Core_AnonymousBuffer, SharedDisplayList,
 };
 use libgfx_rust::font::FontHandle;
-use libipc_rust::cpp_connection::{FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
 use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
-use std::ptr::NonNull;
 use std::sync::OnceLock;
 
 unsafe extern "C" {
     fn web_compositor_create_shared_buffer(size: usize, out: &mut FfiSharedBuffer) -> bool;
     fn web_compositor_shared_buffer_release(owner: *mut c_void);
-    fn web_compositor_post_screenshot_request(poster: *mut c_void, request: *mut c_void) -> bool;
-    fn web_screenshot_request_destroy(request: *mut c_void);
 }
 
 /// Shared memory C++ made for a message, which the caller writes and then releases: `Web::Compositor::FfiSharedBuffer`.
@@ -58,22 +56,19 @@ type RawDescriptor = std::os::windows::io::RawHandle;
 const NO_DESCRIPTOR: RawDescriptor = std::ptr::null_mut();
 
 /// Posts messages to the compositor from the thread that holds it.
-pub(crate) struct CompositorPoster(ThreadSafeMessagePoster);
+pub(crate) struct CompositorPoster(Poster);
 
 impl CompositorPoster {
-    /// Takes over the reference `ffi` holds.
-    ///
-    /// # Safety
-    ///
-    /// `ffi` must hold one reference to a live poster on the transport of the connection to the compositor.
-    pub(crate) unsafe fn adopt(ffi: FfiThreadSafeMessagePoster) -> Self {
-        // SAFETY: Guaranteed by the caller.
-        Self(unsafe { ThreadSafeMessagePoster::adopt(ffi) })
+    pub(crate) fn new(poster: Poster) -> Self {
+        Self(poster)
     }
 
     /// Posts `message`, and answers whether the compositor could still be reached.
-    pub(crate) fn post<M: EndpointMessage>(&self, message: M) -> bool {
-        self.0.try_post(message).expect("a message to the compositor encodes")
+    pub(crate) fn post<M: EndpointMessage<Endpoint = compositor_web_content_server::Endpoint>>(
+        &self,
+        message: M,
+    ) -> bool {
+        self.0.post(message)
     }
 
     /// Registers the typefaces of `fonts`, and `images`, with the compositor, ahead of the message that names them, and
@@ -138,11 +133,6 @@ impl CompositorPoster {
         Some(Core_AnonymousBuffer {
             shared_memory: Some((size as u64, descriptor)),
         })
-    }
-
-    /// The `IPC::ThreadSafeMessagePoster` this posts through, for C++ to post what it encodes.
-    pub(crate) fn as_cpp_poster(&self) -> *mut c_void {
-        self.0.as_cpp_poster()
     }
 }
 
@@ -275,25 +265,11 @@ pub(crate) fn submit_presenting<T: Send + 'static, R: Send + 'static>(
     paint_thread().submit(move |_| Presenting::lend(|presenting| job(frame, presenting)))
 }
 
-/// A poster on the way to the Paint stage.
-struct IncomingPoster(CompositorPoster);
-
-// SAFETY: A poster posts from any thread, and nothing reaches it on the way.
-unsafe impl Send for IncomingPoster {}
-
-/// Has the Paint stage present frames through `poster`, a poster on the transport of a new connection to the compositor,
-/// from the frames handed to the Paint thread after this on. Only the connection calls this, which declares it.
-///
-/// # Safety
-///
-/// `poster` must hold one reference to a live poster, which the caller gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn paint_stage_adopt_compositor_poster(poster: FfiThreadSafeMessagePoster) {
-    // SAFETY: Guaranteed by the caller.
-    let incoming = IncomingPoster(unsafe { CompositorPoster::adopt(poster) });
+/// Has the Paint stage present frames through `poster`, the poster of a new connection to the compositor, from the
+/// frames handed to the Paint thread after this on. Only the connection calls this.
+pub(crate) fn present_through(poster: Poster) {
     paint_thread().post(move || {
-        let IncomingPoster(poster) = incoming;
-        Presenting::lend(|presenting| presenting.stage.present_through(Some(poster)));
+        Presenting::lend(|presenting| presenting.stage.present_through(Some(CompositorPoster(poster))));
     });
 }
 
@@ -315,37 +291,12 @@ pub extern "C" fn paint_stage_forget_destroyed_compositor_context(context_id: u6
     });
 }
 
-/// The frame of a screenshot the Browser asked for (a `Web::Compositor::ScreenshotRequestForPaintThread`), on its way to
-/// the Paint thread, which names it to the compositor after the frames handed to it before.
-struct ScreenshotRequest(NonNull<c_void>);
-
-// SAFETY: A request owns everything it carries, and nothing else reaches it on the way.
-unsafe impl Send for ScreenshotRequest {}
-
-impl Drop for ScreenshotRequest {
-    fn drop(&mut self) {
-        // SAFETY: The box owns the request.
-        unsafe { web_screenshot_request_destroy(self.0.as_ptr()) };
-    }
-}
-
-/// Names the frame of the screenshot `request` describes to the compositor after the frames handed to the Paint thread
-/// before it. Only the connection calls this, which declares it.
-///
-/// # Safety
-///
-/// `request` must be a `Web::Compositor::ScreenshotRequestForPaintThread`, which the caller gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn paint_stage_request_screenshot(request: NonNull<c_void>) {
-    let request = ScreenshotRequest(request);
+/// Names the frame of a screenshot the Browser asked for to the compositor, after the frames handed to the Paint thread
+/// before it. Only the connection calls this.
+pub(crate) fn name_screenshot_frame(frame: ScreenshotFrameReady) {
     paint_thread().post(move || {
         Presenting::lend(|presenting| {
-            let Some(poster) = presenting.poster() else {
-                return;
-            };
-            let request = std::mem::ManuallyDrop::new(request);
-            // SAFETY: The stage holds the poster, and C++ takes the request over.
-            if !unsafe { web_compositor_post_screenshot_request(poster.as_cpp_poster(), request.0.as_ptr()) } {
+            if presenting.poster().is_some_and(|poster| !poster.post(frame)) {
                 presenting.lose_compositor();
             }
         });
@@ -364,12 +315,4 @@ mod ffi_test_stubs {
 
     #[unsafe(no_mangle)]
     extern "C" fn web_compositor_shared_buffer_release(_: *mut c_void) {}
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_compositor_post_screenshot_request(_: *mut c_void, _: *mut c_void) -> bool {
-        true
-    }
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_screenshot_request_destroy(_: *mut c_void) {}
 }

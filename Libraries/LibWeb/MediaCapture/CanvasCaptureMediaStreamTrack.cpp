@@ -8,6 +8,8 @@
 #include <LibGC/WeakInlines.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
+#include <LibWeb/Compositor/CompositorHost.h>
+#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
@@ -42,8 +44,8 @@ CanvasCaptureSource::~CanvasCaptureSource()
 
 void CanvasCaptureSource::did_lose_last_track()
 {
-    if (auto compositor = move(m_compositor); compositor && compositor->can_send_message_to_compositor())
-        compositor->async_stop_canvas_capture(m_capture_id);
+    if (auto compositor = move(m_compositor); compositor)
+        Compositor::RustFFI::compositor_connection_stop_canvas_capture(compositor, m_capture_id);
     m_last_bitmap = {};
 }
 
@@ -62,14 +64,17 @@ Optional<Gfx::IntSize> CanvasCaptureSource::picture_size() const
 
 void CanvasCaptureSource::attach_reader(MediaClient::RemoteLivePictureSource& source)
 {
-    if (!m_compositor || !m_compositor->can_send_message_to_compositor())
+    if (!m_compositor || !m_compositor->can_reach_compositor())
         return;
     m_compositor_of_reader = m_compositor;
     auto reader = source.create_feed();
-    if (reader.is_error())
+    if (reader.is_error()) {
         dbgln("CanvasCaptureSource: Unable to connect the canvas to the media server: {}", reader.error());
-    else
-        m_compositor->async_attach_canvas_capture_reader(m_capture_id, reader.release_value());
+        return;
+    }
+    MUST(reader.value().handle().hand_over_to_rust([&](auto pictures) {
+        Compositor::RustFFI::compositor_connection_attach_canvas_capture_reader(m_compositor, m_capture_id, pictures);
+    }));
 }
 
 void CanvasCaptureSource::did_create_backing_storage(Compositor::CompositorConnection& connection)
@@ -98,9 +103,8 @@ bool CanvasCaptureSource::capture_bitmap_in_compositor(HTML::HTMLCanvasElement& 
     if (!canvas.document().page().has_compositor_host())
         return false;
     auto* compositor = canvas.document().page().compositor_host().compositor_connection();
-    if (!compositor || !compositor->register_image_frame(*frame))
+    if (!compositor || !Compositor::RustFFI::compositor_connection_capture_image_frame(compositor, m_capture_id, &*frame, maximum_frame_rate(), requested))
         return false;
-    compositor->async_capture_image_frame(m_capture_id, Compositing::ImageFrameResourceId { frame->id() }, maximum_frame_rate(), requested);
     m_compositor = compositor;
     m_last_bitmap = move(frame);
     return true;
@@ -127,9 +131,8 @@ bool CanvasCaptureSource::capture_in_compositor(HTML::HTMLCanvasElement& canvas,
         return false;
     if (!HTML::flush_canvas_webgl_commands(canvas))
         canvas.document().page().compositor_host().flush_canvas_2d_stream();
-    if (!compositor->can_send_message_to_compositor())
+    if (!Compositor::RustFFI::compositor_connection_capture_canvas(compositor, m_capture_id, canvas_id->value(), maximum_frame_rate(), requested))
         return false;
-    compositor->async_capture_canvas(m_capture_id, *canvas_id, maximum_frame_rate(), requested);
     m_compositor = compositor;
     return true;
 }
