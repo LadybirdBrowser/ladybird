@@ -1017,6 +1017,21 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
+    fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, temp: Gpr, target: Label) {
+        assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
+        // The tags of all cells are immediates of a byte, so it is enough to move the tag to the low word to compare it.
+        if let Ok(imm) = i8::try_from(imm.cast_signed()) {
+            self.assembler.rorx(W64, temp, value, 48);
+            self.branch_group(|m| {
+                m.assembler.cmp16_ri8(temp, imm);
+                m.assembler.jcc(condition_code(condition), target);
+            });
+        } else {
+            self.shr64_imm(temp, value, 48);
+            self.branch32_imm(condition, temp, i32::from(imm), target);
+        }
+    }
+
     fn branch64_cell(&mut self, condition: Condition, lhs: Gpr, cell: CellConstant, target: Label) {
         let label = self.cell_constant(cell);
         self.branch_group(|m| {

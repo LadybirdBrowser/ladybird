@@ -462,7 +462,7 @@ fn evaluate_comparison(condition: Condition, width: Width, lhs: u64, rhs: u64) -
 #[test]
 fn branches_on_the_high_word() {
     for condition in [Condition::Equal, Condition::NotEqual] {
-        for tag in [0u16, 0x7ff9, 0xfffa, 0xffff] {
+        for tag in [0u16, 0x7ff9, 0xff7f, 0xff80, 0xfff9, 0xfffa, 0xffff] {
             for temp in [RAX, RDI] {
                 let code = assemble(|masm| {
                     let taken = masm.new_label();
