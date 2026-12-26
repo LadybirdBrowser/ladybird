@@ -8,7 +8,8 @@
         "rule_resources": [
             { "id": "first", "enabled": true, "path": "first.json" },
             { "id": "second", "enabled": false, "path": "second.json" },
-            { "id": "third", "enabled": true, "path": "/third.json" }
+            { "id": "third", "enabled": true, "path": "/third.json" },
+            { "id": "broken", "enabled": false, "path": "rules.html" }
         ]
     },
     "web_accessible_resources": [{ "resources": ["rules.html"], "matches": ["http://*.shared.localhost/*"] }]
