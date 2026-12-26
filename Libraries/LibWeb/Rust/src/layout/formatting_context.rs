@@ -369,16 +369,39 @@ pub(crate) enum BaselineSet {
 pub(crate) fn lay_out_pending_abspos_child(
     run: &FormattingContextRun,
     entry: abspos_inputs::PendingAbsposChild,
+    laid_out_ahead: &mut abspos_engine::PendingChildrenLaidOutAhead,
 ) -> CssPixels {
-    let frame = frame_established_by(&run.pass, entry.containing_block());
-    let framed_run;
-    let run = if frame == run.pass.frame {
-        run
-    } else {
-        framed_run = run.in_frame_of(frame);
-        &framed_run
+    with_run_in_frame_established_by(run, entry.containing_block(), |run| {
+        abspos_engine::AbsposEngine::for_run(run).layout_pending_child(run, entry, laid_out_ahead)
+    })
+}
+
+/// Lays out those of the pending absolutely positioned boxes `entries` ahead on several threads that find no stored
+/// layout, where they have enough to lay out. They still have to be placed one at a time, with
+/// `lay_out_pending_abspos_child()`.
+pub(crate) fn lay_out_pending_abspos_children_ahead(
+    run: &FormattingContextRun,
+    entries: &[abspos_inputs::PendingAbsposChild],
+) -> abspos_engine::PendingChildrenLaidOutAhead {
+    let [first, _, ..] = entries else {
+        return Default::default();
     };
-    abspos_engine::AbsposEngine::for_run(run).layout_pending_child(run, entry)
+    with_run_in_frame_established_by(run, first.containing_block(), |run| {
+        abspos_engine::AbsposEngine::for_run(run).lay_out_pending_children_ahead(run, entries)
+    })
+}
+
+fn with_run_in_frame_established_by<T>(
+    run: &FormattingContextRun,
+    containing_block: Node,
+    callback: impl FnOnce(&FormattingContextRun) -> T,
+) -> T {
+    let frame = frame_established_by(&run.pass, containing_block);
+    if frame == run.pass.frame {
+        callback(run)
+    } else {
+        callback(&run.in_frame_of(frame))
+    }
 }
 
 /// What placing a child takes from its layout and from its parent: what the child's fragment shows of the box's own
@@ -650,9 +673,10 @@ fn place_child_slow(
         if batch.is_empty() {
             break;
         }
+        let mut laid_out_ahead = lay_out_pending_abspos_children_ahead(run, &batch);
         for entry in batch {
             let child = entry.child_box;
-            let block_end = lay_out_pending_abspos_child(run, entry);
+            let block_end = lay_out_pending_abspos_child(run, entry, &mut laid_out_ahead);
             // Only a break inside the parent needs the extent of these children.
             if facts_decided_by_parent.fragment_facts.breaks.continues_in_next && pass.parent(child) == node {
                 abspos_block_end = Some(abspos_block_end.map_or(block_end, |end: CssPixels| end.max(block_end)));
@@ -3389,10 +3413,11 @@ pub(super) fn lay_out_abspos_contained_by_run_root(
     //     after all of them.
     // NB: What a box hands the root lies inside it, so it comes right after the box in tree order, before every box still
     //     to lay out.
+    let mut laid_out_ahead = lay_out_pending_abspos_children_ahead(body_run, &batch);
     let mut ready = std::collections::VecDeque::from(batch);
     while let Some(entry) = ready.pop_front() {
         let handed_by = entry.child_box;
-        lay_out_pending_abspos_child(body_run, entry);
+        lay_out_pending_abspos_child(body_run, entry, &mut laid_out_ahead);
         let mut handed = fragments.take_abspos_contained_by_root(&body_run.pass);
         debug_assert!(handed.iter().all(|handed| {
             body_run.pass.is_before(handed_by, handed.child_box)
