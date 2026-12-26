@@ -23,8 +23,9 @@ use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespa
 use super::attribute_parser::{
     TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE, Transform,
     animation_transform, parse_svg_clock_value_in_milliseconds, parse_svg_number, parse_svg_number_percentage,
-    parse_svg_table_values, parse_svg_transform, transform_matrix,
+    parse_svg_transform, transform_matrix,
 };
+use super::parser::{Input, Parser};
 use super::path_parser::parse_utf16_path;
 use super::style_references::decode_fragment_identifier;
 use super::svg_element::{parse_presentation_attribute, presentation_attribute_property};
@@ -1316,30 +1317,37 @@ fn parse_key_times(attribute: &[u16], value_count: usize, calc_mode: CalcMode) -
 // https://svgwg.org/specs/animations/#KeySplinesAttribute
 fn parse_key_splines(attribute: &[u16], interval_count: usize) -> Option<Vec<Easing>> {
     // Thus, there must be one fewer sets of control points than there are ‘keyTimes’.
-    let items = split_semicolon_separated_list(attribute);
-    if items.len() != interval_count {
-        return None;
-    }
-
-    items
-        .into_iter()
-        .map(|item| {
-            // Each control point description is a set of four values: x1 y1 x2 y2, describing the Bézier control points
-            // for one time segment.
-            // The values must all be in the range 0 to 1.
-            let control_points = parse_svg_table_values(Utf16StringUnits::Utf16(item));
-            let [x1, y1, x2, y2] = control_points[..] else {
-                return None;
-            };
-            if control_points.iter().any(|value| !(0.0..=1.0).contains(value)) {
-                return None;
+    let mut parser = Parser::new(Input::Utf16(attribute));
+    parser.parse_whitespace();
+    let mut splines = Vec::with_capacity(interval_count);
+    for interval in 0..interval_count {
+        // Each control point description is a set of four values: x1 y1 x2 y2, describing the Bézier control points
+        // for one time segment.
+        let mut control_points = [0.0; 4];
+        for (index, coordinate) in control_points.iter_mut().enumerate() {
+            if index != 0 {
+                if !parser.matches_comma_whitespace() {
+                    return None;
+                }
+                parser.parse_optional_comma_whitespace();
             }
+            // The values must all be in the range 0 to 1.
+            *coordinate = parser.parse_number().ok().filter(|value| (0.0..=1.0).contains(value))?;
+        }
 
-            // NB: The keyTimes values are the anchor points of a segment, so its control points describe a
-            //     cubic-bezier() easing function across it.
-            Some(easing(&format!("cubic-bezier({x1}, {y1}, {x2}, {y2})")))
-        })
-        .collect()
+        parser.parse_whitespace();
+        if parser.consume_specific(b";") {
+            parser.parse_whitespace();
+        } else if interval + 1 != interval_count {
+            return None;
+        }
+
+        // NB: The keyTimes values are the anchor points of a segment, so its control points describe a
+        //     cubic-bezier() easing function across it.
+        let [x1, y1, x2, y2] = control_points;
+        splines.push(easing(&format!("cubic-bezier({x1}, {y1}, {x2}, {y2})")));
+    }
+    parser.done().then_some(splines)
 }
 
 fn transform_attribute_name(target: NodeRef) -> (&'static str, usize) {
