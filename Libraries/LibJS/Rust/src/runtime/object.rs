@@ -3808,8 +3808,6 @@ impl Object {
     }
 
     pub fn storage_delete(&self, vm: &Vm, property_key: &PropertyKey) {
-        assert!(self.storage_has(property_key));
-
         // NB: Functions with lazy properties have shapes of their own, which no deletion leads to.
         self.reify_lazy_function_properties(vm);
 
