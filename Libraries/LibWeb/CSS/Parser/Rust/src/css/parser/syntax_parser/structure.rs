@@ -770,7 +770,7 @@ impl<'a, U: Unit> Core<'a, U> {
             return;
         }
         self.stream.advance();
-        self.consume_block_contents(sink);
+        self.consume_block_contents(Nested::Yes, sink);
         if self.kind() == Kind::CloseCurly {
             self.stream.advance();
         }
@@ -798,7 +798,14 @@ impl<'a, U: Unit> Core<'a, U> {
 
     // https://drafts.csswg.org/css-syntax-3/#consume-block-contents
     /// Consumes the contents of a block, and gives the rules and the declarations in them to `sink`.
-    fn consume_block_contents<S: Sink>(&mut self, sink: &mut S) {
+    fn consume_block_contents<S: Sink>(&mut self, nested: Nested, sink: &mut S) {
+        // INTEROP: In a style attribute, cssText or a keyframe, a selector followed by a block is
+        //          part of a bad declaration. Only a semicolon separates it from the next declaration.
+        let declarations_only = matches!(
+            (nested, self.rule_context.last()),
+            (Nested::No, Some(RuleContext::Style)) | (_, Some(RuleContext::Keyframe))
+        );
+
         // AD-HOC: CSS Syntax uses declaration recovery in every block. In a rule list that can turn the tail of an
         // invalid selector into a rule of its own or discard the next rule along with it.
         let accepts_declarations = match self.rule_context.last().copied() {
@@ -839,6 +846,10 @@ impl<'a, U: Unit> Core<'a, U> {
                             }
                         }
                         self.stream.restore(start);
+                    }
+                    if declarations_only {
+                        self.consume_bad_declaration(nested);
+                        continue;
                     }
                     if self
                         .consume_qualified_rule(accepts_declarations, Nested::Yes, sink)
@@ -1145,7 +1156,7 @@ impl<'a> Parser<'a> {
 
     /// Parses the source as the contents of a block, and gives the rules and the declarations in them to `sink`.
     pub(super) fn parse_block_contents<S: Sink>(&mut self, sink: &mut S) {
-        each_width!(self, core => core.consume_block_contents(sink));
+        each_width!(self, core => core.consume_block_contents(Nested::No, sink));
     }
 
     /// A diagnostic for each bad string and bad URL token that the parser has read, in the order of the source.
