@@ -153,6 +153,7 @@ fn generate_stub<M: PortableMacroAssembler>(
             fpr_dump_count: 0,
             block_labels: &[],
             landing_blocks: &[],
+            next_blocks: &[],
             exit_stub,
             resume,
             entry_resume: resume,
