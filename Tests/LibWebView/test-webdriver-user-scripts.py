@@ -101,8 +101,10 @@ def check_permission(webdriver_binary, profile, expected):
             "execute/async",
             script="""
                 const [id, done] = arguments;
+                // The page asks for the list once by itself, so an answer to that may still be on its way.
+                let answersLeft = document.querySelector(".extension") ? 1 : 2;
                 document.addEventListener("WebUIMessage", function loaded({detail}) {
-                    if (detail.name !== "loadExtensions") return;
+                    if (detail.name !== "loadExtensions" || --answersLeft) return;
                     document.removeEventListener("WebUIMessage", loaded);
                     const row = document.querySelector(".extension");
                     const box = row?.querySelector(".extension-user-scripts-allowed");
@@ -115,20 +117,17 @@ def check_permission(webdriver_binary, profile, expected):
         )
         assert result == [True, expected, "Allow user scripts", True], result
         if not expected:
-            command(
-                "execute/sync",
-                script='ladybird.sendMessage("setUserScriptsAllowed", {id: arguments[0], allowed: true, fromFolder: false});',
-                args=[extension_id],
-            )
+            # The browser answers a refused change with the list. Asking for one more would let a late answer replace the
+            # checkbox while the test clicks it.
             assert not command(
                 "execute/async",
                 script="""
-                    const done = arguments[0];
+                    const [id, done] = arguments;
                     document.addEventListener("WebUIMessage", () =>
                         done(document.querySelector(".extension-user-scripts-allowed").checked), {once: true});
-                    ladybird.sendMessage("loadExtensions");
+                    ladybird.sendMessage("setUserScriptsAllowed", {id, allowed: true, fromFolder: false});
                 """,
-                args=[],
+                args=[extension_id],
             )
         box = command("element", using="css selector", value=".extension-user-scripts-allowed")
         command(f"element/{next(iter(box.values()))}/click")
