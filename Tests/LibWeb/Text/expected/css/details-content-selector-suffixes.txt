@@ -1,0 +1,11 @@
+::details-content.active: 0 rules, supported false
+::details-content#panel: 0 rules, supported false
+::details-content[open]: 0 rules, supported false
+::details-content:empty: 0 rules, supported false
+::details-content:has(.child): 0 rules, supported false
+::details-content:last-child: 0 rules, supported false
+::details-content:not(:first-child): 0 rules, supported false
+::details-content:is(.active, :hover): 1 rules, supported false
+::details-content:hover: 1 rules, supported true
+::details-content:not(:focus): 1 rules, supported true
+details[open]::details-content: 1 rules, supported true
