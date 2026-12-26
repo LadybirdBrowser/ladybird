@@ -33,8 +33,14 @@
         // A regular file in the way is left alone.
         if (first !== undefined) {
             const id = await call("download", { filename: `${token}/Save_webP/image.png/file.txt`, url });
-            const state = typeof id === "number" ? (await ended(id)).argument.state.current : id;
-            println(`file as directory: ${state}`);
+            if (typeof id === "number") {
+                const { state, error } = (await ended(id)).argument;
+                println(`file as directory: ${state.current}, ${error?.current}`);
+                const [failed] = await call("search", { id });
+                println(`error in search: ${failed.error}`);
+            } else {
+                println(`file as directory: ${id}`);
+            }
             const [original] = await call("search", { id: first });
             println(`original: exists ${original.exists}, size ${original.fileSize}`);
         }

@@ -140,6 +140,7 @@ impl Downloads {
             total_size: Some(total_size),
             error: None,
             http_error_status: None,
+            failed_to_save: false,
             response_policy: DownloadResponsePolicy::Default,
             is_detached: false,
             can_resume: true,

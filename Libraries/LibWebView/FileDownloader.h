@@ -81,6 +81,7 @@ public:
         Optional<u64> total_size;
         Optional<String> error;
         Optional<u32> http_error_status {};
+        bool failed_to_save { false };
 
         // Private partial files cannot be restored after the browser quits.
         bool can_resume_after_quit() const { return is_private == IsPrivate::No && can_resume; }
