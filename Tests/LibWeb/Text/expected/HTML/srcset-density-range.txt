@@ -1,0 +1,6 @@
+1e40x -> selected
+1e308x -> selected
+1e309x -> no candidate
+-1e-50x -> no candidate
+-0x -> selected
+1e309x, 1x -> selected
