@@ -257,6 +257,14 @@ TEST_CASE(browser_history_traversal)
     VERIFY(loads_started == loads_started_before_javascript_url + 1);
     VERIFY(view_is_at(url_c));
 
+    // A URL that's too long starts no load.
+    auto loads_started_before_long_url = loads_started;
+    auto long_url = URL::Parser::basic_parse(MUST(String::formatted("http://127.0.0.1/?{}", MUST(String::repeated('a', 2 * MiB))))).release_value();
+    view->load_from_browser_ui(long_url);
+    VERIFY(!view->traversable().has_uncommitted_navigation());
+    VERIFY(loads_started == loads_started_before_long_url);
+    VERIFY(view_is_at(url_c));
+
     view->traverse_the_history_to_step(back_menu_items.last().step);
     wait_until_at(url_a);
 
