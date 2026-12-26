@@ -7,6 +7,9 @@ idle: object
 management: object
 privacy: object
 browserAction: object
+theme.getCurrent(): resolves {"colors":null,"images":null,"properties":null}
+theme.onUpdated: true
+theme.update without permission: undefined
 notifications.create(): resolves "notification-1"
 notifications.onClosed: ["notification-1",true]
 chrome notification closes in browser: ["from-chrome",true]
@@ -21,6 +24,8 @@ commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","
 commands.update(): rejects Unknown command "x"
 commands.onCommand: true
 windows.WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2
+chrome.theme.getCurrent(window): resolves {"colors":null,"images":null,"properties":null}
+theme.getCurrent(unknown window): rejects Invalid window ID: 999999999
 windows.getCurrent(): the tab's window true, normal, normal, incognito false
 windows.get() of the tab's window: the tab's window true, normal, normal, incognito false, tabs 1
 windows.get(999999999): rejects Invalid window ID: 999999999
