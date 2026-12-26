@@ -696,8 +696,8 @@ public:
     // The user acted on the UI of the extension for the tab, which grants it host access to the tab with the activeTab
     // permission, until the tab shows a page of another origin or goes away, see tab_did_change().
     void grant_active_tab(ViewImplementation const& tab) const;
-    // The tab shows a page with the URL now, or with none, is gone.
-    void tab_did_change(u64 tab_id, Optional<URL::URL> const&) const;
+    // The tab now shows this URL, or is gone. Returns whether its page action default changed.
+    bool tab_did_change(u64 tab_id, Optional<URL::URL> const&) const;
 
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();

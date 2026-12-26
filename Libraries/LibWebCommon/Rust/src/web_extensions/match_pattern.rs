@@ -744,6 +744,10 @@ impl MatchPatternSet {
         })
     }
 
+    pub fn len(&self) -> usize {
+        self.patterns.len() + self.patterns_without_host.len()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.patterns.is_empty() && self.patterns_without_host.is_empty()
     }

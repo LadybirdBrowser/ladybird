@@ -1,0 +1,11 @@
+{
+    "manifest_version": 2,
+    "name": "Page action patterns",
+    "version": "1",
+    "permissions": ["tabs", "http://matches.localhost/*"],
+    "page_action": {
+        "show_matches": ["http://*.localhost/*/page-action/*"],
+        "hide_matches": ["http://*.localhost/*/page-action/hidden/*"]
+    },
+    "web_accessible_resources": ["page.html", "page.js"]
+}
