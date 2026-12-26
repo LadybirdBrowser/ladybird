@@ -126,12 +126,13 @@ ErrorOr<PrimitiveStorage::Allocator::Allocation> PrimitiveStorage::Allocator::al
     auto size_class_index = small_size_class_index(size);
     VERIFY(size_class_index.has_value());
 
-    TRY(ensure_cage());
-
     auto slot_size = small_slot_size_for_class(*size_class_index);
     auto& slabs_with_free_slots = m_small_slabs_with_free_slots[*size_class_index];
-    if (slabs_with_free_slots.is_empty())
+    if (slabs_with_free_slots.is_empty()) {
+        // NB: The slabs are in the cage, so there is one if any slab has a free slot.
+        TRY(ensure_cage());
         return allocate_from_new_slab(*size_class_index, slot_size);
+    }
 
     auto slab_index = slabs_with_free_slots.last();
     auto& slab = m_small_slabs[*size_class_index][slab_index];
