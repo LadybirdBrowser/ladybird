@@ -15,8 +15,8 @@ use super::value_parser::{
     parse_calculated_numeric_value_with_ranges,
 };
 use crate::css::calc::{
-    CalcNode, CalcNumericType, CalcNumericValue, CalcRoundingStrategy, resolve_as_for_value_type,
-    simplify_parsed_calculation,
+    CalcNode, CalcNumericType, CalcNumericValue, CalcRoundingStrategy, base_type_from_value_type,
+    resolve_as_for_value_type, simplify_parsed_calculation,
 };
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_channel_keyword};
 use crate::css::css_string::CssString;
@@ -322,15 +322,10 @@ fn require_same(types: &[CalcNumericType]) -> Result<()> {
         .ok_or(CalcParseError::Invalid)
 }
 
-fn require_consistent(types: &[CalcNumericType]) -> Result<()> {
-    let mut determined: Option<CalcNumericType> = None;
-    for numeric_type in types {
-        determined = Some(match determined {
-            Some(previous) => previous.added_to(numeric_type).ok_or(CalcParseError::Invalid)?,
-            None => *numeric_type,
-        });
-    }
-    Ok(())
+fn require_consistent(types: &[CalcNumericType]) -> Result<CalcNumericType> {
+    let (first, rest) = types.split_first().ok_or(CalcParseError::Invalid)?;
+    rest.iter()
+        .try_fold(*first, |sum, next| sum.added_to(next).ok_or(CalcParseError::Invalid))
 }
 
 fn parse_variadic(
@@ -449,7 +444,16 @@ pub(crate) fn parse_a_calc_function_node(
                     if !types.iter().all(accepts_dimension_or_percentage) {
                         return Err(CalcParseError::Invalid);
                     }
-                    require_consistent(&types)?;
+                    // https://drafts.csswg.org/css-values-4/#funcdef-atan2
+                    // A and B can resolve to any <number>, <dimension>, or <percentage>, but must have a consistent type
+                    // or else the function is invalid.
+                    // NB: Check the percentage basis before atan2() turns its arguments into an angle.
+                    let input_type = require_consistent(&types)?;
+                    if let Some(hint) = input_type.percent_hint
+                        && percentages_resolve_as.and_then(base_type_from_value_type) != Some(hint)
+                    {
+                        return Err(CalcParseError::Invalid);
+                    }
                 }
                 MathFunction::Pow => {
                     if !types

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const [property, value] of [
+            ["opacity", "sin(atan2(12px, 10%))"],
+            ["flex-grow", "cos(atan2(10%, 12px))"],
+            ["z-index", "tan(atan2(12s, 10%))"],
+            ["scale", "sin(atan2(12deg, 10%))"],
+            ["opacity", "sin(atan2(12px + 10%, 12px))"],
+            ["border-top-width", "calc(1px * sin(atan2(12px, 10%)))"],
+            ["width", "calc(1px * sin(atan2(12px, 10%)))"],
+            ["opacity", "sin(atan2(1em, 2px))"],
+            ["opacity", "cos(atan2(12s, 100ms))"],
+            ["background-image", "conic-gradient(red atan2(12%, 10%), blue)"],
+        ]) {
+            style.cssText = "";
+            style.setProperty(property, value);
+            println(`${property}: ${value} -> ${CSS.supports(property, value)}, ${!!style.getPropertyValue(property)}`);
+        }
+    });
+</script>
