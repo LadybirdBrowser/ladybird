@@ -6374,9 +6374,15 @@ fn begin_animation_sample(
         return finished(Evaluated);
     }
 
+    // NB: SVGLength samples just the SMIL effects to read an animated attribute. A preparation
+    //     for the CSS cascade may have discarded keyframes under an important declaration.
+    let sampling_smil_attributes = !input.record_dependencies && input.effects.iter().all(|effect| effect.is_smil);
+
     // A preparation the overlay already holds for exactly these effects needs no declarations and
     // no keyframe values at all.
-    if anim::animation_preparation_matches(Some(mutated_overlay), &composed, input.custom_property_environments) {
+    if !sampling_smil_attributes
+        && anim::animation_preparation_matches(Some(mutated_overlay), &composed, input.custom_property_environments)
+    {
         anim::evaluate_animations(anim::ComputedAnimationBatch {
             context: input.animation_context(None, reference_box),
             device_pixels_per_css_pixel: input.environment.device_pixels_per_css_pixel,
@@ -6425,7 +6431,11 @@ fn begin_animation_sample(
             stores,
             writing_mode,
             direction,
-            input.longhands.importance_bits(),
+            if sampling_smil_attributes {
+                &[]
+            } else {
+                input.longhands.importance_bits()
+            },
             &conversions,
             random_requests,
         );

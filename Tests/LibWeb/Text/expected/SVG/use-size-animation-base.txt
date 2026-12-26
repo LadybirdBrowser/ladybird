@@ -1,0 +1,4 @@
+At 0s: to 60 x 30, by 60 x 30, styled 60 x 30, missing 0 x 0
+At 2s: to 80 x 40, by 80 x 40, styled 80 x 40, missing 50 x 25
+At 4s: to 60 x 30, by 60 x 30, styled 60 x 30, missing 0 x 0
+After changing the base lengths: to 60 x 30, by 40 x 20
