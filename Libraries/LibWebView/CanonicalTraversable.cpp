@@ -2189,6 +2189,7 @@ static NonnullRefPtr<CanonicalDocument> evaluate_javascript_url(CanonicalNavigab
 void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_page, CanonicalNavigable& target_navigable, CanonicalNavigation& navigation, Web::FinalizeCrossDocumentNavigationHistoryOperationParameters const& parameters)
 {
     auto const& reported_entry = *parameters.javascript_url_history_entry;
+    auto const& target = navigation.state.get<CanonicalNavigation::EvaluatingJavaScriptURL>().target;
 
     // 3. Set the ongoing navigation for targetNavigable to null.
     // AD-HOC: A later navigation may have superseded this one.
@@ -2198,6 +2199,11 @@ void CanonicalTraversable::navigate_to_a_javascript_url(WebContentPage& source_p
     // 4. If initiatorOrigin is not same origin-domain with targetNavigable's active document's origin, then return.
     if (!reported_entry.initiator_origin.is_same_origin_domain(target_navigable.active_document().origin()))
         return;
+
+    // AD-HOC: The new document would inherit initiatorOrigin even though the target requires an opaque origin.
+    if (has_flag(target.target_snapshot_params.sandboxing_flags, Web::HTML::SandboxingFlagSet::SandboxedOrigin))
+        return;
+
     // AD-HOC: Without document.domain, an initiatorOrigin that passes is the active document's origin, so use the Hub's.
     // FIXME: Once document.domain exists, take initiatorOrigin from a source document that the start request names.
     auto const& initiator_origin = target_navigable.active_document().origin();

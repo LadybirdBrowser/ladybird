@@ -108,6 +108,27 @@ NavigationPopulationRequest create_navigation_population_request(CrossProcessId 
 namespace IPC {
 
 template<>
+ErrorOr<void> encode(Encoder& encoder, Web::HTML::JavaScriptURLTarget const& target)
+{
+    TRY(encoder.encode(target.document_id));
+    TRY(encoder.encode(target.target_snapshot_params.sandboxing_flags));
+    TRY(encoder.encode(target.target_snapshot_params.iframe_element_referrer_policy));
+    return {};
+}
+
+template<>
+ErrorOr<Web::HTML::JavaScriptURLTarget> decode(Decoder& decoder)
+{
+    return Web::HTML::JavaScriptURLTarget {
+        .document_id = TRY(decoder.decode<Web::HTML::CrossProcessId>()),
+        .target_snapshot_params = {
+            .sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
+            .iframe_element_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
+        },
+    };
+}
+
+template<>
 ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationStartRequest const& request)
 {
     TRY(encoder.encode(request.document_resource));

@@ -3689,7 +3689,7 @@ void WebContentPage::did_request_navigation_start(Web::HTML::CrossProcessId navi
             client().did_misbehave("did_request_navigation_start"sv, "navigation without a start request is not to a javascript: URL"sv);
             return;
         }
-        target_navigable->begin_evaluating_javascript_url(url, navigation_id, *this);
+        target_navigable->begin_evaluating_javascript_url(url, navigation_id, *this, target_navigable->snapshot_target_snapshot_params());
         return;
     }
 

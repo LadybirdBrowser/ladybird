@@ -1064,6 +1064,7 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
     if (is_top_level_traversable() && active_document() != document)
         page().invalidate_compositor_keyboard_scroll_state();
     if (active_document() && active_document() != document) {
+        cancel_queued_javascript_url_navigations();
         // The outgoing document's frame in flight reaches the compositor before any of the new one's.
         (void)presenter();
         // The pending post-scroll hover refresh and scrollend settlement belong to the outgoing document; drop them.
@@ -1563,19 +1564,18 @@ void LocalNavigable::adopt_navigation_started_in_ui_process(Utf16String navigati
     DOM::RustFFI::rust_html_local_navigable_adopt_navigation_started_in_hub_process(this, navigation_id.raw_identity());
 }
 
-void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const& url, HistoryHandlingBehavior history_handling, URL::Origin const& initiator_origin, NavigationSourceSnapshot const& source_snapshot, UserNavigationInvolvement user_involvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, Utf16String navigation_id)
+void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(JavaScriptURLTarget const& target, URL::URL const& url, HistoryHandlingBehavior history_handling, URL::Origin const& initiator_origin, NavigationSourceSnapshot const& source_snapshot, UserNavigationInvolvement user_involvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, Utf16String navigation_id)
 {
-    if (has_been_destroyed() || !active_window()) {
+    if (has_been_destroyed() || !active_window() || active_document()->id() != target.document_id) {
         page().client().navigation_population_failed(id(), navigation_id, ResponseBodyAdopted::No);
         return;
     }
 
-    auto target_snapshot_params = snapshot_target_snapshot_params(*this);
     auto rust_url = url.to_rust();
     auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(source_snapshot);
     URL::RustIntegration::lend_origin_to_ffi(initiator_origin, [&](auto const& initiator_origin) {
         web_html_local_navigable_navigate_to_a_javascript_url_from_hub_process(this, &rust_url, history_handling, &initiator_origin, source_snapshot_params.ptr(),
-            source_snapshot_params->sandboxing_flags, &target_snapshot_params, to_underlying(user_involvement), static_cast<DOM::RustFFI::CspNavigationType>(csp_navigation_type), navigation_id.raw_identity());
+            source_snapshot_params->sandboxing_flags, &target.target_snapshot_params, to_underlying(user_involvement), static_cast<DOM::RustFFI::CspNavigationType>(csp_navigation_type), navigation_id.raw_identity());
     });
 }
 
