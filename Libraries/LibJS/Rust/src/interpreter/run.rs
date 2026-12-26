@@ -40,6 +40,16 @@ unsafe extern "C" {
     fn js_interpreter(bytecode: *const u8, entry_point: u32, values: *mut Value, vm: *const c_void);
 }
 
+/// What the interpreter left in the registers of `frame` when it returned from it: the exception that the frame's code
+/// threw, or the value it returned.
+fn result_of_interpreted_frame(frame: &ExecutionContext) -> Result<Value, Value> {
+    let exception = frame.register(register::EXCEPTION).get();
+    if exception != Value::EMPTY {
+        return Err(exception);
+    }
+    Ok(frame.register(register::RETURN_VALUE).get())
+}
+
 impl Vm {
     /// Runs `executable` in `context` from `entry_point` until it returns or throws.
     pub fn run_executable(
@@ -81,22 +91,23 @@ impl Vm {
             this_register.set(context_ref.this_value.get());
         }
 
-        if self.interrupt_requested() {
-            context_ref
-                .register(register::EXCEPTION)
-                .set(self.interrupt_exception());
+        let result = if self.interrupt_requested() {
+            Err(self.interrupt_exception())
         } else if self.interpreter_stack().is_exhausted() || self.did_reach_stack_space_limit() {
-            let Err(throw) =
-                self.throw_completion::<()>(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[])
-            else {
-                unreachable!("throw_completion always throws");
-            };
-            context_ref.register(register::EXCEPTION).set(throw.value());
+            self.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[])
+                .map_err(Throw::value)
         } else if let Some(result) = self.enter_jit_code_at(context, executable_ref, entry_point) {
             match result.status {
-                EntryStatus::Returned => self.return_from_running_frame(Value::from_bits(result.value)),
-                EntryStatus::Resume => self.run_running_frame_in_interpreter(),
-                EntryStatus::ExitInterpreter => {}
+                EntryStatus::Returned => {
+                    assert!(context_ref.caller_frame.get().is_null());
+                    let value = Value::from_bits(result.value);
+                    Ok(if value.is_empty() { Value::UNDEFINED } else { value })
+                }
+                EntryStatus::Resume => {
+                    self.run_running_frame_in_interpreter();
+                    result_of_interpreted_frame(context_ref)
+                }
+                EntryStatus::ExitInterpreter => result_of_interpreted_frame(context_ref),
             }
         } else {
             // SAFETY: The interpreter runs the executable in the context, whose slots follow it.
@@ -108,7 +119,8 @@ impl Vm {
                     core::ptr::from_ref(self).cast(),
                 );
             }
-        }
+            result_of_interpreted_frame(context_ref)
+        };
 
         if is_outermost_bytecode_execution && self.debugging_enabled() {
             self.finish_bytecode_execution_with_debugger();
@@ -122,20 +134,15 @@ impl Vm {
             }
         }
 
-        let exception = context_ref.register(register::EXCEPTION).get();
-        if exception != Value::EMPTY {
+        if let Err(exception) = result {
             crate::embedding::completion::log_exception_if_enabled(self, exception);
         }
-        let return_value = context_ref.register(register::RETURN_VALUE).get();
         self.head
             .running_execution_context
             .set(previous_running_execution_context);
         self.head.current_realm.set(previous_realm);
         self.run_executable_depth().set(run_executable_depth);
-        if exception != Value::EMPTY {
-            return Err(exception);
-        }
-        Ok(return_value)
+        result
     }
 
     /// Runs the running `context` from `entry_point` in the JIT code of its executable, if it has code with an entry
