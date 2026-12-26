@@ -52,6 +52,9 @@ async function testDispatch(send) {
         await browser.commands.update({ name: "toggle", shortcut: "" });
         await browser.commands.update({ name: "_execute_action", shortcut: `Alt+Shift+${key}` });
     };
+    // Each listener gets its own tab.
+    browser.commands.onCommand.addListener((name, tab) => (tab.id = -1));
+    browser.action.onClicked.addListener(tab => (tab.id = -1));
     browser.commands.onCommand.addListener(async (name, tab) => {
         events.push([name, tab.id === current.id, tab.active, !!tab.url]);
         try {
