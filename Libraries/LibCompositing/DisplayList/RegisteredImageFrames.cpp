@@ -4,51 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Math.h>
 #include <LibCompositing/DisplayList/RegisteredImageFrames.h>
 #include <LibCompositing/RustFFI.h>
-#include <LibGfx/Bitmap.h>
 
 namespace Compositing {
-
-// Coarse by design: the verdict only must tell line art from photos; a large image shouldn't pay per-pixel to be asked.
-static constexpr size_t max_sampled_pixels = 1000;
-
-ImageForceDarkVerdict classify_image_frame_for_force_dark(Gfx::DecodedImageFrame const& frame)
-{
-    auto bitmap = frame.bitmap_sharing_pixels();
-    auto size = bitmap->size();
-    if (size.is_empty())
-        return {};
-
-    auto total = static_cast<double>(size.width()) * static_cast<double>(size.height());
-    auto step = max(1, static_cast<int>(AK::ceil(AK::sqrt(total / static_cast<double>(max_sampled_pixels)))));
-
-    Vector<u32> opaque_samples;
-    size_t transparent_count = 0;
-    size_t sampled_count = 0;
-    for (int y = 0; y < size.height(); y += step) {
-        for (int x = 0; x < size.width(); x += step) {
-            auto color = bitmap->get_pixel(x, y);
-            sampled_count++;
-            // A pixel this sheer says something about the image's shape rather than its palette — so it's counted
-            // toward transparency, but kept out of the palette samples.
-            if (color.alpha() < 128) {
-                transparent_count++;
-                continue;
-            }
-            opaque_samples.append(color.value());
-        }
-    }
-    if (sampled_count == 0)
-        return {};
-
-    auto transparency_ratio = static_cast<float>(transparent_count) / static_cast<float>(sampled_count);
-    return {
-        .as_image = Compositing::RustFFI::ladybird_web_force_dark_should_filter_image(opaque_samples.data(), opaque_samples.size(), transparency_ratio),
-        .as_fill = Compositing::RustFFI::ladybird_web_force_dark_should_filter_fill_image(opaque_samples.data(), opaque_samples.size(), transparency_ratio),
-    };
-}
 
 static u64 s_next_generation_of_replaced_pixels = 1;
 
@@ -71,7 +30,10 @@ bool RegisteredImageFrame::should_force_dark(bool as_fill) const
     if (!m_force_dark_verdict.has_value()) {
         if (!m_frame.has_value())
             return false;
-        m_force_dark_verdict = classify_image_frame_for_force_dark(*m_frame);
+        m_force_dark_verdict = ImageForceDarkVerdict {
+            .as_image = RustFFI::ladybird_web_force_dark_should_filter_image(&*m_frame),
+            .as_fill = RustFFI::ladybird_web_force_dark_should_filter_fill_image(&*m_frame),
+        };
     }
     return as_fill ? m_force_dark_verdict->as_fill : m_force_dark_verdict->as_image;
 }
