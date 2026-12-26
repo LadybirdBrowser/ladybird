@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // The browser's tab layout is shared with the other tests.
+    promiseTest(() => httpTestServer().withLock("vertical-tabs", run));
+
+    async function run() {
+        const { nextMessage } = messageQueue();
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/browser-settings.html";
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        const read = async () => {
+            iframe.contentWindow.postMessage("read", "*");
+            const { current, changes } = await nextMessage(message => message.current);
+            println(`vertical tabs: ${current.value}, changes: ${JSON.stringify(changes)}`);
+            return current.value;
+        };
+        const initial = await read();
+        try {
+            await internals.setVerticalTabsEnabledForTesting(!initial);
+            await read();
+            await internals.setVerticalTabsEnabledForTesting(!initial);
+            await read();
+        } finally {
+            await internals.setVerticalTabsEnabledForTesting(initial);
+        }
+        await read();
+    }
+</script>

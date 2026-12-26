@@ -2165,15 +2165,28 @@ pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
 /// last call, see browser_settings::take_changed().
 ///
 /// # Safety
-/// The URL and owner ID must lend their bytes for the call, and `on_setting` must be safe to call with `ctx`.
+/// The settings, URL and owner ID must lend their bytes for the call, and `on_setting` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_take_changed_settings(
+    settings: FfiUserSettings,
     page: FfiBytes,
     owner: FfiBytes,
     ctx: *mut c_void,
     on_setting: OnString,
 ) {
     abort_on_panic(|| {
+        let user = browser_settings::UserSettings {
+            content_blocking: settings.content_blocking,
+            global_privacy_control: settings.global_privacy_control,
+            // SAFETY: The caller lends the bytes of both settings.
+            homepage: unsafe { settings.homepage.to_string_lossy() },
+            vertical_tabs: settings.vertical_tabs,
+            color_scheme: unsafe { settings.color_scheme.to_string_lossy() },
+            cache_enabled: settings.cache_enabled,
+        };
+        for setting in browser_settings::update_user_settings(user) {
+            report(ctx, on_setting, &setting);
+        }
         // SAFETY: The caller lends the URL and extension ID for the call.
         let (page, owner) = unsafe { (page.to_string_lossy(), owner.to_string_lossy()) };
         if browser_settings::update_new_tab_page(page, owner) {
@@ -2217,7 +2230,7 @@ pub extern "C" fn web_extensions_network_prediction_enabled() -> bool {
 pub struct FfiUserSettings {
     pub content_blocking: bool,
     pub global_privacy_control: bool,
-    pub new_tab_page: FfiBytes,
+    pub homepage: FfiBytes,
     pub vertical_tabs: bool,
     pub color_scheme: FfiBytes,
     pub cache_enabled: bool,
@@ -2229,9 +2242,8 @@ pub struct FfiUserSettings {
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
 /// `ctx`. A StorageChanged answer has no bytes if nothing changed. The port ID is that of PostPortMessage and
 /// DisconnectPort, and 0 for any other answer. `is_content_script` says whether the request comes from a content script,
-/// in the process of a web page, as the Hub knows from the process that sent it. `user_settings` may be null, and must
-/// lend its bytes for the call otherwise. `native_messaging_directories` has the paths of the directories with the
-/// manifests of native messaging hosts, with a NUL after each.
+/// in the process of a web page, as the Hub knows from the process that sent it. `native_messaging_directories` has
+/// the paths of the directories with the manifests of native messaging hosts, with a NUL after each.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     extension: &mut FfiExtension,
@@ -2241,7 +2253,6 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
-    user_settings: *const FfiUserSettings,
     system_languages: FfiBytes,
     native_messaging_directories: FfiBytes,
     ctx: *mut c_void,
@@ -2263,26 +2274,6 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 system_languages.to_string_lossy(),
             )
         };
-        // SAFETY: The caller lends the settings and their bytes, if it gives any.
-        let user_settings_strings = unsafe { user_settings.as_ref() }.map(|settings| unsafe {
-            (
-                settings,
-                settings.new_tab_page.to_string_lossy(),
-                settings.color_scheme.to_string_lossy(),
-            )
-        });
-        let user_settings = user_settings_strings
-            .as_ref()
-            .map(
-                |(settings, new_tab_page, color_scheme)| browser_settings::UserSettings {
-                    content_blocking: settings.content_blocking,
-                    global_privacy_control: settings.global_privacy_control,
-                    new_tab_page,
-                    vertical_tabs: settings.vertical_tabs,
-                    cache_enabled: settings.cache_enabled,
-                    color_scheme,
-                },
-            );
         let files = FilesOfExtension {
             extension: &extension.extension,
             tabs: &extension.tabs,
@@ -2310,7 +2301,6 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             permissions: &extension.extension.manifest.permissions,
             optional_permissions: &extension.extension.manifest.optional_permissions,
             granted_optional_permissions: &extension.extension.granted_optional_permissions,
-            user_settings: user_settings.as_ref(),
             system_languages: &system_languages,
             uninstall_url: Some(&mut extension.uninstall_url),
             native_messaging_directories: &native_messaging_directories,

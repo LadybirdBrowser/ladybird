@@ -1103,6 +1103,13 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
     auto view_id = view ? Optional<u64> { view->view_id() } : Optional<u64> {};
     // NB: An extension that unloads may close pages of this process, so the change happens after this message.
     Core::deferred_invoke([action = move(action), argument = move(argument), answer = move(answer), view_id] mutable {
+        if (action.is_one_of("vertical-tabs"sv, "horizontal-tabs"sv)) {
+            auto tabs = Application::settings().tab_settings();
+            tabs.vertical_tabs_enabled = action == "vertical-tabs"sv;
+            Application::settings().set_tab_settings(tabs);
+            answer(String {});
+            return;
+        }
         if (action.is_one_of("click-action"sv, "action-state"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {

@@ -1,0 +1,4 @@
+vertical tabs: false, changes: []
+vertical tabs: true, changes: [{"value":true,"levelOfControl":"not_controllable"}]
+vertical tabs: true, changes: []
+vertical tabs: false, changes: [{"value":false,"levelOfControl":"not_controllable"}]

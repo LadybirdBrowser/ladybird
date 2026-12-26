@@ -240,7 +240,7 @@ public:
     RefPtr<Extension> find_by_id(StringView id) const;
 
     // The settings, as "namespace.name", whose controlling extension or value changed since the last call.
-    Vector<String> take_changed_settings(URL::URL const& configured_new_tab_page);
+    Vector<String> take_changed_settings();
     static bool network_prediction_enabled();
     RefPtr<Extension> find_by_uuid(StringView uuid) const;
     // The extension whose files the URL names, if it is an extension URL of a loaded extension.
