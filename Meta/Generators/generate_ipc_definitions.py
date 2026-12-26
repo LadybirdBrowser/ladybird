@@ -109,6 +109,9 @@ class Message:
     def has_cpp_class(self) -> bool:
         return not (self.is_received_in_rust() and self.is_sent_from_rust())
 
+    def is_response_decoded_in_cpp(self) -> bool:
+        return self.has_response() and not self.is_sent_from_rust()
+
 
 @dataclass
 class Endpoint:
@@ -750,6 +753,7 @@ def write_message_class(
     endpoint: Endpoint,
     name: str,
     parameters: List[Parameter],
+    is_decoded: bool,
     response_type: str = "",
 ) -> None:
     pascal_name = pascal_case(name)
@@ -796,23 +800,24 @@ def write_message_class(
         "virtual StringView message_name() const override",
         f'return "{endpoint.name}::{pascal_name}"sv;',
     )
-    body = io.StringIO()
-    body.write("IPC::Decoder decoder { stream, attachments };\n")
-    for parameter in parameters:
-        body.write(f"auto {parameter.name} = TRY((decoder.decode<{parameter.type}>()));\n")
-        if "UTF8" in parameter.attributes:
-            body.write(f"""if (!Utf8View({parameter.name}).validate())
+    if is_decoded:
+        body = io.StringIO()
+        body.write("IPC::Decoder decoder { stream, attachments };\n")
+        for parameter in parameters:
+            body.write(f"auto {parameter.name} = TRY((decoder.decode<{parameter.type}>()));\n")
+            if "UTF8" in parameter.attributes:
+                body.write(f"""if (!Utf8View({parameter.name}).validate())
     return Error::from_string_literal("Decoded {parameter.name} is invalid UTF-8");
 """)
-    constructor_args = ", ".join(f"move({p.name})" for p in parameters)
-    body.write(f"return make<{pascal_name}>({constructor_args});\n")
-    write_method(
-        out,
-        implementation,
-        qualified_name,
-        f"static ErrorOr<NonnullOwnPtr<{pascal_name}>> decode(AK::FixedMemoryStream& stream, Queue<IPC::Attachment>& attachments)",
-        body.getvalue(),
-    )
+        constructor_args = ", ".join(f"move({p.name})" for p in parameters)
+        body.write(f"return make<{pascal_name}>({constructor_args});\n")
+        write_method(
+            out,
+            implementation,
+            qualified_name,
+            f"static ErrorOr<NonnullOwnPtr<{pascal_name}>> decode(AK::FixedMemoryStream& stream, Queue<IPC::Attachment>& attachments)",
+            body.getvalue(),
+        )
     encode_params = ", ".join(f"{make_argument_type(p.type_for_encoding)} {p.name}" for p in parameters)
     body = io.StringIO()
     body.write(f"""IPC::MessageBuffer buffer;
@@ -1034,7 +1039,7 @@ public:
 
     for message in endpoint.messages:
         names = [] if message.is_received_in_rust() else [message.name]
-        if message.has_response() and message.has_cpp_class() and not message.is_sent_from_rust():
+        if message.is_response_decoded_in_cpp():
             names.append(message.response_name())
 
         for name in names:
@@ -1426,8 +1431,10 @@ def write_endpoint(out: TextIO, implementation: TextIO, endpoint: Endpoint) -> N
         response_name = ""
         if message.has_response():
             response_name = message.response_name()
-            write_message_class(out, implementation, endpoint, response_name, message.outputs)
-        write_message_class(out, implementation, endpoint, message.name, message.inputs, response_name)
+            is_decoded = message.is_response_decoded_in_cpp()
+            write_message_class(out, implementation, endpoint, response_name, message.outputs, is_decoded)
+        is_decoded = not message.is_received_in_rust()
+        write_message_class(out, implementation, endpoint, message.name, message.inputs, is_decoded, response_name)
     out.write(f"\n}} // namespace Messages::{endpoint.name}\n")
     implementation.write(f"\n}} // namespace Messages::{endpoint.name}\n")
     write_proxy_class(out, implementation, endpoint)
