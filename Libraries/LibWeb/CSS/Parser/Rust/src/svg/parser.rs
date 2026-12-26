@@ -143,10 +143,11 @@ impl<'a> Parser<'a> {
         }
 
         let number = self.ascii_range(start, self.position)?;
-        std::str::from_utf8(&number)
+        let number = std::str::from_utf8(&number)
             .map_err(|_| ())?
             .parse::<f32>()
-            .map_err(|_| ())
+            .map_err(|_| ())?;
+        number.is_finite().then_some(number).ok_or(())
     }
 
     pub fn parse_integer(&mut self) -> Result<i32, ()> {

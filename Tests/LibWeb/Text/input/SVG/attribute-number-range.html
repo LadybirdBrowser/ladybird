@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="image">
+    <g id="group"></g>
+    <polyline id="line" />
+    <filter><feGaussianBlur id="blurFilter" /></filter>
+</svg>
+<script>
+    test(() => {
+        for (const number of ["1e999", "-1e999", "1e2", "1e-999"]) {
+            group.setAttribute("transform", `scale(${number})`);
+            line.setAttribute("points", `0 0 ${number} 1`);
+            image.setAttribute("viewBox", `1 2 ${number} 4`);
+            blurFilter.setAttribute("stdDeviation", `${number} 2`);
+            const transforms = group.transform.baseVal.numberOfItems;
+            const points = line.points.numberOfItems;
+            const height = image.viewBox.baseVal.height;
+            const deviation = blurFilter.stdDeviationY.baseVal;
+            println(`${number}: ${transforms} transforms, ${points} points, height ${height}, deviation ${deviation}`);
+        }
+    });
+</script>
