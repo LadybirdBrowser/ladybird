@@ -377,13 +377,29 @@ unsafe fn peer_of(ssl_context: *mut SSL_CTX) -> Peer {
     }
 }
 
+/// # Safety
+/// `ssl` must be a live connection.
+unsafe extern "C" fn restrict_renegotiation_after_handshake(ssl: *const SSL, location: c_int, _: c_int) {
+    if location & SSL_CB_HANDSHAKE_DONE == 0 {
+        return;
+    }
+    let ssl = ssl.cast_mut();
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        if SSL_ctrl(ssl, SSL_CTRL_GET_RI_SUPPORT, 0, core::ptr::null_mut()) == 0 {
+            SSL_set_options(ssl, SSL_OP_NO_RENEGOTIATION);
+        }
+        SSL_clear_options(ssl, SSL_OP_LEGACY_SERVER_CONNECT);
+    }
+}
+
 /// The `CURLOPT_SSL_CTX_FUNCTION` callback, which libcurl calls with each SSL context it makes for a handle. The
 /// collector arrives as `CURLOPT_SSL_CTX_DATA`, and is null on handles that lack AIA state.
 ///
 /// # Safety
 /// `ssl_context` must be the live SSL context of libcurl's TLS backend, and `aia_collector` must be null or point
 /// into a live `Rc<AiaCollector>`.
-unsafe extern "C" fn configure_ssl_context(
+pub(crate) unsafe extern "C" fn configure_ssl_context(
     _: *mut CURL,
     ssl_context: *mut c_void,
     aia_collector: *mut c_void,
@@ -399,6 +415,10 @@ unsafe extern "C" fn configure_ssl_context(
         // mandatory TLS close-notify alert. Treating such a post-handshake transport EOF as a clean TLS EOF is what
         // keeps those servers working. curl stays responsible for detecting incomplete HTTP framing.
         SSL_CTX_set_options(ssl_context, SSL_OP_IGNORE_UNEXPECTED_EOF);
+
+        // By default, OpenSSL 3 refuses servers without secure renegotiation (RFC 5746).
+        SSL_CTX_set_options(ssl_context, SSL_OP_LEGACY_SERVER_CONNECT);
+        SSL_CTX_set_info_callback(ssl_context, Some(restrict_renegotiation_after_handshake));
 
         // On macOS, a certificate that OpenSSL refuses must not fail the handshake, as curl asks SecTrust about it once
         // the handshake is done. curl has a verify callback that ignores the refusal for this, but ours replaces it.

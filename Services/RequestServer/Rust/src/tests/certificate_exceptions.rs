@@ -5,7 +5,10 @@
  */
 
 use std::ffi::CString;
+use std::io::{Read, Write};
+use std::net::{Ipv4Addr, TcpStream};
 use std::os::unix::ffi::OsStrExt;
+use std::time::Duration;
 
 use libhttp_rust::cache::CacheMode;
 use libipc_rust::wire::ByteString;
@@ -13,12 +16,16 @@ use libipc_rust::wire::ByteString;
 use super::harness::{
     TemporaryDirectory, TestService, default_options, run_test, start_request, websocket_accept_for_key, wire_url,
 };
-use super::tls_server::{ApplicationProtocol, TlsServer, enabled_cipher_suites, read_certificate};
+use super::tls_server::{
+    ApplicationProtocol, TlsServer, client_options_after_handshake, enabled_cipher_suites, listen_on_unused_port,
+    read_certificate,
+};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     RequestServer_SiteBinding, Requests_CertificateError, Requests_NetworkError, request_client, request_server,
     request_server_control_client,
 };
+use crate::openssl_sys::{SSL_OP_LEGACY_SERVER_CONNECT, SSL_OP_NO_RENEGOTIATION};
 use crate::server::Options;
 
 // Generated certificate fixtures (EC/prime256v1, fixed validity 2020-2050):
@@ -711,4 +718,67 @@ fn offers_the_cipher_suites_that_browsers_offer() {
         assert!(fetch(&mut service, &server).await.is_ok());
         assert_eq!(server.offered_cipher_suites(), expected);
     });
+}
+
+#[test]
+fn connects_to_a_server_without_secure_renegotiation() {
+    const FATAL: u8 = 2;
+    const UNEXPECTED_MESSAGE: u8 = 10;
+
+    let listener = listen_on_unused_port();
+    let port = listener.local_addr().expect("the address of the listener").port();
+    let server = std::thread::spawn(move || {
+        let (mut connection, _) = listener.accept().expect("the service connects");
+        connection
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("the connection takes a timeout");
+
+        let mut record_header = [0; 5];
+        connection
+            .read_exact(&mut record_header)
+            .expect("the client sends a record");
+        let mut client_hello = vec![0; usize::from(u16::from_be_bytes([record_header[3], record_header[4]]))];
+        connection
+            .read_exact(&mut client_hello)
+            .expect("the client sends a ClientHello");
+
+        // A ServerHello without the renegotiation_info extension, and a ServerHelloDone that comes too early.
+        let mut messages = vec![0x02, 0, 0, 38, 0x03, 0x03];
+        messages.extend([0x5a; 32]);
+        messages.extend([0, 0xc0, 0x2f, 0]);
+        messages.extend([0x0e, 0, 0, 0]);
+        let mut record = vec![0x16, 0x03, 0x03, 0, messages.len() as u8];
+        record.extend(messages);
+        connection.write_all(&record).expect("the client is connected");
+
+        let mut alert = [0; 7];
+        connection.read_exact(&mut alert).expect("the client sends an alert");
+        alert
+    });
+
+    run_test_trusting(CA_CERTIFICATE, async |mut service| {
+        let mut client = service.connect_client(RequestServer_SiteBinding::Unrestricted).await;
+        client.post(request_server::messages::StartRequest {
+            cache_mode: HTTP_CacheMode(CacheMode::NoStore),
+            include_credentials: HTTP_Cookie_IncludeCredentials::No,
+            ..start_request(1, &format!("https://{HOST}:{port}/"))
+        });
+        client.wait_for_request_finished(1).await;
+    });
+
+    // Wake up accept() if the service never connected.
+    let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, port));
+    let alert = server.join().expect("the server finishes");
+    assert_eq!(alert, [0x15, 0x03, 0x03, 0, 2, FATAL, UNEXPECTED_MESSAGE]);
+}
+
+#[test]
+fn allows_only_secure_renegotiation_after_the_handshake() {
+    let server = start_server(SELF_SIGNED_A_CERTIFICATE, SELF_SIGNED_A_KEY);
+    let with_secure_renegotiation = client_options_after_handshake(Some(&server));
+    let without_secure_renegotiation = client_options_after_handshake(None);
+
+    let restrictions = SSL_OP_LEGACY_SERVER_CONNECT | SSL_OP_NO_RENEGOTIATION;
+    assert_eq!(with_secure_renegotiation & restrictions, 0);
+    assert_eq!(without_secure_renegotiation & restrictions, SSL_OP_NO_RENEGOTIATION);
 }
