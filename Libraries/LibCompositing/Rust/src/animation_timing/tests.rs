@@ -519,3 +519,30 @@ fn a_relevant_animation_has_a_current_or_in_effect_effect_and_is_not_removed() {
     };
     assert!(!is_relevant(&removed, Some(&timeline), Some(&filling), local_time));
 }
+
+#[test]
+fn an_animation_without_times_or_pending_tasks_is_not_relevant_on_any_timeline() {
+    let filling = AnimationEffectTiming {
+        fill_mode: FillMode::Both,
+        ..one_second()
+    };
+    let canceled = AnimationPlayback {
+        start_time: OptionalTimeValue::UNRESOLVED,
+        ..playing(1.0)
+    };
+    let pending = AnimationPlayback {
+        has_pending_play_task: true,
+        ..canceled
+    };
+    assert!(canceled.is_idle_at_any_timeline_time());
+    assert!(!pending.is_idle_at_any_timeline_time());
+    assert!(!playing(1.0).is_idle_at_any_timeline_time());
+
+    let relevant_on = |animation: &AnimationPlayback, timeline: &TimelineSample| {
+        let local_time = current_time_at(animation, timeline.current_time.get());
+        is_relevant(animation, Some(timeline), Some(&filling), local_time)
+    };
+    assert!(!relevant_on(&canceled, &document_timeline(500.0)));
+    assert!(!relevant_on(&canceled, &scroll_timeline(50.0)));
+    assert!(relevant_on(&pending, &scroll_timeline(50.0)));
+}

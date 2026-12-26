@@ -62,6 +62,14 @@ impl AnimationPlayback {
         self.has_pending_play_task || self.has_pending_pause_task
     }
 
+    /// Whether the animation is idle whatever its timeline reads, as one that was canceled is: its current time and its
+    /// start time are unresolved, and it has no pending task. Such an animation is not relevant.
+    #[inline]
+    #[must_use]
+    pub fn is_idle_at_any_timeline_time(&self) -> bool {
+        self.hold_time.get().is_none() && self.start_time.get().is_none() && !self.pending()
+    }
+
     /// https://www.w3.org/TR/web-animations-1/#effective-playback-rate
     #[inline]
     #[must_use]
