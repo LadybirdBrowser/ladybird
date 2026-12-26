@@ -178,6 +178,7 @@ struct ExtensionNavigation {
     // What made the navigation, for the events that tell of one that committed, and whether it went back or forward.
     StringView transition_type;
     bool is_forward_back { false };
+    bool is_server_redirect { false };
     // Why the navigation failed, for onErrorOccurred.
     StringView error;
     // The tab and the frame that opened the tab, for onCreatedNavigationTarget.

@@ -63,6 +63,7 @@ struct CommitDetails {
     Optional<URL::URL const&> url {};
     // The history step that activated the entry, whether or not it changed documents.
     Optional<Web::Bindings::NavigationType> navigation_type {};
+    NavigationLoader const* loader { nullptr };
 };
 void navigation_did_commit(CanonicalNavigable const&, URL::URL const& previous_url, Commit, CommitDetails = {});
 // The navigable's active document fired DOMContentLoaded.

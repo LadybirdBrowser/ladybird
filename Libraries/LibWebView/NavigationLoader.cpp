@@ -1033,6 +1033,12 @@ void NavigationLoader::reclaim_response_body_after_failed_handoff()
     release_response_body();
 }
 
+bool NavigationLoader::was_redirected() const
+{
+    auto const* params = m_result.has_value() ? m_result->navigation_params.get_pointer<NavigationParams>() : nullptr;
+    return params && params->request && params->request->redirect_count() != 0;
+}
+
 NavigationPopulationResult const& NavigationLoader::result() const
 {
     VERIFY(m_result.has_value());

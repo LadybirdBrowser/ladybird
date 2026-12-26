@@ -458,11 +458,14 @@ void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& 
     }
     auto describe_transition = [&](ExtensionNavigation& navigation) {
         navigation.is_forward_back = details.navigation_type == Web::Bindings::NavigationType::Traverse;
+        navigation.is_server_redirect = details.loader && details.loader->was_redirected();
         // As in Firefox, a subframe keeps its transition type even on reload.
         if (!navigable.is_top_level_traversable())
             navigation.transition_type = "auto_subframe"sv;
         else if (details.navigation_type == Web::Bindings::NavigationType::Reload)
             navigation.transition_type = "reload"sv;
+        else if (details.loader && details.loader->request().csp_navigation_type == Web::ContentSecurityPolicy::Directives::NavigationType::FormSubmission)
+            navigation.transition_type = "form_submit"sv;
         else
             navigation.transition_type = "link"sv;
     };

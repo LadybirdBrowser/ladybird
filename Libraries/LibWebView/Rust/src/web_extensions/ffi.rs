@@ -2477,6 +2477,7 @@ pub struct FfiNavigation {
     /// Empty if the event has no transition.
     pub transition_type: FfiBytes,
     pub is_forward_back: bool,
+    pub is_server_redirect: bool,
     /// Empty if the event has no error.
     pub error: FfiBytes,
     /// The tab that opened the tab, or -1 if the event does not tell of one, with the frame that opened it.
@@ -2528,10 +2529,11 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_recipients(
             .map(|&[namespace_id, local_id]| (namespace_id, local_id))
             .collect();
         web_navigation.retain_documents(&documents);
-        let qualifiers: &[&str] = if navigation.is_forward_back {
-            &["forward_back"]
-        } else {
-            &[]
+        let qualifiers: &[&str] = match (navigation.is_server_redirect, navigation.is_forward_back) {
+            (true, true) => &["server_redirect", "forward_back"],
+            (true, false) => &["server_redirect"],
+            (false, true) => &["forward_back"],
+            (false, false) => &[],
         };
         let info = NavigationInfo {
             tab_id: navigation.tab_id,

@@ -1727,7 +1727,8 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     auto& target_entry = *changing_navigable.target_entry;
 
     Optional<Utf16String const&> navigation_id;
-    if (auto navigation = finalized_navigation(operation))
+    auto navigation = finalized_navigation(operation);
+    if (navigation)
         navigation_id = navigation->navigation_id;
     else if (auto reload = m_reload_navigation_ids.find(operation.operation_id); reload != m_reload_navigation_ids.end() && navigable.is_top_level_traversable()) {
         navigation_id = reload->value.id;
@@ -1737,11 +1738,15 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
     auto replaced_document_id = replaced_document->id();
     // NB: A traversal to another document that it did not have to load starts no navigation either, so extensions learn of
     //     its start as the document becomes active.
-    if (!finalized_navigation(operation) && !changing_navigable.extensions_saw_load_start && target_entry.document_state->populated_document && target_entry.document_state->populated_document.ptr() != replaced_document)
+    if (!navigation && !changing_navigable.extensions_saw_load_start && target_entry.document_state->populated_document && target_entry.document_state->populated_document.ptr() != replaced_document)
         ExtensionWebNavigation::navigation_did_start(navigable, target_entry.url);
     // NB: The page that activated the document hosts it: the job's, which hosts the document the job populated, or else
     //     the navigable's.
-    navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page), operation.algorithm->navigation_type());
+    CanonicalNavigable::NavigationTransition transition {
+        .type = operation.algorithm->navigation_type(),
+        .loader = navigation ? navigation->loader() : changing_navigable.population_loader(),
+    };
+    navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page), move(transition));
 
     // NB: Another operation's job for the document this replaced cannot run: destroying the document drops its tasks.
     //     This operation's job has ended already.
