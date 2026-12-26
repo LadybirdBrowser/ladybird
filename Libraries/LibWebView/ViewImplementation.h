@@ -305,6 +305,7 @@ public:
     void request_discard(DiscardReason);
     void discard_for_extension(Function<void()> on_complete);
     bool is_discarded() const { return m_deferred_first_load.has_value() || m_document_discarded; }
+    [[nodiscard]] bool restore_discarded_page();
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard();
 
@@ -1128,7 +1129,6 @@ protected:
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
     [[nodiscard]] bool create_page_for_lost_document();
-    [[nodiscard]] bool restore_discarded_page();
     [[nodiscard]] bool prepare_for_navigation();
     void prepare_for_navigation_after_crash(Web::HTML::PreparedNavigationDescriptor const&, WebContentPage::NavigationInitiator const&, ShowPendingURL);
     void set_crash_state(Optional<CrashState>);
