@@ -740,8 +740,8 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::Accessor { getter: None } => plain,
         // The accessor.
         BranchCondition::Accessor { getter: Some(_) } => plain.with_temps(1),
-        // The object, the property iterator cache, and a temp.
-        BranchCondition::PropertyIteratorCacheValid => plain.with_temps(2),
+        // The object's shape or number of elements.
+        BranchCondition::PropertyIteratorCacheValid => plain.with_temps(1),
     }
 }
 

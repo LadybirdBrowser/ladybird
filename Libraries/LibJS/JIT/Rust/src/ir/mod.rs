@@ -229,7 +229,7 @@ pub enum BranchCondition {
     /// The input is a tagged value: is it the function object of the builtin
     /// function, of any realm?
     Builtin(Builtin),
-    /// Input 0 is an object, input 1 the address of the property iterator cache of a for-in
+    /// Input 0 is the address of an object, input 1 that of the property iterator cache of a for-in
     /// loop over it (`ObjectPropertyIteratorCacheData`): are the keys the
     /// cache holds still those of the object, because it has the shape (and
     /// packed indexed properties) the cache was made for and its prototype

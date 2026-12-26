@@ -851,9 +851,8 @@ impl BranchCondition {
             | BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties
             | BranchCondition::HoldsValidWatchpointSet
             | BranchCondition::ResolvedString => &[Repr::Pointer],
-            BranchCondition::ElementsKind(_)
-            | BranchCondition::Shape(_)
-            | BranchCondition::PropertyIteratorCacheValid => &[Repr::Tagged, Repr::Pointer],
+            BranchCondition::PropertyIteratorCacheValid => &[Repr::Pointer, Repr::Pointer],
+            BranchCondition::ElementsKind(_) | BranchCondition::Shape(_) => &[Repr::Tagged, Repr::Pointer],
             BranchCondition::Float64(_) => &[Repr::Float64, Repr::Float64],
             BranchCondition::TaggedEquals { .. } | BranchCondition::IdentityComparable => &[Repr::Tagged, Repr::Tagged],
         }

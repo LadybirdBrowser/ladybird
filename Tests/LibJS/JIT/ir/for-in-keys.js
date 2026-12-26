@@ -2,7 +2,8 @@
 // cache still holds the object's keys, the key at the cursor comes from the
 // cache, and the code exits otherwise. Each path then branches to its side of
 // the loop's test of whether the keys are done, so the loop's body reads the
-// key from the cache.
+// key from the cache. The receiver is checked and its address taken once, before
+// the loop.
 
 function keys(o) {
     let s = "";
@@ -15,19 +16,17 @@ jit.compile(keys);
 
 // CHECK-FUNCTION: keys
 // CHECK-PASS: graph building
-// CHECK: BranchObject ([[RECEIVER:v[0-9]+]])
-// CHECK: [[OBJECT:v[0-9]+]] = RefineObject ([[RECEIVER]])
+// CHECK: [[RECEIVER:v[0-9]+]] = CheckObject ({{v[0-9]+}})
+// CHECK-NEXT: [[OBJECT:v[0-9]+]]:pointer = CellAddress ([[RECEIVER]])
 // CHECK-NEXT: [[CACHE:v[0-9]+]]:pointer = CellAddress ({{v[0-9]+}})
 // CHECK-NEXT: BranchPropertyIteratorCacheValid ([[OBJECT]], [[CACHE]])
-// CHECK: Exit SlowPath
 // CHECK: BranchInt32Value ([[CURSOR:v[0-9]+]])
+// CHECK: Exit SlowPath
 // CHECK: [[REFINED:v[0-9]+]] = RefineInt32Value ([[CURSOR]])
 // CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = UnboxInt32 ([[REFINED]])
-// CHECK-NEXT: BranchIndexInBounds ([[INDEX]], #i32:2147483647)
-// CHECK: [[SAFE:v[0-9]+]]:int32 = RefineIndexInBounds ([[INDEX]], #i32:2147483647)
 // CHECK-NEXT: [[COUNT:v[0-9]+]]:int32 = LoadPropertyIteratorKeyCount ([[CACHE]])
-// CHECK-NEXT: BranchIndexInBounds ([[SAFE]], [[COUNT]])
-// CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineIndexInBounds ([[SAFE]], [[COUNT]])
+// CHECK-NEXT: BranchIndexInBounds ([[INDEX]], [[COUNT]])
+// CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineIndexInBounds ([[INDEX]], [[COUNT]])
 // CHECK-NEXT: LoadPropertyIteratorKey ([[CACHE]], [[IN_BOUNDS]])
 // CHECK-NEXT: Int32WrappingAdd ([[IN_BOUNDS]], #i32:1)
 // CHECK-NOT: CallSlowPath ObjectPropertyIteratorNext
@@ -36,9 +35,12 @@ jit.compile(keys);
 // CHECK-NOT: Phi ([[KEY]]
 // CHECK: CallSlowPath Add {{@[0-9]+}} ({{v[0-9]+}}, [[KEY]])
 // CHECK-PASS: frame initialization
+// CHECK: CheckObject ({{v[0-9]+}})
 // CHECK: [[I:v[0-9]+]]:int32 = Phi (#i32:0,
+// CHECK-NOT: CheckObject
+// CHECK-NOT: CellAddress
 // CHECK-NOT: BoxInt32 ([[I]])
-// CHECK: BranchIndexInBounds ([[I]], #i32:2147483647)
+// CHECK: BranchPropertyIteratorCacheValid
 // CHECK: BranchIndexInBounds ([[I]],
 
 console.log(keys({ x: 1, y: 2 }));

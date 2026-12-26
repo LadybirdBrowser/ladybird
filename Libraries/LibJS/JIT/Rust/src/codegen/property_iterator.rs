@@ -20,7 +20,7 @@ use crate::ir::NodeId;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Falls through or jumps to `yes` if the property iterator cache `keys` still holds the
-    /// keys of the object `receiver`: the cache has a fast path, the
+    /// keys of the object at `object`: the cache has a fast path, the
     /// receiver has the shape (and for dictionaries, its generation) the
     /// keys were taken from, as many packed indexed properties if the keys
     /// include those, and the prototype chain is unchanged if the cache
@@ -28,16 +28,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(in crate::codegen) fn emit_property_iterator_cache_test(
         &mut self,
         node: NodeId,
-        receiver: Gpr,
+        object: Gpr,
         keys: Gpr,
         yes: Label,
         no: Label,
     ) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let (object, temp) = (self.temp(node, 0), self.temp(node, 1));
-
-        self.emit_unbox_cell(object, receiver);
+        let temp = self.temp(node, 0);
 
         // The receiver's shape, and for dictionaries its generation.
         // OPTIMIZATION: Both shapes are compressed, so they compare before the receiver's decodes.
