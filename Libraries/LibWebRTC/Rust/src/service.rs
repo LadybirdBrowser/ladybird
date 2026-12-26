@@ -384,9 +384,8 @@ fn parse_configuration(json: &str, network_access: NetworkAccess) -> Result<Peer
     })
 }
 
-/// Keeps the ICE servers this helper can reach: STUN and TURN over UDP, which is all ICE gathers. Like Chromium, it
-/// refuses ports below 1024 other than those of DNS, HTTP and HTTPS, so pages can't aim STUN and TURN traffic at
-/// local services.
+/// Keeps the ICE servers this helper supports: STUN and TURN over UDP. Like Chromium, it refuses ports below 1024 other
+/// than those of DNS, HTTP and HTTPS, so pages can't aim STUN and TURN traffic at local services.
 fn validate_ice_servers(servers: Vec<RTCIceServer>) -> Result<Vec<RTCIceServer>> {
     if servers.iter().map(|server| server.urls.len()).sum::<usize>() > MAX_ICE_SERVER_URLS {
         return Err(anyhow!("Too many ICE server URLs"));
@@ -652,7 +651,8 @@ async fn begin_peer_connection(
     Ok(parsed.ok())
 }
 
-/// Validate without applying: webrtc-rs cannot change an existing gatherer's ICE servers or transport policy.
+/// Checks a new configuration without applying it.
+/// FIXME: Apply it as well, so that the next ICE gathering uses its servers.
 fn check_new_configuration(state: &State, configuration: libipc_rust::wire::Utf8String) -> Result<()> {
     let error = match parse_configuration(&to_string(configuration), state.network_access) {
         Ok(_) => String::new(),
