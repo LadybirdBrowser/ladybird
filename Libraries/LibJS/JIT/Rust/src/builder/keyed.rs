@@ -783,6 +783,10 @@ impl<'a> GraphBuilder<'a, '_> {
             Some(index) => (self.constant(value::int32(index)), 0),
             None => (self.read(key)?, short_name),
         };
+        if test == PropertyTest::Any {
+            self.embed(self.runtime.array_prototype);
+            self.embed(self.runtime.object_prototype);
+        }
         Ok(self.emit(
             Op::ProbeHasProperty { test, short_name },
             &[object, key],

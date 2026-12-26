@@ -149,12 +149,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// cannot find the element on a prototype, or if it can with `invert`.
     pub(in crate::codegen) fn emit_branch_on_no_inherited_elements(
         &mut self,
-        node: NodeId,
         object: Gpr,
+        prototype: Gpr,
         target: Label,
         invert: bool,
     ) {
-        let prototype = self.temp(node, 0);
         let other = self.masm.new_label();
         let fail = if invert { target } else { other };
         let success = if invert { other } else { target };

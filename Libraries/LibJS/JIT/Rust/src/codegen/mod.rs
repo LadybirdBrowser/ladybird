@@ -3425,7 +3425,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 );
             }
             BranchCondition::NoInheritedElements => {
-                self.emit_branch_on_no_inherited_elements(node, input, target, invert);
+                self.emit_branch_on_no_inherited_elements(input, self.temp(node, 0), target, invert);
             }
             BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => {
                 self.emit_branch_on_array_with_realm_array_prototype_and_no_named_properties(
