@@ -1600,6 +1600,47 @@ pub fn unsigned_right_shift(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletionO
     )
 }
 
+/// At least one operand must be a string.
+fn try_concatenate_double_and_string_in_one_buffer(vm: &Vm, lhs: Value, rhs: Value) -> Option<Value> {
+    let string_first = lhs.is_string();
+    let (string, number) = if string_first { (lhs, rhs) } else { (rhs, lhs) };
+    if !number.is_double() {
+        return None;
+    }
+
+    let string = string.as_string();
+
+    // NB: Number::toString takes at most 25 bytes (a sign, "0.", five zeroes and 17 significant digits),
+    //     leaving room for a short string in the 32-byte buffer.
+    if string.length_in_utf16_code_units() > crate::utf16::MAX_SHORT_STRING_BYTE_COUNT {
+        return None;
+    }
+
+    let Utf16View::Ascii(text) = string.utf16_string_view() else {
+        return None;
+    };
+
+    let mut builder = AsciiBuffer::new();
+
+    if string_first {
+        builder.append_ascii(text);
+    }
+    append_number_to_string(&mut builder, number.as_f64());
+    if !string_first {
+        builder.append_ascii(text);
+    }
+
+    debug_assert!(builder.length > 0 && builder.as_bytes().is_ascii());
+    let result = match builder.length {
+        2..=crate::utf16::MAX_SHORT_STRING_BYTE_COUNT => {
+            let string = Utf16String::from_latin1_prefix(&builder.bytes, builder.length);
+            vm.heap().allocate(|_| PrimitiveString::new(string))
+        }
+        _ => PrimitiveString::create_from_ascii(vm, builder.as_bytes()),
+    };
+    Some(Value::from_string(result))
+}
+
 // 13.8.1 The Addition Operator ( + ), https://tc39.es/ecma262/#sec-addition-operator-plus
 // AdditiveExpression : AdditiveExpression + MultiplicativeExpression
 pub fn add(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletionOr<Value> {
@@ -1615,6 +1656,12 @@ pub fn add(vm: &Vm, lhs: Value, rhs: Value) -> ThrowCompletionOr<Value> {
 
     // c. If lprim is a String or rprim is a String, then
     if lhs_primitive.is_string() || rhs_primitive.is_string() {
+        // OPTIMIZATION: When concatenating a double and a short ASCII string, format the double
+        //               directly into the result buffer to avoid creating a temporary string.
+        if let Some(result) = try_concatenate_double_and_string_in_one_buffer(vm, lhs_primitive, rhs_primitive) {
+            return Ok(result);
+        }
+
         // i. Let lstr be ? ToString(lprim).
         let lhs_string = lhs_primitive.to_primitive_string(vm)?;
 
