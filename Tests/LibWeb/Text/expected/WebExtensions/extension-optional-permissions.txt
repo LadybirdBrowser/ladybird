@@ -45,6 +45,11 @@ hide in a frozen page: {"result":["undefined","function"]}
 remove hiding: {"result":true}
 onRemoved: {"permissions":["tabHide"],"origins":[],"data_collection":[]}
 hide after remove: {"result":["undefined","undefined"]}
+grant notifications: {"result":true}
+notification level: {"result":"granted"}
+notification level by callback: {"result":"granted"}
+revoke notifications: {"result":true}
+notification level after revoke: {"result":"denied"}
 remove: {"result":true}
 onRemoved: {"permissions":["cookies"],"origins":["*://other.localhost/*"],"data_collection":[]}
 cookies API after remove: {"result":["undefined","undefined"]}

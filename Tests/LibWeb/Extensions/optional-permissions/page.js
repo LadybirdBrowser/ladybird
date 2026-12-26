@@ -2,6 +2,7 @@
 // the page user activation. Each message names the page by the query of its URL.
 const from = location.search;
 const post = message => parent.postMessage({ ...message, from }, "*");
+let getPermissionLevel;
 const run = async command => {
     try {
         switch (command.call) {
@@ -64,6 +65,11 @@ const run = async command => {
                     ["blocking"]
                 );
                 return { result: "filtering" };
+            case "notificationLevel":
+                getPermissionLevel ??= browser.notifications.getPermissionLevel;
+                return { result: await getPermissionLevel() };
+            case "chromeNotificationLevel":
+                return { result: await new Promise(resolve => chrome.notifications.getPermissionLevel(resolve)) };
             case "hide":
                 return { result: [typeof browser.tabs.hide, typeof chrome.tabs.hide] };
             default:

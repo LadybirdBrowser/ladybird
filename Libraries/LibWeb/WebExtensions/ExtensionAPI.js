@@ -2302,8 +2302,7 @@
         return result;
     }
 
-    // Whether the manifest asks for the API permission, as the Hub read it.
-    // The names of the list that are not among the removed ones.
+    // The Hub updates this list when an optional API permission is granted or removed.
     function hasPermission(name) {
         const permissions = bootstrap.permissions.api;
         for (let i = 0; i < permissions.length; ++i) {
@@ -2728,11 +2727,18 @@
                 update: notificationFunction("update", 2),
                 clear: notificationFunction("clear", 1),
                 getAll: notificationFunction("getAll", 0),
+                // The notifications permission controls delivery. A saved function can outlive that grant.
+                getPermissionLevel: stubFunction(
+                    takesCallbacks,
+                    atMostArguments("notifications.getPermissionLevel", 0, () =>
+                        hasPermission("notifications") ? "granted" : "denied"
+                    )
+                ),
                 onClicked: onNotificationClicked.event,
                 onButtonClicked: makeEvent().event,
                 onClosed: onNotificationClosed.event,
                 onShown: onNotificationShown.event,
-                // NB: The browser asks for no permission level, and has no settings for notifications.
+                // NB: There are no separate settings for extension notifications.
                 onPermissionLevelChanged: makeEvent().event,
                 onShowSettings: makeEvent().event,
             };
