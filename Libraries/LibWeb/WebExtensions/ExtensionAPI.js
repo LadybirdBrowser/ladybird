@@ -1999,12 +1999,18 @@
 
     function buildAlarms() {
         const alarmsFunction = hubFunctions("alarms");
+        const alarmName = method =>
+            atMostArguments(method, 1, args => {
+                if (args[0] != null && typeof args[0] !== "string")
+                    throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+                return firstArgument(args);
+            });
         return {
             create: alarmsFunction("create", normalizeAlarmCreateArguments, undefinedForNull),
-            get: alarmsFunction("get", firstArgument, undefinedForNull),
-            getAll: alarmsFunction("getAll", () => []),
-            clear: alarmsFunction("clear"),
-            clearAll: alarmsFunction("clearAll", () => []),
+            get: alarmsFunction("get", alarmName("alarms.get"), undefinedForNull),
+            getAll: alarmsFunction("getAll", atMostArguments("alarms.getAll", 0)),
+            clear: alarmsFunction("clear", alarmName("alarms.clear")),
+            clearAll: alarmsFunction("clearAll", atMostArguments("alarms.clearAll", 0)),
             onAlarm: onAlarm.event,
         };
     }
