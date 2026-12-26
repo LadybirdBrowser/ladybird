@@ -1,0 +1,8 @@
+Style elements whose sheet was edited: rgb(0, 0, 60), keeps few sheets: true
+Without it: rgb(0, 0, 0)
+Constructed sheets: rgb(0, 0, 60), keeps few sheets: true
+Without it: rgb(0, 0, 0)
+Adopted again: rgb(1, 2, 3)
+In the document: rgb(4, 5, 6), rgb(0, 0, 0)
+In the shadow tree: rgb(0, 0, 0), rgb(4, 5, 6)
+Back in the document: rgb(4, 5, 6), rgb(0, 0, 0)

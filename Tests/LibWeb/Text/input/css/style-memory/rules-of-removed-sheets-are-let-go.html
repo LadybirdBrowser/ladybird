@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<div id="target" class="target"></div>
+<div id="host"></div>
+<script>
+    function sheetText(index) {
+        let text = `.target { color: rgb(0, 0, ${index}); }\n`;
+        for (let i = 0; i < 500; ++i)
+            text += `.rule-${i} { padding: ${i}px ${index}px; }\n`;
+        return text;
+    }
+
+    function declarationBytes() {
+        target.offsetWidth;
+        return internals.styleMemoryReport().owners.sharedDeclarations;
+    }
+
+    const color = () => getComputedStyle(target).color;
+
+    async function measure(name, swap) {
+        await swap(1);
+        const bytesOfOneSheet = declarationBytes();
+        for (let index = 2; index <= 60; ++index) {
+            await swap(index);
+            target.offsetWidth;
+        }
+        println(`${name}: ${color()}, keeps few sheets: ${declarationBytes() < 20 * bytesOfOneSheet}`);
+    }
+
+    asyncTest(async done => {
+        let style;
+        await measure("Style elements whose sheet was edited", async index => {
+            style?.remove();
+            style = document.createElement("style");
+            style.textContent = sheetText(index);
+            document.head.append(style);
+            style.sheet.insertRule(`.edited-${index} { color: red; }`);
+        });
+        style.remove();
+        println(`Without it: ${color()}`);
+
+        await measure("Constructed sheets", async index => {
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(sheetText(index));
+            document.adoptedStyleSheets = [sheet];
+            if (index % 10 === 0) {
+                target.offsetWidth;
+                await internals.gcAsync();
+            }
+        });
+
+        // A sheet the page holds keeps applying however often it leaves and comes back, with the edits made meanwhile.
+        const held = document.adoptedStyleSheets[0];
+        document.adoptedStyleSheets = [];
+        println(`Without it: ${color()}`);
+        for (let index = 0; index < 20; ++index) {
+            const sheet = new CSSStyleSheet();
+            document.adoptedStyleSheets = [sheet];
+            target.offsetWidth;
+        }
+        document.adoptedStyleSheets = [];
+        await internals.gcAsync();
+        held.cssRules[0].style.color = "rgb(1, 2, 3)";
+        document.adoptedStyleSheets = [held];
+        println(`Adopted again: ${color()}`);
+        document.adoptedStyleSheets = [];
+
+        // An edited sheet keeps applying where its element moves to another scope and back.
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `<div class="target"></div>`;
+        const inner = root.firstChild;
+        const moving = document.createElement("style");
+        moving.title = "titled";
+        moving.textContent = ".target { color: rgb(4, 5, 6); }";
+        document.body.append(moving);
+        moving.sheet.insertRule(".edited { color: red; }");
+        println(`In the document: ${color()}, ${getComputedStyle(inner).color}`);
+        root.append(moving);
+        println(`In the shadow tree: ${color()}, ${getComputedStyle(inner).color}`);
+        document.body.append(moving);
+        println(`Back in the document: ${color()}, ${getComputedStyle(inner).color}`);
+        done();
+    });
+</script>
