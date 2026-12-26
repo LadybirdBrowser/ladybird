@@ -11,7 +11,6 @@
 #include <Compositor/BackingStoreFactory.h>
 #include <Compositor/CanvasHost.h>
 #include <Compositor/CompositorState.h>
-#include <Compositor/ConnectionFromPresentation.h>
 #include <Compositor/ConnectionFromWebContent.h>
 #include <Compositor/OpenGLContext.h>
 #include <Compositor/SkiaUtils.h>
@@ -27,6 +26,7 @@
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ExportFormat.h>
+#include <LibIPC/Encoder.h>
 #include <LibIPC/Message.h>
 #include <LibIPC/RawAttachment.h>
 #include <core/SkCanvas.h>
@@ -159,13 +159,6 @@ bool CompositorState::is_web_content_message_ready(WebContentClientId client_id,
         || RustFFI::compositor_core_has_prepared_web_content_message(m_core, client_id.value());
 }
 
-IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_presentation(PresentationId presentation_id, IPC::RawMessage& message)
-{
-    return message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-        RustFFI::compositor_core_handle_presentation_message(m_core, presentation_id.value(), raw_message, now_nanoseconds());
-    });
-}
-
 IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_control(IPC::RawMessage& message)
 {
     return message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
@@ -205,25 +198,6 @@ WebContentClientId CompositorState::register_web_content_client(ConnectionFromWe
 ConnectionFromWebContent* CompositorState::web_content_client_if_present(WebContentClientId client_id) const
 {
     return m_web_content_clients.get(client_id).value_or(nullptr);
-}
-
-ConnectionFromPresentation* CompositorState::presentation_if_present(PresentationId presentation_id) const
-{
-    return m_presentations_by_id.get(presentation_id).value_or(nullptr);
-}
-
-PresentationId CompositorState::register_presentation(ConnectionFromPresentation& presentation, RustFFI::FfiPresentationCapabilities const& capabilities)
-{
-    PresentationId presentation_id { m_next_presentation_id++ };
-    m_presentations_by_id.set(presentation_id, &presentation);
-    RustFFI::compositor_core_register_presentation(m_core, presentation_id.value(), &capabilities);
-    return presentation_id;
-}
-
-void CompositorState::unregister_presentation(ConnectionFromPresentation& presentation)
-{
-    RustFFI::compositor_core_unregister_presentation(m_core, presentation.presentation_id().value(), now_nanoseconds());
-    m_presentations_by_id.remove(presentation.presentation_id());
 }
 
 CompositorState::ContextOwnerCheckResult CompositorState::check_context_owner(Web::CompositorContextId context_id, WebContentClientId client)
@@ -398,18 +372,7 @@ void CompositorState::end_painting(void* painter)
     (void)adopt_own(*static_cast<SkiaPainter*>(painter));
 }
 
-namespace {
-
-// An image of a store that the Rust core holds until it publishes the store.
-struct SharedImageToPublish {
-    AK_ALLOC_WITH_KMALLOC;
-
-    Gfx::SharedImage image;
-};
-
-}
-
-bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore& new_store)
+bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore& new_store, Function<void(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>)> const& take_shared_image)
 {
     auto store_or_error = create_backing_store(kind, size, m_skia_backend_context);
     if (store_or_error.is_error()) {
@@ -418,6 +381,12 @@ bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI:
         return false;
     }
     auto store = store_or_error.release_value();
+    if (store.shared_image.has_value()) {
+        IPC::MessageBuffer encoded_image;
+        IPC::Encoder encoder { encoded_image };
+        MUST(encoder.encode(*store.shared_image));
+        take_shared_image(encoded_image.data(), IPC::release_raw_attachments(encoded_image.take_attachments()));
+    }
     new_store.surface = &store.surface.leak_ref();
     if (store.window_server_surface)
         new_store.window_server_surface = &store.window_server_surface.release_nonnull().leak_ref();
@@ -426,35 +395,7 @@ bool CompositorState::create_store(Web::CompositorContextId context_id, RustFFI:
         new_store.shared_image_buffer_is_in_use = [](void* buffer) { return shared_image_buffer_is_in_use(*static_cast<Gfx::SharedImageBuffer const*>(buffer)); };
         new_store.destroy_shared_image_buffer = [](void* buffer) { (void)adopt_own(*static_cast<Gfx::SharedImageBuffer*>(buffer)); };
     }
-    if (store.shared_image.has_value()) {
-        new_store.shared_image = make<SharedImageToPublish>(store.shared_image.release_value()).leak_ptr();
-        new_store.destroy_shared_image = [](void* image) { (void)adopt_own(*static_cast<SharedImageToPublish*>(image)); };
-    }
     return true;
-}
-
-void CompositorState::publish_stores(PresentationId presentation_id, Web::CompositorContextId context_id, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images)
-{
-    Vector<Gfx::SharedImage> shared_images;
-    shared_images.ensure_capacity(images.size());
-    for (auto* image : images) {
-        auto owned_image = adopt_own(*static_cast<SharedImageToPublish*>(image));
-        shared_images.unchecked_append(move(owned_image->image));
-    }
-    auto* presentation = presentation_if_present(presentation_id);
-    if (!presentation)
-        return;
-    Vector<i32> ids { bitmap_ids };
-    if (added)
-        presentation->async_did_add_backing_stores(context_id, move(ids), move(shared_images));
-    else
-        presentation->async_did_allocate_backing_stores(context_id, move(ids), move(shared_images));
-}
-
-void CompositorState::retire_published_stores(PresentationId presentation_id, Web::CompositorContextId context_id, ReadonlySpan<i32> bitmap_ids)
-{
-    if (auto* presentation = presentation_if_present(presentation_id))
-        presentation->async_did_retire_backing_stores(context_id, Vector<i32> { bitmap_ids });
 }
 
 bool CompositorState::take_registered_image_frames(Web::CompositorContextId context_id, ReadonlySpan<u64> image_frame_ids)
@@ -867,10 +808,6 @@ RustFFI::FfiCompositorCoreHost CompositorState::core_host(CompositorState& state
             auto buffer = IPC::adopt_encoded_message(bytes, attachments);
             if (auto* client = state_of(host).web_content_client_if_present(WebContentClientId { client_id }))
                 (void)client->post_message(buffer); },
-        .post_message_to_presentation = [](void* host, u64 presentation_id, ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments) {
-            auto buffer = IPC::adopt_encoded_message(bytes, attachments);
-            if (auto* presentation = state_of(host).presentation_if_present(PresentationId { presentation_id }))
-                (void)presentation->post_message(buffer); },
         .set_timer = [](void* host, u64 timer_number, i64 delay_nanoseconds) {
             auto& state = state_of(host);
             auto delay = AK::Duration::from_nanoseconds(delay_nanoseconds);
@@ -972,9 +909,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
                 skia_backend_context->flush_and_submit_without_waiting(); },
         .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::TargetState const* target_state, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), *target_state, resources, allows_lcd_text, gain_map_headroom); },
         .end_painting = [](void* painter) { end_painting(painter); },
-        .create_store = [](void* host, u64 context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore* new_store) { return state_of(host).create_store(Context { context_id }, kind, size, *new_store); },
-        .publish_stores = [](void* host, u64 presentation_id, u64 context_id, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images) { state_of(host).publish_stores(PresentationId { presentation_id }, Context { context_id }, added, bitmap_ids, images); },
-        .retire_published_stores = [](void* host, u64 presentation_id, u64 context_id, ReadonlySpan<i32> bitmap_ids) { state_of(host).retire_published_stores(PresentationId { presentation_id }, Context { context_id }, bitmap_ids); },
+        .create_store = [](void* host, u64 context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore* new_store, void* shared_image, void (*take_shared_image)(void*, ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>)) { return state_of(host).create_store(Context { context_id }, kind, size, *new_store, [&](auto bytes, auto attachments) { take_shared_image(shared_image, bytes, attachments); }); },
         .create_presentable_surface = [](void* host, Gfx::IntSize size, Gfx::PaintingSurface const* like, RustFFI::PixelRange pixel_range) -> PresentableSurface const* {
             auto surface = PresentableSurface::try_create(size, like ? like->skia_backend_context() : state_of(host).m_skia_backend_context, static_cast<Gfx::PixelRange>(pixel_range));
             if (surface.is_error())

@@ -9,7 +9,7 @@
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::ContextState;
-use crate::host::{ContextTimer, PendingFrame, PresentScheduling, WebContentClientId};
+use crate::host::{ContextTimer, PendingFrame, PresentScheduling, PresentationId, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
 use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment, PurgeableTiles};
@@ -909,7 +909,7 @@ impl CompositorCore {
             &environment,
             publication,
             gpu_sharing_allowed,
-            bound_presentation.map(|presentation| presentation.0),
+            bound_presentation,
         );
         if outcome != StoreResizeOutcome::Unchanged && held_previous_list {
             self.keep_only_drawn_resources_inner(context_id, true);
@@ -947,6 +947,7 @@ impl CompositorCore {
         let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
         if presenting.add_store_if_window_server_still_reads_every_released_store(
             &self.raster,
+            &self.host,
             context_id,
             publishing_presentation,
         ) {
@@ -955,9 +956,12 @@ impl CompositorCore {
     }
 
     /// The presentation that was given the stores of the context, where one shows its frames from them.
-    fn presentation_given_stores_of(context: &RefCell<ContextState>, presenting: &ContextPresenting) -> Option<u64> {
+    fn presentation_given_stores_of(
+        context: &RefCell<ContextState>,
+        presenting: &ContextPresenting,
+    ) -> Option<PresentationId> {
         let bound_presentation = context.borrow().bound_presentation()?;
-        (presenting.store_publication() == StorePublication::Published).then_some(bound_presentation.0)
+        (presenting.store_publication() == StorePublication::Published).then_some(bound_presentation)
     }
 
     pub(super) fn retire_idle_surplus_backing_stores(&self, context_id: CompositorContextId) {
@@ -968,7 +972,7 @@ impl CompositorCore {
         let mut presenting = presenting.borrow_mut();
         presenting.surplus_store_retirement_fired();
         let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
-        if presenting.retire_idle_surplus_stores(&self.raster, context_id, publishing_presentation) {
+        if presenting.retire_idle_surplus_stores(&self.host, context_id, publishing_presentation) {
             presenting.schedule_surplus_store_retirement(context_id, &self.host);
         }
     }
@@ -1034,7 +1038,8 @@ impl CompositorCore {
             self.cancel_pending_async_presents_for_context(id);
             let mut presenting = presenting.borrow_mut();
             let publishing_presentation = Self::presentation_given_stores_of(context, &presenting);
-            keeps_purgeable_tiles |= presenting.start_over(&self.raster, id, publishing_presentation, purgeable_tiles);
+            keeps_purgeable_tiles |=
+                presenting.start_over(&self.raster, &self.host, id, publishing_presentation, purgeable_tiles);
             drop(presenting);
             self.keep_only_drawn_resources_inner(id, true);
         }

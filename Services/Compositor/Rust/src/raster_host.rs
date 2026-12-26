@@ -8,7 +8,7 @@
 //! stores of each context, the surfaces the window server shows, the media that live content comes from, GPU
 //! submission, and the display ticks. None of these calls comes back into the core before it returns.
 
-use crate::backing_stores::{FfiNewStore, NewStore, Publication, SharedImageToPublish, StoreKind};
+use crate::backing_stores::{FfiNewStore, NewStore, StoreKind};
 use crate::canvas_2d_contexts::Canvas2DContexts;
 use crate::canvas_surfaces::CanvasSurfaces;
 use crate::core::video_sinks::VideoSinks;
@@ -30,10 +30,13 @@ use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
 use libcompositing_rust::host::FfiRasterPainter;
-use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
+use libcompositing_rust::ipc_types::{
+    Core_AnonymousBuffer, Gfx_AlphaType, Gfx_SharedImage, Web_Bindings_PredefinedColorSpace,
+};
 use libcompositing_rust::webgl::ImageSource;
 use libcore_rust::anonymous_buffer::{WritableSharedMemoryMapping, into_raw_shared_memory_handle};
 use libgfx_rust::{Color, IntPoint, IntRect, IntSize};
+use libipc_rust::cpp_connection::RawAttachment;
 use libmedia_rust::video_frame::VideoFrame;
 use std::cell::{RefCell, RefMut};
 use std::collections::HashMap;
@@ -246,13 +249,17 @@ pub struct FfiRasterHost {
     pub end_painting: unsafe extern "C" fn(*mut c_void),
 
     /// Makes a store of the context, writing what it made. Answers false where none could be made.
-    /// Arguments: the context, the kind and size of the store, and where the store is written.
-    pub create_store: unsafe extern "C" fn(*mut c_void, u64, StoreKind, IntSize, *mut FfiNewStore) -> bool,
-    /// Arguments: the presentation, the context, whether the stores were added to those it has rather than replacing
-    /// them, and the stores with their images, which it takes over.
-    pub publish_stores: unsafe extern "C" fn(*mut c_void, u64, u64, bool, ak::Span<'_, i32>, ak::Span<'_, *mut c_void>),
-    /// Arguments: the presentation, the context, and the stores that it no longer has.
-    pub retire_published_stores: unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, i32>),
+    /// Arguments: the context, the kind and size of the store, where the store is written, and what the function given
+    /// takes the image of the store with, encoded, if the presentation imports the store.
+    pub create_store: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        StoreKind,
+        IntSize,
+        *mut FfiNewStore,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
+    ) -> bool,
 
     /// A new surface of the size, made like the one given, or for the GPU the compositor renders with where none is
     /// given, with one reference that the caller takes over, or null where none could be made.
@@ -740,45 +747,42 @@ impl RasterHost {
     }
 
     pub fn create_store(&self, context_id: CompositorContextId, kind: StoreKind, size: IntSize) -> Option<NewStore> {
+        unsafe extern "C" fn take_shared_image(
+            shared_image: *mut c_void,
+            bytes: ak::Span<'_, u8>,
+            attachments: ak::Span<'_, RawAttachment>,
+        ) {
+            // SAFETY: The host passes on the image below, and hands over each attachment.
+            let (shared_image, attachments) = unsafe {
+                (
+                    &mut *shared_image.cast::<Option<Gfx_SharedImage>>(),
+                    RawAttachment::take_all(attachments.as_slice()),
+                )
+            };
+            *shared_image = Some(Gfx_SharedImage {
+                bytes: bytes.as_slice().to_vec(),
+                attachments,
+            });
+        }
         let mut store = FfiNewStore::default();
-        // SAFETY: The host outlives this, and writes the store it made.
-        if !unsafe { (self.0.create_store)(self.host(), context_id.0, kind, size, &raw mut store) } {
+        let mut shared_image: Option<Gfx_SharedImage> = None;
+        // SAFETY: The host outlives this, writes the store it made, and calls back during the call.
+        let is_made = unsafe {
+            (self.0.create_store)(
+                self.host(),
+                context_id.0,
+                kind,
+                size,
+                &raw mut store,
+                (&raw mut shared_image).cast(),
+                take_shared_image,
+            )
+        };
+        if !is_made {
             return None;
         }
         // SAFETY: The host handed the store over.
-        unsafe { NewStore::adopt(store) }
-    }
-
-    pub fn publish_stores(
-        &self,
-        presentation_id: u64,
-        context_id: CompositorContextId,
-        added: bool,
-        publication: Publication,
-    ) {
-        let shared_images: Vec<*mut c_void> = publication
-            .shared_images
-            .into_iter()
-            .map(SharedImageToPublish::into_raw)
-            .collect();
-        // SAFETY: The host outlives this, and takes the images over.
-        unsafe {
-            (self.0.publish_stores)(
-                self.host(),
-                presentation_id,
-                context_id.0,
-                added,
-                ak::Span::new(&publication.bitmap_ids),
-                ak::Span::new(&shared_images),
-            );
-        }
-    }
-
-    pub fn retire_published_stores(&self, presentation_id: u64, context_id: CompositorContextId, bitmap_ids: &[i32]) {
-        // SAFETY: The host outlives this.
-        unsafe {
-            (self.0.retire_published_stores)(self.host(), presentation_id, context_id.0, ak::Span::new(bitmap_ids));
-        }
+        unsafe { NewStore::adopt(store, shared_image) }
     }
 
     pub fn create_presentable_surface(

@@ -16,7 +16,7 @@ endpoint CompositorControlServer
     [RustReceiver] connect_render_clock(i32 web_content_connection_id, IPC::ChannelEnd<RenderClockServerEndpoint> client) =|
     connect_video_presentation(i32 web_content_connection_id, IPC::ChannelEnd<VideoPresentationClientEndpoint> end) =|
     // Synchronous, so that the browser finds out as it launches the Compositor if that one ends before it is up.
-    create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) => (u64 presentation_id)
+    [RustReceiver] create_presentation_connection(IPC::ChannelEnd<CompositorPresentationServerEndpoint> client, bool synthesizes_scroll_momentum, bool scrolls_elastically) => (u64 presentation_id)
     [RustReceiver] bind_presentation(Web::CompositorContextId context_id, u64 presentation_id) => ()
     // The host handle's kind is None where the presentation has no remote layers.
     [RustReceiver] create_remote_layer(u64 presentation_id, u64 remote_layer_id) => (Compositing::RemoteLayerHostHandle host_handle)

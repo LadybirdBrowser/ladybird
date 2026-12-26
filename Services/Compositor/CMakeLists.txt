@@ -10,7 +10,6 @@ set(SOURCES
     FontSkia.cpp
     GainMapSkia.cpp
     ConnectionFromClient.cpp
-    ConnectionFromPresentation.cpp
     ConnectionFromWebContent.cpp
     OpenGLContext.cpp
     PaintingSurface.cpp
@@ -26,8 +25,6 @@ set(SOURCES
 set(GENERATED_SOURCES
     CompositorControlClientEndpoint.h
     CompositorControlServerEndpoint.h
-    CompositorPresentationClientEndpoint.h
-    CompositorPresentationServerEndpoint.h
     CompositorWebContentClientEndpoint.h
     CompositorWebContentServerEndpoint.h
 )

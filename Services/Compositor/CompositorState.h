@@ -39,7 +39,6 @@ class VideoPresentationClientEndpoint;
 namespace Compositor {
 
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, WebContentClientId);
-AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, PresentationId);
 
 class CompositorState final : public RefCounted<CompositorState> {
 public:
@@ -48,9 +47,6 @@ public:
 
     using ContextOwnerCheckResult = RustFFI::ContextOwnerCheckResult;
 
-    // Each root context presents to the presentation it is bound to. Unbound contexts keep rendering, but publish nothing.
-    PresentationId register_presentation(ConnectionFromPresentation&, RustFFI::FfiPresentationCapabilities const&);
-    void unregister_presentation(ConnectionFromPresentation&);
     WebContentClientId register_web_content_client(ConnectionFromWebContent&);
     ContextOwnerCheckResult check_context_owner(Web::CompositorContextId, WebContentClientId);
     void destroy_contexts_for_web_content_client(ConnectionFromWebContent&);
@@ -78,13 +74,12 @@ public:
     // Answers false for an image with pixels of another one.
     [[nodiscard]] bool register_still_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
     void unregister_encoded_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
-    // The messages of WebContent and of a presentation that the scroll and input logic takes undecoded.
+    // The messages of WebContent that the scroll and input logic takes undecoded.
     IPC::RawMessage::OutcomeInRust handle_message_from_web_content(WebContentClientId, IPC::RawMessage&);
     // Hands a message that is prepared on another thread over to that thread as it arrives, payload and all.
     void prepare_message_from_web_content(WebContentClientId, IPC::RawMessage&);
     // Whether the next message of the client can be handled yet: one prepared on another thread can once that is done.
     bool is_web_content_message_ready(WebContentClientId, i32 message_id) const;
-    IPC::RawMessage::OutcomeInRust handle_message_from_presentation(PresentationId, IPC::RawMessage&);
     IPC::RawMessage::OutcomeInRust handle_message_from_control(IPC::RawMessage&);
     void did_refresh_display(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval);
     void set_context_visibility(Web::CompositorContextId, Compositing::ContextVisibility);
@@ -118,7 +113,6 @@ private:
 
     PresentedContext* presented_context_if_present(Web::CompositorContextId);
     PresentedContext& presented_context(Web::CompositorContextId);
-    ConnectionFromPresentation* presentation_if_present(PresentationId) const;
 
     // The entry points of the hosts, which the logic in Rust talks to the process, paints and presents through. None of
     // them calls back into that logic.
@@ -127,9 +121,7 @@ private:
     // Makes the painter of a painting, which lives until the painting ends.
     Compositing::RustFFI::FfiRasterPainter begin_painting(Web::CompositorContextId, Gfx::PaintingSurface&, RustFFI::TargetState const&, RustFFI::PaintingResources, bool allows_lcd_text, float gain_map_headroom);
     static void end_painting(void* painter);
-    bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&);
-    void publish_stores(PresentationId, Web::CompositorContextId, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images);
-    void retire_published_stores(PresentationId, Web::CompositorContextId, ReadonlySpan<i32> bitmap_ids);
+    bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&, Function<void(ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>)> const& take_shared_image);
     bool take_registered_image_frames(Web::CompositorContextId, ReadonlySpan<u64> image_frame_ids);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
     bool context_holds_fonts(Web::CompositorContextId, ReadonlySpan<u64> font_ids);
@@ -188,9 +180,6 @@ private:
 #ifdef USE_DIRECTX
     OwnPtr<Direct3DCompletionFence> m_gpu_completion_fence;
 #endif
-
-    u64 m_next_presentation_id { 1 };
-    HashMap<PresentationId, ConnectionFromPresentation*> m_presentations_by_id;
 
     RefPtr<Compositing::RegisteredImageFrame> registered_image_frame_of(WebContentClientId, Compositing::ImageFrameResourceId) const;
 

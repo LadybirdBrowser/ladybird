@@ -12,7 +12,9 @@ use crate::hosted_connection::HostedConnection;
 use crate::overlays::{OverlayLabel, OverlayLabelShaper};
 use ak::time::Duration;
 use libcompositing_rust::display_list::commands::CompositorContextId;
-use libcompositing_rust::ipc_types::{render_clock_client, render_clock_server};
+use libcompositing_rust::ipc_types::{
+    compositor_presentation_client, compositor_presentation_server, render_clock_client, render_clock_server,
+};
 use libgfx_rust::IntRect;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::RawAttachment;
@@ -188,8 +190,6 @@ pub struct FfiCompositorCoreHost {
     pub host: *mut c_void,
     pub post_message_to_web_content:
         unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
-    pub post_message_to_presentation:
-        unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>),
     /// Arguments: the number of the timer, and the delay in nanoseconds. Setting a timer again replaces its delay, and
     /// a timer that fires calls `compositor_core_timer_fired` with its number.
     pub set_timer: unsafe extern "C" fn(*mut c_void, u64, i64),
@@ -228,18 +228,21 @@ pub struct FfiCompositorCoreHost {
     ),
 }
 
-type PostEncodedMessage = unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, ak::Span<'_, RawAttachment>);
-
 pub struct Host {
     ffi: FfiCompositorCoreHost,
     display_tick_requests: RefCell<Vec<CompositorContextId>>,
     timer_numbers: RefCell<TimerNumbers>,
     render_clocks: RefCell<HashMap<WebContentClientId, Rc<RenderClockConnection>>>,
+    presentations: RefCell<HashMap<PresentationId, Rc<PresentationConnection>>>,
 }
 
 /// The end of the render clock channel of a WebContent process, which delivers display ticks to the render clock thread of the
 /// process without passing through its main thread.
 type RenderClockConnection = HostedConnection<render_clock_server::Endpoint, render_clock_client::Endpoint>;
+
+/// Carries the frames of the contexts bound to a presentation, the release of their buffers and the input to them.
+type PresentationConnection =
+    HostedConnection<compositor_presentation_server::Endpoint, compositor_presentation_client::Endpoint>;
 
 impl Host {
     /// # Safety
@@ -251,28 +254,25 @@ impl Host {
             display_tick_requests: RefCell::new(Vec::new()),
             timer_numbers: RefCell::default(),
             render_clocks: RefCell::default(),
+            presentations: RefCell::default(),
         }
     }
 
-    fn post<M: EndpointMessage>(&self, post_encoded_message: PostEncodedMessage, receiver_id: u64, message: M) {
+    /// A message for a client that is gone is dropped.
+    pub fn post_to_web_content<M: EndpointMessage>(&self, client_id: WebContentClientId, message: M) {
         let (bytes, attachments) = message
             .encode_message()
             .expect("a message of the compositor fits an IPC message");
         let raw_attachments: Vec<RawAttachment> = attachments.into_iter().map(RawAttachment::from_attachment).collect();
         // SAFETY: The host outlives this, copies the bytes and takes every attachment over.
         unsafe {
-            post_encoded_message(
+            (self.ffi.post_message_to_web_content)(
                 self.ffi.host,
-                receiver_id,
+                client_id.0,
                 ak::Span::new(&bytes),
                 ak::Span::new(&raw_attachments),
             );
         }
-    }
-
-    /// A message for a client that is gone is dropped.
-    pub fn post_to_web_content<M: EndpointMessage>(&self, client_id: WebContentClientId, message: M) {
-        self.post(self.ffi.post_message_to_web_content, client_id.0, message);
     }
 
     /// A client without a render clock channel hears nothing.
@@ -299,8 +299,22 @@ impl Host {
     }
 
     /// A message for a presentation that is gone is dropped.
-    pub fn post_to_presentation<M: EndpointMessage>(&self, presentation_id: PresentationId, message: M) {
-        self.post(self.ffi.post_message_to_presentation, presentation_id.0, message);
+    pub fn post_to_presentation<M: EndpointMessage<Endpoint = compositor_presentation_client::Endpoint>>(
+        &self,
+        presentation_id: PresentationId,
+        message: M,
+    ) {
+        if let Some(presentation) = self.presentations.borrow().get(&presentation_id) {
+            presentation.post(message);
+        }
+    }
+
+    pub fn add_presentation(&self, presentation_id: PresentationId, connection: Rc<PresentationConnection>) {
+        self.presentations.borrow_mut().insert(presentation_id, connection);
+    }
+
+    pub fn forget_presentation(&self, presentation_id: PresentationId) {
+        self.presentations.borrow_mut().remove(&presentation_id);
     }
 
     /// Display ticks reach a context whose scroll and input logic says it needs animation frames, while it is visible.

@@ -66,6 +66,7 @@ pub struct CompositorCore {
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
     presentations: RefCell<HashMap<PresentationId, PresentationCapabilities>>,
+    last_presentation_id: Cell<u64>,
     async_presents: RefCell<Vec<PendingAsyncPresent>>,
     root_context_hidden_last: Cell<Option<CompositorContextId>>,
     root_context_replaced_last: Cell<Option<CompositorContextId>>,
@@ -209,6 +210,7 @@ impl CompositorCore {
             contexts: HashMap::new(),
             presenting: HashMap::new(),
             presentations: RefCell::new(HashMap::new()),
+            last_presentation_id: Cell::new(0),
             async_presents: RefCell::new(Vec::new()),
             root_context_hidden_last: Cell::new(None),
             root_context_replaced_last: Cell::new(None),
@@ -461,6 +463,7 @@ impl CompositorCore {
             self.unbind_presentation_inner(context_id, now);
         }
         self.presentations.borrow_mut().remove(&presentation_id);
+        self.host.forget_presentation(presentation_id);
         self.finish_entry(now);
     }
 

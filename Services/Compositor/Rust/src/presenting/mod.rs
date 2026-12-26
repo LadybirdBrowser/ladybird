@@ -20,7 +20,7 @@ use crate::backing_stores::{AllocationOutcome, BackingStores, Publication, Store
 use crate::context_scene::ContextScene;
 use crate::core::messages::display_list_timing_enabled;
 use crate::frame_inputs::FrameInputs;
-use crate::host::{ContextTimer, Host, PendingFrame, WebContentClientId};
+use crate::host::{ContextTimer, Host, PendingFrame, PresentationId, WebContentClientId};
 use crate::layer_plan::{LayerPlan, LayerPlanForFrame, PendingLayerPlan, StackPreparationTask};
 use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::remote_layers::LayerOfContext;
@@ -41,6 +41,9 @@ use libcompositing_rust::display_list::replay::{
 };
 use libcompositing_rust::host::{FfiRaster, FfiRasterPainter};
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
+use libcompositing_rust::ipc_types::compositor_presentation_client::messages::{
+    DidAddBackingStores, DidAllocateBackingStores, DidRetireBackingStores,
+};
 use libcompositing_rust::scrolling::DisplayList;
 use libgfx_rust::{
     AffineTransform, Color, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntPoint, IntRect, IntSize,
@@ -484,7 +487,7 @@ impl ContextPresenting {
         env: &PresentingEnvironment<'_>,
         publication: StorePublication,
         gpu_sharing_allowed: bool,
-        presentation_id: Option<u64>,
+        presentation_id: Option<PresentationId>,
     ) -> StoreResizeOutcome {
         if !self.presents_to_client || self.backing_stores.is_rendering() {
             return StoreResizeOutcome::Unchanged;
@@ -507,8 +510,14 @@ impl ContextPresenting {
                 AllocationOutcome::ForViewer(stores) => {
                     if publication == StorePublication::Published {
                         let presentation_id = presentation_id.expect("published stores have a presentation");
-                        env.raster
-                            .publish_stores(presentation_id, env.context_id, false, stores);
+                        env.host.post_to_presentation(
+                            presentation_id,
+                            DidAllocateBackingStores {
+                                context_id: env.context_id,
+                                bitmap_ids: stores.bitmap_ids,
+                                backing_stores: stores.shared_images,
+                            },
+                        );
                     }
                     StoreResizeOutcome::ReallocatedForViewer
                 }
@@ -574,28 +583,35 @@ impl ContextPresenting {
     }
 
     fn publish_added_stores(
-        raster: &RasterHost,
+        host: &Host,
         context_id: CompositorContextId,
-        presentation_id: Option<u64>,
+        presentation_id: Option<PresentationId>,
         stores: Publication,
     ) {
         if let Some(presentation_id) = presentation_id
             && !stores.bitmap_ids.is_empty()
         {
-            raster.publish_stores(presentation_id, context_id, true, stores);
+            host.post_to_presentation(
+                presentation_id,
+                DidAddBackingStores {
+                    context_id,
+                    bitmap_ids: stores.bitmap_ids,
+                    backing_stores: stores.shared_images,
+                },
+            );
         }
     }
 
     fn report_retired_stores(
-        raster: &RasterHost,
+        host: &Host,
         context_id: CompositorContextId,
-        presentation_id: Option<u64>,
-        bitmap_ids: &[i32],
+        presentation_id: Option<PresentationId>,
+        bitmap_ids: Vec<i32>,
     ) {
         if let Some(presentation_id) = presentation_id
             && !bitmap_ids.is_empty()
         {
-            raster.retire_published_stores(presentation_id, context_id, bitmap_ids);
+            host.post_to_presentation(presentation_id, DidRetireBackingStores { context_id, bitmap_ids });
         }
     }
 
@@ -603,8 +619,9 @@ impl ContextPresenting {
     pub fn add_store_if_window_server_still_reads_every_released_store(
         &mut self,
         raster: &RasterHost,
+        host: &Host,
         context_id: CompositorContextId,
-        publishing_presentation: Option<u64>,
+        publishing_presentation: Option<PresentationId>,
     ) -> bool {
         let Some(stores) = self
             .backing_stores
@@ -614,19 +631,19 @@ impl ContextPresenting {
         else {
             return false;
         };
-        Self::publish_added_stores(raster, context_id, publishing_presentation, stores);
+        Self::publish_added_stores(host, context_id, publishing_presentation, stores);
         true
     }
 
     /// Answers whether surplus stores are left.
     pub fn retire_idle_surplus_stores(
         &mut self,
-        raster: &RasterHost,
+        host: &Host,
         context_id: CompositorContextId,
-        publishing_presentation: Option<u64>,
+        publishing_presentation: Option<PresentationId>,
     ) -> bool {
         let retired_bitmap_ids = self.backing_stores.retire_idle_surplus_stores();
-        Self::report_retired_stores(raster, context_id, publishing_presentation, &retired_bitmap_ids);
+        Self::report_retired_stores(host, context_id, publishing_presentation, retired_bitmap_ids);
         self.backing_stores.has_surplus_stores()
     }
 
@@ -653,12 +670,13 @@ impl ContextPresenting {
     pub fn start_over(
         &mut self,
         raster: &RasterHost,
+        host: &Host,
         context_id: CompositorContextId,
-        publishing_presentation: Option<u64>,
+        publishing_presentation: Option<PresentationId>,
         purgeable_tiles: PurgeableTiles,
     ) -> bool {
         let retired_bitmap_ids = self.backing_stores.retire_every_store();
-        Self::report_retired_stores(raster, context_id, publishing_presentation, &retired_bitmap_ids);
+        Self::report_retired_stores(host, context_id, publishing_presentation, retired_bitmap_ids);
         raster.forget_images(context_id);
         self.layers.discard_pending_stack();
         let keeps_tiles = purgeable_tiles == PurgeableTiles::Keep && self.layers.tiles.let_system_purge_surfaces();

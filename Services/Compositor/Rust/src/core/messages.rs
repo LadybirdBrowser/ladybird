@@ -7,6 +7,7 @@
 //! The stubs of the messages of WebContent and of a presentation that reach the scroll and input logic: what their
 //! sender may ask for, and the answer a synchronous one gets.
 
+use super::presenting::PresentationCapabilities;
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
@@ -33,9 +34,10 @@ use libcompositing_rust::display_list::replay::{
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, AwaitSynchronizedResizeFrameResponse, BeginSynchronizedResize, BindPresentation,
     BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock,
-    CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer, SetContextPresentsFromCpuMemory,
-    SetContextScalesFramesToFit, SetDisplayMetadata, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays,
-    SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse,
+    CreatePresentationConnection, CreatePresentationConnectionResponse, CreateRemoteLayer, CreateRemoteLayerResponse,
+    DestroyRemoteLayer, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetDisplayMetadata,
+    SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange,
+    ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -1421,7 +1423,11 @@ impl MessagesFromPresentation<'_> {
     }
 }
 
-impl compositor_presentation_server::Stub for MessagesFromPresentation<'_> {
+impl compositor_presentation_server::Handler for MessagesFromPresentation<'_> {
+    fn peer_disconnected(&mut self) {
+        self.core.unregister_presentation(self.presentation_id, self.now);
+    }
+
     fn handle_and_dispatch_key_event(&mut self, message: HandleAndDispatchKeyEvent) -> Result<(), Misbehavior> {
         if !is_valid_key_event(&message.event) {
             return Err(Misbehavior("Invalid key event"));
@@ -1506,6 +1512,21 @@ pub struct MessagesFromControl<'a> {
 }
 
 impl compositor_control_server::Stub for MessagesFromControl<'_> {
+    fn create_presentation_connection(
+        &mut self,
+        message: CreatePresentationConnection,
+    ) -> Result<CreatePresentationConnectionResponse, Misbehavior> {
+        let capabilities = PresentationCapabilities {
+            synthesizes_scroll_momentum: message.synthesizes_scroll_momentum,
+            scrolls_elastically: message.scrolls_elastically,
+            ..Default::default()
+        };
+        let presentation_id = self.core.create_presentation_connection(message.client, capabilities);
+        Ok(CreatePresentationConnectionResponse {
+            presentation_id: presentation_id.0,
+        })
+    }
+
     fn connect_render_clock(&mut self, message: ConnectRenderClock) -> Result<(), Misbehavior> {
         let client = WebContentClientId(message.web_content_connection_id as u64);
         self.core.connect_render_clock(client, message.client);
