@@ -7,8 +7,8 @@
 //! Memory forwarding and dead-store elimination over proven locations.
 
 use super::effects::{
-    AliasResult, EffectDefinition, LocationKey, MemoryAccessLocations, MemoryLocation, alias,
-    instruction_memory_locations, location_key,
+    AliasResult, EffectDefinition, EffectDomain, LocationKey, MemoryAccessLocations, MemoryLocation, alias,
+    instruction_memory_locations, location_key, terminator_effect,
 };
 use super::optimize::{InstructionOrder, rebuild_instruction_arena, rewrite_function_uses, rewrite_values};
 use super::pass::AnalysisManager;
@@ -17,7 +17,7 @@ use crate::hash::{HashMap, HashSet};
 
 pub(super) fn run(function: &mut Function, analyses: &mut AnalysisManager) -> bool {
     let analysis = analyses.get(function);
-    let memory = analysis.effects.domain(super::effects::EffectDomain::Memory);
+    let memory = analysis.effects.domain(EffectDomain::Memory);
     let mut replacements = HashMap::default();
     let mut eliminated = HashSet::default();
     // Loads still worth reusing, grouped by what they would have to have in
@@ -190,6 +190,10 @@ fn memory_unchanged_between(
             return false;
         };
         block = *predecessor;
+        // NB: A checked operation at the end of a block names no location, so any write of it may be to this one.
+        if terminator_effect(function.blocks[block.0].terminator.as_ref(), EffectDomain::Memory).writes() {
+            return false;
+        }
         if block == load_block {
             let start = analysis.instruction_layout.position(load) + 1;
             return untouched(&function.blocks[block.0].instructions[start..]);
@@ -264,8 +268,8 @@ fn simple_store<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::intrinsic::{MemoryOperation, MemoryWidth};
-    use crate::ssa::{BlockId, BlockLayout, Constant, Effects, MemoryEffect, Terminator};
+    use crate::intrinsic::{CheckedIntegerOperation, MemoryOperation, MemoryWidth};
+    use crate::ssa::{BlockId, BlockLayout, Constant, Edge, Effects, MemoryEffect, Terminator};
     use crate::types::Type;
 
     fn address(function: &mut Function, base: ValueId, offset: i64) -> ValueId {
@@ -400,6 +404,39 @@ mod tests {
             panic!("expected a return")
         };
         assert_eq!(values, &[first]);
+    }
+
+    #[test]
+    fn preserves_loads_across_checked_operations_that_write() {
+        let mut function = Function::new("checked-write", vec![Type::U64], vec![Type::U64, Type::U64]);
+        let success = function.create_empty_block("success", BlockLayout::Hot);
+        let failure = function.create_empty_block("failure", BlockLayout::Cold);
+        let base = function.parameter(0);
+        let location = address(&mut function, base, 0);
+        let first = load(&mut function, location);
+        function.set_checked_operation(
+            function.entry,
+            Intrinsic::CheckedInteger(CheckedIntegerOperation::Negate),
+            Vec::new(),
+            Vec::new(),
+            Effects {
+                memory: MemoryEffect::Write,
+                ..Effects::PURE
+            },
+            success,
+            Vec::new(),
+            Edge::new(failure),
+        );
+        let second = load_in(&mut function, success, location);
+        function.set_terminator(success, Terminator::Return(vec![first, second]));
+        function.set_terminator(failure, Terminator::Unreachable);
+
+        optimize(&mut function);
+
+        let Terminator::Return(values) = function.blocks[success.0].terminator.as_ref().unwrap() else {
+            panic!("expected a return")
+        };
+        assert_eq!(values, &[first, second]);
     }
 
     #[test]
