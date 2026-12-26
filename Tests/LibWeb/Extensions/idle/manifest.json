@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Idle monitor",
+    "version": "1.0",
+    "permissions": ["idle"],
+    "web_accessible_resources": ["page.html", "page.js"]
+}
