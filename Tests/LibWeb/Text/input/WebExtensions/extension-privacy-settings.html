@@ -65,6 +65,17 @@
         await ask("first", "get");
         println(`off again: ${speculates()}`);
 
+        // An invalid scope or extra argument must not change the regular setting.
+        await ask("first", "get without details");
+        await ask("first", "get bad incognito");
+        await ask("first", "set misspelled scope");
+        await ask("first", "set without value");
+        await ask("first", "clear bad scope");
+        await ask("first", "clear extra argument");
+        await ask("first", "clear without details");
+        await ask("first", "get");
+        await ask("first", "changes");
+
         await ask("first", "set private scope");
         await ask("first", "set number");
         await ask("first", "webRTC default");
