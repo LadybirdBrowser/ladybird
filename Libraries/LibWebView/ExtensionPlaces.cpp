@@ -263,11 +263,49 @@ static JsonObject top_site_json(ExtensionHistoryPage const& page)
     return object;
 }
 
+static auto history_change_callback(Request request, Function<void(ExtensionAPIReply)> on_success = {})
+{
+    return [request = move(request), on_success = move(on_success)](IPC::ReplyOr<bool> success) mutable {
+        request.did_receive_reply();
+        if (success.is_error() || !success.value())
+            return request.reply("Could not change history"_string, {});
+        if (on_success)
+            return on_success(move(request.reply));
+        request.reply({}, "null"_string);
+    };
+}
+
+void clear_history(Extension const& extension, ExtensionAPIReply reply, Function<void(ExtensionAPIReply)> on_success)
+{
+    if (s_pending_counts->get(extension.id()).value_or(0) >= max_pending_requests_per_extension)
+        return reply("Too many pending history requests"_string, {});
+    ++s_pending_counts->ensure(extension.id());
+    auto done = history_change_callback({ move(reply), extension.id() }, move(on_success));
+    if (s_ui->clear_history) {
+        s_ui->clear_history(move(done));
+    } else if (is_test_mode()) {
+        auto success = history_store_for_testing().remove_entries_accessed_since(UnixDateTime::earliest());
+        if (success)
+            history_pages_removed(true, {});
+        done(success);
+    } else {
+        done(IPC::ReplyError::PeerDisconnected);
+    }
+}
+
 void handle_request(Extension const& extension, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String const& error) {
         reply(error, {});
     };
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/deleteAll
+    if (namespace_name == "history"sv && function_name == "deleteAll"sv) {
+        if (!extension.has_api_permission("history"sv))
+            return reject("The extension does not have the history permission"_string);
+        if (arguments_json != "[]"sv)
+            return reject("Expected no arguments"_string);
+        return clear_history(extension, move(reply));
+    }
     if (s_pending_counts->get(extension.id()).value_or(0) >= max_pending_requests_per_extension) {
         reject(MUST(String::formatted("Too many calls of the {} API wait for their answer", namespace_name)));
         return;
@@ -390,38 +428,11 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             done(IPC::ReplyError::PeerDisconnected);
         return;
     }
-    auto begin_history_change = [&] {
-        return [request = begin()](IPC::ReplyOr<bool> success) {
-            request.did_receive_reply();
-            if (success.is_error() || !success.value())
-                return request.reply("Could not change history"_string, {});
-            request.reply({}, "null"_string);
-        };
-    };
-    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/deleteAll
-    if (namespace_name == "history"sv && function_name == "deleteAll"sv) {
-        if (!extension.has_api_permission("history"sv))
-            return reject("The extension does not have the history permission"_string);
-        if (arguments_json != "[]"sv)
-            return reject("Expected no arguments"_string);
-        auto done = begin_history_change();
-        if (s_ui->clear_history) {
-            s_ui->clear_history(move(done));
-        } else if (is_test_mode()) {
-            auto success = history_store_for_testing().remove_entries_accessed_since(UnixDateTime::earliest());
-            if (success)
-                history_pages_removed(true, {});
-            done(success);
-        } else {
-            done(IPC::ReplyError::PeerDisconnected);
-        }
-        return;
-    }
     if (namespace_name == "history"sv && function_name == "deleteUrl"sv) {
         auto url = history_url_to_remove(extension, arguments_json);
         if (url.is_error())
             return reject(url.release_error());
-        auto done = begin_history_change();
+        auto done = history_change_callback(begin());
         if (s_ui->remove_history_entry)
             s_ui->remove_history_entry(url.value(), move(done));
         else if (is_test_mode())
@@ -434,7 +445,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         auto visit = extension.history_visit(arguments_json);
         if (visit.is_error())
             return reject(visit.release_error());
-        auto done = begin_history_change();
+        auto done = history_change_callback(begin());
         if (s_ui->add_history_visit)
             s_ui->add_history_visit(visit.value(), move(done));
         else if (is_test_mode())

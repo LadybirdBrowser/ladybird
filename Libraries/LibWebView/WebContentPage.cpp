@@ -2034,17 +2034,24 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         break;
     case ExtensionAPIAnswer::Kind::RemoveBrowsingData: {
         auto removal = MUST(JsonValue::from_string(answer.value));
-        auto const& data = removal.as_object();
-        if (data.get_bool("cookies"sv).value())
-            ExtensionCookies::clear(*extension, data);
-        using Delete = Application::ClearBrowsingDataOptions::Delete;
-        Application::ClearBrowsingDataOptions options {
-            .since = UnixDateTime::from_milliseconds_since_epoch(data.get_i64("since"sv).value()),
-            .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
-            .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
-            .include_private_data = extension->may_run_in(IsPrivate::Yes),
+        bool clear_history = removal.as_object().get_bool("history"sv).value();
+        auto clear_data = [extension, removal = move(removal)](ExtensionAPIReply reply) {
+            auto const& data = removal.as_object();
+            if (data.get_bool("cookies"sv).value())
+                ExtensionCookies::clear(*extension, data);
+            using Delete = Application::ClearBrowsingDataOptions::Delete;
+            Application::ClearBrowsingDataOptions options {
+                .since = UnixDateTime::from_milliseconds_since_epoch(data.get_i64("since"sv).value()),
+                .delete_cached_files = data.get_bool("cache"sv).value() ? Delete::Yes : Delete::No,
+                .delete_download_history = data.get_bool("downloads"sv).value() ? Delete::Yes : Delete::No,
+                .include_private_data = extension->may_run_in(IsPrivate::Yes),
+            };
+            Application::the().clear_browsing_data(options)->when_resolved([reply = move(reply)](Empty) { reply({}, {}); });
         };
-        Application::the().clear_browsing_data(options)->when_resolved([reply = move(reply)](Empty) { reply({}, {}); });
+        if (clear_history)
+            ExtensionPlaces::clear_history(*extension, move(reply), move(clear_data));
+        else
+            clear_data(move(reply));
         break;
     }
     case ExtensionAPIAnswer::Kind::Notification:

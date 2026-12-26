@@ -69,6 +69,10 @@ namespace WebView::ExtensionPlaces {
 
 void handle_request(Extension const&, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
 
+// Both history.deleteAll and browsingData.removeHistory clear the same visit history. The
+// latter can have more work to do after the UI has confirmed the deletion.
+void clear_history(Extension const&, ExtensionAPIReply, Function<void(ExtensionAPIReply)> on_success = {});
+
 struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Vector<ExtensionHistoryPage>>)>)> search_history;
     Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;

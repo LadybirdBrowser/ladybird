@@ -1,34 +1,30 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
 <script>
     // The extension clearing cookies has browsingData alone. A second extension with the cookies
     // and host permissions sees what remains, and hears about each removal.
     promiseTest(async () => {
         const { messages, nextMessage } = messageQueue();
         const reader = JSON.parse(await internals.loadTestExtension("cookies"));
-        const eraser = JSON.parse(await internals.loadTestExtension("browsing-data"));
-        const frame = async (extension, path) => {
-            const iframe = document.createElement("iframe");
-            iframe.src = `moz-extension://${extension.uuid}/${path}.html`;
-            document.body.appendChild(iframe);
-            await nextMessage(message => message.ready);
-            return iframe.contentWindow;
-        };
+        const eraser = await loadBrowsingDataExtension(nextMessage);
         try {
-            const observer = await frame(reader, "cookies-page");
-            const actor = await frame(eraser, "page");
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${reader.uuid}/cookies-page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
             const cookies = async (call, details) => {
                 const id = uniqueID();
-                observer.postMessage({ id, call, details, extra: [] }, "*");
+                frame.contentWindow.postMessage({ id, call, details, extra: [] }, "*");
                 const answer = await nextMessage(message => message.id === id);
                 if (answer.error) throw new Error(answer.error);
                 return answer.result;
             };
             const remove = async (options, expected = "resolved", selection) => {
-                const command = selection ? { call: "remove", args: [options, selection] } : { call: "removeCookies", args: [options] };
-                actor.postMessage(command, "*");
-                const { result } = await nextMessage(message => message.result === "resolved" || message.result === "rejected");
+                const result = selection
+                    ? await eraser.remove("remove", options, selection)
+                    : await eraser.remove("removeCookies", options);
                 if (result !== expected) println(`unexpected ${result}, expected ${expected}`);
             };
             const domain = `data-${uniqueID()}.shared.localhost`;

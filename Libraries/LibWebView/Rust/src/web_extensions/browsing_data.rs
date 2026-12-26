@@ -19,12 +19,13 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
         return Err("Expected browsing data removal options and types".to_owned());
     };
     for (name, value) in selected {
-        if !matches!(name.as_str(), "cache" | "cookies" | "downloads") || value != true {
+        if !matches!(name.as_str(), "cache" | "cookies" | "downloads" | "history") || value != true {
             return Err(format!("Unsupported browsing data type: {name}"));
         }
     }
     let cache = selected.contains_key("cache");
     let downloads = selected.contains_key("downloads");
+    let history = selected.contains_key("history");
     let mut since = 0;
     let mut clear = true;
     for (key, value) in options {
@@ -67,11 +68,17 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     if downloads && (hosts.is_some() || store.is_some()) {
         return Err("Cannot clear downloads by host or cookie store".to_owned());
     }
+    // A history entry holds a count and the last visit time. Removing an entry whose last
+    // visit was in a requested range could also forget visits from before that range.
+    if history && (since != 0 || hosts.is_some() || store.is_some()) {
+        return Err("Cannot clear part of the history".to_owned());
+    }
     Ok(Answer::RemoveBrowsingData(
         json!({
             "cache": cache,
             "cookies": selected.contains_key("cookies"),
             "downloads": downloads,
+            "history": history,
             "since": since,
             "hostnames": hosts,
             "defaultStore": store != Some(PRIVATE_STORE_ID),

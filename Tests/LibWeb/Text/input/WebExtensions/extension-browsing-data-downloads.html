@@ -1,6 +1,7 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
 <script src="downloads-helpers.js"></script>
 <script>
     // The browsingData extension can clear download history without seeing it. Serialize with
@@ -10,16 +11,11 @@
     async function runTest() {
         const server = httpTestServer();
         const { id: reader, call, ended, nextMessage, token } = await loadDownloadsExtension();
-        const eraser = JSON.parse(await internals.loadTestExtension("browsing-data"));
+        const eraser = await loadBrowsingDataExtension(nextMessage);
         const holdToken = uniqueID();
         try {
-            const frame = document.createElement("iframe");
-            frame.src = `moz-extension://${eraser.uuid}/page.html`;
-            document.body.appendChild(frame);
-            await nextMessage(message => message.ready);
             const remove = async (label, call, ...args) => {
-                frame.contentWindow.postMessage({ call, args }, "*");
-                const { result } = await nextMessage(message => message.result === "resolved" || message.result === "rejected");
+                const result = await eraser.remove(call, ...args);
                 println(`${label}: ${result}`);
             };
             const state = async id => (await call("search", { id }))[0]?.state ?? "gone";

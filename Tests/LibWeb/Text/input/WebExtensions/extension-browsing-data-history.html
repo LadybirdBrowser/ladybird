@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    promiseTest(() => httpTestServer().withLock("extension-history", runTest));
+
+    async function runTest() {
+        const { nextMessage } = messageQueue();
+        const reader = JSON.parse(await internals.loadTestExtension("history"));
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${reader.uuid}/history-page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const history = async (method, query) => {
+                const id = uniqueID();
+                frame.contentWindow.postMessage({ id, method, query }, "*");
+                const reply = await nextMessage(message => message.id === id);
+                if (reply.error) throw new Error(reply.error);
+                return reply.result;
+            };
+            const remove = async (label, call, ...args) => {
+                const result = await eraser.remove(call, ...args);
+                println(`${label}: ${result}`);
+                if (result === "resolved") {
+                    const { removed } = await nextMessage(message => message.removed);
+                    println(`cleared: ${removed.allHistory}, URLs: ${removed.urls.length}`);
+                }
+            };
+            const host = `h${uniqueID()}.history.test`;
+            const url = `https://${host}/one`;
+            const count = async () => (await history("search", { text: host, startTime: 0 })).length;
+            await history("addUrl", { url, visitTime: 1000 });
+            await history("addUrl", { url, visitTime: 3000 });
+            await history("addUrl", { url: `https://${host}/two` });
+            await remove("by host", "removeHistory", { hostnames: [host] });
+            await remove("by store", "removeHistory", { cookieStoreId: "firefox-default" });
+            await remove("partial visits", "remove", { since: 2000 }, { history: true });
+            println(`before: ${await count()}`);
+            await remove("all", "removeHistory", {});
+            println(`after: ${await count()}`);
+            await history("addUrl", { url });
+            await remove("selected", "remove", { since: 0 }, { history: true, cache: false });
+            println(`after selection: ${await count()}`);
+        } finally {
+            await internals.unloadExtension(eraser.id);
+            await internals.unloadExtension(reader.id);
+        }
+    }
+</script>

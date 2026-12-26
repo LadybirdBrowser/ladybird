@@ -1,0 +1,10 @@
+by host: rejected
+by store: rejected
+partial visits: rejected
+before: 2
+all: resolved
+cleared: true, URLs: 0
+after: 0
+selected: resolved
+cleared: true, URLs: 0
+after selection: 0
