@@ -754,9 +754,13 @@ impl CalcNode {
                 Some(step) => add_children(&[min, max, step]),
                 None => add_children(&[min, max]),
             },
+            // https://drafts.csswg.org/css-values-4/#sign-funcs
+            // The return type is a <number>, made consistent with the input calculation’s type.
+            CalcNode::Sign(child) => {
+                CalcNumericType::default().made_consistent_with(&child.numeric_type(percentage_leaf_type)?)
+            }
             // «[ ]» (empty map).
-            CalcNode::Sign(..)
-            | CalcNode::Sin(..)
+            CalcNode::Sin(..)
             | CalcNode::Cos(..)
             | CalcNode::Tan(..)
             | CalcNode::Pow { .. }
