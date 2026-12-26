@@ -43,6 +43,7 @@ struct WebView::WindowReport {
     bool is_focused;
     bool is_closing;
     Gfx::IntRect bounds;
+    String title_preface;
     Vector<Optional<u64>> view_ids;
     Optional<u32> current_index;
     Optional<u64> moved_view_id;

@@ -201,11 +201,18 @@ void ExtensionWindow::connect_view()
     };
 }
 
+void ExtensionWindow::title_preface_changed()
+{
+    update_title();
+    report_to_hub();
+}
+
 // The title names the extension as the Hub knows it, so that its page cannot pass as part of the browser.
 void ExtensionWindow::update_title()
 {
     auto title = qstring_from_utf16_string(m_view->title());
-    setWindowTitle(title.isEmpty() ? m_extension_name : QStringLiteral("%1 - %2").arg(title, m_extension_name));
+    auto window_title = title.isEmpty() ? m_extension_name : QStringLiteral("%1 - %2").arg(title, m_extension_name);
+    setWindowTitle(qstring_from_ak_string(title_preface()) + window_title);
 }
 
 // The window has no tab or address field that would tell what the page uses.

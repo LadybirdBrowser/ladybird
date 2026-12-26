@@ -56,6 +56,7 @@ pub struct Report {
     /// The UI's own name for the window, which the Hub maps to the ID that extensions see.
     pub key: u64,
     pub is_popup: bool,
+    pub title_preface: String,
     pub state: WindowState,
     pub focused: bool,
     /// Whether the window closes. Its tabs close after this, and it says nothing more.
@@ -81,13 +82,14 @@ pub struct Placement {
 }
 
 /// A window, as extensions see it.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Window {
     pub id: u64,
     /// The UI's name for the window, if the UI reported it, which the Hub names it by in its requests to the UI.
     pub key: Option<u64>,
     pub state: WindowState,
     pub is_popup: bool,
+    pub title_preface: String,
     pub bounds: Bounds,
     /// Whether the window is the one that has the focus.
     pub focused: bool,
@@ -667,6 +669,7 @@ impl WindowModel {
                 key: Some(window.report.key),
                 state: window.report.state,
                 is_popup: window.report.is_popup,
+                title_preface: window.report.title_preface.clone(),
                 bounds: window.report.bounds,
                 is_private: window.report.is_private,
                 ..Window::default()
