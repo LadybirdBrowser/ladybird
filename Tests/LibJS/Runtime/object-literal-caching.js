@@ -607,3 +607,52 @@ test("object literals that repeat a property", () => {
         expect(object.b).toBe(i + 1);
     }
 });
+
+describe("properties that replace earlier ones", () => {
+    test("replacing a property of a spread object", () => {
+        const replace = (source, value) => ({ ...source, b: value });
+        let allCorrect = true;
+        for (let i = 0; i < 5000; i++) {
+            const source = i % 2 ? { a: 1, b: 2, c: 3 } : { b: 2, a: 1 };
+            const result = replace(source, i);
+            allCorrect &&= result.a === 1 && result.b === i && source.b === 2;
+            allCorrect &&= Object.keys(result).join() === Object.keys(source).join();
+        }
+        expect(allCorrect).toBeTrue();
+    });
+
+    test("replacing an accessor does not call it", () => {
+        let calls = 0;
+        const accessor = {
+            get() {
+                calls++;
+            },
+            set() {
+                calls++;
+            },
+            enumerable: true,
+            configurable: true,
+        };
+        const replace = (define, value) => ({
+            b: 1,
+            __proto__: null,
+            ...(define ? {} : { b: 2 }),
+            get b() {
+                calls++;
+            },
+            set b(_) {
+                calls++;
+            },
+            b: value,
+        });
+        const inherit = value => ({ __proto__: Object.defineProperty({}, "b", accessor), ...{ a: 1 }, b: value });
+        let allCorrect = true;
+        for (let i = 0; i < 5000; i++) {
+            const descriptor = Object.getOwnPropertyDescriptor(replace(i % 2, i), "b");
+            allCorrect &&= descriptor.value === i && descriptor.writable;
+            allCorrect &&= Object.getOwnPropertyDescriptor(inherit(i), "b").value === i;
+        }
+        expect(allCorrect).toBeTrue();
+        expect(calls).toBe(0);
+    });
+});
