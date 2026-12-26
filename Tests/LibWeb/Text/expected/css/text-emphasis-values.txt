@@ -1,6 +1,6 @@
 style none: specified=none, computed=none
 style dot open: specified=open dot, computed=open dot
-style filled triangle: specified=triangle, computed=triangle
+style filled triangle: specified=filled triangle, computed=triangle
 style filled: specified=filled, computed=circle
 style open: specified=open, computed=open circle
 style 'ab': specified="ab", computed="ab"
