@@ -634,14 +634,6 @@ fn loses_every_longhand(
         return false;
     }
     let rule = index.rule_of_view(view);
-    *reads_left = reads_left.saturating_sub(stayed.len());
-    // NB: The entries of a rule decide by the greatest specificity among them.
-    if stayed
-        .iter()
-        .any(|&other| index.rule_of_view(entries.view(other as usize)) == rule)
-    {
-        return false;
-    }
     let declared = state.rules.declared_properties_of(rule);
     if declared.is_empty()
         || !declared.iter().all(|declaration| {
@@ -660,6 +652,11 @@ fn loses_every_longhand(
         }
         *reads_left -= 1;
         let other_view = entries.view(other as usize);
+        let other_rule = index.rule_of_view(other_view);
+        // NB: The entries of a rule decide by the greatest specificity among them.
+        if other_rule == rule {
+            return false;
+        }
         let other_placement = entries.placement_of(other_view);
         if !holds_by_its_rule(other_view)
             || other_placement.group != placement.group
@@ -669,7 +666,7 @@ fn loses_every_longhand(
         {
             continue;
         }
-        above_rules.push(index.rule_of_view(other_view));
+        above_rules.push(other_rule);
     }
     if above_rules.is_empty() {
         return false;
