@@ -1,0 +1,11 @@
+transform: rotate(5deg) rotate(5deg) -> rotate(5deg) rotate(5deg), computed matrix(0.984808, 0.173648, -0.173648, 0.984808, 0, 0), round-trips
+transform: scale(2) scale(2) scale(2) -> scale(2) scale(2) scale(2), computed matrix(8, 0, 0, 8, 0, 0), round-trips
+transform-origin: 0 0 -> 0px 0px 0px, computed 0px 0px, round-trips
+transform-origin: 5px 5px 5px -> 5px 5px 5px, computed 5px 5px 5px, round-trips
+content: "a" "a" -> "a" "a", computed "a" "a", round-trips
+content: "a" "a" / "b" "b" -> "a" "a" / "b" "b", computed "a" "a" / "b" "b", round-trips
+content: counter(c) counter(c) -> counter(c) counter(c), computed counter(c) counter(c), round-trips
+border-spacing: 5px 5px -> 5px, computed 5px, round-trips
+border-top-left-radius: 5px 5px -> 5px, computed 5px, round-trips
+scroll-snap-align: start start -> start, computed start, round-trips
+cssText: scroll-snap-align: start; transform: rotate(5deg) rotate(5deg);
