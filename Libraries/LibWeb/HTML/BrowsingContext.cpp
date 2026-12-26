@@ -46,7 +46,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_auxili
     auto [browsing_context, document] = create_a_new_browsing_context_and_document(page, opener->active_document(), nullptr, {}, move(determined_origin), document_id, move(environment_id), popup_sandboxing_flags);
 
     // 5. Set browsingContext's is auxiliary to true.
-    browsing_context->m_is_auxiliary = true;
+    browsing_context->m_core.is_auxiliary = true;
 
     // 6. Append browsingContext to group.
     // NB: The UI process appends its browsing context to the group.
@@ -303,16 +303,12 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
 BrowsingContext::BrowsingContext(GC::Ref<Page> page)
     : m_page(page)
 {
+    // NB: Rust reads a BrowsingContext as the BrowsingContextPrefix it starts with.
+    static_assert(offsetof(BrowsingContext, m_core) == offsetof(DOM::RustFFI::BrowsingContextPrefix, core));
+    static_assert(offsetof(BrowsingContext, m_core) >= sizeof(GC::Cell));
 }
 
 BrowsingContext::~BrowsingContext() = default;
-
-GC::Ptr<WindowProxy> BrowsingContext::opener_browsing_context_window_proxy() const
-{
-    if (!opener_navigable())
-        return nullptr;
-    return m_opener_browsing_context_window_proxy;
-}
 
 Optional<CrossProcessId> BrowsingContext::opener_navigable_id() const
 {
@@ -323,156 +319,85 @@ Optional<CrossProcessId> BrowsingContext::opener_navigable_id() const
 
 GC::Ptr<Navigable> BrowsingContext::opener_navigable() const
 {
-    if (!m_opener_browsing_context_window_proxy)
-        return nullptr;
-    auto navigable = m_opener_browsing_context_window_proxy->navigable();
-    if (!navigable || navigable->has_been_destroyed())
-        return nullptr;
-    return navigable;
+    return DOM::RustFFI::rust_html_browsing_context_opener_navigable(const_cast<BrowsingContext*>(this));
 }
 
 Optional<CrossProcessId> BrowsingContext::one_permitted_sandboxed_navigator_navigable_id() const
 {
-    if (auto navigable = one_permitted_sandboxed_navigator_navigable())
+    if (auto* navigable = DOM::RustFFI::rust_html_browsing_context_one_permitted_sandboxed_navigator_navigable(const_cast<BrowsingContext*>(this)))
         return navigable->id();
     return {};
 }
 
-GC::Ptr<Navigable> BrowsingContext::one_permitted_sandboxed_navigator_navigable() const
-{
-    if (!m_the_one_permitted_sandboxed_navigator || !m_the_one_permitted_sandboxed_navigator->active_document())
-        return nullptr;
-    return m_the_one_permitted_sandboxed_navigator->active_document()->navigable();
-}
-
 void BrowsingContext::set_opener_browsing_context(GC::Ptr<BrowsingContext> opener)
 {
-    m_opener_browsing_context_window_proxy = opener ? opener->window_proxy() : nullptr;
+    m_core.opener_browsing_context_window_proxy = opener ? opener->window_proxy() : nullptr;
 }
 
 // NB: The browsing context active in a navigable another process hosts is there, and its WindowProxy stands for it.
 void BrowsingContext::set_opener_browsing_context(Navigable& navigable)
 {
-    m_opener_browsing_context_window_proxy = navigable.active_window_proxy();
+    m_core.opener_browsing_context_window_proxy = navigable.active_window_proxy();
 }
 
 void BrowsingContext::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
 
+    DOM::RustFFI::rust_html_trace_browsing_context(&m_core, reinterpret_cast<GCVisitor*>(&visitor));
     visitor.visit(m_page);
-    visitor.visit(m_window_proxy);
-    visitor.visit(m_active_document);
-    visitor.visit(m_opener_browsing_context_window_proxy);
-    visitor.visit(m_the_one_permitted_sandboxed_navigator);
 }
 
-// https://html.spec.whatwg.org/multipage/browsers.html#top-level-browsing-context
-bool BrowsingContext::is_top_level() const
-{
-    // A top-level browsing context is a browsing context whose active document's node navigable is a traversable navigable.
-    return active_document() != nullptr && active_document()->navigable() != nullptr && active_document()->navigable()->is_traversable();
-}
-
+// https://html.spec.whatwg.org/multipage/document-sequences.html#bc-tlbc
 GC::Ptr<BrowsingContext> BrowsingContext::top_level_browsing_context() const
 {
-    auto const* start = this;
-
-    // 1. If start's active document is not fully active, then return null.
-    if (!start->active_document()->is_fully_active()) {
-        return nullptr;
-    }
-
-    // 2. Let navigable be start's active document's node navigable.
-    GC::Ptr<Navigable> navigable = start->active_document()->navigable();
-
-    // 3. While navigable's parent is not null, set navigable to navigable's parent.
-    while (navigable->parent())
-        navigable = navigable->parent();
-
-    // 4. Return navigable's active browsing context.
-    // NB: This is null if another process hosts navigable's document.
-    auto* local_navigable = as_if<LocalNavigable>(*navigable);
-    if (!local_navigable)
-        return nullptr;
-    return local_navigable->active_browsing_context();
+    return DOM::RustFFI::rust_html_browsing_context_top_level_browsing_context(const_cast<BrowsingContext*>(this));
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#active-document
 DOM::Document const* BrowsingContext::active_document() const
 {
-    return m_active_document.ptr();
+    return m_core.active_document.ptr();
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#active-document
 DOM::Document* BrowsingContext::active_document()
 {
-    return m_active_document.ptr();
-}
-
-void BrowsingContext::set_active_document(GC::Ptr<DOM::Document> document)
-{
-    m_active_document = document;
+    return m_core.active_document.ptr();
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#active-window
 HTML::Window* BrowsingContext::active_window()
 {
     // A browsing context's active window is its WindowProxy object's [[Window]] internal slot value.
-    return m_window_proxy->window().ptr();
+    return m_core.window_proxy->window().ptr();
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#active-window
 HTML::Window const* BrowsingContext::active_window() const
 {
     // A browsing context's active window is its WindowProxy object's [[Window]] internal slot value.
-    return m_window_proxy->window().ptr();
+    return m_core.window_proxy->window().ptr();
 }
 
 HTML::WindowProxy* BrowsingContext::window_proxy()
 {
-    return m_window_proxy.ptr();
+    return m_core.window_proxy.ptr();
 }
 
 HTML::WindowProxy const* BrowsingContext::window_proxy() const
 {
-    return m_window_proxy.ptr();
+    return m_core.window_proxy.ptr();
 }
 
 void BrowsingContext::set_active_window(GC::Ref<HTML::Window> window)
 {
-    m_window_proxy->set_window(window);
+    m_core.window_proxy->set_window(window);
 }
 
 void BrowsingContext::set_window_proxy(GC::Ptr<WindowProxy> window_proxy)
 {
-    m_window_proxy = move(window_proxy);
-}
-
-// https://html.spec.whatwg.org/multipage/document-sequences.html#ancestor-browsing-context
-bool BrowsingContext::is_ancestor_of(BrowsingContext const& potential_descendant) const
-{
-    // A browsing context potentialDescendant is said to be an ancestor of a browsing context potentialAncestor if the following algorithm returns true:
-
-    // 1. Let potentialDescendantDocument be potentialDescendant's active document.
-    auto const* potential_descendant_document = potential_descendant.active_document();
-
-    // 2. If potentialDescendantDocument is not fully active, then return false.
-    if (!potential_descendant_document->is_fully_active())
-        return false;
-
-    // 3. Let ancestorBCs be the list obtained by taking the browsing context of the active document of each member of potentialDescendantDocument's ancestor navigables.
-    // NB: The browsing context of an ancestor hosted by another process is there, and is not potentialAncestor.
-    for (auto const& ancestor : potential_descendant_document->ancestor_navigables()) {
-        auto* local_ancestor = as_if<HTML::LocalNavigable>(*ancestor);
-
-        // 4. If ancestorBCs contains potentialAncestor, then return true.
-        if (local_ancestor && local_ancestor->active_browsing_context().ptr() == this)
-            return true;
-    }
-
-    // 5. Return false.
-    return false;
+    m_core.window_proxy = move(window_proxy);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#determining-the-creation-sandboxing-flags

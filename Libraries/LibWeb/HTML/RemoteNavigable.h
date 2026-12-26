@@ -74,7 +74,7 @@ public:
     virtual bool active_browsing_context_is_auxiliary() const override { return m_replicated_state.active_browsing_context_is_auxiliary; }
     GC::Ptr<WindowProxy> active_browsing_context_opener_window_proxy() const;
     virtual GC::Ptr<Navigable> active_browsing_context_opener_navigable() const override;
-    virtual GC::Ptr<Navigable> active_browsing_context_one_permitted_sandboxed_navigator() const override;
+    GC::Ptr<Navigable> active_browsing_context_one_permitted_sandboxed_navigator() const;
     virtual ReplicatedContainerState container_state() const override;
 
     virtual bool delays_the_load_event_of_its_container() const override;

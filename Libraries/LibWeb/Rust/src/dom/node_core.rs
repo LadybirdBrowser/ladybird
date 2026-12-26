@@ -44,6 +44,8 @@ use super::weak_cells::WeakCoreListField;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
+use crate::html::browsing_context::BrowsingContextMember;
+use crate::html::browsing_context::BrowsingContextRef;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility::DocumentAccessibilityField;
 use crate::html::hover_link::HoverLinksField;
@@ -595,10 +597,6 @@ pub const DOCUMENT_EDITING_CSS_STYLING_FLAG: u8 = 1 << 1;
 /// defaultParagraphSeparator command sets.
 /// https://w3c.github.io/editing/docs/execCommand/#default-single-line-container-name
 pub const DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P: u8 = 1 << 2;
-/// Whether the document has a browsing context, which C++ keeps as it sets the browsing context, so that getSelection()
-/// returns the document's selection.
-/// https://w3c.github.io/selection-api/#dom-document-getselection
-pub const DOCUMENT_EDITING_HAS_BROWSING_CONTEXT: u8 = 1 << 3;
 /// Whether execCommand() or a command that a user edit runs is running in the document, which refuses to run another
 /// meanwhile, see exec_command.rs.
 pub const DOCUMENT_EDITING_INSIDE_EXEC_COMMAND: u8 = 1 << 4;
@@ -950,6 +948,8 @@ pub struct DocumentCore {
     resize_observers: ForeignCellMember,
     /// https://drafts.csswg.org/css-view-transitions-1/#additions-to-document
     view_transitions: ForeignCellMember,
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+    browsing_context: BrowsingContextMember,
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
     #[gc(untraced = "the times hold no cells")]
     load_timing_info: Cell<DocumentLoadTimingInfo>,
@@ -1134,6 +1134,7 @@ impl DocumentCore {
             intersection_observers: ForeignCellMember::null(),
             resize_observers: ForeignCellMember::null(),
             view_transitions: ForeignCellMember::null(),
+            browsing_context: BrowsingContextMember::null(),
             load_timing_info: Cell::default(),
             previous_document_unload_timing: Cell::default(),
             style_sheet_set_generation: Cell::new(0),
@@ -1528,10 +1529,20 @@ impl DocumentCore {
         self.editing_flags.set(if value { flags | flag } else { flags & !flag });
     }
 
-    /// Whether the document has a browsing context, see DOCUMENT_EDITING_HAS_BROWSING_CONTEXT.
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+    #[inline(always)]
+    pub(crate) fn browsing_context(&self) -> Option<BrowsingContextRef> {
+        self.browsing_context.get()
+    }
+
     #[inline(always)]
     pub(crate) fn has_browsing_context(&self) -> bool {
-        self.has_editing_flag(DOCUMENT_EDITING_HAS_BROWSING_CONTEXT)
+        self.browsing_context().is_some()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
+    pub(crate) fn clear_browsing_context(&self) {
+        self.browsing_context.clear();
     }
 
     /// Whether `flag` is set.

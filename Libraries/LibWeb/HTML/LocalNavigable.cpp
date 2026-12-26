@@ -1019,13 +1019,6 @@ GC::Ptr<Navigable> LocalNavigable::active_browsing_context_opener_navigable() co
     return m_active_document->browsing_context()->opener_navigable();
 }
 
-GC::Ptr<Navigable> LocalNavigable::active_browsing_context_one_permitted_sandboxed_navigator() const
-{
-    if (!m_active_document || !m_active_document->browsing_context())
-        return nullptr;
-    return m_active_document->browsing_context()->one_permitted_sandboxed_navigator_navigable();
-}
-
 ReplicatedContainerState LocalNavigable::container_state() const
 {
     // A local root's container lives with its parent's document in another process, which reports it.

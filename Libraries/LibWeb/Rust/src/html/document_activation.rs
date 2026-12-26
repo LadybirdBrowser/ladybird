@@ -32,7 +32,11 @@ fn make_active(main_thread: &mut MainThread<'_>, document: NodeRef) {
     run(main_thread, document, Operation::AssociateWindow);
 
     // 2. Set document's browsing context's active document to document.
-    run(main_thread, document, Operation::SetActiveDocumentOfBrowsingContext);
+    document
+        .document_core()
+        .browsing_context()
+        .expect("a document that is made active has a browsing context")
+        .set_active_document(document);
 
     // 3. Set document's browsing context's WindowProxy's [[Window]] internal slot value to window.
     run(main_thread, document, Operation::SetActiveWindowOfBrowsingContext);

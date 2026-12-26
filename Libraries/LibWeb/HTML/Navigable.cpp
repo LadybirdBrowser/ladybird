@@ -380,9 +380,9 @@ u32 web_html_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navi
     return to_underlying(navigable->active_document_sandboxing_flag_set());
 }
 
-HTML::Navigable* web_html_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)
+HTML::Navigable* web_html_remote_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)
 {
-    return navigable->active_browsing_context_one_permitted_sandboxed_navigator().ptr();
+    return as<HTML::RemoteNavigable>(*navigable).active_browsing_context_one_permitted_sandboxed_navigator().ptr();
 }
 
 SourceSnapshotParams web_html_snapshot_source_snapshot_params(Node* source_document)

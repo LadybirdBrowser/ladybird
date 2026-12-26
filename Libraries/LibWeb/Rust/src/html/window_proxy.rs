@@ -32,6 +32,16 @@ pub struct RemoteWindowMember(WrappableMember);
 #[repr(transparent)]
 pub struct WindowProxyMember(WrappableMember);
 
+impl WindowProxyMember {
+    pub(super) fn get(&self) -> Option<NonNull<c_void>> {
+        self.0.get()
+    }
+
+    pub(super) fn set(&self, window_proxy: Option<NonNull<c_void>>) {
+        set_member(&self.0, window_proxy);
+    }
+}
+
 /// Laid out as C++'s GC::Member<HTML::CrossOriginPropertyDescriptorMap>.
 #[derive(Trace)]
 #[repr(transparent)]

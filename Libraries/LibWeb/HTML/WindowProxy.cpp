@@ -100,3 +100,13 @@ GC::Ptr<Navigable> WindowProxy::navigable() const
 }
 
 }
+
+// NB: What Rust/src/html/browsing_context.rs asks of C++.
+namespace Web::DOM::RustFFI {
+
+HTML::Navigable* web_html_window_proxy_navigable(void* window_proxy)
+{
+    return static_cast<HTML::WindowProxy*>(window_proxy)->navigable().ptr();
+}
+
+}

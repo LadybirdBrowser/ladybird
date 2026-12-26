@@ -709,12 +709,10 @@ void Document::visit_edges(Cell::Visitor& visitor)
         visitor.visit(grid_highlight.node);
     visitor.visit(m_active_favicon);
     visitor.visit(m_fallback_svg_favicon);
-    visitor.visit(m_browsing_context);
     visitor.visit(m_active_element);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_associated_inert_template_document);
     visitor.visit(m_style_computer);
-    visitor.visit(m_browsing_context);
 
     visitor.visit(m_font_computer);
     visitor.visit(m_lazy_load_intersection_observer);
@@ -3284,11 +3282,8 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
     case AssociateWindow:
         set_window(HTML::relevant_window(*this));
         return;
-    case SetActiveDocumentOfBrowsingContext:
-        m_browsing_context->set_active_document(*this);
-        return;
     case SetActiveWindowOfBrowsingContext:
-        m_browsing_context->set_active_window(HTML::relevant_window(*this));
+        browsing_context()->set_active_window(HTML::relevant_window(*this));
         return;
     case TellBrowserDocumentIsActiveInNavigable:
         if (navigable()->is_top_level_traversable())
@@ -3438,9 +3433,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
     case TellResizeObserversDocumentWasDestroyed:
         if (m_document_core.resize_observers)
             web_rust_document_resize_observers_document_was_destroyed(m_document_core.resize_observers.ptr());
-        return;
-    case ClearBrowsingContext:
-        m_browsing_context = nullptr;
         return;
     case DestroyNavigablesOfContainers:
         destroy_navigables_of_containers();
@@ -3650,12 +3642,8 @@ GC::Ptr<HTML::HTMLParser> Document::active_parser() const
 
 void Document::set_browsing_context(GC::Ptr<HTML::BrowsingContext> browsing_context)
 {
-    auto had_browsing_context = m_browsing_context != nullptr;
-    m_browsing_context = browsing_context;
-    if (browsing_context)
-        m_document_core.editing_flags |= RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
-    else
-        m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_HAS_BROWSING_CONTEXT;
+    auto had_browsing_context = this->browsing_context() != nullptr;
+    m_document_core.browsing_context = browsing_context;
     if (browsing_context) {
         ensure_style_engine_tracks_tree();
         // NB: A document without a browsing context is cookie-averse, so the version index that lets document.cookie
