@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<div id="target" style="color: red}; opacity: 0.5"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        function describe(style) {
+            return [style.color, style.opacity, style.getPropertyValue("--x")];
+        }
+
+        println(JSON.stringify(describe(element.style)));
+        for (const prefix of [
+            "}",
+            "};",
+            "color: red}",
+            "color: red};",
+            "color: red; }",
+            "color: red; };",
+            "--x: x};",
+            "--x: x; };",
+            '--x: "}";',
+            "--x: {a: b};",
+        ]) {
+            const text = `${prefix} color: blue; opacity: 0.5`;
+            element.setAttribute("style", text);
+            const attribute = describe(element.style);
+            element.style.cssText = text;
+            println(JSON.stringify([prefix, attribute, describe(element.style)]));
+        }
+
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync("div { color: red } span { opacity: 0.5 }");
+        println(JSON.stringify(Array.from(sheet.cssRules, rule => describe(rule.style))));
+    });
+</script>

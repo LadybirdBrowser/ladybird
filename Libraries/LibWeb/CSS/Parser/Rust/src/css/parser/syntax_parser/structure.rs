@@ -826,12 +826,10 @@ impl<'a, U: Unit> Core<'a, U> {
         loop {
             match self.kind() {
                 Kind::Semicolon => self.stream.advance(),
-                Kind::EndOfFile | Kind::CloseCurly => {
-                    sink.end_declarations();
-                    return;
-                }
+                Kind::EndOfFile => break,
+                Kind::CloseCurly if nested == Nested::Yes => break,
                 Kind::AtKeyword => {
-                    self.consume_at_rule(Nested::Yes, sink);
+                    self.consume_at_rule(nested, sink);
                 }
                 kind => {
                     if accepts_declarations && kind == Kind::Ident {
@@ -840,7 +838,7 @@ impl<'a, U: Unit> Core<'a, U> {
                         self.stream.advance();
                         if self.kind() == Kind::Colon {
                             self.stream.advance();
-                            if let Some(declaration) = self.consume_declaration_value(name) {
+                            if let Some(declaration) = self.consume_declaration_value(name, nested) {
                                 sink.declaration(declaration);
                                 continue;
                             }
@@ -851,9 +849,7 @@ impl<'a, U: Unit> Core<'a, U> {
                         self.consume_bad_declaration(nested);
                         continue;
                     }
-                    if self
-                        .consume_qualified_rule(accepts_declarations, Nested::Yes, sink)
-                        .is_err()
+                    if self.consume_qualified_rule(accepts_declarations, nested, sink).is_err()
                         && self.kind() == Kind::Semicolon
                     {
                         self.stream.advance();
@@ -861,11 +857,12 @@ impl<'a, U: Unit> Core<'a, U> {
                 }
             }
         }
+        sink.end_declarations();
     }
 
     // https://drafts.csswg.org/css-syntax-3/#consume-declaration
     /// Consumes the rest of a declaration whose name is the token `name`, from after its colon.
-    fn consume_declaration_value(&mut self, name_token: Token) -> Option<Declaration> {
+    fn consume_declaration_value(&mut self, name_token: Token, nested: Nested) -> Option<Declaration> {
         let value_start = self.stream.token.start as usize;
         let mut may_not_be_shared = false;
         // What the last two component values at the top level are, and where the last three end.
@@ -879,6 +876,10 @@ impl<'a, U: Unit> Core<'a, U> {
             let token = self.stream.token;
             has_unmatched_closer |= matches!(token.kind, Kind::CloseParen | Kind::CloseSquare);
             let top_level = match token.kind {
+                // INTEROP: In a standalone declaration list there is no opening brace to close.
+                //          An unmatched brace invalidates this declaration and parsing resumes at
+                //          the next semicolon.
+                Kind::CloseCurly if nested == Nested::No => return None,
                 Kind::EndOfFile | Kind::Semicolon | Kind::CloseCurly => break,
                 Kind::OpenCurly => TopLevel::CurlyBlock,
                 Kind::Delim if self.stream.units[token.start as usize].code() == 0x21 => TopLevel::Bang,
