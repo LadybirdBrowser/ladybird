@@ -1,0 +1,9 @@
+For a g, rect, foreignObject or svg element inside SVG text, Ladybird
+resolves transform to a matrix() against an empty box, as the CSSWG
+resolved in w3c/csswg-drafts#9121. Firefox 162 does the same: Gecko’s
+nsComputedDOMStyle::GetTransformValue() uses an empty rectangle if there
+is no frame. Chrome 159 and WebKit 26.5 return none, from Blink’s
+ComputedStyleUtils::ResolvedTransform() for an element with no
+LayoutObject, and from WebKit’s ExtractorCustom::extractTransform() for
+one with no renderer. Ladybird returns none only for an element that
+display keeps out of the box tree.
