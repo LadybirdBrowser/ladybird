@@ -18,6 +18,7 @@ use super::microsyntaxes::parse_integer;
 use super::microsyntaxes::parse_integer_units;
 use super::microsyntaxes::parse_legacy_color_value;
 use super::microsyntaxes::parse_non_negative_integer;
+use super::microsyntaxes::parse_non_negative_integer_units;
 use crate::css::css_enums::keyword;
 use crate::css::css_string::CssString;
 use crate::css::css_string::CssStringList;
@@ -1192,10 +1193,9 @@ fn embedded_content_border_hint(hints: &mut PresentationalHints, value: Utf16Str
     // setting the parsed value as a pixel length for the element's 'border-top-width', 'border-right-width',
     // 'border-bottom-width', and 'border-left-width' properties, and four setting the element's 'border-top-style',
     // 'border-right-style', 'border-bottom-style', and 'border-left-style' properties to the value 'solid'.
-    // AD-HOC: A border of zero maps to the same hints, of zero widths.
-    let Some(border) = parse_non_negative_integer(&code_units(value)) else {
-        return;
-    };
+    // INTEROP: All three major engines also apply the solid styles for zero and
+    //          invalid values, with zero widths unless CSS overrides them.
+    let border = parse_non_negative_integer_units(value).unwrap_or(0);
     let width = px_value(f64::from(border));
     for property in BORDER_WIDTHS {
         hints.set(property, width.clone());
