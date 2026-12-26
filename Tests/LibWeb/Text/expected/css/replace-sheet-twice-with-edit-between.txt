@@ -1,0 +1,7 @@
+At first: rgb(0, 0, 0)
+Replaced after an insertion: rgb(0, 0, 0)
+Inserted: rgb(0, 128, 0)
+Inserted and deleted another: rgb(0, 128, 0)
+Without the sheet: rgb(0, 0, 0)
+Replaced: rgb(0, 0, 0)
+Replaced after a deletion: rgb(0, 128, 0)

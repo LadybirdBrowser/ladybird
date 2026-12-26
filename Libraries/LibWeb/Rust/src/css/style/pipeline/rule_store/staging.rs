@@ -381,6 +381,15 @@ impl StyleEngine {
             .get_mut(sheet.0 as usize)
             && let Some(mut replacement) = slot.take()
         {
+            // The rules inserted since the last replacement leave with it.
+            let replaced: HashSet<RuleID> = replacement.rules.iter().map(|old| old.rule).collect();
+            for rule in self.current_rules_in_sheet(sheet) {
+                if !replaced.contains(&rule) {
+                    self.remove_rule(rule);
+                }
+            }
+            // Those deleted since then are gone, so no rule can take their place.
+            replacement.rules.retain(|old| self.current_rule_is_live(old.rule));
             replacement.reused = 0;
             replacement.reuse_disabled = false;
             self.host.sheet_rule_replacement = Some(replacement);
