@@ -328,6 +328,11 @@ struct Query<'a> {
     filename: Option<&'a str>,
     cookie_store_id: Option<&'a str>,
     state: Option<State>,
+    bytes_received: Option<f64>,
+    file_size: Option<f64>,
+    total_bytes: Option<f64>,
+    total_bytes_greater: Option<f64>,
+    total_bytes_less: Option<f64>,
     exists: Option<bool>,
     limit: Option<usize>,
 }
@@ -335,6 +340,7 @@ struct Query<'a> {
 fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
     for (key, value) in details {
         let supported = match key.as_str() {
+            "bytesReceived" | "fileSize" | "totalBytes" | "totalBytesGreater" | "totalBytesLess" => true,
             "id" | "url" | "filename" | "cookieStoreId" | "state" | "exists" | "limit" | "query" | "orderBy" => true,
             _ => value.is_null(),
         };
@@ -353,6 +359,13 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
         None | Some(Value::Null) => Ok(None),
         Some(value) => value
             .as_u64()
+            .map(Some)
+            .ok_or_else(|| format!("The {key} is not a number")),
+    };
+    let size = |key| match details.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_f64()
             .map(Some)
             .ok_or_else(|| format!("The {key} is not a number")),
     };
@@ -375,12 +388,34 @@ fn query_of(details: &Map<String, Value>) -> Result<Query<'_>, String> {
                     .ok_or_else(|| format!("Invalid enumeration value \"{name}\" for state"))
             })
             .transpose()?,
+        bytes_received: size("bytesReceived")?,
+        file_size: size("fileSize")?,
+        total_bytes: size("totalBytes")?,
+        total_bytes_greater: size("totalBytesGreater")?,
+        total_bytes_less: size("totalBytesLess")?,
         exists: optional_bool(details, "exists")?,
         // A limit of zero asks for all matching downloads.
         limit: number("limit")?
             .filter(|&limit| limit != 0)
             .map(|limit| usize::try_from(limit).unwrap_or(usize::MAX)),
     })
+}
+
+impl Query<'_> {
+    fn matches_size(&self, item: &Item) -> bool {
+        // Unknown sizes are -1 for exact matches, but never satisfy either bound.
+        let size = |bytes: Option<u64>| bytes.map_or(-1.0, |bytes| bytes as f64);
+        self.bytes_received
+            .is_none_or(|bytes| bytes == item.bytes_received as f64)
+            && self.file_size.is_none_or(|bytes| bytes == size(item.file_size()))
+            && self.total_bytes.is_none_or(|bytes| bytes == size(item.total_bytes))
+            && self
+                .total_bytes_greater
+                .is_none_or(|min| item.total_bytes.is_some_and(|bytes| bytes as f64 > min))
+            && self
+                .total_bytes_less
+                .is_none_or(|max| item.total_bytes.is_some_and(|bytes| (bytes as f64) < max))
+    }
 }
 
 impl ExtensionDownloads {
@@ -461,6 +496,7 @@ impl ExtensionDownloads {
                 || query.cookie_store_id.is_some_and(|id| id != item.cookie_store_id())
                 || query.filename.is_some_and(|filename| filename != item.filename)
                 || query.state.is_some_and(|state| state != item.state)
+                || !query.matches_size(item)
             {
                 continue;
             }
