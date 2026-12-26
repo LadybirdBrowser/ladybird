@@ -16,6 +16,13 @@ views of the tab: /war/views-tab.html
 popups of the tab: 0
 views of another window: 0
 views of a tab ID above any: 0
+getViews() ignores inherited and non-enumerable filters: true
+getViews() rejects misspelled key: TypeError
+getViews() rejects array: TypeError
+getViews() rejects Map: TypeError
+getViews() rejects extra argument: TypeError
+getViews() rejects large tab ID: TypeError
+getViews() rejects large window ID: TypeError
 getContexts() has the background page: true
 getContexts() has this frame: false
 context of the tab: 1 TAB true frame 0, window true, origin true, incognito false
@@ -24,9 +31,12 @@ getContexts() by contextId: true
 getContexts() in private: 0
 getContexts(): error: Incorrect argument types for runtime.getContexts.
 getContexts() empty filter list: 0
+getContexts() ignores inherited and non-enumerable filters: true
+getContexts() with null callback: true
 getContexts() rejects array: true
 getContexts() rejects tabId: true
 getContexts() rejects tabIds: true
 getContexts() rejects frameIds: true
+getContexts() rejects windowIds: true
 getContexts() rejects documentIds: true
 getContexts() rejects contextTypes: true

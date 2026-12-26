@@ -53,6 +53,7 @@
     const WeakMapPrototypeSet = WeakMap.prototype.set;
     const NumberIsFinite = Number.isFinite;
     const NumberIsInteger = Number.isInteger;
+    const NumberIsSafeInteger = Number.isSafeInteger;
     const NumberMaxSafeInteger = Number.MAX_SAFE_INTEGER;
     const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
@@ -2999,7 +3000,7 @@
             runtime.getPlatformInfo = runtimeFunction("getPlatformInfo", args => args);
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
             runtime.openOptionsPage = runtimeFunction("openOptionsPage", () => []);
-            runtime.getContexts = stubFunction(takesCallbacks, getContexts);
+            runtime.getContexts = stubFunction(takesCallbacks, atMostArguments("runtime.getContexts", 1, getContexts));
             runtime.onInstalled = onInstalled.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
             runtime.onStartup = onStartup.event;
@@ -3647,36 +3648,27 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getViews
     // NB: Only the pages of the extension in this process are seen, which are all of them in the browser, as they all
     //     have the process of the extension.
-    function getViews(fetchProperties) {
+    function getViews(...args) {
+        if (args.length === 0 || (args.length === 1 && args[0] == null)) return views(0, -1, -1);
+        const { type, tabId, windowId } = {
+            __proto__: null,
+            ...queryObject(args, "extension.getViews", ["type", "tabId", "windowId"], "fetchProperties"),
+        };
         // NB: The types are those of Web::WebExtensions::ExtensionViewType.
-        let type = 0;
-        let tabId = -1;
-        let windowId = -1;
-        if (fetchProperties !== undefined && fetchProperties !== null) {
-            if (typeof fetchProperties !== "object") throw new TypeErrorConstructor("The properties are not an object");
-            const viewType = fetchProperties.type;
-            if (viewType !== undefined && viewType !== null) {
-                if (viewType !== "tab" && viewType !== "popup" && viewType !== "sidebar")
-                    throw new TypeErrorConstructor(`${viewType} is not a view type`);
-                type = viewType === "tab" ? 1 : viewType === "popup" ? 2 : 4;
-            }
-            const id = fetchProperties.tabId;
-            if (id !== undefined && id !== null) {
-                if (!NumberIsInteger(id)) throw new TypeErrorConstructor("The tab ID is not an integer");
-                // NB: TAB_ID_NONE asks for views of any tab, and no tab has an ID above the largest safe integer.
-                if ((id < 0 && id !== -1) || id > NumberMaxSafeInteger) return [];
-                tabId = id;
-            }
-            const window = fetchProperties.windowId;
-            if (window !== undefined && window !== null) {
-                if (!NumberIsInteger(window)) throw new TypeErrorConstructor("The window ID is not an integer");
-                // NB: WINDOW_ID_NONE asks for views of any window, WINDOW_ID_CURRENT for those of the caller's window, and
-                //     no window has an ID above the largest safe integer.
-                if (window < windowIdCurrent || window > NumberMaxSafeInteger) return [];
-                windowId = window;
-            }
+        let viewType = 0;
+        if (type != null) {
+            if (type !== "tab" && type !== "popup" && type !== "sidebar")
+                throw new TypeErrorConstructor(`${type} is not a view type`);
+            viewType = type === "tab" ? 1 : type === "popup" ? 2 : 4;
         }
-        return views(type, tabId, windowId);
+        if (tabId != null && !NumberIsSafeInteger(tabId))
+            throw new TypeErrorConstructor("The tab ID is not an integer");
+        if (windowId != null && !NumberIsSafeInteger(windowId))
+            throw new TypeErrorConstructor("The window ID is not an integer");
+        // TAB_ID_NONE and WINDOW_ID_NONE ask for any tab or window. WINDOW_ID_CURRENT
+        // selects the caller's window. Other negative IDs match no views.
+        if (tabId < -1 || windowId < windowIdCurrent) return [];
+        return views(viewType, tabId ?? -1, windowId ?? -1);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getContexts
@@ -3694,7 +3686,7 @@
             "windowIds",
             "incognito",
         ];
-        const filter = queryObject(args, "runtime.getContexts", keys, "filter");
+        const filter = { __proto__: null, ...queryObject(args, "runtime.getContexts", keys, "filter") };
         const filters = [];
         for (let i = 0; i < keys.length; ++i) {
             const key = keys[i];
@@ -3710,7 +3702,7 @@
             const checked = [];
             for (let j = 0; j < values.length; ++j) {
                 const value = values[j];
-                if (integer ? !NumberIsInteger(value) : typeof value !== "string")
+                if (integer ? !NumberIsSafeInteger(value) : typeof value !== "string")
                     throw new TypeErrorConstructor(`${key}.${j} is not ${integer ? "an integer" : "a string"}`);
                 if (key === "contextTypes" && !call(ArrayPrototypeIncludes, schemaEnums.runtime.ContextType, value))
                     throw new TypeErrorConstructor(`Invalid context type "${value}"`);

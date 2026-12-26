@@ -38,7 +38,27 @@
     report(`views of the tab: ${paths(chrome.extension.getViews({ tabId: tab.id }))}`);
     report(`popups of the tab: ${chrome.extension.getViews({ tabId: tab.id, type: "popup" }).length}`);
     report(`views of another window: ${chrome.extension.getViews({ windowId: 12345 }).length}`);
-    report(`views of a tab ID above any: ${chrome.extension.getViews({ tabId: 1e300 }).length}`);
+    report(`views of a tab ID above any: ${chrome.extension.getViews({ tabId: Number.MAX_SAFE_INTEGER }).length}`);
+    const inherited = Object.create({ type: "popup" });
+    Object.defineProperty(inherited, "tabId", { value: tab.id });
+    report(
+        `getViews() ignores inherited and non-enumerable filters: ${browser.extension.getViews(inherited).includes(background)}`
+    );
+    for (const [label, ...args] of [
+        ["misspelled key", { windowID: undefined }],
+        ["array", []],
+        ["Map", new Map()],
+        ["extra argument", {}, null],
+        ["large tab ID", { tabId: 1e300 }],
+        ["large window ID", { windowId: -(2 ** 53) }],
+    ]) {
+        try {
+            chrome.extension.getViews(...args);
+            report(`getViews() accepted ${label}`);
+        } catch (error) {
+            report(`getViews() rejects ${label}: ${error.name}`);
+        }
+    }
     const contexts = await browser.runtime.getContexts({});
     const tabContexts = await browser.runtime.getContexts({ tabIds: [tab.id] });
     const [tabContext] = tabContexts;
@@ -64,11 +84,20 @@
     report(`getContexts() in private: ${(await browser.runtime.getContexts({ incognito: true })).length}`);
     report(`getContexts(): ${await browser.runtime.getContexts().catch(error => `error: ${error.message}`)}`);
     report(`getContexts() empty filter list: ${(await browser.runtime.getContexts({ frameIds: [] })).length}`);
+    const filter = Object.create({ contextTypes: ["POPUP"] });
+    Object.defineProperty(filter, "tabIds", { value: [tab.id] });
+    const filtered = await browser.runtime.getContexts(filter);
+    report(
+        `getContexts() ignores inherited and non-enumerable filters: ${filtered.some(c => c.contextType === "BACKGROUND")}`
+    );
+    const byId = await chrome.runtime.getContexts({ tabIds: [tab.id] }, null).catch(() => []);
+    report(`getContexts() with null callback: ${byId[0]?.tabId === tab.id}`);
     const invalid = [
         [],
         { tabId: tab.id },
         { tabIds: ["1"] },
         { frameIds: [1.5] },
+        { windowIds: [2 ** 53] },
         { documentIds: [0] },
         { contextTypes: ["TAB", "INVALID"] },
     ];
