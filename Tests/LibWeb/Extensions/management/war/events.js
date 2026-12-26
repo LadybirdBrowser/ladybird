@@ -1,4 +1,4 @@
-for (const name of ["onInstalled", "onUninstalled"]) {
+for (const name of ["onInstalled", "onUninstalled", "onDisabled", "onEnabled"]) {
     browser.management[name].addListener(info => info.permissions.push("changed"));
     chrome.management[name].addListener(info => parent.postMessage({ name, info }, "*"));
 }

@@ -215,6 +215,8 @@
     const onDownloadErased = makeEvent();
     const onManagementInstalled = makeEvent();
     const onManagementUninstalled = makeEvent();
+    const onManagementEnabled = makeEvent();
+    const onManagementDisabled = makeEvent();
     const onHistoryVisited = makeEvent();
     const onSessionsChanged = makeEvent();
     const onHistoryVisitRemoved = makeEvent();
@@ -1618,6 +1620,14 @@
             dispatchJSONEvent(onManagementUninstalled, json);
             return;
         }
+        if (text === "management.onEnabled") {
+            dispatchJSONEvent(onManagementEnabled, json);
+            return;
+        }
+        if (text === "management.onDisabled") {
+            dispatchJSONEvent(onManagementDisabled, json);
+            return;
+        }
         if (text === "history.onVisited") {
             dispatchJSONEvent(onHistoryVisited, json);
             return;
@@ -2709,8 +2719,8 @@
             api.management.setEnabled = notSupported(takesCallbacks, "management.setEnabled");
             api.management.onInstalled = onManagementInstalled.event;
             api.management.onUninstalled = onManagementUninstalled.event;
-            api.management.onEnabled = makeEvent().event;
-            api.management.onDisabled = makeEvent().event;
+            api.management.onEnabled = onManagementEnabled.event;
+            api.management.onDisabled = onManagementDisabled.event;
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy

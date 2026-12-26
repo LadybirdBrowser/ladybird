@@ -2515,6 +2515,14 @@ impl Internals {
         Ok(ask(cx, "unload", id))
     }
 
+    pub(crate) fn enable_extension<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        id: Utf16String,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(ask(cx, "enable", id))
+    }
+
     pub(crate) fn set_extension_private_browsing_allowed<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
