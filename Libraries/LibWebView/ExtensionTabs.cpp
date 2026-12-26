@@ -1696,11 +1696,11 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         };
     };
 
-    // Background scripts often query the current window as soon as they run. The UI can still be opening its
-    // startup tabs, so use the first complete snapshot. Listener registrations above must take effect immediately.
+    // Background scripts can act on the current window or its active tab while the UI is still opening its startup
+    // tabs. Wait for the first complete snapshot. Only the listeners above, tabs.getCurrent() (a background page
+    // never has a tab) and search.get() are independent of the tabs and windows the UI reports.
     if (wait_for_placement == WaitForPlacement::Yes && sender_view.has_value() && sender_view->is_extension_background_page()
-        && function_name.is_one_of("query"sv, "windows.get"sv, "windows.getCurrent"sv, "windows.getLastFocused"sv, "windows.getAll"sv)
-        && ui_is_starting_for(extension.uuid())) {
+        && !function_name.is_one_of("getCurrent"sv, "search.get"sv) && ui_is_starting_for(extension.uuid())) {
         if (!can_wait_for_placement(page)) {
             reject("Too many calls waiting for the first browser windows"_string);
             return;

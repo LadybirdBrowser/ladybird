@@ -9,12 +9,19 @@ if (window === top) {
         observe(browser.windows.get(browser.windows.WINDOW_ID_CURRENT)),
         observe(browser.windows.getAll()),
         observe(browser.tabs.query({ currentWindow: true })),
+        observe(browser.tabs.getZoom()),
+        observe(browser.tabs.getZoomSettings()),
+        observe(browser.tabs.detectLanguage()),
+        observe(browser.tabs.update({ muted: false })),
     ]).then(
-        ([current, byId, all, tabs]) => ({
+        ([current, byId, all, tabs, zoom, settings, language, updated]) => ({
             same: current.id === byId.id && all.some(window => window.id === current.id),
             tabs: tabs.map(tab => tab.id),
             populated: current.tabs.map(tab => tab.id),
             created: created.has(current.id),
+            zoom: zoom === settings.defaultZoomFactor,
+            language: typeof language,
+            updated: updated.id,
         }),
         error => ({ error: error.message })
     );

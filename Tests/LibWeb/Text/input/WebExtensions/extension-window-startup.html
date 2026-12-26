@@ -23,6 +23,7 @@
         if (result.error) throw new Error(result.error);
         println(`current window matches get and getAll: ${result.same}`);
         println(`saw onCreated: ${result.created}`);
+        println(`default zoom: ${result.zoom}, language: ${result.language}, updated active: ${result.updated === tabs[0]}`);
         println(`current tabs: ${JSON.stringify(tabs) === JSON.stringify(result.tabs)}`);
         println(`populated tabs: ${JSON.stringify(tabs) === JSON.stringify(result.populated)}`);
         await internals.reportWindowForTesting(JSON.stringify({ window, tabs: [], closing: true, close: [tabs[1]] }));
