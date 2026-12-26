@@ -12,6 +12,7 @@ use libhttp_rust::cookie::{cookie_contains_invalid_control_character, domain_mat
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
+use super::api::expect_properties;
 use super::manifest::Manifest;
 use super::parse_url;
 use super::tabs::{details, optional_bool, optional_string};
@@ -321,17 +322,6 @@ pub struct Stores<'a> {
 }
 
 const INVALID_PARTITION_KEY: &str = "Invalid value for 'partitionKey' attribute";
-
-/// Checks that the details have only the properties, as other browsers check them against their schema.
-fn expect_properties(details: &Map<String, Value>, properties: &[&str]) -> Result<(), String> {
-    match details.keys().find(|key| !properties.contains(&key.as_str())) {
-        Some(key) => Err(format!(
-            "Unexpected property \"{}\"",
-            key.chars().take(64).collect::<String>()
-        )),
-        None => Ok(()),
-    }
-}
 
 fn required_string<'a>(details: &'a Map<String, Value>, key: &str) -> Result<&'a str, String> {
     optional_string(details, key)?.ok_or_else(|| format!("Property \"{key}\" is required"))
