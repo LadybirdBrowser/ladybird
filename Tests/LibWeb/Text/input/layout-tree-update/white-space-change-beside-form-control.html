@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="container" style="font: 20px monospace"></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        const add = (html, whiteSpace) => {
+            const element = container.appendChild(document.createElement("div"));
+            element.style.whiteSpace = whiteSpace;
+            element.innerHTML = html;
+            return element;
+        };
+        const boxes = element => [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(text => {
+            const range = document.createRange();
+            range.selectNode(text);
+            return `${JSON.stringify(text.data)} ${range.getClientRects().length ? "has a box" : "has no box"}`;
+        }).join(", ") + `, height ${element.offsetHeight}`;
+
+        const cases = {
+            "textarea": "   <textarea></textarea><b>x</b>",
+            "select": "   <select></select><b>x</b>",
+            "block select": "   <select style='display: block'></select><b>x</b>",
+            "block before": "<div>y</div>   <div>y</div><textarea></textarea><b>x</b>",
+            "blocks around": "<div>y</div>   <textarea style='display: block'></textarea>   <div>y</div>   <div>y</div>",
+            "inline content": "<b>x</b><textarea></textarea>   <b>x</b>",
+        };
+        for (const [label, html] of Object.entries(cases)) {
+            for (const [from, to] of [["normal", "pre"], ["pre", "normal"]]) {
+                const changed = add(html, from);
+                changed.offsetHeight;
+                changed.style.whiteSpace = to;
+                const actual = boxes(changed);
+                changed.remove();
+                const fresh = add(html, to);
+                const expected = boxes(fresh);
+                fresh.remove();
+                println(`${label}, ${from} to ${to}: ${actual === expected ? "PASS" : `FAIL, ${actual} instead of ${expected}`}`);
+            }
+        }
+    });
+</script>

@@ -138,7 +138,7 @@ static void apply_element_style_invalidation_after_style_change(Layout::BegunRea
             element.set_needs_layout_tree_rebuild(read, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange, invalidation.layout_tree_rebuild_root());
         }
     } else if (invalidation.white_space_collapse_changed) {
-        element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange);
+        DOM::RustFFI::rust_dom_white_space_collapse_changed(&element);
     }
 }
 
