@@ -43,8 +43,6 @@ pub struct MetaCharsetScanner {
     // Whether the tree builder is in a noscript element in the head, with scripting disabled: in its "in head noscript"
     // insertion mode.
     in_head_noscript: bool,
-    // Whether the tree builder is in a frameset, which ignores a meta element.
-    in_frameset: bool,
     // Whether the tree builder has left the head, or started a template: what ends the scan past the first 1024 bytes.
     head_ended: bool,
     // The document offset of the tokenizer's input, which the scanner drops once the tokenizer has consumed it.
@@ -62,7 +60,6 @@ impl MetaCharsetScanner {
             scripting_enabled,
             in_text_element: false,
             in_head_noscript: false,
-            in_frameset: false,
             head_ended: false,
             input_offset: 0,
             finished: false,
@@ -95,15 +92,11 @@ impl MetaCharsetScanner {
                 TokenType::StartTag => {
                     let name = token.tag_name();
                     if *name == tag_name!("meta")
-                        && !self.in_frameset
                         && let TokenPayload::Tag { attributes, .. } = &token.payload
                         && declares_encoding(attributes, &mut is_encoding)
                     {
                         self.finished = true;
                         return MetaCharsetScanResult::Found;
-                    }
-                    if *name == tag_name!("frameset") {
-                        self.in_frameset = true;
                     }
                     // The tree builder switches the tokenizer out of the data state for these elements, so their
                     // contents are text rather than markup.
@@ -421,11 +414,11 @@ mod tests {
     }
 
     #[test]
-    fn a_frameset_holds_no_declaration() {
+    fn a_frameset_does_not_hide_an_early_declaration() {
         let mut input = b"<!DOCTYPE html><frameset><meta data-padding=\"".to_vec();
         input.extend(std::iter::repeat_n(b'a', 2000));
         input.extend(b"\" charset=\"utf-8\"></frameset>");
-        assert_eq!(scan_all(&input), MetaCharsetScanResult::NotFound);
+        assert_eq!(scan_all(&input), MetaCharsetScanResult::Found);
     }
 
     #[test]
