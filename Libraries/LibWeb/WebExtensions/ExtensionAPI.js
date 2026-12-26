@@ -354,12 +354,10 @@
         call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
     }
 
-    // A JSON argument list gives each listener its own copy. In particular, changing the tab in one
-    // tabs.onUpdated listener must not affect the filters of the remaining listeners.
-    function callListeners(listeners, args) {
+    function callListeners(listeners, argumentsForListener) {
         call(MapPrototypeForEach, listeners, (value, listener) => {
             try {
-                ReflectApply(listener, undefined, typeof args === "string" ? JSONParse(args) : args);
+                ReflectApply(listener, undefined, argumentsForListener());
             } catch (exception) {
                 report(exception);
             }
@@ -372,10 +370,10 @@
         handlingClick = true;
         let hasListeners = onclick !== undefined;
         try {
-            if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), args);
+            if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), () => args);
             const listeners = event.snapshot();
             hasListeners ||= call(MapPrototypeGetSize, listeners) > 0;
-            callListeners(listeners, args);
+            callListeners(listeners, () => args);
         } finally {
             handlingClick = previous;
             if (id !== 0) reply(id, hasListeners, false, null, null);
@@ -383,7 +381,13 @@
     }
 
     function dispatchEvent(event, args) {
-        callListeners(event.snapshot(), args);
+        callListeners(event.snapshot(), () => args);
+    }
+
+    // Each listener gets its own copy of an event from the Hub. In particular, changing the tab in one
+    // tabs.onUpdated listener must not affect the filters of the remaining listeners.
+    function dispatchJSONEvent(event, json) {
+        callListeners(event.snapshot(), () => JSONParse(json));
     }
 
     // An event whose listeners the Hub keeps with their filters, each by an ID that this page gives it. The Hub sends
@@ -874,13 +878,20 @@
         call(MapPrototypeSet, onStorageAreaChanged, storageAreaNames[i], makeEvent());
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/onChanged
-    function dispatchStorageChange(changes, areaName) {
-        const areaEvent = call(MapPrototypeGet, onStorageAreaChanged, areaName);
+    function dispatchStorageChange(json) {
+        let first = JSONParse(json);
+        const areaEvent = call(MapPrototypeGet, onStorageAreaChanged, first[1]);
         // NB: The listeners are those that there are as the dispatch starts.
         const listeners = onStorageChanged.snapshot();
         const areaListeners = areaEvent === undefined ? new MapConstructor() : areaEvent.snapshot();
-        callListeners(listeners, [changes, areaName]);
-        callListeners(areaListeners, [changes]);
+        // The changes may be large. Reuse the copy we already parsed to find the area.
+        const next = () => {
+            const args = first ?? JSONParse(json);
+            first = null;
+            return args;
+        };
+        callListeners(listeners, next);
+        callListeners(areaListeners, () => [next()[0]]);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/Port
@@ -1545,7 +1556,7 @@
             return;
         }
         if (text === "runtime.onInstalled") {
-            dispatchEvent(onInstalled, JSONParse(json));
+            dispatchJSONEvent(onInstalled, json);
             return;
         }
         if (text === "runtime.onStartup") {
@@ -1557,7 +1568,7 @@
             return;
         }
         if (text === "commands.onChanged") {
-            dispatchEvent(onCommandChanged, JSONParse(json));
+            dispatchJSONEvent(onCommandChanged, json);
             return;
         }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
@@ -1566,7 +1577,7 @@
             return;
         }
         if (text === "sidePanel.onOpened" || text === "sidePanel.onClosed") {
-            dispatchEvent(text === "sidePanel.onOpened" ? onPanelOpened : onPanelClosed, JSONParse(json));
+            dispatchJSONEvent(text === "sidePanel.onOpened" ? onPanelOpened : onPanelClosed, json);
             return;
         }
         if (text === "menus.onClicked") {
@@ -1579,23 +1590,23 @@
             return;
         }
         if (text === "history.onVisited") {
-            dispatchEvent(onHistoryVisited, JSONParse(json));
+            dispatchJSONEvent(onHistoryVisited, json);
             return;
         }
         if (text === "history.onVisitRemoved") {
-            dispatchEvent(onHistoryVisitRemoved, JSONParse(json));
+            dispatchJSONEvent(onHistoryVisitRemoved, json);
             return;
         }
         if (text === "downloads.onCreated") {
-            dispatchEvent(onDownloadCreated, JSONParse(json));
+            dispatchJSONEvent(onDownloadCreated, json);
             return;
         }
         if (text === "downloads.onChanged") {
-            dispatchEvent(onDownloadChanged, JSONParse(json));
+            dispatchJSONEvent(onDownloadChanged, json);
             return;
         }
         if (text === "downloads.onErased") {
-            dispatchEvent(onDownloadErased, JSONParse(json));
+            dispatchJSONEvent(onDownloadErased, json);
             return;
         }
         if (text === "sessions.onChanged") {
@@ -1603,7 +1614,7 @@
             return;
         }
         if (text === "cookies.onChanged") {
-            dispatchEvent(onCookieChanged, JSONParse(json));
+            dispatchJSONEvent(onCookieChanged, json);
             return;
         }
         if (text === "settings.onChange") {
@@ -1613,7 +1624,7 @@
             return;
         }
         if (text === "alarms.onAlarm") {
-            dispatchEvent(onAlarm, JSONParse(json));
+            dispatchJSONEvent(onAlarm, json);
             return;
         }
         if (text === "permissions.onAdded" || text === "permissions.onRemoved") {
@@ -1629,13 +1640,12 @@
             return;
         }
         if (text === "storage.onChanged") {
-            const changesAndAreaName = JSONParse(json);
-            dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
+            dispatchStorageChange(json);
             return;
         }
         if (call(StringPrototypeStartsWith, text, "tabs.") || call(StringPrototypeStartsWith, text, "windows.")) {
             const tabsEvent = call(MapPrototypeGet, tabsEvents, text);
-            if (tabsEvent !== undefined) dispatchEvent(tabsEvent, json);
+            if (tabsEvent !== undefined) dispatchJSONEvent(tabsEvent, json);
             return;
         }
         if (text !== "runtime.onMessage" && text !== "runtime.onUserScriptMessage") {
