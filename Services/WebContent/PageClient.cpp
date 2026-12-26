@@ -1955,9 +1955,9 @@ void PageClient::page_did_request_set_prompt_text(Utf16String const& text)
     client().async_did_request_set_prompt_text(m_id, text);
 }
 
-void PageClient::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+void PageClient::color_picker_update(u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
 {
-    page().color_picker_update(picked_color, state);
+    page().color_picker_update(request_id, picked_color, state);
 }
 
 void PageClient::toggle_media_play_state()
@@ -2238,6 +2238,7 @@ void PageClient::page_did_close()
     client().async_did_close_browsing_context(m_id);
     m_requests.cancel_all();
     m_geolocation_request.cancel_all();
+    m_picker_request.cancel_all();
     m_select_dropdown_request.cancel_all();
 
     page().drop_retired_page_compositor_context();
@@ -2522,23 +2523,29 @@ Optional<Web::FileAPI::SerializedBlobURLEntry> PageClient::page_did_request_blob
     return response->take_entry();
 }
 
-void PageClient::page_did_request_color_picker(Color current_color)
+void PageClient::page_did_request_color_picker(u64 request_id, Color current_color)
 {
-    client().async_did_request_color_picker(m_id, current_color);
+    client().async_did_request_color_picker(m_id, request_id, current_color);
 }
 
 void PageClient::page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>> callback)
 {
-    client().async_did_request_date_picker(m_id, move(input_type), move(value), move(minimum), move(maximum), m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
+    client().async_did_request_date_picker(m_id, move(input_type), move(value), move(minimum), move(maximum), m_picker_request.track([callback = GC::Root { callback }](IPC::ReplyOr<Optional<Utf16String>> reply) {
         callback->function()(reply.is_error() ? Optional<Utf16String> {} : reply.release_value());
     }));
 }
 
 void PageClient::page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, GC::Ref<GC::Function<void(Vector<Web::HTML::SelectedFile>)>> callback)
 {
-    client().async_did_request_file_picker(m_id, accepted_file_types, allow_multiple_files, m_requests.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::HTML::SelectedFile>> reply) {
+    client().async_did_request_file_picker(m_id, accepted_file_types, allow_multiple_files, m_picker_request.track([callback = GC::Root { callback }](IPC::ReplyOr<Vector<Web::HTML::SelectedFile>> reply) {
         callback->function()(reply.is_error() ? Vector<Web::HTML::SelectedFile> {} : reply.release_value());
     }));
+}
+
+void PageClient::page_did_withdraw_picker()
+{
+    client().async_did_withdraw_color_picker(m_id);
+    m_picker_request.cancel_all();
 }
 
 void PageClient::page_did_show_validation_message(Web::HTML::CrossProcessId local_root_id, Web::CSSPixelPoint position, Utf16String message)

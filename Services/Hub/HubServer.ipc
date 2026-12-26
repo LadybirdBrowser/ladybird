@@ -317,7 +317,7 @@ endpoint HubServer
     view_node_picker_preview(u64 view_id, Web::DevicePixelPoint position) =|
     view_node_picker_cancel(u64 view_id) =|
     // username: nothing if the user gave no credentials.
-    view_color_picker_update(u64 view_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
+    view_color_picker_update(u64 view_id, u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) =|
     view_set_marked_text_from_input_method(u64 view_id, Utf16String text) =|
     view_commit_text_from_input_method(u64 view_id, Utf16String text, i32 replacement_start, i32 replacement_length) =|
     view_toggle_page_mute_state(u64 view_id) =|

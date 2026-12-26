@@ -113,7 +113,7 @@ public:
     void geolocation_position_response(u64 request_id, WebView::GeolocationPositionData const&, Optional<u16> error_code);
     Optional<URL::URL> generate_text_fragment_url(u64 generation_id);
 
-    void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
+    void color_picker_update(u64 request_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state);
 
     void set_has_devtools_client(bool);
     static void update_keeps_long_stack_traces();
@@ -345,9 +345,10 @@ private:
     virtual void page_did_remove_blob_url_entries(Web::HTML::EnvironmentSettingsObject const&, Vector<Utf16String> const& urls) override;
     virtual void page_did_retain_blob_url_token(Web::HTML::CrossProcessId navigable_id, URL::BlobURLEntry::Token) override;
     virtual Optional<Web::FileAPI::SerializedBlobURLEntry> page_did_request_blob_url_entry(Utf16String const& url, Optional<URL::BlobURLEntry::Token> token) override;
-    virtual void page_did_request_color_picker(Color current_color) override;
+    virtual void page_did_request_color_picker(u64 request_id, Color current_color) override;
     virtual void page_did_request_date_picker(Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, GC::Ref<GC::Function<void(Optional<Utf16String>)>>) override;
     virtual void page_did_request_file_picker(Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles, GC::Ref<GC::Function<void(Vector<Web::HTML::SelectedFile>)>>) override;
+    virtual void page_did_withdraw_picker() override;
     virtual void page_did_show_validation_message(Web::HTML::CrossProcessId, Web::CSSPixelPoint, Utf16String) override;
     virtual void page_did_close_select_dropdown() override;
     virtual void page_did_request_select_dropdown(Web::HTML::CrossProcessId local_root_id, Web::DevicePixelRect select_rect, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items, GC::Ptr<GC::Function<void(Optional<u32>)>>) override;
@@ -454,6 +455,7 @@ private:
     bool m_frame_rate_capped { false };
     IPC::ReplyScope m_requests;
     IPC::ReplyScope m_geolocation_request;
+    IPC::ReplyScope m_picker_request;
     IPC::ReplyScope m_select_dropdown_request;
     struct WebAuthenticationRequest {
         AK_ALLOC_WITH_KMALLOC;

@@ -187,7 +187,7 @@ public:
     void node_picker_preview(Web::DevicePixelPoint device_pixel_point) { HubConnection::the().async_view_node_picker_preview(view_id(), move(device_pixel_point)); }
     void node_picker_cancel() { HubConnection::the().async_view_node_picker_cancel(view_id()); }
     WebView::ContentBlockingSnapshot content_blocking_snapshot() const { return m_state.content_blocking_snapshot; }
-    void color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) { HubConnection::the().async_view_color_picker_update(view_id(), move(picked_color), move(state)); }
+    void color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state) { HubConnection::the().async_view_color_picker_update(view_id(), picker_id, move(picked_color), move(state)); }
     void set_marked_text_from_input_method(Utf16String const& text) { HubConnection::the().async_view_set_marked_text_from_input_method(view_id(), text); }
     void commit_text_from_input_method(Utf16String const& text, i32 replacement_start = 0, i32 replacement_length = 0) { HubConnection::the().async_view_commit_text_from_input_method(view_id(), text, replacement_start, replacement_length); }
     InputMethodState const& input_method_state() const { return m_state.input_method_state; }
@@ -408,6 +408,7 @@ public:
     decltype(Hub::View::on_content_blocking_change) on_content_blocking_change;
     Function<void(URL::Origin, Utf16String, IPC::Reply<>)> on_request_alert;
     decltype(Hub::View::on_withdraw_dialog) on_withdraw_dialog;
+    decltype(Hub::View::on_withdraw_color_picker) on_withdraw_color_picker;
     decltype(Hub::View::on_withdraw_date_picker) on_withdraw_date_picker;
     decltype(Hub::View::on_withdraw_file_picker) on_withdraw_file_picker;
     decltype(Hub::View::on_request_before_unload) on_request_before_unload;

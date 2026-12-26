@@ -226,6 +226,7 @@ ViewImplementation::~ViewImplementation()
     on_withdraw_display_capture_choice = nullptr;
     on_close_select_dropdown = nullptr;
     on_withdraw_dialog = nullptr;
+    on_withdraw_color_picker = nullptr;
     on_withdraw_date_picker = nullptr;
     on_withdraw_file_picker = nullptr;
     TabPerformanceMonitor::forget_view(view_id());
@@ -3988,28 +3989,47 @@ static bool another_page_awaits(RefPtr<WebContentPage> const& owner, WebContentP
     return owner && owner->is_open() && owner.ptr() != &requesting_page;
 }
 
-void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color)
+void ViewImplementation::did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, u64 request_id, Color current_color)
 {
-    if (another_page_awaits(m_color_picker_page, requesting_page) || !on_request_color_picker) {
-        requesting_page.async_color_picker_update({}, Web::HTML::ColorPickerUpdateState::Closed);
+    // That goes for the page that opened the picker, too: The UI would refuse it, and we'd forget whose picker is open.
+    if ((m_color_picker_page && m_color_picker_page->is_open()) || !on_request_color_picker) {
+        requesting_page.async_color_picker_update(request_id, {}, Web::HTML::ColorPickerUpdateState::Closed);
         return;
     }
     m_color_picker_page = requesting_page;
-    on_request_color_picker(current_color);
+    m_color_picker_request_id = request_id;
+    on_request_color_picker(++m_color_picker_id, current_color);
 }
 
-void ViewImplementation::color_picker_update(Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+void ViewImplementation::did_withdraw_color_picker(Badge<WebContentPage>, WebContentPage& page)
 {
-    NonnullRefPtr<WebContentPage> target = m_color_picker_page ? *m_color_picker_page : page();
+    if (m_color_picker_page.ptr() == &page)
+        withdraw_color_picker();
+}
+
+void ViewImplementation::withdraw_color_picker()
+{
+    m_color_picker_page.clear();
+    if (on_withdraw_color_picker)
+        on_withdraw_color_picker();
+}
+
+void ViewImplementation::color_picker_update(u64 picker_id, Optional<Color> picked_color, Web::HTML::ColorPickerUpdateState state)
+{
+    // The UI may answer for a picker that was withdrawn before it heard so.
+    if (!m_color_picker_page || picker_id != m_color_picker_id)
+        return;
+    NonnullRefPtr<WebContentPage> target = *m_color_picker_page;
     if (state == Web::HTML::ColorPickerUpdateState::Closed)
         m_color_picker_page.clear();
-    target->async_color_picker_update(picked_color, state);
+    target->async_color_picker_update(m_color_picker_request_id, picked_color, state);
 }
 
 void ViewImplementation::did_request_date_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Utf16String input_type, Utf16String value, Utf16String minimum, Utf16String maximum, IPC::Reply<Optional<Utf16String>> reply)
 {
     if (another_page_awaits(m_date_picker_page, requesting_page) || !on_request_date_picker)
         return;
+    reply.on_cancelled([this] { withdraw_date_picker(); });
     m_date_picker_page = requesting_page;
     m_date_picker_reply = move(reply);
     on_request_date_picker(input_type, value, minimum, maximum);
@@ -4022,10 +4042,18 @@ void ViewImplementation::date_picker_closed(Optional<Utf16String> picked_value)
         m_date_picker_reply.release_value()(picked_value);
 }
 
+void ViewImplementation::withdraw_date_picker()
+{
+    date_picker_closed({});
+    if (on_withdraw_date_picker)
+        on_withdraw_date_picker();
+}
+
 void ViewImplementation::did_request_file_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Web::HTML::FileFilter const& accepted_file_types, Web::HTML::AllowMultipleFiles allow_multiple_files, IPC::Reply<Vector<Web::HTML::SelectedFile>> reply)
 {
     if (another_page_awaits(m_file_picker_page, requesting_page) || !on_request_file_picker)
         return;
+    reply.on_cancelled([this] { withdraw_file_picker(); });
     m_file_picker_page = requesting_page;
     m_file_picker_reply = move(reply);
     on_request_file_picker(accepted_file_types, allow_multiple_files);
@@ -4036,6 +4064,13 @@ void ViewImplementation::file_picker_closed(Vector<Web::HTML::SelectedFile> sele
     m_file_picker_page.clear();
     if (m_file_picker_reply.has_value())
         m_file_picker_reply.release_value()(selected_files);
+}
+
+void ViewImplementation::withdraw_file_picker()
+{
+    file_picker_closed({});
+    if (on_withdraw_file_picker)
+        on_withdraw_file_picker();
 }
 
 void ViewImplementation::did_request_select_dropdown(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntRect select_rect, float item_font_size, Vector<Web::HTML::SelectItem> items, IPC::Reply<Optional<u32>> reply)
@@ -5116,16 +5151,12 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
 
 void ViewImplementation::did_lose_page(Badge<CanonicalTraversable>, WebContentPage& page, WebContentProcessLost process_lost)
 {
-    if (m_file_picker_page.ptr() == &page) {
-        file_picker_closed({});
-        if (on_withdraw_file_picker)
-            on_withdraw_file_picker();
-    }
-    if (m_date_picker_page.ptr() == &page) {
-        date_picker_closed({});
-        if (on_withdraw_date_picker)
-            on_withdraw_date_picker();
-    }
+    if (m_file_picker_page.ptr() == &page)
+        withdraw_file_picker();
+    if (m_color_picker_page.ptr() == &page)
+        withdraw_color_picker();
+    if (m_date_picker_page.ptr() == &page)
+        withdraw_date_picker();
     if (m_select_dropdown_page.ptr() == &page)
         close_select_dropdown();
 

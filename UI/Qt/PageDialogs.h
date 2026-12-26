@@ -74,6 +74,7 @@ private:
     void will_open_javascript_dialog(bool show_page_icon = true);
     // These close what a page asked the user, without an answer.
     void withdraw_javascript_dialog();
+    void withdraw_color_picker();
     void withdraw_date_picker();
     void withdraw_file_picker();
     void show_the_waiting_authentication_request();

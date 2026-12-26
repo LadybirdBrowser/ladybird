@@ -47,6 +47,7 @@
 #include <QAction>
 #include <QBitmap>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QCursor>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -1641,7 +1642,7 @@ TEST_CASE(extension_popup_dialog_requests_after_dismissal_are_canceled)
     expect_canceled_popup_request(make<Messages::HubClient::ViewRequestFilePicker>(id, Web::HTML::FileFilter {}, Web::HTML::AllowMultipleFiles::No), [](auto& reply) { return reply.selected_files().is_empty(); });
     expect_canceled_popup_request(make<Messages::HubClient::ViewRequestDatePicker>(id, "date"_utf16, Utf16String {}, Utf16String {}, Utf16String {}), [](auto& reply) { return !reply.picked_value().has_value(); });
     expect_canceled_popup_request(make<Messages::HubClient::ViewRequestConfirm>(id, view->url().origin(), "Continue?"_utf16), [](auto& reply) { return !reply.accepted(); });
-    view->on_request_color_picker(Color::Black);
+    view->on_request_color_picker(1, Color::Black);
     EXPECT(!view->findChild<QDialog*>());
     EXPECT(view->findChild<QWidget*>("LadybirdJavaScriptDialogOverlay")->isHidden());
     EXPECT(popover->windowType() == Qt::Popup);
@@ -3470,6 +3471,94 @@ TEST_CASE(a_tab_cannot_be_pinned_until_it_refuses_to_close)
     EXPECT(tab_menu_action(*tab, "Pin Tab").isEnabled());
     EXPECT(!do_window_request(pin).has_value());
     EXPECT(tab->is_pinned());
+}
+
+TEST_CASE(a_page_shows_one_color_picker_at_a_time)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto& view = window.current_tab()->view();
+
+    view.on_request_color_picker(1, Color::Red);
+    QPointer picker = view.findChild<QColorDialog*>();
+    VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+    view.on_request_color_picker(2, Color::Blue);
+    EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
+
+    static_cast<QDialog&>(*picker).accept();
+    EXPECT(QTest::qWaitFor([&] { return !picker; }));
+    view.on_request_color_picker(3, Color::Blue);
+    EXPECT_EQ(view.findChildren<QColorDialog*>().size(), 1);
+}
+
+TEST_CASE(a_picker_closes_when_the_frame_that_opened_it_is_removed)
+{
+    auto check_picker = [&](StringView type, StringView frame_host) {
+        auto frames_to_keep = 2;
+        auto frame = MUST(String::formatted(R"(
+            <!doctype html>
+            <input type="{}">
+            <script>
+                onclick = () => document.querySelector("input").showPicker();
+                requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage("Ready", "*")));
+            </script>
+        )"sv,
+            type));
+        auto top = MUST(String::formatted(R"(
+            <!doctype html>
+            <style>
+                body {{ margin: 0 }}
+                iframe {{ border: 0; width: 100vw; height: 100vh }}
+            </style>
+            <iframe></iframe><iframe></iframe>
+            <script>
+                let ready = 0;
+                onmessage = () => {{
+                    if (++ready === 2)
+                        document.title = "2 frames";
+                }};
+                for (const frame of document.querySelectorAll("iframe"))
+                    frame.src = "http://{}:" + location.port + "/frame";
+                setInterval(async () => {{
+                    const response = await fetch("/frames-to-keep");
+                    const count = Number(await response.text());
+                    if (count >= frames.length)
+                        return;
+                    document.querySelector("iframe:last-of-type").remove();
+                    document.title = `${{count}} frames`;
+                }}, 50);
+            </script>
+        )"sv,
+            frame_host));
+        Test::PageServer server([&](StringView path) {
+            if (path == "/frames-to-keep"sv)
+                return Test::PageResponse { .body = frames_to_keep == 2 ? "2"sv : (frames_to_keep == 1 ? "1"sv : "0"sv) };
+            return Test::PageResponse { .body = path == "/frame"sv ? frame : top };
+        });
+        QPointer window = &Application::the().new_window({ server.url("localhost"sv, "/"sv) });
+        auto& view = window->current_tab()->view();
+        VERIFY(QTest::qWaitFor([&] { return view.title() == "2 frames"_utf16; }));
+        send_mouse_event(view, QEvent::MouseButtonPress, Qt::LeftButton);
+        send_mouse_event(view, QEvent::MouseButtonRelease, Qt::NoButton);
+
+        QPointer<QDialog> picker;
+        VERIFY(QTest::qWaitFor([&] {
+            picker = view.findChild<QDialog*>();
+            return picker && picker->isVisible();
+        }));
+        frames_to_keep = 1;
+        VERIFY(QTest::qWaitFor([&] { return view.title() == "1 frames"_utf16; }));
+        EXPECT(picker && picker->isVisible());
+        frames_to_keep = 0;
+        EXPECT(QTest::qWaitFor([&] { return !picker || !picker->isVisible(); }));
+        window->close();
+        VERIFY(QTest::qWaitFor([&] { return !window; }));
+    };
+    for (auto type : { "color"sv, "date"sv, "file"sv })
+        check_picker(type, "localhost"sv);
+    // showPicker() throws for a date input in a frame of another origin.
+    for (auto type : { "color"sv, "file"sv })
+        check_picker(type, "127.0.0.1"sv);
 }
 
 TEST_CASE(a_hidden_tab_awaiting_a_close_decision_cannot_be_unloaded)
