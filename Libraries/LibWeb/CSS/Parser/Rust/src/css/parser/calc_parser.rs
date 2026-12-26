@@ -314,14 +314,6 @@ fn accepts_dimension_or_percentage(numeric_type: &CalcNumericType) -> bool {
     numeric_type.matches_dimension_category() || numeric_type.matches_percentage()
 }
 
-fn require_same(types: &[CalcNumericType]) -> Result<()> {
-    types
-        .windows(2)
-        .all(|types| types[0] == types[1])
-        .then_some(())
-        .ok_or(CalcParseError::Invalid)
-}
-
 fn require_consistent(types: &[CalcNumericType]) -> Result<CalcNumericType> {
     let (first, rest) = types.split_first().ok_or(CalcParseError::Invalid)?;
     rest.iter()
@@ -557,17 +549,11 @@ pub(crate) fn parse_a_calc_function_node(
             if nodes.len() == 1 {
                 nodes.push(parse_calc_keyword(&"e".encode_utf16().collect::<Vec<_>>(), context)?);
             }
-            let types = nodes
-                .iter()
-                .map(|node| argument_type(node, percentages_resolve_as))
-                .collect::<Result<Vec<_>>>()?;
-            if !types
-                .iter()
-                .all(|numeric_type| accepts_number(numeric_type, percentages_resolve_as))
-            {
-                return Err(CalcParseError::Invalid);
+            for node in &nodes {
+                if !accepts_number(&argument_type(node, percentages_resolve_as)?, percentages_resolve_as) {
+                    return Err(CalcParseError::Invalid);
+                }
             }
-            require_same(&types)?;
             Arc::new(CalcNode::Log {
                 value: nodes[0].clone(),
                 base: nodes[1].clone(),

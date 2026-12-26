@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="font-size: 4px"></div>
+<script>
+    test(() => {
+        const element = document.querySelector("div");
+        for (const expression of [
+            "log(1em / 1px, 2)",
+            "log(16, 1em / 1px)",
+            "log(1em / 1px, 2em / 4px)",
+            "log(16, 2)",
+            "log(16, 1em)",
+            "log(1em, 2)",
+            "log(16, 10%)",
+        ]) {
+            element.style.width = "123px";
+            const width = `calc(10px * ${expression})`;
+            element.style.width = width;
+            println(`${expression}: ${CSS.supports("width", width)}, ${getComputedStyle(element).width}`);
+        }
+        for (const expression of ["log(3, sign(10px + 5%))", "log(sign(5px + 10%), 2)"]) {
+            println(`${expression} in width: ${CSS.supports("width", `calc(1px * ${expression})`)}`);
+            println(`${expression} in opacity: ${CSS.supports("opacity", expression)}`);
+        }
+    });
+</script>
