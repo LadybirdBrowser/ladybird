@@ -3,11 +3,14 @@ page: Page, All
     shown: {"menuIds":["page","all"],"contexts":["page","all"],"viewType":"tab","editable":false,"frameId":0}
 link without host access: All
     shown: {"menuIds":["all"],"contexts":["editable","link","selection","all"],"viewType":"tab","editable":true,"frameId":0}
+hidden when replaced: []
 button: Box, First (checked), Second, ---, Parent, Child (child), Off (disabled)
     of other extensions: false
     shown: {"menuIds":["box","first","second","separator","parent","child","off"],"contexts":["action","all"],"editable":false}
+hidden when opening a button menu: []
 click Box: ""
 onClicked: {"menuItemId":"box","editable":false,"wasChecked":false,"checked":true,"modifiers":[],"button":0}, tab: true
+hidden after a click: []
 click Second: ""
 onClicked: {"menuItemId":"second","editable":false,"wasChecked":false,"checked":true,"modifiers":["Shift","Alt","Command"],"button":0}, tab: true
 button after clicks: Box (checked), First, Second (checked), ---, Parent, Child (child), Off (disabled)

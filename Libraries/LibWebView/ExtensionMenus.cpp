@@ -5,6 +5,7 @@
  */
 
 #include <AK/HashMap.h>
+#include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
@@ -29,6 +30,8 @@ struct ShownItem {
 
 // The last context menu of a view: what it is for, as JSON, and the items of extensions in it, by their IDs.
 struct ShownMenu {
+    u64 request_id { 0 };
+    HashTable<u64> notified_extensions;
     String context_json;
     HashMap<u64, ShownItem> items;
     Vector<ExtensionMenu> menus;
@@ -38,6 +41,30 @@ static HashMap<u64, ShownMenu>& shown_menus()
 {
     static NeverDestroyed<HashMap<u64, ShownMenu>> menus;
     return *menus;
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onHidden
+void hide(ViewImplementation const& view, Optional<u64> request_id)
+{
+    auto shown = shown_menus().get(view.view_id());
+    if (!shown.has_value() || (request_id.has_value() && shown->request_id != *request_id))
+        return;
+    if (shown->notified_extensions.is_empty() || !Application::has_extension_registry())
+        return;
+
+    // The UI can hide the menu before telling us which item was clicked. Keep the items for that click.
+    auto notified = move(shown->notified_extensions);
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (!extension->is_loaded() || !extension->may_run_in(view.is_private()) || !notified.contains(extension->load_serial()))
+            continue;
+        WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "menus.onHidden"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    }
+}
+
+static void forget_menu(ViewImplementation const& view)
+{
+    hide(view);
+    shown_menus().remove(view.view_id());
 }
 
 // The page that last asked for a context menu of each view, and the document that the menu is for, which that page
@@ -79,16 +106,17 @@ static void append_document_urls(ViewImplementation& view, WebContentPage const&
 }
 
 // The items of each loaded extension for the context, or of the one extension, which the view keeps.
-static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json, Optional<StringView> only_extension_id = {})
+static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json, u64 request_id, Optional<StringView> only_extension_id = {})
 {
     static u64 s_next_item_id = 1;
-    ShownMenu shown { .context_json = context_json, .items = {}, .menus = {} };
+    ShownMenu shown { .request_id = request_id, .notified_extensions = {}, .context_json = context_json, .items = {}, .menus = {} };
     Vector<ExtensionMenu> menus;
     for (auto const& extension : Application::extension_registry().extensions()) {
         if (!extension->is_loaded() || !extension->may_run_in(view.is_private()) || (only_extension_id.has_value() && extension->id() != *only_extension_id))
             continue;
         auto contents = extension->menu_items(context_json);
         if (contents.on_shown_json.has_value()) {
+            shown.notified_extensions.set(extension->load_serial());
             auto tab = ExtensionTabs::tab_json(*extension, view);
             auto arguments = MUST(String::formatted("[{},{}]", *contents.on_shown_json, tab.value_or("null"_string)));
             WebContentPage::for_each_extension_document(*extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "menus.onShown"_string, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
@@ -138,7 +166,7 @@ static bool shows_extension_items(ViewImplementation const& view)
 
 Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
-    shown_menus().remove(view.view_id());
+    forget_menu(view);
     auto requesting_document = requesting_documents().take(view.view_id());
     if (!shows_extension_items(view))
         return {};
@@ -186,12 +214,12 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
         context.set("selectionText"sv, MUST(String::from_utf8(selection.unicode_substring_view(0, min(selection.length(), max_selection_length)).as_string())));
     }
     context.set("editable"sv, request.is_editable);
-    return build(view, context.serialized());
+    return build(view, context.serialized(), request.id);
 }
 
 Vector<ExtensionMenu> button_menu_for(ViewImplementation& view, StringView extension_id)
 {
-    shown_menus().remove(view.view_id());
+    forget_menu(view);
     if (!shows_extension_items(view))
         return {};
     // NB: The menu of the toolbar button is for the tab, and for no document of its page.
@@ -200,7 +228,7 @@ Vector<ExtensionMenu> button_menu_for(ViewImplementation& view, StringView exten
     context.set("pageUrl"sv, view.url().serialize());
     context.set("documentUrls"sv, JsonArray {});
     context.set("tabId"sv, view.view_id());
-    return build(view, context.serialized(), extension_id);
+    return build(view, context.serialized(), 0, extension_id);
 }
 
 static RefPtr<Extension> loaded_extension(StringView extension_id)
@@ -290,16 +318,17 @@ String items_for_testing(ViewImplementation& view, StringView context_json)
         if (auto extension_id = parsed.value().as_object().get_string("buttonOf"sv); extension_id.has_value()) {
             menus = button_menu_for(view, *extension_id);
         } else if (!shows_extension_items(view)) {
-            shown_menus().remove(view.view_id());
+            forget_menu(view);
             return "[]"_string;
         } else {
+            forget_menu(view);
             // NB: The menu is for the page of the test, which is all that the menu holds.
             auto context = parsed.release_value().as_object();
             context.set("pageUrl"sv, view.url().serialize());
             JsonArray document_urls;
             document_urls.must_append(view.url().serialize());
             context.set("documentUrls"sv, move(document_urls));
-            menus = build(view, context.serialized());
+            menus = build(view, context.serialized(), 0);
         }
     }
     JsonArray list;
@@ -327,12 +356,14 @@ String click_for_testing(ViewImplementation& view, StringView item_id_and_modifi
     if (!id.has_value() || !modifiers.has_value())
         return "The ID or the modifiers are not a number"_string;
     auto result = click_item(view, *id, *modifiers);
+    if (!result.is_error())
+        hide(view);
     return result.is_error() ? result.release_error() : String {};
 }
 
 void view_will_close(ViewImplementation const& view)
 {
-    shown_menus().remove(view.view_id());
+    forget_menu(view);
     requesting_documents().remove(view.view_id());
 }
 

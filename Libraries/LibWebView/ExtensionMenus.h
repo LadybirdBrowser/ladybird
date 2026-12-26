@@ -35,6 +35,9 @@ WEBVIEW_API Vector<ExtensionMenu> button_menu_for(ViewImplementation&, StringVie
 // Web::UIEvents::KeyModifier, which fires menus.onClicked in the pages of its extension.
 WEBVIEW_API void click(ViewImplementation&, u64 item_id, u32 modifiers);
 
+// The UI dismissed the menu. A request ID of zero is for the menu of a toolbar button.
+WEBVIEW_API void hide(ViewImplementation const&, Optional<u64> request_id = {});
+
 // What the test of the tab asked for: the items for a context menu for the context as JSON, of the menu of the toolbar
 // button of the extension that a context {"buttonOf": ID} names, or of the last menu for the empty string, and a click
 // on one of them.

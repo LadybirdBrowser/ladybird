@@ -21,6 +21,7 @@ const commands = {
         chrome.menus.onShown.addListener((info, tab) => {
             if (tab.id === id) parent.postMessage({ shown: info }, "*");
         });
+        browser.menus.onHidden.addListener((...args) => parent.postMessage({ hidden: args }, "*"));
         return [];
     },
     async create() {

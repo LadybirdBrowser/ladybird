@@ -564,6 +564,7 @@ impl Handler for Rc<Service> {
         view_ignore_misspelling => ViewIgnoreMisspelling,
         view_learn_misspelling => ViewLearnMisspelling,
         view_do_context_menu_navigation_action => ViewDoContextMenuNavigationAction,
+        view_hide_extension_menu => ViewHideExtensionMenu,
         view_set_reports_session_history => ViewSetReportsSessionHistory,
         view_set_compositor_layer_hidden => ViewSetCompositorLayerHidden,
         view_set_selected_compositor_layers => ViewSetSelectedCompositorLayers,
