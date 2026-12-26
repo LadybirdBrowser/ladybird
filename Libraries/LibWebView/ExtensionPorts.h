@@ -9,7 +9,6 @@
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
-#include <LibURL/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -40,7 +39,7 @@ WEBVIEW_API void connect(Extension const&, PortEnd opener, String const& sender_
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/connect
 // Opens a port with the name, as JSON, from the end to the content scripts of the extension in the pages of the
 // traversable, or in its frame with the ID.
-void connect_to_tab(Extension const&, PortEnd opener, URL::URL const& sender_url, ExtensionAPIReply const& reply, CanonicalTraversable const&, ExtensionTabsAction const&);
+void connect_to_tab(Extension const&, PortEnd opener, String const& sender_json, ExtensionAPIReply const& reply, CanonicalTraversable const&, ExtensionTabsAction const&);
 
 void connect_to_native_application(Extension const&, PortEnd opener, ExtensionAPIReply const& reply, String const& host_json);
 void close_native_ports(String const& extension_uuid, StringView error);
