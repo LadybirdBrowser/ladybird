@@ -1,0 +1,46 @@
+BackCompat
+x attribute: 15
+x: 1 -> invalid
+x: 0 -> 0px
+x: 2px -> 2px
+x: 10% -> 10%
+y attribute: 12
+y: 1 -> invalid
+y: 0 -> 0px
+y: 2px -> 2px
+y: 10% -> 10%
+rx attribute: 3
+rx: 1 -> invalid
+rx: 0 -> 0px
+rx: 2px -> 2px
+rx: 10% -> 10%
+ry attribute: 4
+ry: 1 -> invalid
+ry: 0 -> 0px
+ry: 2px -> 2px
+ry: 10% -> 10%
+width attribute: 50
+width: 1 -> 1px
+width: 0 -> 0px
+width: 2px -> 2px
+width: 10% -> 10%
+height attribute: 40
+height: 1 -> 1px
+height: 0 -> 0px
+height: 2px -> 2px
+height: 10% -> 10%
+cx attribute: 30
+cx: 1 -> invalid
+cx: 0 -> 0px
+cx: 2px -> 2px
+cx: 10% -> 10%
+cy attribute: 24
+cy: 1 -> invalid
+cy: 0 -> 0px
+cy: 2px -> 2px
+cy: 10% -> 10%
+r attribute: 20
+r: 1 -> invalid
+r: 0 -> 0px
+r: 2px -> 2px
+r: 10% -> 10%
