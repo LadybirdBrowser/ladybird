@@ -1,0 +1,29 @@
+Ladybird returns undefined from tabs.getCurrent() in a toolbar
+popup. Chromium’s TabsGetCurrentFunction::Run() returns no arguments
+when the caller has no tab. In Gecko, getCurrent() in ext-tabs.js
+resolves with undefined when the context has no tab ID. WebKit’s
+WebExtensionContext::tabsGetCurrent() calls getCurrentTab() with
+extension views included, so it can report the action’s tab there
+(source inspection only). Ladybird follows the two browsers tested.
+
+In Chrome for Testing 154.0.8037.57 and Firefox 162.0.2, the promise
+and callback both gave undefined. A 600 by 430 popup that switched
+to 100% width and height only in a tab kept its size in both. With
+the switch forced, Chrome measured 474 by 430 and Firefox 474 by 72.
+
+On macOS at 1x and 2x with default zoom at 100%, 110%, 125%, 130%
+and 150%, the reduced popup in Ladybird with page zoom excluded
+still opened at 474 by 25 in six runs and 474 by 430 in four. The
+result depended on the viewport at the time of the switch. With
+the API fix, all ten runs measured 600 by 430.
+
+Before either fix, eight of the ten runs opened at 25px high. At
+100% on the 2x display the popup kept 430px, and at 150% on the 1x
+display it kept 600px. Widths in order of increasing default zoom
+were 474, 522, 593, 617 and 711px at both display scales.
+
+With just the markup and styles, the page measured 600 by 430,
+660 by 473, 750 by 538, 780 by 559 and 800 by 600 at both scales.
+Excluding page zoom kept it at 600 by 430 throughout. The package
+was inspected without executing its scripts. The live comparison
+used an independent popup with the same check and a flex column.
