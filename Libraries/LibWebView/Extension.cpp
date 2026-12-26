@@ -611,6 +611,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         case FFI::FfiAnswerKind::DetectLanguage:
             answer.kind = ExtensionAPIAnswer::Kind::DetectLanguage;
             break;
+        case FFI::FfiAnswerKind::Omnibox:
+            answer.kind = ExtensionAPIAnswer::Kind::Omnibox;
+            break;
         case FFI::FfiAnswerKind::Notification:
             answer.kind = ExtensionAPIAnswer::Kind::Notification;
             break;

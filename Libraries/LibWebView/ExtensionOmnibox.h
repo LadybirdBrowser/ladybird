@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <AK/StringView.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -20,6 +21,12 @@ inline StringView keyword_of(StringView query)
     return space.has_value() ? query.substring_view(0, *space) : StringView {};
 }
 
+struct UI {
+    Function<void(u64 load_serial, String const&)> set_default_suggestion;
+};
+
+WEBVIEW_API void set_ui(UI);
+void set_default_suggestion(Extension&, String description);
 WEBVIEW_API bool enter(ViewImplementation&, u64 load_serial, StringView query, StringView disposition);
 String input_for_testing(ViewImplementation&, StringView request);
 

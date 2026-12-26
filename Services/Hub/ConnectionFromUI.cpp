@@ -10,6 +10,7 @@
 #include <Hub/HubRustFFI.h>
 #include <Hub/Proxies.h>
 #include <LibWebView/ExtensionIdle.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
@@ -37,6 +38,9 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         send<Messages::HubClient::ViewSetTabSuccessor>(tab_id, successor_id);
     });
     WebView::ExtensionIdle::set_ui([this](auto on_done) { FFI::async_extension_idle_time(m_service, m_extension_requests.track(move(on_done))); });
+    WebView::ExtensionOmnibox::set_ui({
+        .set_default_suggestion = [this](u64 serial, String const& description) { send<Messages::HubClient::ExtensionDefaultSuggestionChanged>(serial, description); },
+    });
     WebView::ExtensionPlaces::set_ui({
         .search_history = [this](auto const& search, auto on_done) { FFI::async_extension_history_search(m_service, search, m_extension_requests.track(move(on_done))); },
         .add_history_visit = [this](auto const& visit, auto on_done) { FFI::async_extension_add_history_visit(m_service, visit, m_extension_requests.track(move(on_done))); },
@@ -83,6 +87,7 @@ ConnectionFromUI::~ConnectionFromUI()
     WebView::ExtensionTabs::set_ui_tab_successor_handler({});
     WebView::ExtensionTabs::set_ui_window_request_handler({});
     WebView::ExtensionIdle::set_ui({});
+    WebView::ExtensionOmnibox::set_ui({});
     WebView::ExtensionPlaces::set_ui({});
     m_extension_requests.cancel_all();
     s_the = nullptr;

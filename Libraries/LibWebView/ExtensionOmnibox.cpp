@@ -5,6 +5,7 @@
  */
 
 #include <AK/JsonArray.h>
+#include <AK/NeverDestroyed.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionOmnibox.h>
@@ -14,6 +15,21 @@
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView::ExtensionOmnibox {
+
+static NeverDestroyed<UI> s_ui;
+void set_ui(UI ui)
+{
+    *s_ui = move(ui);
+}
+
+void set_default_suggestion(Extension& extension, String description)
+{
+    if (extension.omnibox_description() == description)
+        return;
+    extension.set_omnibox_description(move(description));
+    if (s_ui->set_default_suggestion)
+        s_ui->set_default_suggestion(extension.load_serial(), extension.omnibox_description());
+}
 
 static RefPtr<Extension> target(ViewImplementation& tab, StringView query)
 {
@@ -58,9 +74,11 @@ String input_for_testing(ViewImplementation& tab, StringView request)
     auto action = request.substring_view(0, *space);
     auto query = request.substring_view(*space + 1);
     auto extension = target(tab, query);
-    if (!extension || !enter(tab, extension->load_serial(), query, action))
+    if (!extension)
         return {};
-    return extension->id();
+    if (action == "description"sv)
+        return extension->omnibox_description();
+    return enter(tab, extension->load_serial(), query, action) ? extension->id() : String {};
 }
 
 }

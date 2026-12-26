@@ -1,6 +1,9 @@
 const title = async () => (await browser.tabs.getCurrent()).title ?? "unavailable";
 
+browser.omnibox.setDefaultSuggestion({ description: "Search the\n   library" });
+
 browser.omnibox.onInputEntered.addListener(async (text, disposition) => {
+    chrome.omnibox.setDefaultSuggestion({ description: `Last search: ${text}` });
     parent.postMessage({ entered: [text, disposition], title: await title() }, "*");
 });
 chrome.omnibox.onInputEntered.addListener((text, disposition) => {

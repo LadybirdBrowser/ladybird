@@ -3511,6 +3511,12 @@
                     const description = suggestion?.description;
                     if (typeof description !== "string" || description.length === 0)
                         throw new TypeErrorConstructor("The suggestion needs a non-empty description");
+                    call(
+                        PromisePrototypeThen,
+                        request("omnibox", "setDefaultSuggestion", [description]),
+                        undefined,
+                        error => call(consoleError, console, `omnibox.setDefaultSuggestion(): ${errorMessage(error)}`)
+                    );
                 },
                 onInputStarted: makeEvent().event,
                 onInputChanged: makeEvent().event,

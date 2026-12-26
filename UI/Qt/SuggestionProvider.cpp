@@ -14,6 +14,9 @@
 
 namespace Ladybird {
 
+// The location bar that is currently asking an extension for suggestions.
+static SuggestionProvider* s_active_input;
+
 SuggestionProvider::SuggestionProvider(Tab& tab, WebView::IsPrivate is_private)
     : m_tab(tab)
     , m_is_private(is_private)
@@ -23,6 +26,27 @@ SuggestionProvider::SuggestionProvider(Tab& tab, WebView::IsPrivate is_private)
         if (on_suggestions)
             on_suggestions(query_id, move(suggestions), kind);
     };
+}
+
+SuggestionProvider::~SuggestionProvider()
+{
+    end_extension_input();
+}
+
+void SuggestionProvider::end_extension_input()
+{
+    if (s_active_input == this)
+        s_active_input = nullptr;
+    m_extension_input = {};
+}
+
+void SuggestionProvider::default_suggestion_changed(u64 load_serial, String const& description)
+{
+    if (!s_active_input || s_active_input->m_extension_input->load_serial != load_serial)
+        return;
+    auto& input = *s_active_input->m_extension_input;
+    input.suggestions.first().title = description;
+    s_active_input->on_suggestions(input.query_id, input.suggestions, WebView::AutocompleteResultKind::Final);
 }
 
 static Optional<Hub::ExtensionKeyword const&> keyword_for(StringView query, WebView::IsPrivate is_private)
@@ -42,28 +66,29 @@ void SuggestionProvider::query(WebView::AutocompleteQueryID query_id, String que
 {
     if (auto keyword = keyword_for(query, m_is_private); keyword.has_value()) {
         m_autocomplete.cancel_pending_query();
-        m_keyword_owner = keyword->load_serial;
-        Vector<WebView::AutocompleteSuggestion> suggestions;
+        m_extension_input = ExtensionInput { keyword->load_serial, query_id, {} };
+        auto& suggestions = m_extension_input->suggestions;
         suggestions.append({
             .source = WebView::AutocompleteSuggestionSource::Extension,
             .text = move(query),
-            .title = keyword->display_name,
+            .title = keyword->description,
             .subtitle = {},
             .favicon_png = {},
             .highlight_input = {},
             .is_verbatim = true,
         });
-        on_suggestions(query_id, move(suggestions), WebView::AutocompleteResultKind::Final);
+        s_active_input = this;
+        on_suggestions(query_id, suggestions, WebView::AutocompleteResultKind::Final);
         return;
     }
-    m_keyword_owner = {};
+    end_extension_input();
     auto bookmarks = Application::bookmarks().suggestions_for(query, max_suggestions);
     m_autocomplete.query_autocomplete_engine(query_id, move(query), max_suggestions, move(bookmarks));
 }
 
 void SuggestionProvider::cancel()
 {
-    m_keyword_owner = {};
+    end_extension_input();
     m_autocomplete.cancel_pending_query();
 }
 
@@ -73,7 +98,7 @@ bool SuggestionProvider::accept_extension_input(String const& query)
     if (!keyword.has_value())
         return false;
     // An extension could have reloaded or a different one taken its keyword since we displayed the row.
-    if (m_keyword_owner.has_value() && *m_keyword_owner != keyword->load_serial)
+    if (m_extension_input.has_value() && m_extension_input->load_serial != keyword->load_serial)
         return true;
     if (m_tab.is_loaded()) {
         auto modifiers = QApplication::keyboardModifiers();

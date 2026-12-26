@@ -1,9 +1,11 @@
 Before Enter: unavailable
+First row: Search the library
 "book" unclaimed: true
 "books" unclaimed: true
 "bookshelf lamp" unclaimed: true
 "my books" unclaimed: true
 "books\ttitle" unclaimed: true
+Updated row: Last search: A Study in Scarlet
 ["A Study in Scarlet","currentTab"] in Library tab, same in chrome: true
 [" two spaces","newForegroundTab"] in Library tab, same in chrome: true
 ["","newBackgroundTab"] in Library tab, same in chrome: true

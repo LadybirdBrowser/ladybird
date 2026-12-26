@@ -80,6 +80,7 @@ struct ExtensionAPIAnswer {
         ResolveHost,
         DetectLanguage,
         Notification,
+        Omnibox,
         LaunchWebAuthFlow,
         // The browser asks the user for the permissions, as JSON in the value, and the call resolves with whether
         // they were granted.
@@ -445,6 +446,8 @@ public:
     URL::URL const& base_url() const { return m_base_url; }
     String const& name() const { return m_name; }
     String const& omnibox_keyword() const { return m_omnibox_keyword; }
+    String const& omnibox_description() const { return m_omnibox_description.is_empty() ? m_name : m_omnibox_description; }
+    void set_omnibox_description(String description) { m_omnibox_description = move(description); }
     String const& version() const { return m_version; }
 
     // The manifest's, or the default one.
@@ -712,6 +715,7 @@ private:
     URL::URL m_base_url;
     String m_name;
     String m_omnibox_keyword;
+    String m_omnibox_description;
     String m_version;
     String m_content_security_policy;
     bool m_uses_web_requests { false };
