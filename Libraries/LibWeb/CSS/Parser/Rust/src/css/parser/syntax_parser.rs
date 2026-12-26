@@ -1962,7 +1962,7 @@ struct OpenRule {
     rule: Rule,
     original_rule_kind: ParsedRuleKind,
     font_feature_maximum_value_count: Option<usize>,
-    /// Whether a list of declarations with nothing before it is the declarations of the rule.
+    /// Whether the next declarations still belong to the rule itself.
     takes_declarations: bool,
     declarations_start: usize,
     declaration_count: usize,
@@ -1975,11 +1975,8 @@ struct OpenRule {
     /// The declarations in the lists of declarations that are children of an `@property` rule, which its prelude is
     /// made from.
     kept_declarations: Vec<Declaration>,
-    /// Whether the rule is a nested style rule with an invalid selector list, which is dropped without a trace in the
-    /// rule it is in.
-    is_invalid_nested_style_rule: bool,
-    /// The open list of declarations of the rule an invalid nested style rule is in, which continues after it.
-    outer_declarations: Vec<Declaration>,
+    /// The outer declaration list, if this nested rule might be ignored without ending the list.
+    outer_declarations: Option<Vec<Declaration>>,
 }
 
 // Parser state is discarded before publishing the owned result.
@@ -3513,19 +3510,21 @@ impl<'a> SyntaxParseBuilder<'a> {
                 }),
             _ => (None, None),
         };
-        // INTEROP: A nested style rule whose selector list is invalid does not split the declarations around it into two
-        //          lists, as other engines do and as the tests expect, though the syntax spec appends the list before it.
-        let is_invalid_nested_style_rule = matches!(&rule, Rule::Qualified(qualified) if qualified.prelude_is_selector
-            && qualified.nesting_parent != StyleNestingParent::None
-            && (selectors.is_none() || !qualified.valid_in_context));
-        let outer_declarations = if is_invalid_nested_style_rule {
-            // NB: The list stays open past the rule, so it is set aside while the rule's block is consumed.
-            std::mem::take(&mut self.open_declarations)
-        } else {
-            if matches!(rule, Rule::Qualified(_)) {
-                self.end_declarations();
+        // INTEROP: Browsers don't split declarations around an ignored nested rule. For a style rule
+        //          we already know if its selectors are valid. For an at-rule we find out in finish_rule().
+        let defer_split = match &rule {
+            Rule::Qualified(qualified) => {
+                qualified.prelude_is_selector
+                    && qualified.nesting_parent != StyleNestingParent::None
+                    && (selectors.is_none() || !qualified.valid_in_context)
             }
-            Vec::new()
+            Rule::At(rule) => rule.nesting_parent != StyleNestingParent::None,
+        };
+        let outer_declarations = if defer_split {
+            Some(std::mem::take(&mut self.open_declarations))
+        } else {
+            self.end_declarations();
+            None
         };
         // NB: A `&` in a `<scope-start>` names the rule the `@scope` is directly in.
         let outer_parent = self.parent.get().unwrap_or(outer_nesting);
@@ -3552,21 +3551,19 @@ impl<'a> SyntaxParseBuilder<'a> {
             outer_parent,
             first_child: self.open_children.len(),
             kept_declarations: Vec::new(),
-            is_invalid_nested_style_rule,
             outer_declarations,
         });
     }
 
-    /// Ends the list of declarations that is open, if one is. The first list of a qualified rule, with nothing before
-    /// it, is the declarations of the rule. Each other list is a child of the rule it is in.
+    /// Ends the list of declarations that is open, if one is. Declarations before the first valid nested rule
+    /// belong to the qualified rule itself. Each other list is a child of the rule it is in.
     fn end_declarations(&mut self) {
         if self.open_declarations.is_empty() {
             return;
         }
         let declarations = std::mem::take(&mut self.open_declarations);
-        let child_count = self.open_children.len();
         match self.open_rules.last_mut() {
-            Some(open) if open.takes_declarations && open.first_child == child_count => {
+            Some(open) if open.takes_declarations => {
                 open.takes_declarations = false;
                 let (start, count, _) = self.append_declarations(&declarations, None);
                 let open = self.open_rules.last_mut().unwrap();
@@ -3591,16 +3588,24 @@ impl<'a> SyntaxParseBuilder<'a> {
 
     /// Ends the rule that is open, and makes it a child of the rule it is in, or a rule of the sheet.
     fn end_rule(&mut self) {
-        let mut open = self.open_rules.pop().expect("a rule is open");
-        if open.is_invalid_nested_style_rule {
-            self.open_declarations = std::mem::take(&mut open.outer_declarations);
-        }
+        let open = self.open_rules.pop().expect("a rule is open");
         // NB: The children of the rule move to the end of the children of the sheet, where they stay together.
         let first_child = self.children.len();
         self.children.extend(self.open_children.drain(open.first_child..));
         self.nesting.set(Some(open.outer_nesting));
         self.parent.set(Some(open.outer_parent));
         let parsed = self.finish_rule(&open, first_child..self.children.len());
+        let ignore_nested_rule = open.outer_declarations.is_some()
+            && matches!(
+                parsed.rule_kind,
+                ParsedRuleKind::Invalid | ParsedRuleKind::Unknown | ParsedRuleKind::IgnoredVendor
+            );
+        if let Some(declarations) = open.outer_declarations {
+            self.open_declarations = declarations;
+            if !ignore_nested_rule {
+                self.end_declarations();
+            }
+        }
         let index = shared_rules::narrow_index(self.rules.len());
         self.has_layer_or_import_rules |= matches!(parsed.rule_kind, ParsedRuleKind::Layer | ParsedRuleKind::Import);
         self.has_font_rules |= matches!(
@@ -3611,7 +3616,12 @@ impl<'a> SyntaxParseBuilder<'a> {
         self.rules.push(parsed);
         if self.open_rules.is_empty() && !self.roots_are_items {
             self.append_root(&open.rule, index);
-        } else if !open.is_invalid_nested_style_rule {
+        } else if !ignore_nested_rule || matches!(open.rule, Rule::At(_)) {
+            // NB: Keep invalid at-rules in the syntax tree for diagnostics. Only a valid nested
+            //     rule ends the parent's initial list of declarations.
+            if !ignore_nested_rule && let Some(parent) = self.open_rules.last_mut() {
+                parent.takes_declarations = false;
+            }
             self.open_children.push(ParsedRuleChild::Rule(index));
         }
     }

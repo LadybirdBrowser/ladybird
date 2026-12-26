@@ -1,0 +1,12 @@
+@unknown {}: blue, 0 nested, rgb(0, 0, 255)
+@unknown value;: blue, 0 nested, rgb(0, 0, 255)
+@-vendor-example { color: red }: blue, 0 nested, rgb(0, 0, 255)
+@font-face {}: blue, 0 nested, rgb(0, 0, 255)
+@keyframes name {}: blue, 0 nested, rgb(0, 0, 255)
+@layer name;: blue, 0 nested, rgb(0, 0, 255)
+@supports invalid {}: blue, 0 nested, rgb(0, 0, 255)
+@scope (:) {}: blue, 0 nested, rgb(0, 0, 255)
+@container none {}: blue, 0 nested, rgb(0, 0, 255)
+@media all {}: green, 2 nested, rgb(0, 0, 255)
+@supports (display: block) {}: green, 2 nested, rgb(0, 0, 255)
+2 nested, 2px, blue
