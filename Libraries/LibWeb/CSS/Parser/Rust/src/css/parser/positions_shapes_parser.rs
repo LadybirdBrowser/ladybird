@@ -1474,7 +1474,27 @@ fn parse_border_shape(context: &ParseContext, property: u16, values: &[Component
     })
 }
 
+/// Whether `name` names a gradient function, an image that needs no fetching.
+fn is_gradient_function_name(name: &[u16]) -> bool {
+    super::images_gradients_parser::is_image_function_name(name)
+        && !equals_ascii_case_insensitive(name, b"image-set")
+        && !equals_ascii_case_insensitive(name, b"-webkit-image-set")
+}
+
 fn parse_shape_outside(context: &ParseContext, property: u16, values: &[ComponentValue]) -> Option<StyleValueData> {
+    // https://drafts.csswg.org/css-shapes-1/#shape-outside-property
+    // none | [ <basic-shape> || <shape-box> ] | <image>
+    // FIXME: Parse the images that need fetching, url() and image-set(), too.
+    if let [value] = values
+        .iter()
+        .filter(|value| !value.is_whitespace())
+        .collect::<Vec<_>>()
+        .as_slice()
+        && let Some((name, arguments)) = value.function()
+        && is_gradient_function_name(name)
+    {
+        return super::images_gradients_parser::parse_gradient(context, property, name, arguments);
+    }
     if let Some(value) = values
         .iter()
         .find(|value| !value.is_whitespace())
@@ -2357,6 +2377,7 @@ pub(crate) fn parse_geometry_property(
                 ["inset", "xywh", "rect", "circle", "ellipse", "polygon", "path", "shape"]
                     .iter()
                     .any(|expected| equals_ascii_case_insensitive(name, expected.as_bytes()))
+                    || is_gradient_function_name(name)
             })
         });
         if !is_shape_outside_value {
@@ -2585,7 +2606,13 @@ mod tests {
 
     #[test]
     fn parses_shape_outside_combinations() {
-        for source in ["none", "margin-box", "circle() border-box", "content-box inset(10px)"] {
+        for source in [
+            "none",
+            "margin-box",
+            "circle() border-box",
+            "content-box inset(10px)",
+            "linear-gradient(green, transparent)",
+        ] {
             assert!(
                 matches!(
                     parse_geometry(property_id::SHAPE_OUTSIDE, source),

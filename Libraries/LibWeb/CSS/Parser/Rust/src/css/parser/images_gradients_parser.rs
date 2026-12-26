@@ -1257,7 +1257,7 @@ fn parse_webkit_gradient(
     )))
 }
 
-fn parse_gradient(
+pub(crate) fn parse_gradient(
     context: &ParseContext,
     property: u16,
     name: &[u16],
