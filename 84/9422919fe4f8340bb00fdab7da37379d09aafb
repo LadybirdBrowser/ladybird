@@ -1,0 +1,8 @@
+Ladybird inherits absolute shadow offsets and resolves currentcolor on
+the child. Blink’s StyleBuilderConverter::ConvertShadow() computes the
+lengths and keeps a StyleColor. Gecko’s GenericSimpleShadow and WebKit’s
+Style::TextShadow hold the computed lengths and color separately.
+
+In runs in Chrome 159, Firefox 151 and WebKit 26.5, all three kept the
+parent’s shadow offsets. With zoom:2, Chrome kept the parent’s color,
+while Firefox and WebKit used the child’s, as Ladybird does.
