@@ -11,6 +11,10 @@ theme.getCurrent(): resolves {"colors":null,"images":null,"properties":null}
 theme.onUpdated: true
 theme.update without permission: undefined
 contextualIdentities.query(): resolves []
+getSupportedColors(): [], callback: []
+getSupportedColors(true): rejects Incorrect argument types for contextualIdentities.getSupportedColors.
+getSupportedIcons(): [], callback: []
+getSupportedIcons(true): rejects Incorrect argument types for contextualIdentities.getSupportedIcons.
 query by name: resolves []
 get default store: rejects Invalid contextual identity: firefox-default
 remove unknown container: rejects Invalid contextual identity: firefox-container-1

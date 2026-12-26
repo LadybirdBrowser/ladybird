@@ -2669,6 +2669,15 @@
                         throw new TypeErrorConstructor("The name is not a string");
                     return [];
                 }),
+                // No containers means there are no colors or icons to offer in a container editor.
+                getSupportedColors: stubFunction(
+                    isChrome,
+                    atMostArguments("contextualIdentities.getSupportedColors", 0, () => [])
+                ),
+                getSupportedIcons: stubFunction(
+                    isChrome,
+                    atMostArguments("contextualIdentities.getSupportedIcons", 0, () => [])
+                ),
                 get: missingIdentity,
                 update: missingIdentity,
                 remove: missingIdentity,
