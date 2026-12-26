@@ -5882,8 +5882,9 @@ impl LayoutNodeArena {
         membership.insert(root, true);
         membership.insert(NodeSlotId::INVALID, false);
         let mut ancestors = Vec::new();
-        let mut index = 0;
-        while let Some(node) = self.nodes_with_layout_update_flags.get(index).copied() {
+        // NB: Backwards, so that a removed node is the last one, unless detached nodes follow it, which stay.
+        for index in (0..self.nodes_with_layout_update_flags.len()).rev() {
+            let node = self.nodes_with_layout_update_flags[index];
             let mut ancestor = node;
             while !membership.contains_key(&ancestor) {
                 ancestors.push(ancestor);
@@ -5894,7 +5895,6 @@ impl LayoutNodeArena {
                 membership.insert(ancestor, is_in_subtree);
             }
             if !is_in_subtree {
-                index += 1;
                 continue;
             }
             let mut data = self.write_shape(node);
