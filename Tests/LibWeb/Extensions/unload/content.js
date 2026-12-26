@@ -6,6 +6,8 @@
     const report = (step, value) => opener?.postMessage({ id, step, value }, "*");
     addEventListener("message", event => {
         // NB: The content scripts of other copies of the extension run in the page too.
+        if (event.data?.invalidReload === id)
+            describe(browser.runtime.sendMessage("invalid reload")).then(result => report("invalid reload", result));
         if (event.data?.reload === id) browser.runtime.sendMessage("reload");
         if (event.data?.inject === id) {
             describe(browser.runtime.sendMessage("inject")).then(async result => {

@@ -3021,7 +3021,11 @@
                 "onConnectExternal",
             ];
             for (let i = 0; i < inertRuntimeEvents.length; ++i) runtime[inertRuntimeEvents[i]] = makeEvent().event;
-            runtime.reload = () => requestWithoutAnswer("reload", "[]");
+            runtime.reload = function () {
+                if (arguments.length !== 0)
+                    throw new TypeErrorConstructor("Incorrect argument types for runtime.reload.");
+                requestWithoutAnswer("reload", "[]");
+            };
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/setUninstallURL
             // NB: The Hub checks the URL, and opens it once the user removes the extension.
             // NB: The type is checked here, as serializing an object could turn it into a string. Lone surrogates become

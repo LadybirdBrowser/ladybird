@@ -8,5 +8,6 @@ second page, port message: ping
 second page, same base URL: true
 second page, inject: resolved "injected"
 second page, echo after own injection: resolved "echo"
+second page, invalid reload: resolved "TypeError"
 unload: ""
 second page, disconnected: true

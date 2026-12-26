@@ -59,6 +59,8 @@
         println(`second page, inject: ${await report("second", "inject")}`);
         println(`second page, echo after own injection: ${await report("second", "echo after own injection")}`);
 
+        second.postMessage({ invalidReload: id }, "*");
+        println(`second page, invalid reload: ${await report("second", "invalid reload")}`);
         println(`unload: "${await internals.unloadExtension(id)}"`);
         println(`second page, disconnected: ${await report("second", "disconnected")}`);
         first.close();
