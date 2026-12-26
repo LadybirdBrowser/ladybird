@@ -185,13 +185,17 @@ void Tab::initialize(Optional<u64> hub_view_id)
     m_view->set_window_position({ m_window->x(), m_window->y() });
     m_view->set_window_size({ m_window->width(), m_window->height() });
     m_page_dialogs = new PageDialogs(*m_view);
-    m_page_dialogs->on_open = [this] { hide_hover_label(); };
+    m_page_dialogs->on_open = [this] {
+        hide_hover_label();
+        leave_fullscreen_to_ask_user();
+    };
     m_page_dialogs->on_before_unload_prompt = [this] { m_window->raise_for_close_prompt(); };
     m_page_dialogs->page_icon = [this] { return favicon_on_panel(); };
 
     m_page_prompts = make<PagePrompts>(*this, *m_view, [this](Popover& popover) {
         move_popover_below(popover, site_settings_anchor(), PopoverAlignment::Leading);
     });
+    m_page_prompts->on_open = [this] { leave_fullscreen_to_ask_user(); };
 
     // The window's toolbar holds the address field while it shows this tab.
     m_location_edit = new LocationEdit(this, Application::settings(), make<SuggestionProvider>(m_window->is_private()));
@@ -457,8 +461,9 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_fullscreen_window = [this]() {
-        // NB: Only the tab on display goes full screen. A request from another tab came after the user moved on.
-        if (m_window->current_tab() != this) {
+        // NB: Only the tab on display goes full screen. A request from another tab came after the user moved on. And
+        //     while the browser asks the user something for the page, the address of the page stays in view.
+        if (m_window->current_tab() != this || m_page_dialogs->is_asking_user() || m_page_prompts->is_asking_user()) {
             view().deny_fullscreen_window();
             return;
         }
@@ -968,6 +973,11 @@ void Tab::set_screen_wake_lock_state(Web::ScreenWakeLockState wake_lock_state)
         m_screen_display_sleep_inhibitor = WakeLock::DisplaySleepInhibitor::create(WebView::sleep_inhibition_reason("Playing video"sv, url(), view().is_private()));
         break;
     }
+}
+
+void Tab::leave_fullscreen_to_ask_user()
+{
+    m_window->fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI, this);
 }
 
 void Tab::resizeEvent(QResizeEvent* event)

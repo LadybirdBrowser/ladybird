@@ -37,8 +37,9 @@ public:
 
     explicit PageDialogs(WebContentView&);
 
-    // Called before a JavaScript dialog or the question about an external URL opens.
+    // Called before a JavaScript dialog, the question about an external URL or the file picker opens.
     Function<void()> on_open;
+    bool is_asking_user() const;
     // Called before the page asks the user whether it may close.
     Function<void()> on_before_unload_prompt;
     // Called once the user keeps the page that asked, before the page answers whoever wanted to close it.
