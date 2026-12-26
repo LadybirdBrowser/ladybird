@@ -72,6 +72,7 @@ addEventListener("message", async event => {
     );
 
     const got = await browser.tabs.get(tab.id);
+    report(`language of first page: ${await browser.tabs.detectLanguage(tab.id)}`);
     report(`get: ${got.url === first}, ${got.title.replace(id, "ID")}, ${got.status}`);
     const byUrl = await browser.tabs.query({ url: "*://a.webrequest.localhost/*" });
     const byTitle = await browser.tabs.query({ title: `${id} *` });
@@ -232,7 +233,8 @@ addEventListener("message", async event => {
     report(
         `discard: ${await describe(browser.tabs.discard([copy.id]))}, warmup: ${await describe(browser.tabs.warmup(copy.id))}`
     );
-    report(`detectLanguage: ${await describe(browser.tabs.detectLanguage(tab.id))}`);
+    report(`language of second page: ${await browser.tabs.detectLanguage(tab.id)}`);
+    report(`language after going back: ${await browser.tabs.detectLanguage(copy.id)}`);
     report(`captureVisibleTab: ${await describe(browser.tabs.captureVisibleTab())}`);
     report(`toggleReaderMode: ${await describe(browser.tabs.toggleReaderMode(tab.id))}`);
     report(`saveAsPDF: ${await describe(browser.tabs.saveAsPDF({}))}, hide: ${typeof browser.tabs.hide}`);

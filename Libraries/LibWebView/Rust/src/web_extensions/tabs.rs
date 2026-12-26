@@ -352,6 +352,8 @@ pub enum Action {
     Ui(UiRequest),
     /// tabs.remove(): closes the tabs.
     Remove(Vec<u64>),
+    /// tabs.detectLanguage() asks the page for the language it uses for translation.
+    DetectLanguage(u64),
     /// tabs.reload()
     Reload {
         tab_id: u64,
@@ -1398,12 +1400,7 @@ impl TabAccess {
                 Ok(Action::Result("null".to_owned()))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
-            // FIXME: Tell the language of the page, which the browser detects for its translations. Until then, it is
-            //        undetermined.
-            ("detectLanguage", [id]) => {
-                tab_or_current(id)?;
-                Ok(Action::Result("\"und\"".to_owned()))
-            }
+            ("detectLanguage", [id]) => Ok(Action::DetectLanguage(tab_or_current(id)?)),
             ("reload", [id, reload_properties]) => {
                 let tab_id = tab_or_current(id)?;
                 let bypass_cache = match properties(reload_properties, "reload properties")? {
@@ -2076,10 +2073,7 @@ mod tests {
         );
         assert_eq!(handle("warmup", json!([2])), Ok(Action::Result("null".to_owned())));
         assert!(handle("warmup", json!([9])).is_err());
-        assert_eq!(
-            handle("detectLanguage", json!([null])),
-            Ok(Action::Result(r#""und""#.to_owned()))
-        );
+        assert_eq!(handle("detectLanguage", json!([null])), Ok(Action::DetectLanguage(1)));
         assert!(handle("update", json!([2, null])).is_err());
         assert!(handle("nothing", json!([])).is_err());
         assert!(handle("get", json!([])).is_err());

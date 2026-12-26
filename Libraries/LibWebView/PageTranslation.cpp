@@ -230,6 +230,29 @@ void PageTranslation::translate_for_testing(Badge<WebContentPage>, String target
     });
 }
 
+static void detect_language(Translator& translator, Web::TranslationLanguageSample& sample, Function<void(Optional<String>)> on_complete)
+{
+    if (sample.text.length_in_code_units() > PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH)
+        sample.text = Utf16String::from_utf16(sample.text.substring_view(0, PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH));
+    translator.detect_language(sample, move(on_complete));
+}
+
+void PageTranslation::request_language(Function<void(Optional<String>)> on_complete)
+{
+    if (m_page_language.has_value())
+        return on_complete(m_page_language);
+
+    m_view.page().async_request_translation_language_sample(m_view.m_page_requests.track([on_complete = move(on_complete)](IPC::ReplyOr<Web::TranslationLanguageSample> reply) mutable {
+        if (reply.is_error() || reply.value().text.is_empty())
+            return on_complete({});
+        auto sample = reply.release_value();
+        if (auto* translator = Application::the().translator())
+            detect_language(*translator, sample, move(on_complete));
+        else
+            on_complete(move(sample.declared_language));
+    }));
+}
+
 void PageTranslation::detect_page_language(Function<void()> on_complete)
 {
     m_view.page().async_request_translation_language_sample(m_view.m_page_requests.track([this, generation = m_generation, on_complete = move(on_complete)](IPC::ReplyOr<Web::TranslationLanguageSample> reply) mutable {
@@ -243,10 +266,8 @@ void PageTranslation::detect_page_language(Function<void()> on_complete)
             return;
         }
         auto sample = reply.release_value();
-        if (sample.text.length_in_code_units() > MAXIMUM_LANGUAGE_SAMPLE_LENGTH)
-            sample.text = Utf16String::from_utf16(sample.text.substring_view(0, MAXIMUM_LANGUAGE_SAMPLE_LENGTH));
         // The tab may be closed before the translator answers.
-        translator->detect_language(sample, [weak_this = make_weak_ptr(), generation, on_complete = move(on_complete)](Optional<String> language) mutable {
+        detect_language(*translator, sample, [weak_this = make_weak_ptr(), generation, on_complete = move(on_complete)](Optional<String> language) mutable {
             if (weak_this)
                 weak_this->did_detect_page_language(generation, move(language), move(on_complete));
         });

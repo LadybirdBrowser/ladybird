@@ -12,7 +12,9 @@
                 await server.createEcho("GET", `/tab-${name}-${id}`, {
                     status: 200,
                     headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-                    body: `<title>${id} ${name}</title>`,
+                    body: name === "first"
+                        ? `<html lang="es-MX"><title>${id} ${name}</title><p>Esta es una página escrita en español.</p>`
+                        : `<title>${id} ${name}</title>`,
                 })
             );
             url.hostname = hostname;

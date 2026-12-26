@@ -18,6 +18,7 @@
 #include <AK/Weakable.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
+#include <LibUnicode/Locale.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
@@ -30,6 +31,7 @@
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Omnibox.h>
+#include <LibWebView/PageTranslation.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1938,6 +1940,15 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         });
         return;
     }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
+    case ExtensionTabsAction::Kind::DetectLanguage:
+        view_of_tab(action.tab_id)->page_translation().request_language([call](Optional<String> language) {
+            auto subtag = language.has_value() ? primary_language_subtag(*language) : StringView {};
+            if (subtag.length() > 3 || !Unicode::is_unicode_language_subtag(subtag))
+                subtag = "und"sv;
+            call->respond({}, JsonValue(MUST(String::from_utf8(subtag)).to_ascii_lowercase()).serialized());
+        });
+        return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload
     case ExtensionTabsAction::Kind::Reload:
         view_of_tab(action.tab_id)->reload(action.bypass_cache ? BypassCache::Yes : BypassCache::No);

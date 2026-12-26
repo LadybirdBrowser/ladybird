@@ -3861,6 +3861,7 @@ pub enum FfiTabsActionKind {
     Remove,
     Reload,
     DeliverMessage,
+    DetectLanguage,
     ExecuteScript,
     InsertCss,
     RemoveCss,
@@ -4389,6 +4390,10 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.kind = FfiTabsActionKind::SetZoom;
                 action.tab_id = *tab_id;
                 action.zoom = *zoom;
+            }
+            Ok(tabs::Action::DetectLanguage(tab_id)) => {
+                action.kind = FfiTabsActionKind::DetectLanguage;
+                action.tab_id = *tab_id;
             }
             Ok(tabs::Action::Reload { tab_id, bypass_cache }) => {
                 action.kind = FfiTabsActionKind::Reload;

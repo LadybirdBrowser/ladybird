@@ -43,6 +43,9 @@ public:
     explicit PageTranslation(ViewImplementation&);
     ~PageTranslation();
 
+    // Detect the language without changing translation state or prompting the user.
+    void request_language(Function<void(Optional<String>)> on_complete);
+
     // The language the page is shown in, if it's translated.
     Optional<String> const& target_language() const { return m_target_language; }
     bool is_translated() const { return m_target_language.has_value(); }
