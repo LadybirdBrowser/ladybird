@@ -4797,6 +4797,16 @@ impl<'pass> GridFormattingContext<'pass> {
         //     baseline faces the right side of its grid area measures it from there.
         let start_edges = item.extra_margin_left + metrics.margin_left;
         let end_edges = item.extra_margin_right + metrics.margin_right;
+        // NB: The central baseline is synthesized halfway across the border box, which each contribution holds, less
+        //     the item's margins. It is as far from either side of the border box.
+        if self.aligns_by_central_baselines() {
+            let near_edges = if faces_right { end_edges } else { start_edges };
+            let center = |contribution: CssPixels| near_edges + (contribution - start_edges - end_edges) / 2;
+            return ColumnBaseline {
+                min_content: center(min_content_contribution),
+                max_content: center(max_content_contribution),
+            };
+        }
         match (self.item_line_under_is_left(item), faces_right) {
             (true, false) => ColumnBaseline::uniform(start_edges),
             (true, true) => ColumnBaseline {
@@ -4904,8 +4914,8 @@ impl<'pass> GridFormattingContext<'pass> {
 
     // https://drafts.csswg.org/css-inline-3/#dominant-baseline-property
     // NB: In a vertical writing mode, the dominant baseline of a grid whose text is not typeset sideways is the central
-    //     one, which the items in its rows align by.
-    fn rows_align_by_central_baselines(&self) -> bool {
+    //     one, which the items align by in both axes.
+    fn aligns_by_central_baselines(&self) -> bool {
         self.run.pass.frame.is_transposed() && formatting_context::dominant_baseline_is_central(self.container_style)
     }
 
@@ -5034,7 +5044,7 @@ impl<'pass> GridFormattingContext<'pass> {
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
             // NB: The central baseline is synthesized halfway across the border box, which the item's outer block size
             //     contribution holds, less its margins.
-            None if self.rows_align_by_central_baselines() => {
+            None if self.aligns_by_central_baselines() => {
                 let mut measured = metrics;
                 measured.set_content_block_size(
                     self.max_content_contribution(item, Axis::Row)
@@ -5248,11 +5258,11 @@ impl<'pass> GridFormattingContext<'pass> {
         // NB: An item aligned by its last baseline computes to its fallback alignment, safe self-end, so only its computed
         //     value says it aligns by that baseline. It too starts at the side its baseline faces.
         let aligns_by_last_baseline = axis.is_column()
-            && self.justify_self_aligns_columns_in_horizontal_frame()
+            && self.justify_self_aligns_columns_in_frame()
             && SelfKeyword::justify_self_is_last_baseline(*style, Some(*self.container_style));
         if (alignment.position == SelfPosition::Baseline || aligns_by_last_baseline)
             && axis.is_column()
-            && self.justify_self_aligns_columns_in_horizontal_frame()
+            && self.justify_self_aligns_columns_in_frame()
         {
             let baseline_set = if aligns_by_last_baseline {
                 formatting_context::BaselineSet::Last
@@ -6716,8 +6726,7 @@ impl<'pass> GridFormattingContext<'pass> {
         // FIXME: Track sizing in grid lanes shares the baselines of the items by the column they start in, so the items of
         //        a grid lanes container with reversed columns don't share theirs yet.
         if self.item_specified_column_baseline_set(item).is_none()
-            || (self.columns_are_reversed
-                && (self.lanes.is_some() || !self.justify_self_aligns_columns_in_horizontal_frame()))
+            || (self.columns_are_reversed && (self.lanes.is_some() || !self.justify_self_aligns_columns_in_frame()))
         {
             return false;
         }
@@ -6730,11 +6739,9 @@ impl<'pass> GridFormattingContext<'pass> {
             || style.max_width().contains_percentage())
     }
 
-    /// Whether justify-self aligns the items in the Column axis, and that axis is horizontal in the physical plane.
-    fn justify_self_aligns_columns_in_horizontal_frame(&self) -> bool {
-        !self.run.pass.frame.is_transposed()
-            && !self.grid_axes_are_transposed
-            && !self.is_grid_lanes_stacking_axis(Axis::Column)
+    /// Whether justify-self aligns the items in the Column axis, which is the horizontal axis of the frame.
+    fn justify_self_aligns_columns_in_frame(&self) -> bool {
+        !self.grid_axes_are_transposed && !self.is_grid_lanes_stacking_axis(Axis::Column)
     }
 
     /// The baseline set the item aligns by in the Column axis, if it is baseline-aligned there.
@@ -6758,7 +6765,7 @@ impl<'pass> GridFormattingContext<'pass> {
         // https://drafts.csswg.org/css-align-3/#baseline-values
         // NB: Last baseline computes to its fallback alignment, safe self-end, which puts the item at the side of its
         //     grid area that its last baseline faces, so only its computed value says it aligns by that baseline.
-        (self.justify_self_aligns_columns_in_horizontal_frame()
+        (self.justify_self_aligns_columns_in_frame()
             && SelfKeyword::justify_self_is_last_baseline(*style, Some(*self.container_style)))
         .then_some(formatting_context::BaselineSet::Last)
     }
@@ -6775,16 +6782,14 @@ impl<'pass> GridFormattingContext<'pass> {
     /// that is either explicitly or implicitly requested): [...] If they have opposite block flow directions, they are
     /// compatible if one specifies first and the other last baseline alignment.
     fn node_column_baseline_faces_right(&self, node: Node, baseline_set: formatting_context::BaselineSet) -> bool {
-        if !self.justify_self_aligns_columns_in_horizontal_frame() {
+        if !self.justify_self_aligns_columns_in_frame() {
             return false;
         }
-        // NB: An item in a vertical writing mode has its first baseline at its block-start side, and its last at its
+        // NB: An item in an orthogonal flow has its first baseline at its block-start side, and its last at its
         //     block-end side. Other items synthesize their baselines at the start of the axis.
         let first_faces_right = if self.sizing().establishes_orthogonal_flow(node) {
-            matches!(
-                self.style(node).writing_mode(),
-                writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL
-            )
+            geometry::Frame::of(self.style(node).writing_mode()).side_in(geometry::Side::Top, self.run.pass.frame)
+                == geometry::Side::Right
         } else {
             self.columns_are_reversed
         };
@@ -6802,7 +6807,7 @@ impl<'pass> GridFormattingContext<'pass> {
     fn item_column_baseline_group_index(&self, item: GridItem) -> usize {
         use crate::css::css_enums::writing_mode;
         let first_column = item.column.max(0) as usize;
-        if !self.justify_self_aligns_columns_in_horizontal_frame() {
+        if !self.justify_self_aligns_columns_in_frame() {
             let opposes_the_axis = !self.run.pass.frame.is_transposed()
                 && self.item_establishes_orthogonal_flow(item)
                 && matches!(
@@ -6859,6 +6864,11 @@ impl<'pass> GridFormattingContext<'pass> {
             // NB: The alphabetic baseline is synthesized from the line-under edge of the border box, which is the left
             //     edge of an item in vertical-lr or vertical-rl.
             None if self.item_line_under_is_left(item) => item.extra_margin_left + metrics.margin_left,
+            // NB: The central baseline is synthesized halfway across the border box.
+            None if self.aligns_by_central_baselines() => {
+                let border_box_left = item.extra_margin_left + metrics.margin_left;
+                border_box_left + (border_box_right - border_box_left) / 2
+            }
             None => border_box_right,
         };
         if !faces_right {
@@ -7046,7 +7056,7 @@ impl<'pass> GridFormattingContext<'pass> {
     fn synthesized_row_baseline(&self) -> formatting_context::SynthesizedBaseline {
         formatting_context::SynthesizedBaseline {
             line_under_is_block_start: self.line_under_is_block_start(),
-            central: self.rows_align_by_central_baselines(),
+            central: self.aligns_by_central_baselines(),
         }
     }
 
