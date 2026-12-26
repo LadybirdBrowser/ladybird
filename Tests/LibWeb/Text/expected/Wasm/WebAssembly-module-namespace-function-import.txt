@@ -1,0 +1,2 @@
+data:text/javascript,1: true
+data:application/wasm;base64,AGFzbQEAAAA=: true
