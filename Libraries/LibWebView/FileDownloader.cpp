@@ -139,6 +139,7 @@ static FileDownloader::Download to_download(FFI::FfiDownload const& download)
         .downloaded_size = download.downloaded_size,
         .total_size = to_optional(download.total_size),
         .error = download.error.data ? MUST(String::from_utf8(string_view(download.error))) : Optional<String> {},
+        .http_error_status = to_optional(download.http_error_status),
         .is_detached = download.is_detached,
         .can_resume = download.can_resume,
         .can_retry = download.can_retry,
@@ -207,12 +208,13 @@ u64 FileDownloader::add_failed_download(DownloadSource const& source, URL::URL c
     return add_download(source, download, url, destination);
 }
 
-u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination, HTTPResponsePolicy response_policy)
 {
     auto credentials = FFI::DownloadCredentials::Include;
     FFI::FfiNewDownload download {};
     download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
     download.can_issue_own_requests = true;
+    download.response_policy = static_cast<FFI::DownloadResponsePolicy>(response_policy);
     download.can_restart_from_zero = true;
     download.same_site_context = { .is_same_site = true, .is_top_level_navigation = false, .is_safe_method = true };
     download.retry_credentials = &credentials;

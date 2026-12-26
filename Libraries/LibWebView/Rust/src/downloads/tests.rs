@@ -98,6 +98,7 @@ impl Browser {
             may_replace_destination: false,
             can_issue_own_requests: true,
             can_restart_from_zero: true,
+            response_policy: DownloadResponsePolicy::Default,
             same_site_context: DownloadSameSiteContext {
                 is_same_site: true,
                 is_top_level_navigation: true,

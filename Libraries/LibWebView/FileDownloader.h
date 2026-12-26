@@ -80,6 +80,7 @@ public:
         u64 downloaded_size { 0 };
         Optional<u64> total_size;
         Optional<String> error;
+        Optional<u32> http_error_status {};
 
         // Private partial files cannot be restored after the browser quits.
         bool can_resume_after_quit() const { return is_private == IsPrivate::No && can_resume; }
@@ -103,6 +104,12 @@ public:
         Yes,
     };
 
+    enum class HTTPResponsePolicy : u8 {
+        Default,
+        RequireContent,
+        AllowErrors,
+    };
+
     enum class RequestCredentials : u8 {
         Omit,
         SameOrigin,
@@ -119,7 +126,7 @@ public:
         RefPtr<BrowsingSession> private_session;
     };
 
-    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No);
+    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No, HTTPResponsePolicy = HTTPResponsePolicy::Default);
     using ResponseFinished = Function<void(u64 decoded_body_size, Requests::RequestTimingInfo const*,
         Optional<StringView> error)>;
     // Whether an adopted download may make requests of its own.

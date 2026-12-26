@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 
 use super::ranges::RangeValidator;
 use super::{
-    Action, Download, DownloadCredentials, DownloadId, DownloadSameSiteContext, DownloadStatus, Downloads, Entry,
-    Retry, SAVE_INTERVAL, SaveUrgency, Segment, Transfer, UNBOUNDED, files, last_offset,
+    Action, Download, DownloadCredentials, DownloadId, DownloadResponsePolicy, DownloadSameSiteContext, DownloadStatus,
+    Downloads, Entry, Retry, SAVE_INTERVAL, SaveUrgency, Segment, Transfer, UNBOUNDED, files, last_offset,
 };
 
 #[derive(Clone, Debug)]
@@ -139,6 +139,8 @@ impl Downloads {
             downloaded_size: transfer.downloaded_size(),
             total_size: Some(total_size),
             error: None,
+            http_error_status: None,
+            response_policy: DownloadResponsePolicy::Default,
             is_detached: false,
             can_resume: true,
             can_retry: false,

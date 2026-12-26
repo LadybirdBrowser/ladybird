@@ -80,6 +80,17 @@ impl DownloadStatus {
     }
 }
 
+/// How a download handles the HTTP response for the whole file.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DownloadResponsePolicy {
+    Default,
+    /// The downloads API rejects empty responses (204 and 205) as well as errors.
+    RequireContent,
+    /// The extension requested the response body even for an HTTP error.
+    AllowErrors,
+}
+
 /// Which requests of a download carry cookies and other credentials.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -135,6 +146,7 @@ pub struct NewDownload {
     /// Whether the user chose to replace a file at the destination. A download never replaces any other file.
     pub may_replace_destination: bool,
     pub can_issue_own_requests: bool,
+    pub response_policy: DownloadResponsePolicy,
     pub can_restart_from_zero: bool,
     pub same_site_context: DownloadSameSiteContext,
     /// Those of the request that a retry makes. Without it, the user cannot try again.
@@ -156,6 +168,8 @@ pub struct Download {
     pub downloaded_size: u64,
     pub total_size: Option<u64>,
     pub error: Option<String>,
+    pub http_error_status: Option<u32>,
+    response_policy: DownloadResponsePolicy,
     /// Whether its private session has ended, so it is not listed anymore.
     pub is_detached: bool,
     pub can_resume: bool,
@@ -486,6 +500,8 @@ impl Downloads {
             downloaded_size: 0,
             total_size: new.total_size,
             error: None,
+            http_error_status: None,
+            response_policy: new.response_policy,
             is_detached,
             can_resume: false,
             can_retry: false,
@@ -682,16 +698,30 @@ impl Downloads {
             return;
         }
 
-        if let Some(status) = status.filter(|&status| status >= 400) {
+        // An error body can be the file an extension requested, but never a range of that file.
+        let policy = if is_ranged {
+            DownloadResponsePolicy::Default
+        } else {
+            download.response_policy
+        };
+        if let Some(status) = status.filter(|&status| match policy {
+            DownloadResponsePolicy::Default => status >= 400,
+            DownloadResponsePolicy::RequireContent => matches!(status, 204 | 205) || status >= 400,
+            DownloadResponsePolicy::AllowErrors => false,
+        }) {
             if is_ranged && status == 416 {
                 self.restart_from_zero(id, "The file on the server changed while it was being downloaded");
-            } else if transfer.can_issue_own_requests && matches!(status, 429 | 503) {
+            } else if policy == DownloadResponsePolicy::Default
+                && transfer.can_issue_own_requests
+                && matches!(status, 429 | 503)
+            {
                 self.handle_rate_limit(id, segment_index, headers);
             } else if is_ranged {
                 if status < 500 || !self.retry_segment(id, segment_index, Duration::ZERO) {
                     self.abandon_segmentation(id);
                 }
             } else {
+                download.http_error_status = Some(status);
                 let reason = reason_phrase.map_or_else(String::new, |reason| format!(": {reason}"));
                 self.fail(
                     id,
@@ -1151,6 +1181,7 @@ impl Downloads {
         }
         transfer.rate_sample = None;
         download.error = None;
+        download.http_error_status = None;
         download.downloaded_size = transfer.downloaded_size();
 
         let segment_count = transfer.segments.len();
@@ -1179,6 +1210,7 @@ impl Downloads {
         download.downloaded_size = 0;
         download.total_size = None;
         download.error = None;
+        download.http_error_status = None;
         download.can_resume = false;
         download.can_retry = false;
         download.bytes_per_second = None;

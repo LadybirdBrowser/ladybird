@@ -2,3 +2,11 @@ empty-headers: complete, saved "HTTP 200"
 empty-body: complete, saved "HTTP 200"
 extra-header: error: Custom download headers are not supported
 nonempty-body: error: A download request body is not supported
+no-content: interrupted, SERVER_BAD_CONTENT, search: SERVER_BAD_CONTENT, exists: false
+payment-required: interrupted, SERVER_UNAUTHORIZED, search: SERVER_UNAUTHORIZED, exists: false
+forbidden: interrupted, SERVER_FORBIDDEN, search: SERVER_FORBIDDEN, exists: false
+missing: interrupted, SERVER_BAD_CONTENT, search: SERVER_BAD_CONTENT, exists: false
+server-error: interrupted, SERVER_FAILED, search: SERVER_FAILED, exists: false
+save-empty: complete, saved ""
+save-error: complete, saved "HTTP 404"
+save-unavailable: complete, saved "HTTP 503"
