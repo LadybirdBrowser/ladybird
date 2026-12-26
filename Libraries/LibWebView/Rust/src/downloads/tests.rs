@@ -542,6 +542,21 @@ fn a_paused_download_goes_on_where_it_was() {
 }
 
 #[test]
+fn resuming_reports_a_file_error_before_starting_any_requests() {
+    let mut browser = Browser::new();
+    let (id, _) = browser.start_split();
+    browser.downloads.pause(id);
+    let path = browser.directory.join(&browser.files()[0]);
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    browser.actions();
+    browser.downloads.resume(id);
+    assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+    assert!(browser.get(id).failed_to_save);
+    assert!(browser.requests().is_empty());
+}
+
+#[test]
 fn a_canceled_download_can_be_tried_again() {
     let mut browser = Browser::new();
     let (id, first) = browser.start(browser.new_download());

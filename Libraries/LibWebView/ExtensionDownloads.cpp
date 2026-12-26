@@ -234,6 +234,13 @@ void handle_request(WebContentPage& page, Extension const& extension, ExtensionA
             downloader.pause_download(id);
         } else {
             downloader.resume_download(id);
+            // Reopening the partial file can fail before the downloader issues a request.
+            using Status = FileDownloader::DownloadStatus;
+            auto download = downloader.download(id);
+            if (!download.has_value() || (download->status != Status::InProgress && download->status != Status::Completed)) {
+                respond_error(MUST(String::formatted("Download {} cannot be resumed", id)));
+                return;
+            }
         }
         reply({}, {});
         return;
