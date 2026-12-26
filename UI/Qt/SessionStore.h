@@ -106,7 +106,8 @@ struct RecentlyClosedSessionUnit {
     // Left open by the last run, which ended without closing it, rather than closed by the user.
     bool from_startup_recovery { false };
     UnixDateTime closed_at;
-    // Where the tab was in its window, if it was closed alone.
+    // Where the tab was, if it was closed alone.
+    Optional<SessionWindowId> source_window_id;
     Optional<i64> source_tab_index;
     bool pinned { false };
 };

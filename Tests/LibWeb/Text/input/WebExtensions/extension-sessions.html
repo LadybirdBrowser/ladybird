@@ -32,10 +32,14 @@
             return message.error !== undefined ? { error: message.error } : { result: message.result };
         };
 
-        const close = async (url, time) => {
+        const { window: windowKey } = JSON.parse(
+            await internals.reportWindowForTesting(JSON.stringify({ tabs: ["this"], current: 0 }))
+        );
+        const { windowId } = (await call("tabs.getCurrent")).result;
+        const close = async (url, time, source = windowKey) => {
             const answer = await internals.changeHistoryForTesting(
                 "sessions-close",
-                JSON.stringify({ extension, url, time })
+                JSON.stringify({ extension, url, time, window: source })
             );
             if (answer !== "") println(`close: ${answer}`);
             await nextMessage(message => message.changed);
@@ -45,6 +49,8 @@
 
         const { result } = await call("getRecentlyClosed");
         println(`count: ${result.length}`);
+        println(`source window: ${result.every(({ tab }) => tab.windowId === windowId)}`);
+        println(`hidden: ${result[0].tab.hidden}`);
         for (const { lastModified, tab } of result.slice(0, 2)) {
             const url = tab.url?.replace(token, "<token>") ?? "(no url)";
             println(`${lastModified}: ${url} id=${typeof tab.sessionId} active=${tab.active}`);
@@ -57,5 +63,9 @@
         println(`unknown id: ${(await call("restore", "1")).error}`);
         println(`empty id: ${(await call("restore", "")).error}`);
         println(`restore: ${(await call("restore", result[0].tab.sessionId)).error}`);
+
+        await close("https://old.seen.sessions.test/", 3000, 0);
+        const [fromOldWindow] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        println(`gone window: ${fromOldWindow.tab.windowId}`);
     });
 </script>
