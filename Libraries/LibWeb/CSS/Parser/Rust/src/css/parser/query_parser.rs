@@ -1934,6 +1934,10 @@ fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue,
     };
     let parsed = if media_feature_value_types & MEDIA_FEATURE_VALUE_NUMBER != 0 {
         value.parsed_as(FeatureValueParse::Number)
+    } else if media_feature_value_types & (MEDIA_FEATURE_VALUE_INTEGER | MEDIA_FEATURE_VALUE_BOOLEAN) != 0 {
+        value.parsed_as(FeatureValueParse::Integer)
+    } else if media_feature_value_types & MEDIA_FEATURE_VALUE_RESOLUTION != 0 {
+        value.parsed_as(FeatureValueParse::Resolution)
     } else if media_feature_value_types & MEDIA_FEATURE_VALUE_RATIO != 0 {
         value.parsed_as(FeatureValueParse::Ratio)
     } else if media_feature_value_types & MEDIA_FEATURE_VALUE_LENGTH != 0 {
@@ -1960,16 +1964,6 @@ fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue,
         return;
     }
     let value_components = value.components();
-    let components = trim_whitespace(&value_components);
-    if kind == QueryKind::Media
-        && media_feature_value_types & MEDIA_FEATURE_VALUE_RESOLUTION != 0
-        && let [component] = components
-        && let Some((name, values)) = component.function()
-        && let Some(serialized) = crate::css::calc::serialize_context_free_calculation(name, values, 4)
-    {
-        push_utf16(sink, &serialized);
-        return;
-    }
     let serialized = serialize_component_values_to_utf16(
         &value_components,
         crate::css::parser::component_value::ComponentSerializationMode::Normalized,
