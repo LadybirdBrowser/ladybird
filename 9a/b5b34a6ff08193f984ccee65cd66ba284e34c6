@@ -1,0 +1,7 @@
+Ladybird records blocking wheel regions and wheel targets for a box with
+“opacity: 0” just as for an opaque one.
+
+When run, Chrome 159, Firefox 151 and WebKit 26.5 treat both alike
+too: With an empty overlay whose wheel listener cancels the event, the
+page behind it doesn’t scroll, whatever the overlay’s opacity. And a
+scroller with “opacity: 0” scrolls.
