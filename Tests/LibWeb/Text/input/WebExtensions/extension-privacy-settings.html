@@ -48,10 +48,12 @@
         };
 
         println(`at first: ${speculates()}`);
+        await ask("first", "get incognito");
         await ask("first", "set false");
         await ask("first", "changes");
         await ask("first", "get");
         await ask("second", "get");
+        await ask("first", "get incognito");
         println(`off: ${speculates()}`);
 
         await ask("second", "set true");

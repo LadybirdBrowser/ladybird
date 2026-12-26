@@ -1,8 +1,10 @@
 at first: 3 speculative requests
+first, get incognito: resolves {"value":true,"levelOfControl":"not_controllable"}
 first, set false: resolves true
 first, changes: {"value":false,"levelOfControl":"controlled_by_this_extension"}
 first, get: resolves {"value":false,"levelOfControl":"controlled_by_this_extension"}
 second, get: resolves {"value":false,"levelOfControl":"controllable_by_this_extension"}
+first, get incognito: resolves {"value":false,"levelOfControl":"not_controllable"}
 off: 0 speculative requests
 second, set true: resolves true
 first, changes: {"value":true,"levelOfControl":"controlled_by_other_extensions"}

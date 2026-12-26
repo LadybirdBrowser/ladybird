@@ -13,6 +13,7 @@ network.networkPredictionEnabled.onChange.addListener(details => changes.push(JS
 
 const steps = {
     get: () => settle(network.networkPredictionEnabled.get({})),
+    "get incognito": () => settle(network.networkPredictionEnabled.get({ incognito: true })),
     "get without details": () => settle(network.networkPredictionEnabled.get()),
     "get bad incognito": () => settle(network.networkPredictionEnabled.get({ incognito: "yes" })),
     "set misspelled scope": () => settle(network.networkPredictionEnabled.set({ value: true, scopes: "private" })),
