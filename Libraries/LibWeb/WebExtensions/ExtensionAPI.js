@@ -4521,11 +4521,15 @@
     const HEX_BYTES = [];
     for (let i = 0; i < 256; ++i) HEX_BYTES[i] = (i < 16 ? "0" : "") + call(NumberPrototypeToString, i, 16);
 
-    // The bitmap of the image at the path, which is a file of the extension, relative to this page.
+    // An icon can be an extension file relative to this page or an inline image. Tab Center Reborn
+    // uses data: URLs to supply SVG icons in the colors of the current theme.
     async function loadIconBitmap(path) {
         if (typeof path !== "string") throw new TypeErrorConstructor("The path is not a string");
         const url = new URLConstructor(path, globalObject.location.href).href;
-        if (!call(StringPrototypeStartsWith, url, bootstrap.baseURL))
+        if (
+            !call(StringPrototypeStartsWith, url, bootstrap.baseURL) &&
+            !call(RegExpPrototypeExec, /^data:image\//i, url)
+        )
             throw new ErrorConstructor("The icon's path is not a file of the extension");
         let response;
         try {

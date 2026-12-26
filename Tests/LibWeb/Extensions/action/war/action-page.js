@@ -73,6 +73,12 @@ const commands = {
             `outside: ${await describe(browser.action.setIcon({ path: "https://example.com/icon.png", tabId }))}`,
         ];
     },
+    async "data URL icon"(tabId) {
+        const svg =
+            '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#123456"/></svg>';
+        const path = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+        return [`data URL: ${await describe(browser.action.setIcon({ path, tabId }))}`];
+    },
     async "svg icon"(tabId) {
         return [`set: ${await describe(browser.action.setIcon({ path: "icon.svg", tabId }))}`];
     },
