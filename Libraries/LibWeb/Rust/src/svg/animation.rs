@@ -619,10 +619,14 @@ fn target_property(main_thread: &MainThread<'_>, element: NodeRef, target: NodeR
 
     // That is, when determining if ‘attributeName’ corresponds to an attribute name or a CSS property name, the
     // implementation must first search through the list of CSS properties for a matching property name.
-    // AD-HOC: On the web, only the properties that the target has a presentation attribute for are animated this way,
-    //         and of those, not the ones below.
+    // AD-HOC: Use the target's presentation attributes, with the exceptions below.
     let attribute_name = Utf16FlyString::from_utf16(&attribute_name);
-    let property_id = presentation_attribute_property(target.class_id(), attribute_name.raw_identity())?;
+    let property_id = match (target.class_id(), attribute_name.raw_identity()) {
+        // NB: On use, width and height are animated lengths even though they are not presentation attributes.
+        (NodeClassId::SVGUseElement, ak::fly_string_raw!("width")) => property_id::WIDTH,
+        (NodeClassId::SVGUseElement, ak::fly_string_raw!("height")) => property_id::HEIGHT,
+        (class, name) => presentation_attribute_property(class, name)?,
+    };
     // FIXME: If no matching property is found, the implementation must search for a matching attribute on the target
     //        element.
     (!matches!(

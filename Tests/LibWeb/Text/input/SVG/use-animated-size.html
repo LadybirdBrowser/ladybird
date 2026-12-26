@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="200" height="100">
+    <symbol id="source" viewBox="0 0 20 10">
+        <rect width="20" height="10"></rect>
+    </symbol>
+    <use href="#source" width="60" height="30">
+        <set attributeName="width" to="100px" begin="1s" dur="2s" />
+        <set attributeName="height" to="50px" begin="1s" dur="2s" />
+    </use>
+    <use href="#source" width="60" height="30">
+        <animate attributeName="width" values="60;100" begin="1s" dur="2s" />
+        <animate attributeName="height" values="30;50" begin="1s" dur="2s" />
+    </use>
+</svg>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        const svg = document.querySelector("svg");
+        svg.pauseAnimations();
+        for (const time of [0, 2, 4]) {
+            svg.setCurrentTime(time);
+            for (const use of svg.querySelectorAll("use")) {
+                const name = use.firstElementChild.localName;
+                const base = `${use.width.baseVal.value} x ${use.height.baseVal.value}`;
+                const animated = `${use.width.animVal.value} x ${use.height.animVal.value}`;
+                println(`${name} at ${time}s: base ${base}, animated ${animated}`);
+            }
+        }
+    });
+</script>
