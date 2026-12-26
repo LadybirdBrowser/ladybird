@@ -4292,20 +4292,24 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData
         if (hasPermission("browsingData")) {
             const browsingData = hubFunctions("browsingData");
-            const removal = name =>
-                browsingData(
-                    name,
-                    objectArgument(`browsingData.${name}`, browsingDataKeys, "options", browsingDataOptions),
-                    nothing
+            const removal = (name, type) => {
+                const options = objectArgument(
+                    `browsingData.${name}`,
+                    browsingDataKeys,
+                    "options",
+                    browsingDataOptions
                 );
+                return browsingData("remove", args => [options(args)[0], { __proto__: null, [type]: true }], nothing);
+            };
             api.browsingData = {
                 remove: browsingData(
                     "remove",
                     atMostArguments("browsingData.remove", 2, removeBrowsingDataArguments),
                     nothing
                 ),
-                removeCache: removal("removeCache"),
-                removeCookies: removal("removeCookies"),
+                removeCache: removal("removeCache", "cache"),
+                removeCookies: removal("removeCookies", "cookies"),
+                removeDownloads: removal("removeDownloads", "downloads"),
             };
         }
 

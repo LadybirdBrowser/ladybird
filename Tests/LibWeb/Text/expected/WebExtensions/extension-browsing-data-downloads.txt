@@ -1,0 +1,9 @@
+future: resolved
+by host: rejected
+by store: rejected
+before: complete, in_progress
+past: resolved
+after: gone, in_progress
+reported erased
+clear: resolved
+canceled: gone

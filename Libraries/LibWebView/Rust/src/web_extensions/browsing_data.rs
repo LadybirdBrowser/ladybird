@@ -14,24 +14,17 @@ use super::api::Answer;
 use super::cookies::{DEFAULT_STORE_ID, PRIVATE_STORE_ID};
 use super::tabs::{optional_string, optional_strings};
 
-pub(super) fn request(function: &str, arguments: &[Value]) -> Result<Answer, String> {
-    let (options, cache, cookies) = match (function, arguments) {
-        ("removeCache", [Value::Object(options)]) => (options, true, false),
-        ("removeCookies", [Value::Object(options)]) => (options, false, true),
-        ("remove", [Value::Object(options), Value::Object(selected)]) => {
-            for (name, value) in selected {
-                if !matches!(name.as_str(), "cache" | "cookies") || value != true {
-                    return Err(format!("Unsupported browsing data type: {name}"));
-                }
-            }
-            (
-                options,
-                selected.contains_key("cache"),
-                selected.contains_key("cookies"),
-            )
-        }
-        _ => return Err("Expected browsing data removal options".to_owned()),
+pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
+    let [Value::Object(options), Value::Object(selected)] = arguments else {
+        return Err("Expected browsing data removal options and types".to_owned());
     };
+    for (name, value) in selected {
+        if !matches!(name.as_str(), "cache" | "cookies" | "downloads") || value != true {
+            return Err(format!("Unsupported browsing data type: {name}"));
+        }
+    }
+    let cache = selected.contains_key("cache");
+    let downloads = selected.contains_key("downloads");
     let mut since = 0;
     let mut clear = true;
     for (key, value) in options {
@@ -64,17 +57,21 @@ pub(super) fn request(function: &str, arguments: &[Value]) -> Result<Answer, Str
     {
         return Err(format!("Invalid cookieStoreId: {id}"));
     }
-    if !clear || (!cache && !cookies) || hosts.as_ref().is_some_and(Vec::is_empty) {
+    if !clear || selected.is_empty() || hosts.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Answer::Result("null".to_owned()));
     }
     // A WebContent process can currently only clear its entire in-memory cache.
     if cache && (since != 0 || hosts.is_some() || store.is_some()) {
         return Err("Cannot clear part of the cache".to_owned());
     }
+    if downloads && (hosts.is_some() || store.is_some()) {
+        return Err("Cannot clear downloads by host or cookie store".to_owned());
+    }
     Ok(Answer::RemoveBrowsingData(
         json!({
             "cache": cache,
-            "cookies": cookies,
+            "cookies": selected.contains_key("cookies"),
+            "downloads": downloads,
             "since": since,
             "hostnames": hosts,
             "defaultStore": store != Some(PRIVATE_STORE_ID),
