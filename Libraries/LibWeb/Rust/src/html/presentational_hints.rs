@@ -877,14 +877,10 @@ fn table_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
                 // https://html.spec.whatwg.org/multipage/rendering.html#tables-2
                 // The table element's cellspacing attribute maps to the pixel length property 'border-spacing' on the
                 // element.
-                // https://html.spec.whatwg.org/multipage/rendering.html#maps-to-the-pixel-length-property
-                // When the text below says that an attribute attribute on an element element maps to the pixel length
-                // property (or properties) properties, it means that if element has an attribute attribute set, and
-                // parsing that attribute's value using the rules for parsing non-negative integers doesn't generate an
-                // error, then the user agent is expected to use the parsed value as a pixel length for a presentational
-                // hint for properties.
-                if let Some(spacing) = parse_non_negative_integer(&code_units(value)) {
-                    hints.set(property_id::BORDER_SPACING, px_value(f64::from(spacing)));
+                // INTEROP: Chromium and WebKit accept fractional lengths, but
+                //          discard percentages and signed values.
+                if let Some(Dimension::Length(spacing)) = parse_dimension_value(&code_units(value)) {
+                    hints.set(property_id::BORDER_SPACING, px_value(spacing));
                 }
             }
             ak::fly_string_raw!("border") => {
