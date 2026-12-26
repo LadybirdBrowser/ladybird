@@ -623,6 +623,7 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
 
 BrowserWindow::~BrowserWindow()
 {
+    Theme::clear_extension_colors(*this);
     qApp->removeEventFilter(this);
     clear_resize_cursor();
 
@@ -3096,7 +3097,7 @@ QColor BrowserWindow::window_background() const
 {
     auto palette = Theme::chrome_palette(*this);
     if (m_sidebar_layout.has_value() && m_sidebar_layout->vertical_tabs_enabled)
-        return ChromeStyle::chrome_background(palette);
+        return Theme::chrome(palette).sidebar_background();
     return ChromeStyle::chrome_tab_strip_background(palette);
 }
 

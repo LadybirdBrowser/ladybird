@@ -26,11 +26,6 @@
     ])
         report(`${name}: ${typeof browser[name]}`);
 
-    // Reading the current theme and listening for changes need no theme permission.
-    report(`theme.getCurrent(): ${await settle(browser.theme?.getCurrent())}`);
-    report(`theme.onUpdated: ${isEvent(browser.theme?.onUpdated)}`);
-    report(`theme.update without permission: ${typeof browser.theme?.update}`);
-
     const identities = browser.contextualIdentities;
     report(`contextualIdentities.query(): ${await settle(identities?.query({}))}`);
     // Sidebery asks for both lists alongside the identities when it opens its sidebar.
@@ -105,8 +100,6 @@
     );
     const tab = await browser.tabs.getCurrent();
     report(`no group: ${groups?.TAB_GROUP_ID_NONE === tab.groupId}, color: ${groups?.Color.BLUE}`);
-    report(`chrome.theme.getCurrent(window): ${await settle(chrome.theme?.getCurrent(tab.windowId))}`);
-    report(`theme.getCurrent(unknown window): ${await settle(browser.theme?.getCurrent(999999999))}`);
     // NB: Other tests open windows at the same time, so the IDs and the number of windows vary.
     const describeWindow = window =>
         `the tab's window ${window.id === tab.windowId}, ${window.type}, ${window.state}, incognito ${window.incognito}`;

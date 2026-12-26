@@ -59,6 +59,7 @@
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionTheme.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
@@ -1967,6 +1968,16 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         };
         if (!tab_id.has_value() || !ExtensionTabs::when_placed(*this, { &*tab_id, 1 }, move(run)))
             run();
+        return;
+    }
+
+    if (namespace_name == "theme"sv) {
+        auto view = sender->navigable.top_level_traversable().view();
+        auto result = ExtensionTheme::handle_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, function_name, arguments_json);
+        if (result.is_error())
+            reply(result.release_error(), {});
+        else
+            reply({}, result.release_value());
         return;
     }
 

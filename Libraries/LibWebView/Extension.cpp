@@ -26,6 +26,7 @@
 #include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionTheme.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/URL.h>
@@ -112,6 +113,8 @@ bool Extension::may_run_in(IsPrivate is_private) const
 void Extension::permissions_did_change(Badge<ExtensionRegistry>)
 {
     read_permission_state();
+    if (!has_api_permission("theme"sv))
+        ExtensionTheme::clear_themes_of(*this);
 }
 
 void Extension::read_permission_state()
@@ -1733,6 +1736,7 @@ void Extension::did_unload(Badge<ExtensionRegistry>)
     m_menu_icons = nullptr;
     ExtensionIdle::extension_did_unload(*this);
     ExtensionOmnibox::extension_did_unload(*this);
+    ExtensionTheme::clear_themes_of(*this);
     if (m_alarm_timer)
         m_alarm_timer->stop();
     m_background_page = nullptr;

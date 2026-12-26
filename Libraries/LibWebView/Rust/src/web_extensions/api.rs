@@ -661,6 +661,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("history", "addUrl" | "deleteUrl") => Some(MAX_HISTORY_ARGUMENTS_LENGTH),
         ("browsingData", "remove") => Some(SMALL_ARGUMENTS_LENGTH),
         ("history", "deleteAll") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("theme", "getCurrent" | "reset") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("theme", "update") => Some(64 * 1024),
         ("topSites", "get") => Some(SMALL_ARGUMENTS_LENGTH),
         ("bookmarks", "create" | "update" | "move") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),
         ("bookmarks", "getTree" | "getSubTree" | "getChildren" | "getRecent" | "remove" | "removeTree") => {

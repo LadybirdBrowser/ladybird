@@ -124,6 +124,8 @@ bool is_tab(ViewImplementation const&);
 // Whether the extension sees the view as a tab.
 bool is_tab_of(Extension const&, ViewImplementation const&);
 
+Optional<IsPrivate> window_privacy(u64 window_id);
+Vector<u64> window_ids(IsPrivate);
 // The tabs of the sessions that are as private as given.
 Vector<u64> tab_ids(IsPrivate);
 // The tabs that the extension sees.

@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Window themes",
+    "version": "1",
+    "permissions": ["theme"],
+    "web_accessible_resources": ["page.html"]
+}

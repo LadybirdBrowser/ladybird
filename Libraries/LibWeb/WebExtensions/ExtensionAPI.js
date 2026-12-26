@@ -269,6 +269,7 @@
     const missingPermissionFunctions = new WeakSetConstructor();
     const onCommand = makeEvent();
     const onCommandChanged = makeEvent();
+    const onThemeUpdated = makeEvent();
     const onOmniboxInputStarted = makeEvent();
     const onOmniboxInputChanged = makeEvent();
     const onOmniboxInputCancelled = makeEvent();
@@ -1662,6 +1663,10 @@
         }
         if (text === "commands.onCommand") {
             dispatchClick(id, onCommand, JSONParse(json));
+            return;
+        }
+        if (text === "theme.onUpdated") {
+            dispatchJSONEvent(onThemeUpdated, json);
             return;
         }
         if (text === "commands.onChanged") {
@@ -3576,20 +3581,6 @@
     function addStubs(api, isChrome) {
         const manifest = bootstrap.manifest;
 
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/theme/getCurrent
-        // Every extension page can read the theme. With no theme installed Firefox gives null for
-        // each part, which lets extensions such as Tab Center Reborn use their default colors.
-        api.theme = {
-            getCurrent: async (...args) => {
-                const windowId = args[0];
-                if (args.length > 1 || (windowId != null && !NumberIsInteger(windowId)))
-                    throw new TypeErrorConstructor("Incorrect argument types for theme.getCurrent.");
-                if (windowId != null) await request("windows", "get", [windowId, null]);
-                return { colors: null, images: null, properties: null };
-            },
-            onUpdated: makeEvent().event,
-        };
-
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contextualIdentities
         // Neither the default nor the private cookie store is a container. Extensions such as Sidebery
         // and Simple Tab Groups enumerate containers even when there are none.
@@ -4692,6 +4683,17 @@
                 ),
             };
         }
+        // Reading the theme and listening for changes require no permission.
+        const theme = hubFunctions("theme");
+        api.theme = {
+            getCurrent: theme("getCurrent", args => themeWindow(args, "getCurrent"), null, false),
+            onUpdated: onThemeUpdated.event,
+        };
+        if (hasPermission("theme")) {
+            api.theme.update = theme("update", themeUpdateArguments, nothing, false);
+            api.theme.reset = theme("reset", args => themeWindow(args, "reset"), nothing, false);
+        }
+
         addStubs(api, isChrome);
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {
@@ -4999,6 +5001,160 @@
         return forHub;
     }
 
+    // A canvas keeps its fill style when the assignment is invalid. Parse twice with different initial
+    // values to distinguish a CSS color from an ignored assignment. The Hub needs just the RGBA bytes.
+    function parseCSSColor(context, value) {
+        context.fillStyle = "#000000";
+        context.fillStyle = value;
+        const serialized = context.fillStyle;
+        context.fillStyle = "#ffffff";
+        context.fillStyle = value;
+        if (context.fillStyle !== serialized) return null;
+        let color;
+        if (serialized[0] === "#") {
+            const byte = i => NumberParseInt(call(StringPrototypeSlice, serialized, i, i + 2), 16);
+            color = [byte(1), byte(3), byte(5), 255];
+        } else {
+            // NB: A color that is not opaque serializes as rgba(r, g, b, a).
+            const components = call(
+                StringPrototypeSplit,
+                call(StringPrototypeSlice, serialized, call(StringPrototypeIndexOf, serialized, "(") + 1, -1),
+                ","
+            );
+            color = [+components[0], +components[1], +components[2], MathRound(+components[3] * 255)];
+        }
+        return color;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/theme/Theme
+    const themeColors = [
+        "accentcolor",
+        "bookmark_text",
+        "button_background_active",
+        "button_background_hover",
+        "frame",
+        "frame_inactive",
+        "icons",
+        "icons_attention",
+        "ntp_background",
+        "ntp_card_background",
+        "ntp_text",
+        "popup",
+        "popup_border",
+        "popup_highlight",
+        "popup_highlight_text",
+        "popup_text",
+        "sidebar",
+        "sidebar_border",
+        "sidebar_highlight",
+        "sidebar_highlight_text",
+        "sidebar_text",
+        "tab_background_separator",
+        "tab_background_text",
+        "tab_line",
+        "tab_loading",
+        "tab_selected",
+        "tab_text",
+        "textcolor",
+        "toolbar",
+        "toolbar_bottom_separator",
+        "toolbar_field",
+        "toolbar_field_border",
+        "toolbar_field_border_focus",
+        "toolbar_field_focus",
+        "toolbar_field_highlight",
+        "toolbar_field_highlight_text",
+        "toolbar_field_separator",
+        "toolbar_field_text",
+        "toolbar_field_text_focus",
+        "toolbar_text",
+        "toolbar_top_separator",
+        "toolbar_vertical_separator",
+    ];
+
+    function themeWindow(args, method) {
+        const id = args[0] ?? null;
+        if (args.length > 1 || (id !== null && !NumberIsSafeInteger(id)))
+            throw new TypeErrorConstructor(`Incorrect argument types for theme.${method}.`);
+        return [id];
+    }
+
+    // Firefox returns the full object for a part that was given, filling in missing properties with null.
+    function themeUpdateArguments(args) {
+        const invalid = () => {
+            throw new TypeErrorConstructor("Incorrect argument types for theme.update.");
+        };
+        const windowId = args.length === 2 ? (args[0] ?? null) : null;
+        const details = args[args.length - 1];
+        const object = value => value !== null && typeof value === "object" && !ArrayIsArray(value);
+        if (
+            args.length < 1 ||
+            args.length > 2 ||
+            (windowId !== null && !NumberIsSafeInteger(windowId)) ||
+            !object(details)
+        )
+            invalid();
+
+        const { colors, images, properties, ...other } = details;
+        const normalized = { __proto__: null, colors: null, images: null, properties: null, ...other };
+        // Keep getCurrent() and onUpdated in sync with the colors sent to the UI.
+        if (typeof normalized.toJSON === "function") delete normalized.toJSON;
+        const parsed = ObjectCreate(null);
+        if (colors != null) {
+            if (!object(colors)) invalid();
+            normalized.colors = ObjectCreate(null);
+            let context;
+            for (let i = 0; i < themeColors.length; ++i) normalized.colors[themeColors[i]] = null;
+            // Preserve custom entries for readers, too. Send the UI only the recognized colors.
+            const keys = ObjectKeys(colors);
+            for (let i = 0; i < keys.length; ++i) {
+                const key = keys[i];
+                const known = key in normalized.colors;
+                let value = colors[key] ?? null;
+                if (known && typeof value === "string") {
+                    context ??= new OffscreenCanvasConstructor(1, 1).getContext("2d");
+                    const rgba = parseCSSColor(context, value);
+                    if (rgba) parsed[key] = rgba;
+                } else if (value !== null && typeof value !== "string") {
+                    if (!ArrayIsArray(value) || (value.length !== 3 && value.length !== 4)) invalid();
+                    const r = value[0],
+                        g = value[1],
+                        b = value[2],
+                        a = value.length === 4 ? value[3] : 1;
+                    const byte = n => NumberIsInteger(n) && n >= 0 && n <= 255;
+                    if (!NumberIsFinite(r) || !NumberIsFinite(g) || !NumberIsFinite(b) || !NumberIsFinite(a)) invalid();
+                    if (value.length === 3 && (!byte(r) || !byte(g) || !byte(b))) invalid();
+                    value = value.length === 3 ? [r, g, b] : [r, g, b, a];
+                    const channel = n => (n < 0 ? 0 : n > 255 ? 255 : MathRound(n));
+                    if (known) parsed[key] = [channel(r), channel(g), channel(b), channel(a * 255)];
+                }
+                normalized.colors[key] = value;
+            }
+        }
+        // An update with an unsupported background must not replace the visible theme.
+        if (images != null) invalid();
+        if (properties != null) {
+            if (!object(properties)) invalid();
+            const scheme = value => {
+                if (value == null) return null;
+                if (!call(ArrayPrototypeIncludes, ["dark", "light", "system", "auto"], value)) invalid();
+                return value;
+            };
+            const { color_scheme, content_color_scheme, ...extra } = properties;
+            const keys = ObjectKeys(extra);
+            for (let i = 0; i < keys.length; ++i) {
+                if (typeof extra[keys[i]] !== "string") invalid();
+            }
+            normalized.properties = {
+                color_scheme: scheme(color_scheme),
+                content_color_scheme: scheme(content_color_scheme),
+                ...extra,
+            };
+            if (color_scheme === "dark" || color_scheme === "light") parsed.color_scheme = color_scheme;
+        }
+        return [windowId, normalized, parsed];
+    }
+
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/ColorValue
     // The details of a setter of a badge color, with a CSS color as the RGBA bytes that the Hub reads. The engine parses
     // the color, as a canvas does its fill style, so that the Hub parses no CSS. A string that is no color goes to the
@@ -5016,25 +5172,8 @@
         }
         if (typeof details.color !== "string") throw new TypeErrorConstructor("The color is not a color");
         const context = new OffscreenCanvasConstructor(1, 1).getContext("2d");
-        context.fillStyle = "#000000";
-        context.fillStyle = details.color;
-        const serialized = context.fillStyle;
-        context.fillStyle = "#ffffff";
-        context.fillStyle = details.color;
-        if (context.fillStyle !== serialized) return [details];
-        let color;
-        if (serialized[0] === "#") {
-            const byte = i => NumberParseInt(call(StringPrototypeSlice, serialized, i, i + 2), 16);
-            color = [byte(1), byte(3), byte(5), 255];
-        } else {
-            // NB: A color that is not opaque serializes as rgba(r, g, b, a).
-            const components = call(
-                StringPrototypeSplit,
-                call(StringPrototypeSlice, serialized, call(StringPrototypeIndexOf, serialized, "(") + 1, -1),
-                ","
-            );
-            color = [+components[0], +components[1], +components[2], MathRound(+components[3] * 255)];
-        }
+        const color = parseCSSColor(context, details.color);
+        if (!color) return [details];
         details.color = color;
         return [details];
     }

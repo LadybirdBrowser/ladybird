@@ -29,6 +29,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     static SystemAppearance& the();
+    static void notify_widgets_of_palette_change(QWidget* window);
 
     bool prefers_dark() const { return m_prefers_dark; }
     // Whether the system asks for less motion. The chrome then moves nothing, though it still fades, and pages whose
