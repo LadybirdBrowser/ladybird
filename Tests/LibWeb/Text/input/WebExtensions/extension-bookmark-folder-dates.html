@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="bookmarks-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, call, setBookmarks } = await loadBookmarksExtension();
+        const folder = (id, children = []) => ({ id, title: id, type: "folder", children, dateAdded: 1, lastModified: 2 });
+        const items = [folder("a", [folder("b", [folder("c"), folder("d")])]), folder("e", [folder("f")])];
+
+        // Start each operation with known timestamps, even if the edits take place in the same millisecond.
+        const check = async (label, method, ...args) => {
+            await setBookmarks(items);
+            await call(method, ...args);
+            const ids = ["a", "b", "c", "d", "e", "f"];
+            const nodes = await call("get", ids.filter(id => method !== "remove" || id !== args[0]));
+            const updated = nodes.filter(node => node.dateGroupModified > 2);
+            println(`${label}: ${updated.map(node => node.id).join(", ") || "none"}`);
+        };
+        await check("new bookmark", "create", { parentId: "b", url: "https://example.test/" });
+        await check("new folder", "create", { parentId: "b", title: "Folder" });
+        await check("renamed", "update", "c", { title: "New title" });
+        await check("same title", "update", "c", { title: "c" });
+        await check("same position", "move", "c", { index: 0 });
+        await check("reordered", "move", "c", { index: 1 });
+        await check("moved between folders", "move", "c", { parentId: "f" });
+        await check("removed", "remove", "d");
+        await internals.unloadExtension(id);
+    });
+</script>

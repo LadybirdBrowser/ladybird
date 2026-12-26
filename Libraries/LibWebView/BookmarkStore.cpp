@@ -306,6 +306,22 @@ static Vector<BookmarkItem>& find_target_folder(Vector<BookmarkItem>& items, Opt
     return items;
 }
 
+// dateGroupModified includes changes to the contents of descendant folders. A single move or removal
+// can affect several branches, so update all their ancestors in one walk.
+static bool update_folder_dates(Vector<BookmarkItem>& items, HashTable<String> const& changed_folders, UnixDateTime now)
+{
+    bool changed = false;
+    for (auto& item : items) {
+        if (!item.is_folder())
+            continue;
+        if (update_folder_dates(item.folder().children, changed_folders, now) || changed_folders.contains(item.id)) {
+            item.last_modified = now;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 String BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index)
 {
     auto& folder = find_target_folder(m_items, target_folder_id);
@@ -314,6 +330,11 @@ String BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> tar
     BookmarkPosition position { &folder == &m_items ? Optional<String> {} : target_folder_id.copy(), at };
     auto id = item.id;
     folder.insert(at, move(item));
+    if (position.parent_id.has_value()) {
+        HashTable<String> changed_folders;
+        changed_folders.set(*position.parent_id);
+        update_folder_dates(m_items, changed_folders, folder[at].last_modified);
+    }
 
     persist_bookmarks();
     notify_change({ BookmarkChange::Kind::Created, folder[at], move(position) });
@@ -415,13 +436,14 @@ void BookmarkStore::edit_folder(StringView id, Optional<String> title)
     if (!item.has_value() || !item->is_folder())
         return;
 
-    auto title_changed = item->folder().title != title;
+    if (item->folder().title == title)
+        return;
+
     item->folder().title = move(title);
     item->last_modified = UnixDateTime::now();
 
     persist_bookmarks();
-    if (title_changed)
-        notify_change({ .kind = BookmarkChange::Kind::Changed, .item = *item, .title_changed = true });
+    notify_change({ .kind = BookmarkChange::Kind::Changed, .item = *item, .title_changed = true });
     notify_observers();
 }
 
@@ -475,6 +497,14 @@ void BookmarkStore::remove_items(ReadonlySpan<String> ids)
     auto removed = take_items(m_items, id_set);
     if (removed.is_empty())
         return;
+
+    HashTable<String> changed_folders;
+    for (auto const& entry : removed) {
+        if (auto const& parent = entry.value.position.parent_id; parent.has_value())
+            changed_folders.set(*parent);
+    }
+    if (!changed_folders.is_empty())
+        update_folder_dates(m_items, changed_folders, UnixDateTime::now());
 
     persist_bookmarks();
     for (auto const& id : id_set) {
@@ -543,15 +573,24 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
     auto& target_list = find_target_folder(m_items, target_id);
     auto now = UnixDateTime::now();
 
+    HashTable<String> changed_folders;
     auto const first_index = index;
     for (auto const& id : id_set) {
         auto taken = moved_items.get(id);
         if (!taken.has_value())
             continue;
 
-        taken->item.last_modified = now;
+        if (taken->position.parent_id != target_id || taken->position.index != index) {
+            taken->item.last_modified = now;
+            if (taken->position.parent_id.has_value())
+                changed_folders.set(*taken->position.parent_id);
+            if (target_id.has_value())
+                changed_folders.set(*target_id);
+        }
         target_list.insert(index++, move(taken->item));
     }
+    if (!changed_folders.is_empty())
+        update_folder_dates(m_items, changed_folders, now);
 
     persist_bookmarks();
     // Observers see the final order, even when several items were moved together.

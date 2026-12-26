@@ -1,0 +1,8 @@
+new bookmark: a, b
+new folder: a, b
+renamed: c
+same title: none
+same position: none
+reordered: a, b, c
+moved between folders: a, b, c, e, f
+removed: a, b
