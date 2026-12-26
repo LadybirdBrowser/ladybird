@@ -27,8 +27,10 @@ use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots;
 use crate::html::html_element;
+use crate::layout::layout_changes::{self, LayoutChange};
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
+use smallvec::SmallVec;
 
 unsafe extern "C" {
     /// Answers the element the hover of `document` is on or inside of, or null.
@@ -200,6 +202,7 @@ fn record_subtree_disconnecting(
     // NB: The scope of each shadow tree is numbered as the walk enters it, which the engine reads from the shadow root
     //     as an element in that tree departs.
     let scopes = document.document_core().style_engine_host();
+    let mut departed = SmallVec::new();
     let mut departing_texts = Vec::new();
     with_rooted_nodes(main_thread, |main_thread, shadow_roots: &mut RootedNodes<'_>| {
         let mut disconnect = |main_thread: &mut MainThread<'_>, node: NodeRef| {
@@ -212,14 +215,17 @@ fn record_subtree_disconnecting(
                 } else {
                     PreviousSiblings::Departed
                 };
+                let style_node = node.style_node_id();
                 record_element_disconnecting(main_thread, host, node, previous_siblings);
+                departed.extend(style_node);
             } else if is_text(node) {
                 if let Some(host) = host
                     && let Some(style_node) = node.style_node_id()
                 {
+                    departed.push(style_node);
                     departing_texts.push(style_node);
                     host.engine_memo().style_nodes.unregister(host, style_node);
-                    arrival_walk::clear_text_style_node_id(host, node, style_node);
+                    arrival_walk::clear_text_style_node_id(node);
                 }
             } else if node.is_shadow_root() {
                 shadow_roots.push(node);
@@ -247,6 +253,11 @@ fn record_subtree_disconnecting(
                     next = next_shadow_including(node, root);
                 }
             }
+        }
+        if let Some(host) = host
+            && !departed.is_empty()
+        {
+            layout_changes::queue(host, LayoutChange::ForgetStyleNodes(core::mem::take(&mut departed)));
         }
         if let Some(host) = host
             && !departing_texts.is_empty()

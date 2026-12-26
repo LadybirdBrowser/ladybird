@@ -2667,53 +2667,6 @@ impl LayoutNodeArena {
         }
     }
 
-    /// Records a new identity for the node bound to `id`, on every row that shares its DOM node.
-    pub(crate) fn set_style_node_of_rows_sharing_dom_node_with(
-        &mut self,
-        id: NodeSlotId,
-        style_node: Option<StyleNodeID>,
-    ) {
-        let mut cursor = Some(id);
-        while let Some(row) = cursor {
-            cursor = self.next_row_sharing_dom_node_with(id, row);
-            self.set_node_style_node(row, style_node);
-        }
-    }
-
-    /// Moves the rows of the node bound under `old_style_node`, and the binding with them, to `new_style_node`.
-    pub(crate) fn move_bound_rows_to_style_node(&mut self, old_style_node: StyleNodeID, new_style_node: StyleNodeID) {
-        let bound_row = self.bound_row(old_style_node);
-        if !bound_row.is_invalid() {
-            self.set_style_node_of_rows_sharing_dom_node_with(bound_row, Some(new_style_node));
-        }
-    }
-
-    /// Records a new identity for the generator of a pseudo-element box, on the box and the
-    /// generated content inside it.
-    pub(crate) fn set_style_node_of_generated_subtree(&mut self, root: NodeSlotId, style_node: Option<StyleNodeID>) {
-        let mut cursor = Some(root);
-        while let Some(row) = cursor {
-            if self.data(row).generated_for.get() != 0 && !self.node_is_dom_backed(row) {
-                self.set_node_style_node(row, style_node);
-            }
-            cursor = self.next_node_in_layout_subtree_in_pre_order(root, row);
-        }
-    }
-
-    /// Moves the box of the pseudo-element of kind `generated_for` bound under `old_generator`, the
-    /// generated content inside it and the binding to `new_generator`.
-    pub(crate) fn move_bound_pseudo_element_rows_to_style_node(
-        &mut self,
-        old_generator: StyleNodeID,
-        generated_for: u8,
-        new_generator: StyleNodeID,
-    ) {
-        let bound_row = self.bound_pseudo_element_row(old_generator, generated_for);
-        if !bound_row.is_invalid() {
-            self.set_style_node_of_generated_subtree(bound_row, Some(new_generator));
-        }
-    }
-
     pub(crate) fn set_implicit_anchor_element(&mut self, element: StyleNodeID, anchor: Option<StyleNodeID>) {
         if let Some(anchor) = anchor {
             self.style_node_tables.implicit_anchor_elements.insert(element, anchor);
@@ -8233,15 +8186,11 @@ mod tests {
         assert_eq!(arena.node_style_node(rows[2]), None);
         assert_eq!(arena.node_style_node(generated), None);
 
-        let reconnected = StyleNodeID::element(1);
-        arena.set_style_node_of_generated_subtree(generated, Some(reconnected));
-        assert_eq!(arena.node_style_node(generated), Some(reconnected));
         for row in [rows[0], rows[2], generated] {
             arena
                 .free_subtree(row)
                 .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
         }
-        arena.forget_style_node(reconnected);
     }
 
     #[test]
@@ -8393,12 +8342,7 @@ mod tests {
             record,
         )));
 
-        let owed = LayoutChange::StyleNodeChanged {
-            old: element,
-            new: None,
-            generated_for: Default::default(),
-        }
-        .apply_owing(&mut arena);
+        let owed = LayoutChange::ForgetStyleNodes(smallvec::smallvec![element]).apply_owing(&mut arena);
         assert!(reports.is_empty(), "the change tells the host nothing while it applies");
         assert!(!owed.is_empty());
         owed.pay(&crate::stage::MainThread::for_test());
@@ -8433,22 +8377,16 @@ mod tests {
         arena.note_rows_share_dom_node(new_row, slice_row);
         assert_eq!(arena.bound_row(element), new_row);
 
-        // A changed identity carries the binding along.
-        let changed = StyleNodeID::element(4);
-        arena.set_style_node_of_rows_sharing_dom_node_with(new_row, Some(changed));
-        assert!(arena.bound_row(element).is_invalid());
-        assert_eq!(arena.bound_row(changed), new_row);
-
         // Freeing the bound row binds the node to a row that still shares it.
         arena
             .free_subtree(new_row)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
-        assert_eq!(arena.bound_row(changed), old_row);
+        assert_eq!(arena.bound_row(element), old_row);
         arena.unbind_row(old_row);
-        assert!(arena.bound_row(changed).is_invalid());
+        assert!(arena.bound_row(element).is_invalid());
         arena.bind_row(slice_row);
-        arena.forget_style_node(changed);
-        assert!(arena.bound_row(changed).is_invalid());
+        arena.forget_style_node(element);
+        assert!(arena.bound_row(element).is_invalid());
 
         let viewport = arena.allocate(test_construction_facts_with_kind(NodeKind::Viewport));
         arena.bind_row(viewport);
@@ -8487,13 +8425,9 @@ mod tests {
         arena.unbind_row(content);
         assert_eq!(arena.bound_pseudo_element_row(generator, 1), principal_box);
 
-        // A changed generator carries the binding along; a retired one clears it.
-        let changed = StyleNodeID::element(3);
-        arena.set_style_node_of_generated_subtree(principal_box, Some(changed));
+        // A retired generator clears the binding.
+        arena.forget_style_node(generator);
         assert!(arena.bound_pseudo_element_row(generator, 1).is_invalid());
-        assert_eq!(arena.bound_pseudo_element_row(changed, 1), principal_box);
-        arena.forget_style_node(changed);
-        assert!(arena.bound_pseudo_element_row(changed, 1).is_invalid());
 
         arena.set_node_generated_for(principal_box, 1, Some(generator));
         arena.bind_row(principal_box);
@@ -8555,7 +8489,7 @@ mod tests {
         assert_eq!(arena.node_style_node(text_row), None);
         assert_eq!(arena.node_style_node(element_row), Some(element));
 
-        arena.set_style_node_of_rows_sharing_dom_node_with(text_row, Some(StyleNodeID::text(5)));
+        arena.set_node_style_node(text_row, Some(StyleNodeID::text(5)));
         assert_eq!(arena.node_style_node(text_row), Some(StyleNodeID::text(5)));
         for row in [element_row, text_row] {
             arena

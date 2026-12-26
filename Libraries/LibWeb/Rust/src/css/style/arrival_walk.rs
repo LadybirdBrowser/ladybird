@@ -174,13 +174,14 @@ fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef,
 /// Takes the identity off `element`, if it has one.
 pub(super) fn clear_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef) {
     set_element_style_node_id(main_thread, element, None);
+    // NB: The arena tells a node about its boxes through its identity, so it cannot name this one anymore.
+    element.cpp_flags().set_box_presence(false, false);
 }
 
-/// Takes the identity `style_node` off `text`, a text node that holds it.
-pub(super) fn clear_text_style_node_id(host: &DocumentHost, text: NodeRef, style_node: StyleNodeID) {
+/// Takes the identity off `text`, a text node.
+pub(super) fn clear_text_style_node_id(text: NodeRef) {
     text.set_style_node_id(None);
-    crate::layout::layout_changes::style_node_changed(host, Some(style_node), None, &[]);
-    // NB: The arena tells a node about its boxes through its identity, so it cannot name this one anymore.
+    // NB: As for an element.
     text.cpp_flags().set_box_presence(false, false);
 }
 

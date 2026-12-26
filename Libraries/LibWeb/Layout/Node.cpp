@@ -51,16 +51,6 @@ u8 Node::dom_paint_facts_of(DOM::Node const* node)
     return facts;
 }
 
-// The StyleNodeID a row bound to this DOM node records: an element's or a text node's.
-CSS::StyleNodeID Node::style_node_of(DOM::Node const* node)
-{
-    if (auto const* element = as_if<DOM::Element>(node))
-        return element->style_node_id();
-    if (auto const* text = as_if<DOM::Text>(node))
-        return text->style_node_id();
-    return {};
-}
-
 // The build stamps a row out of its node's identity, binds it to the node, and makes the layout node for it here. A row
 // stamped for no node at all is an anonymous box.
 Node::Node(DOM::Document& document, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId slot, RustFFI::NodeKind kind)
@@ -458,30 +448,6 @@ static_assert(Node::encode_generated_for(CSS::PseudoElement::Selection) == RustF
 static_assert(Node::encode_generated_for(CSS::PseudoElement::SearchText) == RustFFI::SEARCH_TEXT_PSEUDO_KIND + 1);
 static_assert(Node::encode_generated_for(CSS::PseudoElement::SearchTextCurrent) == RustFFI::SEARCH_TEXT_CURRENT_PSEUDO_KIND + 1);
 static_assert(Node::encode_generated_for(CSS::PseudoElement::SpellingError) == RustFFI::SPELLING_ERROR_PSEUDO_KIND + 1);
-
-void Node::dom_node_style_node_changed(DOM::Node& dom_node, CSS::StyleNodeID old_style_node)
-{
-    auto* arena = dom_node.document().layout_node_arena_if_created();
-    if (!arena)
-        return;
-    auto new_style_node = Node::style_node_of(&dom_node);
-    // The node's rows, and those of its pseudo-elements, take its new identity along with their bindings. A retired
-    // identity may be reused, so it then leaves every row carrying it, including rows of a removed subtree that outlive
-    // the disconnection. Nor does a layout tree update mark the new identity's previous holder left stay: the marks are
-    // keyed by the identity alone.
-    Vector<u8, 4> generated_for;
-    if (auto* element = as_if<DOM::Element>(dom_node); element && old_style_node != 0 && new_style_node != 0) {
-        element->for_each_synthetic_pseudo_element([&](CSS::PseudoElement pseudo_element) {
-            generated_for.append(encode_generated_for(pseudo_element));
-        });
-    }
-    RustFFI::render_state_style_node_changed(arena->host(), old_style_node.value(), new_style_node.value(), generated_for.span());
-    // The arena tells a node about a change to its layout node through its StyleNodeID, so a node whose StyleNodeID
-    // changes is one it cannot name. Its box presence is committed again here instead. A node that had no StyleNodeID
-    // had no layout node either, and a fresh StyleNodeID has none bound yet, so it has nothing to commit.
-    if (old_style_node != 0)
-        arena->commit_box_presence(dom_node);
-}
 
 CSS::StyleNodeID Node::style_node_id() const
 {

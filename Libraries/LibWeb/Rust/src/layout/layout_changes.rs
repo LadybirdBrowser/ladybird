@@ -63,14 +63,9 @@ pub(crate) enum LayoutChange {
     /// A rendering update whose style update flies began, so the rows that enroll to remember their size from now on
     /// enroll beside it.
     ForgetRowsEnrolledToRememberTheirSize,
-    /// The DOM node identified by `old` took `new`. Its rows, and those of the pseudo-elements `generated_for` lists,
-    /// take the new identity along with their bindings, and the old one leaves every row carrying it. The host clears the
-    /// layout tree update marks the new one's previous holder left as it queues the change.
-    StyleNodeChanged {
-        old: StyleNodeID,
-        new: Option<StyleNodeID>,
-        generated_for: SmallVec<[u8; 4]>,
-    },
+    /// The nodes these identities named left the document, and other nodes may take the identities: they leave every
+    /// row and table that carries them.
+    ForgetStyleNodes(SmallVec<[StyleNodeID; 4]>),
     /// The elements registered under one anchor name in one tree scope, in tree order. The scope is named by the
     /// identity of its shadow host, or none for the document tree; no element forgets the name.
     SetAnchorNameElements {
@@ -206,7 +201,7 @@ impl LayoutChange {
             | Self::ForgetRowsEnrolledToRememberTheirSize
             | Self::ForceParallelLayout
             | Self::VerifyReusedLayouts => RowWrite::None,
-            Self::StyleNodeChanged { .. } => RowWrite::Identities,
+            Self::ForgetStyleNodes(_) => RowWrite::Identities,
             Self::SetNodeFlag { flag, .. } if *flag as u32 & NodeFlag::IDENTITY != 0 => RowWrite::Identities,
             Self::SetNodeStyle { .. } => RowWrite::NamedStyles,
             Self::SetNeedsLayoutUpdate { .. }
@@ -299,18 +294,10 @@ impl LayoutChange {
                 skips_rows_enrolled_since_last_time,
             } => arena.record_last_remembered_sizes(skips_rows_enrolled_since_last_time),
             Self::ForgetRowsEnrolledToRememberTheirSize => arena.forget_rows_enrolled_to_remember_their_size(),
-            Self::StyleNodeChanged {
-                old,
-                new,
-                generated_for,
-            } => {
-                if let Some(new) = new {
-                    arena.move_bound_rows_to_style_node(old, new);
-                    for generated_for in generated_for {
-                        arena.move_bound_pseudo_element_rows_to_style_node(old, generated_for, new);
-                    }
+            Self::ForgetStyleNodes(style_nodes) => {
+                for style_node in style_nodes {
+                    arena.forget_style_node(style_node);
                 }
-                arena.forget_style_node(old);
             }
             Self::SetAnchorNameElements {
                 scope_host,
@@ -614,44 +601,6 @@ pub extern "C" fn render_state_record_last_remembered_sizes(
             skips_rows_enrolled_since_last_time,
         },
     );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_style_node_changed(
-    host: &DocumentHost,
-    old: u32,
-    new: u32,
-    generated_for: ak::Span<'_, u8>,
-) {
-    style_node_changed(
-        host,
-        StyleNodeID::from_raw(old),
-        StyleNodeID::from_raw(new),
-        generated_for.as_slice(),
-    );
-}
-
-pub(crate) fn style_node_changed(
-    host: &DocumentHost,
-    old: Option<StyleNodeID>,
-    new: Option<StyleNodeID>,
-    generated_for: &[u8],
-) {
-    // A node getting its first identity has no bound rows to move or old identity to forget.
-    // The new identity can still have marks left by a previous holder.
-    if let Some(old) = old {
-        queue(
-            host,
-            LayoutChange::StyleNodeChanged {
-                old,
-                new,
-                generated_for: SmallVec::from_slice(generated_for),
-            },
-        );
-    }
-    if let Some(new) = new {
-        host.write_marks(super::tree_update_marks::LayoutTreeUpdateMarkWrite::Clear(new));
-    }
 }
 
 pub(crate) fn set_anchor_name_elements(
