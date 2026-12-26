@@ -33,6 +33,12 @@ wrong tab: null, wrong frame: null, replaced document: null
 invalid document: null
 missing frame: null
 missing tab: Invalid tab ID: 1000000000
+misspelled document: Type error for parameter details (Unexpected property "documentID") for webNavigation.getFrame.
+invalid process: processId must be an integer
+extra frame argument: Incorrect argument types for webNavigation.getFrame.
+frame in all frames: Type error for parameter details (Unexpected property "frameId") for webNavigation.getAllFrames.
+boxed tab ID: tabId must be an integer
+extra tab argument: Incorrect argument types for webNavigation.getAllFrames.
 onBeforeNavigate: refused
 onErrorOccurred: refused, net::ERR_FAILED
 failed frame: true, error occurred true
