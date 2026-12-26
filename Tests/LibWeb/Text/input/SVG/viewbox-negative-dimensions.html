@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const value of ["-1 -2 3 4", "1 2 -3 4", "1 2 3 -4", "1 2 0 4", "1 2 3 0"]) {
+            const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("viewBox", value);
+            const { x, y, width, height } = svg.viewBox.baseVal;
+            println(`${value}: ${x} ${y} ${width} ${height}`);
+        }
+    });
+</script>
