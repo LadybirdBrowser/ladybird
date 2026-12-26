@@ -1,0 +1,5 @@
+components: true
+after rejected updates: true
+preserved: true
+removed: true
+empty: true

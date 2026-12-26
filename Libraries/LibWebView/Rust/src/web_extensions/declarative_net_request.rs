@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+mod transform;
+
 use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -22,8 +24,10 @@ use super::manifest::Permissions;
 use super::parse_url;
 use super::profile_files::{self, MissingDirectory};
 use super::web_request::{self, Header};
+use transform::UrlTransform;
 
 const LIMIT: usize = 5000;
+const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
 const REGEX_LIMIT: usize = 1000;
 const REQUEST_METHODS: &[&str] = &[
     "connect", "delete", "get", "head", "options", "other", "patch", "post", "put",
@@ -375,8 +379,6 @@ enum Kind {
 // match. A backslash quotes another backslash or introduces a single capture number.
 // With no captures, check the template when installing the rule.
 fn expand_substitution(template: &str, captures: Option<&Captures<'_>>) -> Option<String> {
-    const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
-
     if template.len() > MAX_URL_LENGTH {
         return None;
     }
@@ -441,24 +443,20 @@ fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
         Some("upgradeScheme") => Ok(Kind::Upgrade),
         Some("redirect") => {
             let redirect = &action["redirect"];
-            // FIXME: Support redirect.transform.
-            if !redirect["transform"].is_null() {
-                return Err("Unsupported redirect".into());
-            }
-            match (&redirect["extensionPath"], &redirect["url"], &redirect["regexSubstitution"]) {
-                (Value::String(path), Value::Null, Value::Null) => {
+            match (&redirect["extensionPath"], &redirect["url"], &redirect["regexSubstitution"], &redirect["transform"]) {
+                (Value::String(path), Value::Null, Value::Null, Value::Null) => {
                     if !path.starts_with('/') {
                         return Err("redirect.extensionPath should start with a '/'".into());
                     }
                 }
-                (Value::Null, Value::String(text), Value::Null) => {
+                (Value::Null, Value::String(text), Value::Null, Value::Null) => {
                     if !parse_url(text).is_some_and(|url| {
                         matches!(url.scheme(), "http" | "https" | "ws" | "wss") || is_extension_scheme(url.scheme())
                     }) {
                         return Err("Invalid redirect URL".into());
                     }
                 }
-                (Value::Null, Value::Null, Value::String(template)) => {
+                (Value::Null, Value::Null, Value::String(template), Value::Null) => {
                     if condition["regexFilter"].is_null() {
                         return Err("regexSubstitution requires a regexFilter".into());
                     }
@@ -466,7 +464,8 @@ fn validate_action(action: &Value, condition: &Value) -> Result<Kind, String> {
                         return Err("Invalid regexSubstitution".into());
                     }
                 }
-                (Value::Null, Value::Null, Value::Null) => return Err("A redirect rule must have a non-empty action.redirect object".into()),
+                (Value::Null, Value::Null, Value::Null, Value::Null) => return Err("A redirect rule must have a non-empty action.redirect object".into()),
+                (Value::Null, Value::Null, Value::Null, _) => (),
                 _ => return Err("redirect.url, redirect.extensionPath, redirect.transform and redirect.regexSubstitution are mutually exclusive".into()),
             }
             Ok(Kind::Redirect)
@@ -631,6 +630,7 @@ struct Rule {
     kind: Kind,
     raw: Value,
     regex: Option<Regex>,
+    transform: Option<Box<UrlTransform>>,
 }
 
 fn positive(value: &Value) -> Result<i64, String> {
@@ -654,6 +654,10 @@ impl Rule {
         validate_condition(&raw["condition"], session)?;
         let condition = &raw["condition"];
         let kind = validate_action(&raw["action"], condition)?;
+        let transform = match &raw["action"]["redirect"]["transform"] {
+            Value::Null => None,
+            value => Some(Box::new(UrlTransform::parse(value)?)),
+        };
         let regex = match &condition["regexFilter"] {
             Value::Null => None,
             Value::String(pattern) => Some(
@@ -668,10 +672,14 @@ impl Rule {
             kind,
             raw,
             regex,
+            transform,
         })
     }
 
     fn redirect_target(&self, request: &Request) -> Option<String> {
+        if let Some(transform) = &self.transform {
+            return transform.apply(&request.url);
+        }
         let redirect = &self.raw["action"]["redirect"];
         if let Some(template) = redirect["regexSubstitution"].as_str() {
             let captures = self.regex.as_ref()?.captures(request.url.as_str().as_bytes())?;
@@ -705,6 +713,9 @@ impl Rule {
         let action = &mut rule["action"];
         fill_fields(action, &["redirect", "requestHeaders", "responseHeaders"]);
         fill_fields(&mut action["redirect"], REDIRECT_FIELDS);
+        if let Some(transform) = action["redirect"].get_mut("transform") {
+            fill_fields(transform, transform::FIELDS);
+        }
         for key in ["requestHeaders", "responseHeaders"] {
             if let Some(headers) = action[key].as_array_mut() {
                 for header in headers {
