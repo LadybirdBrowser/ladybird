@@ -1,0 +1,12 @@
+Ladybird copies each substring list before Orca adds the voice.
+In Orca 50.3, Generator._generate_text_substring() returns the
+cached list itself on a hit. SpeechGenerator adds a voice to that
+list, and Say All skips the whole utterance when the counts differ.
+
+Python places Ladybird’s _CopyTextBeforeVoicing between Orca’s
+SpeechGenerator and Generator in the method resolution order. So,
+when SpeechGenerator calls super()._generate_text_substring(), it
+gets a private list and the cache keeps just the text.
+
+The upstream report tracks the extra voices on a cache hit in Orca.
+https://gitlab.gnome.org/GNOME/orca/-/work_items/795
