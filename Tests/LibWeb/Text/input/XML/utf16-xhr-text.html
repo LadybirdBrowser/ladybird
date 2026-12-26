@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const xml = '<?xml version="1.0"?><x>é木</x>';
+        for (const order of ["LE", "BE"]) {
+            const bytes = new Uint8Array(xml.length * 2);
+            const view = new DataView(bytes.buffer);
+            for (let i = 0; i < xml.length; ++i)
+                view.setUint16(i * 2, xml.charCodeAt(i), order === "LE");
+
+            for (const [type, responseType] of [
+                ["application/xml", ""],
+                ["application/xml;charset=UTF-8", ""],
+                ["application/xml", "text"],
+                ["text/plain", ""],
+            ]) {
+                const url = URL.createObjectURL(new Blob([bytes], { type }));
+                const request = new XMLHttpRequest();
+                request.open("GET", url);
+                request.responseType = responseType;
+                const loaded = new Promise(resolve => request.onload = resolve);
+                request.send();
+                await loaded;
+                println(`${order} ${type} ${responseType || "default"}: ${request.responseText === xml}`);
+                URL.revokeObjectURL(url);
+            }
+        }
+        done();
+    });
+</script>
