@@ -371,6 +371,8 @@ pub enum Action {
     },
     /// tabs.remove(): closes the tabs.
     Remove(Vec<u64>),
+    /// Drop the documents of background tabs, keeping their places and their IDs.
+    Discard(Vec<u64>),
     /// tabs.detectLanguage() asks the page for the language it uses for translation.
     DetectLanguage(u64),
     /// Capture the viewport as a PNG, or as a JPEG with the given quality.
@@ -1529,18 +1531,10 @@ impl TabAccess {
                 Ok(Action::Result("null".to_owned()))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard
-            // FIXME: Unload the tabs once a tab that the browser unloaded keeps its ID, rather than being replaced by one
-            //        that loads later as a new tab.
             ("discard", [ids]) => {
-                let ids = tab_ids_of(ids)?;
-                // Discarding an active tab or one that is already discarded has no effect.
-                if tabs
-                    .iter()
-                    .any(|tab| !tab.active && !tab.discarded && ids.contains(&tab.id))
-                {
-                    return Err("tabs.discard() is not supported".to_owned());
-                }
-                Ok(Action::Result("null".to_owned()))
+                let mut ids = tab_ids_of(ids)?;
+                ids.retain(|id| tabs.iter().any(|tab| tab.id == *id && !tab.active && !tab.discarded));
+                Ok(Action::Discard(ids))
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/duplicate
             // The new tab restores the session history of the original, falling back to loading its current URL.
@@ -2254,10 +2248,7 @@ mod tests {
                 pinned: None,
             })
         );
-        assert_eq!(
-            handle("discard", json!([[2, 3, 2]])),
-            Err("tabs.discard() is not supported".to_owned())
-        );
+        assert_eq!(handle("discard", json!([[2, 3, 2]])), Ok(Action::Discard(vec![2])));
         assert!(handle("discard", json!([9])).is_err());
         assert_eq!(
             handle("duplicate", json!([2, {"active": false}])),

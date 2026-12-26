@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const host = `discard-${uniqueID()}.shared.localhost`;
+        const url = new URL(await server.createEcho("GET", `/${uniqueID()}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<!doctype html><title>Test</title><iframe></iframe>
+                <script>
+                    sessionStorage.loads = Number(sessionStorage.loads || 0) + 1;
+                    document.title = "Load " + sessionStorage.loads;
+                <\/script>`,
+        }));
+        url.hostname = host;
+        const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify({ ...data, updateVisibility: true })));
+        const { window: key, tabs } = await report({ tabs: ["this", "new", "new"], current: 0 });
+        const frame = document.createElement("iframe");
+        frame.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/discard.html";
+        const results = new Promise(resolve => {
+            addEventListener("message", async ({ data, source }) => {
+                if (source !== frame.contentWindow) return;
+                if (data.current !== undefined) {
+                    await report({ window: key, tabs, current: data.current });
+                    return;
+                }
+                resolve(data);
+            });
+        });
+        frame.onload = () => frame.contentWindow.postMessage({ url: url.href, ids: tabs }, "*");
+        document.body.appendChild(frame);
+        for (const line of await results) println(line);
+    });
+</script>

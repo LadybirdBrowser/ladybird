@@ -278,6 +278,8 @@ public:
         MemoryPressure,
         // The tab was hidden for long, without doing anything the user could notice.
         Inactivity,
+        // An extension asked to unload a background tab, keeping its ID.
+        Extension,
         // The user asked to unload the tab.
         UserRequest,
     };
@@ -300,6 +302,8 @@ public:
     Optional<MonotonicTime> hidden_since() const { return m_hidden_since; }
     bool discard_requested() const { return m_discard_requested; }
     void request_discard(DiscardReason);
+    void discard_for_extension(Function<void()> on_complete);
+    bool is_discarded() const { return m_deferred_first_load.has_value() || m_document_discarded; }
     // The UI may keep a tab that the Hub asked it to discard, such as one with an unfinished edit of its address.
     void did_decline_discard();
 
@@ -1023,6 +1027,8 @@ protected:
     void set_favicon(Optional<Gfx::Bitmap const&>, Optional<URL::URL const&> icon_url = {}, Web::HTML::FaviconChangeCause = Web::HTML::FaviconChangeCause::Page);
     bool shows_background_activity() const;
     void finish_discard_request();
+    void end_discard_request();
+    void discard_document();
     void stop_counting_as_owned_view();
     void start_being_hidden();
     void for_each_process_that_discarding_ends(Function<void(WebContentClient&)> const&) const;
@@ -1117,7 +1123,8 @@ protected:
     void handle_web_content_process_crash(WebContentCrashReason, CrashState);
     void did_save_crash_report(ByteString report_name);
     [[nodiscard]] bool respawn_web_content_process_after_crash();
-    void prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry = {});
+    [[nodiscard]] bool create_page_for_lost_document();
+    [[nodiscard]] bool prepare_for_navigation(Optional<NavigationToRetry> navigation_to_retry = {});
     void set_crash_state(Optional<CrashState>);
 
     virtual void languages_changed() override;
@@ -1649,6 +1656,8 @@ protected:
     bool m_current_tab_of_window { false };
     // The UI was asked to discard the view, so it isn't asked again until the user has seen it.
     bool m_discard_requested { false };
+    Function<void()> m_on_extension_discard_complete;
+    bool m_document_discarded { false };
     DiscardReason m_discard_reason { DiscardReason::Inactivity };
     Optional<u64> m_discarded_tab_state_id;
     u64 m_discard_generation { 0 };

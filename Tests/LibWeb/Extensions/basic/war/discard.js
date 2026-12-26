@@ -1,0 +1,71 @@
+addEventListener("message", async ({ data: { url, ids } }) => {
+    const { tabs } = browser;
+    const [active, first, second] = ids;
+    const lines = [];
+    const changes = [];
+    const removed = [];
+    const requests = [];
+    browser.webRequest.onBeforeRequest.addListener(details => requests.push(details.url), {
+        urls: [`http://${new URL(url).hostname}/*`],
+        types: ["main_frame"],
+    });
+    tabs.onUpdated.addListener((id, change, tab) => changes.push([id, change.discarded, tab.discarded]), {
+        properties: ["discarded"],
+    });
+    tabs.onRemoved.addListener(id => removed.push(id));
+    const load = async (id, action) => {
+        const loaded = new Promise(resolve => {
+            const listener = (tabId, change, tab) => {
+                if (tabId !== id || change.status !== "complete" || tab.url !== url) return;
+                tabs.onUpdated.removeListener(listener);
+                resolve(tab);
+            };
+            tabs.onUpdated.addListener(listener);
+        });
+        await action();
+        return loaded;
+    };
+    const run = async (id, code) => (await tabs.executeScript(id, { code }))[0];
+    const state = async () => (await Promise.all(ids.map(id => tabs.get(id)))).map(tab => tab.discarded);
+    try {
+        for (const id of [first, second]) await load(id, () => tabs.update(id, { url }));
+        lines.push(`child frames: ${await run(first, "frames.length")}`);
+        await run(first, "history.pushState({ number: 42 }, '', location.href); sessionStorage.name = 'first'");
+        await run(second, "sessionStorage.name = 'second'");
+        await tabs.update(first, { muted: true, autoDiscardable: false });
+        await tabs.discard([active, second, first, first]);
+        await tabs.discard(second);
+        lines.push(`discarded: ${await state()}, requests: ${requests.length}`);
+        const tab = await tabs.get(first);
+        lines.push(`kept: ${tab.url === url}, ${tab.title}, muted: ${tab.mutedInfo.muted}, index: ${tab.index}`);
+        lines.push(`removed: ${removed.filter(id => ids.includes(id)).length}`);
+        if (!tab.discarded) return;
+
+        const reloaded = await load(first, () => tabs.reload(first));
+        lines.push(`reload: ${reloaded.title}, discarded: ${await state()}`);
+        const details = await run(first, "[sessionStorage.name, history.length, history.state?.number]");
+        lines.push(`state after reload: ${details}`);
+        // Changing the site's zoom notifies both tabs, even though only one has a renderer.
+        await tabs.setZoom(first, 1.25);
+        lines.push(`site zoom: ${await tabs.getZoom(first)}, discarded: ${await state()}`);
+        const selected = await load(second, () => parent.postMessage({ current: 2 }, "*"));
+        lines.push(`selected: ${selected.title}, discarded: ${await state()}`);
+        lines.push(`zoom after activation: ${await tabs.getZoom(second)}`);
+        await tabs.setZoom(first, 0);
+        lines.push(`other storage: ${await run(second, "sessionStorage.name")}, requests: ${requests.length}`);
+        for (const id of [first, second]) {
+            const events = changes.filter(([tabId]) => id === tabId).map(([, change, value]) => `${change}/${value}`);
+            lines.push(`updates: ${events}`);
+        }
+        await tabs.discard(first);
+        lines.push(`discard again: ${await state()}`);
+        const previous = await load(first, () => tabs.goBack(first));
+        lines.push(`back: ${previous.title}, ${await run(first, "[sessionStorage.name, history.state === null]")}`);
+        await tabs.discard(first);
+    } catch (error) {
+        lines.push(error.message);
+    } finally {
+        await tabs.remove([first, second]);
+        parent.postMessage(lines, "*");
+    }
+});

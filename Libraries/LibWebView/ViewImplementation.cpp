@@ -39,6 +39,8 @@
 #include <LibWebCommon/WebDriver/Screenshot.h>
 #include <LibWebCommon/WebView/Utilities.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/CanonicalBrowsingContext.h>
+#include <LibWebView/CanonicalBrowsingContextGroup.h>
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
@@ -194,6 +196,7 @@ ViewImplementation::~ViewImplementation()
 {
     ExtensionIdentity::view_will_close(*this);
     ExtensionTabs::view_will_close(*this);
+    end_discard_request();
     ExtensionActions::view_will_close(*this);
     ExtensionMenus::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
@@ -772,7 +775,7 @@ void ViewImplementation::set_system_visibility_state(Web::HTML::VisibilityState 
 
     if (visibility_state == Web::HTML::VisibilityState::Visible) {
         m_hidden_since.clear();
-        m_discard_requested = false;
+        end_discard_request();
         ExtensionIdentity::view_did_become_visible(*this);
     } else {
         m_accessibility_press_requests.cancel_all();
@@ -797,7 +800,7 @@ void ViewImplementation::set_current_tab_of_window(bool current_tab_of_window)
         ExtensionTabs::view_did_become_active(*this);
     if (current_tab_of_window) {
         m_hidden_since.clear();
-        m_discard_requested = false;
+        end_discard_request();
         load_if_deferred();
     } else if (m_top_level_traversable && traversable().system_visibility_state() == Web::HTML::VisibilityState::Hidden && !m_hidden_since.has_value()) {
         start_being_hidden();
@@ -851,14 +854,20 @@ bool ViewImplementation::may_be_discarded(DiscardReason reason, AK::Duration min
 
 DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, MonotonicTime now) const
 {
-    if (!supports_discarding() || !m_top_level_traversable)
+    if (!m_top_level_traversable || (!supports_discarding() && reason != DiscardReason::Extension))
         return DiscardBlockers::NotATab;
 
     auto blockers = DiscardBlockers::None;
     // NB: The UI brings a discarded tab back from the session history it keeps for the tab, which it only keeps for the
     //     tabs that report it.
-    if (!m_reports_session_history || m_deferred_first_load.has_value())
+    if ((!m_reports_session_history && reason != DiscardReason::Extension) || is_discarded())
         blockers |= DiscardBlockers::NotRestorable;
+    if (reason == DiscardReason::Extension) {
+        // Other tabs in the group can still address this document through their WindowProxies.
+        auto group = traversable().active_browsing_context().group();
+        if (!page().is_open() || (group && group->browsing_context_set().size() > 1))
+            blockers |= DiscardBlockers::NotRestorable;
+    }
     if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
         blockers |= DiscardBlockers::Visible;
 
@@ -876,7 +885,7 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
 
     // NB: The user who asks to unload the tab stops what it does on purpose.
     if (reason != DiscardReason::UserRequest) {
-        if (!m_auto_discardable)
+        if (!m_auto_discardable && reason != DiscardReason::Extension)
             blockers |= DiscardBlockers::KeptByExtension;
         blockers |= discard_blockers_of_activity(now);
     }
@@ -1018,6 +1027,21 @@ void ViewImplementation::unload_by_user()
     }
 }
 
+void ViewImplementation::discard_for_extension(Function<void()> on_complete)
+{
+    if (m_discard_requested || !url().scheme().is_one_of("http"sv, "https"sv) || discard_blockers(DiscardReason::Extension, MonotonicTime::now()) != DiscardBlockers::None)
+        return on_complete();
+    m_on_extension_discard_complete = move(on_complete);
+    request_discard(DiscardReason::Extension);
+}
+
+void ViewImplementation::end_discard_request()
+{
+    m_discard_requested = false;
+    if (auto on_complete = move(m_on_extension_discard_complete))
+        on_complete();
+}
+
 void ViewImplementation::request_discard(DiscardReason reason)
 {
     m_discard_requested = true;
@@ -1051,7 +1075,7 @@ void ViewImplementation::did_decline_discard()
 {
     if (!m_discard_requested)
         return;
-    m_discard_requested = false;
+    end_discard_request();
     // NB: A tab the user asked to unload was not asked about by the TabDiscarder, which may still ask about it as usual.
     if (m_hidden_since.has_value() && m_discard_reason != DiscardReason::UserRequest) {
         m_hidden_since = MonotonicTime::now();
@@ -1066,7 +1090,13 @@ void ViewImplementation::finish_discard_request()
     ++m_discard_generation;
 
     // NB: The user may have come back to the tab in the meantime.
-    if (m_discard_requested && traversable().system_visibility_state() == Web::HTML::VisibilityState::Hidden)
+    if (!m_discard_requested || traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
+        return;
+
+    // A headless window has no UI that could veto the discard.
+    if (m_discard_reason == DiscardReason::Extension && !supports_discarding())
+        (void)keep_state_for_discarding();
+    else
         did_request_discard();
 }
 
@@ -1085,7 +1115,7 @@ void ViewImplementation::set_pinned(bool pinned)
 {
     m_pinned = pinned;
     if (pinned && m_discard_requested) {
-        m_discard_requested = false;
+        end_discard_request();
         TabDiscarder::did_hide_a_tab();
     }
     ExtensionTabs::view_did_change(*this);
@@ -1147,6 +1177,11 @@ void ViewImplementation::load_if_deferred()
 {
     if (m_deferred_first_load.has_value())
         load_from_browser_ui(*m_deferred_first_load);
+    else if (m_document_discarded && prepare_for_navigation()) {
+        m_history_visit_transition_for_next_load = HistoryVisitTransition::Restore;
+        set_loading_state(true);
+        traversable().reload(BypassCache::No);
+    }
 }
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
@@ -1182,7 +1217,8 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         m_deferred_first_load.clear();
         ExtensionTabs::view_did_change(*this);
     }
-    prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui });
+    if (!prepare_for_navigation(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui }))
+        return;
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
@@ -1264,7 +1300,8 @@ void ViewImplementation::load_html(StringView html)
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash();
+    if (!prepare_for_navigation())
+        return;
     m_last_stopped_navigation.clear();
     traversable().navigate(URL::about_srcdoc(), Utf16String::from_utf8(html));
     if (traversable().has_uncommitted_navigation())
@@ -1382,9 +1419,10 @@ void ViewImplementation::reload(BypassCache bypass_cache)
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
+    if (!prepare_for_navigation())
+        return;
     set_loading_state(true);
     if (m_crash_state.has_value()) {
-        prepare_for_navigation_after_crash();
         recover_current_session_history_entry_with_history_operation();
         return;
     }
@@ -1402,7 +1440,8 @@ void ViewImplementation::reload_for_webdriver_bidi(BypassCache bypass_cache, Utf
 
     // NB: BiDi reloads the active document, rather than retrying a stopped or failed navigation.
     m_last_stopped_navigation.clear();
-    prepare_for_navigation_after_crash();
+    if (!prepare_for_navigation())
+        return;
     set_loading_state(true);
     traversable().reload(bypass_cache, move(navigation_id));
     update_navigation_action_state();
@@ -1450,7 +1489,11 @@ void ViewImplementation::traverse_the_history_by_delta_impl(int delta, Function<
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash();
+    if (!prepare_for_navigation()) {
+        if (on_ready)
+            on_ready();
+        return;
+    }
     traversable().traverse_the_history_by_delta(delta, move(on_ready));
 }
 
@@ -1460,7 +1503,11 @@ void ViewImplementation::traverse_the_history_to_step(i32 step, Function<void()>
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash();
+    if (!prepare_for_navigation()) {
+        if (on_ready)
+            on_ready();
+        return;
+    }
     traversable().traverse_the_history_to_step(step, move(on_ready));
 }
 
@@ -4822,10 +4869,14 @@ void ViewImplementation::set_loading_state(bool is_loading)
     if (m_is_loading == is_loading)
         return;
     m_is_loading = is_loading;
-    if (is_loading)
+    if (is_loading) {
+        // Don't unload a page that took the place of the one the extension asked about.
+        if (m_on_extension_discard_complete)
+            end_discard_request();
         m_finished_loading_time.clear();
-    else
+    } else {
         m_finished_loading_time = MonotonicTime::now();
+    }
     if (on_loading_state_change)
         on_loading_state_change(is_loading);
     ExtensionTabs::view_did_change(*this);
@@ -5458,7 +5509,8 @@ Optional<ViewImplementation&> ViewImplementation::find_view_by_handle(StringView
 void ViewImplementation::load_for_webdriver_navigation(URL::URL const& url)
 {
     auto navigation = traversable().prepare_navigation(url);
-    prepare_for_navigation_after_crash(NavigationToRetry { url, prepare_navigation_to_retry(navigation) });
+    if (!prepare_for_navigation(NavigationToRetry { url, prepare_navigation_to_retry(navigation) }))
+        return;
     traversable().begin_navigation(move(navigation));
 }
 
@@ -5654,6 +5706,26 @@ static HashMap<u64, DiscardedTabState>& discarded_tab_states()
     return *states;
 }
 
+// Keep the tab and its traversable, including the session history and sessionStorage, but
+// release the document and its frames. Like a crashed page, the closed page still identifies
+// this tab's display page. Only a navigation or activation needs a new process.
+void ViewImplementation::discard_document()
+{
+    auto& tab = traversable();
+    auto& old_page = page();
+    // Remove the children while the document hosting their containers can still be found.
+    tab.remove_child_navigables_of(tab, tab.active_document());
+    tab.set_page_standing_in_for_lost_document({}, old_page);
+    m_document_discarded = true;
+    old_page.client().close_page_of_closed_tab(old_page.id());
+    cancel_page_requests();
+    reset_page_media_state();
+    m_backing_stores->clear();
+    m_backing_stores->clear_backup();
+    ExtensionTabs::view_did_change(*this);
+    did_change_state();
+}
+
 // NB: The UI asks for this once it discards the tab, right before it closes the view.
 Optional<u64> ViewImplementation::keep_state_for_discarding()
 {
@@ -5662,7 +5734,7 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
     if (!m_discard_requested)
         return {};
     if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
-        m_discard_requested = false;
+        end_discard_request();
         TabDiscarder::did_hide_a_tab();
         return {};
     }
@@ -5677,6 +5749,14 @@ Optional<u64> ViewImplementation::keep_state_for_discarding()
                 RequestServerManager::the().retire_without_delay_once_disconnected(*client_id);
         }
     });
+
+    // A tab discarded by an extension stays in place. The UI leaves its view alone when it gets
+    // no saved state to restore.
+    if (m_discard_reason == DiscardReason::Extension) {
+        discard_document();
+        end_discard_request();
+        return {};
+    }
 
     static u64 s_next_discarded_tab_state_id = 1;
     auto discarded_tab_state_id = s_next_discarded_tab_state_id++;
@@ -5975,11 +6055,15 @@ bool ViewImplementation::respawn_web_content_process_after_crash()
     // Don't keep a stale backup bitmap around.
     m_backing_stores->clear_backup();
 
-    // The tab is displayed by a page of a new process, standing in for the document the crashed process destroyed
-    // until a document activates in the tab: the traversal recovering the tab populates one in that page.
+    return create_page_for_lost_document();
+}
+
+// A new process stands in for the lost document until the traversal activates one.
+bool ViewImplementation::create_page_for_lost_document()
+{
     auto page = traversable().obtain_page_to_host_traversable({});
     if (page.is_error()) {
-        warnln("Unable to launch a WebContent process for the crashed tab: {}", page.error());
+        warnln("Unable to launch a WebContent process for the tab: {}", page.error());
         return false;
     }
     traversable().set_page_standing_in_for_lost_document({}, page.release_value());
@@ -6020,13 +6104,19 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
     load(move(navigation), move(source), retry.started_in_browser_ui);
 }
 
-void ViewImplementation::prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry)
+bool ViewImplementation::prepare_for_navigation(Optional<NavigationToRetry> navigation_to_retry)
 {
-    if (!m_crash_state.has_value())
-        return;
-
-    m_crash_state->navigation_to_retry = move(navigation_to_retry);
-    m_crash_state->recovery_started = true;
+    if (m_document_discarded) {
+        if (!create_page_for_lost_document())
+            return false;
+        m_document_discarded = false;
+        ExtensionTabs::view_did_change(*this);
+    }
+    if (m_crash_state.has_value()) {
+        m_crash_state->navigation_to_retry = move(navigation_to_retry);
+        m_crash_state->recovery_started = true;
+    }
+    return true;
 }
 
 void ViewImplementation::set_crash_state(Optional<CrashState> state)
@@ -6112,8 +6202,9 @@ void ViewImplementation::content_settings_changed()
         apply_zoom_for_current_host();
     did_change_state();
 
-    // The page displaying the tab, and any page chosen to host its next document, host the tab's traversable.
-    send_force_dark(page());
+    // A discarded tab keeps a closed display page. Its replacement will get the current settings on creation.
+    if (page().is_open())
+        send_force_dark(page());
     traversable().for_each_pending_host(send_force_dark);
     send_force_dark_to_embedded_pages();
 }

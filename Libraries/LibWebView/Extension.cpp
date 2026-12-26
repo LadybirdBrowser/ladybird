@@ -969,7 +969,7 @@ bool Extension::has_host_permission(URL::URL const& url) const
 
 bool Extension::may_capture_tab(ViewImplementation const& tab, bool visible_only) const
 {
-    if (!m_extension || !may_run_in(tab.is_private()) || tab.deferred_first_load().has_value())
+    if (!m_extension || !may_run_in(tab.is_private()) || tab.is_discarded())
         return false;
     auto url = tab.url().serialize();
     return FFI::web_extensions_extension_may_capture_tab(m_extension, tab.view_id(), bytes_of(url.bytes_as_string_view()), visible_only);
@@ -1349,6 +1349,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             break;
         case FFI::FfiTabsActionKind::Update:
             action.kind = ExtensionTabsAction::Kind::Update;
+            break;
+        case FFI::FfiTabsActionKind::Discard:
+            action.kind = ExtensionTabsAction::Kind::Discard;
             break;
         case FFI::FfiTabsActionKind::Remove:
             action.kind = ExtensionTabsAction::Kind::Remove;

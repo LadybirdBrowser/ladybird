@@ -329,6 +329,7 @@ struct ExtensionTabsAction {
         Create,
         Update,
         Remove,
+        Discard,
         DetectLanguage,
         Capture,
         Reload,
