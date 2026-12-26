@@ -2951,7 +2951,7 @@ enum TransformOriginAxis {
 struct TransformOriginOffset {
     axis: TransformOriginAxis,
     value: StyleValueData,
-    is_plain_numeric: bool,
+    is_numeric: bool,
 }
 
 fn parse_transform_origin_offset(
@@ -2969,32 +2969,21 @@ fn parse_transform_origin_offset(
         return Some(TransformOriginOffset {
             axis,
             value: StyleValueData::Keyword { keyword },
-            is_plain_numeric: false,
+            is_numeric: false,
         });
     }
-    if let Some(value) =
-        parse_length_percentage_value(context, property, value, NumericRange::INFINITE, NumericRange::INFINITE)
-    {
-        return Some(TransformOriginOffset {
-            axis: TransformOriginAxis::None,
-            value,
-            is_plain_numeric: true,
-        });
-    }
-    let (name, arguments) = value.function()?;
-    math_function_from_name(name)?;
+    let mut tokens = TokenStream::new(std::slice::from_ref(value));
+    let value = parse_length_percentage_from_stream(
+        context,
+        property,
+        &mut tokens,
+        NumericRange::INFINITE,
+        NumericRange::INFINITE,
+    )?;
     Some(TransformOriginOffset {
         axis: TransformOriginAxis::None,
-        value: parse_calculated_numeric_value_with_ranges(
-            context,
-            property,
-            VALUE_TYPE_LENGTH,
-            Some(VALUE_TYPE_LENGTH),
-            NumericRange::INFINITE,
-            name,
-            arguments,
-        )?,
-        is_plain_numeric: false,
+        value,
+        is_numeric: true,
     })
 }
 
@@ -3031,8 +3020,8 @@ fn parse_transform_origin_property(context: &ParseContext, property: u16, values
     let Some(second) = parse_transform_origin_offset(context, property, significant[1]) else {
         return ParseOutcome::Invalid;
     };
-    if (first.is_plain_numeric && second.axis == TransformOriginAxis::X)
-        || (second.is_plain_numeric && first.axis == TransformOriginAxis::Y)
+    if (first.is_numeric && second.axis == TransformOriginAxis::X)
+        || (second.is_numeric && first.axis == TransformOriginAxis::Y)
         || (first.axis == TransformOriginAxis::X && second.axis == TransformOriginAxis::X)
         || (first.axis == TransformOriginAxis::Y && second.axis == TransformOriginAxis::Y)
     {
