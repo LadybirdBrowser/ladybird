@@ -1741,7 +1741,7 @@ void CanonicalTraversable::did_activate_history_entry(HistoryOperation& operatio
         ExtensionWebNavigation::navigation_did_start(navigable, target_entry.url);
     // NB: The page that activated the document hosts it: the job's, which hosts the document the job populated, or else
     //     the navigable's.
-    navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page));
+    navigable.did_commit_navigation(target_entry, changing_navigable.history_entry_updates, move(activated_navigable_state), operation.sequence_number, navigation_id, move(source_page), operation.algorithm->navigation_type());
 
     // NB: Another operation's job for the document this replaced cannot run: destroying the document drops its tasks.
     //     This operation's job has ended already.

@@ -14,7 +14,7 @@ onCommitted: second, same tab true, same frame true, auto_subframe []
 onDOMContentLoaded: second, same tab true, same frame true
 onCompleted: second, same tab true, same frame true
 onBeforeNavigate: pushed#hash, same tab true, same frame true
-onCommitted: pushed#hash, same tab true, same frame true, auto_subframe []
+onCommitted: pushed#hash, same tab true, same frame true, auto_subframe [forward_back]
 frame of a frame: true
 unmatched listener: 0
 javascript: URLs: 0

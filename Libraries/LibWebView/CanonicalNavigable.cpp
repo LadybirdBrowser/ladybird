@@ -1915,7 +1915,7 @@ static void tell_extensions_of_completion(CanonicalNavigable const& navigable, C
         }
     }
     for (auto const& update : document.take_url_updates_before_completion())
-        ExtensionWebNavigation::navigation_did_commit(navigable, update.url, update.is_fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate, update.url);
+        ExtensionWebNavigation::navigation_did_commit(navigable, update.url, update.is_fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate, { .url = update.url });
 }
 
 void CanonicalNavigable::document_completely_finished_loading(CanonicalDocument& document)
@@ -2040,7 +2040,7 @@ void CanonicalNavigable::activate_history_entry(CanonicalSessionHistoryEntry& en
     }
 }
 
-void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates, Web::HTML::HostedNavigableState hosted_state, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host)
+void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& entry, Web::HTML::HistoryEntryUpdates const& updates, Web::HTML::HostedNavigableState hosted_state, u64 operation_sequence_number, Optional<Utf16String const&> navigation_id, RefPtr<WebContentPage> host, Optional<Web::Bindings::NavigationType> navigation_type)
 {
     // NB: displayedDocument, which the document populated for entry replaces. With none populated, it stays active.
     NonnullRefPtr previous_document = active_document();
@@ -2085,7 +2085,8 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
         send_completely_finished_loading_to_container();
 
     // NB: A document can load before it becomes active, so the events of its load follow that of its navigation.
-    ExtensionWebNavigation::navigation_did_commit(*this, previous_url, document != previous_document ? ExtensionWebNavigation::Commit::NewDocument : ExtensionWebNavigation::Commit::Traversal);
+    auto commit = document != previous_document ? ExtensionWebNavigation::Commit::NewDocument : ExtensionWebNavigation::Commit::Traversal;
+    ExtensionWebNavigation::navigation_did_commit(*this, previous_url, commit, { .navigation_type = navigation_type });
     if (document != previous_document && document->has_dispatched_dom_content_loaded())
         ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
     if (document != previous_document && document->is_completely_loaded())
