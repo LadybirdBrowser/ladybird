@@ -11,6 +11,8 @@ document: data:image/png, size: true, color: red
 half-size crop: data:image/png, size: true, color: blue
 enlarged crop: data:image/png, size: true, color: red
 outside document: data:image/png, size: true, color: transparent
+stretched document: data:image/png, size: true, color: red
+stretched viewport: data:image/png, size: true, color: blue
 missing height: true
 empty crop: true
 oversized crop: true

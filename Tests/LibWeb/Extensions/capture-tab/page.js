@@ -59,7 +59,11 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         lines.push(`granted: ${await click(() => browser.permissions.request(permissions))}`);
         lines.push(`named tab: ${await describe(await named(tab.id), width, height)}`);
 
-        // The default capture starts at the scroll position. A rectangle is relative to the document.
+        // A rectangle stays relative to the document even if the page scrolls while the
+        // browser is waiting for the extension frame to paint.
+        const [timer] = await tabs.executeScript(tab.id, {
+            code: "setInterval(() => scrollTo(0, scrollY === 400 ? 0 : 400), 0)",
+        });
         const rect = { x: 55, y: 25, width: 93, height: 89 };
         const top = await named(tab.id, { rect, scale: 1 });
         lines.push(`document: ${await describe(top, 93, 89)}`);
@@ -69,6 +73,16 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         lines.push(`enlarged crop: ${await describe(zoom, 188, 178)}`);
         const edge = await named(tab.id, { rect: { ...rect, x: -20 } });
         lines.push(`outside document: ${await describe(edge, 93, 89)}`);
+        await tabs.executeScript(tab.id, { code: `clearInterval(${timer})` });
+
+        // Hold the page past its top edge. The red strip has moved down in the viewport,
+        // but the first row of the document is still red.
+        await tabs.executeScript(tab.id, { code: 'internals.wheel(100, 100, 0, -800, true, "ongoing")' });
+        const stretched = await named(tab.id, { rect: { ...rect, y: 0 } });
+        lines.push(`stretched document: ${await describe(stretched, 93, 89)}`);
+        lines.push(`stretched viewport: ${await describe(await visible(tab.windowId), width, height)}`);
+        await tabs.executeScript(tab.id, { code: 'internals.wheel(100, 100, 0, 0, true, "ended")' });
+
         lines.push(`missing height: ${await rejected(() => named(tab.id, { rect: { x: 0, y: 0, width: 10 } }))}`);
         lines.push(`empty crop: ${await rejected(() => visible({ rect: { ...rect, width: 0 } }))}`);
         lines.push(`oversized crop: ${await rejected(() => visible({ rect: { ...rect, width: 100000 } }))}`);
