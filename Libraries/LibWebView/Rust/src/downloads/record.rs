@@ -40,15 +40,56 @@ pub struct Record {
 /// The first, last and next offset of a segment.
 type Offsets = (u64, u64, u64);
 
-fn serialize_segments(segments: &[Offsets]) -> String {
+#[derive(Clone, Copy)]
+pub(super) enum Format {
+    Original,
+    WithPolicy(DownloadResponsePolicy),
+}
+
+impl Entry {
+    // Older versions must not resume a download that needs a particular response policy
+    // or a final move into subdirectories relative to the open downloads directory.
+    pub(super) fn record_format(&self) -> Format {
+        let policy = self.download.response_policy;
+        if policy == DownloadResponsePolicy::Default
+            && self.temporary_directory == files::directory_of(&self.download.destination)
+        {
+            Format::Original
+        } else {
+            Format::WithPolicy(policy)
+        }
+    }
+}
+
+fn serialize_segments(segments: &[Offsets], format: Format) -> String {
     let segments = segments.iter();
     let segments = segments.map(|(start, end, next)| json!({ "start": start, "end": end, "next": next }));
-    Value::from_iter(segments).to_string()
+    let segments = Value::from_iter(segments);
+    let Format::WithPolicy(policy) = format else {
+        return segments.to_string();
+    };
+    let policy = match policy {
+        DownloadResponsePolicy::Default => "default",
+        DownloadResponsePolicy::RequireContent => "requireContent",
+        DownloadResponsePolicy::AllowErrors => "allowErrors",
+    };
+    json!({ "responsePolicy": policy, "segments": segments }).to_string()
 }
 
 /// Reads segments that follow one another from the start of the file, each with its next offset in it or right behind.
-fn parse_segments(serialized: &str) -> Option<Vec<Offsets>> {
-    let segments: Value = serde_json::from_str(serialized).ok()?;
+fn parse_segments(serialized: &str) -> Option<(Vec<Offsets>, DownloadResponsePolicy)> {
+    let data: Value = serde_json::from_str(serialized).ok()?;
+    let (segments, policy) = if data.is_array() {
+        (&data, DownloadResponsePolicy::Default)
+    } else {
+        let policy = match data["responsePolicy"].as_str()? {
+            "default" => DownloadResponsePolicy::Default,
+            "requireContent" => DownloadResponsePolicy::RequireContent,
+            "allowErrors" => DownloadResponsePolicy::AllowErrors,
+            _ => return None,
+        };
+        (&data["segments"], policy)
+    };
     let mut expected_start = 0;
     let segments = segments.as_array()?.iter().map(|segment| {
         let offset = |name| segment.get(name)?.as_u64();
@@ -62,6 +103,7 @@ fn parse_segments(serialized: &str) -> Option<Vec<Offsets>> {
     segments
         .collect::<Option<Vec<_>>>()
         .filter(|segments| !segments.is_empty())
+        .map(|segments| (segments, policy))
 }
 
 impl Record {
@@ -91,12 +133,13 @@ impl Downloads {
         let mut directories = HashSet::new();
         for record in records {
             // NB: A record that a newer version wrote in a way that we do not know is left alone.
-            let (Ok(id), Some(segments)) = (u64::try_from(record.id), parse_segments(&record.segments)) else {
+            let (Ok(id), Some((segments, policy))) = (u64::try_from(record.id), parse_segments(&record.segments))
+            else {
                 continue;
             };
             directories.insert(files::directory_of(&record.temporary_path).to_owned());
             if let Some(checked) = record.check(segments) {
-                self.add_restored(DownloadId(id), record, checked);
+                self.add_restored(DownloadId(id), record, policy, checked);
             } else {
                 self.actions.push_back(Action::RemoveRecord(record.id));
                 // NB: A file that cannot be removed is an orphan, which is removed later.
@@ -111,6 +154,7 @@ impl Downloads {
         &mut self,
         id: DownloadId,
         record: Record,
+        response_policy: DownloadResponsePolicy,
         (url, effective_url, total_size, segments): (Url, Url, u64, Vec<Offsets>),
     ) {
         let segments = segments.into_iter();
@@ -142,7 +186,7 @@ impl Downloads {
             error: None,
             http_error_status: None,
             failed_to_save: false,
-            response_policy: DownloadResponsePolicy::Default,
+            response_policy,
             is_detached: false,
             can_resume: true,
             can_retry: false,
@@ -169,6 +213,7 @@ impl Downloads {
         let Some(index) = self.index_of(id).filter(|_| self.keeps_records) else {
             return;
         };
+        let format = self.entries[index].record_format();
         let Entry {
             download,
             transfer: Some(transfer),
@@ -213,7 +258,7 @@ impl Downloads {
             total_size,
             etag: validator.etag.unwrap_or_default(),
             last_modified: validator.last_modified.unwrap_or_default(),
-            segments: serialize_segments(&segments),
+            segments: serialize_segments(&segments, format),
             created_time: download.created_time,
             can_restart_from_zero: transfer.can_restart_from_zero,
             may_replace_destination: transfer.may_replace_destination,
@@ -238,8 +283,10 @@ mod tests {
     fn segments_have_their_format() {
         let segments = [(0, 2047, 1024), (2048, 4095, 2048)];
         let serialized = r#"[{"start":0,"end":2047,"next":1024},{"start":2048,"end":4095,"next":2048}]"#;
-        assert_eq!(serialize_segments(&segments), serialized);
-        assert_eq!(parse_segments(serialized).unwrap(), segments);
+        assert_eq!(serialize_segments(&segments, Format::Original), serialized);
+        let (parsed, policy) = parse_segments(serialized).unwrap();
+        assert_eq!(parsed, segments);
+        assert_eq!(policy, DownloadResponsePolicy::Default);
     }
 
     #[test]
@@ -254,11 +301,16 @@ mod tests {
             vec![(0, u64::MAX, 0)],
             vec![],
         ] {
-            assert_eq!(parse_segments(&serialize_segments(&segments)), None, "{segments:?}");
+            assert_eq!(
+                parse_segments(&serialize_segments(&segments, Format::Original)),
+                None,
+                "{segments:?}"
+            );
         }
         for serialized in [
             "",
             "not json at all",
+            r#"{"responsePolicy":"unknown","segments":[{"start":0,"end":1,"next":0}]}"#,
             "{}",
             "[1]",
             r#"[{"start":0,"end":1}]"#,

@@ -18,6 +18,7 @@ use libwebcommon_rust::loader::download_filename::{
 };
 
 use super::DownloadId;
+use super::record::Format;
 use crate::ffi_bytes::path_from_bytes;
 
 /// Another browser may well be downloading right now, and its partial files look exactly like ours. Only files that are
@@ -85,21 +86,26 @@ pub fn free_path_in(directory: &Path, name: &Path, is_free: impl Fn(&Path) -> bo
 }
 
 /// The path that a file is written to until it is complete. It has a random part, so no server can foresee it.
-pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId) -> Result<PathBuf> {
+pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId, format: Format) -> Result<PathBuf> {
     let mut random = [0; 16];
     getrandom::fill(&mut random).map_err(Error::other)?;
     // NB: This is a version 4 UUID.
     let random = u128::from_be_bytes(random) & !(0xf << 76) & !(0b11 << 62) | 4 << 76 | 0b10 << 62;
     let hex = format!("{random:032x}");
-    let suffix = format!(
-        ".{}.{}-{}-{}-{}-{}.download",
-        download.0,
-        &hex[..8],
-        &hex[8..12],
-        &hex[12..16],
-        &hex[16..20],
-        &hex[20..]
-    );
+    // Older browsers only recognize hyphenated UUIDs. Don't let their orphan cleanup
+    // remove files whose records they can't read.
+    let uuid = match format {
+        Format::Original => format!(
+            "{}-{}-{}-{}-{}",
+            &hex[..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..]
+        ),
+        Format::WithPolicy(_) => hex,
+    };
+    let suffix = format!(".{}.{uuid}.download", download.0);
 
     let mut name = truncate_filename(name_of(destination), MAXIMUM_FILENAME_LENGTH - suffix.len()).to_vec();
     name.extend_from_slice(suffix.as_bytes());
@@ -111,7 +117,8 @@ fn is_temporary_name(name: &[u8]) -> bool {
         .split(|&byte| byte == b'.')
         .filter(|part| !part.is_empty())
         .collect();
-    matches!(parts[..], [_, .., id, uuid, b"download"] if uuid.len() == 36 && id.iter().all(u8::is_ascii_digit))
+    matches!(parts[..], [_, .., id, uuid, b"download"] if id.iter().all(u8::is_ascii_digit)
+        && (uuid.len() == 36 || (uuid.len() == 32 && uuid.iter().all(u8::is_ascii_hexdigit))))
 }
 
 /// Removes what earlier runs of the browser left in the directories.
@@ -285,11 +292,11 @@ mod tests {
         let long_name = "é".repeat(200);
         for name in ["a.txt", "..odd..name", &long_name] {
             let destination = Path::new("/d").join(name);
-            let path = temporary_path(Path::new("/d"), &destination, DownloadId(7)).unwrap();
+            let path = temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original).unwrap();
             assert_eq!(path.parent(), Some(Path::new("/d")));
             assert_ne!(
                 path,
-                temporary_path(Path::new("/d"), &destination, DownloadId(7)).unwrap()
+                temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original).unwrap()
             );
             let name = name_of(&path);
             assert!(is_temporary_name(name));
@@ -301,7 +308,13 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn temporary_paths_keep_names_that_are_not_text() {
-        let path = temporary_path(Path::new("/d"), &path_from_bytes(b"/d/\xff.bin"), DownloadId(1)).unwrap();
+        let path = temporary_path(
+            Path::new("/d"),
+            &path_from_bytes(b"/d/\xff.bin"),
+            DownloadId(1),
+            Format::Original,
+        )
+        .unwrap();
         assert!(name_of(&path).starts_with(b"\xff.bin.1."));
     }
 
@@ -310,6 +323,7 @@ mod tests {
         const UUID: &str = "11111111-2222-4333-8444-555555555555";
         for (name, expected) in [
             (format!("a.7.{UUID}.download"), true),
+            (format!("a.7.{}.download", UUID.replace('-', "")), true),
             (format!("a.b.7.{UUID}.download"), true),
             (format!(".7.{UUID}.download"), false),
             (format!("a.x.{UUID}.download"), false),

@@ -555,8 +555,9 @@ impl Downloads {
     fn open_transfer(&mut self, id: DownloadId) -> Option<&mut Transfer> {
         let index = self.index_of(id)?;
         let entry = &mut self.entries[index];
+        let format = entry.record_format();
         let download = &mut entry.download;
-        let opened = files::temporary_path(&entry.temporary_directory, &download.destination, id)
+        let opened = files::temporary_path(&entry.temporary_directory, &download.destination, id, format)
             .and_then(|path| Ok((files::open(&path, MustBeNew::Yes)?, path)));
         let (file, temporary_path) = match opened {
             Ok(opened) => opened,

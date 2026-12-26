@@ -178,7 +178,7 @@ def name_of_download_in_progress(filename: str) -> Optional[str]:
     if len(parts) != 3:
         return None
     name, download_id, uuid = parts
-    if not (download_id.isascii() and download_id.isdigit()) or len(uuid) != 36:
+    if not (download_id.isascii() and download_id.isdigit()) or len(uuid) not in (32, 36):
         return None
     return name
 

@@ -749,6 +749,51 @@ fn a_download_goes_on_in_the_next_run() {
 }
 
 #[test]
+fn restored_extension_downloads_keep_their_response_policy() {
+    for (policy, status) in [
+        (DownloadResponsePolicy::RequireContent, 204),
+        (DownloadResponsePolicy::AllowErrors, 404),
+    ] {
+        let mut browser = Browser::new();
+        browser.downloads.restore(Vec::new(), 0);
+        let mut new = browser.new_download();
+        new.response_policy = policy;
+        new.destination = browser.directory.join("sub/file.bin");
+        new.temporary_directory = Some(browser.directory.clone());
+        let (id, first) = browser.start(new);
+        browser.respond_splittable(&first);
+        browser.receive(&first, 0, MIB);
+        browser.downloads.pause_all();
+        let record = last_record(browser.actions()).unwrap();
+
+        browser.downloads = Downloads::new(Box::new(browser.host.clone()));
+        browser.downloads.restore(vec![record.clone()], id.0);
+        browser.downloads.resume(id);
+        let ranged = browser.requests().remove(0);
+        assert!(ranged.range.is_some());
+        // The server no longer serves ranges. Apply the original policy to the new whole response.
+        browser.respond(&ranged, 416, &[]);
+        let whole = browser.request();
+        assert!(whole.range.is_none());
+        browser.respond(&whole, status, &[("Content-Length", "1")]);
+        if policy == DownloadResponsePolicy::RequireContent {
+            assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+            assert_eq!(browser.get(id).http_error_status, Some(204));
+        } else {
+            browser.receive(&whole, 0, 1);
+            browser.finish(&whole, 1, None);
+            assert_eq!(browser.get(id).status, DownloadStatus::Completed);
+            assert_eq!(std::fs::read(&record.destination).unwrap(), [0]);
+        }
+        // Older versions only restore plain arrays of segments.
+        assert!(serde_json::from_str::<Vec<serde_json::Value>>(&record.segments).is_err());
+        // They also only recognize orphaned partial files with a 36-character UUID.
+        let name = record.temporary_path.file_name().unwrap().to_str().unwrap();
+        assert_eq!(name.rsplit('.').nth(1).unwrap().len(), 32);
+    }
+}
+
+#[test]
 fn records_are_only_made_of_downloads_that_can_go_on() {
     let mut browser = Browser::new();
     browser.downloads.restore(Vec::new(), 0);
