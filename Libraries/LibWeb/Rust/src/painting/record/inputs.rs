@@ -9,6 +9,7 @@ use crate::layout::node_data::NodeSlotId;
 use crate::painting::ffi::FfiChromeMetrics;
 use crate::painting::force_dark::ForceDarkSettings;
 use crate::painting::host::{FfiFlexOverlayInput, FfiGridOverlayInput, RootBackgroundSource};
+use crate::painting::space::PageRect;
 use libgfx_rust::{Color, IntRect, IntSize};
 
 /// The inputs read by content that is recorded outside per-box captures: scroll metadata,
@@ -134,7 +135,7 @@ pub(crate) enum CaretTarget {
 #[derive(Clone, Copy)]
 pub(crate) struct CaretPaint {
     pub target: CaretTarget,
-    pub rect: CssPixelRect,
+    pub rect: PageRect,
     pub color: Color,
     pub blink_cycle_start_time_ns: i64,
     pub should_blink: bool,

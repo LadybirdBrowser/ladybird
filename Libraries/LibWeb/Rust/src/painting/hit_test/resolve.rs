@@ -35,7 +35,7 @@ pub(crate) fn item_dispatch_target(arena: &impl PaintRead, item: &HitTestItem) -
 pub(crate) fn resolve_hit(
     arena: &impl PaintRead,
     item: &HitTestItem,
-    local_point: CssPixelPoint,
+    page_point: PagePoint,
 ) -> crate::painting::host::FfiResolvedHit {
     let mut result = crate::painting::host::FfiResolvedHit {
         dispatch: item_dispatch_target(arena, item),
@@ -45,7 +45,7 @@ pub(crate) fn resolve_hit(
         HitTestItemKind::TextFragment => {
             result.fallback_dispatch = event_dispatch_target_of_paintable(arena, item.paintable);
             result.has_index_in_node = true;
-            result.index_in_node = fragment_index_in_node_for_point(arena, item, local_point);
+            result.index_in_node = fragment_index_in_node_for_point(arena, item, page_point);
             result.is_text_fragment = true;
         }
         HitTestItemKind::EmptyEditable => {
@@ -121,11 +121,11 @@ pub(crate) fn row_node_identity(
 pub(crate) fn fragment_index_in_node_for_point(
     arena: &impl PaintRead,
     item: &HitTestItem,
-    local_point: CssPixelPoint,
+    page_point: PagePoint,
 ) -> usize {
     with_item_fragment(arena, item, |fragment| {
         let paintable_rows = arena;
-        crate::painting::text_fragment::index_in_node_for_point(paintable_rows, fragment, local_point)
+        crate::painting::text_fragment::index_in_node_for_point(paintable_rows, fragment, page_point)
     })
     .unwrap_or(0)
 }

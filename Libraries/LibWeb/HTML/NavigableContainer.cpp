@@ -252,10 +252,10 @@ static CSSPixelRect visible_part_in_document_viewport(Layout::Node const& layout
 // The bounding box, in the coordinates of the content box's document, of a rect in that document's viewport.
 static CSSPixelRect transform_rect_to_local(Layout::Node const& layout_node, CSSPixelRect const& rect)
 {
-    auto top_left = Painting::point_to_local(layout_node, rect.top_left(), Layout::RustFFI::ViewportSpace::VisualViewport);
+    auto top_left = Painting::point_to_page(layout_node, rect.top_left(), Layout::RustFFI::ViewportSpace::VisualViewport);
     auto bottom_right = top_left;
     for (auto corner : { rect.top_right(), rect.bottom_left(), rect.bottom_right() }) {
-        auto local = Painting::point_to_local(layout_node, corner, Layout::RustFFI::ViewportSpace::VisualViewport);
+        auto local = Painting::point_to_page(layout_node, corner, Layout::RustFFI::ViewportSpace::VisualViewport);
         top_left = { min(top_left.x(), local.x()), min(top_left.y(), local.y()) };
         bottom_right = { max(bottom_right.x(), local.x()), max(bottom_right.y(), local.y()) };
     }

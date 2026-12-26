@@ -22,8 +22,7 @@ pub use crate::layout::svg_formatting_context::FfiSvgTextCharacterCell;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paintable_data::PaintableFlag;
 use crate::painting::paintable_geometry::{
-    absolute_rect_or_default, committed_svg_geometry, committed_svg_text_character_cells,
-    committed_svg_viewport_transform,
+    committed_svg_geometry, committed_svg_text_character_cells, committed_svg_viewport_transform, page_rect_or_default,
 };
 use crate::painting::viewport_mapping::{ViewportSpace, resolved_viewport_mapping};
 use crate::stage::MainThread;
@@ -158,7 +157,7 @@ fn bounding_box(main_thread: &mut MainThread<'_>, element: NodeRef) -> BoundingB
         }
         let bounding_box = geometry.map_or_else(
             || {
-                let rect = absolute_rect_or_default(rows, slot);
+                let rect = page_rect_or_default(rows, slot).on_page();
                 FloatRect::new(
                     rect.x.to_float(),
                     rect.y.to_float(),
@@ -296,7 +295,7 @@ pub(crate) fn ctm(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<
                     .map_or_else(AffineTransform::identity, |geometry| geometry.local_transform.into());
                 match viewport_transform {
                     Some(viewport_transform) => {
-                        let location = absolute_rect_or_default(rows, current);
+                        let location = page_rect_or_default(rows, current).location().on_page();
                         multiply_affine(
                             element_transform.translated(location.x.to_float(), location.y.to_float()),
                             viewport_transform,

@@ -18,6 +18,7 @@ use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::border::{BordersDataDevicePixels, border_side, paint_all_borders};
 use crate::painting::record::trace::Observer;
+use crate::painting::space::Space;
 use libgfx_rust::CornerRadii;
 
 /// One painted piece of a gap decoration, in absolute CSS pixels.
@@ -52,7 +53,7 @@ pub(crate) fn paint_gap_decorations<O: Observer>(recorder: &mut PaintRecorder<'_
         return;
     };
     let converter = recorder.converter;
-    for decoration in gap_decorations(recorder.source, paintable, style) {
+    for decoration in gap_decorations(recorder.source, paintable, recorder.space_inside(paintable), style) {
         let side = border_side(
             &converter,
             true,
@@ -85,10 +86,11 @@ pub(crate) fn paint_gap_decorations<O: Observer>(recorder: &mut PaintRecorder<'_
     }
 }
 
-/// The gap decorations of a grid container in the order they paint.
+/// The gap decorations of a grid container in the order they paint, in `space`.
 pub(crate) fn gap_decorations(
     arena: &impl GeometryRead,
     paintable: NodeSlotId,
+    space: Space,
     style: ComputedValuesView<'_>,
 ) -> Vec<GapDecoration> {
     let Some(tracks) = paintable_geometry::committed_used_grid_tracks(arena, paintable) else {
@@ -162,7 +164,7 @@ pub(crate) fn gap_decorations(
     };
 
     // NB: The decorations were laid out in the frame of the grid's layout, relative to its content box.
-    let content_box = paintable_geometry::absolute_rect(arena, paintable);
+    let content_box = paintable_geometry::page_rect(arena, paintable).in_space(space);
     let content_size = paintable_geometry::committed_content_size(arena, paintable);
     for decoration in &mut decorations {
         decoration.rect = geometry

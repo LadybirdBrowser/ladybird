@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
+use crate::css::css_pixels::CssPixelRect;
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::{
     RenderedText, formatting_context, grid_formatting_context, svg_formatting_context, table_formatting_context,
@@ -13,6 +13,7 @@ use crate::layout::{
 use crate::painting::node_painting;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
+use crate::painting::space::{PagePoint, PageRect};
 
 /// The first fragment's content rect, relative to its containing block.
 #[inline]
@@ -363,28 +364,33 @@ pub(crate) fn committed_svg_author_path_length(arena: &impl GeometryRead, slot: 
     })
 }
 
-pub(crate) fn absolute_rect_or_default(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
+pub(crate) fn page_rect_or_default(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect {
     if !arena.paintable_row_is_populated(slot) {
-        return CssPixelRect::default();
+        return PageRect::default();
     }
-    absolute_rect(arena, slot)
+    page_rect(arena, slot)
 }
 
-pub(crate) fn absolute_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
-    if let Some(rect) = arena.memoized_absolute_rect(slot) {
+/// Where the content box of the box in `slot` lies on the page, that of the first fragment of a box in fragments.
+pub(crate) fn page_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect {
+    if let Some(rect) = arena.memoized_page_rect(slot) {
         return rect;
     }
     let data = arena.paintable_data(slot);
-    let mut rect = committed_content_rect(arena, slot);
+    let mut rect = PageRect::new(committed_content_rect(arena, slot));
     if arena.node_kind_if_live(slot).is_some_and(node_painting::is_svg) {
-        arena.memoize_absolute_rect(slot, rect);
+        arena.memoize_page_rect(slot, rect);
         return rect;
     }
     let mut block = data.containing_block;
     let mut block_fragment = containing_block_fragment(arena, slot, data);
     while !block.is_invalid() && arena.paintable_row_is_populated(block) {
         if block_fragment != 0 {
-            rect = rect.translated_by(absolute_fragment_rect(arena, block, block_fragment as usize).location());
+            rect = rect.translated_by(
+                page_fragment_rect(arena, block, block_fragment as usize)
+                    .location()
+                    .on_page(),
+            );
             break;
         }
         let block_data = arena.paintable_data(block);
@@ -399,15 +405,15 @@ pub(crate) fn absolute_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssP
             break;
         }
         // A containing block whose rect this geometry already memoized carries its own containing blocks.
-        if let Some(block_rect) = arena.memoized_absolute_rect(block) {
-            rect = rect.translated_by(block_rect.location());
+        if let Some(block_rect) = arena.memoized_page_rect(block) {
+            rect = rect.translated_by(block_rect.location().on_page());
             break;
         }
         rect = rect.translated_by(committed_offset(arena, block).into());
         block_fragment = containing_block_fragment(arena, block, block_data);
         block = block_data.containing_block;
     }
-    arena.memoize_absolute_rect(slot, rect);
+    arena.memoize_page_rect(slot, rect);
     rect
 }
 
@@ -428,9 +434,9 @@ pub(crate) fn fragment_count(arena: &impl GeometryRead, slot: NodeSlotId) -> usi
     1 + arena.committed_side_data(slot).box_fragments().len()
 }
 
-pub(crate) fn absolute_fragment_rect(arena: &impl GeometryRead, slot: NodeSlotId, index: usize) -> CssPixelRect {
+pub(crate) fn page_fragment_rect(arena: &impl GeometryRead, slot: NodeSlotId, index: usize) -> PageRect {
     if index == 0 {
-        return absolute_rect(arena, slot);
+        return page_rect(arena, slot);
     }
     let Some((rect, containing_block_fragment)) = with_later_box_fragment(arena, slot, index, |fragment| {
         let link = &fragment.link;
@@ -439,13 +445,15 @@ pub(crate) fn absolute_fragment_rect(arena: &impl GeometryRead, slot: NodeSlotId
             fragment.containing_block_fragment,
         )
     }) else {
-        return absolute_rect(arena, slot);
+        return page_rect(arena, slot);
     };
     let block = arena.paintable_data(slot).containing_block;
     if block.is_invalid() || !arena.paintable_row_is_populated(block) {
-        return rect;
+        return PageRect::new(rect);
     }
-    rect.translated_by(absolute_fragment_rect(arena, block, containing_block_fragment as usize).location())
+    page_fragment_rect(arena, block, containing_block_fragment as usize)
+        .location()
+        .place(rect)
 }
 
 fn with_later_box_fragment<R>(
@@ -484,17 +492,17 @@ pub(crate) fn unbroken_box_model(
 }
 
 pub(crate) fn unbroken_border_box_size(arena: &impl GeometryRead, slot: NodeSlotId) -> used_values::FfiCssPixelSize {
-    let first_fragment = first_fragment_border_box_rect(arena, slot);
+    let first_fragment = page_first_fragment_border_box_rect(arena, slot);
     if fragment_count(arena, slot) == 1 {
         return used_values::FfiCssPixelSize {
-            width: first_fragment.width,
-            height: first_fragment.height,
+            width: first_fragment.width(),
+            height: first_fragment.height(),
         };
     }
     let content = unbroken_content_size(arena, slot);
     let (_, padding, border) = unbroken_box_model(arena, slot);
     used_values::FfiCssPixelSize {
-        width: first_fragment.width,
+        width: first_fragment.width(),
         height: content.height + padding.top + padding.bottom + border.top + border.bottom,
     }
 }
@@ -540,56 +548,39 @@ pub(crate) fn committed_fragment_present_edges(arena: &impl GeometryRead, slot: 
     with_later_box_fragment(arena, slot, index, |fragment| edges_of(&fragment.link.fragment)).unwrap_or(0)
 }
 
-pub(crate) fn absolute_fragment_padding_box_rect(
-    arena: &impl GeometryRead,
-    slot: NodeSlotId,
-    index: usize,
-) -> CssPixelRect {
+pub(crate) fn page_fragment_padding_box_rect(arena: &impl GeometryRead, slot: NodeSlotId, index: usize) -> PageRect {
     if index == 0 {
-        return first_fragment_padding_box_rect(arena, slot);
+        return page_first_fragment_padding_box_rect(arena, slot);
     }
     let padding = committed_fragment_padding(arena, slot, index);
-    absolute_fragment_rect(arena, slot, index).inflated(padding.top, padding.right, padding.bottom, padding.left)
+    page_fragment_rect(arena, slot, index).inflated(padding.top, padding.right, padding.bottom, padding.left)
 }
 
-pub(crate) fn absolute_fragment_border_box_rect(
-    arena: &impl GeometryRead,
-    slot: NodeSlotId,
-    index: usize,
-) -> CssPixelRect {
+pub(crate) fn page_fragment_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId, index: usize) -> PageRect {
     if index == 0 {
-        return first_fragment_border_box_rect(arena, slot);
+        return page_first_fragment_border_box_rect(arena, slot);
     }
     let border = committed_fragment_border(arena, slot, index);
-    absolute_fragment_padding_box_rect(arena, slot, index).inflated(
-        border.top,
-        border.right,
-        border.bottom,
-        border.left,
-    )
+    page_fragment_padding_box_rect(arena, slot, index).inflated(border.top, border.right, border.bottom, border.left)
 }
 
 #[derive(Clone)]
-pub(crate) struct LineRootPositions(smallvec::SmallVec<[CssPixelPoint; 1]>);
+pub(crate) struct LineRootPagePositions(smallvec::SmallVec<[PagePoint; 1]>);
 
-impl LineRootPositions {
+impl LineRootPagePositions {
     pub(crate) fn new(arena: &impl GeometryRead, root: NodeSlotId) -> Self {
         Self(
             (0..fragment_count(arena, root))
-                .map(|index| absolute_fragment_rect(arena, root, index).location())
+                .map(|index| page_fragment_rect(arena, root, index).location())
                 .collect(),
         )
     }
 
-    pub(crate) fn of_fragment(&self, box_fragment: u32) -> CssPixelPoint {
+    pub(crate) fn of_fragment(&self, box_fragment: u32) -> PagePoint {
         self.0.get(box_fragment as usize).copied().unwrap_or(self.0[0])
     }
 
-    pub(crate) fn of_line(
-        &self,
-        lines: &[crate::layout::inline_content::LineRecord],
-        line_index: usize,
-    ) -> CssPixelPoint {
+    pub(crate) fn of_line(&self, lines: &[crate::layout::inline_content::LineRecord], line_index: usize) -> PagePoint {
         if self.0.len() == 1 {
             return self.0[0];
         }
@@ -601,54 +592,49 @@ fn box_fragment_of_line(lines: &[crate::layout::inline_content::LineRecord], lin
     lines.get(line_index).map_or(0, |line| line.box_fragment)
 }
 
-pub(crate) fn absolute_line_root_position(
-    arena: &impl GeometryRead,
-    root: NodeSlotId,
-    line_index: usize,
-) -> CssPixelPoint {
+pub(crate) fn page_line_root_position(arena: &impl GeometryRead, root: NodeSlotId, line_index: usize) -> PagePoint {
     let box_fragment = box_fragment_of_line(arena.committed_side_data(root).lines(), line_index);
-    absolute_fragment_rect(arena, root, box_fragment as usize).location()
+    page_fragment_rect(arena, root, box_fragment as usize).location()
 }
 
-pub(crate) fn absolute_position(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelPoint {
-    absolute_rect(arena, slot).location()
+pub(crate) fn page_position(arena: &impl GeometryRead, slot: NodeSlotId) -> PagePoint {
+    page_rect(arena, slot).location()
 }
 
-pub(crate) fn absolute_padding_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
-    let mut rect = first_fragment_padding_box_rect(arena, slot);
+pub(crate) fn page_padding_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect {
+    let mut rect = page_first_fragment_padding_box_rect(arena, slot);
     let count = fragment_count(arena, slot);
     if count == 1 || node_painting::is_fragmented_inline(arena, slot) {
         return rect;
     }
     for index in 1..count {
-        rect.unite(absolute_fragment_padding_box_rect(arena, slot, index));
+        rect.unite(page_fragment_padding_box_rect(arena, slot, index));
     }
     rect
 }
 
-/// A union of the pieces of the inline box `slot`, placed where its content union lies at `absolute_content_rect`.
+/// A union of the pieces of the inline box `slot`, placed where its content union lies at `content_rect`.
 fn inline_box_union_at(
     arena: &impl GeometryRead,
     slot: NodeSlotId,
-    absolute_content_rect: CssPixelRect,
+    content_rect: PageRect,
     union: impl FnOnce(&crate::painting::inline_box_geometry::InlineBoxUnions) -> CssPixelRect,
-) -> CssPixelRect {
+) -> PageRect {
     let Some(unions) = crate::painting::inline_box_geometry::unions(arena, slot) else {
-        return CssPixelRect::from_location_and_size(absolute_content_rect.location(), Default::default());
+        return PageRect::from_location_and_size(content_rect.location(), Default::default());
     };
-    union(&unions).translated(
-        absolute_content_rect.x - unions.content.x,
-        absolute_content_rect.y - unions.content.y,
-    )
+    content_rect
+        .location()
+        .place(union(&unions).translated(-unions.content.x, -unions.content.y))
 }
 
-pub(crate) fn first_fragment_padding_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
-    let absolute = absolute_rect(arena, slot);
+pub(crate) fn page_first_fragment_padding_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect {
+    let content_rect = page_rect(arena, slot);
     if node_painting::is_fragmented_inline(arena, slot) {
-        return inline_box_union_at(arena, slot, absolute, |unions| unions.padding);
+        return inline_box_union_at(arena, slot, content_rect, |unions| unions.padding);
     }
     let padding = committed_padding(arena, slot);
-    absolute.inflated(padding.top, padding.right, padding.bottom, padding.left)
+    content_rect.inflated(padding.top, padding.right, padding.bottom, padding.left)
 }
 
 /// The border widths that lie within the box's border box. In the collapsing borders model, a collapsed border is
@@ -665,46 +651,46 @@ pub(crate) fn committed_border_box_edges(arena: &impl GeometryRead, slot: NodeSl
     })
 }
 
-pub(crate) fn absolute_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
-    let mut rect = first_fragment_border_box_rect(arena, slot);
+pub(crate) fn page_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect {
+    let mut rect = page_first_fragment_border_box_rect(arena, slot);
     let count = fragment_count(arena, slot);
     if count == 1 || node_painting::is_fragmented_inline(arena, slot) {
         return rect;
     }
     for index in 1..count {
-        rect.unite(absolute_fragment_border_box_rect(arena, slot, index));
+        rect.unite(page_fragment_border_box_rect(arena, slot, index));
     }
     rect
 }
 
-pub(crate) fn absolute_border_box_rects_of_fragments(
+pub(crate) fn page_border_box_rects_of_fragments(
     arena: &impl GeometryRead,
     slot: NodeSlotId,
-) -> smallvec::SmallVec<[CssPixelRect; 1]> {
+) -> smallvec::SmallVec<[PageRect; 1]> {
     let count = fragment_count(arena, slot);
     if count == 1 || node_painting::is_fragmented_inline(arena, slot) {
-        return smallvec::smallvec![first_fragment_border_box_rect(arena, slot)];
+        return smallvec::smallvec![page_first_fragment_border_box_rect(arena, slot)];
     }
     (0..count)
-        .map(|index| absolute_fragment_border_box_rect(arena, slot, index))
+        .map(|index| page_fragment_border_box_rect(arena, slot, index))
         .collect()
 }
 
-pub(crate) fn first_fragment_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> CssPixelRect {
-    let absolute = absolute_rect(arena, slot);
+pub(crate) fn page_first_fragment_border_box_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> PageRect {
+    let content_rect = page_rect(arena, slot);
     if node_painting::is_fragmented_inline(arena, slot) {
-        return inline_box_union_at(arena, slot, absolute, |unions| unions.border);
+        return inline_box_union_at(arena, slot, content_rect, |unions| unions.border);
     }
     arena.with_committed_fragment_link(slot, |link| {
-        link.map_or(absolute, |link| {
-            crate::layout::fragment_overflow::physical_border_box_around(absolute, &link.fragment)
+        link.map_or(content_rect, |link| {
+            content_rect.map(|rect| crate::layout::fragment_overflow::physical_border_box_around(rect, &link.fragment))
         })
     })
 }
 
 /// The scrollable overflow of the box in `slot`, united over its fragments, where its committed fragments hold one. An
 /// inline box has none until it stores a scroll offset, which its padding box then bounds.
-pub(crate) fn scrollable_overflow_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> Option<CssPixelRect> {
+pub(crate) fn page_scrollable_overflow_rect(arena: &impl GeometryRead, slot: NodeSlotId) -> Option<PageRect> {
     if !arena.paintable_row_is_populated(slot) {
         return None;
     }
@@ -714,20 +700,19 @@ pub(crate) fn scrollable_overflow_rect(arena: &impl GeometryRead, slot: NodeSlot
     {
         let stores_scroll_offset =
             arena.node_flags_if_live(slot) & crate::layout::node_data::NodeFlag::HasScrollOffset as u32 != 0;
-        return stores_scroll_offset.then(|| first_fragment_padding_box_rect(arena, slot));
+        return stores_scroll_offset.then(|| page_first_fragment_padding_box_rect(arena, slot));
     }
     let first = arena.with_committed_fragment_link(slot, |link| {
         link.map(|link| link.fragment.scrollable_overflow.rect_relative_to_padding_box)
     })?;
-    let mut rect = first.translated_by(first_fragment_padding_box_rect(arena, slot).location());
+    let mut rect = page_first_fragment_padding_box_rect(arena, slot)
+        .location()
+        .place(first);
     for (index, fragment) in arena.committed_side_data(slot).box_fragments().iter().enumerate() {
         rect.unite(
-            fragment
-                .link
-                .fragment
-                .scrollable_overflow
-                .rect_relative_to_padding_box
-                .translated_by(absolute_fragment_padding_box_rect(arena, slot, index + 1).location()),
+            page_fragment_padding_box_rect(arena, slot, index + 1)
+                .location()
+                .place(fragment.link.fragment.scrollable_overflow.rect_relative_to_padding_box),
         );
     }
     Some(rect)

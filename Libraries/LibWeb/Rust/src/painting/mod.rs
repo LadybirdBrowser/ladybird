@@ -49,6 +49,7 @@ pub(crate) mod scroll_resnap;
 pub(crate) mod scroll_snap;
 pub mod scrollable_overflow;
 pub mod selection;
+pub(crate) mod space;
 pub mod stacking_context;
 pub mod style_queries;
 pub(crate) mod svg_filter;

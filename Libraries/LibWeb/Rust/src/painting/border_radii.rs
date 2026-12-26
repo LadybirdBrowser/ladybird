@@ -11,6 +11,7 @@ use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
+use crate::painting::space::PageRect;
 use libgfx_rust::{CornerRadii, CornerRadius};
 
 pub(crate) fn normalize_border_radii_data(
@@ -208,15 +209,15 @@ pub(crate) fn fragment_border_box_and_radii(
     arena: &impl PaintRead,
     paintable: NodeSlotId,
     index: usize,
-) -> (CssPixelRect, BorderRadii) {
-    let rect = paintable_geometry::absolute_fragment_border_box_rect(arena, paintable, index);
+) -> (PageRect, BorderRadii) {
+    let rect = paintable_geometry::page_fragment_border_box_rect(arena, paintable, index);
     let Some(style) = arena.node_style_if_live(paintable) else {
         return (rect, BorderRadii::default());
     };
     let radii = crate::painting::visual_context::node_values::piece_border_radii_data(
         style,
-        rect.width,
-        rect.height,
+        rect.width(),
+        rect.height(),
         paintable_geometry::committed_fragment_present_edges(arena, paintable, index),
     );
     (rect, radii)
@@ -225,7 +226,7 @@ pub(crate) fn fragment_border_box_and_radii(
 pub(crate) fn border_boxes_and_radii_of_fragments(
     arena: &impl PaintRead,
     paintable: NodeSlotId,
-) -> smallvec::SmallVec<[(CssPixelRect, BorderRadii); 1]> {
+) -> smallvec::SmallVec<[(PageRect, BorderRadii); 1]> {
     let fragment_count = paintable_geometry::fragment_count(arena, paintable);
     if fragment_count > 1 && !crate::painting::node_painting::is_fragmented_inline(arena, paintable) {
         return (0..fragment_count)
@@ -233,7 +234,7 @@ pub(crate) fn border_boxes_and_radii_of_fragments(
             .collect();
     }
     smallvec::smallvec![(
-        paintable_geometry::absolute_border_box_rect(arena, paintable),
+        paintable_geometry::page_border_box_rect(arena, paintable),
         border_radii(arena, paintable)
     )]
 }

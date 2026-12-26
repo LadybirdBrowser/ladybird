@@ -40,7 +40,7 @@ use crate::layout::node_data::NodeFlag;
 use crate::layout::node_kind_for_element_box_kind;
 use crate::layout::tree_plan::planner::kind_can_have_children;
 use crate::painting::ffi::render_state_has_paintable_row;
-use crate::painting::paintable_geometry::absolute_rect_or_default;
+use crate::painting::paintable_geometry::page_rect_or_default;
 use crate::render_state::BegunRead;
 use crate::selection::core::selection_object_of;
 use crate::stage::MainThread;
@@ -383,7 +383,7 @@ pub extern "C" fn rust_dom_determine_content_visibility(document: EntryNode<'_>,
             && !is_relevant_to_the_user(&main_thread, element);
 
         // 2. Determine proximity to the viewport for element.
-        let absolute_rect = host.read_rows(read, false, |rows| absolute_rect_or_default(rows, slot));
+        let absolute_rect = host.read_rows(read, false, |rows| page_rect_or_default(rows, slot).on_page());
         determine_proximity_to_the_viewport(element, absolute_rect);
 
         // 3. If checkForInitialDetermination is true and element is now relevant to the user, then set hadInitialVisibleContentVisibilityDetermination to true.

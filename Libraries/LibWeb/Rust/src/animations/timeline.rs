@@ -22,8 +22,8 @@ use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_geometry::{
-    first_fragment_border_box_rect, first_fragment_padding_box_rect, has_scrollable_overflow, scrollable_overflow_rect,
-    unbroken_content_size,
+    has_scrollable_overflow, page_first_fragment_border_box_rect, page_first_fragment_padding_box_rect,
+    page_scrollable_overflow_rect, unbroken_content_size,
 };
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::ffi::c_void;
@@ -243,15 +243,15 @@ impl ScrollerMetrics {
             return None;
         }
         let content_size = unbroken_content_size(arena, scroller);
-        let max_scroll_offset = match scrollable_overflow_rect(arena, scroller) {
+        let max_scroll_offset = match page_scrollable_overflow_rect(arena, scroller) {
             Some(rect) if has_scrollable_overflow => along(
                 vertical,
-                rect.height - content_size.height,
-                rect.width - content_size.width,
+                rect.height() - content_size.height,
+                rect.width() - content_size.width,
             ),
             _ => 0.0,
         };
-        let scrollport = first_fragment_padding_box_rect(arena, scroller);
+        let scrollport = page_first_fragment_padding_box_rect(arena, scroller).on_page();
         // NB: Only a view progress timeline measures its subject against the scroll padding, so a scroll progress
         //     timeline does not resolve it on every update.
         let snapport = if with_scroll_padding {
@@ -429,11 +429,11 @@ impl StickyAdjustments {
         let Some((_, region)) = refresh::sticky_containing_block_region(arena, sticky, scroll_container) else {
             return Self::default();
         };
-        let sticky_box = paintable_geometry::absolute_border_box_rect(arena, sticky);
+        let sticky_box = paintable_geometry::page_border_box_rect(arena, sticky).on_page();
         let insets = refresh::resolve_sticky_insets_in_css_pixels(
             arena,
             sticky,
-            paintable_geometry::absolute_rect(arena, scroll_container).size(),
+            paintable_geometry::page_rect(arena, scroll_container).size(),
             sticky_box.size(),
         );
         let vertical = scroller.is_vertical;
@@ -515,7 +515,7 @@ impl SubjectMetrics {
         }
         // NB: The border box is laid out where the scroll container's scrolled content is at its scroll origin, with
         //     transforms ignored and relative positioning accounted for, as the view progress timeline ranges ask.
-        let border_box = first_fragment_border_box_rect(arena, subject);
+        let border_box = page_first_fragment_border_box_rect(arena, subject);
         // NB: The box of an SVG element, a nested `<svg>` included, is laid out in the user space of the `<svg>` viewport
         //     around it.
         let is_svg_content = |slot| {
@@ -530,10 +530,11 @@ impl SubjectMetrics {
                 .node_kind_if_live(subject)
                 .is_some_and(crate::painting::node_painting::is_svg)
         {
-            crate::painting::client_rects::map_svg_rect_to_document(arena, subject, border_box)
+            crate::painting::client_rects::map_svg_rect_to_page(arena, subject, border_box.on_page())
         } else {
             border_box
-        };
+        }
+        .on_page();
         let vertical = scroller.is_vertical;
         let start = along(vertical, border_box.y, border_box.x);
         let size = along(vertical, border_box.height, border_box.width);

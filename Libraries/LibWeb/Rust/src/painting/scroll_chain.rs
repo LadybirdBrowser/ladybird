@@ -8,7 +8,7 @@ use crate::css::css_enums::writing_mode;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor};
-use crate::painting::paintable_geometry::{absolute_padding_box_rect, has_scrollable_overflow};
+use crate::painting::paintable_geometry::{has_scrollable_overflow, page_padding_box_rect};
 use crate::painting::paintable_rows::PaintableRowsRead;
 use crate::painting::viewport_mapping::ViewportMapping;
 use crate::painting::{chrome_geometry, scroll_snap, style_queries};
@@ -107,18 +107,20 @@ pub(crate) fn scroll_target_for_text_position(
     let horizontal = style.writing_mode() == writing_mode::HORIZONTAL_TB;
     let one = CssPixels::from_integer(1);
 
-    let mut rect = caret.rect;
-    if horizontal {
-        if style.inline_axis_is_reverse() {
-            rect.x -= one;
+    let rect = caret.rect.map(|mut rect| {
+        if horizontal {
+            if style.inline_axis_is_reverse() {
+                rect.x -= one;
+            }
+            rect.width = one;
+        } else {
+            if style.inline_axis_is_reverse() {
+                rect.y -= one;
+            }
+            rect.height = one;
         }
-        rect.width = one;
-    } else {
-        if style.inline_axis_is_reverse() {
-            rect.y -= one;
-        }
-        rect.height = one;
-    }
+        rect
+    });
 
     let mut container = caret.owner;
     let mut axes_fixed_to_the_viewport = (false, false);
@@ -139,8 +141,11 @@ pub(crate) fn scroll_target_for_text_position(
     }
     // Layout places the caret where its box would be without transforms or sticky positioning, so map it to where it
     // shows in the content the container scrolls.
-    let mut rect = viewport_mapping.line_content_rect_to_content_of(arena, caret.owner, caret.node, rect, container);
-    let snapport = scroll_snap::scroll_snapport_rect(arena, container, absolute_padding_box_rect(arena, container));
+    let mut rect = viewport_mapping
+        .line_content_rect_to_content_of(arena, caret.owner, caret.node, rect, container)
+        .on_page();
+    let snapport =
+        scroll_snap::scroll_snapport_rect(arena, container, page_padding_box_rect(arena, container).on_page());
     let current_offset = arena.row_scroll_offset(container);
     if !scroll_block_axis {
         if horizontal {

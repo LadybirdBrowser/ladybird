@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::CssPixelRect;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::record::RecordingOutput;
 use crate::painting::record::inputs::RecordingInputs;
 use crate::painting::record::scratch::RecordingScratch;
+use crate::painting::space::PageRect;
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,7 +62,7 @@ pub(crate) struct RecorderState {
     pub(crate) scratch: RecordingScratch,
     /// The absolute rects the recordings computed, which stay valid while the document's geometry
     /// does.
-    pub(crate) absolute_rects: RefCell<AbsoluteRectMemo>,
+    pub(crate) page_rects: RefCell<PageRectMemo>,
     /// The inputs the last recording that publishes recorded with, which a clock lane's ticks record again with.
     pub(crate) published_inputs: Option<RecordingInputs>,
 }
@@ -75,28 +75,28 @@ impl RecorderState {
             published_recording: self.published_recording.clone(),
             published_recording_count: self.published_recording_count.fork(),
             scratch: Default::default(),
-            absolute_rects: Default::default(),
+            page_rects: Default::default(),
             published_inputs: self.published_inputs.clone(),
         }
     }
 }
 
-/// The absolute rects computed for boxes, each valid for the geometry epoch it was computed at. The memo answers for
+/// The page rects computed for boxes, each valid for the geometry epoch it was computed at. The memo answers for
 /// the latest epoch it was written at, and lets go of the rects of boxes nothing asked about for a whole epoch.
 #[derive(Default)]
-pub(crate) struct AbsoluteRectMemo {
-    rects: crate::painting::record::scratch::StampedRows<CssPixelRect>,
+pub(crate) struct PageRectMemo {
+    rects: crate::painting::record::scratch::StampedRows<PageRect>,
 }
 
-impl AbsoluteRectMemo {
-    pub(crate) fn get(&self, id: NodeSlotId, epoch: u64) -> Option<CssPixelRect> {
+impl PageRectMemo {
+    pub(crate) fn get(&self, id: NodeSlotId, epoch: u64) -> Option<PageRect> {
         if epoch != self.rects.stamp() {
             return None;
         }
         self.rects.get(id)
     }
 
-    pub(crate) fn set(&mut self, id: NodeSlotId, epoch: u64, rect: CssPixelRect) {
+    pub(crate) fn set(&mut self, id: NodeSlotId, epoch: u64, rect: PageRect) {
         self.rects.move_to_stamp(epoch);
         self.rects.set(id, rect);
     }

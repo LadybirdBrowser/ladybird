@@ -372,7 +372,7 @@ fn push_box_model(output: &mut Vec<u8>, rows: &PaintableRowsRef<'_>, slot: NodeS
 
 fn push_box_fragments(output: &mut Vec<u8>, rows: &PaintableRowsRef<'_>, slot: NodeSlotId) {
     for index in 1..paintable_geometry::fragment_count(rows, slot) {
-        let rect = paintable_geometry::absolute_fragment_rect(rows, slot, index);
+        let rect = paintable_geometry::page_fragment_rect(rows, slot, index).on_page();
         output.extend_from_slice(b" fragment at ");
         push_css_pixel_point(&mut Utf8Sink(output), rect.location());
         output.extend_from_slice(b" [");
@@ -394,7 +394,10 @@ fn push_position_and_box_model(
         return;
     }
     output.extend_from_slice(b"at ");
-    push_css_pixel_point(&mut Utf8Sink(output), paintable_geometry::absolute_position(rows, slot));
+    push_css_pixel_point(
+        &mut Utf8Sink(output),
+        paintable_geometry::page_position(rows, slot).on_page(),
+    );
     push_box_model(output, rows, slot);
     push_box_fragments(output, rows, slot);
 }
@@ -561,7 +564,10 @@ fn push_layout_node_line(
     }
     if has_committed_box {
         output.extend_from_slice(b"at ");
-        push_css_pixel_point(&mut Utf8Sink(output), paintable_geometry::absolute_position(rows, slot));
+        push_css_pixel_point(
+            &mut Utf8Sink(output),
+            paintable_geometry::page_position(rows, slot).on_page(),
+        );
     } else {
         output.extend_from_slice(b"(not painted)");
     }
@@ -599,10 +605,10 @@ fn plan_layout_node(
     }
     let has_committed_box = arena.paintable_row_is_populated(slot);
     if paintable_geometry::has_scrollable_overflow(rows, slot)
-        && let Some(rect) = paintable_geometry::scrollable_overflow_rect(rows, slot)
+        && let Some(rect) = paintable_geometry::page_scrollable_overflow_rect(rows, slot)
     {
         plan.text.extend_from_slice(b" overflow: ");
-        push_css_pixel_rect(&mut Utf8Sink(&mut plan.text), rect);
+        push_css_pixel_rect(&mut Utf8Sink(&mut plan.text), rect.on_page());
     }
     plan.text.push(b'\n');
     if let Some(node) = layout_node {

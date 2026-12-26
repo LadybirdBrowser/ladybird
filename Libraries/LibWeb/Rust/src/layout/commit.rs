@@ -315,7 +315,7 @@ impl<'tree> Commit<'_, 'tree> {
     }
 
     fn discard_absolute_rects_memoized_during_commit(&mut self) {
-        self.arena_mut().clear_absolute_rect_memo();
+        self.arena_mut().clear_page_rect_memo();
     }
 
     fn was_met(&self, node: Node) -> bool {
@@ -1535,7 +1535,7 @@ pub(crate) fn commit_replacing(
     arena.note_layout_commit();
     let number = arena.layout_commit_count() as u32;
     let is_full_commit = arena.data(root).kind.get() == NodeKind::Viewport;
-    arena.clear_absolute_rect_memo();
+    arena.clear_page_rect_memo();
     arena.note_hit_test_items_changed();
     Commit {
         arena,

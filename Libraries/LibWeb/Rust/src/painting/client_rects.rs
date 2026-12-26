@@ -5,7 +5,7 @@
  */
 
 use crate::css::css_enums::transform_style;
-use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::inline_content::InlineBoxPieceRecord;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
@@ -13,6 +13,7 @@ use crate::painting::node_painting;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::with_inline_pieces;
+use crate::painting::space::{PageRect, Space};
 use crate::painting::style_queries;
 use crate::painting::viewport_mapping::{ViewportMapping, ViewportSpace};
 use crate::painting::visual_context;
@@ -26,7 +27,7 @@ pub(crate) fn can_compute_client_rects_without_visual_context_update(
 ) -> bool {
     let mut node = layout_node;
     let mut in_svg = false;
-    // NB: `map_svg_rect_to_document()` composes the transforms of the queried box and the SVG boxes above it, up to
+    // NB: `map_svg_rect_to_page()` composes the transforms of the queried box and the SVG boxes above it, up to
     //     the nearest `<svg>` viewport, and stops there. Past that viewport there may be no more SVG content.
     let mut exited_svg = false;
     while let Some(row) = arena.node(node) {
@@ -52,7 +53,8 @@ pub(crate) fn can_compute_client_rects_without_visual_context_update(
             }
             // NB: Visual contexts flatten a 3D transform into the plane of its parent, and composing the matrices
             //     does not. The two agree only where every transform is 2D.
-            if let Some((transform_data, _)) = visual_context::node_values::compute_transform(arena, node, 1.0)
+            if let Some((transform_data, _)) =
+                visual_context::node_values::compute_transform(arena, node, Space::PAGE, 1.0)
                 && !transform_data.matrix.is_2d_affine()
             {
                 return false;
@@ -108,13 +110,9 @@ pub(crate) fn can_compute_client_rects_without_visual_context_update(
     !in_svg
 }
 
-/// Maps `rect`, in the user space of an SVG box `layout_node`, into document CSS pixels by composing the transforms of
+/// Maps `rect`, in the user space of an SVG box `layout_node`, onto the page by composing the transforms of
 /// `layout_node` and its SVG ancestors up to its outermost enclosing `<svg>` viewport.
-pub(crate) fn map_svg_rect_to_document(
-    arena: &impl PaintRead,
-    layout_node: NodeSlotId,
-    rect: CssPixelRect,
-) -> CssPixelRect {
+pub(crate) fn map_svg_rect_to_page(arena: &impl PaintRead, layout_node: NodeSlotId, rect: CssPixelRect) -> PageRect {
     // NB: Visual contexts compose the transforms from the outermost in, and so does this: the float math rounds the
     //     same way only in the same order.
     let mut matrices_from_innermost = Vec::new();
@@ -124,11 +122,18 @@ pub(crate) fn map_svg_rect_to_document(
         if current != layout_node
             && let Some(viewbox_transform) = visual_context::build::svg_viewport_transform_of(arena, current)
         {
-            let data =
-                visual_context::build::compute_svg_viewport_transform_data(arena, current, viewbox_transform, 1.0);
+            let data = visual_context::build::compute_svg_viewport_transform_data(
+                arena,
+                current,
+                Space::PAGE,
+                viewbox_transform,
+                1.0,
+            );
             matrices_from_innermost.push(data.matrix_including_origin());
         }
-        if let Some((transform_data, _)) = visual_context::node_values::compute_transform(arena, current, 1.0) {
+        if let Some((transform_data, _)) =
+            visual_context::node_values::compute_transform(arena, current, Space::PAGE, 1.0)
+        {
             matrices_from_innermost.push(transform_data.matrix_including_origin());
         }
         // NB: A nested `<svg>` is laid out in the user space of the viewport around it, so the mapping goes on to the
@@ -153,12 +158,12 @@ pub(crate) fn map_svg_rect_to_document(
         rect.height.to_float(),
     );
     let mapped = RectMapping::new(matrix).map_rect(float_rect);
-    CssPixelRect {
+    PageRect::new(CssPixelRect {
         x: CssPixels::nearest_value_for_f32(mapped.x),
         y: CssPixels::nearest_value_for_f32(mapped.y),
         width: CssPixels::nearest_value_for_f32(mapped.width),
         height: CssPixels::nearest_value_for_f32(mapped.height),
-    }
+    })
 }
 
 /// The border boxes of the fragments of an inline box, in content order: its pieces on the lines, and the in-flow
@@ -166,12 +171,12 @@ pub(crate) fn map_svg_rect_to_document(
 fn for_each_inline_fragment_border_box_rect(
     arena: &impl PaintRead,
     inline_paintable: NodeSlotId,
-    mut push_rect: impl FnMut(CssPixelRect),
+    mut push_rect: impl FnMut(PageRect),
 ) {
     let Some(root) = arena.inline_pieces_root(inline_paintable) else {
         return;
     };
-    let root_positions = paintable_geometry::LineRootPositions::new(arena, root);
+    let root_positions = paintable_geometry::LineRootPagePositions::new(arena, root);
     let root_side = arena.committed_side_data(root);
     let rects_after_clamp = root_side
         .inline_content
@@ -209,7 +214,7 @@ fn for_each_inline_fragment_border_box_rect(
             }
         }
         let root_position = root_positions.of_line(root_side.lines(), piece.line_index as usize);
-        let mut rect = CssPixelRect::from(piece.border_box_rect).translated_by(root_position);
+        let mut rect = root_position.place(piece.border_box_rect.into());
         if piece.is_geometry_only_placeholder {
             // NB: The placeholder piece of an empty part of the inline box holds the content box of that part.
             let padding = paintable_geometry::committed_padding(arena, inline_paintable);
@@ -228,12 +233,12 @@ fn for_each_inline_fragment_border_box_rect(
     }
     if let Some(rects) = rects_after_clamp {
         for rect in rects.iter().filter(|rect| rect.node == inline_paintable) {
-            push_rect(CssPixelRect::from(rect.rect).translated_by(root_positions.of_fragment(rect.box_fragment)));
+            push_rect(root_positions.of_fragment(rect.box_fragment).place(rect.rect.into()));
         }
     }
 }
 
-pub(crate) fn border_box_rect_of_fragments(arena: &impl PaintRead, node: NodeSlotId) -> CssPixelRect {
+pub(crate) fn border_box_rect_of_fragments(arena: &impl PaintRead, node: NodeSlotId) -> PageRect {
     let has_clamped_lines = arena.inline_pieces_root(node).is_some_and(|root| {
         arena
             .committed_side_data(root)
@@ -243,9 +248,9 @@ pub(crate) fn border_box_rect_of_fragments(arena: &impl PaintRead, node: NodeSlo
             .is_some_and(|rects| rects.iter().any(|rect| rect.node == node))
     });
     if !has_clamped_lines {
-        return paintable_geometry::absolute_border_box_rect(arena, node);
+        return paintable_geometry::page_border_box_rect(arena, node);
     }
-    let mut bounds: Option<CssPixelRect> = None;
+    let mut bounds: Option<PageRect> = None;
     for_each_inline_fragment_border_box_rect(arena, node, |rect| match &mut bounds {
         Some(bounds) => bounds.unite(rect),
         None => bounds = Some(rect),
@@ -256,7 +261,7 @@ pub(crate) fn border_box_rect_of_fragments(arena: &impl PaintRead, node: NodeSlo
 pub(crate) fn for_each_interrupting_block_rect(
     arena: &impl PaintRead,
     inline: NodeSlotId,
-    mut visit: impl FnMut(CssPixelRect),
+    mut visit: impl FnMut(PageRect),
 ) {
     let Some(root) = arena.inline_pieces_root(inline) else {
         return;
@@ -272,11 +277,11 @@ pub(crate) fn for_each_interrupting_block_rect(
 }
 
 struct InterruptingBlock {
-    border_box_rect: CssPixelRect,
+    border_box_rect: PageRect,
     /// The margin box the block would have without its relative offset.
-    normal_flow_margin_box_rect: CssPixelRect,
+    normal_flow_margin_box_rect: PageRect,
     /// The content box of the block's line root, on the block's line.
-    line_root_content_rect: CssPixelRect,
+    line_root_content_rect: PageRect,
     writing_mode: u8,
     direction: u8,
 }
@@ -308,21 +313,18 @@ fn interrupting_block(
         }
         ancestor = arena.node(ancestor)?.parent();
     }
-    let border_box_rect = paintable_geometry::absolute_border_box_rect(arena, fragment.layout_node);
+    let border_box_rect = paintable_geometry::page_border_box_rect(arena, fragment.layout_node);
     // NOTE: For an in-flow box, the insets are its relative offset, and zero unless it's relatively positioned.
     let relative_offset = paintable_geometry::committed_inset(arena, fragment.layout_node);
     let margin = paintable_geometry::committed_margin(arena, fragment.layout_node);
     let line_root_content_size = paintable_geometry::committed_content_size(arena, line_root);
     Some(InterruptingBlock {
         border_box_rect,
-        normal_flow_margin_box_rect: CssPixelRect {
-            x: border_box_rect.x - relative_offset.left - margin.left,
-            y: border_box_rect.y - relative_offset.top - margin.top,
-            width: border_box_rect.width + margin.left + margin.right,
-            height: border_box_rect.height + margin.top + margin.bottom,
-        },
-        line_root_content_rect: CssPixelRect::from_location_and_size(
-            paintable_geometry::absolute_line_root_position(arena, line_root, piece.line_index as usize),
+        normal_flow_margin_box_rect: border_box_rect
+            .inflated(margin.top, margin.right, margin.bottom, margin.left)
+            .translated_by(CssPixelPoint::new(-relative_offset.left, -relative_offset.top)),
+        line_root_content_rect: PageRect::from_location_and_size(
+            paintable_geometry::page_line_root_position(arena, line_root, piece.line_index as usize),
             line_root_content_size.into(),
         ),
         writing_mode: line.writing_mode,
@@ -335,7 +337,7 @@ fn interrupting_block(
 /// block-start edge of the block's margin box for the part before the block (but not before the start of the line
 /// root's content, which a margin that collapses through the line root can reach past), or its block-end edge for the
 /// part after it. The parts are in normal flow, so a relative offset of the block doesn't move them.
-fn empty_piece_rect(block: &InterruptingBlock, after_the_block: bool) -> CssPixelRect {
+fn empty_piece_rect(block: &InterruptingBlock, after_the_block: bool) -> PageRect {
     use crate::css::css_enums::{direction, writing_mode};
     let inline_axis_is_reverse = match block.writing_mode {
         writing_mode::SIDEWAYS_LR => block.direction == direction::LTR,
@@ -346,8 +348,8 @@ fn empty_piece_rect(block: &InterruptingBlock, after_the_block: bool) -> CssPixe
         writing_mode::VERTICAL_RL | writing_mode::SIDEWAYS_RL
     );
     let at_block_axis_high_side = after_the_block != block_axis_is_reverse;
-    let rect = block.normal_flow_margin_box_rect;
-    let content = block.line_root_content_rect;
+    let rect = block.normal_flow_margin_box_rect.on_page();
+    let content = block.line_root_content_rect.on_page();
     // The block-axis position of the part on the block-axis low or high side, as above.
     let block_axis_position = |low: CssPixels, size: CssPixels, content_low: CssPixels, content_size: CssPixels| match (
         at_block_axis_high_side,
@@ -378,12 +380,7 @@ fn empty_piece_rect(block: &InterruptingBlock, after_the_block: bool) -> CssPixe
         )
     };
     let zero = CssPixels::from_integer(0);
-    CssPixelRect {
-        x,
-        y,
-        width: zero,
-        height: zero,
-    }
+    PageRect::new(CssPixelRect::new(x, y, zero, zero))
 }
 
 // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
@@ -397,9 +394,9 @@ pub(crate) fn for_each_client_rect(
         && arena
             .node_kind_if_live(layout_node)
             .is_some_and(node_facts::kind_is_svg_box);
-    let mut push_rect_in_viewport_space = |rect: CssPixelRect| {
+    let mut push_rect_in_viewport_space = |rect: PageRect| {
         if maps_svg_box_itself {
-            push_rect(map_svg_rect_to_document(arena, layout_node, rect));
+            push_rect(map_svg_rect_to_page(arena, layout_node, rect.on_page()).on_page());
         } else {
             push_rect(viewport_mapping.rect_to_viewport(arena, layout_node, rect, ViewportSpace::LayoutViewport));
         }
@@ -443,14 +440,14 @@ pub(crate) fn for_each_client_rect(
         // An inline element whose content is only interrupting blocks generates no line fragments, but per CSSOM
         // we still report its (zero-sized) border area instead of an empty list.
         if !pushed_a_piece_rect {
-            push_rect_in_viewport_space(paintable_geometry::absolute_border_box_rect(arena, layout_node));
+            push_rect_in_viewport_space(paintable_geometry::page_border_box_rect(arena, layout_node));
         }
         return;
     }
 
     if row_is_populated {
         for index in 0..paintable_geometry::fragment_count(arena, layout_node) {
-            push_rect_in_viewport_space(paintable_geometry::absolute_fragment_border_box_rect(
+            push_rect_in_viewport_space(paintable_geometry::page_fragment_border_box_rect(
                 arena,
                 layout_node,
                 index,
@@ -461,7 +458,7 @@ pub(crate) fn for_each_client_rect(
 
 /// The line root whose line the forced line break ends, and the zero-width rect of the break at the inline end of
 /// that line's content, or at the inline start of the line where it is empty.
-fn line_break_rect(arena: &impl PaintRead, break_node: NodeSlotId) -> Option<(NodeSlotId, CssPixelRect)> {
+fn line_break_rect(arena: &impl PaintRead, break_node: NodeSlotId) -> Option<(NodeSlotId, PageRect)> {
     let mut ancestor = arena.node(break_node)?.parent();
     while let Some(row) = arena.node(ancestor) {
         if arena.paintable_row_is_populated(ancestor) {
@@ -473,8 +470,8 @@ fn line_break_rect(arena: &impl PaintRead, break_node: NodeSlotId) -> Option<(No
             {
                 let style = arena.node_style_if_live(ancestor)?;
                 let root_position =
-                    paintable_geometry::LineRootPositions::new(arena, ancestor).of_fragment(line.box_fragment);
-                let line_rect = CssPixelRect::from(line.rect).translated_by(root_position);
+                    paintable_geometry::LineRootPagePositions::new(arena, ancestor).of_fragment(line.box_fragment);
+                let line_rect = root_position.place(line.rect.into()).on_page();
                 let inline_axis_is_horizontal =
                     style.writing_mode() == crate::css::css_enums::writing_mode::HORIZONTAL_TB;
                 let at_high_side = (line.fragment_count == 0) == style.inline_axis_is_reverse();
@@ -499,7 +496,7 @@ fn line_break_rect(arena: &impl PaintRead, break_node: NodeSlotId) -> Option<(No
                         ..line_rect
                     },
                 };
-                return Some((ancestor, rect));
+                return Some((ancestor, PageRect::new(rect)));
             }
         }
         ancestor = row.parent();

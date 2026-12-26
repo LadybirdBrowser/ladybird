@@ -144,7 +144,7 @@ pub struct FfiPointHit {
     /// the node it dispatches its events to.
     pub node: FfiNodeIdentity,
     pub chrome_widget_kind: u8,
-    /// The point in the space of what was hit.
+    /// Where on the page what was hit paints what shows at the point.
     pub local: used_values::FfiCssPixelPoint,
     pub resolved: FfiResolvedHit,
 }

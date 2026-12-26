@@ -38,7 +38,7 @@ use crate::painting::host::visual_context::{
     SUBREGION_SPECIFIES_X, SUBREGION_SPECIFIES_Y, SvgFilterPrimitiveValues,
 };
 use crate::painting::paint_read::GeometryRead;
-use crate::painting::paintable_geometry::absolute_rect_or_default;
+use crate::painting::paintable_geometry::page_rect_or_default;
 use crate::painting::svg_filter::SvgFilterPrimitive;
 use crate::painting::svg_paint_resources::PublishedSvgFilter;
 use crate::painting::svg_paint_resources::SvgPaintResourceResolution;
@@ -632,7 +632,7 @@ pub(crate) fn resolve_filter_reference(
     if primitive_has_no_style {
         return SvgPaintResourceResolution::NotYet;
     }
-    let rect = absolute_rect_or_default(rows, slot);
+    let rect = page_rect_or_default(rows, slot).on_page();
     let dest_size = enclosing_int_rect(FloatRect {
         x: rect.x.to_float(),
         y: rect.y.to_float(),

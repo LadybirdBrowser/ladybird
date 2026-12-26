@@ -105,7 +105,7 @@ fn visit(lines: &mut Vec<DumpLine>, arena: &LayoutNodeArena, root: NodeSlotId, d
         depth,
         context: arena.slot_is_live(root).then(|| DumpedContext {
             slot: root,
-            rect: paintable_geometry::absolute_rect_or_default(&arena.paintable_rows(), root),
+            rect: paintable_geometry::page_rect_or_default(&arena.paintable_rows(), root).on_page(),
             effective_z_index: effective_z_index(arena, root),
             has_transform: has_css_transform(arena, root),
         }),

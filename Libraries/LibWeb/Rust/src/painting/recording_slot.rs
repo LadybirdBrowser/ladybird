@@ -516,10 +516,10 @@ pub(crate) fn record_frame(
         published_recording,
         published_recording_count,
         scratch,
-        absolute_rects,
+        page_rects,
         published_inputs,
     } = recorder;
-    let source = PaintSource::new(&frame, absolute_rects);
+    let source = PaintSource::new(&frame, page_rects);
     let publishes_recording = published_recording_count.note_recording(inputs.publishes_recording);
     let window = window_to_record(&frame, &inputs, published_recording.as_deref());
     let mut recording = crate::painting::record::traversal::record_display_list(
@@ -595,7 +595,7 @@ pub(crate) struct FrameInputs {
     pub(crate) css_viewport_rect: crate::css::css_pixels::CssPixelRect,
     pub(crate) publishes_recording: bool,
     /// The canvas rect the root background painted in the recording published last, if any.
-    pub(crate) published_root_background_canvas_rect: Option<crate::css::css_pixels::CssPixelRect>,
+    pub(crate) published_root_background_canvas_rect: Option<crate::painting::space::PageRect>,
 }
 
 /// A document's frame, frozen for a recording, with what the recording reads beside it, and the rows version it was

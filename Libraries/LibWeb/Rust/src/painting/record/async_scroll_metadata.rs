@@ -147,8 +147,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
         {
             return;
         }
-        for border_box_rect in paintable_geometry::absolute_border_box_rects_of_fragments(self.source, paintable) {
-            let rect = css_rect_to_device_rect(border_box_rect, self.inputs.device_pixels_per_css_pixel);
+        let space = self.space_inside(paintable);
+        for border_box_rect in paintable_geometry::page_border_box_rects_of_fragments(self.source, paintable) {
+            let rect =
+                css_rect_to_device_rect(border_box_rect.in_space(space), self.inputs.device_pixels_per_css_pixel);
             if rect.is_empty() {
                 continue;
             }
@@ -159,8 +161,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
     }
 
     fn record_main_thread_wheel_event_region(&mut self, paintable: NodeSlotId) {
-        for border_box_rect in paintable_geometry::absolute_border_box_rects_of_fragments(self.source, paintable) {
-            let rect = css_rect_to_device_rect(border_box_rect, self.inputs.device_pixels_per_css_pixel);
+        let space = self.space_inside(paintable);
+        for border_box_rect in paintable_geometry::page_border_box_rects_of_fragments(self.source, paintable) {
+            let rect =
+                css_rect_to_device_rect(border_box_rect.in_space(space), self.inputs.device_pixels_per_css_pixel);
             if rect.is_empty() {
                 continue;
             }
@@ -176,9 +180,10 @@ impl<O: Observer> PaintRecorder<'_, O> {
         ignores_pointer_input: bool,
     ) -> Option<CompositorScrollbar> {
         let chrome_geometry = ChromeGeometry::for_recording(self.source, self.inputs);
-        let scrollbar = chrome_geometry.compute_scrollbar_data(paintable, direction, false)?;
+        let space = self.space_inside(paintable);
+        let scrollbar = chrome_geometry.compute_scrollbar_data(paintable, direction, false, space)?;
         let expanded = chrome_geometry
-            .compute_scrollbar_data(paintable, direction, true)
+            .compute_scrollbar_data(paintable, direction, true, space)
             .expect("an enlarged scrollbar must exist when the regular scrollbar exists");
         let scale = self.inputs.device_pixels_per_css_pixel;
         let (minimum_scroll_offset, maximum_scroll_offset) =

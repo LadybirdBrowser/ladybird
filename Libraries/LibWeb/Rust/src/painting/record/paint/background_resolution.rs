@@ -19,11 +19,12 @@ use crate::painting::host::{FfiLayerImageList, RootBackgroundSource};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::paintable_geometry::{
-    absolute_border_box_rect, absolute_padding_box_rect, committed_border_box_edges, committed_padding,
-    committed_uses_collapsing_borders_model,
+    committed_border_box_edges, committed_padding, committed_uses_collapsing_borders_model, page_border_box_rect,
+    page_padding_box_rect,
 };
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::{BackgroundBox, background_box_for};
+use crate::painting::space::{PagePoint, PageRect, Space};
 use crate::painting::style_queries;
 use crate::painting::visual_context::node_values::{
     border_radii_data, mix_blend_mode_to_compositing_and_blending_operator,
@@ -276,7 +277,7 @@ pub(crate) struct BackgroundPaintSource<'a> {
     pub layer_image_facts_owner: NodeSlotId,
     pub background_color: libgfx_rust::Color,
     pub background_color_clip: u8,
-    pub background_rect: CssPixelRect,
+    pub background_rect: PageRect,
     pub border_radii: BorderRadii,
     pub image_rendering: u8,
     pub is_root_element: bool,
@@ -297,7 +298,7 @@ pub(crate) fn background_paint_source_from_style_and_geometry(
 
     // https://drafts.csswg.org/css-backgrounds/#root-background
     if style_queries::node_is_root_element(layout_arena, slot) {
-        let background_rect = absolute_border_box_rect(layout_arena, slot);
+        let background_rect = page_border_box_rect(layout_arena, slot);
         if !root_background_source.use_body_background_properties {
             return Some(BackgroundPaintSource {
                 layers_style_if_live: Some(style),
@@ -340,9 +341,9 @@ pub(crate) fn background_paint_source_from_style_and_geometry(
     // https://www.w3.org/TR/CSS22/tables.html#collapsing-borders
     let background_rect =
         if style_queries::has_css_borders(style) || committed_uses_collapsing_borders_model(layout_arena, slot) {
-            absolute_border_box_rect(layout_arena, slot)
+            page_border_box_rect(layout_arena, slot)
         } else {
-            absolute_padding_box_rect(layout_arena, slot)
+            page_padding_box_rect(layout_arena, slot)
         };
     Some(BackgroundPaintSource {
         layers_style_if_live: Some(style),
@@ -457,7 +458,7 @@ fn samples_inside(viewport: CssPixelRect, rect: CssPixelRect, radii: BorderRadii
 }
 
 pub(crate) fn background_samples(arena: &impl PaintRead, id: NodeSlotId, viewport: CssPixelRect) -> (u64, u64) {
-    use crate::painting::paintable_geometry::first_fragment_border_box_rect;
+    use crate::painting::paintable_geometry::page_first_fragment_border_box_rect;
     use crate::painting::visual_context::node_values::overflow_clip;
 
     if !arena.paintable_row_is_populated(id) {
@@ -467,7 +468,7 @@ pub(crate) fn background_samples(arena: &impl PaintRead, id: NodeSlotId, viewpor
         return (0, 0);
     };
     let border_box = BackgroundBox {
-        rect: first_fragment_border_box_rect(arena, id),
+        rect: page_first_fragment_border_box_rect(arena, id).on_page(),
         radii: border_radii_data(style, arena, id),
     };
     let padding = committed_padding(arena, id);
@@ -490,7 +491,7 @@ pub(crate) fn background_samples(arena: &impl PaintRead, id: NodeSlotId, viewpor
     let mut visible = color | images;
     let mut container = arena.node_containing_block_if_live(id);
     while let Some(block) = container.filter(|slot| visible != 0 && arena.paintable_row_is_populated(*slot)) {
-        if let Some((rect, radii)) = overflow_clip(arena, block) {
+        if let Some((rect, radii)) = overflow_clip(arena, block, Space::PAGE) {
             visible &= samples_inside(viewport, rect, radii);
         }
         container = arena.node_containing_block_if_live(block);
@@ -652,6 +653,7 @@ fn resolve_layers<'a, O: Observer>(
     zoom: f32,
 ) -> ResolvedBackground<'a> {
     use css_enums::{background_attachment, repetition};
+    let space = recorder.space_inside(paintable);
     let border_box = BackgroundBox {
         rect: border_rect,
         radii: border_radii,
@@ -759,8 +761,9 @@ fn resolve_layers<'a, O: Observer>(
             && recorder.source.node_kind_if_live(paintable) != Some(crate::layout::node_data::NodeKind::Viewport)
             && crate::painting::style_queries::is_scroll_container(recorder.source, paintable)
             && let Some(scrollable_area) =
-                crate::painting::paintable_geometry::scrollable_overflow_rect(recorder.source, paintable)
+                crate::painting::paintable_geometry::page_scrollable_overflow_rect(recorder.source, paintable)
         {
+            let scrollable_area = scrollable_area.in_space(space);
             let padding_box =
                 background_box_for(css_enums::background_box::PADDING_BOX, border_box, padding, border).rect;
             background_positioning_area = CssPixelRect::new(
@@ -781,10 +784,9 @@ fn resolve_layers<'a, O: Observer>(
                 paintable,
             )
         {
-            background_positioning_area = CssPixelRect::from_location_and_size(
-                crate::css::css_pixels::CssPixelPoint::default(),
-                recorder.inputs.css_viewport_rect.size(),
-            );
+            background_positioning_area =
+                PageRect::from_location_and_size(PagePoint::default(), recorder.inputs.css_viewport_rect.size())
+                    .in_space(space);
         }
 
         let mut specified_width = None;
@@ -1094,12 +1096,12 @@ pub(crate) fn root_background_canvas_rect(
     arena: &impl PaintRead,
     root: NodeSlotId,
     viewport_rect: CssPixelRect,
-) -> CssPixelRect {
-    let mut rect = viewport_rect;
+) -> PageRect {
+    let mut rect = PageRect::new(viewport_rect);
     // NB: The overflow of the viewport box, not of the root: a box positioned against the initial containing block
     //     is overflow of the viewport alone, and the compositor scrolls to it without a new recording.
     let viewport = arena.node_parent_if_live(root).unwrap_or(root);
-    if let Some(overflow_rect) = crate::painting::paintable_geometry::scrollable_overflow_rect(arena, viewport) {
+    if let Some(overflow_rect) = crate::painting::paintable_geometry::page_scrollable_overflow_rect(arena, viewport) {
         rect.unite(overflow_rect);
     }
     rect
@@ -1129,7 +1131,7 @@ pub(crate) fn resolve_background_for_paint<'a, O: Observer>(
             source.layer_image_facts_owner,
             source.background_color,
             source.background_color_clip,
-            source.background_rect,
+            source.background_rect.in_space(recorder.space_inside(paintable)),
             source.border_radii,
             None,
         ),
@@ -1147,7 +1149,8 @@ pub(crate) fn resolve_background_for_paint<'a, O: Observer>(
         },
     };
     if source.is_root_element {
-        let canvas_rect = root_background_canvas_rect(recorder.source, paintable, recorder.inputs.css_viewport_rect);
+        let canvas_rect = root_background_canvas_rect(recorder.source, paintable, recorder.inputs.css_viewport_rect)
+            .in_space(recorder.space_inside(paintable));
         resolved.background_rect.unite(canvas_rect);
         resolved.color_box.rect.unite(canvas_rect);
     }

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
+use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
 use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge, OppositeRun};
@@ -17,6 +17,7 @@ use crate::painting::paint_changes::{PaintChange, queue};
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_data::*;
 use crate::painting::paintable_rows::{PaintableRowsRead, with_inline_pieces};
+use crate::painting::space::{PagePoint, PageRect, PlacedContext, Space};
 use crate::painting::visual_animation_builder::CompositorAnimationEffectState;
 use crate::painting::visual_context::ClipBehavior;
 use crate::render_state::{DocumentHost, RenderWait};
@@ -197,13 +198,13 @@ pub struct FfiOptionalOverflowData {
 impl FfiOptionalOverflowData {
     /// The scrollable overflow of the row in `slot` of `rows`, whose overflow is measured.
     fn of(rows: &impl GeometryRead, slot: NodeSlotId) -> Self {
-        let Some(rect) = crate::painting::paintable_geometry::scrollable_overflow_rect(rows, slot) else {
+        let Some(rect) = crate::painting::paintable_geometry::page_scrollable_overflow_rect(rows, slot) else {
             return Self::default();
         };
         Self {
             has_value: true,
             value: crate::painting::paintable_data::FfiOverflowData {
-                rect: rect.into(),
+                rect: rect.on_page().into(),
                 has_scrollable_overflow: crate::painting::paintable_geometry::has_scrollable_overflow(rows, slot),
             },
         }
@@ -272,14 +273,17 @@ pub(crate) fn render_state_paintable_is_transformable(host: &DocumentHost, slot:
     })
 }
 
-/// The transform reference box of the box in `slot`, where the box was laid out.
+/// The transform reference box of the box in `slot` on the page, where the box was laid out.
 pub(crate) fn committed_transform_reference_box(rows: &impl PaintRead, slot: NodeSlotId) -> Option<CssPixelRect> {
     if !rows.paintable_row_is_populated(slot) {
         return None;
     }
     let style = rows.node_style_if_live(slot)?;
     Some(crate::painting::visual_context::node_values::transform_reference_box(
-        style, rows, slot,
+        style,
+        rows,
+        slot,
+        Space::PAGE,
     ))
 }
 
@@ -384,7 +388,7 @@ pub enum FfiRecordingLanding {
 }
 
 /// The part of `rect`, in the viewport, that the content clips of the containing blocks of the box in `slot` leave.
-/// Maps `rect`, in the space the box in `slot` is painted in, into the viewport.
+/// Maps `rect`, on the page, of what the box in `slot` paints, into the viewport.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_rect_to_viewport(
     host: &DocumentHost,
@@ -397,15 +401,17 @@ pub extern "C" fn render_state_rect_to_viewport(
     let viewport_mapping = viewport_mapping.resolve();
     let viewport_mapping = viewport_mapping.mapping();
     *out = host.read_rows(node_read(), false, |rows| {
-        viewport_mapping.rect_to_viewport(rows, slot, rect.into(), space).into()
+        viewport_mapping
+            .rect_to_viewport(rows, slot, PageRect::new(rect.into()), space)
+            .into()
     });
 }
 
-/// Maps `point`, in the viewport, into the space the box in `slot` is painted in, or gives false where the box has no
-/// such space or its transforms hide the point. Clips are ignored: C++ maps points over a box it hit or captured, and the
+/// Maps `point`, in the viewport, to where on the page the box in `slot` paints what shows there, or gives false where
+/// the box paints nothing or its transforms hide the point. Clips are ignored: C++ maps points over a box it hit or captured, and the
 /// corners of a rect it clipped already.
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_point_to_local(
+pub extern "C" fn render_state_point_to_page(
     host: &DocumentHost,
     slot: NodeSlotId,
     viewport_mapping: crate::painting::viewport_mapping::FfiViewportMapping<'_>,
@@ -415,17 +421,21 @@ pub extern "C" fn render_state_point_to_local(
 ) -> bool {
     let viewport_mapping = viewport_mapping.resolve();
     let viewport_mapping = viewport_mapping.mapping();
-    let local = host.read_rows(node_read(), false, |rows| {
+    let page_point = host.read_rows(node_read(), false, |rows| {
         if !rows.paintable_row_is_populated(slot) {
             return None;
         }
-        let context = rows.paintable_data(slot).accumulated_visual_context;
-        viewport_mapping.point_to_local(context, point.into(), space, ClipBehavior::Ignore)
+        viewport_mapping.point_to_page(
+            PlacedContext::of_box(rows, slot),
+            point.into(),
+            space,
+            ClipBehavior::Ignore,
+        )
     });
-    let Some(local) = local else {
+    let Some(page_point) = page_point else {
         return false;
     };
-    *out = to_css_point(local).into();
+    *out = to_css_point(page_point).into();
     true
 }
 
@@ -460,7 +470,7 @@ pub extern "C" fn document_host_has_boxes_with_auto_content_visibility(host: &Do
 pub(crate) fn inline_paintable_first_piece_position(
     host: &DocumentHost,
     inline_paintable: NodeSlotId,
-) -> Option<CssPixelPoint> {
+) -> Option<PagePoint> {
     if !crate::layout::shell_reads::row_is_fragmented_inline(host, inline_paintable) {
         return None;
     }
@@ -476,12 +486,12 @@ pub(crate) fn inline_paintable_first_piece_position(
             } else {
                 piece.shrunken_by_present_edges(border_rect, border_widths)
             };
-            let root_position = crate::painting::paintable_geometry::absolute_line_root_position(
+            let root_position = crate::painting::paintable_geometry::page_line_root_position(
                 &paintable_rows,
                 root,
                 piece.line_index as usize,
             );
-            position = Some(CssPixelPoint::new(rect.x + root_position.x, rect.y + root_position.y));
+            position = Some(root_position.translated_by(rect.location()));
             false
         });
         position

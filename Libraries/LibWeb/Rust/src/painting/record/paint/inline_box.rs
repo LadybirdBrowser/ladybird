@@ -17,6 +17,7 @@ use crate::painting::record::paint::border::{
 };
 use crate::painting::record::paint::{background, outline, text};
 use crate::painting::record::{PaintPhase, PaintRecorder};
+use crate::painting::space::Space;
 use crate::painting::style_queries;
 
 pub(crate) fn paint<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId, phase: PaintPhase) {
@@ -63,8 +64,11 @@ fn paint_pieces<O: Observer>(
     let root_positions = recorder.line_root_positions(root);
     let layout_arena = recorder.source;
     let side = layout_arena.committed_side_data(root);
+    let space = recorder.space_inside(paintable);
     let root_position_of = |piece: &crate::layout::inline_content::InlineBoxPieceRecord| {
-        root_positions.of_line(side.lines(), piece.line_index as usize)
+        root_positions
+            .of_line(side.lines(), piece.line_index as usize)
+            .in_space(space)
     };
     let root_pieces = &side.inline_box_pieces();
     let piece_indices = only_piece_indices.unwrap_or_else(|| side.inline_box_piece_indices(paintable));
@@ -283,7 +287,7 @@ fn paint_pieces<O: Observer>(
         {
             let color = caret.color;
             if color.alpha() != 0 {
-                let rect = recorder.converter.rounded_device_rect(caret.rect);
+                let rect = recorder.converter.rounded_device_rect(caret.rect.in_space(space));
                 recorder
                     .recorder
                     .paint_caret(rect, color, caret.blink_cycle_start_time_ns, caret.should_blink);
@@ -320,9 +324,11 @@ fn background_boxes_of_piece(
     }
 }
 
+/// Calls `visit` with the boxes that each piece of the inline box in `slot` draws its background in, in `space`.
 pub(crate) fn for_each_background_piece(
     arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     mut visit: impl FnMut(BackgroundPart, BackgroundBox, Option<BackgroundBox>),
 ) {
     use crate::painting::paintable_geometry as geometry;
@@ -337,13 +343,15 @@ pub(crate) fn for_each_background_piece(
         return;
     };
     let side = arena.committed_side_data(root);
-    let positions = geometry::LineRootPositions::new(arena, root);
+    let positions = geometry::LineRootPagePositions::new(arena, root);
     let border = geometry::committed_border(arena, slot);
     let has_borders = style_queries::has_css_borders(style);
     let pieces = || {
         side.inline_box_piece_indices(slot).iter().filter_map(|&index| {
             let piece = &side.inline_box_pieces()[index as usize];
-            let position = positions.of_line(side.lines(), piece.line_index as usize);
+            let position = positions
+                .of_line(side.lines(), piece.line_index as usize)
+                .in_space(space);
             (!piece.is_geometry_only_placeholder).then(|| {
                 (
                     index,

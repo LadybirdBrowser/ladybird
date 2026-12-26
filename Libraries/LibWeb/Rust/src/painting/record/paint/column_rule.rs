@@ -15,6 +15,7 @@ use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::border::{BordersDataDevicePixels, border_side, paint_all_borders};
+use crate::painting::space::Space;
 use libgfx_rust::CornerRadii;
 
 pub(crate) fn has_visible_column_rule(style: ComputedValuesView<'_>) -> bool {
@@ -56,7 +57,7 @@ pub(crate) fn paint_column_rules<O: Observer>(recorder: &mut PaintRecorder<'_, O
             ..BordersDataDevicePixels::default()
         }
     };
-    for rule_rect in column_rule_rects(recorder.source, paintable, style) {
+    for rule_rect in column_rule_rects(recorder.source, paintable, recorder.space_inside(paintable), style) {
         paint_all_borders(
             &mut recorder.recorder,
             converter.rounded_device_rect(rule_rect),
@@ -66,16 +67,17 @@ pub(crate) fn paint_column_rules<O: Observer>(recorder: &mut PaintRecorder<'_, O
     }
 }
 
-/// The rules between the columns of each row of a multi-column container, in absolute CSS pixels.
+/// The rules between the columns of each row of a multi-column container, in `space`.
 pub(crate) fn column_rule_rects(
     arena: &impl GeometryRead,
     paintable: NodeSlotId,
+    space: Space,
     style: ComputedValuesView<'_>,
 ) -> Vec<CssPixelRect> {
     let Some(data) = paintable_geometry::committed_multicol_layout_data(arena, paintable) else {
         return Vec::new();
     };
-    let content_box = paintable_geometry::absolute_rect(arena, paintable);
+    let content_box = paintable_geometry::page_rect(arena, paintable).in_space(space);
     let rule_width = style.column_rule_width();
     let is_right_to_left = style.direction() == direction::RTL;
     let mode = style.writing_mode();

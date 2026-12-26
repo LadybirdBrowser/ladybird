@@ -1337,7 +1337,7 @@ impl Build<'_, '_> {
                 caret.rect,
                 ViewportSpace::LayoutViewport,
             );
-            Some((caret.rect, AccessibilityRect::of(viewport_rect)))
+            Some((caret.rect.on_page(), AccessibilityRect::of(viewport_rect)))
         })
     }
 

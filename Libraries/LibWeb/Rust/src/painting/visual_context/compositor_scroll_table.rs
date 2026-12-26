@@ -11,6 +11,7 @@ use crate::painting::display_list::commands::UniqueNodeId;
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::paint_passes::CompositorScrollRefreshOutcome;
 use crate::painting::paint_read::PaintRead;
+use crate::painting::space::Space;
 use crate::painting::{paintable_geometry, scroll_snap};
 use libcompositing_rust::visual_context::{
     CompositorScrollNodeKind, CompositorScrollNodeRecord, CompositorSnapAreaRecord, CompositorSnapContainerRecord,
@@ -91,7 +92,8 @@ pub(crate) fn compositor_scroll_node_record(
             None => VISUAL_VIEWPORT_NODE_INDEX,
         };
     let is_viewport = source.node_kind_if_live(paintable) == Some(NodeKind::Viewport);
-    let scrollport = paintable_geometry::absolute_padding_box_rect(source, paintable);
+    let scrollport =
+        paintable_geometry::page_padding_box_rect(source, paintable).in_space(Space::inside(source, paintable));
     let scrollport_rect = if is_viewport {
         IntRect::new(0, 0, device_viewport_size.width, device_viewport_size.height)
     } else {

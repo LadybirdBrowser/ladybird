@@ -803,8 +803,8 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
     let to_device_pixels = |value: CssPixels| (value.to_double() * device_pixels_per_css_pixel) as f32;
     let (tree, context, space, border_box, point_in_space) = {
-        let absolute_rects = core::cell::RefCell::default();
-        let source = crate::painting::paint_read::PaintSource::new(&frozen.frame, &absolute_rects);
+        let page_rects = core::cell::RefCell::default();
+        let source = crate::painting::paint_read::PaintSource::new(&frozen.frame, &page_rects);
         if !source.paintable_row_is_populated(subtree) {
             return 0;
         }
@@ -813,7 +813,8 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         };
         let context = context_around_subtree(&source, &tree, subtree);
         let space = source.paintable_data(subtree).accumulated_visual_context.spatial;
-        let border_box = crate::painting::paintable_geometry::absolute_border_box_rect(&source, subtree);
+        let border_box = crate::painting::paintable_geometry::page_border_box_rect(&source, subtree)
+            .in_space(Space::inside(&source, subtree));
         let border_box = libgfx_rust::FloatRect {
             x: to_device_pixels(border_box.x),
             y: to_device_pixels(border_box.y),
@@ -1229,7 +1230,7 @@ fn ffi_point_hit(
         source.paintable_row_is_populated(hit.item.paintable),
         "a hit names a paintable that has a row"
     );
-    let resolved = crate::painting::hit_test::resolve::resolve_hit(source, &hit.item, hit.local_point);
+    let resolved = crate::painting::hit_test::resolve::resolve_hit(source, &hit.item, hit.page_point);
     let mut hit_node = hit.item.hit_node;
     let mut node = FfiNodeIdentity::default();
     let paintable_kind = rows.shell_facts(hit.item.paintable).map(|facts| facts.kind);
@@ -1258,7 +1259,7 @@ fn ffi_point_hit(
     // NB: The image publishes the areas of the map it is associated with onto its row, so the hit names one of them
     //     without asking the DOM for the map or for the areas' attributes.
     if node.is_none() && paintable_kind.is_some() {
-        node.style_node = image_map_area_at(rows, source, hit.item.paintable, hit.local_point);
+        node.style_node = image_map_area_at(rows, source, hit.item.paintable, hit.page_point);
     }
     if node.is_none() {
         node = resolved.dispatch;
@@ -1272,25 +1273,24 @@ fn ffi_point_hit(
         hit_node,
         node,
         chrome_widget_kind: hit.item.chrome_widget_kind,
-        local: hit.local_point.into(),
+        local: hit.page_point.on_page().into(),
         resolved,
     }
 }
 
-/// The area of the image map of the image whose paintable row is `paintable` that covers `local_point`, named by its
+/// The area of the image map of the image whose paintable row is `paintable` that covers `page_point`, named by its
 /// style-tree identity, or zero for none.
 fn image_map_area_at(
     rows: &crate::layout::row_reads::RowSnapshot,
     source: &crate::painting::paint_read::PaintSource<'_>,
     paintable: NodeSlotId,
-    local_point: crate::css::css_pixels::CssPixelPoint,
+    page_point: crate::painting::space::PagePoint,
 ) -> u32 {
     // For historical reasons, the coordinates must be interpreted relative to the displayed image after any
     // stretching caused by the CSS 'width' and 'height' properties.
-    let origin = crate::painting::paintable_geometry::absolute_rect_or_default(source, paintable).location();
-    let x = (local_point.x - origin.x).to_float();
-    let y = (local_point.y - origin.y).to_float();
-    rows.image_map_area_for_point(paintable, x, y)
+    let origin = crate::painting::paintable_geometry::page_rect_or_default(source, paintable).location();
+    let point = page_point.offset_from(origin);
+    rows.image_map_area_for_point(paintable, point.x.to_float(), point.y.to_float())
 }
 
 /// The topmost hit under `point`, as `query` reads the rows of `host`, spending `read`.

@@ -15,7 +15,6 @@ use crate::painting::corner_shape::{CornerShapes, Insets, append_border_contour_
 use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::recorder::{DisplayListRecorder, PaintStyleOrColor, StrokePathParams};
 use crate::painting::force_dark::ForceDarkRole;
-use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::border::{
     self, BorderDataDevicePixels, BordersDataDevicePixels, paint_all_borders,
@@ -286,7 +285,7 @@ fn paint_focused_area_outline<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
     if outline.image != paintable || !recorder.window_is_focused() {
         return;
     }
-    let image_rect = paintable_geometry::absolute_rect(recorder.source, paintable);
+    let image_rect = recorder.content_box_rect(paintable);
     let Some(path) = recorder.source.image_map_area_shape_path(
         outline.image,
         outline.area,

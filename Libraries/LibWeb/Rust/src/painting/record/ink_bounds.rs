@@ -20,6 +20,7 @@ use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::ink_overflow::{InkOverflow, ScopeInkBound, own_ink_overflow, scope_ink_bound};
 use crate::painting::paint_order_plan::PaintScope;
 use crate::painting::paint_read::GeometryRead;
+use crate::painting::space::{PageRect, Space};
 use crate::painting::visual_context::{ClipNodeData, SpatialNodeTransforms, VisualContextTree, WorldTransforms};
 use crate::painting::{node_painting, style_queries};
 use libgfx_rust::{FloatRect, IntRect};
@@ -142,6 +143,7 @@ fn command_draws_inputs_driven_ink(
     inputs: &RecordingInputs,
     converter: DevicePixelConverter,
     owner: NodeSlotId,
+    space: Space,
     inputs_ink_in_device_pixels: Option<IntRect>,
     command_type: DisplayListCommandType,
     bounding_rect: IntRect,
@@ -151,7 +153,7 @@ fn command_draws_inputs_driven_ink(
             || (command_type == DisplayListCommandType::FillRect
                 && inputs.caret.is_some_and(|caret| {
                     caret.target == CaretTarget::EmptyInline(owner)
-                        && converter.rounded_device_rect(caret.rect) == bounding_rect
+                        && converter.rounded_device_rect(caret.rect.in_space(space)) == bounding_rect
                 })))
 }
 
@@ -195,12 +197,8 @@ impl InkBoundsAudit {
     }
 }
 
-/// Ink supplied by the host rather than by the row snapshot, in absolute layout CSS pixels.
-pub(crate) fn inputs_driven_ink(
-    inputs: &RecordingInputs,
-    owner: NodeSlotId,
-    is_viewport: bool,
-) -> Option<CssPixelRect> {
+/// Ink supplied by the host rather than by the row snapshot.
+pub(crate) fn inputs_driven_ink(inputs: &RecordingInputs, owner: NodeSlotId, is_viewport: bool) -> Option<PageRect> {
     let mut rect = inputs
         .caret
         .filter(|caret| match caret.target {
@@ -210,7 +208,12 @@ pub(crate) fn inputs_driven_ink(
         .map(|caret| caret.rect);
     if is_viewport && let Some(origin) = inputs.uncaptured.middle_button_scroll_origin {
         let radius = CssPixels::nearest_value_for(17.0 / inputs.device_pixels_per_css_pixel);
-        let indicator = CssPixelRect::new(origin.x - radius, origin.y - radius, radius * 2, radius * 2);
+        let indicator = PageRect::new(CssPixelRect::new(
+            origin.x - radius,
+            origin.y - radius,
+            radius * 2,
+            radius * 2,
+        ));
         rect = Some(rect.map_or(indicator, |mut rect| {
             rect.unite(indicator);
             rect
@@ -222,15 +225,19 @@ pub(crate) fn inputs_driven_ink(
 impl<O: Observer> PaintRecorder<'_, O> {
     pub(super) fn verify_producer_ink(&mut self, owner: NodeSlotId, kind: ProducerKind, bytes: Range<usize>) {
         self.ink_bounds_audit.count(Count::Producers);
+        let space = self.space_inside(owner);
         let estimate = *self
             .ink_bounds_audit
             .estimates
             .entry(owner)
-            .or_insert_with(|| own_ink_overflow(self.source, self.paint_state, owner));
+            .or_insert_with(|| own_ink_overflow(self.source, self.paint_state, owner, space));
         let stored = self.source.stored_ink_overflow(owner);
-        let absolute = self.source.absolute_ink_overflow_rect(owner);
+        let stored_rect = self
+            .source
+            .page_ink_overflow_rect(owner)
+            .map(|rect| rect.in_space(space));
         assert!(
-            absolute.is_none_or(|stored_rect| !estimate.unbounded && stored_rect.contains_rect(estimate.rect)),
+            stored_rect.is_none_or(|stored_rect| !estimate.unbounded && stored_rect.contains_rect(estimate.rect)),
             "Stored ink overflow misses own estimate: {:?} {owner:?}, stored {stored:?}, recomputed {estimate:?}, stamp {}",
             self.source.node_kind_if_live(owner),
             self.source.ink_overflow_stamp()
@@ -293,6 +300,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                         self.inputs,
                         self.converter,
                         owner,
+                        space,
                         inputs_ink,
                         header.command_type,
                         bounding_rect,
@@ -304,7 +312,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                     panic!(
                         "Paint ink bounds violation: {kind:?} of {:?} {owner:?}, border box {:?}, recorded {:?} {:?} outside own estimate {:?} (device pixels, including 2px comparison slack; CSS estimate {:?})",
                         self.source.node_kind_if_live(owner),
-                        crate::painting::paintable_geometry::absolute_border_box_rect(self.source, owner),
+                        self.border_box_rect(owner),
                         header.command_type,
                         bounding_rect,
                         estimate_device,
@@ -351,7 +359,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         let slack = COMPARISON_SLACK_IN_DEVICE_PIXELS;
         inputs_driven_ink(self.inputs, owner, is_viewport).map(|rect| {
             self.converter
-                .enclosing_device_rect(rect)
+                .enclosing_device_rect(rect.in_space(self.space_inside(owner)))
                 .inflated_edges(slack, slack, slack, slack)
         })
     }
@@ -388,7 +396,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
 
     fn audited_scope_bound(&mut self, scope: PaintScope) -> Option<AuditedScopeBound> {
         let css_rect = match scope_ink_bound(self.source, scope) {
-            ScopeInkBound::Rect(rect) => rect,
+            ScopeInkBound::Rect(rect) => rect.in_space(self.space_inside(scope.owner)),
             ScopeInkBound::Unbounded => {
                 self.ink_bounds_audit.count(Count::ScopesUnbounded);
                 return None;
@@ -444,6 +452,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         let owner_kind = self.source.node_kind_if_live(owner);
         let inputs = self.inputs;
         let converter = self.converter;
+        let space = self.space_inside(owner);
         let spaces_at_rest = self.paint_state.unscrolled_world_transforms();
         let open_scopes = &self.ink_bounds_audit.open_scopes;
         let mut checked = false;
@@ -485,6 +494,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                     inputs,
                     converter,
                     owner,
+                    space,
                     inputs_ink,
                     header.command_type,
                     bounding_rect,

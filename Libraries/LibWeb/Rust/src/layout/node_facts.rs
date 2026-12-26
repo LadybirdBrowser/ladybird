@@ -2280,9 +2280,9 @@ mod node_facts_tests {
 /// its overflow clips no box whose containing block is outside it, and the root's overflow and that of the viewport are
 /// those of the page itself.
 fn bottom_edge_of_positioned_box(rows: &impl PaintRead, id: NodeSlotId, root: NodeSlotId) -> CssPixels {
-    let border_box = crate::painting::paintable_geometry::first_fragment_border_box_rect(rows, id);
+    let border_box = crate::painting::paintable_geometry::page_first_fragment_border_box_rect(rows, id);
     let (margin, _, _) = crate::painting::paintable_geometry::unbroken_box_model(rows, id);
-    let mut bottom = border_box.bottom() + margin.bottom;
+    let mut bottom = border_box.on_page().bottom() + margin.bottom;
     let mut ancestor = rows.node_containing_block_if_live(id);
     while let Some(containing_block) = ancestor {
         if containing_block == root || rows.node_kind_if_live(containing_block) == Some(NodeKind::Viewport) {
@@ -2294,8 +2294,8 @@ fn bottom_edge_of_positioned_box(rows: &impl PaintRead, id: NodeSlotId, root: No
                 .is_some_and(|style| style.overflow_y() != crate::css::css_enums::overflow::VISIBLE)
         {
             let padding_box =
-                crate::painting::paintable_geometry::first_fragment_padding_box_rect(rows, containing_block);
-            bottom = bottom.min(padding_box.bottom());
+                crate::painting::paintable_geometry::page_first_fragment_padding_box_rect(rows, containing_block);
+            bottom = bottom.min(padding_box.on_page().bottom());
         }
         ancestor = rows.node_containing_block_if_live(containing_block);
     }
@@ -2351,11 +2351,11 @@ pub extern "C" fn render_state_size_of_content(
         // NB: The content's height is that of the document element's margin box, and of what overflows it, which is in
         //     the coordinates of the document as well. The viewport is not part of it, so that a page whose content
         //     shrinks asks for less.
-        let border_box = crate::painting::paintable_geometry::first_fragment_border_box_rect(rows, root);
+        let border_box = crate::painting::paintable_geometry::page_first_fragment_border_box_rect(rows, root);
         let (margin, _, _) = crate::painting::paintable_geometry::unbroken_box_model(rows, root);
-        let mut bottom = border_box.bottom() + margin.bottom;
-        if let Some(overflow) = crate::painting::paintable_geometry::scrollable_overflow_rect(rows, root) {
-            bottom = bottom.max(overflow.bottom());
+        let mut bottom = border_box.on_page().bottom() + margin.bottom;
+        if let Some(overflow) = crate::painting::paintable_geometry::page_scrollable_overflow_rect(rows, root) {
+            bottom = bottom.max(overflow.on_page().bottom());
         }
 
         // The overflow leaves out some absolutely positioned boxes, so the content reaches at least as far down as their

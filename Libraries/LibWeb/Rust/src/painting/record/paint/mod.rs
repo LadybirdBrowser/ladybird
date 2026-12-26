@@ -253,10 +253,8 @@ pub(crate) fn paint_base_with<O: Observer>(
         } else {
             paint_background(recorder, paintable);
             if facts.has_box_shadow {
-                let border_box_rect =
-                    crate::painting::paintable_geometry::absolute_border_box_rect(recorder.source, paintable);
-                let padding_box_rect =
-                    crate::painting::paintable_geometry::absolute_padding_box_rect(recorder.source, paintable);
+                let border_box_rect = recorder.border_box_rect(paintable);
+                let padding_box_rect = recorder.padding_box_rect(paintable);
                 let border_radii = recorder.border_radii(paintable);
                 shadow::paint_box_shadow(recorder, paintable, border_box_rect, padding_box_rect, border_radii);
             }
@@ -375,7 +373,8 @@ fn paint_background_of_fragments<O: Observer>(
             );
         }
         if facts.has_box_shadow {
-            let padding_box_rect = paintable_geometry::absolute_fragment_padding_box_rect(source, paintable, index);
+            let padding_box_rect = paintable_geometry::page_fragment_padding_box_rect(source, paintable, index)
+                .in_space(recorder.space_inside(paintable));
             shadow::paint_box_shadow(recorder, paintable, border_box_rect, padding_box_rect, border_radii);
         }
     }
@@ -404,9 +403,6 @@ pub(crate) fn paint_backdrop_filter<O: Observer>(
     }
     let region = recorder
         .converter
-        .rounded_device_rect(crate::painting::paintable_geometry::absolute_border_box_rect(
-            recorder.source,
-            paintable,
-        ));
+        .rounded_device_rect(recorder.border_box_rect(paintable));
     recorder.recorder.backdrop_filter_region(region);
 }

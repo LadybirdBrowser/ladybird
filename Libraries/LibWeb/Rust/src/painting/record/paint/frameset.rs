@@ -10,7 +10,6 @@ use crate::layout::frameset_formatting_context::frameset_track_sizes;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::paint_read::PaintRead;
-use crate::painting::paintable_geometry::absolute_rect;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::trace::Observer;
 use libgfx_rust::Color;
@@ -35,7 +34,7 @@ pub(crate) fn paint_frameset_borders<O: Observer>(recorder: &mut PaintRecorder<'
         Color::from_rgba(red, green, blue, alpha)
     };
     let thickness = CssPixels::from_integer(i64::from(layout.border_thickness));
-    let frameset_rect = absolute_rect(recorder.source, paintable);
+    let frameset_rect = recorder.content_box_rect(paintable);
 
     let sized_cols = frameset_track_sizes(&layout.columns, frameset_rect.width, layout.border_thickness);
     let mut x = frameset_rect.x;

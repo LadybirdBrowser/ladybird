@@ -13,6 +13,7 @@ use crate::css::style_value::{BorderRadiusRectPayload, PositionPayload, RadialSi
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::border_radii::{BorderRadii, normalize_border_radii_data};
 use crate::painting::paint_read::PaintRead;
+use crate::painting::space::{PageRect, Space};
 use crate::painting::{paintable_geometry, style_queries};
 use libgfx_rust::path::Path;
 use libgfx_rust::{FloatPoint, FloatSize, WindingRule};
@@ -901,13 +902,8 @@ fn device_path_from_local_path(path: Path, reference_box: CssPixelRect, pixel_ra
 // https://drafts.csswg.org/css-masking-1/#the-clip-path
 // For SVG elements without associated CSS layout box, the used value for content-box and padding-box is fill-box and
 // for border-box and margin-box is stroke-box.
-/// The reference box `geometry_box` names for an SVG element laid out by SVG, in absolute coordinates, or `None` for
-/// any other box.
-fn svg_element_reference_box(
-    layout_arena: &impl PaintRead,
-    slot: NodeSlotId,
-    geometry_box: u16,
-) -> Option<CssPixelRect> {
+/// The reference box `geometry_box` names for an SVG element laid out by SVG, or `None` for any other box.
+fn svg_element_reference_box(layout_arena: &impl PaintRead, slot: NodeSlotId, geometry_box: u16) -> Option<PageRect> {
     use crate::css::css_enums::transform_box;
     if !layout_arena
         .node_kind_if_live(slot)
@@ -922,14 +918,14 @@ fn svg_element_reference_box(
         _ => transform_box::STROKE_BOX,
     };
     // NB: The content box of an SVG element's box is its stroke bounding box, so that maps the element's user units
-    //     into absolute coordinates.
-    let content_box = paintable_geometry::absolute_rect(layout_arena, slot);
+    //     into the coordinates it is laid out in.
+    let content_box = paintable_geometry::page_rect(layout_arena, slot).on_page();
     let stroke_bounding_box =
         crate::layout::svg_formatting_context::css_pixel_rect_of(svg_geometry.stroke_bounding_box);
-    Some(svg_geometry.transform_reference_box(svg_box).translated(
+    Some(PageRect::new(svg_geometry.transform_reference_box(svg_box).translated(
         content_box.x - stroke_bounding_box.x,
         content_box.y - stroke_bounding_box.y,
-    ))
+    )))
 }
 
 fn used_geometry_box(geometry_box: u16) -> u16 {
@@ -946,7 +942,7 @@ fn used_geometry_box(geometry_box: u16) -> u16 {
 // max(border-radius + margin, 0). The margin box's corners are outset-adjusted given the element's border box,
 // border-radius, and the margin.
 pub(crate) fn margin_box_border_radii(
-    border_box: CssPixelRect,
+    border_box: CssPixelSize,
     radii: BorderRadii,
     [top, right, bottom, left]: [CssPixels; 4],
 ) -> BorderRadii {
@@ -1001,7 +997,7 @@ pub(crate) fn margin_box_border_radii(
 // https://github.com/w3c/csswg-drafts/issues/6383
 // AD-HOC: The CSSWG resolved that clip-path follows box-decoration-break like backgrounds. Engines don't implement
 // that rule, so use the first fragment for both slice and clone.
-fn first_inline_border_box(arena: &impl PaintRead, slot: NodeSlotId) -> Option<CssPixelRect> {
+fn first_inline_border_box(arena: &impl PaintRead, slot: NodeSlotId) -> Option<PageRect> {
     if !crate::painting::node_painting::is_fragmented_inline(arena, slot) {
         return None;
     }
@@ -1012,8 +1008,8 @@ fn first_inline_border_box(arena: &impl PaintRead, slot: NodeSlotId) -> Option<C
         .iter()
         .map(|&index| &side.inline_box_pieces()[index as usize])
         .find(|piece| !piece.is_geometry_only_placeholder)?;
-    let origin = paintable_geometry::absolute_line_root_position(arena, root, piece.line_index as usize);
-    Some(CssPixelRect::from(piece.border_box_rect).translated_by(origin))
+    let origin = paintable_geometry::page_line_root_position(arena, root, piece.line_index as usize);
+    Some(origin.place(piece.border_box_rect.into()))
 }
 
 // https://drafts.fxtf.org/css-masking-1/#the-clip-path
@@ -1025,7 +1021,7 @@ fn geometry_box_path(
     style: crate::css::computed_value_views::ComputedValuesView<'_>,
     geometry_box: u16,
     reference_box: CssPixelRect,
-    inline_border_box: Option<CssPixelRect>,
+    inline_border_box: Option<PageRect>,
 ) -> Path {
     let border = [
         style.border_top_width(),
@@ -1036,8 +1032,8 @@ fn geometry_box_path(
     let radii = match inline_border_box {
         Some(rect) => super::node_values::piece_border_radii_data(
             style,
-            rect.width,
-            rect.height,
+            rect.width(),
+            rect.height(),
             crate::painting::record::paint::border::ALL_PIECE_EDGES,
         ),
         None => super::node_values::border_radii_data(style, layout_arena, slot),
@@ -1055,9 +1051,9 @@ fn geometry_box_path(
         }
         keyword::MARGIN_BOX => {
             let border_box =
-                inline_border_box.unwrap_or_else(|| paintable_geometry::absolute_border_box_rect(layout_arena, slot));
+                inline_border_box.unwrap_or_else(|| paintable_geometry::page_border_box_rect(layout_arena, slot));
             margin_box_border_radii(
-                border_box,
+                border_box.size(),
                 radii,
                 crate::painting::border_shape::margin_box_outsets(layout_arena, slot, style),
             )
@@ -1073,9 +1069,11 @@ fn geometry_box_path(
     )
 }
 
+/// The basic shape or the lone SVG shape that the box in `slot` is clipped to, in `space`.
 pub(crate) fn compute_basic_shape_clip_path_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     pixel_ratio: f64,
 ) -> Option<(Path, libgfx_rust::IntRect, WindingRule)> {
     let node = slot;
@@ -1083,7 +1081,7 @@ pub(crate) fn compute_basic_shape_clip_path_data(
     let clip_path = style_queries::handle_value(&style.mask().clip_path)?;
     if let StyleValueData::Url { .. } = clip_path {
         let (path, winding_rule) = crate::painting::svg_masking::css_box_clip_path_of_lone_shape(layout_arena, slot)?;
-        let border_box = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+        let border_box = paintable_geometry::page_border_box_rect(layout_arena, slot).in_space(space);
         let device_path = device_path_from_local_path(path, border_box, pixel_ratio);
         let device_bounding_rect =
             libgfx_rust::enclosing_int_rect(libgfx_rust::FloatRect::from_array(device_path.bounding_box()));
@@ -1106,9 +1104,11 @@ pub(crate) fn compute_basic_shape_clip_path_data(
     let specified_geometry_box = geometry_box.unwrap_or(keyword::BORDER_BOX);
     let geometry_box = used_geometry_box(specified_geometry_box);
     let inline_border_box = first_inline_border_box(layout_arena, slot);
-    let masking_area = svg_element_reference_box(layout_arena, slot, specified_geometry_box).unwrap_or_else(|| {
-        crate::painting::border_shape::reference_box(layout_arena, slot, style, geometry_box, inline_border_box)
-    });
+    let masking_area = svg_element_reference_box(layout_arena, slot, specified_geometry_box)
+        .unwrap_or_else(|| {
+            crate::painting::border_shape::reference_box(layout_arena, slot, style, geometry_box, inline_border_box)
+        })
+        .in_space(space);
     let (device_path, resolved_fill_rule) = match shape {
         Some(shape) => basic_shape_device_path(shape, masking_area, pixel_ratio),
         None => (

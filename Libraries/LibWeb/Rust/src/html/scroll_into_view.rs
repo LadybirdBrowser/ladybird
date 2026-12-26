@@ -29,6 +29,7 @@ use crate::painting::ffi::{
     render_state_translations_snap_to_device_pixels,
 };
 use crate::painting::paint_read::PaintRead;
+use crate::painting::space::PageRect;
 use crate::painting::style_queries::is_fixed_position;
 use crate::painting::viewport_mapping::ViewportSpace;
 use crate::stage::MainThread;
@@ -479,11 +480,11 @@ fn scroll_snapport_rect(scroll_box: ScrollBox<'_>, scrollport: CssPixelRect) -> 
     layout_row_scroll_snapport_rect(scroll_box.host(), scroll_box.slot, scrollport)
 }
 
-/// `rect`, in the space the box is painted in, in the coordinates of the layout viewport.
+/// `rect`, of what the box paints, in the coordinates of the layout viewport.
 fn rect_to_viewport(
     main_thread: &MainThread<'_>,
     scroll_box: ScrollBox<'_>,
-    rect: CssPixelRect,
+    rect: PageRect,
     document: NodeRef,
 ) -> CssPixelRect {
     if !scroll_box.has_committed_box() {
@@ -547,20 +548,16 @@ fn determine_the_scroll_into_view_position(
         (scrolling_box_rect, add(current_scroll_position, visual_viewport_offset))
     } else if let Some(layout_node) = scrolling_box_layout_node.filter(|layout_node| layout_node.has_committed_box()) {
         let current_scroll_position = presented_scroll_offset(layout_node, scroll_offset(layout_node), document);
-        let padding_box = layout_node.absolute_padding_box_rect();
+        let padding_box = layout_node.page_padding_box_rect();
         let scrolling_box_rect = rect_to_viewport(
             main_thread,
             layout_node,
-            scroll_snapport_rect(layout_node, padding_box),
+            padding_box.map(|padding_box| scroll_snapport_rect(layout_node, padding_box)),
             document,
         );
         if scroll_mode == ScrollIntoViewMode::IfNeeded {
-            visible_scrollport_rect = rect_to_viewport(
-                main_thread,
-                layout_node,
-                layout_node.absolute_padding_box_rect(),
-                document,
-            );
+            visible_scrollport_rect =
+                rect_to_viewport(main_thread, layout_node, layout_node.page_padding_box_rect(), document);
         }
         (scrolling_box_rect, current_scroll_position)
     } else {
@@ -725,7 +722,7 @@ impl ScrollATargetIntoView<'_, '_> {
             let scrollport_rect = rect_to_viewport(
                 &self.main_thread,
                 layout_node,
-                layout_node.absolute_padding_box_rect(),
+                layout_node.page_padding_box_rect(),
                 document,
             );
             let visible_rect = self.target_bounding_border_box.intersected(scrollport_rect);

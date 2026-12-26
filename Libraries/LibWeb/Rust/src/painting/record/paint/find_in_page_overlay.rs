@@ -337,7 +337,9 @@ pub(crate) fn record_find_in_page_overlay<O: Observer>(recorder: &mut PaintRecor
         if !has_dim_effect {
             return true;
         }
-        let rect = converter.enclosing_device_rect(text_fragment::absolute_rect(recorder.source, fragment));
+        let rect = converter.enclosing_device_rect(
+            text_fragment::page_rect(recorder.source, fragment).in_space(recorder.space_inside(block)),
+        );
         group_of(&mut groups, &mut index_of_group, context, None, rect)
             .fragments
             .push((block, index));

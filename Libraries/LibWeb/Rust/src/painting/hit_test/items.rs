@@ -12,7 +12,6 @@ use crate::css::css_enums;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::{DomPaintFact, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
-use crate::painting::display_list::commands::ContextRef;
 use crate::painting::fragment_ownership;
 use crate::painting::node_painting;
 use crate::painting::paint_read::{PaintRead, PaintRow};
@@ -180,7 +179,7 @@ pub(crate) trait HitTestItemSink {
 
     /// Whether an item of this kind over this rect is worth building. The item of a text fragment resolves a font
     /// and measures the fragment, which a sink that only wants what lies under a point can save.
-    fn wants(&mut self, _kind: HitTestItemKind, _rect: CssPixelRect, _context: ContextRef) -> bool {
+    fn wants(&mut self, _kind: HitTestItemKind, _rect: PageRect, _context: PlacedContext) -> bool {
         true
     }
 
@@ -188,12 +187,7 @@ pub(crate) trait HitTestItemSink {
         false
     }
 
-    fn misses_line(
-        &mut self,
-        _line_root: NodeSlotId,
-        _line_index: u32,
-        _line_root_absolute_content_origin: CssPixelPoint,
-    ) -> bool {
+    fn misses_line(&mut self, _line_root: NodeSlotId, _line_index: u32, _line_root_content_origin: PagePoint) -> bool {
         false
     }
 
@@ -270,7 +264,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
             if display.is_table_column() || display.is_table_column_group() {
                 return;
             }
-            let context = self.rows.paintable_data(paintable).accumulated_visual_context;
+            let context = PlacedContext::of_box(self.rows, paintable);
             for (rect, radii) in
                 crate::painting::border_radii::border_boxes_and_radii_of_fragments(self.rows, paintable)
             {
@@ -279,7 +273,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
             return;
         }
         let facts = self.sink.hit_test_facts(paintable);
-        let context = self.rows.paintable_data(paintable).accumulated_visual_context;
+        let context = PlacedContext::of_box(self.rows, paintable);
         if facts.has_resizer {
             self.append_chrome_widget(paintable, CHROME_WIDGET_RESIZE_HANDLE, context);
         }
@@ -302,16 +296,13 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
             }
             return;
         }
-        let context = self
-            .rows
-            .paintable_data(paintable)
-            .accumulated_visual_context_for_descendants;
+        let context = PlacedContext::of_descendants_of(self.rows, paintable);
         // Fragments inside self-painting inline boxes are recorded during that box's paint.
         let filter = fragment_ownership::effective_filter(self.rows, paintable);
         let line_root_positions = self
             .sink
             .rejects_text_fragments_placed_at_their_line_root_before_building_them()
-            .then(|| paintable_geometry::LineRootPositions::new(self.rows, paintable));
+            .then(|| paintable_geometry::LineRootPagePositions::new(self.rows, paintable));
         let side = self.rows.committed_side_data(paintable);
         let mut last_line_missed: Option<(u32, bool)> = None;
         filter.for_each_owned_fragment_index(fragment_count, |index| {
@@ -333,7 +324,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
                     return;
                 }
                 let rect_placed_at_its_line_root =
-                    text_fragment::rect_in_containing_block(fragment).translated_by(line_root_origin);
+                    line_root_origin.place(text_fragment::rect_in_containing_block(fragment));
                 if !self
                     .sink
                     .wants(HitTestItemKind::TextFragment, rect_placed_at_its_line_root, context)
@@ -372,10 +363,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
             let Some(root) = self.inline_root(paintable) else {
                 return;
             };
-            let context = self
-                .rows
-                .paintable_data(paintable)
-                .accumulated_visual_context_for_descendants;
+            let context = PlacedContext::of_descendants_of(self.rows, paintable);
             let fragment_count = self.rows.committed_side_data(root).fragments().len();
             let filter = fragment_ownership::effective_filter(self.rows, paintable);
             // Hit-test precedence follows paint order: this box's own text loses to the box itself
@@ -441,9 +429,9 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         let Some(root) = self.inline_root(paintable) else {
             return;
         };
-        let root_positions = paintable_geometry::LineRootPositions::new(self.rows, root);
+        let root_positions = paintable_geometry::LineRootPagePositions::new(self.rows, root);
         let layout_arena = self.rows;
-        let context = self.rows.paintable_data(paintable).accumulated_visual_context;
+        let context = PlacedContext::of_box(self.rows, paintable);
         let side = layout_arena.committed_side_data(root);
         for piece_index in side.inline_box_piece_indices(paintable) {
             let piece = &side.inline_box_pieces()[*piece_index as usize];
@@ -451,7 +439,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
                 continue;
             }
             let root_position = root_positions.of_line(side.lines(), piece.line_index as usize);
-            let rect = CssPixelRect::from(piece.border_box_rect).translated_by(root_position);
+            let rect = root_position.place(piece.border_box_rect.into());
             let radii = crate::painting::border_radii::piece_border_radii(self.rows, paintable, piece);
             self.append_box(paintable, rect, context, radii);
         }
@@ -507,16 +495,16 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         let y1 = y.floor() as i32;
         let x2 = (x + width).floor() as i32 + 1;
         let y2 = (y + height).floor() as i32 + 1;
-        let bounding_box = CssPixelRect::new(
+        let bounding_box = PageRect::new(CssPixelRect::new(
             CssPixels::from_integer(i64::from(x1)),
             CssPixels::from_integer(i64::from(y1)),
             CssPixels::from_integer(i64::from(x2 - x1)),
             CssPixels::from_integer(i64::from(y2 - y1)),
-        );
+        ));
         if bounding_box.is_empty() {
             return;
         }
-        let context = self.rows.paintable_data(paintable).accumulated_visual_context;
+        let context = PlacedContext::of_box(self.rows, paintable);
         if !self.sink.wants(HitTestItemKind::SvgPath, bounding_box, context) {
             return;
         }
@@ -584,13 +572,13 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
     //     fixed-point unit past them.
     fn append_svg_bounding_box(&mut self, paintable: NodeSlotId) {
         let one_unit = CssPixels::from_raw(1);
-        let rect = paintable_geometry::absolute_rect(self.rows, paintable).inflated(
+        let rect = paintable_geometry::page_rect(self.rows, paintable).inflated(
             CssPixels::default(),
             one_unit,
             one_unit,
             CssPixels::default(),
         );
-        let context = self.rows.paintable_data(paintable).accumulated_visual_context;
+        let context = PlacedContext::of_box(self.rows, paintable);
         if !self.sink.wants(HitTestItemKind::Box, rect, context) {
             return;
         }
@@ -641,8 +629,8 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         {
             return;
         }
-        let context = self.rows.paintable_data(paintable).accumulated_visual_context;
-        for rect in paintable_geometry::absolute_border_box_rects_of_fragments(self.rows, paintable) {
+        let context = PlacedContext::of_box(self.rows, paintable);
+        for rect in paintable_geometry::page_border_box_rects_of_fragments(self.rows, paintable) {
             self.append_empty_editable(paintable, rect, context);
         }
     }
@@ -691,8 +679,8 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
     fn append_box(
         &mut self,
         paintable_box: NodeSlotId,
-        rect: CssPixelRect,
-        context: ContextRef,
+        rect: PageRect,
+        context: PlacedContext,
         border_radii: BorderRadii,
     ) {
         if !self.sink.wants(HitTestItemKind::Box, rect, context) {
@@ -706,14 +694,14 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         self.sink.append(item);
     }
 
-    fn base_hit_test_item(&self, kind: HitTestItemKind, target: NodeSlotId, context: ContextRef) -> HitTestItem {
+    fn base_hit_test_item(&self, kind: HitTestItemKind, target: NodeSlotId, context: PlacedContext) -> HitTestItem {
         HitTestItem {
             kind,
             paintable: target,
             hit_node: target,
             chrome_widget_kind: CHROME_WIDGET_NONE,
             text_fragment_index: None,
-            rect: CssPixelRect::default(),
+            rect: PageRect::default(),
             context,
             border_radii: BorderRadii::default(),
             path: None,
@@ -723,10 +711,10 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         }
     }
 
-    fn append_text_fragment(&mut self, owner: NodeSlotId, fragment_index: u32, context: ContextRef) {
+    fn append_text_fragment(&mut self, owner: NodeSlotId, fragment_index: u32, context: PlacedContext) {
         let fragment = self.fragment(owner, fragment_index as usize);
         let layout_arena = self.rows;
-        let rect = text_fragment::absolute_rect(layout_arena, &fragment);
+        let rect = text_fragment::page_rect(layout_arena, &fragment);
         if !self.sink.wants(HitTestItemKind::TextFragment, rect, context) {
             return;
         }
@@ -742,7 +730,7 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         self.sink.append(item);
     }
 
-    fn append_empty_editable(&mut self, paintable: NodeSlotId, rect: CssPixelRect, context: ContextRef) {
+    fn append_empty_editable(&mut self, paintable: NodeSlotId, rect: PageRect, context: PlacedContext) {
         if !self.sink.wants(HitTestItemKind::EmptyEditable, rect, context) {
             return;
         }
@@ -753,10 +741,10 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
         self.sink.append(item);
     }
 
-    fn append_chrome_widget(&mut self, paintable: NodeSlotId, chrome_widget_kind: u8, context: ContextRef) {
+    fn append_chrome_widget(&mut self, paintable: NodeSlotId, chrome_widget_kind: u8, context: PlacedContext) {
         if !self
             .sink
-            .wants(HitTestItemKind::ChromeWidget, CssPixelRect::default(), context)
+            .wants(HitTestItemKind::ChromeWidget, PageRect::default(), context)
         {
             return;
         }

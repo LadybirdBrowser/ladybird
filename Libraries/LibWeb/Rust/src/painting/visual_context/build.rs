@@ -12,6 +12,7 @@ use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::PaintableRowsRead;
+use crate::painting::space::{Space, SpacesOfBox};
 use libgfx_rust::CornerRadii;
 use libgfx_rust::{
     AffineTransform, CompositingAndBlendingOperator, FloatPoint, IntRect, WindingRule, affine_to_matrix,
@@ -20,14 +21,17 @@ use libgfx_rust::{
 
 // Content below a viewport node records in the viewport's user units scaled by the device pixel
 // ratio, mirroring how ordinary content records in CSS pixels scaled by it; the node folds the
-// viewport box's position in its own recorded space together with the viewBox transform.
+// viewport box's position in `space`, which the box paints in, together with the viewBox transform.
 pub(crate) fn compute_svg_viewport_transform_data(
     layout_arena: &impl PaintRead,
     slot: NodeSlotId,
+    space: Space,
     viewbox_transform: AffineTransform,
     pixel_ratio: f64,
 ) -> TransformData {
-    let location = paintable_geometry::absolute_rect(layout_arena, slot).location();
+    let location = paintable_geometry::page_rect(layout_arena, slot)
+        .location()
+        .in_space(space);
     let matrix = translated_then_multiplied(
         FloatPoint {
             x: location.x.to_float(),
@@ -127,6 +131,7 @@ impl BoxFacts {
         Self::gather(
             layout_arena,
             slot,
+            SpacesOfBox::ON_PAGE,
             pixel_ratio,
             force_dark,
             NodeSlotId::INVALID,
@@ -139,6 +144,7 @@ impl BoxFacts {
     pub(super) fn gather(
         layout_arena: &impl PaintRead,
         slot: NodeSlotId,
+        spaces: SpacesOfBox,
         pixel_ratio: f64,
         force_dark: bool,
         default_scroll_shift_anchor: NodeSlotId,
@@ -167,15 +173,17 @@ impl BoxFacts {
             default_scroll_shift_anchor,
         };
         if let Some((transform, transform_is_invertible)) =
-            super::node_values::compute_transform(layout_arena, slot, pixel_ratio)
+            super::node_values::compute_transform(layout_arena, slot, spaces.inside, pixel_ratio)
         {
             facts.transform = Some(transform);
             facts.transform_is_invertible = transform_is_invertible;
         }
-        facts.perspective = super::node_values::compute_perspective_data(layout_arena, slot, pixel_ratio);
+        facts.perspective =
+            super::node_values::compute_perspective_data(layout_arena, slot, spaces.inside, pixel_ratio);
         let effects = super::node_values::resolve_effects_data(
             layout_arena,
             slot,
+            spaces.inside,
             pixel_ratio,
             force_dark,
             establishes_stacking_context,
@@ -190,30 +198,33 @@ impl BoxFacts {
             crate::painting::style_queries::establishes_positioning_containing_blocks(layout_arena, node);
         facts.establishes_absolute_containing_block = establishes_absolute;
         facts.establishes_fixed_containing_block = establishes_fixed;
-        facts.clip_path = super::basic_shapes::compute_basic_shape_clip_path_data(layout_arena, slot, pixel_ratio)
-            .map(|(path, bounding_rect, fill_rule)| (std::sync::Arc::new(path), bounding_rect, fill_rule));
+        facts.clip_path =
+            super::basic_shapes::compute_basic_shape_clip_path_data(layout_arena, slot, spaces.inside, pixel_ratio)
+                .map(|(path, bounding_rect, fill_rule)| (std::sync::Arc::new(path), bounding_rect, fill_rule));
         let converter = crate::painting::display_list::device_pixels::DevicePixelConverter::new(pixel_ratio);
         let masks_backdrop = facts
             .effects
             .as_ref()
             .is_some_and(|effects| effects.backdrop_filter.is_some());
-        facts.mask_layers = super::node_values::mask_layer_presence(layout_arena, slot, establishes_stacking_context)
-            .into_iter()
-            .map(|layer| MaskData {
-                rect: converter.enclosing_device_rect(layer.area),
-                kind: layer.kind,
-                origin: layer.origin,
-                masks_backdrop,
-            })
-            .collect();
-        facts.css_clip = super::node_values::compute_css_clip_data(layout_arena, slot, pixel_ratio);
+        facts.mask_layers =
+            super::node_values::mask_layer_presence(layout_arena, slot, spaces.inside, establishes_stacking_context)
+                .into_iter()
+                .map(|layer| MaskData {
+                    rect: converter.enclosing_device_rect(layer.area),
+                    kind: layer.kind,
+                    origin: layer.origin,
+                    masks_backdrop,
+                })
+                .collect();
+        facts.css_clip = super::node_values::compute_css_clip_data(layout_arena, slot, spaces.inside, pixel_ratio);
         facts.clip_decided_by_parent = layout_arena
             .with_committed_fragment_link(slot, |link| {
                 link.and_then(|link| link.placement.clip_decided_by_parent())
             })
             .map(|clip_relative_to_border_box| {
                 let border_box =
-                    crate::painting::paintable_geometry::first_fragment_border_box_rect(layout_arena, slot);
+                    crate::painting::paintable_geometry::page_first_fragment_border_box_rect(layout_arena, slot)
+                        .in_space(spaces.around);
                 let converter = crate::painting::display_list::device_pixels::DevicePixelConverter::new(pixel_ratio);
                 ClipData {
                     rect: converter
@@ -225,7 +236,7 @@ impl BoxFacts {
             });
         facts.may_have_clip = super::node_values::may_have_clip(layout_arena, slot);
         facts.overflow_clip = if facts.may_have_clip {
-            super::node_values::compute_clip_data(layout_arena, slot, pixel_ratio)
+            super::node_values::compute_clip_data(layout_arena, slot, spaces.inside, pixel_ratio)
         } else {
             None
         };
@@ -236,7 +247,7 @@ impl BoxFacts {
         if let Some(overflow_clip) = &mut facts.overflow_clip
             && super::node_values::overflow_clips_both_axes(layout_arena, slot)
             && let Some(border_shape) =
-                crate::painting::border_shape::BorderShape::for_paintable(layout_arena, slot, &converter)
+                crate::painting::border_shape::BorderShape::for_paintable(layout_arena, slot, spaces.inside, &converter)
         {
             let (path, fill_rule) = border_shape.into_overflow_clip_path();
             facts.overflow_clip_contour = Some(ClipPathData {
@@ -249,7 +260,8 @@ impl BoxFacts {
             && overflow_clip.corner_radii.has_any_radius()
             && let Some(style) = layout_arena.node_style_if_live(slot)
         {
-            let border_box = crate::painting::paintable_geometry::absolute_border_box_rect(layout_arena, slot);
+            let border_box =
+                crate::painting::paintable_geometry::page_border_box_rect(layout_arena, slot).in_space(spaces.inside);
             let border_box_rect = converter.rounded_device_rect(border_box).to_float();
             let border_radii = super::node_values::border_radii_data(style, layout_arena, slot).as_corners(&converter);
             let shapes = crate::painting::corner_shape::CornerShapes::of(style);

@@ -5,7 +5,7 @@
  */
 
 use crate::css::css_enums;
-use crate::css::css_pixels::{CssPixelFraction, CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelFraction, CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
 use crate::painting::display_list::commands::VISUAL_VIEWPORT_NODE_INDEX;
@@ -15,6 +15,7 @@ use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_data::PaintableFlag;
 use crate::painting::paintable_geometry;
 use crate::painting::record::RecordingInputs;
+use crate::painting::space::{PagePoint, PageRect, Space};
 use crate::painting::style_queries;
 use libgfx_rust::Color;
 
@@ -41,10 +42,10 @@ impl PhysicalAxes {
     }
 }
 
-fn primary_size(rect: CssPixelRect, direction: ScrollDirection) -> CssPixels {
+fn primary_size(size: CssPixelSize, direction: ScrollDirection) -> CssPixels {
     match direction {
-        ScrollDirection::Horizontal => rect.width,
-        ScrollDirection::Vertical => rect.height,
+        ScrollDirection::Horizontal => size.width,
+        ScrollDirection::Vertical => size.height,
     }
 }
 
@@ -207,18 +208,18 @@ pub(crate) fn wheel_scrollable_axes(arena: &impl PaintRead, slot: NodeSlotId) ->
         return axes;
     }
 
-    let Some(scrollable_overflow) = paintable_geometry::scrollable_overflow_rect(arena, slot) else {
+    let Some(scrollable_overflow) = paintable_geometry::page_scrollable_overflow_rect(arena, slot) else {
         return PhysicalAxes::default();
     };
-    let scrollport = paintable_geometry::absolute_padding_box_rect(arena, slot);
-    axes.horizontal &= scrollable_overflow.width > scrollport.width;
-    axes.vertical &= scrollable_overflow.height > scrollport.height;
+    let scrollport = paintable_geometry::page_padding_box_rect(arena, slot);
+    axes.horizontal &= scrollable_overflow.width() > scrollport.width();
+    axes.vertical &= scrollable_overflow.height() > scrollport.height();
     axes
 }
 
 pub(crate) fn scroll_offset_bounds(arena: &impl PaintRead, slot: NodeSlotId) -> Option<(CssPixelPoint, CssPixelPoint)> {
-    let overflow = paintable_geometry::scrollable_overflow_rect(arena, slot)?;
-    let scrollport = paintable_geometry::absolute_padding_box_rect(arena, slot);
+    let overflow = paintable_geometry::page_scrollable_overflow_rect(arena, slot)?.on_page();
+    let scrollport = paintable_geometry::page_padding_box_rect(arena, slot).on_page();
     let zero = CssPixels::from_raw(0);
     let minimum = CssPixelPoint::new(
         (overflow.left() - scrollport.left()).min(zero),
@@ -271,30 +272,30 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
         wheel_scrollable_axes(self.arena, slot)
     }
 
-    pub(crate) fn absolute_resizer_rect(&self, slot: NodeSlotId) -> Option<CssPixelRect> {
+    pub(crate) fn page_resizer_rect(&self, slot: NodeSlotId) -> Option<PageRect> {
         if !has_resizer(self.arena, slot) {
             return None;
         }
-        let padding_rect = paintable_geometry::absolute_padding_box_rect(self.arena, slot);
+        let padding_rect = paintable_geometry::page_padding_box_rect(self.arena, slot).on_page();
         let gripper_size = self.metrics.resize_gripper_size;
         let x = if is_chrome_mirrored(self.arena, slot) {
             padding_rect.x
         } else {
             padding_rect.right() - gripper_size
         };
-        Some(CssPixelRect::new(
+        Some(PageRect::new(CssPixelRect::new(
             x,
             padding_rect.bottom() - gripper_size,
             gripper_size,
             gripper_size,
-        ))
+        )))
     }
 
-    pub(crate) fn resizer_contains(&self, slot: NodeSlotId, point: CssPixelPoint) -> bool {
+    pub(crate) fn resizer_contains(&self, slot: NodeSlotId, point: PagePoint) -> bool {
         if !self.arena.paintable_row_is_populated(slot) {
             return false;
         }
-        let Some(mut rect) = self.absolute_resizer_rect(slot) else {
+        let Some(mut rect) = self.page_resizer_rect(slot).map(PageRect::on_page) else {
             return false;
         };
         let border = paintable_geometry::committed_border(self.arena, slot);
@@ -305,7 +306,7 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
             rect.width += border.right;
         }
         rect.height += border.bottom;
-        rect.contains_point(point)
+        rect.contains_point(point.on_page())
     }
 
     fn available_scrollbar_length(&self, slot: NodeSlotId, direction: ScrollDirection) -> CssPixels {
@@ -313,7 +314,7 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
             return CssPixels::from_raw(0);
         }
         let mut length = primary_size(
-            paintable_geometry::absolute_padding_box_rect(self.arena, slot),
+            paintable_geometry::page_padding_box_rect(self.arena, slot).size(),
             direction,
         );
         let axes = self.wheel_scrollable_axes(slot);
@@ -329,12 +330,12 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
         length
     }
 
-    pub(crate) fn absolute_scrollbar_rect(
+    pub(crate) fn page_scrollbar_rect(
         &self,
         slot: NodeSlotId,
         direction: ScrollDirection,
         with_gutter: bool,
-    ) -> Option<CssPixelRect> {
+    ) -> Option<PageRect> {
         if !self.arena.paintable_row_is_populated(slot) {
             return None;
         }
@@ -356,7 +357,7 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
             metrics.scroll_thumb_thickness_thin + metrics.scroll_thumb_padding_thin
         };
         let zero = CssPixels::from_raw(0);
-        let mut rect = paintable_geometry::absolute_padding_box_rect(self.arena, slot);
+        let mut rect = paintable_geometry::page_padding_box_rect(self.arena, slot).on_page();
         match direction {
             ScrollDirection::Horizontal => {
                 if !adjusting_for_resizer && axes.vertical {
@@ -383,14 +384,16 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
                 rect.width = rect_thickness;
             }
         }
-        Some(rect)
+        Some(PageRect::new(rect))
     }
 
+    /// The parts of a scrollbar of the box in `slot`, in `space`.
     pub(crate) fn compute_scrollbar_data(
         &self,
         slot: NodeSlotId,
         direction: ScrollDirection,
         enlarged: bool,
+        space: Space,
     ) -> Option<ScrollbarData> {
         let arena = self.arena;
         let metrics = self.metrics;
@@ -414,11 +417,14 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
         {
             return None;
         }
-        let overflow_length = primary_size(paintable_geometry::scrollable_overflow_rect(arena, slot)?, direction);
+        let overflow_length = primary_size(
+            paintable_geometry::page_scrollable_overflow_rect(arena, slot)?.size(),
+            direction,
+        );
         if overflow_length == CssPixels::from_raw(0) {
             return None;
         }
-        let scrollbar_rect = self.absolute_scrollbar_rect(slot, direction, enlarged)?;
+        let scrollbar_rect = self.page_scrollbar_rect(slot, direction, enlarged)?.in_space(space);
         let (thumb_thickness, thumb_margin) = if enlarged {
             (
                 metrics.scroll_thumb_thickness,
@@ -427,8 +433,9 @@ impl<'a, Arena: PaintRead> ChromeGeometry<'a, Arena> {
         } else {
             (metrics.scroll_thumb_thickness_thin, metrics.scroll_thumb_padding_thin)
         };
-        let usable_length = (primary_size(scrollbar_rect, direction) - thumb_margin * 2).max(CssPixels::from_raw(0));
-        let scrollport_size = primary_size(paintable_geometry::absolute_padding_box_rect(arena, slot), direction);
+        let usable_length =
+            (primary_size(scrollbar_rect.size(), direction) - thumb_margin * 2).max(CssPixels::from_raw(0));
+        let scrollport_size = primary_size(paintable_geometry::page_padding_box_rect(arena, slot).size(), direction);
         let min_thumb_length = usable_length.min(metrics.scroll_thumb_min_length);
         let thumb_length = usable_length
             .mul_by_fraction(CssPixelFraction::ratio_of(scrollport_size, overflow_length))
