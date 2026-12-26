@@ -59,6 +59,7 @@ struct ChromeColors {
     QColor tab_text {};
     QColor tab_background {};
     QColor tab_background_text {};
+    QColor toolbar_button_hover { hover };
 };
 
 // The colors of menus, popovers, dialogs and the other surfaces that float over the chrome or the page.

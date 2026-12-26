@@ -161,11 +161,11 @@ protected:
         if (m_icon_motion_animation.state() == QAbstractAnimation::Running) {
             QPainter painter(this);
             if (isEnabled()) {
-                ChromeStyle::paint_control_frame(painter, *this);
+                ChromeStyle::paint_control_frame(painter, *this, ChromeStyle::ControlFrameStyle::ToolbarButton);
             } else if (m_icon_motion_is_hovered && underMouse()) {
                 painter.setRenderHint(QPainter::Antialiasing, true);
                 painter.setPen(Qt::NoPen);
-                painter.setBrush(Theme::chrome(palette()).hover);
+                painter.setBrush(Theme::chrome(*this).toolbar_button_hover);
                 painter.drawRoundedRect(QRectF(rect()), ChromeStyle::CONTROL_FRAME_RADIUS, ChromeStyle::CONTROL_FRAME_RADIUS);
                 painter.setRenderHint(QPainter::Antialiasing, false);
             }
@@ -196,7 +196,7 @@ protected:
         initStyleOption(&option);
 
         QStylePainter painter(this);
-        ChromeStyle::paint_control_frame(painter, *this);
+        ChromeStyle::paint_control_frame(painter, *this, ChromeStyle::ControlFrameStyle::ToolbarButton);
 
         painter.drawComplexControl(QStyle::CC_ToolButton, option);
     }
@@ -458,7 +458,7 @@ private:
         }
 
         QPainter painter(this);
-        ChromeStyle::paint_control_frame(painter, *this);
+        ChromeStyle::paint_control_frame(painter, *this, ChromeStyle::ControlFrameStyle::ToolbarButton);
         QIcon icon;
         if (m_morph_progress <= 0)
             icon = m_reload_action->icon();
