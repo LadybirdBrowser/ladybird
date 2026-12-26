@@ -20,9 +20,15 @@
 
 namespace Web::HTML {
 
-Navigable::Navigable(GC::Ref<Page> page)
+Navigable::Navigable(GC::Ref<Page> page, IsLocal is_local)
     : m_page(page)
 {
+    // NB: Rust reads a Navigable as the NavigablePrefix it starts with.
+    static_assert(offsetof(Navigable, m_core) == offsetof(DOM::RustFFI::NavigablePrefix, core));
+    static_assert(offsetof(Navigable, m_core) >= sizeof(GC::Cell));
+    static_assert(sizeof(Navigable) == sizeof(DOM::RustFFI::NavigablePrefix));
+
+    m_core.is_local = is_local == IsLocal::Yes;
 }
 
 Navigable::~Navigable() = default;
@@ -285,16 +291,6 @@ Vector<GC::Root<Navigable>> top_level_navigables_in_browsing_context_group(Optio
 // NB: What Rust/src/html/navigable.rs asks of C++.
 namespace Web::DOM::RustFFI {
 
-NavigableCore* web_html_navigable_core(HTML::Navigable* navigable)
-{
-    return &navigable->core();
-}
-
-bool web_html_navigable_is_local(HTML::Navigable* navigable)
-{
-    return is<HTML::LocalNavigable>(*navigable);
-}
-
 void web_html_navigable_set_has_been_destroyed(HTML::Navigable* navigable)
 {
     navigable->set_has_been_destroyed();
@@ -315,11 +311,6 @@ void web_html_inform_the_navigation_api_about_child_navigable_destruction(HTML::
     navigable->inform_the_navigation_api_about_child_navigable_destruction();
 }
 
-Node* web_html_local_navigable_active_document(HTML::LocalNavigable* navigable)
-{
-    return navigable->active_document().ptr();
-}
-
 HTML::Navigable* web_html_local_navigable_choose_a_navigable(HTML::LocalNavigable* navigable, size_t raw_name, bool no_opener, ActivateTab activate_tab)
 {
     auto name = Utf16String::from_raw(raw_name);
@@ -337,9 +328,9 @@ void web_html_remote_navigable_for_each_child_navigable(HTML::Navigable* navigab
         receive(context, child.ptr());
 }
 
-void* web_html_navigable_active_window_proxy(HTML::Navigable* navigable)
+void* web_html_remote_navigable_active_window_proxy(HTML::Navigable* navigable)
 {
-    return navigable->active_window_proxy().ptr();
+    return as<HTML::RemoteNavigable>(*navigable).active_window_proxy().ptr();
 }
 
 bool web_html_navigable_delays_the_load_event_of_its_container(HTML::Navigable* navigable)
@@ -375,9 +366,14 @@ Node* web_html_navigable_currently_focused_area_shown_by_focused_navigable(HTML:
     return navigable->currently_focused_area_shown_by_focused_navigable().ptr();
 }
 
-u32 web_html_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navigable)
+HTML::SandboxingFlagSet web_html_remote_navigable_active_document_sandboxing_flag_set(HTML::Navigable* navigable)
 {
-    return to_underlying(navigable->active_document_sandboxing_flag_set());
+    return as<HTML::RemoteNavigable>(*navigable).active_document_sandboxing_flag_set();
+}
+
+bool web_html_remote_navigable_active_document_has_cross_site_ancestor(HTML::Navigable* navigable)
+{
+    return as<HTML::RemoteNavigable>(*navigable).active_document_has_cross_site_ancestor();
 }
 
 HTML::Navigable* web_html_remote_navigable_one_permitted_sandboxed_navigator(HTML::Navigable* navigable)

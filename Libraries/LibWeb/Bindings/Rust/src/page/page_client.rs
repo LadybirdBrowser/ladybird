@@ -11,8 +11,8 @@ use libjs_rust::api::{Root, Trace, Value, Vm};
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::fullscreen::FullscreenRequestType;
 use libweb_rust::editing::spelling::SpellingError;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
-use super::fullscreen::CrossProcessId;
 use super::text_services::{self, LentRequest, LentSuggestion};
 use super::translation::{self, LentRun, LentUnit};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};

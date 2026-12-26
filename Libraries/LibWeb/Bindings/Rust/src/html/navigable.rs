@@ -21,13 +21,13 @@ use libweb_rust::html::navigable::{
     NavigableRef, NavigateParams, SourceSnapshotParams, allowed_by_sandboxing_to_navigate,
 };
 use libweb_rust::html::web_view_hints::WebViewHints;
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::global_object::CppWindow;
 use crate::dom::document::{CppDocument, document_from};
-use crate::page::fullscreen::CrossProcessId;
 
 /// The windowType that the rules for choosing a navigable return, laid out as HTML::WindowType.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,15 +40,9 @@ pub(crate) enum WindowType {
 }
 
 unsafe extern "C" {
-    fn web_html_navigable_container_document(navigable: *mut c_void) -> *mut c_void;
-    fn web_html_navigable_is_top_level_traversable(navigable: *mut c_void) -> bool;
     fn web_html_local_navigable_reload(navigable: *mut c_void);
-    fn web_html_navigable_id(navigable: *mut c_void, id: &mut CrossProcessId);
-    fn web_html_navigable_is_local(navigable: *mut c_void) -> bool;
-    fn web_html_navigable_active_window(navigable: *mut c_void) -> *mut c_void;
     fn web_html_navigable_target_name(navigable: *mut c_void) -> usize;
     fn web_html_navigable_container_name_is(navigable: *mut c_void, name: usize) -> bool;
-    fn web_html_navigable_active_document_has_cross_site_ancestor(navigable: *mut c_void) -> bool;
     /// Returns the chosen navigable, or null.
     fn web_html_navigable_choose_a_navigable(
         navigable: *mut c_void,
@@ -175,10 +169,7 @@ impl CppNavigable {
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-id
     pub(crate) fn id(&self) -> CrossProcessId {
-        let mut id = CrossProcessId::default();
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_id(self.0.as_ptr(), &mut id) };
-        id
+        self.as_navigable_ref().id()
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc, unless the navigable has been destroyed.
@@ -194,32 +185,25 @@ impl CppNavigable {
 
     /// Whether this process hosts the active document of the navigable.
     pub(crate) fn is_local(&self) -> bool {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_is_local(self.0.as_ptr()) }
+        self.as_navigable_ref().as_local().is_some()
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-window
     // NB: The navigable must be local.
     pub(crate) fn active_window(&self) -> Option<CppWindow> {
-        // SAFETY: The navigable is live, and LibWeb returns null or a live Window.
-        unsafe {
-            let window = web_html_navigable_active_window(self.0.as_ptr());
-            (!window.is_null()).then(|| CppWindow::from_raw(window))
-        }
+        let window = self.as_navigable_ref().as_local()?.active_window()?;
+        // SAFETY: The active document of the navigable keeps its WindowProxy alive, which keeps its [[Window]] alive.
+        Some(unsafe { CppWindow::from_raw(window.as_ptr()) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
     pub(crate) fn container_document(&self) -> Option<CppDocument> {
-        // SAFETY: The navigable is live, and LibWeb returns null or a live document.
-        let document = unsafe { web_html_navigable_container_document(self.0.as_ptr()) };
-        // SAFETY: The document is live.
-        (!document.is_null()).then(|| unsafe { CppDocument::from_raw(document) })
+        self.as_navigable_ref().container_document().map(document_from)
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#top-level-traversable
     pub(crate) fn is_top_level_traversable(&self) -> bool {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_is_top_level_traversable(self.0.as_ptr()) }
+        self.as_navigable_ref().is_top_level_traversable()
     }
 
     pub(crate) fn as_navigable_ref(&self) -> NavigableRef {
@@ -291,8 +275,7 @@ impl CppNavigable {
 
     /// Whether the has cross-site ancestor of the relevant settings object of the active document is true.
     pub(crate) fn active_document_has_cross_site_ancestor(&self) -> bool {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_active_document_has_cross_site_ancestor(self.0.as_ptr()) }
+        self.as_navigable_ref().active_document_has_cross_site_ancestor()
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable

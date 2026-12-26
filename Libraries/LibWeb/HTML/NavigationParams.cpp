@@ -32,13 +32,8 @@ void web_html_navigation_params_set_up_a_window_environment_settings_object(Navi
 void web_html_navigation_params_set_active_service_worker(NavigationParams const&, EnvironmentSettingsObject&);
 
 // Called by Bindings/Rust/src/html/navigable.rs.
-DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
-bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
-void web_html_navigable_id(LocalNavigable const&, CrossProcessId&);
-Window* web_html_navigable_active_window(LocalNavigable&);
 FlatPtr web_html_navigable_target_name(Navigable const&);
 bool web_html_navigable_container_name_is(Navigable const&, FlatPtr name);
-bool web_html_navigable_active_document_has_cross_site_ancestor(Navigable const&);
 void web_html_navigable_set_target_name(LocalNavigable&, FlatPtr name);
 Navigable* web_html_navigable_choose_a_navigable(LocalNavigable&, FlatPtr name, bool no_opener, bool popup, i32 const* width, i32 const* height, i32 const* screen_x, i32 const* screen_y, WindowType*);
 void web_html_remote_navigable_request_set_opener(RemoteNavigable&, Navigable const& opener);
@@ -101,26 +96,6 @@ void web_html_navigation_params_set_active_service_worker(NavigationParams const
     settings_object.active_service_worker = navigation_params.initialization.active_service_worker;
 }
 
-DOM::Document* web_html_navigable_container_document(LocalNavigable const& navigable)
-{
-    return navigable.container_document().ptr();
-}
-
-bool web_html_navigable_is_top_level_traversable(LocalNavigable const& navigable)
-{
-    return navigable.is_top_level_traversable();
-}
-
-void web_html_navigable_id(LocalNavigable const& navigable, CrossProcessId& id)
-{
-    id = navigable.id();
-}
-
-Window* web_html_navigable_active_window(LocalNavigable& navigable)
-{
-    return navigable.active_window().ptr();
-}
-
 FlatPtr web_html_navigable_target_name(Navigable const& navigable)
 {
     return Utf16String { navigable.target_name() }.to_raw_leaked();
@@ -161,11 +136,6 @@ void web_html_navigable_set_target_name(LocalNavigable& navigable, FlatPtr raw_n
     auto name = Utf16String::from_raw(raw_name);
     navigable.active_session_history_entry()->document_state()->set_navigable_target_name(name);
     navigable.page().client().page_did_set_navigable_target_name(navigable.id(), navigable.active_document()->id(), name);
-}
-
-bool web_html_navigable_active_document_has_cross_site_ancestor(Navigable const& navigable)
-{
-    return navigable.active_document_has_cross_site_ancestor();
 }
 
 bool web_html_navigable_is_closing(LocalNavigable const& navigable)

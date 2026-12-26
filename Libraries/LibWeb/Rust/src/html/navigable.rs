@@ -1,5 +1,8 @@
 /*
  * Copyright (c) 2026-present, Shannon Booth <shannon@serenityos.org>
+ * Copyright (c) 2022-2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2023-2025, Aliaksandr Kalenik <kalenik.aliaksandr@gmail.com>
+ * Copyright (c) 2025, Luke Wilde <luke@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -7,7 +10,8 @@
 
 //! Navigables, https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
 //!
-//! C++ embeds a [`NavigableCore`] in every HTML::Navigable, and keeps the rest of the state of a navigable.
+//! C++ embeds a [`NavigableCore`] in every HTML::Navigable and a [`LocalNavigableCore`] in every HTML::LocalNavigable,
+//! and keeps the rest of the state of a navigable.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -21,16 +25,19 @@ use liburl_rust::{
     origin::{OpaqueOriginKind, Origin},
     url::ExcludeFragment,
 };
+use libwebcommon_rust::html::cross_process_id::CrossProcessId;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::browsing_context::BrowsingContextRef;
 use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
+use super::window_proxy::WindowProxyCore;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::document::{inclusive_descendant_navigables, is_fully_active};
 use crate::dom::node::NodeCell;
-use crate::dom::node_core::NodeMember;
+use crate::dom::node_core::{DocumentMember, NodeMember};
 use crate::dom::node_ref::{NodeRef, NullableNodeRef, RawNodeRef, RawNullableNodeRef};
+use crate::dom::prefix::OpaqueCxx;
 use crate::dom::trace::WrappableMember;
 use crate::stage::{MainThread, OnMainThread};
 
@@ -42,10 +49,6 @@ pub(crate) type ReceiveLentValue = unsafe extern "C" fn(context: *mut c_void, va
 pub(crate) type ReceiveNavigable = unsafe extern "C" fn(context: *mut c_void, navigable: RawNavigableRef);
 
 unsafe extern "C" {
-    /// The core of `navigable`, which lives as long as the navigable.
-    fn web_html_navigable_core(navigable: RawNavigableRef) -> NonNull<NavigableCore>;
-    /// Whether `navigable` is an HTML::LocalNavigable.
-    fn web_html_navigable_is_local(navigable: RawNavigableRef) -> bool;
     fn web_html_navigable_set_has_been_destroyed(navigable: RawNavigableRef);
     /// `navigable` must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_for_each_child_navigable(
@@ -55,8 +58,6 @@ unsafe extern "C" {
     );
     fn web_html_local_navigable_stop_delaying_load_events(navigable: RawLocalNavigableRef);
     fn web_html_inform_the_navigation_api_about_child_navigable_destruction(navigable: RawLocalNavigableRef);
-    /// The active document of `navigable`, or null.
-    fn web_html_local_navigable_active_document(navigable: RawLocalNavigableRef) -> RawNullableNodeRef;
     fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: RawLocalNavigableRef);
     /// The first return value of applying the rules for choosing a navigable, or null. `name` is the raw word of a string.
     fn web_html_local_navigable_choose_a_navigable(
@@ -65,8 +66,8 @@ unsafe extern "C" {
         no_opener: bool,
         activate_tab: ActivateTab,
     ) -> RawNullableNavigableRef;
-    /// The active HTML::WindowProxy of `navigable`, or null.
-    fn web_html_navigable_active_window_proxy(navigable: RawNavigableRef) -> *mut c_void;
+    /// The active HTML::WindowProxy of `navigable`, which must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_window_proxy(navigable: RawNavigableRef) -> *mut c_void;
     fn web_html_navigable_delays_the_load_event_of_its_container(navigable: RawNavigableRef) -> bool;
     /// Calls `receive` with the URL of the active document of `navigable`, which must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_url(
@@ -84,8 +85,10 @@ unsafe extern "C" {
     fn web_html_navigable_currently_focused_area_shown_by_focused_navigable(
         navigable: RawNavigableRef,
     ) -> RawNullableNodeRef;
-    /// The bits of the active sandboxing flag set of the active document of `navigable`.
-    fn web_html_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> u32;
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_document_sandboxing_flag_set(navigable: RawNavigableRef) -> SandboxingFlagSet;
+    /// `navigable` must be an HTML::RemoteNavigable.
+    fn web_html_remote_navigable_active_document_has_cross_site_ancestor(navigable: RawNavigableRef) -> bool;
     /// `navigable` must be an HTML::RemoteNavigable.
     fn web_html_remote_navigable_active_document_is_fully_active(navigable: RawNavigableRef) -> bool;
     /// The one permitted sandboxed navigator of the active browsing context of `navigable`, which must be an
@@ -303,6 +306,9 @@ impl WeakNavigableMember {
 #[derive(Trace)]
 #[repr(C)]
 pub struct NavigableCore {
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-id
+    #[gc(untraced)]
+    id: Cell<CrossProcessId>,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-parent
     parent: NavigableMember,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
@@ -310,6 +316,31 @@ pub struct NavigableCore {
     /// https://github.com/whatwg/html/issues/9690
     #[gc(untraced)]
     has_been_destroyed: Cell<bool>,
+    #[gc(untraced)]
+    is_local: Cell<bool>,
+}
+
+/// The start of every HTML::Navigable.
+#[repr(C)]
+pub struct NavigablePrefix {
+    cell: OpaqueCxx<u64, 2>,
+    core: NavigableCore,
+    page: OpaqueCxx<u64, 1>,
+}
+
+#[derive(Trace)]
+#[repr(C)]
+pub struct LocalNavigableCore {
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
+    // AD-HOC: Held here rather than by the active session history entry.
+    active_document: DocumentMember,
+}
+
+/// The start of every HTML::LocalNavigable.
+#[repr(C)]
+pub struct LocalNavigablePrefix {
+    navigable: NavigablePrefix,
+    core: LocalNavigableCore,
 }
 
 impl NavigableRef {
@@ -326,13 +357,17 @@ impl NavigableRef {
     }
 
     fn core(&self) -> &NavigableCore {
-        // SAFETY: The navigable is live, and keeps its core.
-        unsafe { web_html_navigable_core(*self).as_ref() }
+        // SAFETY: The navigable is live, and every Navigable starts with a NavigablePrefix, which Navigable.cpp asserts.
+        unsafe { &self.0.cast::<NavigablePrefix>().as_ref().core }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-id
+    pub fn id(self) -> CrossProcessId {
+        self.core().id.get()
     }
 
     pub fn as_local(self) -> Option<LocalNavigableRef> {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_is_local(self) }.then_some(LocalNavigableRef(self))
+        self.core().is_local.get().then_some(LocalNavigableRef(self))
     }
 
     /// # Safety
@@ -359,6 +394,13 @@ impl NavigableRef {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
     pub(super) fn set_container(self, container: Option<NodeRef>) {
         self.core().container.set(container.map(NodeRef::pointer));
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container-document
+    pub fn container_document(self) -> Option<NodeRef> {
+        // 1. If navigable's container is null, then return null.
+        // 2. Return navigable's container's node document.
+        self.container().map(NodeRef::document)
     }
 
     /// https://github.com/whatwg/html/issues/9690
@@ -433,7 +475,7 @@ impl NavigableRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#top-level-traversable
-    pub(crate) fn is_top_level_traversable(self) -> bool {
+    pub fn is_top_level_traversable(self) -> bool {
         // A top-level traversable is a traversable navigable with a null parent.
         // NB: Every navigable with a null parent is a traversable navigable.
         self.parent().is_none()
@@ -469,14 +511,67 @@ impl NavigableRef {
     }
 
     pub(crate) fn active_document_sandboxing_flag_set(self) -> SandboxingFlagSet {
-        // SAFETY: The navigable is live.
-        SandboxingFlagSet::from_bits(unsafe { web_html_navigable_active_document_sandboxing_flag_set(self) })
+        match self.as_local() {
+            Some(navigable) => navigable
+                .active_document()
+                .map_or_else(SandboxingFlagSet::default, |document| {
+                    document.document_core().active_sandboxing_flag_set()
+                }),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => unsafe { web_html_remote_navigable_active_document_sandboxing_flag_set(self) },
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects:concept-settings-object-has-cross-site-ancestor
+    // NB: Run with the navigable as window's navigable, which is null while a navigation that reuses the Window of an
+    //     initial about:blank populates its next document, and once the navigable is destroyed.
+    pub fn active_document_has_cross_site_ancestor(self) -> bool {
+        let Some(navigable) = self.as_local() else {
+            // SAFETY: The navigable is live, and another process hosts it.
+            return unsafe { web_html_remote_navigable_active_document_has_cross_site_ancestor(self) };
+        };
+
+        // NB: A navigable whose document was destroyed has no active document, while the navigables of iframes removed as
+        //     that document unloaded still have theirs. Conservatively treat it as a third-party context.
+        let Some(active_document) = navigable.active_document() else {
+            return true;
+        };
+
+        // 1. If window's navigable's parent is null, then return false.
+        let Some(parent) = navigable.parent() else {
+            return false;
+        };
+
+        // 2. Let parentDocument be window's navigable's parent's active document.
+        // 3. If parentDocument's relevant settings object's has cross-site ancestor is true, then return true.
+        if parent.active_document_has_cross_site_ancestor() {
+            return true;
+        }
+
+        // 4. If parentDocument's origin is not same site with window's associated Document's origin, then return true.
+        let parent_document_origin = parent
+            .active_document_origin()
+            .expect("the parent of a navigable has an active document");
+        if !parent_document_origin.is_same_site(&active_document.document_core().origin.get()) {
+            return true;
+        }
+
+        // 5. Return false.
+        false
     }
 
     /// The active HTML::WindowProxy of the navigable, or null.
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-wp
     pub fn active_window_proxy(self) -> *mut c_void {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_navigable_active_window_proxy(self) }
+        match self.as_local() {
+            // A navigable's active WindowProxy is its active browsing context's associated WindowProxy.
+            Some(navigable) => navigable
+                .active_browsing_context()
+                .and_then(BrowsingContextRef::window_proxy)
+                .map_or(core::ptr::null_mut(), NonNull::as_ptr),
+            // SAFETY: The navigable is live, and another process hosts it.
+            None => unsafe { web_html_remote_navigable_active_window_proxy(self) },
+        }
     }
 
     pub(super) fn delays_the_load_event_of_its_container(self) -> bool {
@@ -496,16 +591,33 @@ impl NavigableRef {
 }
 
 impl LocalNavigableRef {
+    fn local_core(&self) -> &LocalNavigableCore {
+        // SAFETY: The navigable is live, and every LocalNavigable starts with a LocalNavigablePrefix, which
+        //         LocalNavigable.cpp asserts.
+        unsafe { &self.0.0.cast::<LocalNavigablePrefix>().as_ref().core }
+    }
+
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
     pub(crate) fn active_document(self) -> Option<NodeRef> {
-        // SAFETY: The navigable is live, and keeps its active document alive.
-        unsafe { web_html_local_navigable_active_document(self) }.into()
+        // SAFETY: The navigable keeps its active document alive.
+        self.local_core()
+            .active_document
+            .get()
+            .map(|document| unsafe { NodeRef::from_pointer(document) })
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc
     pub fn active_browsing_context(self) -> Option<BrowsingContextRef> {
         // A navigable's active browsing context is its active document's browsing context.
         self.active_document()?.document_core().browsing_context()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-window
+    pub fn active_window(self) -> Option<NonNull<c_void>> {
+        // A navigable's active window is its active WindowProxy's [[Window]].
+        let window_proxy = self.active_browsing_context()?.window_proxy()?;
+        // SAFETY: The active browsing context of the navigable keeps its WindowProxy alive.
+        unsafe { WindowProxyCore::of(window_proxy) }.window()
     }
 
     /// The first return value of applying the rules for choosing a navigable given `name`, the navigable and `no_opener`.
@@ -886,6 +998,25 @@ pub unsafe extern "C" fn rust_html_navigable_allowed_by_sandboxing_to_navigate(
 pub unsafe extern "C" fn rust_html_trace_navigable(core: &NavigableCore, visitor: *mut GCVisitor) {
     // SAFETY: Guaranteed by the caller.
     core.trace(&mut unsafe { libgc_api::Visitor::from_raw(visitor) });
+}
+
+/// # Safety
+///
+/// `core` must be the core of a live local navigable, and `visitor` a visitor LibGC passed its visit_edges().
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_trace_local_navigable(core: &LocalNavigableCore, visitor: *mut GCVisitor) {
+    // SAFETY: Guaranteed by the caller.
+    core.trace(&mut unsafe { libgc_api::Visitor::from_raw(visitor) });
+}
+
+/// # Safety
+///
+/// `navigable` must be a live HTML::Navigable, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_navigable_active_document_has_cross_site_ancestor(
+    navigable: RawNavigableRef,
+) -> bool {
+    navigable.active_document_has_cross_site_ancestor()
 }
 
 /// # Safety
