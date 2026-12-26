@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const { style } = document.createElement("div");
+        for (const [legacy, logical] of [
+            ["before", "block-start"],
+            ["after", "block-end"],
+            ["start", "inline-start"],
+            ["end", "inline-end"],
+        ]) {
+            const alias = `-webkit-border-${legacy}`;
+            const name = `border-${logical}`;
+            style.cssText = `${alias}: 3px solid red`;
+            const parts = ["width", "style", "color"].map(part => style.getPropertyValue(`${name}-${part}`));
+            println(`${alias} => ${name}: ${parts.join(" ")}`);
+            style.setProperty(name, "2px dashed blue");
+            println(`${name} => ${alias}: ${style.getPropertyValue(alias)}`);
+            style.removeProperty(alias);
+            println(`remaining declarations: ${style.length}`);
+            println(`accepts two widths: ${CSS.supports(alias, "1px 2px solid")}`);
+        }
+    });
+</script>

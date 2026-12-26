@@ -53,6 +53,9 @@
   "-webkit-background-size": {
     "legacy-alias-for": "background-size"
   },
+  "-webkit-border-after": {
+    "legacy-alias-for": "border-block-end"
+  },
   "-webkit-border-after-color": {
     "legacy-alias-for": "border-block-end-color"
   },
@@ -61,6 +64,9 @@
   },
   "-webkit-border-after-width": {
     "legacy-alias-for": "border-block-end-width"
+  },
+  "-webkit-border-before": {
+    "legacy-alias-for": "border-block-start"
   },
   "-webkit-border-before-color": {
     "legacy-alias-for": "border-block-start-color"
@@ -77,6 +83,9 @@
   "-webkit-border-bottom-right-radius": {
     "legacy-alias-for": "border-bottom-right-radius"
   },
+  "-webkit-border-end": {
+    "legacy-alias-for": "border-inline-end"
+  },
   "-webkit-border-end-color": {
     "legacy-alias-for": "border-inline-end-color"
   },
@@ -88,6 +97,9 @@
   },
   "-webkit-border-radius": {
     "legacy-alias-for": "border-radius"
+  },
+  "-webkit-border-start": {
+    "legacy-alias-for": "border-inline-start"
   },
   "-webkit-border-start-color": {
     "legacy-alias-for": "border-inline-start-color"

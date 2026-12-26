@@ -1,0 +1,16 @@
+-webkit-border-before => border-block-start: 3px solid red
+border-block-start => -webkit-border-before: 2px dashed blue
+remaining declarations: 0
+accepts two widths: false
+-webkit-border-after => border-block-end: 3px solid red
+border-block-end => -webkit-border-after: 2px dashed blue
+remaining declarations: 0
+accepts two widths: false
+-webkit-border-start => border-inline-start: 3px solid red
+border-inline-start => -webkit-border-start: 2px dashed blue
+remaining declarations: 0
+accepts two widths: false
+-webkit-border-end => border-inline-end: 3px solid red
+border-inline-end => -webkit-border-end: 2px dashed blue
+remaining declarations: 0
+accepts two widths: false
