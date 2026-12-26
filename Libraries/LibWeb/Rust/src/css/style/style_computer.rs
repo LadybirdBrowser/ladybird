@@ -8,18 +8,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use super::boundary::StyleChange;
+use super::bridge::retain_host_record;
 use super::computed_style_read::has_animated_overlay;
 use super::custom_property_environments::environment_identity;
 use super::engine_calls::{EngineWrite, element_custom_property_environments, queue, with_engine};
 use super::fast_hash::FastMap;
 use super::pipeline::Record;
+use super::reaction_application::{is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch};
 use super::style_nodes::node_for_style_node;
+use super::{StyleNodeID, TransitionBaseline, TransitionBaselines};
 use crate::css::custom_properties::{CustomPropertyRegistry, CustomPropertyStore, retain_custom_property_registry};
 use crate::dom::abstract_element::AbstractElement;
+use crate::dom::cssom_view::host_of;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::render_state::{BegunRead, DocumentHost};
+use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -55,6 +60,18 @@ pub(crate) struct StyleComputer {
     custom_property_environments_noted_during_installation: RefCell<FastMap<u64, Arc<CustomPropertyStore>>>,
     inheritable_custom_property_environments: RefCell<FastMap<u64, InheritableEnvironment>>,
     inheritable_custom_property_environments_generation: Cell<u64>,
+    /// Whether the engine keeps a before-change style the current stabilization epoch recorded.
+    transition_baselines_recorded: Cell<bool>,
+    first_pass_transition_baselines: RefCell<FirstPassTransitionBaselines>,
+}
+
+/// The before-change styles of the epoch's first pass in the order it named them, of which the first of a target is
+/// its baseline, and where that one is, for as many as a transition of the pass has had indexed.
+#[derive(Default)]
+struct FirstPassTransitionBaselines {
+    baselines: Vec<TransitionBaseline>,
+    indices: FastMap<(StyleNodeID, u8), usize>,
+    indexed_count: usize,
 }
 
 impl StyleComputer {
@@ -296,17 +313,126 @@ pub extern "C" fn rust_css_sweep_custom_property_environments(host: &DocumentHos
     host.engine_memo().style_computer.sweep_custom_property_environments();
 }
 
+/// https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
+pub(crate) fn record_transition_stabilization_baseline(
+    main_thread: &MainThread<'_>,
+    target: AbstractElement,
+    before_change_style: Option<Arc<Record>>,
+) {
+    let Some((host, node)) = host_of(main_thread, target.element).zip(target.element.style_node_id()) else {
+        return;
+    };
+    let pseudo_kind = target.pseudo_element_for_host();
+    let style_computer = &host.engine_memo().style_computer;
+
+    // Few epochs record a baseline, so only one that does asks for or releases them.
+    style_computer.transition_baselines_recorded.set(true);
+
+    let baseline = {
+        let mut first_pass = style_computer.first_pass_transition_baselines.borrow_mut();
+        let FirstPassTransitionBaselines {
+            baselines,
+            indices,
+            indexed_count,
+        } = &mut *first_pass;
+        // A transition needs its baseline before the end of the first pass. Index those kept since the last one that
+        // did.
+        for (index, baseline) in baselines.iter().enumerate().skip(*indexed_count) {
+            indices.entry((baseline.node, baseline.pseudo_kind)).or_insert(index);
+        }
+        *indexed_count = baselines.len();
+
+        // The first record named for a target is its baseline, so a record kept from the first pass takes precedence.
+        match indices.get(&(node, pseudo_kind)) {
+            Some(&kept) => baselines[kept].before_change_style.clone(),
+            None => before_change_style,
+        }
+    };
+    host.queue_change(ArenaChange::Style(StyleChange::RecordTransitionBaseline {
+        node,
+        pseudo_kind,
+        style_record: baseline.into(),
+    }));
+}
+
+/// https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
+/// A later pass of this stabilization epoch can give the element a transition it does not declare yet, which is decided
+/// against the style the element moved away from in this one. Size container queries and style reactions run such
+/// passes.
+// OPTIMIZATION: Most epochs run a single pass, so the main thread keeps the baselines of the first until a second
+//               begins.
+pub(super) fn record_transition_baseline_for_later_passes(
+    main_thread: &MainThread<'_>,
+    target: AbstractElement,
+    before_change_style: Option<Arc<Record>>,
+) {
+    let document = target.element.document();
+    if is_in_style_stabilization_feedback_epoch(document) {
+        record_transition_stabilization_baseline(main_thread, target, before_change_style);
+        return;
+    }
+    let Some((host, node)) = host_of(main_thread, target.element).zip(target.element.style_node_id()) else {
+        return;
+    };
+    if !is_in_style_stabilization_epoch(document) {
+        return;
+    }
+    let first_pass = &host.engine_memo().style_computer.first_pass_transition_baselines;
+    first_pass.borrow_mut().baselines.push(TransitionBaseline {
+        node,
+        pseudo_kind: target.pseudo_element_for_host(),
+        before_change_style,
+    });
+}
+
+pub(super) fn make_room_for_transition_baselines(document: NodeRef, host: &DocumentHost, count: usize) {
+    if !is_in_style_stabilization_feedback_epoch(document) {
+        let first_pass = &host.engine_memo().style_computer.first_pass_transition_baselines;
+        first_pass.borrow_mut().baselines.reserve(count);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_record_first_pass_transition_baselines(host: &DocumentHost) {
+    let style_computer = &host.engine_memo().style_computer;
+    let first_pass = style_computer.first_pass_transition_baselines.take();
+    if first_pass.baselines.is_empty() {
+        return;
+    }
+    host.queue_change(ArenaChange::Style(StyleChange::RecordFirstPassTransitionBaselines {
+        baselines: TransitionBaselines::of_first_pass(&first_pass.baselines),
+    }));
+    style_computer.transition_baselines_recorded.set(true);
+}
+
+/// # Safety
+/// `before_change_style` must be null or a live style record.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_css_record_transition_stabilization_baseline(
+    element: EntryNode<'_>,
+    pseudo_element: u32,
+    before_change_style: *const c_void,
+) {
+    let (main_thread, element) = element.enter();
+    // SAFETY: Guaranteed by the caller.
+    let before_change_style = unsafe { retain_host_record(before_change_style) };
+    let target = AbstractElement::from_host(element, pseudo_element);
+    record_transition_stabilization_baseline(&main_thread, target, before_change_style);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_css_release_transition_baselines(host: &DocumentHost) {
+    let style_computer = &host.engine_memo().style_computer;
+    drop(style_computer.first_pass_transition_baselines.take());
+    if style_computer.transition_baselines_recorded.take() {
+        host.queue_change(ArenaChange::Style(StyleChange::ReleaseTransitionBaselines));
+    }
+}
+
 // NB: Composing the animations of an element over its style is C++'s, see CSS/StyleComputer.cpp. These are about an
 //     element, or its pseudo-element `pseudo_element` where it names one.
 #[expect(improper_ctypes, reason = "C++ holds the records and the read opaque, by pointer")]
 unsafe extern "C" {
-    fn web_css_make_room_for_transition_baselines(document: &NodeCell, count: usize);
-    fn web_css_record_transition_baseline_for_later_passes(
-        element: &NodeCell,
-        pseudo_element: u8,
-        before_change: *const Record,
-    );
-    fn web_css_record_transition_stabilization_baseline(element: &NodeCell, before_change: *const Record);
     fn web_css_apply_settled_animation_plan(element: &NodeCell, read: &BegunRead);
     fn web_css_has_animations_to_compose(element: &NodeCell, pseudo_element: u8) -> bool;
     fn web_css_sample_installed_style(element: &NodeCell, pseudo_element: u8);
@@ -321,31 +447,6 @@ unsafe extern "C" {
 
 fn record_for_host(record: Option<&Record>) -> *const Record {
     record.map_or(std::ptr::null(), std::ptr::from_ref)
-}
-
-pub(super) fn make_room_for_transition_baselines(document: NodeRef, count: usize) {
-    // SAFETY: The document is live.
-    unsafe { web_css_make_room_for_transition_baselines(document.cell(), count) };
-}
-
-pub(super) fn record_transition_baseline_for_later_passes(target: AbstractElement, before_change: Option<&Record>) {
-    // SAFETY: The element and the record are live.
-    unsafe {
-        web_css_record_transition_baseline_for_later_passes(
-            target.element.cell(),
-            target.pseudo_element_for_host(),
-            record_for_host(before_change),
-        );
-    }
-}
-
-pub(super) fn record_transition_stabilization_baseline(
-    _: &mut MainThread<'_>,
-    element: NodeRef,
-    before_change: Option<&Record>,
-) {
-    // SAFETY: The element and the record are live.
-    unsafe { web_css_record_transition_stabilization_baseline(element.cell(), record_for_host(before_change)) };
 }
 
 pub(crate) fn apply_settled_animation_plan(_: &mut MainThread<'_>, read: &BegunRead, element: NodeRef) {

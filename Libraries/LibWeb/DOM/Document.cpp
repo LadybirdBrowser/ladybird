@@ -1281,7 +1281,7 @@ void Document::record_style_stabilization_pass(Layout::BegunRead const& read)
     ++m_style_stabilization_pass_count;
     if (m_style_stabilization_pass_count == 2) {
         HTML::note_rendering_trace_event("style stabilization feedback epoch"sv);
-        style_computer().record_first_pass_transition_baselines();
+        CSS::StyleEngineFFI::rust_css_record_first_pass_transition_baselines(style_computer().style_engine().host());
     }
 
     constexpr u64 ordinary_stabilization_round_limit = 8;

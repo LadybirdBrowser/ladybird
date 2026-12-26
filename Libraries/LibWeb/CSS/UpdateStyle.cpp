@@ -284,22 +284,6 @@ void StyleEngineFFI::web_css_request_document_repaint(DOM::Node* document, Displ
     Painting::request_document_repaint(as<DOM::Document>(*document), static_cast<InvalidateDisplayList>(invalidate));
 }
 
-void StyleEngineFFI::web_css_make_room_for_transition_baselines(DOM::Node const* document, size_t count)
-{
-    as<DOM::Document>(*document).style_computer().make_room_for_transition_baselines(count);
-}
-
-void StyleEngineFFI::web_css_record_transition_baseline_for_later_passes(DOM::Node const* element, u8 pseudo_element, Record const* before_change)
-{
-    auto target = abstract_element_from_rust(element, pseudo_element);
-    target.document().style_computer().record_transition_baseline_for_later_passes(target.element().style_node_id(), target.pseudo_element(), InstalledStyle { before_change });
-}
-
-void StyleEngineFFI::web_css_record_transition_stabilization_baseline(DOM::Node const* element, Record const* before_change)
-{
-    element->document().style_computer().record_transition_stabilization_baseline(element->style_node_id(), {}, InstalledStyle { before_change });
-}
-
 void StyleEngineFFI::web_css_apply_settled_animation_plan(DOM::Node const* element, Layout::BegunRead const* read)
 {
     auto target = abstract_element_from_rust(element, NumericLimits<u8>::max());

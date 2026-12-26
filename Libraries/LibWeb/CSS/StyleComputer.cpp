@@ -206,76 +206,10 @@ void StyleComputer::visit_edges(Visitor& visitor)
     StyleEngineFFI::style_engine_visit_constructed_sheets(m_style_engine.host(), &visitor);
 }
 
-static u64 transition_baseline_target(StyleNodeID style_node, u8 pseudo_kind)
-{
-    return static_cast<u64>(style_node.value()) << 8 | pseudo_kind;
-}
-
-void StyleComputer::record_transition_stabilization_baseline(StyleNodeID style_node, Optional<PseudoElement> pseudo_element, InstalledStyle const& before_change_style) const
-{
-    if (style_node == 0)
-        return;
-    auto const pseudo_kind = pseudo_element_to_ffi(pseudo_element);
-
-    // Few epochs record a baseline, so only one that does asks for or releases them.
-    m_transition_baselines_recorded = true;
-
-    // A transition needs its baseline before the end of the first pass. Index those kept since the last one that did.
-    for (; m_indexed_first_pass_transition_baseline_count < m_first_pass_transition_baselines.size(); ++m_indexed_first_pass_transition_baseline_count) {
-        auto const index = m_indexed_first_pass_transition_baseline_count;
-        m_first_pass_transition_baseline_indices.ensure(m_first_pass_transition_baselines[index].target, [&] { return index; });
-    }
-
-    // The first record named for a target is its baseline, so a record kept from the first pass takes precedence.
-    auto const kept = m_first_pass_transition_baseline_indices.get(transition_baseline_target(style_node, pseudo_kind));
-    auto const& baseline = kept.has_value() ? m_first_pass_transition_baselines[*kept].before_change_style : before_change_style;
-    StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), style_node, pseudo_kind, baseline.record_pointer());
-}
-
-// https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
-// A later pass of this stabilization epoch can give the element a transition it does not declare yet, which is decided
-// against the style the element moved away from in this one. Size container queries and style reactions run such
-// passes.
-// OPTIMIZATION: Most epochs run a single pass, so the host keeps the baselines of the first until a second begins.
-void StyleComputer::record_transition_baseline_for_later_passes(StyleNodeID style_node, Optional<PseudoElement> pseudo_element, InstalledStyle const& before_change_style) const
-{
-    if (document().is_in_style_stabilization_feedback_epoch()) {
-        record_transition_stabilization_baseline(style_node, pseudo_element, before_change_style);
-        return;
-    }
-    if (style_node == 0 || !document().is_in_style_stabilization_epoch())
-        return;
-    m_first_pass_transition_baselines.append({ transition_baseline_target(style_node, pseudo_element_to_ffi(pseudo_element)), before_change_style });
-}
-
-void StyleComputer::make_room_for_transition_baselines(size_t count) const
-{
-    if (!document().is_in_style_stabilization_feedback_epoch())
-        m_first_pass_transition_baselines.grow_capacity(m_first_pass_transition_baselines.size() + count);
-}
-
-void StyleComputer::record_first_pass_transition_baselines() const
-{
-    if (m_first_pass_transition_baselines.is_empty())
-        return;
-    StyleEngineFFI::style_engine_record_first_pass_transition_baselines(m_style_engine.host(), m_first_pass_transition_baselines.span());
-    m_transition_baselines_recorded = true;
-    forget_first_pass_transition_baselines();
-}
-
-void StyleComputer::forget_first_pass_transition_baselines() const
-{
-    m_first_pass_transition_baselines.clear();
-    m_first_pass_transition_baseline_indices.clear();
-    m_indexed_first_pass_transition_baseline_count = 0;
-}
-
 void StyleComputer::commit_transition_stabilization_epoch()
 {
-    forget_first_pass_transition_baselines();
     Animations::RustFFI::animations_document_animations_commit_provisional_transitions(&document().document_animations(), Animations::in_execution_context_of_animation, nullptr, Animations::web_animation_perform_host_effect);
-    if (exchange(m_transition_baselines_recorded, false))
-        StyleEngineFFI::style_engine_release_transition_baselines(m_style_engine.host());
+    StyleEngineFFI::rust_css_release_transition_baselines(m_style_engine.host());
 }
 
 template<size_t length>
@@ -636,7 +570,7 @@ void StyleComputer::compose_installed_engine_record(Layout::BegunRead const& rea
 {
     apply_settled_animation_plan(read, abstract_element);
     if (before_change_style && document().is_in_style_stabilization_epoch())
-        record_transition_stabilization_baseline(abstract_element.element().style_node_id(), abstract_element.pseudo_element(), before_change_style);
+        StyleEngineFFI::rust_css_record_transition_stabilization_baseline(&abstract_element.element(), pseudo_element_to_ffi(abstract_element.pseudo_element()), before_change_style.record_pointer());
     if (!has_animations_to_compose(abstract_element)) {
         stop_publishing_animated_custom_properties(abstract_element);
         return;
@@ -713,7 +647,7 @@ Optional<StyleComputer::SampledAnimationOverlay> StyleComputer::sample_transitio
     // into that state. An element that held no style has no before-change style, whatever sampling its animations over
     // the installed record kept, and neither has one that held none before the epoch.
     InstalledStyle before_change = before_change_style;
-    if (m_transition_baselines_recorded && before_change_style) {
+    if (before_change_style) {
         bool recorded = false;
         InstalledStyle baseline { StyleEngineFFI::style_engine_transition_baseline(m_style_engine.host(), element.style_node_id().value(), pseudo_element_to_ffi(pseudo_element), &recorded) };
         if (recorded)

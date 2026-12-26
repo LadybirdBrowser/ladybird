@@ -93,13 +93,4 @@ private:
 // NB: Every element and pseudo-element the host styles holds one of these.
 static_assert(sizeof(InstalledStyle) == sizeof(void*));
 
-// The before-change style of a transition target, which names an element's style node above the byte of its
-// pseudo-element kind. The engine reads these as its FfiTransitionBaseline.
-struct TransitionBaseline {
-    u64 target { 0 };
-    InstalledStyle before_change_style;
-};
-
-static_assert(sizeof(TransitionBaseline) == sizeof(u64) + sizeof(void*));
-
 }

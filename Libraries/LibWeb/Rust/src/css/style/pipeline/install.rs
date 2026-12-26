@@ -1298,7 +1298,7 @@ mod tests {
 
     #[test]
     fn first_pass_transition_baselines_keep_the_first_style_of_each_target() {
-        use crate::css::style::{FfiTransitionBaseline, TransitionBaselines};
+        use crate::css::style::{TransitionBaseline, TransitionBaselines};
 
         let (mut engine, nodes) = document_with_children(2);
         let (root, child) = (nodes[0], nodes[1]);
@@ -1307,22 +1307,20 @@ mod tests {
         let baseline = |node: crate::css::style::tree::StyleNodeID,
                         kind: u8,
                         record: Option<&std::sync::Arc<super::super::records::Record>>| {
-            FfiTransitionBaseline {
-                target: u64::from(node.raw()) << 8 | u64::from(kind),
-                before_change_style: record.map_or(std::ptr::null(), std::sync::Arc::as_ptr).cast(),
+            TransitionBaseline {
+                node,
+                pseudo_kind: kind,
+                before_change_style: record.cloned(),
             }
         };
-        // SAFETY: `record` outlives the call.
-        let first = unsafe {
-            TransitionBaselines::of_first_pass(&[
-                baseline(root, u8::MAX, None),
-                baseline(child, 0, None),
-                baseline(child, u8::MAX, None),
-                baseline(child, 0, Some(&record)),
-                baseline(child, 2, Some(&record)),
-                baseline(child, 2, None),
-            ])
-        };
+        let first = TransitionBaselines::of_first_pass(&[
+            baseline(root, u8::MAX, None),
+            baseline(child, 0, None),
+            baseline(child, u8::MAX, None),
+            baseline(child, 0, Some(&record)),
+            baseline(child, 2, Some(&record)),
+            baseline(child, 2, None),
+        ]);
 
         engine.record_transition_baseline(root, u8::MAX, Some(record.clone()));
         engine.record_first_pass_transition_baselines(&first);

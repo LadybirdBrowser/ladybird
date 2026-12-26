@@ -29,12 +29,6 @@
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 
-namespace Web::CSS {
-
-struct TransitionBaseline;
-
-}
-
 namespace Web::CSS::StyleEngineFFI {
 
 using Layout::RustFFI::BegunRead;
@@ -57,9 +51,6 @@ void style_engine_record_derived_element_style_input(DocumentHost const*, StyleN
 void style_engine_record_font_input_changes(DocumentHost const*, ReadonlySpan<u32> family_name_lengths, ReadonlySpan<u16> family_name_units, ReadonlySpan<u64> font_lists);
 void style_engine_fill_loaded_font_faces(DocumentHost const*, ReadonlySpan<u64> fills);
 void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleNodeID node, u8 kind, u8 present, u32 const* values);
-void style_engine_record_transition_baseline(DocumentHost const*, StyleNodeID node, u8 pseudo_kind, void const* style_record);
-void style_engine_record_first_pass_transition_baselines(DocumentHost const*, ReadonlySpan<TransitionBaseline> baselines);
-void style_engine_release_transition_baselines(DocumentHost const*);
 void style_engine_release_starting_style(DocumentHost const*, StyleNodeID node);
 void style_engine_begin_style_record_view_epoch(DocumentHost const*);
 void style_engine_end_style_record_view_epoch(DocumentHost const*);
