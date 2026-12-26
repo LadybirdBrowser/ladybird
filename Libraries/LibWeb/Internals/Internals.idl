@@ -524,6 +524,8 @@ interface Internals {
     // Resolves with the empty string once the background page of the loaded extension with the ID has loaded, or with
     // why it will not.
     Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);
+    // Change the browser's tab layout as the user would in the UI.
+    Promise<DOMString> setVerticalTabsEnabledForTesting(boolean enabled);
     // Sends the browser a report of a window, as a UI would, as JSON: {window, tabs, current, focused, closing, popup,
     // state, moved, close}, where a window of null is a new one, a tab of "new" is a new tab and "this" the tab of this
     // page, and close names tabs that close before the report. Resolves with the window and the tabs of the report as

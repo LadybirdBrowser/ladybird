@@ -2800,8 +2800,6 @@
                     get: settingFunction("get", withName),
                     set: settingFunction("set", withName),
                     clear: settingFunction("clear", withName),
-                    // NB: The Hub fires it as an extension changes the setting.
-                    // FIXME: Fire it as the user changes the setting.
                     onChange: onChange.event,
                 };
             }

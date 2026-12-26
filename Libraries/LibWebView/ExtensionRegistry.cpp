@@ -11,6 +11,7 @@
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
+#include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/Settings.h>
@@ -562,15 +563,29 @@ RefPtr<Extension> ExtensionRegistry::extension_for_url(URL::URL const& url) cons
     return extension;
 }
 
-Vector<String> ExtensionRegistry::take_changed_settings(URL::URL const& configured_new_tab_page)
+Vector<String> ExtensionRegistry::take_changed_settings()
 {
+    auto const& settings = Application::settings();
+    auto const& configured_new_tab_page = settings.new_tab_page_url();
+    auto const& homepage = configured_new_tab_page.serialize();
+    auto color_scheme = settings.appearance().website_color_scheme;
+    FFI::FfiUserSettings user_settings {
+        .content_blocking = Application::the().content_blocking_enabled(),
+        .global_privacy_control = settings.global_privacy_control() == GlobalPrivacyControl::Yes,
+        .homepage = bytes_of(homepage),
+        .vertical_tabs = settings.tab_settings().vertical_tabs_enabled,
+        .color_scheme = bytes_of(color_scheme == ThemePreference::Light ? "light"sv : color_scheme == ThemePreference::Dark ? "dark"sv
+                                                                                                                            : "auto"sv),
+        .cache_enabled = Application::web_content_options().enable_http_memory_cache == EnableMemoryHTTPCache::Yes
+            || Application::request_server_options().http_disk_cache_mode == HTTPDiskCacheMode::Enabled,
+    };
     auto page = new_tab_page_url(IsPrivate::No, configured_new_tab_page);
     auto owner = page == configured_new_tab_page ? nullptr : extension_for_url(page);
     auto url = page.serialize();
     auto owner_id = owner ? owner->id().bytes_as_string_view() : StringView {};
-    Vector<String> settings;
-    FFI::web_extensions_take_changed_settings(bytes_of(url), bytes_of(owner_id), &settings, append_string);
-    return settings;
+    Vector<String> changed;
+    FFI::web_extensions_take_changed_settings(user_settings, bytes_of(url), bytes_of(owner_id), &changed, append_string);
+    return changed;
 }
 
 bool ExtensionRegistry::network_prediction_enabled()

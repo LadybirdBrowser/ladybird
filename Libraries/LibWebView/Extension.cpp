@@ -535,24 +535,6 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension)
         return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
-    // NB: Only the privacy and browserSettings APIs read the settings of the browser.
-    Optional<FFI::FfiUserSettings> user_settings;
-    ByteString new_tab_page;
-    if (namespace_name.starts_with("privacy."sv) || namespace_name.starts_with("browserSettings"sv)) {
-        auto const& settings = Application::settings();
-        new_tab_page = settings.new_tab_page_url().serialize().to_byte_string();
-        auto color_scheme = settings.appearance().website_color_scheme;
-        user_settings = FFI::FfiUserSettings {
-            .content_blocking = Application::the().content_blocking_enabled(),
-            .global_privacy_control = settings.global_privacy_control() == GlobalPrivacyControl::Yes,
-            .new_tab_page = bytes_of(new_tab_page),
-            .vertical_tabs = settings.tab_settings().vertical_tabs_enabled,
-            .color_scheme = bytes_of(color_scheme == ThemePreference::Light ? "light"sv : color_scheme == ThemePreference::Dark ? "dark"sv
-                                                                                                                                : "auto"sv),
-            .cache_enabled = Application::web_content_options().enable_http_memory_cache == EnableMemoryHTTPCache::Yes
-                || Application::request_server_options().http_disk_cache_mode == HTTPDiskCacheMode::Enabled,
-        };
-    }
     // NB: Only the i18n API reads the languages of the system. Test results must not depend on those of the machine that
     //     runs them.
     ByteString system_languages;
@@ -566,7 +548,7 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         }
     }
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
-    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, requester == APIRequester::ContentScript, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), user_settings.has_value() ? &*user_settings : nullptr, bytes_of(system_languages), bytes_of(native_messaging_directories.string_view()), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_handle_api_request(m_extension, document_id.namespace_id, document_id.local_id, requester == APIRequester::ContentScript, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), bytes_of(system_languages), bytes_of(native_messaging_directories.string_view()), &answer, [](void* context, FFI::FfiAnswerKind kind, u64 port_id, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         switch (kind) {
         case FFI::FfiAnswerKind::Result:

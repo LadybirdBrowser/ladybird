@@ -175,6 +175,7 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     virtual void appearance_changed() override
     {
         Application::the().appearance_changed({});
+        Application::the().extension_settings_may_have_changed();
     }
 
     virtual void new_tab_page_url_changed() override
@@ -185,6 +186,7 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     virtual void tab_settings_changed() override
     {
         Application::the().tab_settings_changed({});
+        Application::the().extension_settings_may_have_changed();
     }
 
     virtual void languages_changed() override
@@ -195,6 +197,7 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     virtual void global_privacy_control_changed() override
     {
         Application::the().global_privacy_control_changed({});
+        Application::the().extension_settings_may_have_changed();
     }
 
     virtual void dns_settings_changed() override
@@ -210,6 +213,7 @@ struct ApplicationSettingsObserver final : public SettingsObserver {
     virtual void content_blocker_settings_changed() override
     {
         Application::the().content_blocker_settings_changed({});
+        Application::the().extension_settings_may_have_changed();
     }
 
     virtual void permission_settings_changed(Web::Permissions::PermissionName) override
@@ -4805,7 +4809,7 @@ void Application::extension_settings_may_have_changed()
 {
     if (!m_extension_registry)
         return;
-    auto changed = m_extension_registry->take_changed_settings(settings().new_tab_page_url());
+    auto changed = m_extension_registry->take_changed_settings();
     if (changed.is_empty())
         return;
     if (auto enabled = ExtensionRegistry::network_prediction_enabled(); enabled != m_network_prediction_enabled) {

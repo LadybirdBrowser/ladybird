@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 use super::action;
 use super::alarms::{self, ExtensionAlarms};
 use super::bookmarks;
-use super::browser_settings::{self, UserSettings};
+use super::browser_settings;
 use super::declarative_net_request::{self, Rules};
 use super::dns;
 use super::downloads;
@@ -206,8 +206,6 @@ pub struct Context<'a> {
     pub optional_permissions: &'a Permissions,
     /// The optional permissions that the extension was granted, which are among `permissions`.
     pub granted_optional_permissions: &'a Permissions,
-    /// The settings of the browser, for a request of the privacy or browserSettings API.
-    pub user_settings: Option<&'a UserSettings<'a>>,
     /// The languages of the operating system, most preferred first, separated by commas, for a request of the i18n
     /// API. They go to no process before an extension asks, as a page cannot learn them.
     pub system_languages: &'a str,
@@ -424,7 +422,6 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             function,
             &arguments,
             context.permissions,
-            context.user_settings,
         ) {
             Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
@@ -875,7 +872,6 @@ mod tests {
             permissions: &NO_PERMISSIONS,
             optional_permissions: &NO_PERMISSIONS,
             granted_optional_permissions: &NO_PERMISSIONS,
-            user_settings: None,
             system_languages: "",
             uninstall_url: None,
             native_messaging_directories: &[],

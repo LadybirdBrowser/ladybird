@@ -2603,6 +2603,18 @@ impl Internals {
         Ok(ask(cx, "wait", id))
     }
 
+    pub(crate) fn set_vertical_tabs_enabled_for_testing<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        enabled: bool,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        Ok(ask(
+            cx,
+            if enabled { "vertical-tabs" } else { "horizontal-tabs" },
+            Utf16String::default(),
+        ))
+    }
+
     pub(crate) fn report_window_for_testing<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,
