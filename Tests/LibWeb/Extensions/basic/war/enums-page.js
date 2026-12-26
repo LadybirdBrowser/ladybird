@@ -14,6 +14,10 @@ show("runtime.PlatformArch.X86-64", browser.runtime.PlatformArch["X86-64"]);
 show("runtime.OnInstalledReason", browser.runtime.OnInstalledReason);
 show("runtime.ContextType", browser.runtime.ContextType);
 show("extension.ViewType", browser.extension.ViewType);
+show("extensionTypes.ImageFormat", browser.extensionTypes?.ImageFormat);
+show("extensionTypes.RunAt", browser.extensionTypes?.RunAt);
+show("extensionTypes.ExecutionWorld", browser.extensionTypes?.ExecutionWorld);
+show("extensionTypes.CSSOrigin", chrome.extensionTypes?.CSSOrigin);
 show("privacy.network.IPHandlingPolicy", browser.privacy.network.IPHandlingPolicy);
 show("browserSettings.ColorManagementMode", browser.browserSettings.ColorManagementMode);
 // NB: An item of the toolbar button has another name in a later manifest version.

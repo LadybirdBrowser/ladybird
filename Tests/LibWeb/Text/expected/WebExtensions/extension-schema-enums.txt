@@ -10,6 +10,10 @@ runtime.PlatformArch.X86-64: "x86-64"
 runtime.OnInstalledReason: {"INSTALL":"install","UPDATE":"update","BROWSER_UPDATE":"browser_update"}
 runtime.ContextType: {"BACKGROUND":"BACKGROUND","POPUP":"POPUP","SIDE_PANEL":"SIDE_PANEL","TAB":"TAB"}
 extension.ViewType: {"TAB":"tab","POPUP":"popup","SIDEBAR":"sidebar"}
+extensionTypes.ImageFormat: {"JPEG":"jpeg","PNG":"png"}
+extensionTypes.RunAt: {"DOCUMENT_START":"document_start","DOCUMENT_END":"document_end","DOCUMENT_IDLE":"document_idle"}
+extensionTypes.ExecutionWorld: {"ISOLATED":"ISOLATED","MAIN":"MAIN"}
+extensionTypes.CSSOrigin: {"USER":"user","AUTHOR":"author"}
 privacy.network.IPHandlingPolicy: {"DEFAULT":"default","DEFAULT_PUBLIC_AND_PRIVATE_INTERFACES":"default_public_and_private_interfaces","DEFAULT_PUBLIC_INTERFACE_ONLY":"default_public_interface_only","DISABLE_NON_PROXIED_UDP":"disable_non_proxied_udp","PROXY_ONLY":"proxy_only"}
 browserSettings.ColorManagementMode: {"OFF":"off","FULL":"full","TAGGED_ONLY":"tagged_only"}
 contextMenus.ContextType.BROWSER_ACTION: "browser_action"
