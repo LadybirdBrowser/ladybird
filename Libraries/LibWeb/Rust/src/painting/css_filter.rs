@@ -38,6 +38,9 @@ pub(crate) fn contains_url(filter: &ComputedFilter) -> bool {
 
 /// The serialized graph for a filter list's functions; `None` when the list has none, or more than a graph can hold.
 pub(crate) fn serialize_non_url_filter(filter: &ComputedFilter, device_pixels_per_css_pixel: f64) -> Option<Vec<u8>> {
+    if filter.operations.length == 0 {
+        return None;
+    }
     css_filter(filter.operations.as_slice(), device_pixels_per_css_pixel)?.serialize_within_maximum_depth()
 }
 
