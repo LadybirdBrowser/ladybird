@@ -43,6 +43,7 @@ hidden query: false
 removed: false,false,false,false
 get removed: error: Invalid tab ID: N
 implicit opener: undefined
+muted on creation: true
 opener at creation: true, event: true
 opener in get: true
 opener after close: undefined
@@ -53,6 +54,7 @@ create from the opener: in the window: false, pinned: false
 create in the window: in the window: false, pinned: false
 create from no tab: error: -5 is not a tab ID
 create in no window: error: Invalid window ID: 999999
+create with invalid mute state: error: muted is not a boolean
 create pinned: in the window: false, pinned: false
 create at an index: in the window: false, pinned: false
 highlight not active: done
