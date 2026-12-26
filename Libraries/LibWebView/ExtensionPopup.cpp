@@ -27,9 +27,10 @@ Gfx::IntSize ExtensionPopup::clamped_size(Gfx::IntSize size)
     };
 }
 
-ExtensionPopup::ExtensionPopup(u64 owner_view_id, String extension_id)
+ExtensionPopup::ExtensionPopup(u64 owner_view_id, String extension_id, ExtensionButton button)
     : m_owner_view_id(owner_view_id)
     , m_extension_id(move(extension_id))
+    , m_button(button)
     , m_resize_timer(Core::Timer::create_single_shot(resize_delay, [this] { size_may_have_settled(); }))
     , m_show_incomplete_timer(Core::Timer::create_single_shot(longest_wait_to_be_complete, [this] {
         if (has_something_to_show())
@@ -269,8 +270,8 @@ class HeadlessExtensionPopup final : public ExtensionPopup {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    HeadlessExtensionPopup(u64 owner_view_id, String extension_id, NonnullOwnPtr<HeadlessExtensionPopupView> view)
-        : ExtensionPopup(owner_view_id, move(extension_id))
+    HeadlessExtensionPopup(u64 owner_view_id, String extension_id, ExtensionButton button, NonnullOwnPtr<HeadlessExtensionPopupView> view)
+        : ExtensionPopup(owner_view_id, move(extension_id), button)
         , m_view(move(view))
     {
         attach_to_view();
@@ -290,17 +291,17 @@ private:
     NonnullOwnPtr<HeadlessExtensionPopupView> m_view;
 };
 
-OwnPtr<ExtensionPopup> Application::create_extension_popup(ViewImplementation& owner_view, String extension_id)
+OwnPtr<ExtensionPopup> Application::create_extension_popup(ViewImplementation& owner_view, String extension_id, ExtensionButton button)
 {
     auto view = HeadlessExtensionPopupView::create(owner_view, extension_id);
     if (view.is_error()) {
         warnln("Unable to open the popup of the extension {}: {}", extension_id, view.error());
         return {};
     }
-    return make<HeadlessExtensionPopup>(owner_view.view_id(), move(extension_id), view.release_value());
+    return make<HeadlessExtensionPopup>(owner_view.view_id(), move(extension_id), button, view.release_value());
 }
 
-ErrorOr<URL::URL, String> Application::extension_popup_url(ViewImplementation const& owner_view, StringView extension_id) const
+ErrorOr<Application::PopupTarget, String> Application::extension_popup_target(ViewImplementation const& owner_view, StringView extension_id, Optional<ExtensionButton> requested) const
 {
     RefPtr<Extension> extension;
     if (m_extension_registry) {
@@ -318,21 +319,22 @@ ErrorOr<URL::URL, String> Application::extension_popup_url(ViewImplementation co
     if (!extension->may_run_in(owner_view.is_private()))
         return "The extension does not run in private browsing"_string;
 
-    return extension->popup_url(owner_view.view_id());
+    auto button = requested.value_or(extension->primary_button());
+    return PopupTarget { TRY(extension->popup_url(owner_view.view_id(), button)), button };
 }
 
-ErrorOr<void, String> Application::open_extension_popup(ViewImplementation& owner_view, StringView extension_id)
+ErrorOr<void, String> Application::open_extension_popup(ViewImplementation& owner_view, StringView extension_id, Optional<ExtensionButton> requested)
 {
-    auto url = TRY(extension_popup_url(owner_view, extension_id));
+    auto target = TRY(extension_popup_target(owner_view, extension_id, requested));
 
     // A tab has one popup at most, so another one closes the one that is open.
     close_extension_popup(owner_view.view_id());
-    auto popup = create_extension_popup(owner_view, MUST(String::from_utf8(extension_id)));
+    auto popup = create_extension_popup(owner_view, MUST(String::from_utf8(extension_id)), target.button);
     if (!popup)
         return "Unable to open the popup"_string;
     auto& opened_popup = *popup;
     m_extension_popups.set(owner_view.view_id(), popup.release_nonnull());
-    opened_popup.load(url);
+    opened_popup.load(target.url);
     refresh_tab_list();
     extension_popup_state_may_have_changed(owner_view.view_id());
     return {};

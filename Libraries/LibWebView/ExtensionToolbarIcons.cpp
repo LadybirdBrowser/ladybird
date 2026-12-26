@@ -40,9 +40,11 @@ ExtensionToolbarIcons::~ExtensionToolbarIcons()
     release_decoder_if_idle();
 }
 
-Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension, Web::CSS::PreferredColorScheme color_scheme, bool sidebar, RetryFailedIcon retry_failed_icon)
+Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension, Web::CSS::PreferredColorScheme color_scheme, ExtensionButton button, RetryFailedIcon retry_failed_icon)
 {
-    auto const& url_path = sidebar ? extension.sidebar_icon_url_path() : extension.action_icon_url_path(color_scheme);
+    auto const& url_path = button == ExtensionButton::Sidebar ? extension.sidebar_icon_url_path()
+        : button == ExtensionButton::PageAction               ? extension.page_action_icon_url_path()
+                                                              : extension.action_icon_url_path(color_scheme);
     if (!url_path.has_value())
         return {};
     return icon_for_path(extension, *url_path, color_scheme, retry_failed_icon);

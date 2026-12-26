@@ -40,7 +40,7 @@ struct IconTest {
 
     Optional<Gfx::ShareableBitmap> icon_of(WebView::Extension const& extension, bool sidebar = false)
     {
-        return icons.icon_of(extension, app->interface_color_scheme(), sidebar);
+        return icons.icon_of(extension, app->interface_color_scheme(), sidebar ? WebView::ExtensionButton::Sidebar : WebView::ExtensionButton::Action);
     }
 
     static void write(StringView directory, StringView file_name, StringView data)

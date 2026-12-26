@@ -272,10 +272,10 @@ void Application::choose_extension_to_install()
 
 // The icon that the toolbar button shows: the one that the extension set, as pixels that the Hub only copies, or that
 // of the manifest, once it is decoded. The icons that the extension set are kept by their serials while they show.
-Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Extension const& extension, WebView::ExtensionActionState const& state, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use)
+Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Extension const& extension, WebView::ExtensionButton button, WebView::ExtensionActionState const& state, HashMap<u64, Gfx::ShareableBitmap>& icons_in_use)
 {
     if (state.icon_serial == 0)
-        return m_extension_toolbar_icons.icon_of(extension, Web::CSS::PreferredColorScheme::Light);
+        return m_extension_toolbar_icons.icon_of(extension, Web::CSS::PreferredColorScheme::Light, button);
     if (auto icon = icons_in_use.get(state.icon_serial); icon.has_value())
         return *icon;
     Optional<Gfx::ShareableBitmap> icon;
@@ -286,7 +286,7 @@ Optional<Gfx::ShareableBitmap> Application::extension_action_icon(WebView::Exten
         auto size = Gfx::IntSize { static_cast<int>(state.icon_width), static_cast<int>(state.icon_height) };
         auto bitmap = Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied, size);
         if (bitmap.is_error() || state.icon_rgba.size() != static_cast<size_t>(size.width()) * size.height() * 4)
-            return m_extension_toolbar_icons.icon_of(extension, Web::CSS::PreferredColorScheme::Light);
+            return m_extension_toolbar_icons.icon_of(extension, Web::CSS::PreferredColorScheme::Light, button);
         for (int y = 0; y < size.height(); ++y)
             memcpy(bitmap.value()->scanline_u8(y), state.icon_rgba.offset_pointer(y * size.width() * 4), size.width() * 4);
         icon = bitmap.value()->to_shareable_bitmap();
@@ -309,11 +309,11 @@ void Application::send_extension_actions_to_ui()
             continue;
         has_loaded_extensions = true;
         load_serials.append(extension->load_serial());
-        for (bool sidebar : { false, true }) {
-            if (sidebar ? !extension->has_sidebar() : !extension->has_browser_action())
-                continue;
+        for (auto button : { WebView::ExtensionButton::Action, WebView::ExtensionButton::PageAction, WebView::ExtensionButton::Sidebar }) {
+            bool sidebar = button == WebView::ExtensionButton::Sidebar;
+            bool secondary = button != extension->primary_button();
             auto state_of = [&](Optional<u64> tab_id) -> Optional<ExtensionActionState> {
-                auto state = extension->toolbar_state(tab_id, sidebar);
+                auto state = extension->toolbar_state(tab_id, button);
                 if (!state.has_value())
                     return {};
                 auto color_of = [](Optional<Array<u8, 4>> const& rgba) -> Optional<Gfx::Color> {
@@ -323,10 +323,10 @@ void Application::send_extension_actions_to_ui()
                 };
                 Optional<Gfx::ShareableBitmap> dark_icon;
                 if (!state->icon_serial)
-                    dark_icon = m_extension_toolbar_icons.icon_of(*extension, Web::CSS::PreferredColorScheme::Dark, sidebar);
+                    dark_icon = m_extension_toolbar_icons.icon_of(*extension, Web::CSS::PreferredColorScheme::Dark, button);
                 return ExtensionActionState {
                     .title = move(state->title),
-                    .icon = sidebar && !state->icon_serial ? m_extension_toolbar_icons.icon_of(*extension, Web::CSS::PreferredColorScheme::Light, true) : extension_action_icon(*extension, *state, action_icons),
+                    .icon = extension_action_icon(*extension, button, *state, action_icons),
                     .dark_icon = move(dark_icon),
                     .badge_text = move(state->badge_text),
                     .badge_background_color = color_of(state->badge_background_color),
@@ -339,7 +339,7 @@ void Application::send_extension_actions_to_ui()
                 continue;
             Vector<ExtensionActionTab> tabs;
             // NB: The UI gets the values of only the tabs that windows show, and those of another tab once one shows it.
-            for (auto tab_id : sidebar || extension->opens_sidebar_on_click() ? WebView::ExtensionTabs::tab_ids_of(*extension) : extension->action_tabs()) {
+            for (auto tab_id : sidebar || extension->opens_sidebar_on_click() ? WebView::ExtensionTabs::tab_ids_of(*extension) : extension->action_tabs(button)) {
                 auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
                 if (!view.has_value() || !view->is_current_tab_of_window())
                     continue;
@@ -351,10 +351,10 @@ void Application::send_extension_actions_to_ui()
                 .display_name = extension->name(),
                 .state = state.release_value(),
                 .tabs = move(tabs),
-                .pinned = (!sidebar || !extension->has_browser_action()) && extension_registry().is_pinned_to_toolbar(extension->id()),
-                .is_page_action = !sidebar && extension->action_namespace() == "pageAction"sv,
+                .pinned = (!sidebar || !secondary) && extension_registry().is_pinned_to_toolbar(extension->id()),
+                .button = button,
                 .has_options_page = extension->options_url().has_value(),
-                .is_sidebar = sidebar && extension->has_browser_action(),
+                .secondary = secondary,
                 .runs_in_private_windows = extension->may_run_in(WebView::IsPrivate::Yes),
             });
         }
@@ -371,7 +371,7 @@ Optional<WebView::ProcessExtensionSnapshot> Application::extension_snapshot_for_
         return {};
     // NB: The task manager asks every second, which is too often to start another process for an icon that failed.
     auto icon_of = [&](Web::CSS::PreferredColorScheme color_scheme) {
-        return m_extension_toolbar_icons.icon_of(*extension, color_scheme, false, WebView::ExtensionToolbarIcons::RetryFailedIcon::No);
+        return m_extension_toolbar_icons.icon_of(*extension, color_scheme, extension->primary_button(), WebView::ExtensionToolbarIcons::RetryFailedIcon::No);
     };
     return WebView::ProcessExtensionSnapshot {
         .name = extension->name(),
@@ -784,10 +784,10 @@ OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView:
     return make<SidebarInUI>(*view, move(extension_id));
 }
 
-OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::ViewImplementation& owner_view, String extension_id)
+OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::ViewImplementation& owner_view, String extension_id, WebView::ExtensionButton button)
 {
     if (!ConnectionFromUI::the())
-        return WebView::Application::create_extension_popup(owner_view, move(extension_id));
+        return WebView::Application::create_extension_popup(owner_view, move(extension_id), button);
 
     auto& owner = static_cast<View&>(owner_view);
     auto initial_state = owner.initial_state_for_related_view();
@@ -802,7 +802,7 @@ OwnPtr<WebView::ExtensionPopup> Application::create_extension_popup(WebView::Vie
     // NB: The page is laid out at the popup's size until the UI shows it.
     auto size = WebView::ExtensionPopup::minimum_size.to_type<double>() * device_pixel_ratio;
     view->set_viewport(size.to_rounded<int>().to_type<Web::DevicePixels>(), device_pixel_ratio);
-    return make<ExtensionPopupInUI>(*view, owner.view_id(), move(extension_id));
+    return make<ExtensionPopupInUI>(*view, owner.view_id(), move(extension_id), button);
 }
 
 void Application::focus_page_from_notification(WebView::WebContentPage& page)

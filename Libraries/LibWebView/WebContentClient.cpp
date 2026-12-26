@@ -1186,8 +1186,8 @@ void WebContentClient::did_request_open_extension_popup_for_testing(Web::PageId 
         answer("The page has no view"_string);
         return;
     }
-    if (auto url = Application::the().extension_popup_url(*view, extension_id); url.is_error()) {
-        answer(url.release_error());
+    if (auto target = Application::the().extension_popup_target(*view, extension_id); target.is_error()) {
+        answer(target.release_error());
         return;
     }
     // NB: The popup's page may go to the process that waits for this answer, so it opens after the answer.

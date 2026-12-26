@@ -32,6 +32,7 @@
 #include <LibWebView/ContextMenuRequest.h>
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionOmnibox.h>
+#include <LibWebView/ExtensionButton.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FileDownloader.h>
@@ -278,11 +279,11 @@ struct Hub::ExtensionAction {
     Vector<Hub::ExtensionActionTab> tabs;
     // Whether the button shows in the toolbar, rather than only in the extensions menu.
     bool pinned;
-    // Whether the button is a page action, which shows only for the tabs that it is enabled for.
-    bool is_page_action;
+    WebView::ExtensionButton button;
     // Whether the extension has an options page, which the menu of the button opens.
     bool has_options_page;
-    bool is_sidebar;
+    // A second or third entry of this extension in the menu names its function.
+    bool secondary;
     // Whether the extension runs in private windows, where the button does nothing otherwise.
     bool runs_in_private_windows;
 }
@@ -496,7 +497,7 @@ endpoint HubClient
     extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|
     extension_sidebar_visibility(u64 view_id, bool visible) =|
     extension_sidebar_close(u64 view_id) =|
-    extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, Gfx::IntSize size) =|
+    extension_popup_open(u64 view_id, u64 owner_view_id, String extension_id, WebView::ExtensionButton button, Gfx::IntSize size) =|
     extension_popup_resize(u64 view_id, Gfx::IntSize size) =|
     extension_popup_show(u64 view_id) =|
     extension_popup_close(u64 view_id) =|

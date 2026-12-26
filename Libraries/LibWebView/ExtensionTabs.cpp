@@ -270,7 +270,7 @@ static Vector<PlacedView> placed_tab_views()
 //     then on too, so that their changes reach extensions as those of tabs opened later do.
 void extension_did_load(Extension& extension)
 {
-    auto has_page_action = extension.action_namespace() == "pageAction"sv;
+    auto has_page_action = extension.has_page_action();
     if (s_an_extension_is_loaded && !extension.has_side_panel_permission() && !has_page_action)
         return;
     for (auto const& placed : placed_tab_views()) {

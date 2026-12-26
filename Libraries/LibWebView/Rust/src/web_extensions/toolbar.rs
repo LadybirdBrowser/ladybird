@@ -7,7 +7,7 @@
 //! What the toolbar button of an extension shows: its title and its icon.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/action
 
-use super::manifest::{Icon, Manifest};
+use super::manifest::{BrowserAction, Icon, Manifest};
 use super::ui_text;
 
 /// The size in pixels of the icon that the toolbar shows, at twice the size of a toolbar icon, for screens with two
@@ -16,11 +16,10 @@ pub const TOOLBAR_ICON_SIZE: u32 = 32;
 
 /// The title of the toolbar button, which the button shows as its tooltip: the action's default_title, or else the
 /// name of the extension.
-pub fn action_title(manifest: &Manifest, display_name: &str) -> String {
-    let title = manifest
-        .browser_action
-        .as_ref()
-        .and_then(|action| action.default_title.as_deref())
+pub fn action_title(action: &BrowserAction, display_name: &str) -> String {
+    let title = action
+        .default_title
+        .as_deref()
         .map(|title| ui_text::sanitize_ui_text(title, ui_text::MAX_TITLE_LENGTH))
         .unwrap_or_default();
     if title.is_empty() {
@@ -84,6 +83,11 @@ pub fn action_icon_path(manifest: &Manifest, size: u32, dark_theme: bool) -> Opt
         .or_else(|| icon_path(manifest, default_icon, size))
 }
 
+pub fn page_action_icon_path(manifest: &Manifest, size: u32) -> Option<&str> {
+    let action = manifest.page_action.as_ref()?;
+    icon_path(manifest, action.default_icon.as_ref(), size)
+}
+
 pub fn sidebar_icon_path(manifest: &Manifest, size: u32) -> Option<&str> {
     let icon = manifest
         .sidebar_action
@@ -122,14 +126,25 @@ mod tests {
     #[test]
     fn title_is_the_default_title_or_the_name() {
         let with_title = manifest(json!({ "browser_action": { "default_title": "  Block\nads  " } }));
-        assert_eq!(action_title(&with_title, "Name"), "Block ads");
+        assert_eq!(
+            action_title(with_title.browser_action.as_ref().unwrap(), "Name"),
+            "Block ads"
+        );
         let without_title = manifest(json!({ "browser_action": {} }));
-        assert_eq!(action_title(&without_title, "Name"), "Name");
+        assert_eq!(
+            action_title(without_title.browser_action.as_ref().unwrap(), "Name"),
+            "Name"
+        );
         let blank_title = manifest(json!({ "browser_action": { "default_title": "\u{200B} " } }));
-        assert_eq!(action_title(&blank_title, "Name"), "Name");
+        assert_eq!(
+            action_title(blank_title.browser_action.as_ref().unwrap(), "Name"),
+            "Name"
+        );
         let long_title = manifest(json!({ "browser_action": { "default_title": "a".repeat(1000) } }));
         assert_eq!(
-            action_title(&long_title, "Name").chars().count(),
+            action_title(long_title.browser_action.as_ref().unwrap(), "Name")
+                .chars()
+                .count(),
             ui_text::MAX_TITLE_LENGTH
         );
     }

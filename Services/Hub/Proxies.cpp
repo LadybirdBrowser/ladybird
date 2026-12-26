@@ -66,15 +66,15 @@ void PictureInPictureWindowInUI::set_video_size(Gfx::IntSize video_size)
 // The UI shows the popup under the toolbar button of the extension, in the window of the tab that it is part of. It makes
 // the popup at once, so that it has the frames of the page by the time that the popup is ready to show. The popup takes
 // no input until the UI says that it shows it.
-ExtensionPopupInUI::ExtensionPopupInUI(View& view, u64 owner_view_id, String extension_id)
-    : ExtensionPopup(owner_view_id, move(extension_id))
+ExtensionPopupInUI::ExtensionPopupInUI(View& view, u64 owner_view_id, String extension_id, WebView::ExtensionButton button)
+    : ExtensionPopup(owner_view_id, move(extension_id), button)
     , m_view(view)
     , m_view_id(view.view_id())
 {
     attach_to_view();
     m_view.set_accepts_input(false);
     if (auto* ui = ConnectionFromUI::the())
-        ui->send<Messages::HubClient::ExtensionPopupOpen>(m_view_id, owner_view_id, this->extension_id(), size());
+        ui->send<Messages::HubClient::ExtensionPopupOpen>(m_view_id, owner_view_id, this->extension_id(), button, size());
 }
 
 ExtensionPopupInUI::~ExtensionPopupInUI()
