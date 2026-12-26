@@ -163,12 +163,14 @@ fn normalize_overflow_clip_margin_internal_representation(
     // iteration of property, throw a TypeError.
     // NB: The serialization keeps the exact numbers, since it is parsed back into the value.
     let serialized_value = value.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
-    declaration.parse_value(property.id, &serialized_value).ok_or_else(|| {
-        Exception::type_error(&format!(
-            "Property '{property_name}' does not accept the value '{}'",
-            to_rust_string(&serialized_value)
-        ))
-    })
+    declaration
+        .parse_value(property.id, &property.name, &serialized_value)
+        .ok_or_else(|| {
+            Exception::type_error(&format!(
+                "Property '{property_name}' does not accept the value '{}'",
+                to_rust_string(&serialized_value)
+            ))
+        })
 }
 
 /// AD-HOC: To match the behavior of our parser we should store values of list-valued longhands as lists even if there
@@ -203,7 +205,7 @@ fn parsed_identifier_value(
     if !value.is_custom_ident() && !(value.is_keyword() && !value.is_css_wide_keyword()) {
         return None;
     }
-    declaration.parse_value(property.id, &value.serialize(SERIALIZATION_MODE_NORMAL))
+    declaration.parse_value(property.id, &property.name, &value.serialize(SERIALIZATION_MODE_NORMAL))
 }
 
 /// AD-HOC: Our parser represents the track sizes of grid-auto-columns and grid-auto-rows as a single track size list,

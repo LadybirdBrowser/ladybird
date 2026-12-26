@@ -1,0 +1,9 @@
+perspective: 12.5 -> false, false, invalid, invalid
+-webkit-perspective: 12.5 -> true, true, 12.5px, 12.5px
+-webkit-perspective: -1 -> false, false, invalid, invalid
+transform: perspective(10) -> false, false, invalid, invalid
+-webkit-transform: translateX(1px) perspective(10) -> true, true, translateX(1px) perspective(10px), translateX(1px) perspective(10px)
+-webkit-transform: perspective(-1) -> false, false, invalid, invalid
+-webkit-transform: translateX(10) -> false, false, invalid, invalid
+100px, perspective(200px)
+100px

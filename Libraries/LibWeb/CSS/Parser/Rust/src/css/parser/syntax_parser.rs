@@ -1515,7 +1515,8 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
     let [declaration] = found.declarations.as_slice() else {
         return false;
     };
-    let Some(property_id) = property_id_from_name(declaration.name().as_ref()) else {
+    let name = declaration.name();
+    let Some(property_id) = property_id_from_name(name.as_ref()) else {
         return false;
     };
 
@@ -1525,7 +1526,7 @@ pub(crate) fn supports_declaration_matches(context: &ParseContext, source: &[u16
         kind: FfiValueParsingContextKind::Property,
         value: property_id,
         secondary_value: 0,
-        name: Default::default(),
+        name: FfiUtf16View::from_utf16(&name),
     };
     let mut value_context = *context;
     value_context.is_ua_style_sheet = false;
@@ -3253,7 +3254,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             kind: FfiValueParsingContextKind::Property,
             value: property_id,
             secondary_value: 0,
-            name: Default::default(),
+            name: FfiUtf16View::from_utf16(&name),
         });
         let mut context = *parse_context;
         context.value_contexts = ak::Span::new(&value_contexts);

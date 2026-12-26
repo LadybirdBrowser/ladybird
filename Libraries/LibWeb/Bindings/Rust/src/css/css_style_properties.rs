@@ -218,7 +218,8 @@ impl CSSStyleProperties {
         property: &CSSPropertyAccessor,
         value: Utf16String,
     ) -> WebIdlResult<()> {
-        self.declaration.set_by_id(property.property, value)
+        self.declaration
+            .set_by_id(property.property, property.property_name, value)
     }
 
     /// Defines the accessors of the CSS properties on the interface prototype object. Their functions are made when

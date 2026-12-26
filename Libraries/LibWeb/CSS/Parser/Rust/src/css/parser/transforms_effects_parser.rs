@@ -10,9 +10,10 @@ use super::component_value::{ComponentKind, ComponentValue};
 use super::token_stream::TokenStream;
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_angle_value,
-    parse_calculated_numeric_value_with_ranges, parse_integer_value, parse_length_from_stream,
-    parse_length_percentage_from_stream, parse_number_from_stream, parse_number_percentage_value, parse_number_value,
-    parse_percentage_value, parse_tree_counting_value, parse_url_value,
+    parse_calculated_numeric_value_with_ranges, parse_integer_value, parse_legacy_perspective_length,
+    parse_length_from_stream, parse_length_percentage_from_stream, parse_number_from_stream,
+    parse_number_percentage_value, parse_number_value, parse_percentage_value, parse_tree_counting_value,
+    parse_url_value,
 };
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_step_position, step_position};
 use crate::css::css_tokenizer::ParserTokenKind;
@@ -162,6 +163,9 @@ fn parse_transform_argument(
                 StyleValueData::Keyword {
                     keyword: crate::css::css_enums::keyword::NONE,
                 }
+            } else if let Some(length) = parse_legacy_perspective_length(context, stream.next_token()) {
+                stream.discard_a_token();
+                length
             } else {
                 parse_length_from_stream(context, property, &mut stream, NumericRange::NON_NEGATIVE)?
             }

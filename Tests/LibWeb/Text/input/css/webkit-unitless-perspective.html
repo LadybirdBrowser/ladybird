@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.createElement("div");
+        document.body.appendChild(element);
+        for (const [property, value] of [
+            ["perspective", "12.5"],
+            ["-webkit-perspective", "12.5"],
+            ["-webkit-perspective", "-1"],
+            ["transform", "perspective(10)"],
+            ["-webkit-transform", "translateX(1px) perspective(10)"],
+            ["-webkit-transform", "perspective(-1)"],
+            ["-webkit-transform", "translateX(10)"],
+        ]) {
+            const declaration = property + ": " + value;
+            const style = element.style;
+            style.cssText = "";
+            style.setProperty(property, value);
+            const specified = style.getPropertyValue(property) || "invalid";
+            style.cssText = declaration;
+            const parsed = style.getPropertyValue(property) || "invalid";
+            println(`${declaration} -> ${CSS.supports(property, value)}, ${CSS.supports(declaration)}, ${specified}, ${parsed}`);
+        }
+
+        element.style.cssText = "";
+        element.style.webkitPerspective = "100";
+        element.style.webkitTransform = "perspective(200)";
+        println(element.style.perspective + ", " + element.style.transform);
+        println(getComputedStyle(element).perspective);
+    });
+</script>
