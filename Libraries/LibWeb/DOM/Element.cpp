@@ -1470,13 +1470,10 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
 {
     if (m_core.style_node_id == style_node_id)
         return;
+    // An element gives its identity up as it leaves the document, before it can take another one.
+    VERIFY(m_core.style_node_id == 0 || style_node_id == 0);
     forget_published_effect_descriptions();
-    auto old_style_node_id = m_core.style_node_id;
     m_core.style_node_id = style_node_id;
-    // The arrival walk clears marks on reused identities when it mints them. Only an element that
-    // already had an identity may have bindings to update or box presence to commit.
-    if (old_style_node_id != 0)
-        Layout::Node::dom_node_style_node_changed(*this, old_style_node_id);
     // NB: A newly minted identity holds no style on the render side, whatever the element and its pseudo-elements
     //     still hold: the render side styles the element as it arrives, and swaps in what it computed.
 }

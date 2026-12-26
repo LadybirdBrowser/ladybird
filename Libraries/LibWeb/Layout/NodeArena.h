@@ -53,7 +53,6 @@ public:
     // box, as it changes them. Only the arena writes those bits onto the node.
     void start_reporting_box_presence(Badge<DOM::Document>);
     void stop_reporting_box_presence(Badge<DOM::Document>);
-    void commit_box_presence(DOM::Node&);
 
 private:
     NonnullRefPtr<RenderDocument> m_render_document;
