@@ -135,6 +135,8 @@
         );
     }
     report(`frame of a frame: ${first.frameId > 0 && first.parentFrameId >= 0}`);
+    const describe = ({ frameType, documentLifecycle }) => `${frameType} ${documentLifecycle}`;
+    report(`subframe events: ${[...new Set(events.map(event => describe(event.details)))]}`);
     report(`unmatched listener: ${unmatched}`);
     report(`javascript: URLs: ${javascriptURLs}`);
 
@@ -145,6 +147,8 @@
         `parent document: ${found.parentDocumentId === sender.documentId && parentDocument.documentId === sender.documentId}`
     );
     report(`top has no parent document: ${all.find(frame => frame.frameId === 0).parentDocumentId === undefined}`);
+    report(`getAllFrames() top: ${describe(all.find(frame => frame.frameId === 0))}`);
+    report(`getFrame() child: ${describe(found)}, by document: ${describe(byDocument)}`);
     report(`document before commit: ${typeof first.documentId}`);
     report(
         `same document through history updates: ${typeof found.documentId === "string" && firstLoad.slice(1).every(({ details }) => details.documentId === found.documentId)}`
@@ -204,6 +208,7 @@
     await until(() => count("onCreatedNavigationTarget") === 1);
     await until(() => earlyUpdates.some(update => update.name === "onHistoryStateUpdated"));
     const created = events.find(event => event.name === "onCreatedNavigationTarget").details;
+    report(`new target: ${describe(created)}, top update: ${describe(earlyUpdates[0].details)}`);
     report(
         `onCreatedNavigationTarget: ${path(created.url)}, source tab ${created.sourceTabId === first.tabId}, source frame ${
             created.sourceFrameId === first.parentFrameId

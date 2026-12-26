@@ -295,6 +295,11 @@ pub struct NavigationInfo<'a> {
     pub source: Option<(u64, u64)>,
 }
 
+// A top-level frame always has ID 0, including while its first load is starting.
+fn frame_type(frame_id: u64) -> &'static str {
+    if frame_id == 0 { "outermost_frame" } else { "sub_frame" }
+}
+
 /// The webNavigation listeners of the pages of an extension.
 #[derive(Debug, Default)]
 pub struct WebNavigationListeners {
@@ -381,6 +386,8 @@ impl WebNavigationListeners {
             details.insert("sourceProcessId".to_owned(), json!(-1));
         } else {
             details.insert("frameId".to_owned(), json!(navigation.frame_id));
+            details.insert("frameType".to_owned(), json!(frame_type(navigation.frame_id)));
+            details.insert("documentLifecycle".to_owned(), json!("active"));
             details.insert("parentFrameId".to_owned(), json!(navigation.parent_frame_id));
             if let Some(id) = navigation.document_id {
                 details.insert("documentId".to_owned(), json!(id));
@@ -486,6 +493,8 @@ fn frame_json(frame: &Frame) -> Value {
         "errorOccurred": frame.error_occurred,
         "tabId": frame.tab_id,
         "frameId": frame.frame_id,
+        "frameType": frame_type(frame.frame_id),
+        "documentLifecycle": "active",
         "parentFrameId": frame.parent_frame_id,
         "documentId": frame.document_id,
         "url": frame.url,
@@ -790,6 +799,8 @@ mod tests {
                 "tabId": 3,
                 "url": "https://example.com/",
                 "frameId": 5,
+                "frameType": "sub_frame",
+                "documentLifecycle": "active",
                 "parentFrameId": 0,
                 "transitionType": "link",
                 "transitionQualifiers": ["forward_back"],
@@ -830,6 +841,8 @@ mod tests {
                 "tabId": 1,
                 "frameId": 4,
                 "parentFrameId": 0,
+                "frameType": "sub_frame",
+                "documentLifecycle": "active",
                 "url": "https://example.org/",
                 "documentId": "child",
                 "parentDocumentId": "top",
