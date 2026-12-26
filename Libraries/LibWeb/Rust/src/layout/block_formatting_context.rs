@@ -2816,6 +2816,14 @@ impl<'pass> BlockFormattingContext<'pass> {
                     zero_out_auto_margin(margin_right, margin_right_is_auto);
                     debug_assert!(matches!(available_space.inline_size, AvailableSize::Definite(_)));
                     inline_size = Some(underflow.max(CssPixels::default()));
+                    // NB: A width that cannot shrink past zero leaves the box over-constrained, and in a right-to-left
+                    //     containing block the line-left margin takes up the difference, as with a specified width.
+                    if underflow < CssPixels::default()
+                        && containing_block_direction == direction::RTL
+                        && !is_table_box_in_wrapper
+                    {
+                        *margin_left += underflow;
+                    }
                 } else if !*margin_left_is_auto && !*margin_right_is_auto {
                     if containing_block_direction == direction::RTL && !is_table_box_in_wrapper {
                         *margin_left += underflow;
@@ -3801,6 +3809,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         style: StyleValues<'_>,
         available: CssPixels,
         content_block_offset: CssPixels,
+        containing_block_is_right_to_left: bool,
     ) -> InFlowBoxPlacement {
         use fragment_tree::SizeHeld;
         let mut metrics = cells.get();
@@ -3812,7 +3821,13 @@ impl<'pass> BlockFormattingContext<'pass> {
             + metrics.padding_left
             + metrics.padding_right
             + metrics.margin_right;
-        let content_inline_size = (available - total).max(CssPixels::default());
+        let underflow = available - total;
+        let content_inline_size = underflow.max(CssPixels::default());
+        // NB: A width that cannot shrink past zero leaves the box over-constrained, and in a right-to-left containing
+        //     block the line-left margin takes up the difference.
+        if containing_block_is_right_to_left && underflow < CssPixels::default() {
+            metrics.margin_left += underflow;
+        }
         let content_inline_offset = metrics.margin_left + metrics.border_box_left(false);
         metrics.set_content_inline_size(content_inline_size);
         metrics.note_size_follows_layout_input(SizeHeld::INLINE.with(SizeHeld::INLINE_BESIDE_FLOATS), true);
@@ -5666,6 +5681,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 style,
                 available,
                 content_block_offset_before_floats,
+                self.style(block_container.node).direction() == direction::RTL,
             )
         } else {
             self.place_in_flow_box_past_floats(
