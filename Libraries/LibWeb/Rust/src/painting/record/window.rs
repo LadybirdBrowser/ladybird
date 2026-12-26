@@ -232,20 +232,14 @@ mod tests {
     use crate::css::css_pixels::CssPixels;
     use crate::layout::node_data::NodeSlotId;
     use crate::painting::visual_context::{
-        ScrollData, SpatialData, StickyData, TransformData, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX,
+        ScrollData, SpatialData, StickyData, TransformData, VISUAL_VIEWPORT_NODE_INDEX,
     };
     use libgfx_rust::FloatMatrix4x4;
 
     fn transform(matrix: FloatMatrix4x4) -> SpatialData {
         SpatialData::Transform(TransformData {
             matrix,
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
+            ..Default::default()
         })
     }
 

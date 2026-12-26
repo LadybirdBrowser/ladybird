@@ -1306,16 +1306,11 @@ mod tests {
 
     #[test]
     fn affine_transforms_enclose_ink_and_non_affine_transforms_are_unbounded() {
-        use crate::painting::visual_context::{TransformData, TransformDataRole};
+        use crate::painting::visual_context::TransformData;
         let mut transform = TransformData {
             matrix: libgfx_rust::affine_to_matrix(libgfx_rust::AffineTransform::new(0.0, 1.0, -1.0, 0.0, 0.0, 0.0)),
-            origin: libgfx_rust::FloatPoint::default(),
-            sorting_context_root_index: None,
             flattens_inherited_transform: true,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: libgfx_rust::FloatRect::default(),
+            ..Default::default()
         };
         let ink = InkOverflow {
             rect: rect(10, 20, 30, 40),

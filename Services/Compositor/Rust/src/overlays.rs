@@ -32,11 +32,11 @@ use libcompositing_rust::overlays::{
     scaled_overlay_length,
 };
 use libcompositing_rust::scrolling::overlay_fade::OverlayFade;
-use libcompositing_rust::visual_context::{TransformData, TransformDataRole, VisualContextTree};
+use libcompositing_rust::visual_context::VisualContextTree;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    CapStyle, Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize,
-    GlyphRunOrientation, IntRect, IntSize, JoinStyle, ShouldAntiAlias, WindingRule, enclosing_int_rect,
+    CapStyle, Color, CompositingAndBlendingOperator, FloatPoint, FloatRect, FloatSize, GlyphRunOrientation, IntRect,
+    IntSize, JoinStyle, ShouldAntiAlias, WindingRule, enclosing_int_rect,
 };
 use libipc_rust::wire::Utf8String;
 use std::borrow::Cow;
@@ -316,16 +316,7 @@ pub struct OverlayPicture {
 
 thread_local! {
     // The overlays are recorded in the space of the viewport, which no node of a tree transforms.
-    static OVERLAY_TREE: VisualContextTree = VisualContextTree::create(TransformData {
-        matrix: FloatMatrix4x4::identity(),
-        origin: FloatPoint::default(),
-        sorting_context_root_index: None,
-        flattens_inherited_transform: false,
-        role: TransformDataRole::CssTransform,
-        synthetic_plane: false,
-        establishes_sorting_context: false,
-        bounds: FloatRect::default(),
-    });
+    static OVERLAY_TREE: VisualContextTree = VisualContextTree::create_identity();
 }
 
 /// Records drawn over a frame in the space of the viewport, as the overlays of the browser are.

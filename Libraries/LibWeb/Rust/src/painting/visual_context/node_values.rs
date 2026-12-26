@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use super::{ClipData, EffectsData, PerspectiveData, TransformData, TransformDataRole};
+use super::{ClipData, EffectsData, PerspectiveData, TransformData};
 use crate::css::computed_value_types::{ComputedClipEdge, ComputedStyleValueHandle};
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums;
@@ -45,13 +45,7 @@ pub(crate) fn visual_viewport_transform_data(inputs: &FfiVisualContextTreeInputs
             affine_to_matrix(visual_viewport_affine),
             inputs.device_pixels_per_css_pixel as f32,
         ),
-        origin: FloatPoint::default(),
-        sorting_context_root_index: None,
-        flattens_inherited_transform: false,
-        role: TransformDataRole::CssTransform,
-        synthetic_plane: false,
-        establishes_sorting_context: false,
-        bounds: libgfx_rust::FloatRect::default(),
+        ..Default::default()
     }
 }
 
@@ -213,17 +207,13 @@ pub(crate) fn compute_transform_against(
         TransformData {
             matrix,
             origin: device_origin,
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
             bounds: libgfx_rust::FloatRect {
                 x: bounds.x.to_float() * scale,
                 y: bounds.y.to_float() * scale,
                 width: bounds.width.to_float() * scale,
                 height: bounds.height.to_float() * scale,
             },
+            ..Default::default()
         },
         is_invertible,
     ))

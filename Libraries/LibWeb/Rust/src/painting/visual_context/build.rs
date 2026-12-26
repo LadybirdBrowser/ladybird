@@ -37,13 +37,8 @@ pub(crate) fn compute_svg_viewport_transform_data(
     );
     TransformData {
         matrix: scale_matrix_for_device_pixels(affine_to_matrix(matrix), pixel_ratio as f32),
-        origin: FloatPoint::default(),
-        sorting_context_root_index: None,
-        flattens_inherited_transform: false,
         role: TransformDataRole::SvgViewportTransform,
-        synthetic_plane: false,
-        establishes_sorting_context: false,
-        bounds: libgfx_rust::FloatRect::default(),
+        ..Default::default()
     }
 }
 

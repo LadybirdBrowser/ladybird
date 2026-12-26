@@ -599,19 +599,10 @@ mod tests {
     use super::*;
     use libcompositing_rust::node_slot_id::NodeSlotId;
     use libcompositing_rust::visual_context::scroll_state::NO_SCROLL_STATE_SLOT;
-    use libcompositing_rust::visual_context::{ScrollData, SpatialData, TransformData, TransformDataRole};
+    use libcompositing_rust::visual_context::{ScrollData, SpatialData};
 
     fn tree_with_scroller() -> (Arc<VisualContextTree>, SpatialNodeIndex) {
-        let mut tree = VisualContextTree::create(TransformData {
-            matrix: FloatMatrix4x4::identity(),
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
-        });
+        let mut tree = VisualContextTree::create_identity();
         let scroller = tree.append_spatial(
             SpatialData::Scroll(ScrollData {
                 state_slot: NO_SCROLL_STATE_SLOT,

@@ -39,14 +39,15 @@ pub use world_transforms::{
     WorldTransformsWorkedOutAsRead,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub enum TransformDataRole {
+    #[default]
     CssTransform,
     SvgViewportTransform,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
 pub struct TransformData {
     pub matrix: FloatMatrix4x4,
     pub origin: FloatPoint,
@@ -979,16 +980,7 @@ impl VisualContextTree {
     }
 
     pub fn create_identity() -> Self {
-        Self::create(TransformData {
-            matrix: libgfx_rust::FloatMatrix4x4::identity(),
-            origin: libgfx_rust::FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: libgfx_rust::FloatRect::default(),
-        })
+        Self::create(TransformData::default())
     }
 
     /// A tree over decoded arrays: no slot is free or quarantined, the live counts are recounted.
@@ -1683,13 +1675,7 @@ pub(crate) mod test_nodes {
     pub(crate) fn transform(matrix: FloatMatrix4x4) -> TransformData {
         TransformData {
             matrix,
-            origin: FloatPoint::default(),
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
+            ..Default::default()
         }
     }
 

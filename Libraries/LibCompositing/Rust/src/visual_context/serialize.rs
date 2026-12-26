@@ -341,12 +341,7 @@ mod tests {
         TransformData {
             matrix,
             origin: FloatPoint { x: 1.0, y: 2.0 },
-            sorting_context_root_index: None,
-            flattens_inherited_transform: false,
-            role: TransformDataRole::CssTransform,
-            synthetic_plane: false,
-            establishes_sorting_context: false,
-            bounds: FloatRect::default(),
+            ..Default::default()
         }
     }
 

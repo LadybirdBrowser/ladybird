@@ -787,7 +787,7 @@ mod tests {
     use libcompositing_rust::visual_context::scroll_state::NO_SCROLL_STATE_SLOT;
     use libcompositing_rust::visual_context::{
         ClipNodeIndex, CompositorScrollNodeRecord, CompositorScrollTable, EffectNodeData, EffectsData, ScrollData,
-        SpatialData, TransformData, TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree,
+        SpatialData, TransformData, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree,
     };
     use libgfx_rust::{Color, CompositingAndBlendingOperator, translation_matrix};
     use std::sync::Arc;
@@ -1030,14 +1030,8 @@ mod tests {
         let mut tree = VisualContextTree::create_identity();
         let moving = tree.append_spatial(
             SpatialData::Transform(TransformData {
-                matrix: FloatMatrix4x4::identity(),
-                origin: FloatPoint::default(),
-                sorting_context_root_index: None,
-                flattens_inherited_transform: false,
-                role: TransformDataRole::CssTransform,
-                synthetic_plane: false,
-                establishes_sorting_context: false,
                 bounds: BOX_ON_SCREEN.to_float(),
+                ..Default::default()
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
