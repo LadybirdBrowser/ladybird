@@ -315,14 +315,13 @@ pub enum FeatureNameType {
 
 /// A query feature's value, kept as its source text rather than the tokens it was parsed from,
 /// which hold several times as much. The components the text holds are tokenized again
-/// whenever they are read, which only parsing it into a value the first time a query evaluates it
-/// and serializing it do.
+/// when parsing the value for its feature or serializing its original tokens.
 #[derive(Clone, Debug)]
 pub struct QueryFeatureValue {
     text: CssString,
     /// The keyword a value that is a lone identifier names, which evaluation reads as it is.
     keyword: Option<u16>,
-    /// What the value parses to, made the first time a query evaluates the value.
+    /// The parsed value, cached for validation, evaluation and serialization.
     parsed: std::sync::OnceLock<Box<ParsedFeatureValues>>,
 }
 
@@ -366,6 +365,35 @@ impl QueryFeatureValue {
             }
             _ => None,
         }
+    }
+
+    fn parsed_media_numeric_value(&self, types: u8) -> Option<&StyleValueData> {
+        if types & MEDIA_FEATURE_VALUE_BOOLEAN != 0 {
+            self.parsed_media_boolean()
+        } else if types & MEDIA_FEATURE_VALUE_INTEGER != 0 {
+            self.parsed_as(FeatureValueParse::Integer)
+        } else if types & MEDIA_FEATURE_VALUE_NUMBER != 0 {
+            self.parsed_as(FeatureValueParse::Number)
+        } else if types & MEDIA_FEATURE_VALUE_RATIO != 0 {
+            self.parsed_as(FeatureValueParse::Ratio)
+        } else if types & MEDIA_FEATURE_VALUE_LENGTH != 0 {
+            self.parsed_as(FeatureValueParse::Length)
+        } else if types & MEDIA_FEATURE_VALUE_RESOLUTION != 0 {
+            self.parsed_as(FeatureValueParse::Resolution)
+        } else {
+            None
+        }
+    }
+
+    fn is_valid_for_media_feature(&self, id: u8) -> bool {
+        let metadata = &MEDIA_FEATURES[usize::from(id)];
+        if let Some(keyword) = self.keyword {
+            return metadata.accepted_keywords.contains(&keyword);
+        }
+        let types = metadata.accepted_value_types;
+        self.parsed_media_numeric_value(types).is_some()
+            || (types & MEDIA_FEATURE_VALUE_LENGTH != 0
+                && feature_value_is_calculated_zero(self.parsed_as(FeatureValueParse::Number), None, None))
     }
 
     /// What the value parses to as `kind`, which it is parsed to the first time it is asked for.
@@ -1001,18 +1029,20 @@ where
         return None;
     }
     // INTEROP: Leave unrecognized values to <general-enclosed>, preserving the original text.
-    if let QueryFeature::Plain { id, value, .. } = &feature {
-        let metadata = &MEDIA_FEATURES[usize::from(*id)];
-        if metadata.accepted_value_types == 0
-            && value
-                .keyword
-                .is_none_or(|keyword| !metadata.accepted_keywords.contains(&keyword))
-        {
-            return None;
+    // NB: Check both bounds before evaluation, even when the first comparison alone would be false.
+    let valid = match &feature {
+        QueryFeature::Boolean { .. } => true,
+        QueryFeature::Plain { id, value, .. } => value.is_valid_for_media_feature(*id),
+        QueryFeature::Range { id, left, right } => {
+            left.as_deref()
+                .is_none_or(|(value, _)| value.is_valid_for_media_feature(*id))
+                && right
+                    .as_deref()
+                    .is_none_or(|(_, value)| value.is_valid_for_media_feature(*id))
         }
-        if metadata.accepted_value_types & MEDIA_FEATURE_VALUE_BOOLEAN != 0 && value.parsed_media_boolean().is_none() {
-            return None;
-        }
+    };
+    if !valid {
+        return None;
     }
     transaction.commit();
     Some(Expression::QueryFeature(feature))
@@ -1920,7 +1950,7 @@ fn push_utf16(sink: &mut TextSink, value: &[u16]) {
 }
 
 fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue, id: u8, kind: QueryKind) {
-    let media_feature_value_types = if kind == QueryKind::Media {
+    let parsed = if kind == QueryKind::Media {
         let metadata = &MEDIA_FEATURES[usize::from(id)];
         if let Some(keyword) = value.keyword
             && metadata.accepted_keywords.contains(&keyword)
@@ -1928,20 +1958,7 @@ fn serialize_query_feature_value(sink: &mut TextSink, value: &QueryFeatureValue,
             sink.push_ascii(crate::css::css_enums::keyword::NAMES[usize::from(keyword)]);
             return;
         }
-        metadata.accepted_value_types
-    } else {
-        0
-    };
-    let parsed = if media_feature_value_types & MEDIA_FEATURE_VALUE_NUMBER != 0 {
-        value.parsed_as(FeatureValueParse::Number)
-    } else if media_feature_value_types & (MEDIA_FEATURE_VALUE_INTEGER | MEDIA_FEATURE_VALUE_BOOLEAN) != 0 {
-        value.parsed_as(FeatureValueParse::Integer)
-    } else if media_feature_value_types & MEDIA_FEATURE_VALUE_RESOLUTION != 0 {
-        value.parsed_as(FeatureValueParse::Resolution)
-    } else if media_feature_value_types & MEDIA_FEATURE_VALUE_RATIO != 0 {
-        value.parsed_as(FeatureValueParse::Ratio)
-    } else if media_feature_value_types & MEDIA_FEATURE_VALUE_LENGTH != 0 {
-        value.parsed_as(FeatureValueParse::Length)
+        value.parsed_media_numeric_value(metadata.accepted_value_types)
     } else if kind == QueryKind::Size {
         match id {
             0 => value.parsed_in(FeatureValueParse::Ratio, FeatureValueQuery::ContainerSize),
@@ -2404,15 +2421,6 @@ fn parse_feature_value_as(
 }
 
 /// Resolves `value`, parsed as `kind`, where it parses as that.
-fn resolve_feature_value_parsed_as(
-    value: &QueryFeatureValue,
-    kind: FeatureValueParse,
-    length_context: Option<&FfiLengthResolutionContext>,
-) -> Option<ResolvedFeatureValue> {
-    let parsed = value.parsed_as(kind)?;
-    Some(resolve_parsed_media_feature_value(parsed, length_context, None).unwrap_or(ResolvedFeatureValue::Unknown))
-}
-
 /// Whether `number`, what a value parses to as a number, is calculated and resolves to zero, which a length feature takes
 /// as `0px`.
 fn feature_value_is_calculated_zero(
@@ -2441,40 +2449,19 @@ fn parse_media_feature_value(
     }
 
     let types = metadata.accepted_value_types;
-    if types & MEDIA_FEATURE_VALUE_BOOLEAN != 0
-        && let Some(integer) = value.parsed_media_boolean()
-    {
-        return resolve_parsed_media_feature_value(integer, length_context, None)
+    if let Some(parsed) = value.parsed_media_numeric_value(types) {
+        if types & MEDIA_FEATURE_VALUE_NUMBER != 0 {
+            return resolve_number(parsed, length_context, None)
+                .map(ResolvedFeatureValue::Number)
+                .unwrap_or(ResolvedFeatureValue::Unknown);
+        }
+        return resolve_parsed_media_feature_value(parsed, length_context, None)
             .unwrap_or(ResolvedFeatureValue::Unknown);
     }
-    if types & MEDIA_FEATURE_VALUE_NUMBER != 0
-        && let Some(number) = value.parsed_as(FeatureValueParse::Number)
-        && let Some(resolved) = resolve_number(number, length_context, None)
+    if types & MEDIA_FEATURE_VALUE_LENGTH != 0
+        && feature_value_is_calculated_zero(value.parsed_as(FeatureValueParse::Number), length_context, None)
     {
-        return ResolvedFeatureValue::Number(resolved);
-    }
-    if types & MEDIA_FEATURE_VALUE_INTEGER != 0
-        && let Some(resolved) = resolve_feature_value_parsed_as(value, FeatureValueParse::Integer, length_context)
-    {
-        return resolved;
-    }
-    if types & MEDIA_FEATURE_VALUE_LENGTH != 0 {
-        if let Some(resolved) = resolve_feature_value_parsed_as(value, FeatureValueParse::Length, length_context) {
-            return resolved;
-        }
-        if feature_value_is_calculated_zero(value.parsed_as(FeatureValueParse::Number), length_context, None) {
-            return ResolvedFeatureValue::Length(0.0);
-        }
-    }
-    if types & MEDIA_FEATURE_VALUE_RATIO != 0
-        && let Some(resolved) = resolve_feature_value_parsed_as(value, FeatureValueParse::Ratio, length_context)
-    {
-        return resolved;
-    }
-    if types & MEDIA_FEATURE_VALUE_RESOLUTION != 0
-        && let Some(resolved) = resolve_feature_value_parsed_as(value, FeatureValueParse::Resolution, length_context)
-    {
-        return resolved;
+        return ResolvedFeatureValue::Length(0.0);
     }
     ResolvedFeatureValue::Unknown
 }
