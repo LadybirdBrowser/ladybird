@@ -1844,6 +1844,17 @@ static void reload_extension_soon(Extension const& extension)
     });
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/detectLanguage
+static void detect_extension_text_language(String const& text, ExtensionAPIReply reply)
+{
+    PageTranslation::detect_language({ .declared_language = {}, .text = Utf16String::from_utf8(text) }, [reply = move(reply)](Optional<String> language) {
+        if (language.has_value())
+            reply({}, JsonValue(*language).serialized());
+        else
+            reply({}, {});
+    });
+}
+
 // NB: Only the documents of the extension's own origin, in the process that hosts its pages, get its API. A request
 //     that claims to come from any other document, or from one that is no longer active or to become active next,
 //     gets an error, so that the promise of its call settles.
@@ -2024,6 +2035,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::Error:
         reply(move(answer.value), {});
         break;
+    case ExtensionAPIAnswer::Kind::DetectLanguage:
+        detect_extension_text_language(answer.value, move(reply));
+        break;
     case ExtensionAPIAnswer::Kind::Notification:
         NotificationManager::the().handle_extension_request(*extension, id(), function_name, answer.value, move(reply));
         break;
@@ -2121,7 +2135,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
 
     // NB: The Hub refuses a storage area that the extension keeps from its content scripts.
     auto is_messaging_function = namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv);
-    auto is_content_script_function = (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv)
+    auto is_content_script_function = (namespace_name == "i18n"sv && function_name.is_one_of("getPreferredSystemLanguages"sv, "detectLanguage"sv))
         || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv, "storage.session"sv);
     if (!is_messaging_function && (is_user_script || !is_content_script_function)) {
         reply(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
@@ -2135,6 +2149,9 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         break;
     case ExtensionAPIAnswer::Kind::Error:
         reply(move(answer.value), {});
+        break;
+    case ExtensionAPIAnswer::Kind::DetectLanguage:
+        detect_extension_text_language(answer.value, move(reply));
         break;
     case ExtensionAPIAnswer::Kind::DeliverMessage:
     case ExtensionAPIAnswer::Kind::Connect: {

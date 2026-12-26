@@ -3253,6 +3253,21 @@
         const i18n = {
             getMessage,
             getUILanguage: synchronousGetter("i18n.getUILanguage", () => bootstrap.uiLanguage),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/detectLanguage
+            detectLanguage: hubFunctions("i18n")(
+                "detectLanguage",
+                args => {
+                    if (args.length !== 1 || typeof args[0] !== "string")
+                        throw new TypeErrorConstructor("Incorrect argument types for i18n.detectLanguage.");
+                    // Only send what the platform will look at (PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH).
+                    return [call(StringPrototypeToWellFormed, call(StringPrototypeSlice, args[0], 0, 4096))];
+                },
+                // The platform reports a single language for the whole sample if it can identify one.
+                language =>
+                    language
+                        ? { isReliable: true, languages: [{ language, percentage: 100 }] }
+                        : { isReliable: false, languages: [] }
+            ),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getAcceptLanguages
             // NB: These are the languages that the browser asks web servers for, which pages read as navigator.languages.
             getAcceptLanguages: asynchronousGetter("i18n.getAcceptLanguages", acceptLanguages),

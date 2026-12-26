@@ -170,6 +170,8 @@ pub enum Answer {
     Reload,
     /// dns.resolve(): the browser looks up the hostname, and the call resolves with dns::record() of what it finds.
     ResolveHost(String),
+    /// i18n.detectLanguage(): the browser asks the platform for the language of the text.
+    DetectLanguage(String),
     /// notifications: the browser manages notifications with the platform backend.
     Notification(String),
     LaunchWebAuthFlow(String),
@@ -492,6 +494,10 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             }
             notification_request(function, &arguments)
         }
+        ("i18n", "detectLanguage") => match &arguments[..] {
+            [Value::String(text)] => Ok(Answer::DetectLanguage(text.clone())),
+            _ => Err("Expected a text to detect the language of".to_owned()),
+        },
         ("i18n", "getPreferredSystemLanguages") => expect_no_arguments(&arguments)
             .map(|()| Answer::Result(json!(system_languages(context.system_languages)).to_string())),
         ("runtime", "connectNative") if !context.is_content_script => connect_native(&context, &arguments),
@@ -576,6 +582,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("downloads", "cancel") => Some(SMALL_ARGUMENTS_LENGTH),
         ("notifications", "create" | "update" | "clear") => Some(MAX_NOTIFICATION_ARGUMENTS_LENGTH),
         ("notifications", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
+        // The renderer sends at most PageTranslation::MAXIMUM_LANGUAGE_SAMPLE_LENGTH UTF-16 code units.
+        ("i18n", "detectLanguage") => Some(SMALL_ARGUMENTS_LENGTH + 6 * 4096),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: An item may have many URL patterns.
         ("menus", "create" | "update") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),

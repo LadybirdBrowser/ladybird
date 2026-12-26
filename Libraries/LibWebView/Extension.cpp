@@ -548,7 +548,7 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     // NB: Only the i18n API reads the languages of the system. Test results must not depend on those of the machine that
     //     runs them.
     ByteString system_languages;
-    if (namespace_name == "i18n"sv && Application::web_content_options().is_test_mode == IsTestMode::No)
+    if (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv && Application::web_content_options().is_test_mode == IsTestMode::No)
         system_languages = ByteString::join(',', Application::the().platform_preferred_languages());
     StringBuilder native_messaging_directories;
     if (namespace_name == "runtime"sv && function_name == "connectNative"sv) {
@@ -587,6 +587,9 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
             break;
         case FFI::FfiAnswerKind::ResolveHost:
             answer.kind = ExtensionAPIAnswer::Kind::ResolveHost;
+            break;
+        case FFI::FfiAnswerKind::DetectLanguage:
+            answer.kind = ExtensionAPIAnswer::Kind::DetectLanguage;
             break;
         case FFI::FfiAnswerKind::Notification:
             answer.kind = ExtensionAPIAnswer::Kind::Notification;

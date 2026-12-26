@@ -25,6 +25,9 @@ invalid message arguments [123]: TypeError
 invalid message arguments [null]: TypeError
 invalid message arguments ["markup",[],{"escapeLt":1}]: TypeError
 invalid message arguments ["markup",[],{"invalid":true}]: TypeError
+i18n.detectLanguage(): {"isReliable":false,"languages":[]}
+chrome.i18n.detectLanguage(callback): {"isReliable":false,"languages":[]}
+i18n.detectLanguage(123): TypeError
 i18n.getAcceptLanguages(): true, a copy: true
 i18n.getPreferredSystemLanguages(): ["en-US"], runtime.getVersion(): 1.0
 chrome.i18n.getAcceptLanguages(callback): true

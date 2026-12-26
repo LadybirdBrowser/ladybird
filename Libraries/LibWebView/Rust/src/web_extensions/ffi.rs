@@ -1580,6 +1580,7 @@ pub enum FfiAnswerKind {
     DisconnectPort,
     Reload,
     ResolveHost,
+    DetectLanguage,
     Notification,
     LaunchWebAuthFlow,
     RequestPermissions,
@@ -2327,6 +2328,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             }
             api::Answer::DisconnectPort(port_id) => (FfiAnswerKind::DisconnectPort, port_id, String::new()),
             api::Answer::Reload => (FfiAnswerKind::Reload, 0, String::new()),
+            api::Answer::DetectLanguage(text) => (FfiAnswerKind::DetectLanguage, 0, text),
             api::Answer::Notification(json) => (FfiAnswerKind::Notification, 0, json),
             // NB: Each lookup that starts ends with a call of web_extensions_extension_dns_record().
             api::Answer::ResolveHost(_) if extension.pending_dns_lookups >= dns::MAX_PENDING_LOOKUPS => (
