@@ -11,6 +11,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -210,6 +211,8 @@ static Optional<ExtensionNavigation> navigation_of(CanonicalNavigable const& nav
     navigation.frame_id = navigable.extension_frame_id();
     if (auto const* parent = navigable.parent())
         navigation.parent_frame_id = parent->extension_frame_id();
+    if (auto* parent = navigable.container_document())
+        navigation.parent_document_id = Web::WebExtensions::document_id_for_api(parent->id());
     navigation.url = url;
     return navigation;
 }
@@ -268,6 +271,9 @@ static void fire(StringView event_name, CanonicalNavigable const& navigable, URL
         return;
     if (complete)
         complete(*navigation);
+    // The previous document is still active before commit, and a failed navigation may never have a document.
+    if (!navigation->source_tab_id.has_value() && event_name != "onBeforeNavigate"sv && event_name != "onErrorOccurred"sv)
+        navigation->document_id = Web::WebExtensions::document_id_for_api(navigable.active_document().id());
     fire(event_name, *navigation, held_parser_start_token);
 }
 
@@ -498,8 +504,17 @@ void handle_frames_request(Extension const& extension, ExtensionAPIReply reply, 
         view.has_value() && ExtensionTabs::is_tab_of(extension, *view) && view->has_traversable()) {
         view->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             auto frame = navigation_of(navigable, navigable.active_document_url());
-            if (frame.has_value())
-                frames.append({ frame->tab_id, frame->frame_id, frame->parent_frame_id, frame->url.serialize().to_byte_string(), shows_error_document(navigable) });
+            if (frame.has_value()) {
+                frames.append({
+                    .tab_id = frame->tab_id,
+                    .frame_id = frame->frame_id,
+                    .parent_frame_id = frame->parent_frame_id,
+                    .document_id = Web::WebExtensions::document_id_for_api(navigable.active_document().id()),
+                    .parent_document_id = move(frame->parent_document_id),
+                    .url = frame->url.serialize().to_byte_string(),
+                    .error_occurred = shows_error_document(navigable),
+                });
+            }
             return IterationDecision::Continue;
         });
     }
