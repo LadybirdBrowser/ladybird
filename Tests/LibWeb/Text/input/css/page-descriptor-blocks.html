@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const [first, second] of [
+            ["10px", "20px"],
+            ["10px !important", "20px"],
+            ["10px", "20px !important"],
+            ["10px !important", "20px !important"],
+        ]) {
+            const declarations = `
+                margin-left: ${first};
+                @top-center { content: 'Title'; }
+                margin-left: ${second};
+            `;
+            sheet.replaceSync(`@page { ${declarations} }`);
+            const { style } = sheet.cssRules[0];
+            println(`@page (${style.length}): ${style.cssText}`);
+            style.cssText = declarations;
+            println(`cssText (${style.length}): ${style.cssText}`);
+        }
+    });
+</script>
