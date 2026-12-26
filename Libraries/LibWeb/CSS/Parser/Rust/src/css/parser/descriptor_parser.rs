@@ -5,9 +5,9 @@
  */
 
 use crate::css::color_resolution::EMPTY_INPUT;
+use crate::css::counter_style::normalized_counter_style_name;
 use crate::css::css_enums::{
-    keyword, keyword_from_ascii_case_insensitive, keyword_to_counter_style_name_keyword,
-    keyword_to_counter_style_system, keyword_to_page_size,
+    keyword, keyword_from_ascii_case_insensitive, keyword_to_counter_style_system, keyword_to_page_size,
 };
 use crate::css::css_tokenizer::tokenize_for_parser;
 use crate::css::descriptor_metadata::{DescriptorMetadata, DescriptorSyntax, DescriptorValueType, descriptor_metadata};
@@ -76,18 +76,8 @@ fn parse_counter_style_name(_context: &ParseContext, value: &ComponentValue) -> 
     if !is_valid_custom_ident(identifier, &["none"]) {
         return None;
     }
-    let name = if keyword_from_ascii_case_insensitive(identifier)
-        .is_some_and(|keyword| keyword_to_counter_style_name_keyword(keyword).is_some())
-    {
-        identifier
-            .iter()
-            .map(|unit| u16::from(u8::try_from(*unit).unwrap().to_ascii_lowercase()))
-            .collect::<Vec<_>>()
-    } else {
-        identifier.to_vec()
-    };
     Some(StyleValueData::CustomIdent {
-        custom_ident: CssString::from_utf16(&name),
+        custom_ident: normalized_counter_style_name(identifier),
     })
 }
 

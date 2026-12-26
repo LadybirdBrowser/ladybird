@@ -1,0 +1,8 @@
+Decimal-Leading-Zero: decimal-leading-zero, extends decimal-leading-zero, decimal-leading-zero, decimal-leading-zero
+LOWER-ALPHA: lower-alpha, extends lower-alpha, lower-alpha, lower-alpha
+Upper-Latin: upper-latin, extends upper-latin, upper-latin, upper-latin
+CJK-IDEOGRAPHIC: cjk-ideographic, extends cjk-ideographic, cjk-ideographic, cjk-ideographic
+simp-Chinese-formal: simp-chinese-formal, extends simp-chinese-formal, simp-chinese-formal, simp-chinese-formal
+MyStyle: MyStyle, extends MyStyle, MyStyle, MyStyle
+Greek: Greek, extends Greek, Greek, Greek
+Ärger: Ärger, extends Ärger, Ärger, Ärger

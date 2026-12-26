@@ -5,7 +5,7 @@
  */
 
 use crate::css::container_conditions::{ContainerConditionData, ContainerConditionsData};
-use crate::css::counter_style::{CounterStyleData, FfiCounterStyle};
+use crate::css::counter_style::{CounterStyleData, FfiCounterStyle, normalized_counter_style_name};
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_generic_font_family};
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{
@@ -3939,7 +3939,7 @@ impl<'a> SyntaxParseBuilder<'a> {
             .then(|| CssString::from_utf16(parsed_prelude_name.as_deref().unwrap()));
         let counter_style = if rule_kind == ParsedRuleKind::CounterStyle {
             Some(StaticArc::new(CounterStyleData {
-                name: CssString::from_utf16(parsed_prelude_name.as_deref().unwrap()),
+                name: normalized_counter_style_name(parsed_prelude_name.as_deref().unwrap()),
                 descriptors: descriptor_block.as_ref().unwrap().clone(),
             }))
         } else {

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const name of [
+            "Decimal-Leading-Zero",
+            "LOWER-ALPHA",
+            "Upper-Latin",
+            "CJK-IDEOGRAPHIC",
+            "simp-Chinese-formal",
+            "MyStyle",
+            "Greek",
+            "Ärger",
+        ]) {
+            sheet.replaceSync(`
+                @counter-style ${name} { system: cyclic; symbols: "A"; }
+                @counter-style example { system: extends ${name}; fallback: ${name}; }
+                li { list-style-type: ${name}; }
+            `);
+            const [rule, example, list] = sheet.cssRules;
+            println(`${name}: ${rule.name}, ${example.system}, ${example.fallback}, ${list.style.listStyleType}`);
+        }
+    });
+</script>
