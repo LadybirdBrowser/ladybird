@@ -3,14 +3,6 @@
 (async () => {
     const lines = [];
     const report = line => lines.push(line);
-    const failure = async promise => {
-        try {
-            await promise;
-            return "fulfilled";
-        } catch (error) {
-            return error.message;
-        }
-    };
     const prefix = `alarms-page-${Math.random().toString(36).slice(2)}-`;
     const ownNames = alarms =>
         alarms
@@ -29,10 +21,25 @@
     report(`get() of a repeating alarm: period: ${(await browser.alarms.get(`${prefix}repeating`)).periodInMinutes}`);
     report(`get() of a missing alarm: ${await browser.alarms.get(`${prefix}missing`)}`);
     report(`getAll(): ${ownNames(await browser.alarms.getAll())}`);
-    report(`create() without a time: ${await failure(browser.alarms.create(`${prefix}bad`, {}))}`);
-    report(
-        `create() with a time that is not a number: ${await failure(browser.alarms.create(`${prefix}bad`, { when: "soon" }))}`
-    );
+
+    // Bad arguments must not replace an existing alarm, even when a valid time is also supplied.
+    const name = `${prefix}repeating`;
+    for (const [description, args] of [
+        ["without a time", [name, {}]],
+        ["with a string", [name, { when: "soon" }]],
+        ["with a NaN period", [name, { delayInMinutes: 5, periodInMinutes: NaN }]],
+        ["with an infinite time", [name, { when: Infinity, periodInMinutes: 1 }]],
+        ["with an infinite delay", [name, { delayInMinutes: -Infinity, periodInMinutes: 1 }]],
+        ["with an unknown key", [name, { delayInMinutes: 5, period: 1 }]],
+        ["with extra arguments", [name, { delayInMinutes: 5 }, 1]],
+    ]) {
+        try {
+            await browser.alarms.create(...args);
+        } catch (error) {
+            report(`create() ${description}: ${error.message}`);
+        }
+    }
+    report(`period after failed replacements: ${(await browser.alarms.get(name)).periodInMinutes}`);
     await new Promise(resolve =>
         chrome.alarms.get(`${prefix}later`, alarm => {
             report(`chrome callback: ${alarm.name.slice(prefix.length)}, lastError: ${chrome.runtime.lastError}`);
