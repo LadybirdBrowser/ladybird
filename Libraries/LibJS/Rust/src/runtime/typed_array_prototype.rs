@@ -148,9 +148,7 @@ fn element_index(index: usize) -> CanonicalIndex {
 // 23.2.4.1 TypedArraySpeciesCreate ( exemplar, argumentList ), https://tc39.es/ecma262/#typedarray-species-create
 //
 // OPTIMIZATION: When the resolved species constructor is the default intrinsic (the common case), `default_construct`
-// is invoked to build the result directly, bypassing the user-observable Construct(...) call. This avoids the
-// throwaway ArrayBuffer that the public TypedArray constructor allocates in its `is_object()` branch before
-// overwriting it via InitializeTypedArrayFromArrayBuffer/TypedArray/etc.
+// is invoked to build the result directly, bypassing the user-observable Construct(...) call.
 fn typed_array_species_create(
     vm: &Vm,
     exemplar: &TypedArrayBase,
@@ -167,7 +165,7 @@ fn typed_array_species_create(
 
     let result = if constructor == default_constructor {
         // OPTIMIZATION: Same outcome as `Construct(defaultConstructor, argumentList)` would produce, but without the
-        //               throwaway buffer or the constructor invocation overhead.
+        //               constructor invocation overhead.
         default_construct()?
     } else {
         // 3. Let result be ? TypedArrayCreate(constructor, argumentList).
