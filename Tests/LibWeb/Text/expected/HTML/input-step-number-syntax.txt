@@ -1,0 +1,60 @@
+number step="any" => 3, mismatch: false
+number step="2" => 3, mismatch: true
+number step="2e0" => 3, mismatch: true
+number step="2.E+0" => 3, mismatch: true
+number step="2.e1x" => 3, mismatch: false
+number step="2." => 3, mismatch: false
+number step="2e" => 3, mismatch: false
+number step="2px" => 3, mismatch: false
+number step=" 2" => 3, mismatch: false
+number step="+2" => 3, mismatch: false
+number step="2 " => 3, mismatch: false
+number step="2.0%" => 3, mismatch: false
+range step="any" => 3, mismatch: false
+range step="2" => 4, mismatch: false
+range step="2e0" => 4, mismatch: false
+range step="2.E+0" => 4, mismatch: false
+range step="2.e1x" => 3, mismatch: false
+range step="2." => 3, mismatch: false
+range step="2e" => 3, mismatch: false
+range step="2px" => 3, mismatch: false
+range step=" 2" => 3, mismatch: false
+range step="+2" => 3, mismatch: false
+range step="2 " => 3, mismatch: false
+range step="2.0%" => 3, mismatch: false
+date step="any" => 1970-01-04, mismatch: false
+date step="2" => 1970-01-04, mismatch: true
+date step="2e0" => 1970-01-04, mismatch: true
+date step="2.E+0" => 1970-01-04, mismatch: true
+date step="2.e1x" => 1970-01-04, mismatch: false
+date step="2." => 1970-01-04, mismatch: false
+date step="2e" => 1970-01-04, mismatch: false
+date step="2px" => 1970-01-04, mismatch: false
+date step=" 2" => 1970-01-04, mismatch: false
+date step="+2" => 1970-01-04, mismatch: false
+date step="2 " => 1970-01-04, mismatch: false
+date step="2.0%" => 1970-01-04, mismatch: false
+time step="any" => 00:00:02, mismatch: false
+time step="2" => 00:00:02, mismatch: false
+time step="2e0" => 00:00:02, mismatch: false
+time step="2.E+0" => 00:00:02, mismatch: false
+time step="2.e1x" => 00:00:02, mismatch: true
+time step="2." => 00:00:02, mismatch: true
+time step="2e" => 00:00:02, mismatch: true
+time step="2px" => 00:00:02, mismatch: true
+time step=" 2" => 00:00:02, mismatch: true
+time step="+2" => 00:00:02, mismatch: true
+time step="2 " => 00:00:02, mismatch: true
+time step="2.0%" => 00:00:02, mismatch: true
+datetime-local step="any" => 1970-01-01T00:00:02, mismatch: false
+datetime-local step="2" => 1970-01-01T00:00:02, mismatch: false
+datetime-local step="2e0" => 1970-01-01T00:00:02, mismatch: false
+datetime-local step="2.E+0" => 1970-01-01T00:00:02, mismatch: false
+datetime-local step="2.e1x" => 1970-01-01T00:00:02, mismatch: true
+datetime-local step="2." => 1970-01-01T00:00:02, mismatch: true
+datetime-local step="2e" => 1970-01-01T00:00:02, mismatch: true
+datetime-local step="2px" => 1970-01-01T00:00:02, mismatch: true
+datetime-local step=" 2" => 1970-01-01T00:00:02, mismatch: true
+datetime-local step="+2" => 1970-01-01T00:00:02, mismatch: true
+datetime-local step="2 " => 1970-01-01T00:00:02, mismatch: true
+datetime-local step="2.0%" => 1970-01-01T00:00:02, mismatch: true

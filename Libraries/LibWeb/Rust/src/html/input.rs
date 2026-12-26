@@ -58,7 +58,6 @@ use crate::html::key_input::TargetRange;
 use crate::html::microsyntaxes::CodeUnits;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
-use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::microsyntaxes::parse_numeric_input_attribute;
 use crate::html::microsyntaxes::parse_valid_floating_point_number;
@@ -515,7 +514,8 @@ pub(crate) fn allowed_value_step(main_thread: &MainThread<'_>, input: NodeRef) -
     // 4. Otherwise, if the rules for parsing floating-point number values, when they are applied to the attribute's
     //    value, return an error, zero, or a number less than zero, then the allowed value step is the default step
     //    multiplied by the step scale factor.
-    let step = parse_floating_point_number(&step_string);
+    // INTEROP: As with min and max, Chromium and WebKit require a complete number for step.
+    let step = parse_numeric_input_attribute(&step_string);
     let Some(step) = step.filter(|&step| step > 0.0) else {
         return Some(default_step(type_state) * step_scale_factor(type_state));
     };
