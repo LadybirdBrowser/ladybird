@@ -527,10 +527,19 @@ void ViewImplementation::did_change_active_document(Badge<CanonicalTraversable>)
         on_find_in_page(0, {});
 }
 
+bool ViewImplementation::page_can_draw() const
+{
+    if (traversable().has_page_standing_in_for_lost_document())
+        return false;
+    return !traversable().active_document().is_initial_about_blank() || traversable().is_created_by_web_content();
+}
+
 void ViewImplementation::update_displayed_url()
 {
     auto displayed_url = url();
-    if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value())
+    // NB: Until its document is replaced, a page can still draw whatever it wants, so the address bar keeps naming the page
+    //     while a navigation that it started is pending.
+    if (auto browser_ui_load_url = this->browser_ui_load_url(); browser_ui_load_url.has_value() && (m_browser_ui_load->show_pending_url == ShowPendingURL::Yes || !page_can_draw()))
         displayed_url = *browser_ui_load_url;
     // NB: The page that the view shows is covered, so that it is not taken for the one that asks to sign in.
     if (m_url_of_the_navigation_that_covers_the_page.has_value())
@@ -1034,7 +1043,13 @@ void ViewImplementation::set_has_system_focus(bool has_system_focus)
 
 void ViewImplementation::load_from_browser_ui(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
-    load(traversable().prepare_navigation(url, {}, history_handling), StartedInBrowserUI::Yes);
+    load(traversable().prepare_navigation(url, {}, history_handling), StartedInBrowserUI::Yes, ShowPendingURL::Yes);
+}
+
+void ViewImplementation::load_for_extension(URL::URL const& url)
+{
+    // NB: An extension can load a URL that a page gave it.
+    load(traversable().prepare_navigation(url), StartedInBrowserUI::Yes, ShowPendingURL::No);
 }
 
 static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const& environment_id)
@@ -1053,10 +1068,12 @@ static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const&
 // source is still that page.
 void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation)
 {
-    load(move(navigation), StartedInBrowserUI::No);
+    // NB: Only a navigation that a page asked for names a source page.
+    auto show_pending_url = navigation.source_page_id.has_value() ? ShowPendingURL::No : ShowPendingURL::Yes;
+    load(move(navigation), StartedInBrowserUI::No, show_pending_url);
 }
 
-void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, StartedInBrowserUI started_in_browser_ui)
+void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation, StartedInBrowserUI started_in_browser_ui, ShowPendingURL show_pending_url)
 {
     Optional<WebContentPage::SourceOfNavigation> held_source;
     if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value())
@@ -1071,12 +1088,12 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
     if (on_before_browser_initiated_navigation)
         on_before_browser_initiated_navigation();
 
-    prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui });
+    prepare_for_navigation_after_crash(NavigationToRetry { navigation.url, prepare_navigation_to_retry(navigation), started_in_browser_ui, show_pending_url });
     m_last_stopped_navigation.clear();
     if (navigation.url.scheme() != "javascript"sv) {
         if (navigation.url.fragment().has_value() && navigation.url.fragment()->contains(":~:"sv))
             m_text_fragment_indication_is_visible = true;
-        m_browser_ui_load = BrowserUILoad { navigation.navigation_id, navigation.url };
+        m_browser_ui_load = BrowserUILoad { navigation.navigation_id, navigation.url, show_pending_url };
     }
     auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
     traversable().begin_navigation(move(navigation), move(source_page), move(held_source), started_in_browser_ui);
@@ -5769,14 +5786,15 @@ Optional<ViewImplementation::NavigationToRetry> ViewImplementation::navigation_t
         navigation = traversable().navigation_being_finalized();
     if (!navigation)
         return {};
-    return NavigationToRetry { navigation->current_url(), navigation->retry, navigation->started_in_browser_ui };
+    auto show_pending_url = m_browser_ui_load.has_value() && m_browser_ui_load->navigation_id == navigation->navigation_id ? m_browser_ui_load->show_pending_url : ShowPendingURL::No;
+    return NavigationToRetry { navigation->current_url(), navigation->retry, navigation->started_in_browser_ui, show_pending_url };
 }
 
 void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings::NavigationHistoryBehavior history_handling)
 {
     // NB: A retry is a navigation that the user started in the browser's UI only if the one it retries was.
     if (!retry.navigation.has_value()) {
-        load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui);
+        load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui, retry.show_pending_url);
         return;
     }
     auto navigation = retry.navigation.release_value();
@@ -5785,12 +5803,12 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
     if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && navigation.url.scheme().is_one_of("http"sv, "https"sv)) {
         auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
         if (!source_page || !WebContentPage::find_source_of_navigation(source_page->client(), *fetch_client).has_value()) {
-            load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui);
+            load(traversable().prepare_navigation(retry.url, {}, history_handling), retry.started_in_browser_ui, retry.show_pending_url);
             return;
         }
     }
     navigation.history_handling = history_handling;
-    load(move(navigation), retry.started_in_browser_ui);
+    load(move(navigation), retry.started_in_browser_ui, retry.show_pending_url);
 }
 
 void ViewImplementation::prepare_for_navigation_after_crash(Optional<NavigationToRetry> navigation_to_retry)

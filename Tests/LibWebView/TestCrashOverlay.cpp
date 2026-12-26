@@ -334,3 +334,35 @@ TEST_CASE(link_in_background_tab_loads_after_its_source_process_is_gone)
     background_view->load(app->background_tab_navigation.release_value());
     loop.spin_until([&] { return linked_loaded; });
 }
+
+TEST_CASE(a_load_that_an_extension_starts_in_a_crashed_tab_is_displayed)
+{
+    Test::HeadlessTestEnvironment environment { "ExtensionLoadAfterCrash"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    unsigned pending_requests = 0;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/pending"sv) {
+            ++pending_requests;
+            return Test::PageResponse { .hold = true };
+        }
+        return Test::PageResponse { .body = "<!DOCTYPE html>page"sv };
+    } };
+    auto page = server.url("127.0.0.1"sv, "/page"sv);
+    auto pending = server.url("127.0.0.1"sv, "/pending"sv);
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    Optional<URL::URL> loaded;
+    view->on_load_finish = [&](auto const& url) { loaded = url; };
+    loop.spin_until([&] { return loaded.has_value(); });
+    view->load_from_browser_ui(page);
+    loop.spin_until([&] { return loaded == page; });
+
+    view->debug_request("crash-current-page"sv);
+    loop.spin_until([&] { return view->crash_overlay_active(); });
+    EXPECT_EQ(view->displayed_url(), page);
+    view->load_for_extension(pending);
+    loop.spin_until([&] { return pending_requests == 1; });
+    EXPECT_EQ(view->displayed_url(), pending);
+}
