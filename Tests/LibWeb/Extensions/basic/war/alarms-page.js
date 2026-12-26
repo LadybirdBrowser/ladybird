@@ -52,6 +52,7 @@
     report(`getAll() after clear(): "${ownNames(await browser.alarms.getAll())}"`);
 
     // An alarm whose time has passed fires at once, and only once.
+    browser.alarms.onAlarm.addListener(alarm => (alarm.scheduledTime = 0));
     const fired = new Promise(resolve => {
         browser.alarms.onAlarm.addListener(function listener(alarm) {
             if (alarm.name !== `${prefix}past`) return;

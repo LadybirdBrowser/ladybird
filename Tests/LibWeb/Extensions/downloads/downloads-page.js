@@ -1,4 +1,9 @@
 // Runs the calls of the downloads API that the test which framed this page asks for, and tells it of the events.
+// Only this listener should see its edits.
+browser.downloads.onCreated.addListener(item => (item.state = "edited"));
+browser.downloads.onChanged.addListener(change => {
+    if (change.state) change.state.previous = "edited";
+});
 for (const name of ["onCreated", "onChanged", "onErased"])
     browser.downloads?.[name].addListener(argument => parent.postMessage({ event: name, argument }, "*"));
 addEventListener("message", async event => {

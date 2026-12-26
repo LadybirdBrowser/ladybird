@@ -23,6 +23,11 @@
     };
     const storageChanges = () => browser.runtime.sendMessage({ kind: "storageChanges", page });
 
+    // The following two listeners should still see the original values, including the nested array.
+    browser.storage.onChanged.addListener(changes => {
+        const change = changes[key("b")];
+        if (change) (change.newValue ?? change.oldValue).c.push("edited");
+    });
     browser.storage.onChanged.addListener((changes, areaName) => {
         if (Object.keys(own(changes)).length > 0) report(`onChanged in ${areaName}: ${JSON.stringify(own(changes))}`);
     });
