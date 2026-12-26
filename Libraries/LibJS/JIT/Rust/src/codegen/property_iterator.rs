@@ -54,7 +54,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.emit_decompress_cell(temp);
         let expected = Address::new(keys, layout.property_iterator_shape_dictionary_generation as i32);
-        self.branch_unless_dictionary_generation_is(temp, expected, [temp, scratch], no);
+        self.branch_unless_dictionary_generation_is(temp, expected, temp, no);
         self.masm.bind(not_dictionary);
 
         // Read the kind once. Plain named properties need no further receiver checks.
