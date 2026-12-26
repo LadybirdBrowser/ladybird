@@ -3350,7 +3350,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 largest = largest.max(outer);
                 continue;
             };
-            let group = &mut collected[usize::from(self.item_aligns_by_last_baseline(index))];
+            let group = &mut collected[usize::from(self.item_baseline_group_aligns_at_end(index))];
             let after = outer - baseline;
             *group = Some(group.map_or((baseline, after), |(before_max, after_max)| {
                 (before_max.max(baseline), after_max.max(after))
@@ -3367,17 +3367,13 @@ impl<'pass> FlexFormattingContext<'pass> {
     }
 
     /// The distance from the item's hypothetical outer cross-start edge to its baseline, as the item lays out at its
-    /// used main size, for the items whose baselines size the line: those with a horizontal inline axis that
-    /// participate in baseline alignment in a vertical cross axis.
-    // NB: Where the frame is transposed, only the items that synthesize their baselines centrally are measured.
+    /// used main size, for the items whose baselines size the line: those that participate in baseline alignment in a
+    /// vertical cross axis.
     fn measured_baseline_from_cross_start(&self, index: usize) -> Option<CssPixels> {
         let synthesizes_central_baseline_in_transposed_frame = self.run.pass.frame.is_transposed()
             && self.item_baseline_is_synthesized(index)
             && formatting_context::dominant_baseline_is_central(self.style(self.run.box_));
-        if self.cross_axis_is_horizontal()
-            || (self.run.pass.frame.is_transposed() && !synthesizes_central_baseline_in_transposed_frame)
-            || !self.item_participates_in_baseline_alignment(index)
-        {
+        if self.cross_axis_is_horizontal() || !self.item_participates_in_baseline_alignment(index) {
             return None;
         }
         let item = &self.flex_items[index];
@@ -3401,6 +3397,11 @@ impl<'pass> FlexFormattingContext<'pass> {
             return Some(
                 metrics.margin_box_top(collapsed) + item.hypothetical_cross_size + metrics.border_box_bottom(collapsed),
             );
+        }
+        // FIXME: The content baselines of a line-clamp container don't stop at its clamp point yet, so it sizes the line
+        //        by its outer size.
+        if block_formatting_context::is_line_clamp_container(&self.facts(item.box_)) {
+            return None;
         }
         let baseline_set = self.item_baseline_set_in_frame(index);
         // NB: Where the measurement gives no baselines to go by, the item's laid-out baseline may still come from its
