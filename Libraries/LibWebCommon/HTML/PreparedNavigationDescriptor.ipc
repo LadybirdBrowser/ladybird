@@ -1,0 +1,20 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/PreparedNavigationDescriptor.h>
+
+[ExistingCpp]
+struct Web::HTML::PreparedNavigationDescriptor {
+    URL::URL url;
+    Web::HTML::DocumentResource document_resource;
+    Web::Bindings::NavigationHistoryBehavior history_handling;
+    Optional<Web::HTML::StorageSerializationRecord> navigation_api_state;
+    Web::ReferrerPolicy::ReferrerPolicy referrer_policy;
+    Web::HTML::UserNavigationInvolvement user_involvement;
+    Utf16String navigation_id;
+    Web::HTML::InitialInsertion initial_insertion;
+    Web::ContentSecurityPolicy::Directives::NavigationType csp_navigation_type;
+    Web::HTML::NavigationSourceSnapshot source_snapshot_params;
+    URL::Origin initiator_origin_snapshot;
+    URL::URL initiator_base_url_snapshot;
+    Optional<Web::PageId> source_page_id;
+}

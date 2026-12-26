@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/DOM/AncestorOrigins.h>
+
+[ExistingCpp]
+struct Web::DOM::ContainerDocumentOrigins {
+    URL::Origin origin;
+    Vector<URL::Origin> internal_ancestor_origin_objects_list;
+}

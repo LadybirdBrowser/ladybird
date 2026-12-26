@@ -8,12 +8,10 @@
 
 #include <AK/Optional.h>
 #include <AK/Utf16String.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/Navigation.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/NavigationType.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/InitialInsertion.h>
 #include <LibWebCommon/HTML/NavigationSourceSnapshot.h>
 #include <LibWebCommon/HTML/POSTResource.h>
@@ -43,11 +41,4 @@ struct PreparedNavigationDescriptor {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::HTML::PreparedNavigationDescriptor const&);
-template<>
-WEBCOMMON_API ErrorOr<Web::HTML::PreparedNavigationDescriptor> decode(Decoder&);
-
-}
+#include <LibWebCommon/HTML/PreparedNavigationDescriptorCodecs.h>

@@ -1,0 +1,42 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/NavigationPopulationRequest.h>
+
+[ExistingCpp]
+struct Web::HTML::NavigationResponseLoadsADocument {
+    Web::HTML::DocumentLoadingAlgorithm algorithm;
+    String type;
+}
+
+[ExistingCpp]
+struct Web::HTML::NavigationErrorPage {
+    URL::URL failed_url;
+    Utf16String message;
+}
+
+[ExistingCpp]
+struct Web::HTML::NavigationPDFViewer {
+    Web::HTML::NavigationResponseDescriptor response;
+    Optional<Web::HTML::NavigationFetchTimingInfoDescriptor> fetch_timing_info;
+}
+
+[ExistingCpp]
+struct Web::HTML::NavigationDocument {
+    Optional<Utf16String> navigation_id;
+    Web::HTML::DocumentInitialization initialization;
+    Web::HTML::NavigationResponseDescriptor response;
+    Optional<Web::HTML::NavigationFetchTimingInfoDescriptor> fetch_timing_info;
+    Web::HTML::SerializedPolicyContainer policy_container;
+    Optional<URL::URL> about_base_url;
+    Web::HTML::NavigationDocumentContent content;
+}
+
+[ExistingCpp]
+struct Web::HTML::NavigationPopulation {
+    Web::HTML::CrossProcessId navigable_id;
+    Optional<Utf16String> navigation_id;
+    Web::Bindings::NavigationTimingType navigation_timing_type;
+    Web::HTML::HistoryHandlingBehavior history_handling;
+    Web::HTML::UserNavigationInvolvement user_involvement;
+    Optional<Web::HTML::NavigationDocument> document;
+}

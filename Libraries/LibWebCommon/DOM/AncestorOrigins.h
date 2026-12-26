@@ -8,7 +8,6 @@
 
 #include <AK/Optional.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
 #include <LibURL/Origin.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
@@ -25,12 +24,4 @@ WEBCOMMON_API Vector<URL::Origin> internal_ancestor_origin_objects_list_creation
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::DOM::ContainerDocumentOrigins const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::DOM::ContainerDocumentOrigins> decode(Decoder&);
-
-}
+#include <LibWebCommon/DOM/AncestorOriginsCodecs.h>
