@@ -9,10 +9,13 @@ if (browser.history !== undefined) {
     browser.history.onVisitRemoved.addListener(removed => parent.postMessage({ removed }, "*"));
 }
 addEventListener("message", async event => {
-    const { id, query, method = "search" } = event.data;
+    const { id, query, method = "search", extra = [], inherited } = event.data;
     try {
         if (browser.history === undefined) throw new Error("browser.history is undefined");
-        parent.postMessage({ id, result: await browser.history[method](query) }, "*");
+        parent.postMessage(
+            { id, result: await browser.history[method](inherited ? Object.create(query) : query, ...extra) },
+            "*"
+        );
     } catch (error) {
         parent.postMessage({ id, error: error.message }, "*");
     }
