@@ -1,10 +1,10 @@
 "https://example.com/goodbye": resolved undefined, opens "https://example.com/goodbye"
 ["",{}]: rejected Incorrect argument types for runtime.setUninstallURL., opens "https://example.com/goodbye"
 ["https://example.com/other",null,null]: rejected Incorrect argument types for runtime.setUninstallURL., opens "https://example.com/goodbye"
-["https://example.com/goodbye",null]: resolved undefined, opens "https://example.com/goodbye"
-"ftp://example.com/": rejected url must have the scheme http or https, opens "https://example.com/goodbye"
-"not a URL": rejected Invalid URL: "not a URL", opens "https://example.com/goodbye"
-1024 characters: rejected The URL is longer than 1023 characters, opens "https://example.com/goodbye"
+["https://example.com/with-null",null]: resolved undefined, opens "https://example.com/with-null"
+"ftp://example.com/": rejected url must have the scheme http or https, opens "https://example.com/with-null"
+"not a URL": rejected Invalid URL: "not a URL", opens "https://example.com/with-null"
+1024 characters: rejected The URL is longer than 1023 characters, opens "https://example.com/with-null"
 1023 characters: resolved undefined, opens 1023 characters
 1: rejected The URL is not a string, opens 1023 characters
 "toJSON": rejected The URL is not a string, opens 1023 characters
