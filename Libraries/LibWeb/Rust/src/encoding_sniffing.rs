@@ -95,9 +95,7 @@ pub fn sniff_encoding_before_prescan(input: &[u8], transport_layer_charset: Opti
     // 5. Optionally, prescan the byte stream to determine its encoding, ...
     //    AD-HOC: Of the prescan algorithm, only its check for a UTF-16 XML declaration runs here. See
     //            EncodingDeclarationPrescan for the rest.
-    prescan_for_utf16_xml_declaration(input)
-        .and_then(|encoding| standardized_encoding(encoding.as_bytes()))
-        .map(SniffedEncoding::tentative)
+    prescan_for_utf16_xml_declaration(input).map(SniffedEncoding::tentative)
 }
 
 /// The steps of the encoding sniffing algorithm after its prescan, for when the prescan finds no declaration.
