@@ -35,6 +35,22 @@ empty changes: rejected
 unexpected change: rejected
 unchanged after invalid updates: true
 redundant update: false
+self: rejected
+into descendant: rejected
+into bookmark: rejected
+unknown target: rejected
+invalid position: rejected
+unknown bookmark: rejected
+move toolbar: rejected
+move from 0 to 2: old true, new true, stored true
+moved forward: https://updated.test/path#part, Nested, First
+move from 2 to 0: old true, new true, stored true
+move from 2 to 0: old true, new true, stored true
+move from 1 to 0: old true, new true, stored true
+move from 1 to 2: old true, new true, stored true
+move from 0 to 2: old true, new true, stored true
+after moves: Other, Nested, Articles, remaining in Articles: First
+redundant move: false
 updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true
 folder depth limit: rejected

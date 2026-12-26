@@ -6,6 +6,7 @@
 
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/NumericLimits.h>
 #include <AK/Random.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/BookmarkStore.h>
@@ -135,8 +136,32 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
     return edited_item(store, id);
 }
 
+static ErrorOr<JsonObject, String> move_bookmark(BookmarkStore& store, JsonObject const& edit)
+{
+    auto id = edit.get_string("id"sv).value_or({});
+    BookmarkPosition previous;
+    if (!store.find_item_by_id(id, &previous).has_value())
+        return "Bookmark not found"_string;
+
+    auto parent = edit.get_string("parentId"sv).copy();
+    if (!parent.has_value())
+        parent = previous.parent_id;
+    else if (parent->is_empty())
+        parent.clear();
+
+    auto index = edit.get_integer<size_t>("index"sv).value_or(NumericLimits<size_t>::max());
+    // The API gives the final index. The store takes a drop position in the original list.
+    if (parent == previous.parent_id && previous.index < index && index != NumericLimits<size_t>::max())
+        ++index;
+    if (!store.move_item(id, parent, index))
+        return "Cannot move this bookmark"_string;
+    return edited_item(store, id);
+}
+
 static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
 {
+    if (edit.get_string("operation"sv) == "move"sv)
+        return move_bookmark(store, edit);
     if (edit.get_string("operation"sv) == "update"sv)
         return update_bookmark(store, edit);
     if (edit.get_string("operation"sv) != "create"sv)
