@@ -336,16 +336,29 @@ pub(crate) const HR: ElementSteps = ElementSteps {
 };
 
 fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
-    let has_color_or_noshade =
-        has_attribute(element, ak::fly_string_raw!("color")) || has_attribute(element, ak::fly_string_raw!("noshade"));
-    for (name, value) in attributes(element) {
-        // https://html.spec.whatwg.org/multipage/rendering.html#the-hr-element-2
-        if name == ak::fly_string_raw!("color") || name == ak::fly_string_raw!("noshade") {
-            for property in BORDER_STYLES {
-                hints.set(property, keyword_value(keyword::SOLID));
-            }
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-hr-element-2
+    // INTEROP: Chromium and WebKit apply the legacy color to the borders and background,
+    //          independently of the CSS color property. An explicit color takes precedence
+    //          over noshade even when the value fails to parse.
+    let color = attribute(element, ak::fly_string_raw!("color"));
+    let has_color_or_noshade = color.is_some() || has_attribute(element, ak::fly_string_raw!("noshade"));
+    if has_color_or_noshade {
+        for property in BORDER_STYLES {
+            hints.set(property, keyword_value(keyword::SOLID));
         }
+        let color = match color {
+            Some(value) => legacy_color_value(value.units()),
+            None => Some(StyleValueArc::new(make_legacy_color([128, 128, 128, 255], None))),
+        };
+        if let Some(color) = color {
+            for property in BORDER_COLORS {
+                hints.set(property, color.clone());
+            }
+            hints.set(property_id::BACKGROUND_COLOR, color);
+        }
+    }
 
+    for (name, value) in attributes(element) {
         if name == ak::fly_string_raw!("align") {
             let margins = if value.eq_ignore_ascii_case("left") {
                 Some((px_value(0.0), keyword_value(keyword::AUTO)))
@@ -360,16 +373,6 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
                 hints.set(property_id::MARGIN_LEFT, margin_left);
                 hints.set(property_id::MARGIN_RIGHT, margin_right);
             }
-        }
-
-        // https://html.spec.whatwg.org/multipage/rendering.html#the-hr-element-2:attr-hr-color-3
-        // When an hr element has a color attribute, its value is expected to be parsed using the rules for parsing a
-        // legacy color value, and if that does not return failure, the user agent is expected to treat the attribute
-        // as a presentational hint setting the element's 'color' property to the resulting color.
-        if name == ak::fly_string_raw!("color")
-            && let Some(color) = legacy_color_value(value)
-        {
-            hints.set(property_id::COLOR, color);
         }
 
         // If an hr element has either a color attribute or a noshade attribute, and furthermore also has a size
@@ -684,6 +687,14 @@ const BORDER_STYLES: [u16; 4] = [
     property_id::BORDER_LEFT_STYLE,
 ];
 
+/// The border color properties of the four sides, in the order top, right, bottom, left.
+const BORDER_COLORS: [u16; 4] = [
+    property_id::BORDER_TOP_COLOR,
+    property_id::BORDER_RIGHT_COLOR,
+    property_id::BORDER_BOTTOM_COLOR,
+    property_id::BORDER_LEFT_COLOR,
+];
+
 const VALUE_LIST_SEPARATOR_COMMA: u8 = 1;
 
 /// A list of one image whose URL is `url`, as the value of 'background-image'.
@@ -916,12 +927,7 @@ fn table_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
                 // 'border-right-color', 'border-bottom-color', and 'border-left-color' properties to the resulting
                 // color.
                 if let Some(color) = legacy_color_value(value) {
-                    for property in [
-                        property_id::BORDER_TOP_COLOR,
-                        property_id::BORDER_RIGHT_COLOR,
-                        property_id::BORDER_BOTTOM_COLOR,
-                        property_id::BORDER_LEFT_COLOR,
-                    ] {
+                    for property in BORDER_COLORS {
                         hints.set(property, color.clone());
                     }
                 }
