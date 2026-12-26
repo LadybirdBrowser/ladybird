@@ -47,7 +47,12 @@ pub enum AttrSyntaxParseFailure {
 }
 
 pub fn parse_attr_syntax(tokens: &[ComponentValue]) -> Result<(Vec<u16>, AttrSyntax), AttrSyntaxParseFailure> {
-    let tokens = trim_whitespace(tokens);
+    // INTEROP: As in Firefox and WebKit, an explicit empty namespace
+    //          prefix selects the same attribute as an unprefixed name.
+    let tokens = match trim_whitespace(tokens) {
+        [separator, rest @ ..] if separator.is_delim(b'|') => rest,
+        tokens => tokens,
+    };
     let Some(name) = tokens.first().and_then(ComponentValue::ident) else {
         return Err(AttrSyntaxParseFailure::SyntaxOmitted);
     };

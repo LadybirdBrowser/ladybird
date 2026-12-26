@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        --raw: attr(|data-count, "none");
+        --number: attr(|DATA-COUNT type(<number>), 0);
+        height: attr(|/**/data-count px, 7px);
+    }
+</style>
+<div id="target" data-count="12"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const element = document.getElementById("target");
+        const style = getComputedStyle(element);
+        const report = () => println(JSON.stringify([
+            style.getPropertyValue("--raw"), style.getPropertyValue("--number"), style.height,
+        ]));
+
+        report();
+        element.setAttribute("data-count", "22");
+        report();
+        element.setAttributeNS("urn:example", "p:data-count", "30");
+        report();
+        element.removeAttribute("data-count");
+        report();
+        element.setAttribute("data-count", "invalid");
+        report();
+    });
+</script>
