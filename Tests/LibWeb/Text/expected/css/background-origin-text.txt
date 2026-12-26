@@ -1,0 +1,17 @@
+background-origin: text -> false
+background-origin: padding-box, text -> false
+background-origin: border-box -> true
+-webkit-background-origin: text -> false
+-webkit-background-origin: padding-box, text -> false
+-webkit-background-origin: border-box -> true
+background-clip: text -> true
+background-clip: padding-box, text -> true
+background-clip: border-box -> true
+text -> border-box / text
+text padding-box -> padding-box / text
+text text -> padding-box / border-box
+text content-box -> content-box / text
+content-box text -> content-box / text
+border-box padding-box -> border-box / padding-box
+text left / auto border-box -> border-box / text
+text, content-box -> border-box, content-box / text, content-box
