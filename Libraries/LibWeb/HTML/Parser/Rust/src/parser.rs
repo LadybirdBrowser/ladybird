@@ -768,6 +768,9 @@ impl<'run> TreeBuilder<'run> {
     }
 
     fn run(&mut self, stop_at_insertion_point: bool) {
+        // SAFETY: The parser owns the tokenizer for the duration of this run.
+        unsafe { self.tokenizer.as_mut().parser_will_run(stop_at_insertion_point) };
+
         // NB: The tokenizer puts every token here, and the rules below read it where it is.
         let mut token = Token::default();
         loop {

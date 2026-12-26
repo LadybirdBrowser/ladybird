@@ -680,6 +680,22 @@ impl HtmlTokenizer {
         true
     }
 
+    pub(crate) fn parser_will_run(&mut self, stop_at_insertion_point: bool) {
+        self.stop_at_insertion_point = stop_at_insertion_point;
+
+        // https://html.spec.whatwg.org/multipage/parsing.html#preprocessing-the-input-stream
+        // Before the tokenization stage, the input stream must be preprocessed by normalizing newlines.
+        // NB: A CR at the end of document.write() has already produced a line feed. If the next input
+        //     starts with LF, skip it before the tree builder can take a run of text.
+        if self.current_offset > 0
+            && self.current_offset < self.fast_scan_limit()
+            && self.input.code_unit_at(self.current_offset - 1) == 0x0D
+            && self.input.code_unit_at(self.current_offset) == 0x0A
+        {
+            self.current_offset += 1;
+        }
+    }
+
     pub fn parser_did_run(&mut self) {
         if !self.can_discard_consumed_input() {
             return;
@@ -1166,17 +1182,9 @@ impl HtmlTokenizer {
         if self.stop_at_insertion_point
             && let Some(ip) = self.insertion_point
         {
-            if self.current_offset >= ip {
-                return true;
-            }
-
-            if self.current_offset < self.input.len()
-                && (self.input.code_unit_at(self.current_offset) == 0x0D
-                    || is_utf16_high_surrogate(self.input.code_unit_at(self.current_offset)))
-                && self.current_offset + 1 == ip
-            {
-                return true;
-            }
+            // INTEROP: document.write() exposes all the inserted text immediately, including a final
+            //          carriage return or high surrogate. Network input can wait for the next chunk.
+            return self.current_offset >= ip;
         }
 
         if self.input_stream_closed {
