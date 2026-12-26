@@ -320,7 +320,6 @@ void ConnectionBase::shutdown()
     if (m_died)
         return;
     m_died = true;
-    m_dispatch_paused = false;
     m_transport->close();
 
     m_unprocessed_messages.clear();
@@ -344,8 +343,6 @@ Vector<NonnullOwnPtr<Message>> ConnectionBase::take_unprocessed_messages(u32 end
 {
     VERIFY(m_owner_thread_id.is_current_thread());
     Vector<NonnullOwnPtr<Message>> taken;
-    if (m_dispatch_paused && endpoint_magic == m_local_endpoint_magic)
-        return taken;
     // A handler can make a synchronous request while older messages still await dispatch
     // in its batch. Take those first, including batches suspended by nested event loops.
     for (auto batch : m_dispatching_message_batches) {
@@ -371,41 +368,15 @@ void ConnectionBase::dispatch_pending_messages()
     handle_messages();
 }
 
-void ConnectionBase::set_message_readiness_check(Function<bool(Message const&)> check)
-{
-    VERIFY(m_owner_thread_id.is_current_thread());
-    m_is_message_ready = move(check);
-}
-
-void ConnectionBase::resume_handling_messages()
-{
-    VERIFY(m_owner_thread_id.is_current_thread());
-    if (!m_dispatch_paused)
-        return;
-    NonnullRefPtr protect = *this;
-    m_dispatch_paused = false;
-    handle_messages();
-}
-
 void ConnectionBase::handle_messages()
 {
     VERIFY(m_owner_thread_id.is_current_thread());
-    if (m_died || m_dispatch_paused)
+    if (m_died)
         return;
-    if (m_is_message_ready && !m_dispatching_message_batches.is_empty()) {
-        // An older batch still owns the head of a connection whose dispatch may pause.
-        m_dispatch_deferred = true;
-        return;
-    }
     auto messages = move(m_unprocessed_messages);
     m_dispatching_message_batches.append(messages.span());
-    ScopeGuard remove_batch = [&] {
-        m_dispatching_message_batches.take_last();
-        if (exchange(m_dispatch_deferred, false) && !m_dispatch_paused && !m_died && !m_unprocessed_messages.is_empty())
-            deferred_invoke([this] { handle_messages(); });
-    };
-    for (size_t index = 0; index < messages.size(); ++index) {
-        auto& message = messages[index];
+    ScopeGuard remove_batch = [&] { m_dispatching_message_batches.take_last(); };
+    for (auto& message : messages) {
         if (!message)
             continue;
         if (message->endpoint_magic() != m_local_endpoint_magic && message->request_id() == 0) {
@@ -428,19 +399,9 @@ void ConnectionBase::handle_messages()
             continue;
         }
 
-        auto is_response = message->endpoint_magic() != m_local_endpoint_magic;
-        if (!is_response && m_is_message_ready && !m_is_message_ready(*message)) {
-            m_dispatch_paused = true;
-            messages.remove(0, index);
-            messages.remove_all_matching([](auto const& queued) { return !queued; });
-            messages.extend(move(m_unprocessed_messages));
-            m_unprocessed_messages = move(messages);
-            return;
-        }
-
         if (!connection_is_open)
             dbgln("Handling message while connection closed: {}", message->message_name());
-        if (is_response) {
+        if (message->endpoint_magic() != m_local_endpoint_magic) {
             handle_response(message.release_nonnull());
             continue;
         }
@@ -503,7 +464,7 @@ ConnectionBase::PeerEOF ConnectionBase::drain_messages_from_peer()
         return PeerEOF::Yes;
     }
 
-    if (!m_dispatch_paused && !m_unprocessed_messages.is_empty()) {
+    if (!m_unprocessed_messages.is_empty()) {
         deferred_invoke([this] {
             handle_messages();
         });
@@ -538,8 +499,6 @@ OwnPtr<IPC::Message> ConnectionBase::wait_for_response_impl(u32 endpoint_magic, 
 
 OwnPtr<IPC::Message> ConnectionBase::wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel may_cancel, Optional<MonotonicTime> deadline)
 {
-    if (m_dispatch_paused && endpoint_magic == m_local_endpoint_magic)
-        return {};
     return wait_for_matching_message([&](auto const& message) { return message.endpoint_magic() == endpoint_magic && message.message_id() == message_id; }, may_cancel, deadline);
 }
 

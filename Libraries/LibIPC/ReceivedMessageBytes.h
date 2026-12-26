@@ -12,15 +12,6 @@
 
 namespace IPC {
 
-// One reference to the bytes of a received message, as Rust is handed it, which destroy() gives back from any thread:
-// `libipc_rust::cpp_connection::FfiReceivedMessageBytes`.
-struct FfiReceivedMessageBytes {
-    ReadonlyBytes bytes;
-    void* owner;
-    void (*destroy)(void* owner);
-};
-static_assert(sizeof(FfiReceivedMessageBytes) == 4 * sizeof(void*), "FfiReceivedMessageBytes of libipc_rust is written to match this by hand");
-
 class ReceivedMessageBytes {
 public:
     ReceivedMessageBytes();
@@ -37,7 +28,6 @@ public:
 
     ReadonlyBytes bytes() const;
     bool is_empty() const { return bytes().is_empty(); }
-    FfiReceivedMessageBytes release_to_ffi();
 
 private:
     class Impl;
