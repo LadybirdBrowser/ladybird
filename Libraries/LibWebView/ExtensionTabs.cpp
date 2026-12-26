@@ -1651,7 +1651,8 @@ static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect 
 
 // WebContent tells us which part of the image is in the document. The Compositor supplies
 // the image itself. The two can arrive in either order.
-struct PendingTabCapture : public RefCounted<PendingTabCapture> {
+struct PendingTabCapture : public RefCounted<PendingTabCapture>
+    , public Weakable<PendingTabCapture> {
     IPC::ReplyScope request;
     Compositing::ScreenshotRequestId request_id { 0 };
     NonnullRefPtr<Core::Timer> timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(15), {});
@@ -1661,12 +1662,21 @@ struct PendingTabCapture : public RefCounted<PendingTabCapture> {
     Optional<u8> jpeg_quality;
     double scale { 1 };
 
+    // Keep ownership on the Hub's event loop. Only the bitmap and the encoding parameters
+    // go to the worker. A timeout can then release the call before the worker answers.
+    static auto& captures_being_encoded()
+    {
+        static NeverDestroyed<HashMap<Compositing::ScreenshotRequestId, NonnullRefPtr<PendingTabCapture>>> captures;
+        return *captures;
+    }
+
     void fail()
     {
         auto protect = NonnullRefPtr { *this };
         timer->stop();
         request.close();
         Application::the().cancel_screenshot(request_id);
+        captures_being_encoded().remove(request_id);
         finish({});
     }
 
@@ -1674,14 +1684,16 @@ struct PendingTabCapture : public RefCounted<PendingTabCapture> {
     {
         if (!frame.has_value() || !clip.has_value())
             return;
-        timer->stop();
-        // Keep image compression off the Hub's event loop. Only the bitmap goes to the encoder.
-        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, event_loop = Core::EventLoop::current_weak(), finish = move(finish)] mutable {
+        captures_being_encoded().set(request_id, *this);
+        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, event_loop = Core::EventLoop::current_weak(), request_id = request_id] {
             Optional<String> result;
             if (auto encoded = encode_tab_image(*frame.bitmap(), clip, jpeg_quality, scale); !encoded.is_error())
                 result = encoded.release_value();
-            event_loop->deferred_invoke([finish = move(finish), result = move(result)] mutable {
-                finish(move(result));
+            event_loop->deferred_invoke([request_id, result = move(result)] mutable {
+                if (auto capture = captures_being_encoded().take(request_id); capture.has_value()) {
+                    (*capture)->timer->stop();
+                    (*capture)->finish(move(result));
+                }
             });
         });
     }
@@ -1733,7 +1745,10 @@ static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementati
         capture->frame = move(frame);
         capture->encode_if_ready();
     });
-    capture->timer->on_timeout = [&capture = *capture] { capture.fail(); };
+    capture->timer->on_timeout = [weak_capture = capture->make_weak_ptr()] {
+        if (weak_capture)
+            weak_capture->fail();
+    };
     capture->timer->start();
     tab.page().async_take_tab_screenshot(capture->request_id, document_id, action.capture_rect, capture->request.track([capture](IPC::ReplyOr<Optional<Gfx::IntRect>> clip) {
         if (clip.is_error() || !clip.value().has_value()) {
