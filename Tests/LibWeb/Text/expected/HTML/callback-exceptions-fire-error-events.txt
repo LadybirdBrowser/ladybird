@@ -1,0 +1,7 @@
+requestIdleCallback(): RangeError
+PerformanceObserver: RangeError
+MutationObserver: RangeError
+decodeAudioData() error callback: RangeError
+FinalizationRegistry: RangeError
+requestVideoFrameCallback(): RangeError
+invalid import map: SyntaxError

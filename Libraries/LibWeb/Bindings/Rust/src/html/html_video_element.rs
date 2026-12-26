@@ -20,17 +20,15 @@ use liburl_rust::Url;
 use libweb_rust::dom::bindings::{self as dom_bindings, HAVE_NOTHING, VideoFrameCallbackMetadata};
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{
-    Ref, cell_from_abi, create_dictionary_object, realm_of_node_document, report_an_exception,
-};
+use crate::bindings::interface::{Ref, cell_from_abi, create_dictionary_object, realm_of_node_document};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
-use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::document_of;
 use crate::fetch::body::{ProcessBody, fully_read};
 use crate::fetch::infrastructure::http::requests::{
@@ -235,12 +233,10 @@ pub(crate) fn get_video_playback_quality(
 }
 
 /// Steps 8.1 and 8.2 of https://wicg.github.io/video-rvfc/#video-rvfc-procedures, for each callback that the video
-/// runs, with the metadata as a dictionary object of the realm of the relevant settings object of the video, to whose
-/// console what a callback throws is reported.
+/// runs, with the metadata as a dictionary object of the realm of the callback.
 pub(super) fn invoke_video_frame_request_callbacks(video: &NodeCell, now: f64, metadata: &VideoFrameCallbackMetadata) {
     let vm = Vm::of_this_thread();
     let video = DomNode::from(video);
-    let realm = realm_of_node_document(video.as_ptr());
     let create_metadata_object = |realm: Gc<Realm>| {
         let metadata_object = with_call_context(vm, realm, create_dictionary_object);
         let members = [
@@ -289,11 +285,7 @@ pub(super) fn invoke_video_frame_request_callbacks(video: &NodeCell, now: f64, m
         // SAFETY: The video holds the live callback function of the entry.
         let callback = unsafe { CallbackFunction::from_raw(callback.as_ptr()) };
         let metadata_object = metadata_object_for(callback.callback_realm());
-        if let Err(Exception::Thrown(error)) =
-            callback.invoke_detached(vm, (), (now, Value::from_object(metadata_object)))
-        {
-            report_an_exception(realm, error.value());
-        }
+        callback.invoke_and_report(vm, (), (now, Value::from_object(metadata_object)));
     }
 }
 

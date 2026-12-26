@@ -11,12 +11,10 @@ use core::cell::Cell;
 use ak::time::MonotonicTime;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 
-use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Ref, report_an_exception};
 use crate::bindings::promise::{TaskPriority, TaskSource, queue_a_global_task, queue_a_global_task_with_priority};
 use crate::bindings::realm_data::realm_data;
 use crate::html::callback_map::CallbackMap;
@@ -73,13 +71,6 @@ fn idle_callbacks_of(vm: &Vm, window: &CppWindow) -> WindowIdleCallbacksRef {
 
 fn global_scope_of(window: &CppWindow) -> CppWindowOrWorkerGlobalScope {
     CppWindowOrWorkerGlobalScope(relevant_settings_object(window.realm().global_object()))
-}
-
-/// Invokes the callback with the deadline, and reports what it throws to the console of the relevant realm of the Window.
-fn invoke(vm: &Vm, window: &CppWindow, callback: &IdleCallback, deadline: Ref<IdleDeadline>) {
-    if let Err(Exception::Thrown(error)) = callback.callback.invoke_detached(vm, (), (deadline,)) {
-        report_an_exception(window.realm(), error.value());
-    }
 }
 
 // https://w3c.github.io/requestidlecallback/#dom-window-requestidlecallback
@@ -245,7 +236,7 @@ fn invoke_idle_callbacks(vm: &Vm, window: &CppWindow) {
         //    the exception.
         // SAFETY: This runs on the main thread, whose event loop is live.
         unsafe { web_html_event_loop_did_run_idle_callback() };
-        invoke(vm, window, &callback, deadline_arg);
+        callback.callback.invoke_and_report(vm, (), (deadline_arg,));
 
         // 4. If window's list of runnable idle callbacks is not empty, queue a task which performs the steps in the
         //    invoke idle callbacks algorithm with getDeadline and window as a parameters and return from this algorithm
@@ -283,7 +274,7 @@ fn invoke_idle_callback_timeout(vm: &Vm, window: &CppWindow, handle: u32) {
     let deadline_arg = IdleDeadline::create(vm, true);
 
     // 2.4. Invoke callback with « deadlineArg » and "report".
-    invoke(vm, window, &callback, deadline_arg);
+    callback.callback.invoke_and_report(vm, (), (deadline_arg,));
 }
 
 /// Whether the Window has idle callbacks that an idle period is still to run.

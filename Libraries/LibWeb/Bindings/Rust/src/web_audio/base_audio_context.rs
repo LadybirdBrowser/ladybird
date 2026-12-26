@@ -80,7 +80,6 @@ use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::event::Event;
-use crate::html::exception_reporting::report_the_exception;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AudioContextState {
@@ -783,7 +782,6 @@ impl EmbedderValue for DecodingOperation {
 
 #[derive(Trace)]
 struct DetachedAudioDataError {
-    realm: Gc<Realm>,
     callback: CallbackFunction,
     error: StoredValue,
 }
@@ -814,15 +812,10 @@ impl BaseAudioContext {
             ));
             promise.reject(vm, error);
             if let Some(callback) = error_callback.flatten() {
-                let state = DETACHED_AUDIO_DATA_ERROR_CLASS.allocate(vm, |_| DetachedAudioDataError {
-                    realm: cx.realm(),
-                    callback,
-                    error,
-                });
+                let state =
+                    DETACHED_AUDIO_DATA_ERROR_CLASS.allocate(vm, |_| DetachedAudioDataError { callback, error });
                 self.queue_a_media_element_task(vm, state, |vm, state| {
-                    if let Err(Exception::Thrown(error)) = state.callback.invoke_detached(vm, (), (state.error,)) {
-                        report_the_exception(vm, error.value(), state.realm);
-                    }
+                    state.callback.invoke_and_report(vm, (), (state.error,));
                 });
             }
             return Ok(promise.load(cx));
@@ -903,9 +896,7 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
                     }
                 }
                 if let Some(callback) = &operation.error_callback {
-                    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (error,)) {
-                        report_the_exception(vm, error.value(), realm);
-                    }
+                    callback.invoke_and_report(vm, (), (error,));
                 }
             });
         });
@@ -962,9 +953,7 @@ fn audio_context_decoded(operation: Gc<EmbedderCell<DecodingOperation>>, decoded
                     }
                 }
                 if let Some(callback) = &operation.success_callback {
-                    if let Err(Exception::Thrown(error)) = callback.invoke_detached(vm, (), (buffer,)) {
-                        report_the_exception(vm, error.value(), realm);
-                    }
+                    callback.invoke_and_report(vm, (), (buffer,));
                 }
             });
         },

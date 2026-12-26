@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Test that an external import map fires an error event
+Pass	Test that an external import map fires an error event, regardless of attribute order
+Pass	Test that an external import map in markup fires an error event

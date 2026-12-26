@@ -8,6 +8,9 @@
         video.src = "../../../Assets/red-with-second-in-gray-64x36.webm";
         document.body.append(video);
 
+        removeTestErrorHandler();
+        window.addEventListener("error", event => println(`error event: ${event.message}`));
+
         const calls = [];
         let canceledHandle;
         await new Promise(resolve => {

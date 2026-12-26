@@ -11,7 +11,7 @@
 use libjs_rust::api::{FinalizationRegistry, Gc, Value, Vm, get_function_realm};
 
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{report_an_exception, with_temporary_execution_context};
+use crate::bindings::interface::{report_an_exception_to_global_object, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 
@@ -57,7 +57,7 @@ fn perform_finalization_registry_cleanup(vm: &Vm, finalization_registry: Gc<Fina
         // 5. If result is an abrupt completion, then report the exception given by result.[[Value]] for global.
         if let Err(exception) = result {
             let exception: Value = exception.value();
-            report_an_exception(registry_realm, exception);
+            report_an_exception_to_global_object(registry_realm, exception);
         }
     });
 }

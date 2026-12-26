@@ -72,10 +72,52 @@
                 });
                 observer.observe(document.body);
             },
+            "PerformanceObserver": () => {
+                const observer = new PerformanceObserver(() => {
+                    observer.disconnect();
+                    crossOrigin.fail();
+                });
+                observer.observe({ entryTypes: ["mark"] });
+                performance.mark("test");
+            },
+            "requestIdleCallback()": () => requestIdleCallback(crossOrigin.fail),
+            "decodeAudioData() error callback": () => {
+                const context = new OfflineAudioContext(1, 1, 44100);
+                context.decodeAudioData(new ArrayBuffer(1), () => {}, crossOrigin.fail).catch(() => {});
+            },
+            "FinalizationRegistry": () => {
+                let hasThrown = false;
+                window.registry = new FinalizationRegistry(() => {
+                    if (hasThrown)
+                        return;
+                    hasThrown = true;
+                    crossOrigin.fail();
+                });
+                (() => {
+                    for (let i = 0; i < 100; ++i)
+                        registry.register({}, i);
+                })();
+                setTimeout(() => internals.gc());
+            },
+            "requestVideoFrameCallback()": () => {
+                internals.setAutoplayPolicy("allow-audio-and-video");
+                const video = document.createElement("video");
+                video.muted = true;
+                video.src = "../../../Assets/red-with-second-in-gray-64x36.webm";
+                document.body.append(video);
+                video.requestVideoFrameCallback(() => {
+                    video.remove();
+                    crossOrigin.fail();
+                });
+                video.play().catch(() => {});
+            },
             "primitive": () => setTimeout(() => crossOrigin.throwValue("secret")),
             "timer, before a microtask": () => setTimeout(crossOrigin.throwBeforeMicrotask, 0, "secret"),
             "requestAnimationFrame(), before a microtask": () => {
                 requestAnimationFrame(() => crossOrigin.throwBeforeMicrotask("secret"));
+            },
+            "requestIdleCallback(), before a microtask": () => {
+                requestIdleCallback(() => crossOrigin.throwBeforeMicrotask("secret"));
             },
             "message listener, before a microtask": () => {
                 const channel = new MessageChannel();

@@ -6,9 +6,15 @@ event listener: muted
 event handler attribute: muted
 inline script: muted
 ResizeObserver: muted
+PerformanceObserver: muted
+requestIdleCallback(): muted
+decodeAudioData() error callback: muted
+FinalizationRegistry: muted
+requestVideoFrameCallback(): muted
 primitive: muted
 timer, before a microtask: muted
 requestAnimationFrame(), before a microtask: muted
+requestIdleCallback(), before a microtask: muted
 message listener, before a microtask: muted
 requestAnimationFrame(), before a microtask of the page: muted
 error of the page, before a microtask: muted

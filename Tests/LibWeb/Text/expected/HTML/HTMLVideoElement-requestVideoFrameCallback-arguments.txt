@@ -1,3 +1,4 @@
+error event: Error: thrown by the first callback
 calls: 2, canceled callback ran: false
 first: this undefined, arguments 2, typeof now number
 same now and metadata for every callback: true
