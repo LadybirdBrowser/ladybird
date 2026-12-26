@@ -1,1 +1,1 @@
-TypeError: Failed to obtain a Blob object from 'blob:' URL
+TypeError: Request has an invalid 'blob:' URL

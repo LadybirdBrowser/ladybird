@@ -1,0 +1,6 @@
+The extension page fetches the blob URL of:
+  background page: background page's blob
+  extension page: extension page's blob
+  extension worker: extension worker's blob
+  web page: refused
+The web page fetches the blob URL of the extension page: refused
