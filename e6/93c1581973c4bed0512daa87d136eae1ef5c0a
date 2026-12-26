@@ -1,0 +1,13 @@
+Ladybird keeps a response whose navigation ID is still current when
+an earlier navigation commits. The other engines also distinguish a
+pending load from the document the tab displays. This comparison is
+from source, since the test controls the Hub’s history queue.
+
+In Chromium, NavigationRequest::SelectFrameHostForOnResponseStarted
+can queue a response behind a pending commit. PostResumeCommitTask()
+resumes it if the frame still owns the request. In the renderer,
+Blink’s FrameLoader::DetachDocument() blocks new frame navigations
+during unload. Gecko’s CanonicalBrowsingContext::StartDocumentLoad()
+tracks the load by ID. WebKit’s FrameLoader::transitionToCommitted()
+checks the provisional loader after unloading the old document, and
+yields if another load has replaced it.
