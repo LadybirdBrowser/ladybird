@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+// Media queries of a constructed sheet follow the environment for every shadow root that adopts it, also where the roots
+// that had it before are disconnected, or were in another document as the environment changed.
+test(() => {
+    const frame = document.createElement("iframe");
+    frame.style.width = "200px";
+    document.body.appendChild(frame);
+    const frameWindow = frame.contentWindow;
+    const frameDocument = frame.contentDocument;
+
+    function createSheet(options) {
+        const sheet = new frameWindow.CSSStyleSheet(options);
+        sheet.replaceSync(`
+            :host { --state: narrow }
+            @media (min-width: 300px) { :host { --state: wide } }
+        `);
+        return sheet;
+    }
+
+    function createHost(sheet) {
+        const host = frameDocument.createElement("div");
+        host.attachShadow({ mode: "open" }).adoptedStyleSheets = [sheet];
+        return host;
+    }
+
+    function resize(width) {
+        frame.style.width = `${width}px`;
+        frameWindow.innerWidth;
+    }
+
+    function state(host) {
+        return frameWindow.getComputedStyle(host).getPropertyValue("--state").trim();
+    }
+
+    const connected = createSheet();
+    const first = frameDocument.body.appendChild(createHost(connected));
+    println(`connected owner: ${state(first)}`);
+    resize(400);
+    const second = frameDocument.body.appendChild(createHost(connected));
+    println(`after resize: ${state(first)} ${state(second)}`);
+
+    const disconnected = createSheet();
+    const third = createHost(disconnected);
+    resize(200);
+    const fourth = frameDocument.body.appendChild(createHost(disconnected));
+    println(`second owner of a disconnected owner's sheet: ${state(fourth)}`);
+    frameDocument.body.appendChild(third);
+    println(`both connected: ${state(third)} ${state(fourth)}`);
+
+    const moved = createSheet();
+    const fifth = createHost(moved);
+    const template = frameDocument.createElement("template");
+    template.content.appendChild(fifth);
+    resize(400);
+    frameDocument.body.appendChild(fifth);
+    const sixth = frameDocument.body.appendChild(createHost(moved));
+    println(`moved to a template and back: ${state(fifth)} ${state(sixth)}`);
+
+    const withMedia = createSheet({ media: "(min-width: 300px)" });
+    const seventh = frameDocument.body.appendChild(createHost(withMedia));
+    const eighth = frameDocument.body.appendChild(createHost(withMedia));
+    template.content.appendChild(eighth);
+    const ninth = frameDocument.body.appendChild(createHost(withMedia));
+    println(`sheet with media, also in a template: ${state(seventh)} ${state(ninth)}`);
+
+    frame.remove();
+});
+</script>
