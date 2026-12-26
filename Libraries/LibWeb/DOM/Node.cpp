@@ -2000,8 +2000,6 @@ public:
     static bool click_labeled_control(Node* label, Event* event, Node* control)
     {
         auto& document = label->document();
-        auto mouse_event_attributes = UIEvents::mouse_event_attributes(*event);
-        VERIFY(mouse_event_attributes.has_value());
 
         // NB: If a click was fired after a drag selection was made on the label element, do not propagate the click
         //     event to the input element. This allows the user to e.g. copy the label's text.
@@ -2015,21 +2013,15 @@ public:
         auto& control_element = as<HTML::HTMLElement>(*control);
         auto click_event = UIEvents::create_mouse_event_from_mouse_event(*event, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*label)));
 
-        // NB: Ensure layout is up to date before accessing the control's committed box.
-        Layout::ForcedReadScope read { document };
-        document.update_layout(UpdateLayoutReason::HTMLLabelElementActivationBehavior);
-
-        // Recompute offsetX/offsetY relative to the control element, since the original values are relative to the label.
-        auto const* layout_node = control_element.layout_node(read);
-        if (layout_node && Painting::has_committed_box(*layout_node)) {
-            auto offset = Painting::mouse_event_offset(*layout_node, { CSSPixels::nearest_value_for(mouse_event_attributes->client_x), CSSPixels::nearest_value_for(mouse_event_attributes->client_y) });
-            UIEvents::set_mouse_event_offset(click_event, AK::round(offset.x().to_double()), AK::round(offset.y().to_double()));
-        }
-
         click_event->set_bubbles(true);
         click_event->set_cancelable(true);
         click_event->set_composed(true);
         click_event->set_is_trusted(event->is_trusted());
+
+        // NB: The original values are relative to the label.
+        document.update_layout(UpdateLayoutReason::HTMLLabelElementActivationBehavior);
+        UIEvents::move_mouse_event_to_target(click_event, control_element);
+
         control_element.dispatch_event(click_event);
         return true;
     }

@@ -18,7 +18,7 @@ extern "C" {
 DOM::Event* web_ui_events_create_mouse_event_from_mouse_event(DOM::Event const* original, HighResolutionTime::DOMHighResTimeStamp);
 bool web_ui_events_mouse_event_attributes(DOM::Event const*, MouseEventData*);
 i32 web_ui_events_mouse_event_detail(DOM::Event const*);
-void web_ui_events_mouse_event_set_offset(DOM::Event*, double offset_x, double offset_y);
+void web_ui_events_mouse_event_move_to_target(DOM::Event*, DOM::Node const* target);
 }
 
 GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const& mouse_event, HighResolutionTime::DOMHighResTimeStamp time_stamp)
@@ -39,9 +39,9 @@ i32 mouse_event_detail(DOM::Event const& event)
     return web_ui_events_mouse_event_detail(&event);
 }
 
-void set_mouse_event_offset(DOM::Event& event, double offset_x, double offset_y)
+void move_mouse_event_to_target(DOM::Event& event, DOM::Node const& target)
 {
-    web_ui_events_mouse_event_set_offset(&event, offset_x, offset_y);
+    web_ui_events_mouse_event_move_to_target(&event, &target);
 }
 
 bool fire_a_synthetic_pointer_event(DOM::Element& target, Utf16FlyString const& type, bool not_trusted)

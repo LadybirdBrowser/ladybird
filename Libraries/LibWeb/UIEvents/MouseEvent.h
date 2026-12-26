@@ -91,8 +91,8 @@ Optional<MouseEventData> mouse_event_attributes(DOM::Event const&);
 
 i32 mouse_event_detail(DOM::Event const&);
 
-// Sets the offsetX and offsetY of the event, which is a mouse event.
-void set_mouse_event_offset(DOM::Event&, double offset_x, double offset_y);
+// Makes the offsetX and offsetY of the event, which is a mouse event, relative to the target.
+void move_mouse_event_to_target(DOM::Event&, DOM::Node const& target);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
 WEB_API bool fire_a_synthetic_pointer_event(DOM::Element& target, Utf16FlyString const& type, bool not_trusted);

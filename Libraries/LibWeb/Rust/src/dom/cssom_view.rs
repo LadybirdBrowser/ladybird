@@ -2574,7 +2574,7 @@ pub fn with_mouse_event_geometry<R>(
 /// The offsetX and offsetY of a mouse event at `viewport_position` whose target has the box in `slot`, or none if that
 /// box is not committed.
 /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
-pub(crate) fn mouse_event_offset_in_box(
+fn mouse_event_offset_in_box(
     host: &DocumentHost,
     slot: NodeSlotId,
     viewport_mapping: &ResolvedViewportMapping,

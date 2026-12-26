@@ -13,19 +13,22 @@ use core::ffi::c_void;
 use core::mem::offset_of;
 
 use ak::Utf16String;
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
+use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
 use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
 use libweb_rust::dom::event::EventKind;
+use libweb_rust::dom::node::NodeCell;
 
 use super::event_modifier::EventModifierInit;
 use super::ui_event::UIEvent;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::wrap_wrappable;
+use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::realm_data::wrapper_world_if_set_up;
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, EventInterface};
 
@@ -518,12 +521,26 @@ pub(crate) extern "C" fn web_ui_events_mouse_event_detail(event: &EventCell) -> 
     event.ui_event.detail_value()
 }
 
+/// Makes the coordinates of the event, which is a mouse event, that are relative to its target relative to `target`
+/// instead, if that has a layout node. The layout of its document is up to date.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_mouse_event_set_offset(event: &EventCell, offset_x: f64, offset_y: f64) {
+pub(crate) extern "C" fn web_ui_events_mouse_event_move_to_target(event: &EventCell, target: &NodeCell) {
     let event = AnyEvent::of_cell(event);
     let event = MouseEvent::of_event(event).expect("the event is a mouse event");
+    let attributes = event.attributes();
+    let viewport_position = CssPixelPoint::new(
+        CssPixels::nearest_value_for(attributes.client_x),
+        CssPixels::nearest_value_for(attributes.client_y),
+    );
+    let vm = Vm::of_this_thread();
+    let document = DomNode::from(dom_bindings::node_document(on_main_thread(vm), target));
+    let Some(offset) = with_mouse_event_geometry(on_main_thread(vm), document.cell(), |geometry| {
+        geometry.offset(target, viewport_position)
+    }) else {
+        return;
+    };
     let mut data = event.data.get();
-    data.offset_x = offset_x;
-    data.offset_y = offset_y;
+    data.offset_x = offset.x.round().to_double();
+    data.offset_y = offset.y.round().to_double();
     event.data.set(data);
 }
