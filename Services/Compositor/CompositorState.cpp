@@ -235,15 +235,6 @@ bool CompositorState::describe_display_list_fonts(Web::CompositorContextId conte
     return presented_context(context_id).raster_targets.describe_display_list_fonts(fonts, registered_typefaces);
 }
 
-void CompositorState::connect_image_decoder(WebContentClientId client_id, IPC::ChannelEnd<ImageDecoderClientEndpoint> const& end)
-{
-    auto handed_over = end.handle().hand_over_to_rust([&](LadybirdIPCTransportHandle ffi_handle) {
-        RustFFI::compositor_core_connect_image_decoder(m_core, client_id.value(), ffi_handle);
-    });
-    if (handed_over.is_error())
-        dbgln("Compositor: Could not take up an image decoder channel: {}", handed_over.error());
-}
-
 static RustFFI::FfiSharedMemory lend_to_core(Core::AnonymousBuffer const& buffer)
 {
     return { .descriptor = buffer.handle().native(), .size = buffer.size() };

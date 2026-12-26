@@ -23,7 +23,6 @@ use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{FloatRect, IntSize};
 use libipc_rust::cpp_connection::{FfiReceivedMessageBytes, RawAttachment, RawMessage};
-use libipc_rust::transport_handle_ffi::{FfiTransportHandle, transport_from_ffi};
 use std::ffi::c_void;
 use std::rc::Rc;
 
@@ -241,30 +240,6 @@ pub extern "C" fn compositor_core_forget_web_content_client(
     now_nanoseconds: i64,
 ) {
     core.forget_web_content_client(WebContentClientId(web_content_client_id), time(now_nanoseconds));
-}
-
-/// Takes over the end of a channel to the image decoder of the client.
-///
-/// # Safety
-///
-/// `core` must be the core from `compositor_core_create`, and the caller hands over the transport handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_core_connect_image_decoder(
-    core: *const CompositorCore,
-    web_content_client_id: u64,
-    transport: FfiTransportHandle,
-) {
-    // SAFETY: The caller hands over the transport handle.
-    let transport = unsafe { transport_from_ffi(transport) };
-    let client = WebContentClientId(web_content_client_id);
-    let event_receiver = Rc::new(move |event| {
-        // SAFETY: The core owns the client of the decoder, which tells of its events on turns of the event loop of their own,
-        // and of none once the core is gone.
-        let core = unsafe { &*core };
-        core.apply_image_decoder_event(client, event, MonotonicTime::now());
-    });
-    // SAFETY: The caller passes the core, which is alive.
-    unsafe { &*core }.connect_image_decoder(client, transport, event_receiver);
 }
 
 /// The rect of the drag image that the client shows over the outermost context that the context is nested in, and its

@@ -32,11 +32,6 @@ void ConnectionFromWebContent::die()
     m_compositor_state.forget_web_content_client(web_content_client_id());
 }
 
-void ConnectionFromWebContent::connect_to_image_decoder(IPC::ChannelEnd<ImageDecoderClientEndpoint> end)
-{
-    m_compositor_state.connect_image_decoder(web_content_client_id(), end);
-}
-
 ErrorOr<OwnPtr<IPC::MessageBuffer>> ConnectionFromWebContent::handle_raw(IPC::RawMessage& message)
 {
     auto outcome = m_compositor_state.handle_message_from_web_content(web_content_client_id(), message);

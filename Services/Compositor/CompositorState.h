@@ -35,8 +35,6 @@
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/RawMessage.h>
 
-class ImageDecoderClientEndpoint;
-
 namespace Compositor {
 
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, WebContentClientId);
@@ -64,8 +62,6 @@ public:
     // The rect of the drag image that the client shows over the outermost context that the context is nested in, and the
     // color of the pixel of its snapshot, if the snapshot has the pixel.
     Optional<Gfx::FloatRect> drag_image_for_testing(ConnectionFromWebContent&, Web::CompositorContextId, Gfx::IntPoint pixel, Optional<Gfx::Color>& pixel_color);
-    // The logic in Rust asks the client's image decoder for the images that the client registers.
-    void connect_image_decoder(WebContentClientId, IPC::ChannelEnd<ImageDecoderClientEndpoint> const&);
     void register_animated_image(ConnectionFromWebContent&, Compositing::EncodedImageResource const&);
 
     // The logic in Rust decides when the still images of a client are decoded, and when their pixels go again.
