@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use libgc_api::ForeignCellRoot;
+use libhttp_rust::cache::CacheMode;
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use super::event_loop::task::TaskSource;
@@ -40,6 +41,7 @@ use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
 use crate::dom::dispatch::relevant_window;
 use crate::dom::document::descendant_navigables;
+use crate::dom::document::did_change_whether_it_delays_its_container;
 use crate::dom::document::invalidate_full_activity;
 use crate::dom::document::is_fully_active;
 use crate::dom::document::release_held_parser_start;
@@ -119,9 +121,7 @@ pub enum DocumentLifecycleOperation {
     DidAbandonDocument,
 
     // Aborting.
-    ForgetNavigationCacheMode,
-    AbortNavigationForWebDriverBiDi,
-    DidChangeWhetherItDelaysItsContainer,
+    InvokeWebDriverBiDiNavigationAborted,
     UnblockRendering,
 }
 
@@ -450,6 +450,17 @@ fn unload(
         old_document,
         Operation::DidStopBeingActiveDocumentInNavigable,
     );
+    tell_observers_document_became_inactive(main_thread, old_document);
+}
+
+fn tell_observers_document_became_inactive(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if document
+        .document_core()
+        .observers_consider_document_fully_active()
+        .replace(false)
+    {
+        run(main_thread, document, Operation::TellObserversDocumentBecameInactive);
+    }
 }
 
 /// # Safety
@@ -547,7 +558,7 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // AD-HOC: Notify document observers that this document became inactive.
     //         This handles iframe-removal destruction, which doesn't otherwise go through
     //         did_stop_being_active_document_in_navigable().
-    run(main_thread, document, Operation::TellObserversDocumentBecameInactive);
+    tell_observers_document_became_inactive(main_thread, document);
 
     // 4. Set document's salvageable state to false.
     clear_salvageable(document);
@@ -556,7 +567,9 @@ fn destroy(main_thread: &mut MainThread<'_>, document: NodeRef) {
     //         took part in, so that the ports at their other ends learn that nothing arrives any more. A window that
     //         was reused for another document, or that the document created once this one is unloaded takes over, keeps
     //         its ports. The specification once did this here, as steps of destroying a document, and no longer does.
-    run(main_thread, document, Operation::DisentanglePorts);
+    if !core.window_is_taken_over_after_unload() {
+        run(main_thread, document, Operation::DisentanglePorts);
+    }
 
     // 5. Run any unloading document cleanup steps for document that are defined by this specification and other applicable specifications.
     run_unloading_document_cleanup_steps(main_thread, document);
@@ -786,7 +799,11 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
 
     // NB: An aborted document may never become completely loaded. Its load is over, so the requests it makes from now
     //     on must not use the cache mode of its navigation anymore.
-    run(main_thread, document, Operation::ForgetNavigationCacheMode);
+    if core.navigation_cache_mode().replace(CacheMode::Default) != CacheMode::Default
+        && !core.has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
+    {
+        run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
+    }
 
     // SAFETY: The document is live.
     let canceled_other_fetches = unsafe { web_dom_document_cancel_other_fetches(document) };
@@ -795,11 +812,15 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     }
 
     // 3. If document's during-loading navigation ID for WebDriver BiDi is non-null:
-    //     1. Invoke WebDriver BiDi navigation aborted with document's node navigable and a new WebDriver BiDi navigation
-    //        status whose id is document's during-loading navigation ID for WebDriver BiDi, status is "canceled", and
-    //        url is document's URL.
-    //     2. Set document's during-loading navigation ID for WebDriver BiDi to null.
-    run(main_thread, document, Operation::AbortNavigationForWebDriverBiDi);
+    if core.navigation_id().is_some() {
+        // 1. Invoke WebDriver BiDi navigation aborted with document's node navigable and a new WebDriver BiDi navigation
+        //    status whose id is document's during-loading navigation ID for WebDriver BiDi, status is "canceled", and
+        //    url is document's URL.
+        run(main_thread, document, Operation::InvokeWebDriverBiDiNavigationAborted);
+
+        // 2. Set document's during-loading navigation ID for WebDriver BiDi to null.
+        core.clear_navigation_id();
+    }
 
     let parser = active_parser(document);
     // SAFETY: The document keeps its parser alive.
@@ -848,7 +869,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     }
 
     if core.has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted) {
-        run(main_thread, document, Operation::DidChangeWhetherItDelaysItsContainer);
+        did_change_whether_it_delays_its_container(document);
     }
 
     // NB: Stopped fetches discard their completion tasks, so their elements cannot release rendering themselves.

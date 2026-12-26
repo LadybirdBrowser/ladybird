@@ -81,7 +81,6 @@ unsafe extern "C" {
     fn web_dom_document_set_policy_container_to_a_clone(document: *mut c_void, creator: *mut c_void);
     fn web_dom_document_set_opener_policy_to_that_of_the_top_level(document: *mut c_void, creator: *mut c_void);
     fn web_extensions_initial_document_was_created(document: *mut c_void);
-    fn web_dom_document_mark_as_ready_for_post_load_tasks(document: *mut c_void);
 }
 
 /// What the Hub process determined for a new browsing context and its document, or null for what is determined here.
@@ -431,8 +430,7 @@ unsafe fn create_a_new_browsing_context_and_document(
     unsafe { web_extensions_initial_document_was_created(document.as_ptr()) };
 
     // 24. Mark document as ready for post-load tasks.
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_mark_as_ready_for_post_load_tasks(document.as_ptr()) };
+    dom_bindings::document_set_ready_for_post_load_tasks(main_thread, cell, true);
 
     // 25. Populate with html/head/body given document.
     populate(main_thread, cell);

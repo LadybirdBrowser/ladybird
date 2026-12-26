@@ -17,6 +17,7 @@ use std::rc::Rc;
 use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::store_member;
+use libhttp_rust::cache::CacheMode;
 use liburl_rust::Url;
 use liburl_rust::origin::{OpaqueOriginKind, Origin};
 #[cfg(test)]
@@ -978,6 +979,8 @@ pub struct DocumentCore {
     content_type: FlyStringField,
     /// https://dom.spec.whatwg.org/#concept-document-encoding
     encoding: OptionalStringField,
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
+    navigation_id: OptionalStringField,
     /// In milliseconds since the epoch, where has_last_modified is set.
     last_modified: Cell<i64>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-ancestor-origins-list
@@ -1092,6 +1095,14 @@ pub struct DocumentCore {
     was_created_via_cross_origin_redirects: Cell<bool>,
     #[gc(untraced = "a hold holds no cells")]
     parser_start_hold: Cell<ParserStartHold>,
+    #[gc(untraced = "a cache mode holds no cells")]
+    navigation_cache_mode: Cell<CacheMode>,
+    observers_consider_document_fully_active: Cell<bool>,
+    has_service_worker_jobs_waiting_for_dom_content_loaded: Cell<bool>,
+    opened_contents_still_loading: Cell<bool>,
+    created_for_a_history_traversal: Cell<bool>,
+    window_is_taken_over_after_unload: Cell<bool>,
+    needs_to_call_page_did_load: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     #[gc(untraced = "an origin holds no cells")]
     pub(crate) internal_ancestor_origin_objects_list: OptionalOriginListField,
@@ -1114,7 +1125,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 704);
+const _: () = assert!(size_of::<DocumentCore>() == 720);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1177,6 +1188,7 @@ impl DocumentCore {
             referrer: StringField::from_owned(ak::Utf16String::default()),
             content_type: FlyStringField::from_owned(ak::Utf16FlyString::from_utf8("application/xml")),
             encoding: OptionalStringField::none(),
+            navigation_id: OptionalStringField::none(),
             last_modified: Cell::new(0),
             ancestor_origins_list: DomStringListMember(WrappableMember::null()),
             session_storage_holder: WrappableMember::null(),
@@ -1226,6 +1238,13 @@ impl DocumentCore {
             active_sandboxing_flag_set: Cell::default(),
             was_created_via_cross_origin_redirects: Cell::new(false),
             parser_start_hold: Cell::new(ParserStartHold::None),
+            navigation_cache_mode: Cell::new(CacheMode::Default),
+            observers_consider_document_fully_active: Cell::new(false),
+            has_service_worker_jobs_waiting_for_dom_content_loaded: Cell::new(false),
+            opened_contents_still_loading: Cell::new(false),
+            created_for_a_history_traversal: Cell::new(false),
+            window_is_taken_over_after_unload: Cell::new(false),
+            needs_to_call_page_did_load: Cell::new(false),
             internal_ancestor_origin_objects_list: OptionalOriginListField::default(),
             node_navigable: WeakNavigableMember::null(),
             navigable_awaiting_activation: WeakNavigableMember::null(),
@@ -1367,6 +1386,56 @@ impl DocumentCore {
         &self.active_refresh_timer
     }
 
+    /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
+    pub(crate) fn set_is_ready_for_post_load_tasks(&self, value: bool) {
+        self.ready_for_post_load_tasks.set(value);
+    }
+
+    /// Whether the document has yet to fire its load event, including for contents written after document.open().
+    pub(crate) fn load_event_still_needed(&self) -> bool {
+        !self.is_ready_for_post_load_tasks() || self.opened_contents_still_loading.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
+    pub(crate) fn navigation_id(&self) -> Option<&StringField> {
+        self.navigation_id.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
+    pub(crate) fn clear_navigation_id(&self) {
+        // SAFETY: The field holds a live AK::Optional<AK::Utf16String>, whose code units nothing borrows across a write.
+        drop(unsafe { self.navigation_id.replace(None) });
+    }
+
+    pub(crate) fn navigation_cache_mode(&self) -> &Cell<CacheMode> {
+        &self.navigation_cache_mode
+    }
+
+    pub(crate) fn is_loading_for_a_history_traversal(&self) -> bool {
+        self.created_for_a_history_traversal.get()
+            && !self.has_lifecycle_flag(DocumentLifecycleFlag::IsCompletelyLoaded)
+    }
+
+    pub(crate) fn has_service_worker_jobs_waiting_for_dom_content_loaded(&self) -> bool {
+        self.has_service_worker_jobs_waiting_for_dom_content_loaded.get()
+    }
+
+    pub(crate) fn window_is_taken_over_after_unload(&self) -> bool {
+        self.window_is_taken_over_after_unload.get()
+    }
+
+    pub(crate) fn observers_consider_document_fully_active(&self) -> &Cell<bool> {
+        &self.observers_consider_document_fully_active
+    }
+
+    pub(crate) fn opened_contents_still_loading(&self) -> &Cell<bool> {
+        &self.opened_contents_still_loading
+    }
+
+    pub(crate) fn needs_to_call_page_did_load(&self) -> &Cell<bool> {
+        &self.needs_to_call_page_did_load
+    }
+
     pub(crate) fn is_decoded_svg(&self) -> bool {
         self.is_decoded_svg.get()
     }
@@ -1434,6 +1503,7 @@ impl DocumentCore {
             drop(self.referrer.take());
             drop(self.content_type.take());
             drop(self.encoding.replace(None));
+            drop(self.navigation_id.replace(None));
         }
     }
 

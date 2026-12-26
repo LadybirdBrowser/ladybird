@@ -318,7 +318,6 @@ RustFFI::OriginList* web_dom_document_internal_ancestor_origin_objects_list_crea
 void web_dom_document_initialize_for_a_new_browsing_context(Document&, HTML::BrowsingContext&, Element* embedder, HTML::CrossProcessId const& id);
 void web_dom_document_set_policy_container_to_a_clone(Document&, Document const& creator);
 void web_dom_document_set_opener_policy_to_that_of_the_top_level(Document&, Document const& creator);
-void web_dom_document_mark_as_ready_for_post_load_tasks(Document&);
 }
 
 GC::Ref<Document> Document::create_and_initialize(Type type, Utf16FlyString const& content_type, HTML::NavigationParams const& navigation_params, RefPtr<Fetch::Engine::NetworkTransportHandle> inline_content_body_delivery)
@@ -405,11 +404,6 @@ void web_dom_document_set_opener_policy_to_that_of_the_top_level(Document& docum
     document.set_opener_policy(creator.navigable()->top_level_traversable()->active_document_opener_policy());
 }
 
-void web_dom_document_mark_as_ready_for_post_load_tasks(Document& document)
-{
-    document.set_ready_for_post_load_tasks(true);
-}
-
 void web_dom_document_initialize_from_navigation_params(Document& document, HTML::NavigationParams const& navigation_params)
 {
     document.initialize_from_navigation_params(navigation_params);
@@ -423,20 +417,20 @@ void Document::initialize_from_navigation_params(HTML::NavigationParams const& n
     set_policy_container(*navigation_params.policy_container);
     set_opener_policy(initialization.opener_policy);
     set_permissions_policy(initialization.permissions_policy);
-    m_navigation_id = navigation_params.id;
+    m_document_core.navigation_id = navigation_params.id;
 
     // INTEROP: A document that a reload or a traversal populates has no navigation ID, and other engines give its load
     //          one for WebDriver BiDi.
-    if (!m_navigation_id.has_value() && WebDriver::BiDi::is_active())
-        m_navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
+    if (!m_document_core.navigation_id.has_value() && WebDriver::BiDi::is_active())
+        m_document_core.navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
     set_id(initialization.document_id);
 
     set_container_document_origins(initialization.container_document_origins);
 
     m_browsing_context_group_has_remote_contexts = initialization.browsing_context_group_has_multiple_contexts;
-    m_created_for_a_history_traversal = navigation_params.navigation_timing_type == Bindings::NavigationTimingType::BackForward;
+    m_document_core.created_for_a_history_traversal = navigation_params.navigation_timing_type == Bindings::NavigationTimingType::BackForward;
     if (initialization.navigation_cache_mode.has_value())
-        m_navigation_cache_mode = *initialization.navigation_cache_mode;
+        m_document_core.navigation_cache_mode = *initialization.navigation_cache_mode;
 
     if (navigation_params.navigable->parent()) {
         auto container_document = navigation_params.navigable->container_state().document;
@@ -448,7 +442,7 @@ void Document::initialize_from_navigation_params(HTML::NavigationParams const& n
 
         // AD-HOC: A document with no navigation request inherits its container's cache mode while loading.
         if (!initialization.navigation_cache_mode.has_value())
-            m_navigation_cache_mode = container_document.cache_mode_while_loading;
+            m_document_core.navigation_cache_mode = container_document.cache_mode_while_loading;
     }
 }
 
@@ -916,13 +910,6 @@ void Document::run_the_url_and_history_update_steps_for_open(Document const& ent
 
     // 3. Run the URL and history update steps with document and newURL.
     HTML::perform_url_and_history_update_steps(*this, move(new_url));
-}
-
-void Document::reset_load_completion_for_open()
-{
-    if (auto container_document = this->container_document(); !container_document || container_document->load_event_still_needed())
-        set_ready_for_post_load_tasks(false);
-    m_opened_contents_still_loading = true;
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-document-defaultview
@@ -2704,7 +2691,7 @@ void Document::report_finished_loading()
             navigable->page().client().page_did_finish_loading(navigable->id(), id());
         }
     } else {
-        m_needs_to_call_page_did_load = true;
+        m_document_core.needs_to_call_page_did_load = true;
     }
 }
 
@@ -3125,21 +3112,7 @@ void Document::run_the_printing_steps()
 
 void Document::set_ready_for_post_load_tasks(bool ready)
 {
-    m_document_core.ready_for_post_load_tasks = ready;
-    if (ready) {
-        m_opened_contents_still_loading = false;
-        did_change_whether_it_delays_its_container();
-    }
-}
-
-void Document::did_change_whether_it_delays_its_container()
-{
-    if (auto navigable = this->navigable()) {
-        if (auto container = navigable->container())
-            container->document().schedule_html_parser_end_check();
-        else
-            navigable->report_state_to_remote_container();
-    }
+    RustFFI::rust_dom_document_set_ready_for_post_load_tasks(this, ready);
 }
 
 bool Document::anything_is_delaying_the_load_event() const
@@ -3313,12 +3286,9 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         return;
     }
     case ReportDeferredFinishedLoading:
-        if (exchange(m_needs_to_call_page_did_load, false))
-            navigable()->page().client().page_did_finish_loading(navigable()->id(), id());
+        navigable()->page().client().page_did_finish_loading(navigable()->id(), id());
         return;
     case TellObserversDocumentBecameActive:
-        if (exchange(m_observers_consider_document_fully_active, true))
-            return;
         notify_each_document_observer([&](auto const& document_observer) {
             return document_observer.document_became_active();
         });
@@ -3328,8 +3298,7 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         m_ongoing_navigation_fetch = nullptr;
         return;
     case ReportContainerStateOfChildNavigables:
-        if (m_navigation_cache_mode != HTTP::CacheMode::Default)
-            report_container_state_of_child_navigables();
+        report_container_state_of_child_navigables();
         return;
     case ReportHostedNavigableState:
         navigable()->page().client().page_did_change_hosted_navigable_state(navigable()->id(), navigable()->hosted_state());
@@ -3415,10 +3384,12 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         stop_compositor_animation_timers();
         return;
     case TellObserversDocumentBecameInactive:
-        tell_observers_document_became_inactive();
+        notify_each_document_observer([&](auto const& document_observer) {
+            return document_observer.document_became_inactive();
+        });
         return;
     case DisentanglePorts:
-        if (auto window = this->window(); window && &window->associated_document() == this && !m_window_is_taken_over_after_unload)
+        if (auto window = this->window(); window && &window->associated_document() == this)
             HTML::MessagePort::disentangle_ports_of_environment(window->relevant_settings_object());
         return;
     case TearDownRendering:
@@ -3460,21 +3431,11 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
         heap().did_abandon_subgraph(*this);
         return;
 
-    case ForgetNavigationCacheMode:
-        if (exchange(m_navigation_cache_mode, HTTP::CacheMode::Default) != HTTP::CacheMode::Default && !is_completely_loaded())
-            report_container_state_of_child_navigables();
-        return;
-    case AbortNavigationForWebDriverBiDi:
-        if (m_navigation_id.has_value()) {
-            if (WebDriver::BiDi::is_active()) {
-                if (auto navigable = this->navigable())
-                    WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationAborted"sv, m_navigation_id, url());
-            }
-            m_navigation_id = {};
+    case InvokeWebDriverBiDiNavigationAborted:
+        if (WebDriver::BiDi::is_active()) {
+            if (auto navigable = this->navigable())
+                WebDriver::BiDi::navigation_event(*navigable, "browsingContext.navigationAborted"sv, m_document_core.navigation_id, url());
         }
-        return;
-    case DidChangeWhetherItDelaysItsContainer:
-        did_change_whether_it_delays_its_container();
         return;
     case UnblockRendering:
         while (!m_render_blocking_elements.is_empty()) {
@@ -3584,16 +3545,6 @@ bool Document::cancel_other_fetches()
         }
     }
     return canceled_fetch;
-}
-
-void Document::tell_observers_document_became_inactive()
-{
-    if (!m_observers_consider_document_fully_active)
-        return;
-    m_observers_consider_document_fully_active = false;
-    notify_each_document_observer([&](auto const& document_observer) {
-        return document_observer.document_became_inactive();
-    });
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
@@ -3750,8 +3701,6 @@ void Document::did_stop_being_active_document_in_navigable()
     WebExtensions::document_stopped_being_active(*this);
 
     schedule_html_parser_end_check();
-
-    tell_observers_document_became_inactive();
 }
 
 // https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
@@ -5668,7 +5617,6 @@ void web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_
 void web_dom_document_run_the_url_and_history_update_steps_for_open(Document*, Document const* entry_document);
 void web_dom_document_set_was_initial_about_blank_opened(Document*);
 void web_dom_document_set_no_quirks_mode(Document*);
-void web_dom_document_reset_load_completion_for_open(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
@@ -5702,11 +5650,6 @@ void web_dom_document_set_was_initial_about_blank_opened(Document* document)
 void web_dom_document_set_no_quirks_mode(Document* document)
 {
     document->set_quirks_mode(QuirksMode::No);
-}
-
-void web_dom_document_reset_load_completion_for_open(Document* document)
-{
-    document->reset_load_completion_for_open();
 }
 
 void web_dom_document_set_page_showing(Document* document, bool value)

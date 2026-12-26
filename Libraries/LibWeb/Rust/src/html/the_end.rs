@@ -26,6 +26,7 @@ use libgc_api::Visitor;
 use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::document::is_fully_active;
+use crate::dom::document::set_ready_for_post_load_tasks;
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -86,11 +87,9 @@ enum Operation {
     ReleaseServiceWorkerJobs,
     EnableClientMessageQueue,
     InvokeWebDriverBiDiDOMContentLoaded,
-    SetReadyForPostLoadTasks,
     SetLoadEventStartTime,
     LogLoadStatsEvent,
     InvokeWebDriverBiDiLoadComplete,
-    ClearDuringLoadingNavigationId,
     SetLoadEventEndTime,
     SetPageShowing,
     QueueNavigationTimingEntry,
@@ -282,7 +281,12 @@ pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
 /// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
 /// was aborted never does.
 pub(crate) fn release_service_worker_jobs(document: &NodeCell) {
-    run(document, Operation::ReleaseServiceWorkerJobs);
+    if node_of(document)
+        .document_core()
+        .has_service_worker_jobs_waiting_for_dom_content_loaded()
+    {
+        run(document, Operation::ReleaseServiceWorkerJobs);
+    }
 }
 
 /// Fires load at each svg element in the shadow-including tree of `document`, each one after the svg elements inside
@@ -645,7 +649,7 @@ impl EndState {
         //     deferred invocations, which run ahead of queued tasks, so flip readiness inside this task instead;
         //     an ancestor then cannot complete until this task (and everything it queues) is already in the queue.
         //     WebKit and Blink time their equivalent flag the same way.
-        run(document, Operation::SetReadyForPostLoadTasks);
+        set_ready_for_post_load_tasks(node_of(document), true);
 
         // 1. Update the current document readiness to "complete".
         update_the_current_document_readiness(document, DocumentReadyState::Complete);
@@ -748,7 +752,7 @@ impl EndState {
         }
 
         // 7. Set the Document object's during-loading navigation ID for WebDriver BiDi to null.
-        run(document, Operation::ClearDuringLoadingNavigationId);
+        document_ref.document_core().clear_navigation_id();
 
         // 8. Set the Document's load timing info's load event end time to the current high resolution time given
         //    window.

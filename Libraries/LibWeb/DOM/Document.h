@@ -600,8 +600,7 @@ public:
 
     HTML::DocumentReadyState readiness() const { return static_cast<HTML::DocumentReadyState>(m_document_core.readiness); }
 
-    bool has_service_worker_jobs_waiting_for_dom_content_loaded() const { return m_has_service_worker_jobs_waiting_for_dom_content_loaded; }
-    void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
+    void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_document_core.has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
 
     void update_rendering_for_readiness();
     void report_finished_loading();
@@ -614,7 +613,6 @@ public:
     // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
     void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
     void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
-    void reset_load_completion_for_open();
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
@@ -629,9 +627,6 @@ public:
     bool ready_for_post_load_tasks() const { return m_document_core.ready_for_post_load_tasks; }
     bool active_parser_was_aborted() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted); }
     void set_ready_for_post_load_tasks(bool ready);
-
-    // NB: Whether this document has yet to fire its load event, including for contents written after document.open().
-    bool load_event_still_needed() const { return !ready_for_post_load_tasks() || m_opened_contents_still_loading; }
 
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#print-when-loaded
     void set_print_when_loaded() { set_loading_flag(RustFFI::DocumentLoadingFlag::PrintWhenLoaded, true); }
@@ -659,8 +654,7 @@ public:
     //         the cache, a history traversal, or a child navigable's navigation while its container document loaded
     //         that way. Until the document has completely loaded, the requests it makes without a cache mode of their
     //         own use this cache mode too. Otherwise, this is "default".
-    HTTP::CacheMode cache_mode_while_loading() const { return is_completely_loaded() ? HTTP::CacheMode::Default : m_navigation_cache_mode; }
-    bool is_loading_for_a_history_traversal() const { return m_created_for_a_history_traversal && !is_completely_loaded(); }
+    HTTP::CacheMode cache_mode_while_loading() const { return is_completely_loaded() ? HTTP::CacheMode::Default : m_document_core.navigation_cache_mode; }
 
     // Reports the state of the containers of this document's child navigables to the UI process, which forwards it to
     // the processes that host child navigables whose documents are in another process.
@@ -670,7 +664,6 @@ public:
 
     bool is_fully_active() const;
     bool is_active() const;
-    bool observers_consider_fully_active() const { return m_observers_consider_document_fully_active; }
 
     // To call whenever anything that decides if a document is fully active changes: a navigable's parent, its being
     // destroyed, or its active document, or a document's navigable or unload counter.
@@ -686,7 +679,6 @@ public:
 
     // The state of "the end", which Rust/src/html/the_end.rs keeps.
     void schedule_html_parser_end_check();
-    void did_change_whether_it_delays_its_container();
     bool has_html_parser_end_state() const { return m_document_core.parser_end_state != nullptr; }
 
     void add_pending_css_import_rule(Badge<CSS::StyleSheetImport>, NonnullRefPtr<CSS::StyleSheetImport>);
@@ -834,8 +826,8 @@ public:
     bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
-    Optional<Utf16String> const& during_loading_navigation_id_for_webdriver_bidi() const { return m_navigation_id; }
-    void set_during_loading_navigation_id_for_webdriver_bidi(Optional<Utf16String> navigation_id) { m_navigation_id = move(navigation_id); }
+    Optional<Utf16String> const& during_loading_navigation_id_for_webdriver_bidi() const { return m_document_core.navigation_id; }
+    void set_during_loading_navigation_id_for_webdriver_bidi(Optional<Utf16String> navigation_id) { m_document_core.navigation_id = move(navigation_id); }
     void set_is_initial_about_blank(bool b) { set_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank, b); }
 
     HTML::CrossProcessId id() const { return m_id.value(); }
@@ -883,8 +875,8 @@ public:
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document
     void unload(GC::Ptr<Document> new_document = nullptr, Optional<UnloadOfReplacedDocument>* unload_of_replaced_document = nullptr);
     void take_unload_timing_of_replaced_document(UnloadOfReplacedDocument const&);
-    void set_window_is_taken_over_after_unload() { m_window_is_taken_over_after_unload = true; }
-    bool window_is_taken_over_after_unload() const { return m_window_is_taken_over_after_unload; }
+    void set_window_is_taken_over_after_unload() { m_document_core.window_is_taken_over_after_unload = true; }
+    bool window_is_taken_over_after_unload() const { return m_document_core.window_is_taken_over_after_unload; }
 
     // https://html.spec.whatwg.org/multipage/dom.html#active-parser
     GC::Ptr<HTML::HTMLParser> active_parser() const;
@@ -1340,7 +1332,6 @@ private:
 
     void run_unloading_cleanup_steps_of_other_specifications();
     void destroy_navigables_of_containers();
-    void tell_observers_document_became_inactive();
     bool showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const;
 
     void evaluate_media_rules();
@@ -1436,8 +1427,6 @@ private:
     };
     Vector<PendingMarqueeFrame> m_pending_marquee_frames;
 
-    bool m_observers_consider_document_fully_active { false };
-
     HTML::ScriptRegistry m_script_registry;
 
     QuirksMode m_quirks_mode { QuirksMode::No };
@@ -1466,17 +1455,10 @@ private:
     HashMap<CSS::StyleNodeID, u64> m_size_container_moves_in_stabilization_epoch;
     GC::Ptr<Document> m_associated_inert_template_document;
 
-    bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
-    bool m_opened_contents_still_loading { false };
-
     bool m_browsing_context_group_has_remote_contexts { false };
-    HTTP::CacheMode m_navigation_cache_mode { HTTP::CacheMode::Default };
-    bool m_created_for_a_history_traversal { false };
 
     HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
     size_t m_number_of_pending_style_sheet_requests { 0 };
-
-    bool m_window_is_taken_over_after_unload { false };
 
     // Used by evaluate_media_queries_and_report_changes().
     bool m_needs_media_rule_evaluation { false };
@@ -1532,9 +1514,6 @@ private:
 
     // https://drafts.csswg.org/css-font-loading/#font-source
     GC::Ref<GC::ForeignCell> m_font_computer;
-
-    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-navigation-id
-    Optional<Utf16String> m_navigation_id;
 
     RefPtr<Fetch::Engine::NetworkTransportHandle> m_ongoing_navigation_fetch;
 
@@ -1599,8 +1578,6 @@ private:
     u64 m_style_stabilization_epoch_depth { 0 };
     u64 m_style_stabilization_pass_count { 0 };
     bool m_style_stabilization_has_style_reactions { false };
-
-    bool m_needs_to_call_page_did_load { false };
 
     bool m_needs_scroll_container_resnap { false };
     // Whether an image box handed the provider it owns after a layout update found its image already there, so it lays

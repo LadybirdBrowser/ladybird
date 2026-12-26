@@ -1123,7 +1123,6 @@ unsafe extern "C" {
     );
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
-    fn web_dom_document_reset_load_completion_for_open(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
     fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: *mut c_void);
@@ -1909,8 +1908,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     //          nothing waits on the replacement contents then, and a later load of an ancestor must not wait on
     //          them either. The replacement contents still fire a load event of their own, so a document that is
     //          reopened in turn below them is part of their load.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_reset_load_completion_for_open(document_pointer) };
+    dom_bindings::document_reset_load_completion_for_open(cx, document.cell());
 
     // INTEROP: The HTML Standard does not reset the page showing flag in the document open steps. Browsers allow a
     //          completed Document to be reopened and complete loading again, so mark the replaced contents as no longer
