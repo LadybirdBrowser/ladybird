@@ -208,6 +208,13 @@ impl<T: Copy> OptionalField<T> {
         // SAFETY: The field holds a value.
         self.has_value.get().then(|| unsafe { self.value.get().assume_init() })
     }
+
+    pub(crate) fn set(&self, value: Option<T>) {
+        self.has_value.set(value.is_some());
+        if let Some(value) = value {
+            self.value.set(MaybeUninit::new(value));
+        }
+    }
 }
 
 unsafe extern "C" {

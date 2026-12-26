@@ -19,7 +19,6 @@ use std::rc::Rc;
 
 use ak::Utf16View;
 use libgc_api::{Trace, Visitor};
-use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 
 use crate::css::state_invalidation::invalidate_after_pseudo_class_state_change;
@@ -217,7 +216,7 @@ fn set_text_fragment_ranges(main_thread: &mut MainThread<'_>, document: NodeRef,
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
-pub(super) fn clear_pending_text_directives(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn clear_pending_text_directives(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // 1. Set pending text directives to null.
     if let Some(fragment) = document_fragment(document) {
         fragment.pending_text_directives.replace(None);
@@ -228,7 +227,7 @@ pub(super) fn clear_pending_text_directives(main_thread: &mut MainThread<'_>, do
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#indicating-the-text-match
-fn dismiss_text_fragment_indication(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn dismiss_text_fragment_indication(main_thread: &mut MainThread<'_>, document: NodeRef) {
     set_text_fragment_ranges(main_thread, document, &[]);
     clear_pending_text_directives(main_thread, document);
 }
@@ -840,18 +839,6 @@ pub fn process_scroll_behavior_for_the_fragment(cx: impl OnMainThread, document:
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_scroll_to_the_fragment(document: EntryNode<'_>, allow_text_directive_scroll: bool) {
-    let (mut main_thread, document) = document.enter();
-    scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_try_to_scroll_to_the_fragment(document: EntryNode<'_>, allow_text_directive_scroll: bool) {
-    let (mut main_thread, document) = document.enter();
-    try_to_scroll_to_the_fragment(&mut main_thread, document, allow_text_directive_scroll);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_has_text_fragment_ranges(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
     has_text_fragment_ranges(document)
@@ -861,12 +848,6 @@ pub extern "C" fn rust_html_has_text_fragment_ranges(document: EntryNode<'_>) ->
 pub extern "C" fn rust_html_dismiss_text_fragment_indication(document: EntryNode<'_>) {
     let (mut main_thread, document) = document.enter();
     dismiss_text_fragment_indication(&mut main_thread, document);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_clear_pending_text_directives(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    clear_pending_text_directives(&mut main_thread, document);
 }
 
 /// Sets the pending text directives of `document` to the result of parsing `fragment_directive`, and drops the ranges
@@ -896,24 +877,4 @@ pub(crate) fn set_text_directive_user_activation(main_thread: &mut MainThread<'_
 pub extern "C" fn rust_html_take_text_directive_user_activation(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
     take_text_directive_user_activation(document)
-}
-
-/// # Safety
-///
-/// `initiator_origin` must be null or an origin that is live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_check_if_a_text_directive_can_be_scrolled(
-    document: EntryNode<'_>,
-    initiator_origin: Option<&FfiOrigin>,
-    user_involvement: Option<&UserNavigationInvolvement>,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: Guaranteed by the caller.
-    let initiator_origin = initiator_origin.map(|origin| unsafe { origin.to_origin() });
-    check_if_a_text_directive_can_be_scrolled(
-        &mut main_thread,
-        document,
-        initiator_origin.as_ref(),
-        user_involvement.copied(),
-    )
 }

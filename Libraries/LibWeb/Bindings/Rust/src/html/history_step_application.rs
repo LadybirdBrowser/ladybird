@@ -69,7 +69,7 @@ fn serialized(url: &Url) -> UsvString {
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#restore-the-history-object-state
-fn restore_the_history_object_state(vm: &Vm, document: &CppDocument, entry: &SessionHistoryEntry) {
+pub(crate) fn restore_the_history_object_state(vm: &Vm, document: &CppDocument, entry: &SessionHistoryEntry) {
     // 1. Let targetRealm be document's relevant realm.
     let target_realm = document.relevant_settings_object().realm();
 
@@ -88,7 +88,7 @@ fn restore_the_history_object_state(vm: &Vm, document: &CppDocument, entry: &Ses
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application
 #[allow(clippy::too_many_arguments, reason = "the parameters of the algorithm")]
-fn update_document_for_history_step_application(
+pub(crate) fn update_document_for_history_step_application(
     vm: &Vm,
     document: &CppDocument,
     entry: Rc<SessionHistoryEntry>,
@@ -413,17 +413,4 @@ pub unsafe extern "C" fn web_rust_update_document_for_history_step_application(
         initiator_origin,
         user_involvement.copied(),
     );
-}
-
-/// # Safety
-///
-/// `entry` must be a live HTML::SessionHistoryEntry.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_restore_the_history_object_state(
-    document: &LentCppCell<cpp_class::Document>,
-    entry: *const SessionHistoryEntry,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let entry = unsafe { SessionHistoryEntry::from_raw(entry) };
-    restore_the_history_object_state(document.vm(), &CppDocument::from_lent(document), &entry);
 }

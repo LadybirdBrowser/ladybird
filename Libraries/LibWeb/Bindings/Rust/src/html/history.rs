@@ -25,17 +25,17 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::document::CppDocument;
+use crate::html::navigable::{SameDocumentNavigationKind, perform_url_and_history_update_steps};
 use crate::html::navigate_event::dom_exception;
 use crate::html::navigation::{
-    SameDocumentNavigationKind, UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
-    perform_url_and_history_update_steps, structured_serialize_session_history_state,
+    UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
+    structured_serialize_session_history_state,
 };
 use crate::html::navigation_type::NavigationType;
 
 unsafe extern "C" {
     fn web_html_history_document_window(document: *mut c_void) -> *mut c_void;
     fn web_html_history_navigation_or_history_update_is_blocked(document: *mut c_void) -> bool;
-    fn web_html_history_reload(document: *mut c_void);
     fn web_html_history_traverse_the_history_by_delta(document: *mut c_void, delta: i32);
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
     fn web_html_history_report_scroll_restoration_mode_update(document: *mut c_void, entry: *const SessionHistoryEntry);
@@ -49,10 +49,21 @@ pub(crate) enum ScrollRestoration {
 }
 
 // https://html.spec.whatwg.org/multipage/history.html#history-handling-behavior
+// NB: Laid out as HTML::HistoryHandlingBehavior.
+#[repr(i32)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HistoryHandlingBehavior {
     Push,
     Replace,
+}
+
+impl From<HistoryHandlingBehavior> for NavigationType {
+    fn from(history_handling: HistoryHandlingBehavior) -> Self {
+        match history_handling {
+            HistoryHandlingBehavior::Push => Self::Push,
+            HistoryHandlingBehavior::Replace => Self::Replace,
+        }
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-history-interface
@@ -85,8 +96,18 @@ impl History {
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-index
+    pub(crate) fn index(&self) -> u64 {
+        self.index.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-index
     pub(crate) fn set_index(&self, index: u64) {
         self.index.set(index);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-length
+    pub(crate) fn length_as_u64(&self) -> u64 {
+        self.length.get()
     }
 
     /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-length
@@ -139,7 +160,7 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#delta-traverse
-    fn delta_traverse(&self, delta: i32) -> WebIdlResult<()> {
+    fn delta_traverse(&self, vm: &Vm, delta: i32) -> WebIdlResult<()> {
         // 1. Let document be history's relevant global object's associated Document.
         let document = &self.document;
 
@@ -159,8 +180,10 @@ impl History {
 
         // 4. If delta is 0, then reload document's node navigable, and return.
         if delta == 0 {
-            // SAFETY: The Document is live.
-            unsafe { web_html_history_reload(document.as_ptr()) };
+            document
+                .navigable()
+                .expect("a fully active document has a node navigable")
+                .reload(vm, None, UserNavigationInvolvement::None, None);
             return Ok(());
         }
 
@@ -174,21 +197,21 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-go
-    pub(crate) fn go(&self, _: &BrandedCallContext<'_>, delta: i32) -> WebIdlResult<()> {
+    pub(crate) fn go(&self, cx: &BrandedCallContext<'_>, delta: i32) -> WebIdlResult<()> {
         // The go(delta) method steps are to delta traverse this given delta.
-        self.delta_traverse(delta)
+        self.delta_traverse(cx.vm(), delta)
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-back
-    pub(crate) fn back(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn back(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The back() method steps are to delta traverse this given −1.
-        self.delta_traverse(-1)
+        self.delta_traverse(cx.vm(), -1)
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-forward
-    pub(crate) fn forward(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    pub(crate) fn forward(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // The forward() method steps are to delta traverse this given +1.
-        self.delta_traverse(1)
+        self.delta_traverse(cx.vm(), 1)
     }
 
     // https://html.spec.whatwg.org/multipage/history.html#dom-history-pushstate
@@ -316,8 +339,9 @@ impl History {
         // 10. Run the URL and history update steps given document and newURL, with serializedData set to
         //     serializedData and historyHandling set to historyHandling.
         perform_url_and_history_update_steps(
+            cx.vm(),
             document,
-            &new_url,
+            new_url,
             Some(&serialized_data),
             history_handling,
             SameDocumentNavigationKind::UrlAndHistoryUpdate,
@@ -409,10 +433,4 @@ pub extern "C" fn web_rust_history_length(history: &InterfaceCell) -> u64 {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_history_set_length(history: &InterfaceCell, length: u64) {
     history.implementation::<History>().set_length(length);
-}
-
-/// Sets the history object's state to null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_history_set_state_to_null(history: &InterfaceCell) {
-    history.implementation::<History>().set_state(StoredValue::NULL);
 }

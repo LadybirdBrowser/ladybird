@@ -30,6 +30,15 @@ pub struct DirectiveState {
 const _: () = assert!(size_of::<DirectiveState>() == 32);
 
 impl DirectiveState {
+    pub fn create(value: Option<Vec<u8>>) -> Rc<Self> {
+        let directive_state = Self {
+            value: OptionalBytesField::default(),
+            cross_process_id: OptionalCrossProcessIdField::none(),
+        };
+        directive_state.value.set(value.map(Rc::new));
+        Rc::new(directive_state)
+    }
+
     /// https://wicg.github.io/scroll-to-text-fragment/#directive-state-value
     pub fn value(&self) -> Option<Rc<Vec<u8>>> {
         self.value.get()
@@ -39,10 +48,7 @@ impl DirectiveState {
 /// The caller takes the reference.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_directive_state_create() -> *const DirectiveState {
-    Rc::into_raw(Rc::new(DirectiveState {
-        value: OptionalBytesField::default(),
-        cross_process_id: OptionalCrossProcessIdField::none(),
-    }))
+    Rc::into_raw(DirectiveState::create(None))
 }
 
 /// # Safety

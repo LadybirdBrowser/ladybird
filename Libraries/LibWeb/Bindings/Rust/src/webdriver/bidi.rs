@@ -22,6 +22,7 @@ use libjs_rust::api::{
     ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
     call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip,
 };
+use liburl_rust::{RustUrl, Url};
 use libweb_rust::crypto::crypto::generate_random_uuid;
 use libweb_rust::dom::bindings::{self as dom_bindings, AttrNamePart, ElementNamePart, TreeLink};
 use libweb_rust::dom::node_class::NodeClassId;
@@ -43,6 +44,7 @@ use crate::dom::node::node_of;
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::html_element::get_the_text;
+use crate::html::navigable::CppNavigable;
 use crate::html::running_scripts::run_a_classic_script;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::create_a_classic_script;
@@ -89,6 +91,9 @@ unsafe extern "C" {
     /// Emits the event with the params that the JSON clone steps append, for the node navigable of the associated
     /// Document of the Window of the settings object, if there is one.
     fn web_bidi_emit_event(settings: *mut c_void, name: Span<'_, u8>, context: *mut c_void, steps: JsonCloneSteps);
+
+    /// Reports a navigation of the navigable, whose id is the raw word of a string or 0, if a BiDi session is active.
+    fn web_bidi_navigation_event(navigable: *mut c_void, event_name: Span<'_, u8>, navigation_id: usize, url: &RustUrl);
 
     /// Lends the preload scripts of the session to the steps.
     fn web_bidi_lend_preload_scripts(context: *mut c_void, steps: JsonNodeSteps);
@@ -1775,6 +1780,23 @@ fn emit_event(settings: &CppEnvironmentSettingsObject, name: &str, params: impl 
     let (context, steps) = json_clone_steps(&mut steps);
     // SAFETY: The settings object is live, and the context outlives the call.
     unsafe { web_bidi_emit_event(settings.as_ptr(), Span::new(name.as_bytes()), context, steps) };
+}
+
+pub(crate) fn navigation_event(
+    navigable: &CppNavigable,
+    event_name: &str,
+    navigation_id: Option<&Utf16String>,
+    url: &Url,
+) {
+    // SAFETY: The navigable is live, and the strings and the URL live for the call.
+    unsafe {
+        web_bidi_navigation_event(
+            navigable.as_ptr(),
+            Span::new(event_name.as_bytes()),
+            navigation_id.map_or(0, Utf16String::raw_identity),
+            &RustUrl::from_url(url),
+        );
+    }
 }
 
 pub(crate) fn is_active(event_name: &str) -> bool {

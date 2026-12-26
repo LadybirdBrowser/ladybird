@@ -7,6 +7,7 @@
 #include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <LibGC/Function.h>
+#include <LibURL/RustIntegration.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -213,6 +214,7 @@ using StringSteps = void (*)(void* context, ReadonlyBytes);
 extern "C" {
 bool web_bidi_is_active(ReadonlyBytes event_name);
 void web_bidi_emit_event(HTML::EnvironmentSettingsObject&, ReadonlyBytes name, void* context, JSONCloneSteps);
+void web_bidi_navigation_event(HTML::LocalNavigable*, ReadonlyBytes event_name, FlatPtr raw_navigation_id, URL::FFI::RustUrl const*);
 void web_bidi_window_navigable_id(HTML::EnvironmentSettingsObject&, bool top_level_traversable, void* context, StringSteps);
 HTML::EnvironmentSettingsObject* web_bidi_active_document_settings(HTML::Navigable&, bool& execution_ready);
 void web_bidi_lend_preload_scripts(void* context, JSONNodeSteps);
@@ -239,6 +241,16 @@ void web_bidi_emit_event(HTML::EnvironmentSettingsObject& settings, ReadonlyByte
 {
     if (auto navigable = related_navigable(settings))
         emit_event(*navigable, String::from_utf8_without_validation(name), json_clone(context, steps).release_value());
+}
+
+void web_bidi_navigation_event(HTML::LocalNavigable* navigable, ReadonlyBytes event_name, FlatPtr raw_navigation_id, URL::FFI::RustUrl const* url)
+{
+    if (!is_active())
+        return;
+    Optional<Utf16String> navigation_id;
+    if (raw_navigation_id)
+        navigation_id = Utf16String::from_raw(raw_navigation_id);
+    navigation_event(*navigable, StringView { event_name }, navigation_id, URL::RustIntegration::url_from_ffi(*url));
 }
 
 void web_bidi_window_navigable_id(HTML::EnvironmentSettingsObject& settings, bool top_level_traversable, void* context, StringSteps steps)

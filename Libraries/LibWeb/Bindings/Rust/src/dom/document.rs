@@ -98,13 +98,16 @@ use crate::html::drag_event::DragEvent;
 use crate::html::environments::create_a_new_javascript_realm;
 use crate::html::exports::create_storage_event_for_create_event;
 use crate::html::hash_change_event::create_hash_change_event_for_create_event;
-use crate::html::history::History;
+use crate::html::history::{History, HistoryHandlingBehavior};
 use crate::html::html_all_collection::HTMLAllCollection;
 use crate::html::html_insertion::is_in_xml_document;
 use crate::html::html_link_element::{LinkHeaderPhase, process_link_headers};
 use crate::html::location::Location;
 use crate::html::message_event::MessageEvent;
-use crate::html::navigable::{CppBrowsingContext, CppNavigable, marked_navigables};
+use crate::html::navigable::{
+    CppBrowsingContext, CppNavigable, SameDocumentNavigationKind, marked_navigables,
+    perform_url_and_history_update_steps,
+};
 use crate::html::navigation_params::CppNavigationParams;
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
@@ -1117,10 +1120,6 @@ unsafe extern "C" {
     fn web_dom_document_erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated(
         document: *mut c_void,
     );
-    fn web_dom_document_run_the_url_and_history_update_steps_for_open(
-        document: *mut c_void,
-        entry_document: *mut c_void,
-    );
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
@@ -1860,14 +1859,23 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
 
     // 13. If document is fully active, then:
     if dom_bindings::document_is_fully_active(cx, document.cell()) {
-        // NB: LibWeb runs these steps, see Document::run_the_url_and_history_update_steps_for_open().
         // 1. Let newURL be a copy of entryDocument's URL.
+        let mut new_url = entry_document.url();
+
         // 2. If entryDocument is not document, then set newURL's fragment to null.
+        if entry_document.as_ptr() != document_pointer {
+            new_url.set_fragment(None);
+        }
+
         // 3. Run the URL and history update steps with document and newURL.
-        // SAFETY: The documents are live, and the bindings run on the main thread.
-        unsafe {
-            web_dom_document_run_the_url_and_history_update_steps_for_open(document_pointer, entry_document.as_ptr());
-        };
+        perform_url_and_history_update_steps(
+            cx.vm(),
+            &document_of(cx.vm(), document.cell()),
+            new_url,
+            None,
+            HistoryHandlingBehavior::Replace,
+            SameDocumentNavigationKind::UrlAndHistoryUpdate,
+        );
     }
 
     // AD-HOC: Record that this document was an initial about:blank before document.open() cleared the flag, so the

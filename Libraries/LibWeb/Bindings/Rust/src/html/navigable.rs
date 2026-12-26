@@ -1,4 +1,7 @@
 /*
+ * Copyright (c) 2022-2024, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2023-2025, Aliaksandr Kalenik <kalenik.aliaksandr@gmail.com>
+ * Copyright (c) 2025, Luke Wilde <luke@ladybird.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -14,27 +17,58 @@ use indexmap::IndexMap;
 use libcompositing_rust::css_pixels::FfiCssPixelRect;
 use libgc_api::ForeignCellRoot;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
-use liburl_rust::Url;
 use liburl_rust::origin::Origin;
+use liburl_rust::{FfiOrigin, RustUrl, Url};
 use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThreadByContract};
 use libweb_rust::html::browsing_context::BrowsingContextRef;
+use libweb_rust::html::directive_state::DirectiveState;
 use libweb_rust::html::navigable::{
-    LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation, SourceSnapshotParams, WindowType,
-    allowed_by_sandboxing_to_navigate,
+    LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation, SourceSnapshotParams,
+    UserNavigationInvolvement, WindowType, allowed_by_sandboxing_to_navigate,
 };
 use libweb_rust::html::session_history_entry::SessionHistoryEntry;
 use libweb_rust::html::web_view_hints::WebViewHints;
 use libwebcommon_rust::html::cross_process_id::CrossProcessId;
+use libwebcommon_rust::html::navigation_population_request::{
+    FRAGMENT_DIRECTIVE_DELIMITER, remove_the_fragment_directive,
+};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, dom_exception};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context;
+use crate::bindings::world::{StoredValue, on_main_thread};
 use crate::dom::document::{CppDocument, document_from};
+use crate::html::history::HistoryHandlingBehavior;
+use crate::html::history_step_application::{
+    restore_the_history_object_state, update_document_for_history_step_application,
+};
+use crate::html::navigation::{TrackerRef, tracker_from_abi};
+use crate::html::navigation_type::NavigationType;
+use crate::webdriver::bidi::navigation_event;
 
 unsafe extern "C" {
-    fn web_html_local_navigable_reload(navigable: *mut c_void);
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#save-persisted-state
+    fn web_html_local_navigable_save_persisted_state(navigable: *mut c_void);
+    #[expect(improper_ctypes, reason = "C++ reads the entries through its own declaration")]
+    fn web_html_local_navigable_finalize_a_same_document_navigation(
+        navigable: *mut c_void,
+        target_entry: *const SessionHistoryEntry,
+        entry_to_replace: *const SessionHistoryEntry,
+        history_handling: HistoryHandlingBehavior,
+        user_involvement: UserNavigationInvolvement,
+        previous_entry: *const SessionHistoryEntry,
+        kind: SameDocumentNavigationKind,
+    );
+    #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
+    fn web_html_local_navigable_apply_the_reload_history_step(
+        navigable: *mut c_void,
+        reloading_entry: *const SessionHistoryEntry,
+        navigation_api_state: Option<&ak::Span<'_, u8>>,
+        user_involvement: UserNavigationInvolvement,
+    );
+    fn web_html_local_navigable_is_provisional(navigable: *mut c_void) -> bool;
     fn web_html_navigable_container_name_is(navigable: *mut c_void, name: usize) -> bool;
     fn web_html_remote_navigable_request_set_opener(navigable: *mut c_void, opener: *mut c_void);
     fn web_html_navigable_set_target_name(navigable: *mut c_void, name: usize);
@@ -421,11 +455,535 @@ impl CppNavigable {
         viewport_rect
     }
 
-    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
-    pub(crate) fn reload(&self) {
-        // SAFETY: The navigable is live.
-        unsafe { web_html_local_navigable_reload(self.0.as_ptr()) };
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
+    // NB: The navigable must be local.
+    pub(crate) fn active_document(&self) -> Option<CppDocument> {
+        self.as_local_navigable_ref().active_document().map(document_from)
     }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#save-persisted-state
+    // NB: The navigable must be local.
+    fn save_persisted_state(&self) {
+        // SAFETY: The navigable is live.
+        unsafe { web_html_local_navigable_save_persisted_state(self.0.as_ptr()) };
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#finalize-a-same-document-navigation
+    // NB: The navigable must be local. The Hub process runs the steps.
+    fn finalize_a_same_document_navigation(
+        &self,
+        target_entry: &Rc<SessionHistoryEntry>,
+        entry_to_replace: Option<&Rc<SessionHistoryEntry>>,
+        history_handling: HistoryHandlingBehavior,
+        user_involvement: UserNavigationInvolvement,
+        previous_entry: &Rc<SessionHistoryEntry>,
+        kind: SameDocumentNavigationKind,
+    ) {
+        // SAFETY: The navigable and the entries are live.
+        unsafe {
+            web_html_local_navigable_finalize_a_same_document_navigation(
+                self.0.as_ptr(),
+                Rc::as_ptr(target_entry),
+                entry_to_replace.map_or(core::ptr::null(), Rc::as_ptr),
+                history_handling,
+                user_involvement,
+                Rc::as_ptr(previous_entry),
+                kind,
+            );
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-fragid
+    // NB: The navigable must be local.
+    #[allow(clippy::too_many_arguments, reason = "the parameters of the algorithm")]
+    fn navigate_to_a_fragment(
+        &self,
+        vm: &Vm,
+        url: &Url,
+        history_handling: HistoryHandlingBehavior,
+        user_involvement: UserNavigationInvolvement,
+        source_element: Option<CppCell>,
+        navigation_api_state: Option<Vec<u8>>,
+        navigation_id: &Utf16String,
+        api_method_tracker: Option<TrackerRef>,
+        initiator_origin: Option<&Origin>,
+    ) {
+        let cx = on_main_thread(vm);
+        let active_session_history_entry = || {
+            self.active_session_history_entry()
+                .expect("the navigable has an active session history entry")
+        };
+        let active_document = || self.active_document().expect("the navigable has an active document");
+
+        // https://wicg.github.io/scroll-to-text-fragment/#extracting-the-fragment-directive
+        let mut directive_state = active_session_history_entry().directive_state();
+        let mut stripped_url = url.clone();
+        let fragment_directive = remove_the_fragment_directive(&mut stripped_url);
+        let has_fragment_directive = fragment_directive.is_some();
+        if let Some(fragment_directive) = fragment_directive {
+            directive_state = DirectiveState::create(Some(fragment_directive.into_bytes()));
+        }
+
+        // 1. Let navigation be navigable's active window's navigation API.
+        let navigation = self
+            .active_window()
+            .expect("the navigable has an active window")
+            .state()
+            .navigation(vm);
+
+        // 2. Let destinationNavigationAPIState be navigable's active session history entry's navigation API state.
+        // 3. If navigationAPIState is not null, then set destinationNavigationAPIState to navigationAPIState.
+        let destination_navigation_api_state =
+            navigation_api_state.unwrap_or_else(|| active_session_history_entry().navigation_api_state().to_vec());
+
+        // 4. Let continue be the result of firing a push/replace/reload navigate event at navigation with navigationType
+        //    set to historyHandling, isSameDocument set to true, userInvolvement set to userInvolvement, sourceElement set
+        //    to sourceElement, destinationURL set to url, and navigationAPIState set to destinationNavigationAPIState.
+        // AD-HOC: Also pass apiMethodTracker, see the caller.
+        let has_source_element = source_element.is_some();
+        let continue_ = navigation.fire_a_push_replace_reload_navigate_event(
+            vm,
+            history_handling.into(),
+            stripped_url.clone(),
+            true,
+            user_involvement,
+            source_element,
+            None,
+            Some(destination_navigation_api_state.clone()),
+            None,
+            api_method_tracker,
+        );
+
+        // 5. If continue is false, then return.
+        if !continue_ {
+            return;
+        }
+
+        if !has_fragment_directive && has_source_element {
+            // AD-HOC: A trusted in-page link dismisses the current indication without changing the
+            //         directive state's identity in session history.
+            dom_bindings::dismiss_text_fragment_indication(cx, active_document().cell());
+        }
+
+        let active_entry = active_session_history_entry();
+        self.save_persisted_state();
+
+        // 6. Let historyEntry be a new session history entry, with
+        //      URL: url
+        //      document state: navigable's active session history entry's document state
+        //      navigation API state: destinationNavigationAPIState
+        //      scroll restoration mode: navigable's active session history entry's scroll restoration mode
+        let history_entry = SessionHistoryEntry::create(directive_state);
+        history_entry.set_url(stripped_url.clone());
+        history_entry.set_document_state(active_entry.document_state());
+        history_entry.set_navigation_api_state(destination_navigation_api_state);
+        history_entry.set_scroll_restoration_mode(active_entry.scroll_restoration_mode());
+        history_entry.set_viewport_scroll_position(active_entry.viewport_scroll_position());
+
+        // 7. Let entryToReplace be navigable's active session history entry if historyHandling is "replace", otherwise null.
+        let entry_to_replace = (history_handling == HistoryHandlingBehavior::Replace).then_some(&active_entry);
+
+        // 8. If entryToReplace is non-null, then set historyEntry's navigation API key to entryToReplace's navigation API key.
+        if let Some(entry_to_replace) = entry_to_replace {
+            history_entry.set_navigation_api_key(entry_to_replace.navigation_api_key());
+        }
+
+        // 9. Let history be navigable's active document's history object.
+        let history = active_document().history();
+
+        // 10. Let scriptHistoryIndex be history's index.
+        let mut script_history_index = history.index();
+
+        // 11. Let scriptHistoryLength be history's length.
+        let mut script_history_length = history.length_as_u64();
+
+        // 12. If historyHandling is "push":
+        if history_handling == HistoryHandlingBehavior::Push {
+            // 1. Set history's state to null.
+            history.set_state(StoredValue::NULL);
+
+            // 2. Increment scriptHistoryIndex.
+            script_history_index += 1;
+
+            // 3. Set scriptHistoryLength to scriptHistoryIndex + 1.
+            script_history_length = script_history_index + 1;
+        }
+
+        // 13. Set navigable's active document's URL to url.
+        dom_bindings::set_the_url(cx, active_document().cell(), stripped_url);
+
+        // 14. Set navigable's active session history entry to historyEntry.
+        self.as_local_navigable_ref()
+            .set_active_session_history_entry(history_entry.clone());
+
+        // AD-HOC: The spec sets a document's latest entry only in "update document for history step application" and in the
+        //         URL and history update steps, and an initial about:blank gets one only once something runs the latter on
+        //         it — as the window open steps and the shared attribute processing steps for iframe and frame elements do
+        //         when they're given about:blank. Thus, the initial about:blank of a fresh top-level traversable, or of a
+        //         popup or iframe whose first navigation is still loading, reaches this step with no latest entry. The
+        //         update below would then take it for a new document ("Let documentIsNew be true if document's latest entry
+        //         is null"), and fail "Assert: entriesForNavigationAPI is given".
+        //         https://github.com/whatwg/html/issues/13041
+        //         So instead, we set its latest entry to the entry it's displayed by — as the URL and history update steps
+        //         would have. The update then runs as a same-document navigation — which fires popstate and hashchange.
+        if dom_bindings::document_latest_entry(cx, active_document().cell()).is_none() {
+            assert!(dom_bindings::document_is_initial_about_blank(
+                cx,
+                active_document().cell()
+            ));
+            dom_bindings::set_document_latest_entry(cx, active_document().cell(), active_entry.clone());
+        }
+
+        // 15. Update document for history step application given navigable's active document, historyEntry, true,
+        //     scriptHistoryLength, scriptHistoryIndex, and historyHandling.
+        update_document_for_history_step_application(
+            vm,
+            &active_document(),
+            history_entry.clone(),
+            true,
+            script_history_length,
+            script_history_index,
+            Some(history_handling.into()),
+            None,
+            None,
+            false,
+            None,
+            None,
+        );
+
+        // https://wicg.github.io/scroll-to-text-fragment/#restricting-the-text-fragment
+        // 18. Let allow text directive scroll be the result of checking if a text directive can be scrolled, given
+        //     navigable's active document, initiator origin, and user involvement.
+        let allow_text_directive_scroll = dom_bindings::check_if_a_text_directive_can_be_scrolled(
+            cx,
+            active_document().cell(),
+            initiator_origin,
+            Some(user_involvement),
+        );
+
+        // 19. Scroll to the fragment given navigable's active document, and allow text directive scroll.
+        // SAFETY: The parser is not used once something else can be associated with the document.
+        let is_parsing = unsafe { dom_bindings::document_parser(cx, active_document().cell()) }
+            .is_some_and(|parser| !parser.is_stopped());
+        if is_parsing {
+            // AD-HOC: A same-document navigation can run from a parser-inserted script before the
+            //         directive's target has been parsed. In that case, use the parser-aware retry lifecycle
+            //         also used for a newly-created Document.
+            dom_bindings::try_to_scroll_to_the_fragment(cx, active_document().cell(), allow_text_directive_scroll);
+        } else {
+            dom_bindings::scroll_to_the_fragment(cx, active_document().cell(), allow_text_directive_scroll);
+
+            // https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
+            // 20. Set navigable's active document's pending text directives to null.
+            let text_fragment_was_found = dom_bindings::has_text_fragment_ranges(cx, active_document().cell());
+            dom_bindings::clear_pending_text_directives(cx, active_document().cell());
+
+            // https://wicg.github.io/scroll-to-text-fragment/#scroll-on-navigation
+            // If a UA chooses not to scroll automatically, it must scroll a fallback element-id into
+            // view, if provided, regardless of whether a text fragment was matched.
+            if !text_fragment_was_found || !allow_text_directive_scroll {
+                dom_bindings::scroll_to_the_fragment(cx, active_document().cell(), false);
+            }
+        }
+
+        // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate-fragid
+        // 17. Let traversable be navigable's traversable navigable.
+        // 18. Append the following session history synchronous navigation steps involving navigable to traversable:
+        //     1. Finalize a same-document navigation given traversable, navigable, historyEntry, entryToReplace,
+        //        historyHandling, and userInvolvement.
+        self.finalize_a_same_document_navigation(
+            &history_entry,
+            entry_to_replace,
+            history_handling,
+            user_involvement,
+            &active_entry,
+            SameDocumentNavigationKind::Fragment,
+        );
+
+        //     2. Invoke WebDriver BiDi fragment navigated with navigable and a new WebDriver BiDi navigation status whose
+        //        id is navigationId, url is url, and status is "complete".
+        navigation_event(self, "browsingContext.fragmentNavigated", Some(navigation_id), url);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#reload
+    // NB: The navigable must be local.
+    pub(crate) fn reload(
+        &self,
+        vm: &Vm,
+        navigation_api_state: Option<Vec<u8>>,
+        user_involvement: UserNavigationInvolvement,
+        api_method_tracker: Option<TrackerRef>,
+    ) {
+        // NB: A provisional navigable's document stands in for one another page hosts, which the reload reloads.
+        // SAFETY: The navigable is live.
+        assert!(!unsafe { web_html_local_navigable_is_provisional(self.0.as_ptr()) });
+
+        let active_session_history_entry = || {
+            self.active_session_history_entry()
+                .expect("the navigable has an active session history entry")
+        };
+
+        // 1. If userInvolvement is not "browser UI":
+        if user_involvement != UserNavigationInvolvement::BrowserUI {
+            // 1. Let navigation be navigable's active window's navigation API.
+            let navigation = self
+                .active_window()
+                .expect("the navigable has an active window")
+                .state()
+                .navigation(vm);
+
+            // 2. Let destinationNavigationAPIState be navigable's active session history entry's navigation API state.
+            let mut destination_navigation_api_state = active_session_history_entry().navigation_api_state().to_vec();
+
+            // 3. If navigationAPIState is not null, then set destinationNavigationAPIState to navigationAPIState.
+            if let Some(navigation_api_state) = &navigation_api_state {
+                destination_navigation_api_state.clone_from(navigation_api_state);
+            }
+
+            // 4. Let continue be the result of firing a push/replace/reload navigate event at navigation with
+            //    navigationType set to "reload", isSameDocument set to false, userInvolvement set to userInvolvement,
+            //    destinationURL set to navigable's active session history entry's URL, navigationAPIState set to
+            //    destinationNavigationAPIState, and apiMethodTracker set to apiMethodTracker.
+            let continue_ = navigation.fire_a_push_replace_reload_navigate_event(
+                vm,
+                NavigationType::Reload,
+                Url::clone(&active_session_history_entry().url()),
+                false,
+                user_involvement,
+                None,
+                None,
+                Some(destination_navigation_api_state),
+                None,
+                api_method_tracker,
+            );
+
+            // 5. If continue is false, then return.
+            if !continue_ {
+                return;
+            }
+        }
+
+        // AD-HOC: The spec does not set the entry's navigation API state to navigationAPIState.
+        let reloading_entry = active_session_history_entry();
+        if let Some(navigation_api_state) = &navigation_api_state {
+            reloading_entry.set_navigation_api_state(navigation_api_state.clone());
+        }
+
+        // 2. Set navigable's active session history entry's document state's reload pending to true.
+        // NB: The Hub process sets both for its copy of the entry as it receives the reload.
+        reloading_entry
+            .document_state()
+            .expect("the entry has a document state")
+            .set_reload_pending(true);
+
+        // 3. Let traversable be navigable's traversable navigable.
+        // 4. Append the following session history traversal steps to traversable:
+        //    1. Apply the reload history step to traversable given userInvolvement.
+        // SAFETY: The navigable and the entry are live, and the state is lent for the call.
+        unsafe {
+            web_html_local_navigable_apply_the_reload_history_step(
+                self.0.as_ptr(),
+                Rc::as_ptr(&reloading_entry),
+                navigation_api_state.as_deref().map(ak::Span::new).as_ref(),
+                user_involvement,
+            );
+        }
+    }
+}
+
+/// Laid out as HTML::SameDocumentNavigationKind.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(crate) enum SameDocumentNavigationKind {
+    Fragment,
+    UrlAndHistoryUpdate,
+    UrlAndHistoryUpdateOfCreation,
+}
+
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
+pub(crate) fn perform_url_and_history_update_steps(
+    vm: &Vm,
+    document: &CppDocument,
+    mut new_url: Url,
+    serialized_data: Option<&[u8]>,
+    mut history_handling: HistoryHandlingBehavior,
+    kind: SameDocumentNavigationKind,
+) {
+    let cx = on_main_thread(vm);
+
+    // 1. Let navigable be document's node navigable.
+    let navigable = document.navigable().expect("the document has a node navigable");
+
+    // 2. Let activeEntry be navigable's active session history entry.
+    let active_entry = navigable
+        .active_session_history_entry()
+        .expect("the navigable has an active session history entry");
+    navigable.save_persisted_state();
+
+    // https://wicg.github.io/scroll-to-text-fragment/#the-fragment-directive
+    // Keep the directive in session history state while exposing only the stripped URL to the document.
+    let mut directive_state = active_entry.directive_state();
+    let has_fragment_directive = new_url
+        .fragment()
+        .is_some_and(|fragment| fragment.contains(FRAGMENT_DIRECTIVE_DELIMITER));
+    let directive_state_value = remove_the_fragment_directive(&mut new_url);
+    if has_fragment_directive {
+        directive_state = DirectiveState::create(directive_state_value.map(String::into_bytes));
+    }
+
+    // 3. Let newEntry be a new session history entry, with
+    //      URL: newURL
+    //      serialized state: if serializedData is not null, serializedData; otherwise activeEntry's classic history API state
+    //      document state: activeEntry's document state
+    //      scroll restoration mode: activeEntry's scroll restoration mode
+    // FIXME: persisted user state: activeEntry's persisted user state
+    let new_entry = SessionHistoryEntry::create(directive_state);
+    new_entry.set_url(new_url.clone());
+    new_entry.set_classic_history_api_state(
+        serialized_data.map_or_else(|| active_entry.classic_history_api_state().to_vec(), <[u8]>::to_vec),
+    );
+    new_entry.set_document_state(active_entry.document_state());
+    new_entry.set_scroll_restoration_mode(active_entry.scroll_restoration_mode());
+    new_entry.set_viewport_scroll_position(active_entry.viewport_scroll_position());
+
+    // 4. If document's is initial about:blank is true, then set historyHandling to "replace".
+    if dom_bindings::document_is_initial_about_blank(cx, document.cell()) {
+        history_handling = HistoryHandlingBehavior::Replace;
+    }
+
+    // 5. Let entryToReplace be activeEntry if historyHandling is "replace", otherwise null.
+    let entry_to_replace = (history_handling == HistoryHandlingBehavior::Replace).then_some(&active_entry);
+
+    // 6. If entryToReplace is non-null, then set newEntry's navigation API key to entryToReplace's navigation API key.
+    if let Some(entry_to_replace) = entry_to_replace {
+        new_entry.set_navigation_api_key(entry_to_replace.navigation_api_key());
+    }
+
+    // 7. If historyHandling is "push":
+    if history_handling == HistoryHandlingBehavior::Push {
+        let history = document.history();
+
+        // 1. Increment document's history object's index.
+        history.set_index(history.index() + 1);
+
+        // 2. Set document's history object's length to its index + 1.
+        history.set_length(history.index() + 1);
+    }
+
+    // 8. If serializedData is not null, then restore the history object state given document and newEntry.
+    if serialized_data.is_some() {
+        restore_the_history_object_state(vm, document, &new_entry);
+    }
+
+    // 9. Set the URL given document to newURL.
+    dom_bindings::set_the_url(cx, document.cell(), new_url);
+
+    // 10. Set document's latest entry to newEntry.
+    dom_bindings::set_document_latest_entry(cx, document.cell(), new_entry.clone());
+
+    // 11. Set navigable's active session history entry to newEntry.
+    navigable
+        .as_local_navigable_ref()
+        .set_active_session_history_entry(new_entry.clone());
+
+    // 12. Update the navigation API entries for a same-document navigation given document's relevant global object's
+    //     navigation API, newEntry, and historyHandling.
+    let window = document.window().expect("the document has a Window");
+    window
+        .state()
+        .navigation(vm)
+        .update_the_navigation_api_entries_for_a_same_document_navigation(
+            vm,
+            new_entry.clone(),
+            history_handling.into(),
+        );
+
+    // 13. Let traversable be navigable's traversable navigable.
+    // 14. Append the following session history synchronous navigation steps involving navigable to traversable:
+    //     1. Finalize a same-document navigation given traversable, navigable, newEntry, entryToReplace,
+    //        historyHandling, and "none".
+    navigable.finalize_a_same_document_navigation(
+        &new_entry,
+        entry_to_replace,
+        history_handling,
+        UserNavigationInvolvement::None,
+        &active_entry,
+        kind,
+    );
+
+    //     2. Invoke WebDriver BiDi history updated with navigable.
+    // NB: The Hub process names the navigable and its URL, which is its active document's URL.
+    navigation_event(
+        &navigable,
+        "browsingContext.historyUpdated",
+        None,
+        &document.shared_url(),
+    );
+}
+
+/// For Rust/src/html/navigable_container.rs.
+#[unsafe(no_mangle)]
+extern "C" fn web_html_perform_url_and_history_update_steps_of_creation(
+    document: &LentCppCell<cpp_class::Document>,
+    url: &RustUrl,
+) {
+    // SAFETY: LibWeb lends a URL for the call.
+    let url = unsafe { url.to_url() };
+    perform_url_and_history_update_steps(
+        document.vm(),
+        &CppDocument::from_lent(document),
+        url,
+        None,
+        HistoryHandlingBehavior::Replace,
+        SameDocumentNavigationKind::UrlAndHistoryUpdateOfCreation,
+    );
+}
+
+/// For Rust/src/html/declarative_refresh.rs.
+#[unsafe(no_mangle)]
+extern "C" fn web_html_local_navigable_reload(navigable: &LentCppCell<cpp_class::LocalNavigable>) {
+    CppNavigable::from_lent(navigable).reload(navigable.vm(), None, UserNavigationInvolvement::None, None);
+}
+
+/// For LocalNavigable.cpp.
+///
+/// # Safety
+///
+/// `navigation_id` must be the raw word of a live string, and `api_method_tracker` null or a live
+/// NavigationAPIMethodTracker.
+#[allow(clippy::too_many_arguments, reason = "C++ passes each parameter of the algorithm")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn web_html_local_navigable_navigate_to_a_fragment(
+    navigable: &LentCppCell<cpp_class::LocalNavigable>,
+    url: &RustUrl,
+    history_handling: HistoryHandlingBehavior,
+    user_involvement: UserNavigationInvolvement,
+    source_element: Option<&LentCppCell<cpp_class::Element>>,
+    navigation_api_state: Option<&ak::Span<'_, u8>>,
+    navigation_id: usize,
+    api_method_tracker: *mut c_void,
+    initiator_origin: Option<&FfiOrigin>,
+) {
+    // SAFETY: Guaranteed by the caller, and LibWeb lends the URL and the origin for the call.
+    let (url, navigation_id, api_method_tracker, initiator_origin) = unsafe {
+        (
+            url.to_url(),
+            Utf16String::from_raw_borrowed(navigation_id),
+            tracker_from_abi(api_method_tracker),
+            initiator_origin.map(|initiator_origin| initiator_origin.to_origin()),
+        )
+    };
+    CppNavigable::from_lent(navigable).navigate_to_a_fragment(
+        navigable.vm(),
+        &url,
+        history_handling,
+        user_involvement,
+        source_element.map(CppCell::from_lent),
+        navigation_api_state.map(|state| state.as_slice().to_vec()),
+        &navigation_id,
+        api_method_tracker,
+        initiator_origin.as_ref(),
+    );
 }
 
 /// For LocalNavigable.cpp and Rust/src/html/navigable.rs.

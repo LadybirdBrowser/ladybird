@@ -93,8 +93,8 @@ impl Drop for SessionHistoryEntry {
 }
 
 impl SessionHistoryEntry {
-    fn new(directive_state: Rc<DirectiveState>) -> Self {
-        Self {
+    pub fn create(directive_state: Rc<DirectiveState>) -> Rc<Self> {
+        Rc::new(Self {
             step: OptionalStepField::none(),
             url: UrlField::new(Url::default()),
             document_state: DocumentStateField::null(),
@@ -105,7 +105,7 @@ impl SessionHistoryEntry {
             scroll_restoration_mode: Cell::new(ScrollRestorationMode::Auto),
             viewport_scroll_position: OptionalCssPixelPointField::none(),
             directive_state: DirectiveStateField::new(directive_state),
-        }
+        })
     }
 
     /// A new reference to the entry.
@@ -126,9 +126,19 @@ impl SessionHistoryEntry {
         self.url.get()
     }
 
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-url
+    pub fn set_url(&self, url: Url) {
+        self.url.set(url);
+    }
+
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-document-state
     pub fn document_state(&self) -> Option<Rc<DocumentState>> {
         self.document_state.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-document-state
+    pub fn set_document_state(&self, document_state: Option<Rc<DocumentState>>) {
+        self.document_state.set(document_state);
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-document
@@ -142,6 +152,11 @@ impl SessionHistoryEntry {
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-classic-history-api-state
     pub fn classic_history_api_state(&self) -> Rc<Vec<u8>> {
         self.classic_history_api_state.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-classic-history-api-state
+    pub fn set_classic_history_api_state(&self, classic_history_api_state: Vec<u8>) {
+        self.classic_history_api_state.set(classic_history_api_state);
     }
 
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-navigation-api-state
@@ -159,6 +174,12 @@ impl SessionHistoryEntry {
         self.navigation_api_key.to_utf16_string()
     }
 
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-navigation-api-key
+    pub fn set_navigation_api_key(&self, navigation_api_key: Utf16String) {
+        // SAFETY: The field holds a string, whose code units nothing borrows.
+        drop(unsafe { self.navigation_api_key.replace(navigation_api_key) });
+    }
+
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-navigation-api-id
     pub fn navigation_api_id(&self) -> Utf16String {
         self.navigation_api_id.to_utf16_string()
@@ -172,6 +193,16 @@ impl SessionHistoryEntry {
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-scroll-restoration-mode
     pub fn set_scroll_restoration_mode(&self, scroll_restoration_mode: ScrollRestorationMode) {
         self.scroll_restoration_mode.set(scroll_restoration_mode);
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-scroll-position
+    pub fn viewport_scroll_position(&self) -> Option<FfiCssPixelPoint> {
+        self.viewport_scroll_position.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#she-scroll-position
+    pub fn set_viewport_scroll_position(&self, viewport_scroll_position: Option<FfiCssPixelPoint>) {
+        self.viewport_scroll_position.set(viewport_scroll_position);
     }
 
     /// https://wicg.github.io/scroll-to-text-fragment/#she-directive-state
@@ -194,7 +225,7 @@ pub unsafe extern "C" fn rust_html_session_history_entry_create(
         Rc::increment_strong_count(directive_state);
         Rc::from_raw(directive_state)
     };
-    Rc::into_raw(Rc::new(SessionHistoryEntry::new(directive_state)))
+    Rc::into_raw(SessionHistoryEntry::create(directive_state))
 }
 
 /// # Safety

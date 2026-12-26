@@ -2103,7 +2103,11 @@ void web_html_canvas_element_finalize(Node* canvas);
 extern "C" Node* web_html_create_the_browsing_context_and_document_of_a_container(Node* embedder);
 
 // Defined in Bindings/Rust/src/html/navigable.rs.
-extern "C" void web_html_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
+extern "C" {
+void web_html_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
+void web_html_perform_url_and_history_update_steps_of_creation(Node* document, URL::FFI::RustUrl const*);
+void web_html_local_navigable_reload(HTML::LocalNavigable*);
+}
 
 // Defined in Bindings/Rust/src/html/window.rs.
 extern "C" {
@@ -2266,6 +2270,8 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .finalize_canvas = web_html_canvas_element_finalize,
         .create_a_new_browsing_context_and_document = web_html_create_the_browsing_context_and_document_of_a_container,
         .inform_the_navigation_api_about_aborting_navigation = web_html_inform_the_navigation_api_about_aborting_navigation,
+        .perform_url_and_history_update_steps_of_creation = web_html_perform_url_and_history_update_steps_of_creation,
+        .reload = web_html_local_navigable_reload,
         .has_transient_activation = web_html_has_transient_activation,
         .consume_user_activation = web_html_consume_user_activation,
     },

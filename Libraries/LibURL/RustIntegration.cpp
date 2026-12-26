@@ -176,6 +176,13 @@ static Origin::Tuple tuple_from_ffi(FFI::FfiOriginTuple const& ffi)
     return { string_from_ffi(ffi.scheme), host_from_ffi(ffi.host).release_value(), port, host_from_ffi(ffi.domain) };
 }
 
+URL url_from_ffi(FFI::RustUrl const& rust_url)
+{
+    URL url;
+    url.set_from_rust(rust_url);
+    return url;
+}
+
 Origin origin_from_ffi(FFI::FfiOrigin const& ffi)
 {
     if (ffi.is_opaque) {

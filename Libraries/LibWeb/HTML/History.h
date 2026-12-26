@@ -28,9 +28,6 @@ public:
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-length
     u64 length() const;
     void set_length(u64);
-
-    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-history-state
-    void set_state_to_null();
 };
 
 }

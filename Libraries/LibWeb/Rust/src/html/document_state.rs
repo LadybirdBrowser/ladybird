@@ -182,6 +182,11 @@ impl DocumentState {
         }
     }
 
+    /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-reload-pending
+    pub fn set_reload_pending(&self, reload_pending: bool) {
+        self.reload_pending.set(reload_pending);
+    }
+
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#document-state-document
     pub fn document_id(&self) -> Option<i64> {
         self.document_id.get()

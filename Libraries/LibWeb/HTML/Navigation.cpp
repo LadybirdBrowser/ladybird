@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibURL/RustIntegration.h>
 #include <LibURL/URL.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -36,7 +37,6 @@ bool web_rust_navigation_fire_a_traverse_navigate_event(void* navigation, Sessio
 bool web_rust_navigation_fire_a_push_replace_reload_navigate_event(void* navigation, u8 navigation_type, URL::FFI::RustUrl const* destination_url, bool is_same_document, u8 user_involvement, DOM::Element* source_element, void* form_data, bool has_navigation_api_state, ReadonlyBytes navigation_api_state, bool has_classic_history_api_state, ReadonlyBytes classic_history_api_state, NavigationAPIMethodTracker* api_method_tracker);
 bool web_rust_navigation_fire_a_download_request_navigate_event(void* navigation, URL::FFI::RustUrl const* destination_url, u8 user_involvement, DOM::Element* source_element, FlatPtr filename);
 void web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(void* navigation, ReadonlySpan<SessionHistoryEntry*> new_shes, SessionHistoryEntry* initial_she);
-void web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_navigation(void* navigation, SessionHistoryEntry* destination_she, u8 navigation_type);
 void web_rust_navigation_traversal_rejected(void* navigation, NavigationAPIMethodTracker* api_method_tracker);
 void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMethodTracker* api_method_tracker, u8 result);
 
@@ -44,11 +44,9 @@ void web_rust_navigation_traversal_completed(void* navigation, NavigationAPIMeth
 bool web_html_navigation_must_be_a_replace(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document*, URL::FFI::RustUrl const*);
 bool web_html_navigation_navigate(DOM::RustFFI::HookException*, DOM::Document*, URL::FFI::RustUrl const*, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
-void web_html_navigation_reload(DOM::Document*, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker*);
 void web_html_navigation_request_traversal(void* navigation, DOM::Document*, FlatPtr key, NavigationAPIMethodTracker*);
 void web_html_navigation_revoke_history_operation(Window*, u64 namespace_id, u64 local_id);
 void web_html_navigation_resume_traverse(Window*, u64 check_namespace_id, u64 check_local_id, u64* namespace_id, u64* local_id);
-void web_html_navigation_perform_url_and_history_update_steps(DOM::Document*, URL::FFI::RustUrl const*, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push, SameDocumentNavigationKind kind);
 bool web_html_navigation_navigable_is_top_level_traversable(Window*);
 void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*, ReadonlyBytes navigation_api_state);
 void web_html_navigation_restore_scroll_position_data(Window*);
@@ -58,13 +56,6 @@ void web_html_navigation_reset_the_focus(Window*);
 static void* to_abi(Navigation const* navigation)
 {
     return const_cast<Navigation*>(navigation);
-}
-
-static URL::URL url_from_rust(URL::FFI::RustUrl const* rust_url)
-{
-    URL::URL url;
-    url.set_from_rust(*rust_url);
-    return url;
 }
 
 static StorageSerializationRecord storage_serialization_record_from(ReadonlyBytes bytes)
@@ -155,11 +146,6 @@ void Navigation::initialize_the_navigation_api_entries_for_reconstructed_session
     web_rust_navigation_initialize_the_navigation_api_entries_for_reconstructed_session_history(to_abi(this), entries.span(), &initial_she);
 }
 
-void Navigation::update_the_navigation_api_entries_for_a_same_document_navigation(SessionHistoryEntry& destination_she, NavigationType navigation_type)
-{
-    web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_navigation(to_abi(this), &destination_she, to_underlying(navigation_type));
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#history-handling-behavior
 HistoryHandlingBehavior to_history_handling_behavior(Bindings::NavigationHistoryBehavior b)
 {
@@ -180,29 +166,24 @@ HistoryHandlingBehavior to_history_handling_behavior(Bindings::NavigationHistory
 
 bool web_html_navigation_must_be_a_replace(DOM::Document* document, URL::FFI::RustUrl const* url)
 {
-    return navigation_must_be_a_replace(url_from_rust(url), *document);
+    return navigation_must_be_a_replace(URL::RustIntegration::url_from_ffi(*url), *document);
 }
 
 bool web_html_navigation_can_have_its_url_rewritten(DOM::Document* document, URL::FFI::RustUrl const* url)
 {
-    return can_have_its_url_rewritten(document->url(), url_from_rust(url));
+    return can_have_its_url_rewritten(document->url(), URL::RustIntegration::url_from_ffi(*url));
 }
 
 bool web_html_navigation_navigate(DOM::RustFFI::HookException* exception, DOM::Document* document, URL::FFI::RustUrl const* url, u8 history_handling, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker* api_method_tracker)
 {
     auto result = document->navigable()->navigate({
-        .url = url_from_rust(url),
+        .url = URL::RustIntegration::url_from_ffi(*url),
         .source_document = *document,
         .history_handling = static_cast<Bindings::NavigationHistoryBehavior>(history_handling),
         .navigation_api_state = storage_serialization_record_from(navigation_api_state),
         .api_method_tracker = api_method_tracker,
     });
     return DOM::completed_normally(*exception, result);
-}
-
-void web_html_navigation_reload(DOM::Document* document, ReadonlyBytes navigation_api_state, NavigationAPIMethodTracker* api_method_tracker)
-{
-    document->navigable()->reload(storage_serialization_record_from(navigation_api_state), UserNavigationInvolvement::None, api_method_tracker);
 }
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#performing-a-navigation-api-traversal
@@ -253,14 +234,6 @@ void web_html_navigation_resume_traverse(Window* window, u64 check_namespace_id,
         {});
     *namespace_id = operation_id.namespace_id;
     *local_id = operation_id.local_id;
-}
-
-void web_html_navigation_perform_url_and_history_update_steps(DOM::Document* document, URL::FFI::RustUrl const* url, bool has_serialized_data, ReadonlyBytes serialized_data, bool is_push, SameDocumentNavigationKind kind)
-{
-    Optional<StorageSerializationRecord> serialized;
-    if (has_serialized_data)
-        serialized = storage_serialization_record_from(serialized_data);
-    perform_url_and_history_update_steps(*document, url_from_rust(url), move(serialized), is_push ? HistoryHandlingBehavior::Push : HistoryHandlingBehavior::Replace, kind);
 }
 
 bool web_html_navigation_navigable_is_top_level_traversable(Window* window)

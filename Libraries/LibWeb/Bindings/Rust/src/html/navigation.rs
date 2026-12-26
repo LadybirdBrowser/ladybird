@@ -56,6 +56,7 @@ use crate::dom::event::EventInit;
 use crate::dom::event::EventInterface;
 use crate::html::exception_reporting::extract_error_information;
 use crate::html::history::HistoryHandlingBehavior;
+use crate::html::navigable::{SameDocumentNavigationKind, perform_url_and_history_update_steps};
 use crate::html::navigate_event::{InterceptionState, NavigateEvent, NavigateEventFields, dom_exception};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_current_entry_change_event::NavigationCurrentEntryChangeEvent;
@@ -79,11 +80,6 @@ unsafe extern "C" {
         navigation_api_state: ak::Span<'_, u8>,
         api_method_tracker: *mut c_void,
     ) -> bool;
-    fn web_html_navigation_reload(
-        document: *mut c_void,
-        navigation_api_state: ak::Span<'_, u8>,
-        api_method_tracker: *mut c_void,
-    );
     fn web_html_navigation_request_traversal(
         navigation: *mut c_void,
         document: *mut c_void,
@@ -97,14 +93,6 @@ unsafe extern "C" {
         check_local_id: u64,
         namespace_id: &mut u64,
         local_id: &mut u64,
-    );
-    fn web_html_navigation_perform_url_and_history_update_steps(
-        document: *mut c_void,
-        url: *const RustUrl,
-        has_serialized_data: bool,
-        serialized_data: ak::Span<'_, u8>,
-        is_push: bool,
-        kind: SameDocumentNavigationKind,
     );
     fn web_html_navigation_navigable_is_top_level_traversable(window: *mut c_void) -> bool;
     #[expect(improper_ctypes, reason = "C++ reads the entry through its own declaration")]
@@ -219,7 +207,7 @@ fn tracker_into_abi(tracker: Option<TrackerRef>) -> *mut c_void {
 /// # Safety
 ///
 /// `tracker` must be null or a live NavigationAPIMethodTracker.
-unsafe fn tracker_from_abi(tracker: *mut c_void) -> Option<TrackerRef> {
+pub(crate) unsafe fn tracker_from_abi(tracker: *mut c_void) -> Option<TrackerRef> {
     // SAFETY: The caller passes a live tracker, or null.
     NonNull::new(tracker.cast::<EmbedderCell<NavigationApiMethodTracker>>())
         .map(|tracker| unsafe { Gc::from_non_null(tracker) })
@@ -298,36 +286,6 @@ pub(crate) fn can_have_its_url_rewritten(document: &CppDocument, target_url: &Ur
     let target_url = RustUrl::from_url(target_url);
     // SAFETY: The Document is live, and the URL is lent for the call.
     unsafe { web_html_navigation_can_have_its_url_rewritten(document.as_ptr(), &raw const target_url) }
-}
-
-/// The kinds of a Web::SameDocumentNavigationKind that the URL and history update steps take.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum SameDocumentNavigationKind {
-    UrlAndHistoryUpdate = 1,
-    UrlAndHistoryUpdateOfCreation = 2,
-}
-
-/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
-pub(crate) fn perform_url_and_history_update_steps(
-    document: &CppDocument,
-    new_url: &Url,
-    serialized_data: Option<&[u8]>,
-    history_handling: HistoryHandlingBehavior,
-    kind: SameDocumentNavigationKind,
-) {
-    let new_url = RustUrl::from_url(new_url);
-    // SAFETY: The Document is live, and the URL and the serialized data are lent for the call.
-    unsafe {
-        web_html_navigation_perform_url_and_history_update_steps(
-            document.as_ptr(),
-            &raw const new_url,
-            serialized_data.is_some(),
-            ak::Span::new(serialized_data.unwrap_or_default()),
-            history_handling == HistoryHandlingBehavior::Push,
-            kind,
-        );
-    }
 }
 
 /// StructuredSerializeForStorage of the state of a session history entry.
@@ -746,14 +704,15 @@ impl Navigation {
 
         // 9. Reload document's node navigable with navigationAPIState set to serializedState and apiMethodTracker set to
         //    apiMethodTracker.
-        // SAFETY: The Document and the tracker are live, and the state is lent for the call.
-        unsafe {
-            web_html_navigation_reload(
-                document.as_ptr(),
-                ak::Span::new(&serialized_state),
-                tracker_into_abi(Some(api_method_tracker)),
+        document
+            .navigable()
+            .expect("a fully active document has a node navigable")
+            .reload(
+                vm,
+                Some(serialized_state),
+                UserNavigationInvolvement::None,
+                Some(api_method_tracker),
             );
-        }
 
         // 10. Return a navigation API method tracker-derived result for apiMethodTracker.
         Ok(self.navigation_api_method_tracker_derived_result(vm, api_method_tracker))
@@ -1817,8 +1776,9 @@ impl Navigation {
                             state => state,
                         };
                         perform_url_and_history_update_steps(
+                            vm,
                             &document,
-                            &event.destination_object().raw_url(),
+                            event.destination_object().raw_url(),
                             serialized_data,
                             if navigation_type == NavigationType::Push {
                                 HistoryHandlingBehavior::Push
@@ -2395,24 +2355,6 @@ pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_
     // SAFETY: LibWeb passes a live session history entry.
     let initial_she = unsafe { SessionHistoryEntry::from_raw(initial_she) };
     navigation.initialize_the_navigation_api_entries_for_a_new_document(vm, new_shes.as_slice(), &initial_she);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_update_the_navigation_api_entries_for_a_same_document_navigation(
-    navigation: &InterfaceCell,
-    destination_she: *const SessionHistoryEntry,
-    navigation_type: u8,
-) {
-    let vm = navigation.vm();
-    // SAFETY: LibWeb passes a live session history entry.
-    let destination_she = unsafe { SessionHistoryEntry::from_raw(destination_she) };
-    navigation
-        .object::<Navigation>()
-        .update_the_navigation_api_entries_for_a_same_document_navigation(
-            vm,
-            destination_she,
-            navigation_type_from_u8(navigation_type),
-        );
 }
 
 /// The steps of performing a navigation API traversal for when its traversal finds no target entry, or one that is

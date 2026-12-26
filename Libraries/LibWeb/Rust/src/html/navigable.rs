@@ -812,7 +812,7 @@ impl LocalNavigableRef {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-document
-    pub(crate) fn active_document(self) -> Option<NodeRef> {
+    pub fn active_document(self) -> Option<NodeRef> {
         // SAFETY: The navigable keeps its active document alive.
         self.local_core()
             .active_document
@@ -823,6 +823,11 @@ impl LocalNavigableRef {
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
     pub fn active_session_history_entry(self) -> Option<Rc<SessionHistoryEntry>> {
         self.local_core().active_session_history_entry.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-active-history-entry
+    pub fn set_active_session_history_entry(self, entry: Rc<SessionHistoryEntry>) {
+        self.local_core().active_session_history_entry.set(Some(entry));
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-bc
