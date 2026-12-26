@@ -3787,14 +3787,12 @@ inline fn enter_ecmascript_function_call(
     let available_argument_slot_count: u32 = maximum_slot_count - callee_slot_count;
     guard available_argument_slot_count >= formal_count else slow;
     let frame_slot_count: u32 = callee_slot_count + formal_count;
-    # FIXME: Keep frame size materialization before the VM loads until nested
-    #        arithmetic preserves that independent scheduling opportunity.
-    let frame_size: u64 = alias(frame_slot_count) * SIZEOF_VALUE + SIZEOF_EXECUTION_CONTEXT;
     let stack_vm = current_vm();
     let frame_base = stack_vm.interpreter_stack_top;
     let stack_limit = stack_vm.interpreter_stack_limit;
     let frame: ExecutionContext = alias(frame_base);
-    let frame_end: u64 = frame_base + frame_size;
+    # OPTIMIZATION: Adding the scaled slot count to the base first makes that a single instruction.
+    let frame_end: u64 = frame_base + alias(frame_slot_count) * SIZEOF_VALUE + SIZEOF_EXECUTION_CONTEXT;
     assert(frame_end >= frame_base);
     guard frame_end <= stack_limit else slow;
     let stack_update_vm = current_vm();
@@ -3879,12 +3877,11 @@ inline fn call_raw_native_function(
     else slow: Label
 ) {
     let actual_argument_count = call_argument_count(argument_count);
-    let native_frame_size: u64 = alias(actual_argument_count) * SIZEOF_VALUE + SIZEOF_EXECUTION_CONTEXT;
     let native_stack_vm = current_vm();
     let frame_base = native_stack_vm.interpreter_stack_top;
     let native_stack_limit = native_stack_vm.interpreter_stack_limit;
     let native_frame: ExecutionContext = alias(frame_base);
-    let native_frame_end: u64 = frame_base + native_frame_size;
+    let native_frame_end: u64 = frame_base + alias(actual_argument_count) * SIZEOF_VALUE + SIZEOF_EXECUTION_CONTEXT;
     assert(native_frame_end >= frame_base);
     guard native_frame_end <= native_stack_limit else slow;
     let machine_stack_limit: u64 = native_stack_vm.stack_base + VM_STACK_SPACE_LIMIT;

@@ -5761,10 +5761,8 @@ asm_handler_Call:
     test r11, r11
     jz .Lasm_Call.assert_failure_4
     lea r10, [r9 + rsi]
-    mov r9, r10
-    shl r9, 3
+    lea r9, [rax + r10 * 8]
     lea r9, [r9 + 136]
-    lea r9, [rax + r9]
     cmp r9, rax
     jb .Lasm_Call.assert_predicate_failure_233
     cmp r9, r11
@@ -5899,10 +5897,8 @@ asm_handler_Call:
     jz .Lasm_Call.assert_failure_6
     test r9, r9
     jz .Lasm_Call.assert_failure_7
-    mov rdi, rsi
-    shl rdi, 3
+    lea rdi, [rax + rsi * 8]
     lea rdi, [rdi + 136]
-    lea rdi, [rax + rdi]
     cmp rdi, rax
     jb .Lasm_Call.assert_predicate_failure_19
     cmp rdi, r9

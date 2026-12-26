@@ -5436,9 +5436,8 @@ asm_handler_Call:
     cbz x0, .Lasm_Call.assert_failure_3
     cbz x8, .Lasm_Call.assert_failure_4
     add x7, x6, x3
-    lsl x6, x7, #3
+    add x6, x0, x7, lsl #3
     add x6, x6, #136
-    add x6, x0, x6
     cmp x6, x0
     b.lo .Lasm_Call.assert_predicate_failure_233
     cmp x6, x8
@@ -5556,9 +5555,8 @@ asm_handler_Call:
     ldp x0, x5, [x20, #16]
     cbz x0, .Lasm_Call.assert_failure_6
     cbz x5, .Lasm_Call.assert_failure_7
-    lsl x3, x1, #3
+    add x3, x0, x1, lsl #3
     add x3, x3, #136
-    add x3, x0, x3
     cmp x3, x0
     b.lo .Lasm_Call.assert_predicate_failure_19
     cmp x3, x5
