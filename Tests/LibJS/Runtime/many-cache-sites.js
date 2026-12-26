@@ -14,6 +14,17 @@ test("property lookups past the last cache slot", () => {
     }
 });
 
+test("property lookups on proxies past the last cache slot", () => {
+    const count = 70000;
+    const f = new Function("a", "p", "let s = 0;" + "s += a.x;".repeat(count) + "s += p.y; s += p.z; return s;");
+    const trapped = new Proxy({ y: 2, z: 3 }, { get: (target, key) => target[key] * 10 });
+    const plain = new Proxy({ y: 2, z: 3 }, {});
+    for (let i = 0; i < 5; ++i) {
+        expect(f({ x: 1 }, trapped)).toBe(count + 20 + 30);
+        expect(f({ x: 1 }, plain)).toBe(count + 2 + 3);
+    }
+});
+
 test("dynamic global variable reads past the last cache slot", () => {
     globalThis.manyCacheSitesOne = 1;
     globalThis.manyCacheSitesTwo = 2;

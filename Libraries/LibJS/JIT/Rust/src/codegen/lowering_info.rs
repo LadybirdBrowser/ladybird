@@ -13,6 +13,7 @@
 use super::Codegen;
 use super::DIRECT_CALL_TEMPS;
 use super::SlowPathCall;
+use super::call::PROXY_GET_RECORD_BYTES;
 use super::elements::store_takes_temp;
 use super::probes::PUT_BY_ID_RECORD_BYTES;
 use super::slow_path_call;
@@ -403,6 +404,10 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
                     } else {
                         OutputConstraint::None
                     },
+                    record: match node.op {
+                        Op::CallDirect { is_proxy_get: true, .. } => Record::Bytes(PROXY_GET_RECORD_BYTES),
+                        _ => Record::None,
+                    },
                     ..info.with_temps(DIRECT_CALL_TEMPS)
                 }
             }
@@ -464,6 +469,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         | Op::LoadAtomicTypedArrayLength
         | Op::LoadAtomicTypedArrayDataOffset
         | Op::LoadTypedArrayKind
+        | Op::LoadProxyHandler
+        | Op::LoadProxyTarget
         | Op::LoadDateValue => plain,
         Op::TypedArrayDataAddress => LoweringInfo {
             in_place: InPlace::FirstInput,

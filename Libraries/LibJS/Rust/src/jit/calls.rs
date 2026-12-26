@@ -59,6 +59,8 @@ use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::math_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
+use crate::runtime::property_key::PropertyKey;
+use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::reflect_object;
 use crate::runtime::shared_function_instance_data::{ConstructorKind, FunctionKind, ThisMode};
 use crate::runtime::symbol_prototype::SymbolPrototype;
@@ -1361,6 +1363,52 @@ pub unsafe extern "C" fn libjs_jit_throw_call_stack_size_exceeded(
     let vm = unsafe { &*vm };
     assert_eq!(vm.running_execution_context(), NonNull::new(frame));
     throw_call_stack_size_exceeded(vm, pc).to_bits()
+}
+
+/// `u64 libjs_jit_proxy_get_may_report_any_value(u64 target, u64 property_name)`: 1 if the `get` trap of a proxy of the
+/// object value `target` may report any value for the property with the name (a fly string's word, which is the word of
+/// its property key), so that [[Get]] needs no check of it, or 0.
+#[jit_abi]
+pub extern "C" fn libjs_jit_proxy_get_may_report_any_value(target: u64, property_name: u64) -> u64 {
+    // SAFETY: The code that names the property keeps its key alive, and the borrow is not dropped.
+    let property_key = unsafe { &*core::ptr::from_ref(&property_name).cast::<PropertyKey>() };
+    let target = Value::from_bits(target).as_object();
+    u64::from(ProxyObject::get_trap_may_report_any_value(target, property_key))
+}
+
+/// `i64 libjs_jit_check_proxy_get_result(VM*, ExecutionContext* frame, u32 pc, u64 target, u64 result)`: goes on with
+/// the GetById at `pc` of the frame, the running execution context, after JIT code called the `get` trap of a proxy of
+/// the object value `target`, which returned `result`: throws if the target does not allow the trap to report that
+/// value, or puts it in the destination. Returns the slow path control word.
+///
+/// # Safety
+///
+/// JIT code calls this with its VM, its frame and the pc of a GetById.
+#[jit_abi]
+pub unsafe extern "C" fn libjs_jit_check_proxy_get_result(
+    vm: *const Vm,
+    frame: *mut ExecutionContext,
+    pc: u32,
+    target: u64,
+    result: u64,
+) -> i64 {
+    // SAFETY: JIT code passes live pointers.
+    let vm = unsafe { &*vm };
+    let frame = NonNull::new(frame).expect("JIT code passes its frame");
+    assert_eq!(vm.running_execution_context(), Some(frame));
+    let frame = frame_of(frame);
+    let executable = Executable::from_head(frame.executable.get().expect("the frame runs an executable"));
+    assert_eq!(executable.bytecode()[pc as usize], OpCode::GetById as u8);
+    let instruction = instruction_at::<op::GetById>(&executable, pc);
+    // NB: The runtime moved it on if it finished the call of the trap.
+    frame.program_counter.set(pc);
+    let (target, result) = (Value::from_bits(target).as_object(), Value::from_bits(result));
+    let property_key = executable.get_property_key(&instruction.property);
+    if let Err(throw) = ProxyObject::check_get_trap_result(vm, target, property_key, result) {
+        return handle_asm_exception(vm, pc, throw.value()).to_bits();
+    }
+    frame.slots()[instruction.dst.0 as usize].set(result);
+    SlowPathControl::continue_at(pc + op::GetById::LENGTH).to_bits()
 }
 
 /// `i64 libjs_jit_construct_result_error(VM*, ExecutionContext* frame, u32 pc, u64 result)`: throws the error of a

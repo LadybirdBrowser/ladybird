@@ -857,6 +857,27 @@ pub struct PropertyCacheSnapshot {
     pub entries: List<PropertyCacheEntrySnapshot>,
     /// The method the cache only ever found for strings or for numbers, if it did (see `PrimitiveMethodSnapshot`).
     pub primitive_method: Option<PrimitiveMethodSnapshot>,
+    /// How the only proxies the cache saw get the property, if it saw nothing else.
+    pub proxy_get: Option<ProxyGetSnapshot>,
+}
+
+/// A property that a `GetById` got from proxies whose handlers have or inherit a `get` trap that JIT code may call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProxyGetSnapshot {
+    /// The shape proxies have.
+    pub shape: CellId,
+    /// The shape of the handler of the first proxy, and its dictionary generation if it is a dictionary.
+    pub handler_shape: CellId,
+    pub handler_dictionary_generation: Option<u32>,
+    /// The prototype that handlers of the shape inherit the trap from, with the validity cell of their prototype
+    /// chain, or `None` if they have it as an own property.
+    pub trap_holder: Option<(CellId, CellId)>,
+    /// Where its holder has the trap.
+    pub trap_offset: u32,
+    pub trap: DirectCallTarget,
+    /// The property's key, a string value, and its cell.
+    pub key: u64,
+    pub key_cell: CellId,
 }
 
 /// The primitives whose methods compiled code takes as constants.
@@ -2059,6 +2080,16 @@ pub struct RuntimeInfo {
     /// u32 pc, u64 result)`: throws the error of a construct whose derived
     /// constructor's frame returned `result`, which is not an object.
     pub construct_result_error: u64,
+    /// `u64 libjs_jit_proxy_get_may_report_any_value(u64 target, u64
+    /// property_name)`: 1 if the `get` trap of a proxy of the object value
+    /// `target` may report any value for the property, or 0. Runs no code.
+    pub proxy_get_may_report_any_value: u64,
+    /// `i64 libjs_jit_check_proxy_get_result(VM*, ExecutionContext* frame,
+    /// u32 pc, u64 target, u64 result)`: finishes the `GetById` at `pc` of
+    /// `frame`, for which JIT code called the `get` trap of a proxy of
+    /// `target` that returned `result`: checks it against the target (which
+    /// may run code and throw) and puts it in the destination.
+    pub check_proxy_get_result: u64,
     /// `i64 libjs_jit_finish_direct_construct(VM*, ExecutionContext* frame,
     /// u32 pc, u64 status, u64 value)`: like `finish_direct_call` for a
     /// construct whose frame did not return to the construct stub, with the
@@ -3197,6 +3228,12 @@ pub struct RuntimeLayout {
     pub array_iterator_kind_value: u8,
     /// The class (pointer) of `ProxyObject`s, which has no subclasses.
     pub proxy_object_class: u64,
+    /// `ProxyObject::target` and `ProxyObject::handler` (compressed cell
+    /// pointers), which never change.
+    pub proxy_target: u32,
+    pub proxy_handler: u32,
+    /// `ProxyObject::is_revoked` (bool).
+    pub proxy_is_revoked: u32,
     /// The class (pointer) of `Date`s, which has no subclasses.
     pub date_class: u64,
     /// `Date::date_value` (f64): `[[DateValue]]`.

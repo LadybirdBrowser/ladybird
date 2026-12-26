@@ -20,8 +20,9 @@ use libjs_jit::snapshot::{
     GlobalValueSnapshot, GlobalsSnapshot, ImportSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic,
     KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, ModuleBindingSnapshot, NamespaceExportSnapshot,
     NativeCallTarget, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver, PrivateMethodSnapshot,
-    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, Row, ShapeSnapshot,
-    Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
+    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, ProxyGetSnapshot,
+    Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget,
+    TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -60,6 +61,7 @@ use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
 use crate::runtime::object::attributes_for;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::reflect_object::ReflectObject;
@@ -543,7 +545,10 @@ impl SnapshotBuilder<'_> {
             }
             let entry_type = match entry.entry_type {
                 // NB: Only the VM's keyed property lookup cache has entries for missing own properties.
-                PropertyLookupCacheEntryType::Empty | PropertyLookupCacheEntryType::MissingOwnProperty => continue,
+                // NB: proxy_get() reads the entries for proxies.
+                PropertyLookupCacheEntryType::Empty
+                | PropertyLookupCacheEntryType::MissingOwnProperty
+                | PropertyLookupCacheEntryType::GetThroughProxy => continue,
                 PropertyLookupCacheEntryType::AddOwnProperty => PropertyCacheEntryType::AddOwnProperty,
                 PropertyLookupCacheEntryType::ChangeOwnProperty => PropertyCacheEntryType::ChangeOwnProperty,
                 PropertyLookupCacheEntryType::GetOwnProperty => PropertyCacheEntryType::GetOwnProperty,
@@ -629,7 +634,50 @@ impl SnapshotBuilder<'_> {
             kind,
             entries: self.snapshot.end(entries),
             primitive_method,
+            proxy_get: None,
         }
+    }
+
+    /// How the proxies that `cache`, of a GetById of `executable`, saw get the property, if it saw nothing else and JIT
+    /// code may call the trap that the handler it remembers has or inherits.
+    fn proxy_get(&mut self, executable: Gc<Executable>, cache: &PropertyLookupCache) -> Option<ProxyGetSnapshot> {
+        let entry = cache.first_entry()?;
+        if entry.entry_type != PropertyLookupCacheEntryType::GetThroughProxy {
+            return None;
+        }
+        let key = executable.property_key(entry.property_offset as usize);
+        let handler = entry.prototype?;
+        if !key.is_string() {
+            return None;
+        }
+        let shape = handler.shape();
+        let (holder, trap_offset) = ProxyObject::find_get_trap(handler)?;
+        let trap_holder = if holder == handler {
+            None
+        } else {
+            let validity = shape.prototype()?.shape().prototype_chain_validity()?;
+            if !validity.is_valid() {
+                return None;
+            }
+            Some((self.cell(holder), self.cell(validity)))
+        };
+        let trap = holder.get_direct(trap_offset);
+        if !trap.is_object() {
+            return None;
+        }
+        let trap = self.method_direct_call(trap.as_object())?;
+        // NB: Making the string allocates, which collects no garbage while the snapshot is taken.
+        let key = key.to_value(self.vm);
+        Some(ProxyGetSnapshot {
+            shape: self.cell(entry.shape?.shape),
+            handler_shape: self.cell(shape),
+            handler_dictionary_generation: shape.is_dictionary().then(|| shape.dictionary_generation()),
+            trap_holder,
+            trap_offset,
+            trap,
+            key: key.0,
+            key_cell: self.cell(key.as_cell()),
+        })
     }
 
     /// The object `prototype`, the prototype of the primitives of `receiver`, holds in the property of `cache`, if the
@@ -1468,7 +1516,8 @@ impl SnapshotBuilder<'_> {
         ];
         let property_caches = self.snapshot.begin();
         for cache in executable.property_lookup_caches() {
-            let row = self.property_cache(cache, entry, construct_this_shape, &primitive_prototypes);
+            let mut row = self.property_cache(cache, entry, construct_this_shape, &primitive_prototypes);
+            row.proxy_get = self.proxy_get(executable, cache);
             self.snapshot.push(row);
         }
         let property_caches = self.snapshot.end(property_caches);

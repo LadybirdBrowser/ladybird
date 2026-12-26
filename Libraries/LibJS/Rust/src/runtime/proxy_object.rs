@@ -113,6 +113,12 @@ pub struct ProxyObject {
     is_revoked: Cell<bool>,
 }
 
+impl ProxyObject {
+    pub(crate) const TARGET_OFFSET: usize = core::mem::offset_of!(Self, target);
+    pub(crate) const HANDLER_OFFSET: usize = core::mem::offset_of!(Self, handler);
+    pub(crate) const IS_REVOKED_OFFSET: usize = core::mem::offset_of!(Self, is_revoked);
+}
+
 const _: () = assert!(size_of::<ProxyObject>() == 48);
 
 /// The internal methods of a Proxy exotic object. Every proxy has [[Call]] and [[Construct]]: IsCallable and
@@ -261,6 +267,62 @@ impl ProxyObject {
 
     pub fn revoke(&self) {
         self.is_revoked.set(true);
+    }
+
+    /// The object that has the `get` trap of `handler`, itself or a prototype it inherits from, and the trap's offset
+    /// there, if finding it runs no code and the handler's shape and prototype chain vouch for it.
+    pub(crate) fn find_get_trap(handler: Gc<Object>) -> Option<(Gc<Object>, u32)> {
+        let mut holder = handler;
+        loop {
+            if !holder.has_ordinary_get_own_property_for(&NAMES.get) {
+                return None;
+            }
+            if let Some(metadata) = holder.shape().lookup(&NAMES.get) {
+                return Some((holder, metadata.offset));
+            }
+            if !holder.is_cacheable_for_inherited_property() || !holder.has_ordinary_get_prototype_of() {
+                return None;
+            }
+            holder = holder.shape().prototype()?;
+        }
+    }
+
+    /// Whether steps 8 and 9 of [[Get]] have no effect for `target`, whatever the trap returned.
+    pub(crate) fn get_trap_may_report_any_value(target: Gc<Object>, property_key: &PropertyKey) -> bool {
+        may_have_any_value(target, property_key)
+    }
+
+    /// Steps 8 and 9 of [[Get]], after its trap returned `trap_result`.
+    pub(crate) fn check_get_trap_result(
+        vm: &Vm,
+        target: Gc<Object>,
+        property_key: &PropertyKey,
+        trap_result: Value,
+    ) -> ThrowCompletionOr<()> {
+        // 8. Let targetDesc be ? target.[[GetOwnProperty]](P).
+        let target_descriptor = target.internal_get_own_property(vm, property_key)?;
+
+        // 9. If targetDesc is not undefined and targetDesc.[[Configurable]] is false, then
+        if let Some(target_descriptor) = target_descriptor
+            && !fully_populated(target_descriptor.configurable)
+        {
+            // a. If IsDataDescriptor(targetDesc) is true and targetDesc.[[Writable]] is false, then
+            if target_descriptor.is_data_descriptor() && !fully_populated(target_descriptor.writable) {
+                // i. If SameValue(trapResult, targetDesc.[[Value]]) is false, throw a TypeError exception.
+                if !same_value(trap_result, fully_populated(target_descriptor.value)) {
+                    return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyGetImmutableDataProperty, &[]);
+                }
+            }
+            // b. If IsAccessorDescriptor(targetDesc) is true and targetDesc.[[Get]] is undefined, then
+            if target_descriptor.is_accessor_descriptor() && fully_populated(target_descriptor.get).is_none() {
+                // i. If trapResult is not undefined, throw a TypeError exception.
+                if !trap_result.is_undefined() {
+                    return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyGetNonConfigurableAccessor, &[]);
+                }
+            }
+        }
+
+        Ok(())
     }
 
     // 10.5 Proxy Object Internal Methods and Internal Slots, https://tc39.es/ecma262/#sec-proxy-object-internal-methods-and-internal-slots
@@ -842,31 +904,8 @@ impl ProxyObject {
         )?;
 
         // OPTIMIZATION: Steps 8 and 9 have no effect for a target whose property may have any value.
-        if may_have_any_value(target, property_key) {
-            return Ok(trap_result);
-        }
-
-        // 8. Let targetDesc be ? target.[[GetOwnProperty]](P).
-        let target_descriptor = target.internal_get_own_property(vm, property_key)?;
-
-        // 9. If targetDesc is not undefined and targetDesc.[[Configurable]] is false, then
-        if let Some(target_descriptor) = target_descriptor
-            && !fully_populated(target_descriptor.configurable)
-        {
-            // a. If IsDataDescriptor(targetDesc) is true and targetDesc.[[Writable]] is false, then
-            if target_descriptor.is_data_descriptor() && !fully_populated(target_descriptor.writable) {
-                // i. If SameValue(trapResult, targetDesc.[[Value]]) is false, throw a TypeError exception.
-                if !same_value(trap_result, fully_populated(target_descriptor.value)) {
-                    return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyGetImmutableDataProperty, &[]);
-                }
-            }
-            // b. If IsAccessorDescriptor(targetDesc) is true and targetDesc.[[Get]] is undefined, then
-            if target_descriptor.is_accessor_descriptor() && fully_populated(target_descriptor.get).is_none() {
-                // i. If trapResult is not undefined, throw a TypeError exception.
-                if !trap_result.is_undefined() {
-                    return vm.throw_completion(ErrorKind::TypeError, ErrorType::ProxyGetNonConfigurableAccessor, &[]);
-                }
-            }
+        if !may_have_any_value(target, property_key) {
+            Self::check_get_trap_result(vm, target, property_key, trap_result)?;
         }
 
         // 10. Return trapResult.
