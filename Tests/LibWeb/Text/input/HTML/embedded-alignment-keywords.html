@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<img>
+<input type="image">
+<embed>
+<iframe></iframe>
+<object></object>
+<input type="text">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("img, input, embed, iframe, object")) {
+            println(element.localName === "input" ? `input type=${element.type}` : element.localName);
+            const style = getComputedStyle(element);
+            for (const value of ["bottom", "AbsBottom", " bottom ", "baseline", "top", "texttop", "abscenter", "absmiddle", "left", "RIGHT"]) {
+                element.setAttribute("align", value);
+                println(`${value} -> ${style.cssFloat}, ${style.verticalAlign}`);
+            }
+            element.style.cssFloat = "none";
+            println(`float overridden -> ${style.verticalAlign}`);
+            element.style.removeProperty("float");
+            element.removeAttribute("align");
+            println(`cleared -> ${style.cssFloat}, ${style.verticalAlign}`);
+        }
+    });
+</script>

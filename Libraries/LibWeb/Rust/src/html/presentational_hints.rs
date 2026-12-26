@@ -1169,12 +1169,30 @@ fn embedded_content_align_hint(hints: &mut PresentationalHints, value: Utf16Stri
     // state, has an align attribute whose value is an ASCII case-insensitive match for the string "center" or the
     // string "middle", the user agent is expected to act as if the element's 'vertical-align' property was set to a
     // value that aligns the vertical middle of the element with the parent element's baseline.
-    if value.eq_ignore_ascii_case("center") || value.eq_ignore_ascii_case("middle") {
-        hints.set(
-            property_id::VERTICAL_ALIGN,
-            keyword_value(keyword::_LIBWEB_BASELINE_MIDDLE),
-        );
-    }
+    let vertical_align = if value.eq_ignore_ascii_case("center") || value.eq_ignore_ascii_case("middle") {
+        keyword::_LIBWEB_BASELINE_MIDDLE
+    } else if value.eq_ignore_ascii_case("left") {
+        // INTEROP: Chromium and WebKit set vertical-align as well as float, so
+        //          the alignment still applies when an author overrides float.
+        hints.set(property_id::FLOAT, keyword_value(keyword::LEFT));
+        keyword::TOP
+    } else if value.eq_ignore_ascii_case("right") {
+        hints.set(property_id::FLOAT, keyword_value(keyword::RIGHT));
+        keyword::TOP
+    } else if value.eq_ignore_ascii_case("top") {
+        keyword::TOP
+    } else if value.eq_ignore_ascii_case("texttop") {
+        keyword::TEXT_TOP
+    } else if value.eq_ignore_ascii_case("absmiddle") || value.eq_ignore_ascii_case("abscenter") {
+        keyword::MIDDLE
+    } else if value.eq_ignore_ascii_case("absbottom") {
+        keyword::BOTTOM
+    } else if value.eq_ignore_ascii_case("bottom") || value.eq_ignore_ascii_case("baseline") {
+        keyword::BASELINE
+    } else {
+        return;
+    };
+    hints.set(property_id::VERTICAL_ALIGN, keyword_value(vertical_align));
 }
 
 // https://html.spec.whatwg.org/multipage/rendering.html#attributes-for-embedded-content-and-images
