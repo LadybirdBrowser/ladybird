@@ -2391,6 +2391,12 @@
         extension: {
             ViewType: ["tab", "popup", "sidebar"],
         },
+        extensionTypes: {
+            ImageFormat: ["jpeg", "png"],
+            RunAt: ["document_start", "document_end", "document_idle"],
+            ExecutionWorld: ["ISOLATED", "MAIN"],
+            CSSOrigin: ["user", "author"],
+        },
         idle: {
             IdleState: ["active", "idle"],
         },
@@ -3170,6 +3176,8 @@
             addSchemaEnums(api, true);
             return api;
         }
+        // This namespace contains only enums, supplied by addSchemaEnums().
+        api.extensionTypes = {};
         if (hasPermission("identity") && bootstrap.identityRedirectURL !== null) {
             api.identity = {
                 getRedirectURL(path) {
