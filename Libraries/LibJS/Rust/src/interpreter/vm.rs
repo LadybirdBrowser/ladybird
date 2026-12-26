@@ -1877,12 +1877,18 @@ impl Vm {
         self.head.type_error_realm_override_depth.set(previous.depth);
     }
 
-    /// Remembers that the running executable's instruction at `program_counter` threw `value`.
+    /// Remembers that the running executable's instruction at `program_counter` threw `value`. If that executable is of a
+    /// builtin written in JavaScript, the code that called the builtin counts as what threw it, as for other builtins.
     pub fn did_throw(&self, value: Value, program_counter: u32) {
-        *self.last_throw.borrow_mut() = Some(ThrowSite {
-            value,
-            source_range: self.current_executable().source_range_at(program_counter),
-        });
+        let runs_builtin = self
+            .active_function_object()
+            .is_some_and(|function| function.is::<NativeJavaScriptBackedFunction>());
+        let source_range = if runs_builtin {
+            self.innermost_source_range()
+        } else {
+            self.current_executable().source_range_at(program_counter)
+        };
+        *self.last_throw.borrow_mut() = Some(ThrowSite { value, source_range });
     }
 
     /// Whether `value` is the last exception thrown.
@@ -1911,6 +1917,15 @@ impl Vm {
             .and_then(|throw_site| throw_site.source_range.clone())
     }
 
+    /// Runs the steps, and then remembers the last throw from before them again, for an exception that is reported only
+    /// after they have run other code.
+    pub fn preserving_last_throw<R>(&self, steps: impl FnOnce() -> R) -> R {
+        let last_throw = self.last_throw.take();
+        let result = steps();
+        *self.last_throw.borrow_mut() = last_throw;
+        result
+    }
+
     /// The frames of every execution context, from the running one down, with where each is in its executable.
     pub fn stack_trace(&self) -> MarkedVec<'_, StackTraceElement> {
         let stack_trace = MarkedVec::new(self);
@@ -1937,6 +1952,12 @@ impl Vm {
             ControlFlow::Continue(())
         });
         source_range
+    }
+
+    /// Whether the errors of the code that is running are muted (see SourceCode::has_muted_errors()).
+    pub fn is_running_code_with_muted_errors(&self) -> bool {
+        self.innermost_source_range()
+            .is_some_and(|source_range| source_range.code.has_muted_errors())
     }
 
     /// Calls `callback` with each frame from the running one down, until it breaks, like

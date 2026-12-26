@@ -275,6 +275,7 @@ struct NewScript {
     script: CppCell,
     settings: CppEnvironmentSettingsObject,
     filename: Utf16String,
+    muted_errors: bool,
 }
 
 impl NewScript {
@@ -310,6 +311,7 @@ impl NewScript {
             script,
             settings: settings.clone(),
             filename,
+            muted_errors,
         }
     }
 
@@ -337,6 +339,7 @@ impl NewScript {
             script,
             settings: settings.clone(),
             filename,
+            muted_errors: false,
         }
     }
 
@@ -377,6 +380,7 @@ fn set_classic_script_record(
         // 12. Set script's record to result.
         Ok(record) => {
             new_script.state().record.set(ScriptOrModule::Script(record));
+            record.source_code().set_has_muted_errors(new_script.muted_errors);
             register_javascript_source(
                 new_script.script.non_null(),
                 record.source_code(),

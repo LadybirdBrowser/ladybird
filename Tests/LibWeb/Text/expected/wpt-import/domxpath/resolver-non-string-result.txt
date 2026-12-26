@@ -2,11 +2,11 @@ Harness status: OK
 
 Found 6 tests
 
-4 Pass
-2 Fail
+5 Pass
+1 Fail
 Pass	undefined
 Pass	null
 Pass	number
 Pass	boolean
 Fail	symbol
-Fail	object coercion (abrupt completion)
+Pass	object coercion (abrupt completion)

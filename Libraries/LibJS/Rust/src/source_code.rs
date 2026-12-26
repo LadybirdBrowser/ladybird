@@ -7,6 +7,7 @@
 //! The code a script, module or function was compiled from, which functions keep to compile themselves lazily and to
 //! recover their [[SourceText]].
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -20,6 +21,9 @@ pub struct SourceCode {
     /// Whether the code chose its filename itself.
     is_named_by_its_code: bool,
     code: Arc<SourceText>,
+    /// Whether the host hides the details of errors that come from this code, as LibWeb does for a classic script whose
+    /// muted errors is true.
+    has_muted_errors: Cell<bool>,
 }
 
 impl SourceCode {
@@ -28,6 +32,7 @@ impl SourceCode {
             filename,
             is_named_by_its_code: false,
             code: SourceText::of(&code),
+            has_muted_errors: Cell::new(false),
         })
     }
 
@@ -37,6 +42,7 @@ impl SourceCode {
             is_named_by_its_code: source_url.is_some(),
             filename: source_url.unwrap_or_default(),
             code: SourceText::of(code),
+            has_muted_errors: Cell::new(false),
         })
     }
 
@@ -46,6 +52,7 @@ impl SourceCode {
             filename,
             is_named_by_its_code: false,
             code: Arc::clone(&other.code),
+            has_muted_errors: Cell::new(false),
         })
     }
 
@@ -56,6 +63,14 @@ impl SourceCode {
     /// Whether the code chose its filename itself, so that the filename does not tell where the code is from.
     pub fn is_named_by_its_code(&self) -> bool {
         self.is_named_by_its_code
+    }
+
+    pub fn has_muted_errors(&self) -> bool {
+        self.has_muted_errors.get()
+    }
+
+    pub fn set_has_muted_errors(&self, has_muted_errors: bool) {
+        self.has_muted_errors.set(has_muted_errors);
     }
 
     /// The code, which is decompressed first if nothing asked for it in a while (see [`SourceText`]).

@@ -220,8 +220,9 @@ pub(crate) fn clean_up_after_running_script(vm: &Vm, settings: &CppEnvironmentSe
 
     // 3. If the JavaScript execution context stack is now empty, perform a microtask checkpoint. (If this runs scripts,
     //    these algorithms will be invoked reentrantly.)
+    // NB: What the script threw is reported only after this, and whether it is muted depends on where it was thrown.
     if vm.running_execution_context().is_none() {
-        perform_a_microtask_checkpoint(vm);
+        vm.preserving_last_throw(|| perform_a_microtask_checkpoint(vm));
     }
 }
 
