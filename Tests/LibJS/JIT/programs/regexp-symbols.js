@@ -73,12 +73,18 @@ function check(name, f) {
 // the first calls saw, such as iterators that are not done and lastIndex values that no match changed. Modes that
 // invalidate code at random discard the code of `f` on purpose, and stop compiling it after many discards: the calls
 // after a discard are not judged, nor are any where `f` was discarded before and does not compile.
+// NB: `f` may have code already, or a compile in progress, from before a shape that the code depends on changed. Such
+//     code exits at every call, so it is discarded first.
 function expectFastPaths(name, f, makeArgumentLists) {
+    jit.compile(f);
+    const earlierDiscards = jit.discardCount(f);
+    jit.discard(f);
+    const ownDiscards = jit.discardCount(f) - earlierDiscards;
     jit.prepare(f);
     for (const args of makeArgumentLists()) f(...args);
     jit.compile(f);
     const discards = jit.discardCount(f);
-    const judged = jit.isCompiled(f) || discards === 0;
+    const judged = jit.isCompiled(f) || discards === ownDiscards;
     const declined = [];
     for (const args of makeArgumentLists()) {
         const declines = jit.helperDeclineCount();
