@@ -16,7 +16,6 @@ use core::sync::atomic::{AtomicBool, Ordering};
 
 use ak::{Utf16FlyString, Utf16String};
 use indexmap::IndexSet;
-use libfetch_rust::infrastructure::http::request::ReferrerPolicy as RequestReferrerPolicy;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, PropertyDescriptor, PropertyKey,
     RecordedCell, Trace, Value, Vm, is_host_instance_of,
@@ -36,6 +35,7 @@ use libweb_rust::html::tokenized_features::{
 };
 use libweb_rust::html::web_view_hints::web_view_hints_from_tokenized_features;
 use libweb_rust::html::window::WindowCore;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy as RequestReferrerPolicy;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{CppInterface, UsvString};

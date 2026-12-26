@@ -2060,6 +2060,7 @@ dependencies = [
  "libcrypto_rust",
  "libhttp_rust",
  "liburl_rust",
+ "libwebcommon_rust",
  "rustc-demangle",
  "serde_json",
 ]

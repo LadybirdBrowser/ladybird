@@ -6,8 +6,11 @@
 
 #include <AK/CharacterTypes.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
+#include <LibWebCommon/RustFFI.h>
 
 namespace Web::ReferrerPolicy {
+
+static_assert(to_underlying(ReferrerPolicy::UnsafeURL) == to_underlying(FFI::ReferrerPolicy::UnsafeUrl));
 
 static bool equals_ignoring_ascii_case(Utf16View string, StringView ascii_string)
 {

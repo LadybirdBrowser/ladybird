@@ -23,4 +23,5 @@ pub mod indexed_db;
 pub mod infra;
 pub mod loader;
 pub mod mime_sniff;
+pub mod referrer_policy;
 pub mod web_extensions;
