@@ -31,7 +31,7 @@ use core::cell::UnsafeCell;
 use core::marker::PhantomData;
 use core::marker::PhantomPinned;
 use core::mem::offset_of;
-use core::ops::ControlFlow;
+use core::ops::{ControlFlow, Range};
 use core::ptr::NonNull;
 
 use std::collections::HashMap;
@@ -980,6 +980,29 @@ pub(crate) fn item(main_thread: &mut MainThread<'_>, collection: &Collection, in
         }
     }
     walk_to_item(main_thread, collection, index)
+}
+
+/// The first of the indices at which the collection has `node`, if there is one.
+pub(crate) fn index_of(
+    main_thread: &mut MainThread<'_>,
+    collection: &Collection,
+    node: NodeRef,
+    indices: Range<u32>,
+) -> Option<u32> {
+    let core = &collection.core;
+    if core.validate(main_thread)
+        && let Some(list) = core.list()
+    {
+        let (start, end) = (indices.start as usize, list.len().min(indices.end as usize));
+        let offset = list
+            .get(start..end)?
+            .iter()
+            .position(|member| member.get() == Some(node.pointer()))?;
+        return Some(indices.start + offset as u32);
+    }
+    indices
+        .into_iter()
+        .find(|index| item(main_thread, collection, *index) == Some(node))
 }
 
 /// The first node after `node` in the scope of `core` of the type of node the collection represents, or none.

@@ -150,6 +150,8 @@ pub struct JSHostObjectHooks {
     pub error_data: Option<unsafe extern "C" fn(object: *mut JSObject) -> *mut c_void>,
     pub get_indexed_value: Option<unsafe extern "C" fn(object: *mut JSObject, index: u32) -> JSCompletion>,
     pub has_own_index: Option<unsafe extern "C" fn(object: *mut JSObject, index: u32) -> bool>,
+    pub index_of_object:
+        Option<unsafe extern "C" fn(object: *mut JSObject, value: *mut JSObject, start: u32, end: u32) -> JSValue>,
     pub preserve_identity: Option<unsafe extern "C" fn(object: *mut JSObject)>,
 }
 

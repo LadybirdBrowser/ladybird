@@ -15,6 +15,35 @@
             println(Object.getOwnPropertyDescriptor(list, 1).value === second);
         }
 
+        // Searching finds nodes from the start index up to the length that the search read.
+        const { indexOf, includes } = Array.prototype;
+        for (const list of [children, nodes, snapshot]) {
+            println(`${indexOf.call(list, first)} ${indexOf.call(list, second)} ${indexOf.call(list, first, 1)} ${indexOf.call(list, second, -1)}`);
+            println(`${indexOf.call(list, container)} ${indexOf.call(list, null)} ${includes.call(list, second)} ${includes.call(list, container)}`);
+        }
+        const longer = Object.create(NodeList.prototype, { 2: { value: container } });
+        Object.setPrototypeOf(nodes, longer);
+        Object.defineProperty(nodes, "length", { value: 3, configurable: true });
+        println(`${indexOf.call(nodes, second)} ${indexOf.call(nodes, container)} ${includes.call(nodes, container)}`);
+        delete nodes.length;
+        Object.setPrototypeOf(nodes, NodeList.prototype);
+
+        // Searching other objects with indexed properties reads them.
+        const form = document.createElement("form");
+        form.innerHTML = "<select><option></option><option></option></select><input>";
+        const [select, input] = form.children;
+        const option = select[1];
+        println(`${indexOf.call(select, option)} ${includes.call(select, option)} ${indexOf.call(select, input)}`);
+        println(`${indexOf.call(select.options, option)} ${includes.call(select.options, option)} ${indexOf.call(select.options, input)}`);
+        println(`${indexOf.call(form, input)} ${includes.call(form, input)} ${indexOf.call(form, option)}`);
+        println(`${indexOf.call(form.elements, input)} ${includes.call(form.elements, input)} ${indexOf.call(form.elements, option)}`);
+        println(`${indexOf.call(container.classList, first)} ${indexOf.call(document.styleSheets, first)}`);
+
+        // A node has another wrapper in another world.
+        const foreign = internals.evaluateInWorld("extension", "document.documentElement");
+        const roots = document.querySelectorAll("html");
+        println(`${indexOf.call(roots, document.documentElement)} ${indexOf.call(roots, foreign)} ${includes.call(roots, foreign)}`);
+
         // A numeric name does not make an unsupported index present.
         println(`${children.namedItem("4") === second} ${4 in children} ${Object.hasOwn(children, "4")}`);
         first.remove();

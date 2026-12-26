@@ -45,6 +45,7 @@ use crate::bindings::wrapper::{
     preserve_wrapper, preserve_wrapper_and_allow_cached_additions, web_bindings_preserve_identity_of_platform_object,
     wrap_wrappable_in_realm,
 };
+use crate::dom::collection::index_of_node_in_collection;
 use crate::html::html_select_element::options_exception;
 use crate::html::named_items::{document_named_item_value, form_named_item_value, window_named_item_value};
 use crate::webidl::dom_exception::AnyDOMException;
@@ -151,6 +152,7 @@ pub(crate) static web_bindings_platform_object_hooks: JSHostObjectHooks = JSHost
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    index_of_object: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };
 
@@ -193,6 +195,7 @@ pub(crate) static web_bindings_legacy_platform_object_hooks: JSHostObjectHooks =
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    index_of_object: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };
 
@@ -201,6 +204,7 @@ pub(crate) static web_bindings_legacy_platform_object_hooks: JSHostObjectHooks =
 pub(crate) static web_bindings_indexed_legacy_platform_object_hooks: JSHostObjectHooks = JSHostObjectHooks {
     get_indexed_value: Some(indexed_legacy_platform_object_get_indexed_value),
     has_own_index: Some(indexed_legacy_platform_object_has_own_index),
+    index_of_object: Some(indexed_legacy_platform_object_index_of_object),
     ..web_bindings_legacy_platform_object_hooks
 };
 
@@ -474,6 +478,7 @@ static WINDOW_PROPERTIES_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
     error_data: None,
     get_indexed_value: None,
     has_own_index: None,
+    index_of_object: None,
     preserve_identity: None,
 };
 
@@ -1341,6 +1346,24 @@ unsafe extern "C" fn indexed_legacy_platform_object_has_own_index(wrapper: *mut 
     // SAFETY: The runtime lends the hook a live wrapper of its class.
     let wrapper = unsafe { object_from_abi(wrapper) };
     is_supported_property_index(legacy_platform_object_info_of(wrapper), wrapper, index) || wrapper.indexed_has(index)
+}
+
+// OPTIMIZATION: Scripts look for a node in a NodeList or an HTMLCollection with Array.prototype.indexOf. The collection
+//               compares its nodes with the one that the object wraps, so none of them needs a wrapper.
+unsafe extern "C" fn indexed_legacy_platform_object_index_of_object(
+    wrapper: *mut JSObject,
+    value: *mut JSObject,
+    start: u32,
+    end: u32,
+) -> JSValue {
+    // SAFETY: The runtime lends the hook a live wrapper of its class and a live object.
+    let ((wrapper, vm), value) = unsafe { (wrapper_and_vm(wrapper), object_from_abi(value)) };
+    // NB: A node has another wrapper in each wrapper world, and the collection only holds those of its own.
+    let world = |object: Gc<Object>| wrapper_world_of(vm, object.shape().realm());
+    let index = DomNode::of_wrapper(&value, NodeClassId::Node)
+        .filter(|_| world(wrapper) == world(value))
+        .and_then(|node| index_of_node_in_collection(vm, wrapper, node, start..end));
+    index.unwrap_or(Value::EMPTY).to_raw()
 }
 
 // OPTIMIZATION: [[Get]] of a supported property index returns the value of the indexed property getter, as the

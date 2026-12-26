@@ -7,6 +7,19 @@ true
 true true false
 span,i
 true
+0 1 -1 1
+-1 -1 true false
+0 1 -1 1
+-1 -1 true false
+0 1 -1 1
+-1 -1 true false
+1 2 true
+1 true -1
+1 true -1
+1 true -1
+1 true -1
+-1 -1
+0 -1 false
 true false false
 false false false
 false false false

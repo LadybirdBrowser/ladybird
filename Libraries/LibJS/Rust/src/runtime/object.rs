@@ -5,7 +5,7 @@
  */
 
 use core::cell::Cell;
-use core::ops::ControlFlow;
+use core::ops::{ControlFlow, Range};
 use std::collections::HashSet;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -265,6 +265,7 @@ pub type InternalGet = fn(
     PropertyLookupPhase,
 ) -> ThrowCompletionOr<Value>;
 
+pub type IndexOfObject = fn(&Object, Gc<Object>, Range<u32>) -> Value;
 pub type GetOwnIndex = fn(&Object, u32) -> ThrowCompletionOr<Value>;
 
 pub type InternalSet = fn(
@@ -353,6 +354,9 @@ pub struct ObjectMethods {
     /// An exotic own data property whose presence and value the object can answer together
     /// without running code. The empty value leaves the lookup to indexed storage and prototypes.
     pub get_own_index: Option<GetOwnIndex>,
+    /// The first of the array indices in the range whose own property is the given object, or -1 if there is none, for
+    /// objects with get_own_index that can tell without reading each property. The empty value if they cannot.
+    pub index_of_object: Option<IndexOfObject>,
 }
 
 /// [[GetPrototypeOf]].
@@ -391,6 +395,7 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     has_internal_slots: None,
     preserve_identity: None,
     get_own_index: None,
+    index_of_object: None,
 };
 
 /// The this value to call an accessor function with, for a Get or a Set whose receiver is receiver.
@@ -954,6 +959,13 @@ impl Object {
             None,
             PropertyLookupPhase::OwnProperty,
         )
+    }
+
+    /// The first of the array indices in the range whose own property is `value`, or -1 if there is none, for an object
+    /// that can tell without reading each property (see ObjectMethods::index_of_object).
+    pub fn index_of_object_without_reading(&self, value: Gc<Object>, indices: Range<u32>) -> Option<Value> {
+        let index = (self.methods().index_of_object?)(self, value, indices);
+        (!index.is_empty()).then_some(index)
     }
 
     /// HasProperty(O, P) followed by Get(O, P) if present, distinguishing an absent property from
