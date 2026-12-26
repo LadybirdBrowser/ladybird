@@ -1,0 +1,11 @@
+Ladybird darkens backgrounds above half the Oklab lightness lift.
+The foreground cutoff stays at 150. In the Chrome source, Blink
+routes backgrounds and selections through the high-brightness color
+classifier in DarkModeFilter::ShouldApplyToColor(). Its default
+cutoff in BuildDarkModeSettings() is 205. Ladybird departs from
+that cutoff so light text stays visible on light grays and yellows.
+
+In the source paths inspected, WebKit uses the filtered style color
+in BackgroundPainter::paintBackground(). In Gecko, nsCSSRendering::
+DetermineBackgroundColor() calls GetBackgroundColor() to read the
+style color. Neither path uses a comparable cutoff.
