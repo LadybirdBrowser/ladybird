@@ -354,7 +354,7 @@ fn swapping_loop_phis_go_through_a_temp_slot() {
           v21 Jump
         b9:
           moves r1 -> r0
-          v22 Return (r0)
+          v23 Return (r0)
         spill slots: 3
         ",
     );

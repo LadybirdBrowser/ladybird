@@ -2975,6 +2975,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(Some(Flow::Continue))
     }
 
+    /// `value`, with the empty value made `undefined`, like returns do.
+    pub(super) fn empty_to_undefined(&mut self, value: NodeId) -> NodeId {
+        if self.graph.constant_value(value) == Some(value::EMPTY) {
+            return self.constant(value::UNDEFINED);
+        }
+        if self.graph.is_never_empty(value) {
+            return value;
+        }
+        self.emit(Op::EmptyToUndefined, &[value], Some(Repr::Tagged))
+    }
+
     /// Ends the current block of an inlined callee with a return of `value`
     /// to the continuation in the caller.
     pub(super) fn build_inline_return(
@@ -2998,12 +3009,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         } else if !empty_is_undefined {
             value
         } else {
-            match self.graph.constant_value(value) {
-                Some(value::EMPTY) => self.constant(value::UNDEFINED),
-                Some(_) => value,
-                None if self.graph.node(value).op.never_empty() => value,
-                None => self.emit(Op::EmptyToUndefined, &[value], Some(Repr::Tagged)),
-            }
+            self.empty_to_undefined(value)
         };
         let continuation = match self.function.inline.as_ref().and_then(|call| call.continuation) {
             Some(continuation) => continuation,
