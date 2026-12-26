@@ -12,6 +12,7 @@
 #include <LibIPC/ReplyScope.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalNavigable.h>
@@ -225,6 +226,7 @@ struct PendingInjection {
     // what they threw. A document that went away before its time came has neither.
     struct Result {
         u64 frame_id { 0 };
+        Web::HTML::CrossProcessId document_id;
         Optional<String> json;
         Optional<String> error;
     };
@@ -275,7 +277,7 @@ static void answer(PendingInjection const& injection)
             continue;
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/InjectionResult
-        builder.appendff("{{\"frameId\":{},", result.frame_id);
+        builder.appendff("{{\"frameId\":{},\"documentId\":\"{}\",", result.frame_id, Web::WebExtensions::document_id_for_api(result.document_id));
         if (result.error.has_value())
             builder.appendff("\"error\":{}}}", JsonValue(*result.error).serialized());
         else
@@ -434,7 +436,7 @@ void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraver
     for (size_t index = 0; index < targets.size(); ++index) {
         auto const& target = targets[index];
         auto document_id = target.navigable->active_document().id();
-        pending->results.unchecked_append({ .frame_id = target.navigable->extension_frame_id(), .json = {}, .error = {} });
+        pending->results.unchecked_append({ .frame_id = target.navigable->extension_frame_id(), .document_id = document_id, .json = {}, .error = {} });
         pending->awaited_documents.set(document_id, target.page);
         target.page->async_inject_extension_content(target.navigable->id(), document_id, injection, pending->requests.track([&pending = *pending, document_id, index](IPC::ReplyOr<Messages::WebContentServer::InjectExtensionContentResponse> response) {
             if (!pending.awaited_documents.remove(document_id))

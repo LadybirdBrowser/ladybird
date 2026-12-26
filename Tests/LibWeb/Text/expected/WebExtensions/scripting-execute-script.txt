@@ -9,6 +9,9 @@ files: top 2
 toJSON of an earlier file: top false
 earlier file throws: top threw true thrown by a file
 all frames: top "top.executescript.localhost", frame "frame.executescript.localhost"
+documents match senders: true
+distinct documents: true
+document on error: failed, true
 frame 0: top "top.executescript.localhost"
 no frames: []
 no such frame: error: Invalid frame IDs: [9007199254740992].
