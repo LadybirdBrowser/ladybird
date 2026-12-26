@@ -2323,6 +2323,33 @@
         }
     }
 
+    function topSitesArguments(args) {
+        const keys = [
+            "limit",
+            "includeBlocked",
+            "includeFavicon",
+            "includePinned",
+            "includeSearchShortcuts",
+            "newtab",
+            "onePerDomain",
+        ];
+        const options = args[0] ?? {};
+        if (!isPlainObject(options)) throw new TypeErrorConstructor("Incorrect argument types for topSites.get.");
+        checkPropertyNames(options, keys, "options", "topSites.get");
+        const values = { __proto__: null, ...options };
+        const limit = values.limit ?? 12;
+        if (!NumberIsInteger(limit) || limit < 1 || limit > 100)
+            throw new TypeErrorConstructor("limit must be an integer from 1 to 100");
+        for (let i = 1; i < keys.length; ++i) {
+            const value = values[keys[i]];
+            if (value != null && typeof value !== "boolean")
+                throw new TypeErrorConstructor(`${keys[i]} must be a boolean`);
+        }
+        // There are no pinned, blocked or search shortcut entries on Ladybird's new tab page.
+        const onePerDomain = values.newtab || (values.onePerDomain ?? true);
+        return [{ limit, onePerDomain, includeFavicon: values.includeFavicon ?? false }];
+    }
+
     // The query of history.search(), with its dates in milliseconds.
     function historyQuery(query) {
         const { text, startTime, endTime, maxResults } = query;
@@ -4346,6 +4373,12 @@
                 onCreated: onDownloadCreated.event,
                 onChanged: onDownloadChanged.event,
                 onErased: onDownloadErased.event,
+            };
+        }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/topSites/get
+        if (hasPermission("topSites")) {
+            api.topSites = {
+                get: hubFunctions("topSites")("get", atMostArguments("topSites.get", 1, topSitesArguments)),
             };
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
