@@ -1702,7 +1702,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     .load64(output, &Address::new(output, checked_i32(8 * u64::from(*index))?));
             }
             Op::StoreEnvironmentBinding { index } => {
-                let (environment, value) = (self.input(node_id, 0), self.input(node_id, 1));
+                let environment = self.input(node_id, 0);
                 let values = self.temp(node_id, 0);
                 self.masm.load64(
                     values,
@@ -1711,7 +1711,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                         self.runtime.layout.declarative_environment_binding_values as i32,
                     ),
                 );
-                self.store_value_in_cell(&Address::new(values, checked_i32(8 * u64::from(*index))?), value);
+                let slot = Address::new(values, checked_i32(8 * u64::from(*index))?);
+                self.store_input_in_cell(&slot, node_id, 1);
             }
             Op::BoxCell => {
                 let (output, input) = (self.output(node_id), self.input(node_id, 0));
@@ -2110,7 +2111,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let slot = self.global_binding_slot(values, *environment, *index)?;
                 self.masm
                     .branch64_memory_imm(Condition::Equal, &slot, value::EMPTY as i64, exit);
-                self.store_value_in_cell(&slot, self.input(node_id, 0));
+                self.store_input_in_cell(&slot, node_id, 0);
             }
             Op::LoadAccessorFunction { offset, part } => {
                 let exit = self.exit_site(node_id);
@@ -2149,7 +2150,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 if let Some(exit) = exit {
                     self.emit_exit_if_accessor(&slot, exit);
                 }
-                self.store_value_in_cell(&slot, self.input(node_id, 1));
+                self.store_input_in_cell(&slot, node_id, 1);
             }
             Op::AddNamed { offset, shape, .. } => self.emit_add_named(node_id, *offset, *shape)?,
             Op::ShapeSwitch { shapes, targets } => {
@@ -2528,7 +2529,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm
             .load64(storage, &Address::new(cell, offsets.object_named_properties as i32));
         let slot = self.named_property_address(storage, offset)?;
-        self.store_value_in_cell(&slot, self.input(node_id, 1));
+        self.store_input_in_cell(&slot, node_id, 1);
         Ok(())
     }
 
