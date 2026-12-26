@@ -3319,10 +3319,9 @@
             removeCSS: tabsFunction("removeCSS", normalizeTabArguments),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
-        // NB: The browser hides no tab, so hide() answers that it hid none.
         if (hasPermission("tabHide")) {
-            tabs.hide = stubFunction(takesCallbacks, () => []);
-            tabs.show = stubFunction(isChrome, nothing);
+            tabs.hide = tabsFunction("hide", args => args);
+            tabs.show = tabsFunction("show", args => args, nothing, isChrome);
         }
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, `tabs.${tabsEventNames[i]}`).event;

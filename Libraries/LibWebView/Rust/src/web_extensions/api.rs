@@ -606,7 +606,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             "duplicate" | "goBack" | "goForward" | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings"
             | "warmup" | "detectLanguage",
         ) => Some(SMALL_ARGUMENTS_LENGTH),
-        ("tabs", "discard" | "move" | "highlight" | "ungroup") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
+        ("tabs", "discard" | "move" | "highlight" | "ungroup" | "hide" | "show") => {
+            Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH)
+        }
         // NB: A new window may open many long URLs.
         ("windows", "create") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
         (

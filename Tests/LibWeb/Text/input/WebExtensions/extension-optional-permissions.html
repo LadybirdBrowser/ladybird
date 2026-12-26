@@ -201,6 +201,9 @@
             show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
             show("onAdded in a frozen page", (await nextMessage(message => message.event === "onAdded" && message.from === frozen.from)).permissions);
             show("hide", await call({ call: "hide" }));
+            show("hide active tab", await call({ call: "hideCurrent" }));
+            show("hide invalid tab", await call({ call: "hideMissing" }));
+            show("show invalid tab", await call({ call: "showMissing" }));
             show("hide in a frozen page", await callOn(frozen, { call: "hide" }));
             show("remove hiding", await call({ call: "remove", permissions: hiding }));
             show("onRemoved", (await nextMessage(message => message.event === "onRemoved" && message.from === page.from)).permissions);

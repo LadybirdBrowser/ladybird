@@ -465,6 +465,7 @@ pub struct Changes {
 #[derive(Debug)]
 pub struct TabAccess {
     has_tabs_permission: bool,
+    has_tab_hide_permission: bool,
     has_cookies_permission: bool,
     pub(super) has_scripting_permission: bool,
     has_search_permission: bool,
@@ -710,6 +711,7 @@ impl TabAccess {
     pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Self {
         let mut access = Self {
             has_tabs_permission: false,
+            has_tab_hide_permission: false,
             has_cookies_permission: false,
             has_scripting_permission: false,
             has_search_permission: false,
@@ -732,6 +734,7 @@ impl TabAccess {
         self.host_permissions =
             MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
         self.has_tabs_permission = manifest.permissions.has("tabs");
+        self.has_tab_hide_permission = manifest.permissions.has("tabHide");
         self.has_cookies_permission = manifest.permissions.has("cookies");
         self.has_scripting_permission = manifest.permissions.has("scripting");
         self.has_search_permission = manifest.permissions.has("search");
@@ -1321,6 +1324,17 @@ impl TabAccess {
                 })
             }
             ("remove", [ids]) => Ok(Action::Remove(tab_ids_of(ids)?)),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
+            // The browser keeps all tabs visible, so hide() returns an empty list of newly hidden tabs.
+            ("hide" | "show", [ids]) => {
+                if !self.has_tab_hide_permission {
+                    return Err("The extension does not have the tabHide permission".to_owned());
+                }
+                tab_ids_of(ids)?;
+                Ok(Action::Result(
+                    if function == "hide" { "[]" } else { "null" }.to_owned(),
+                ))
+            }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/ungroup
             // All tabs are already ungrouped. As in other browsers, that is a successful no-op for valid IDs.
             ("ungroup", [ids]) => {
@@ -1459,7 +1473,7 @@ impl TabAccess {
                 "query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage"
                 | "executeScript" | "insertCSS" | "removeCSS" | "discard" | "duplicate" | "goBack" | "goForward"
                 | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings" | "warmup" | "detectLanguage" | "move"
-                | "highlight" | "ungroup",
+                | "highlight" | "ungroup" | "hide" | "show",
                 _,
             ) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("tabs.{function}() is not supported")),
