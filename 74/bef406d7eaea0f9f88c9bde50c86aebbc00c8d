@@ -1,0 +1,14 @@
+Ladybird asks Qt for a panel when a focused page field needs one.
+QLineEdit::keyReleaseEvent() and mouseReleaseEvent() request one
+through QWidgetPrivate::handleSoftwareInputPanel(). A page can
+focus a field without either event reaching the view. On Weston,
+the focus change alone now shows candidates before the first commit.
+
+Chromium’s WaylandInputMethodContext::MaybeUpdateActivated() can
+call DisplayVirtualKeyboard() on activation, which requests the
+panel on v1. Chromium 161.0.8219.4 didn’t activate Pinyin on Weston
+in this run. Firefox 162.0.1 showed a client-side popup via Fcitx.
+Gecko’s IMContextWrapper::NotifyIMEOfFocusChange() notifies GTK.
+WebKit’s InputMethodFilter::setState() on GLib calls notifyFocusedIn()
+when input becomes enabled in a focused view. I checked WebKit in
+source only. Both browsers showed candidates on Sway and X11.
