@@ -1,0 +1,10 @@
+Ladybird fires an error event at the global object for an exception
+in an idle callback, or a callback of PerformanceObserver,
+FinalizationRegistry, requestVideoFrameCallback(), or decodeAudioData(),
+and for an error in an import map.
+
+Chrome 159 and Firefox 162 fire it for idle callbacks,
+PerformanceObserver, the error callback of decodeAudioData(), and import
+maps. WebKit 26.5 does too, except for import maps, and it has no idle
+callbacks. FinalizationRegistry and requestVideoFrameCallback() weren’t
+compared by running them; their specs ask for the same report.
