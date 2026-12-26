@@ -2552,6 +2552,29 @@ impl CalcNode {
                 {
                     return shared(node);
                 }
+                // INTEROP: Chromium and Firefox still scale a single dimension or percentage when another
+                //          factor needs a context, as in calc(sibling-index() * 2em * 3).
+                if let Some(number_index) = number_index
+                    && let CalcNode::Numeric(number) = *flattened[number_index]
+                {
+                    let mut dimensions = flattened.iter().enumerate().filter(|(index, factor)| {
+                        *index != number_index
+                            && !factor
+                                .numeric_type(context.percentage_leaf_type)
+                                .is_some_and(|numeric_type| numeric_type.matches_number(context.resolve_as))
+                    });
+                    if let Some((index, factor)) = dimensions.next()
+                        && let CalcNode::Numeric(value) = **factor
+                        && dimensions.next().is_none()
+                    {
+                        let scaled = shared(CalcNode::Numeric(value.with_raw(value.raw() * number.raw())));
+                        if flattened.len() == 2 {
+                            return scaled;
+                        }
+                        flattened[index] = scaled;
+                        flattened.remove(number_index);
+                    }
+                }
                 let product = shared(CalcNode::Product(flattened));
                 // NB: The steps above never look into an Invert node holding a product, so 64px / (300px / 1s) stays a
                 //     product here although its value is the time 0.213333s. Where the value is computed or resolved,
@@ -3759,17 +3782,11 @@ impl CalcSerializer<'_> {
                 //    append " * " to s. Create a numeric value in the canonical unit for fn's type
                 //    (such as px for <length>), with a value of 1. Serialize this numeric value
                 //    and append it to s.
-                let suffix = match value {
-                    CalcNumericValue::Number { .. } => "",
-                    CalcNumericValue::Angle { .. } => " * 1deg",
-                    CalcNumericValue::Flex { .. } => " * 1fr",
-                    CalcNumericValue::Frequency { .. } => " * 1hz",
-                    CalcNumericValue::Length { .. } => " * 1px",
-                    CalcNumericValue::Percentage(..) => " * 1%",
-                    CalcNumericValue::Resolution { .. } => " * 1dppx",
-                    CalcNumericValue::Time { .. } => " * 1s",
-                };
-                self.literal(suffix);
+                // INTEROP: Keep the unit of a relative length until it can be resolved.
+                if !matches!(value, CalcNumericValue::Number { .. }) {
+                    self.literal(" * ");
+                    self.leaf(value.with_raw(1.0));
+                }
                 // 4. Append ")" to s, then return it.
                 self.literal(")");
                 return;

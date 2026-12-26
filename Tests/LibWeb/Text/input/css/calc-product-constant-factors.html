@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<div id="parent"><div></div><div id="target" style="font-size: 10px"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = target.style;
+        for (const [name, expression] of [
+            ["width", "2em * 2"],
+            ["width", "10em * infinity"],
+            ["width", "4vw * -infinity"],
+            ["width", "2rem * NaN"],
+            ["width", "3 * 2rem"],
+            ["width", "12vw / 4"],
+            ["width", "4 * 3ch / 2"],
+            ["width", "sibling-index() * 2em * 3"],
+            ["width", "2 * sibling-index() * 5%"],
+            ["width", "1px * sibling-index() / 4"],
+            ["rotate", "sibling-index() * 2rad * pi"],
+            ["rotate", "sibling-count() * 1rad * pi"],
+            ["animation-duration", "sibling-count() * 2s * 3"],
+        ]) {
+            style.removeProperty(name);
+            style.setProperty(name, `calc(${expression})`);
+            println(`${name}: ${expression} -> ${style.getPropertyValue(name)}`);
+        }
+
+        style.width = "calc(sibling-index() * 2em * 3)";
+        println(getComputedStyle(target).width);
+        style.fontSize = "20px";
+        println(getComputedStyle(target).width);
+    });
+</script>

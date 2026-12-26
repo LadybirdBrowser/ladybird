@@ -794,10 +794,11 @@ mod tests {
         assert!(parse("calc(1 + * 2)", None).is_err());
 
         let node = parse("calc(1px / 1px * 10em * infinity)", Some(25)).unwrap();
-        let CalcNode::Product(children) = &*node else {
-            panic!("unresolved length product should remain a product");
+        let CalcNode::Numeric(CalcNumericValue::Length { value, unit }) = &*node else {
+            panic!("expected a simplified length");
         };
-        assert_eq!(children.len(), 2);
+        assert_eq!(*value, f64::INFINITY);
+        assert_eq!(*unit, crate::css::style_compute::em_length_unit());
     }
 
     #[test]
