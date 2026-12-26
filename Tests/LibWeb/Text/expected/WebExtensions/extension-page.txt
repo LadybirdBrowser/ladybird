@@ -5,6 +5,8 @@ ownFile: 200 text/plain not web-accessible
 ownFileThroughXHR: 200 not web-accessible
 joinedPath: 200 text/plain not web-accessible
 extraSlashes: 200 web-accessible
+generatedPage: 200
+generatedAlias: TypeError
 trailingSlash: TypeError
 missingFile: TypeError
 directory: TypeError

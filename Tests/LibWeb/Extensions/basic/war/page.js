@@ -49,6 +49,10 @@ function loadScript(url) {
         ownFileThroughXHR: await describe(xhrText("/private.txt")),
         joinedPath: await describe(fetchText(browser.runtime.getURL("") + "/private.txt")),
         extraSlashes: await describe(xhrText(location.origin + "///war/exposed.txt")),
+        generatedPage: await describe(fetch("/_generated_background_page.html").then(response => response.status)),
+        generatedAlias: await describe(
+            fetch(location.origin + "//_generated_background_page.html").then(response => response.status)
+        ),
         trailingSlash: await describe(fetchText("/private.txt/")),
         missingFile: await describe(fetchText("/missing.txt")),
         directory: await describe(fetchText("/war/")),
