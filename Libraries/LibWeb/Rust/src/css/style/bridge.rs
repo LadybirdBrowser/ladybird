@@ -55,7 +55,6 @@ use super::input_types::InputKey;
 #[cfg(test)]
 use super::input_types::InputValue;
 use super::input_types::TreeRelations;
-use super::instrumentation::Counter;
 use super::pipeline::rule_store::RuleID;
 use super::pipeline::rule_store::SheetID;
 use super::tree::StyleNodeID;
@@ -1133,12 +1132,10 @@ impl super::projection_writes::ProjectionWrites<'_> {
         let Some(node) = StyleNodeID::from_raw(delta.node) else {
             return;
         };
-        let arriving = self.projection.arrival_is_pending(node);
-        self.record_feature(
+        self.apply_feature(
             node,
             decode_feature_key(delta),
             decode_feature_value(delta.new_kind, delta.new_atom),
-            arriving,
         );
     }
 
@@ -1147,8 +1144,7 @@ impl super::projection_writes::ProjectionWrites<'_> {
         let Some(node) = StyleNodeID::from_raw(delta.node) else {
             return;
         };
-        let arriving = self.projection.arrival_is_pending(node);
-        self.record_state(node, decode_state_fact(delta.fact), delta.new_value, arriving);
+        self.record_state(node, decode_state_fact(delta.fact), delta.new_value);
     }
 }
 
@@ -1246,8 +1242,6 @@ impl StyleEngine {
             // host: the host says only that the node has one.
             let new_block =
                 (delta.new_block != 0).then(|| DeclarationBlockID::new(self.retained.next_declaration_block_version()));
-            self.retained.counters.bump(Counter::RawMutationRecords);
-            self.retained.counters.bump(Counter::ElementDeclarationDeltas);
             if block(delta.old_block) != new_block {
                 self.host.element_inputs.note_declaration(node);
             }
@@ -1778,9 +1772,6 @@ mod tests {
         assert!([root, child, grandchild].into_iter().all(|node| arrived(&engine, node)));
         engine.release_transaction(transaction);
 
-        assert_eq!(engine.counters().get(Counter::RawMutationRecords), 3);
-        assert_eq!(engine.counters().get(Counter::TreeDeltas), 3);
-
         let later_arrival = [FfiTreeDelta {
             node: nodes[3],
             old_connected: false,
@@ -2117,11 +2108,6 @@ mod tests {
             vec![node1]
         );
         engine.release_transaction(transaction);
-
-        assert_eq!(engine.counters().get(Counter::TreeDeltas), 4);
-        assert_eq!(engine.counters().get(Counter::LocalFeatureDeltas), 1);
-        assert_eq!(engine.counters().get(Counter::StateDeltas), 1);
-        assert_eq!(engine.counters().get(Counter::ElementDeclarationDeltas), 1);
     }
 
     #[test]

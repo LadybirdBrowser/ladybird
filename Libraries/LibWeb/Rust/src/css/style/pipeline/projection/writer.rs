@@ -18,8 +18,6 @@ use super::super::super::index::AttributeNameForms;
 use super::super::super::index::StyleAtomID;
 use super::super::super::input_types::StateFact;
 use super::super::super::input_types::TreeRelations;
-use super::super::super::instrumentation::Counter;
-use super::super::super::instrumentation::Counters;
 use super::super::super::tree::StyleNodeID;
 
 use super::super::super::element_declarations::{
@@ -49,18 +47,6 @@ use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use smallvec::SmallVec;
 use std::sync::Arc;
-
-/// The counters a host's writes count, which a publication carries to the render owner's.
-const WRITE_COUNTERS: [Counter; 8] = [
-    Counter::RawMutationRecords,
-    Counter::TreeDeltas,
-    Counter::LocalFeatureDeltas,
-    Counter::StateDeltas,
-    Counter::ArrivingNodeFactsFolded,
-    Counter::TreeDepartureDeltas,
-    Counter::SlotAssignedNodeListsPublished,
-    Counter::LanguageTextsPublished,
-];
 
 /// The rows of a document's elements as its host writes them.
 #[derive(Clone, Default)]
@@ -92,8 +78,6 @@ pub(in crate::css::style) struct ProjectionWriter {
     host_facts_written: bool,
     /// The elements the host took out of the tree since the last publication.
     departures: Vec<StyleNodeID>,
-    /// What the writes since the last publication counted.
-    pub(in crate::css::style) counters: Counters,
 }
 
 /// Which rows to send at the next publication, each list in order of first write. The writer
@@ -193,8 +177,6 @@ pub(in crate::css::style) struct ProjectionPublication {
     pub(super) written: Vec<StyleNodeID>,
     pub(super) links_written: Vec<StyleNodeID>,
     pub(super) relations_written: Vec<StyleNodeID>,
-    /// What the writes counted.
-    pub(in crate::css::style) counts: SmallVec<[(Counter, u64); 4]>,
 }
 
 impl ProjectionPublication {
@@ -321,14 +303,6 @@ impl ProjectionWriter {
         self.catalogs_written = false;
         self.host_facts_written = false;
         self.inline_declarations_written.clear();
-        let counts = WRITE_COUNTERS
-            .into_iter()
-            .filter_map(|counter| {
-                let count = self.counters.get(counter);
-                self.counters.set(counter, 0);
-                (count != 0).then_some((counter, count))
-            })
-            .collect();
         self.written.clear_bits();
         let publication = ProjectionPublication {
             rows: rows.clone(),
@@ -341,7 +315,6 @@ impl ProjectionWriter {
             written: std::mem::take(&mut self.written.nodes),
             links_written: std::mem::take(&mut self.written.links),
             relations_written: std::mem::take(&mut self.written.relations),
-            counts,
         };
         self.published = rows;
         publication
@@ -409,15 +382,6 @@ impl ProjectionWriter {
     #[must_use]
     pub(in crate::css::style) fn relations_were_written(&self, node: StyleNodeID) -> bool {
         node.element_index().is_some() && self.written.contains_relations(node.element_slot())
-    }
-
-    /// Whether `node` arrives in the publication to come: it stood in no tree as last published, and stands in one as
-    /// written.
-    #[must_use]
-    pub(in crate::css::style) fn arrival_is_pending(&self, node: StyleNodeID) -> bool {
-        node.element_index().is_some()
-            && self.published.get(node.element_slot()).and_then(relations_of).is_none()
-            && self.written_relations(node).is_some()
     }
 
     #[must_use]

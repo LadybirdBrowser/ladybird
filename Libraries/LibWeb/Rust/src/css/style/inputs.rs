@@ -477,11 +477,7 @@ impl RetainedState {
     /// Write the projection as a test's host, publishing the writes to it at once and counting them.
     #[cfg(test)]
     pub(super) fn write_projection_for_test<R>(&mut self, write: impl FnOnce(&mut ProjectionWrites<'_>) -> R) -> R {
-        let (answer, counts) = self.projection.write_for_test(|writer| write(&mut writer.writes()));
-        for (counter, count) in counts {
-            self.counters.add(counter, count);
-        }
-        answer
+        self.projection.write_for_test(|writer| write(&mut writer.writes()))
     }
 
     /// How `node` stands in the tree as the last transaction committed it: detached in its tree
@@ -1815,8 +1811,6 @@ impl StyleEngine {
     /// than of an element or stylesheet rule: the parts `changes` names as `StyleEnvironmentChange`
     /// bits, which restyle the elements reading them, or every element where it names everything.
     pub fn record_environment_change(&mut self, changes: u8) {
-        self.retained.counters.bump(Counter::RawMutationRecords);
-        self.retained.counters.bump(Counter::EnvironmentDeltas);
         if changes & Self::ENVIRONMENT_CHANGE_EVERYTHING != 0 {
             self.host.element_inputs.restyle_everything();
         }
@@ -2066,9 +2060,7 @@ impl StyleEngine {
         self.retained
             .element_declarations
             .adopt_inline(projection.inline_declarations.clone());
-        for (counter, count) in self.retained.projection.adopt(projection) {
-            self.retained.counters.add(counter, count);
-        }
+        self.retained.projection.adopt(projection);
         for &node in backing_elements {
             self.retained.note_backing_element(node);
         }
@@ -2439,17 +2431,8 @@ impl StyleEngine {
 
     #[cfg(test)]
     pub fn record_input(&mut self, key: InputKey, new: InputValue) {
-        let counters = &self.retained.counters;
-        counters.bump(Counter::RawMutationRecords);
-        if let Some(counter) = key.counter() {
-            counters.bump(counter);
-        }
         match (key, new) {
             (InputKey::LocalFeature(node, feature), InputValue::Feature(value)) => {
-                // Every fact of an arriving element is said by its arrival.
-                if self.node_arrival_is_pending(node) {
-                    self.retained.counters.bump(Counter::ArrivingNodeFactsFolded);
-                }
                 self.retained
                     .write_projection_for_test(|writes| writes.apply_feature(node, feature, value));
             }
@@ -2552,8 +2535,6 @@ impl StyleEngine {
     /// Record a registration made through `CSS.registerProperty()`. Stylesheet registrations are
     /// already represented by their `@property` rule's program input.
     pub fn record_custom_property_registration_change(&mut self) {
-        self.retained.counters.bump(Counter::RawMutationRecords);
-        self.retained.counters.bump(Counter::ProgramDeltas);
         // A registration made through `CSS.registerProperty()` moves how the elements declaring
         // or reading its name compute, which the transaction taking the registry in finds.
         self.host.program_staging.note_registration_change();

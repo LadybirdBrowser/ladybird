@@ -20,10 +20,8 @@ use super::index::FeatureValue;
 use super::index::LocalFeatureKey;
 use super::index::StateSet;
 use super::index::StyleAtomID;
-use super::input_types::InputKey;
 use super::input_types::StateFact;
 use super::input_types::TreeRelations;
-use super::instrumentation::Counter;
 use super::pipeline::projection::ArrivalFacts;
 use super::pipeline::projection::ProjectionWriter;
 use super::tree::StyleNodeID;
@@ -48,21 +46,6 @@ pub(in crate::css::style) struct ProjectionWrites<'a> {
 }
 
 impl ProjectionWrites<'_> {
-    /// Count one input the projection says, as the transaction's routing reads it from the rows.
-    fn count(&self, key: InputKey) {
-        let counters = &self.projection.counters;
-        counters.bump(Counter::RawMutationRecords);
-        if let Some(counter) = key.counter() {
-            counters.bump(counter);
-        }
-        if let InputKey::LocalFeature(node, _) | InputKey::State(node, _) = key
-            && self.projection.arrival_is_pending(node)
-        {
-            // Every fact of an arriving element is said by its arrival.
-            counters.bump(Counter::ArrivingNodeFactsFolded);
-        }
-    }
-
     // -- Identities ----------------------------------------------------------------------------
 
     /// Make the element identities of `nodes`, which the host minted, live, with no links yet.
@@ -128,10 +111,6 @@ impl ProjectionWrites<'_> {
         if old == new {
             return;
         }
-        self.count(InputKey::TreeRelations(node));
-        if old.is_some() && new.is_none() {
-            self.projection.counters.bump(Counter::TreeDepartureDeltas);
-        }
         self.projection.write_relations(node, new);
     }
 
@@ -156,7 +135,6 @@ impl ProjectionWrites<'_> {
         if let Some(old) = self.connected_neighbor(node)
             && old.previous_element_sibling != sibling
         {
-            self.count(InputKey::TreeRelations(node));
             self.projection.set_previous_element_sibling(node, sibling);
         }
     }
@@ -165,7 +143,6 @@ impl ProjectionWrites<'_> {
         if let Some(old) = self.connected_neighbor(node)
             && old.next_element_sibling != sibling
         {
-            self.count(InputKey::TreeRelations(node));
             self.projection.set_next_element_sibling(node, sibling);
         }
     }
@@ -192,13 +169,11 @@ impl ProjectionWrites<'_> {
 
     /// Replace the ordered list of nodes a slot has assigned to it, text nodes included.
     pub(in crate::css::style) fn set_slot_assigned_nodes(&mut self, slot: StyleNodeID, nodes: &[StyleNodeID]) {
-        self.projection.counters.bump(Counter::SlotAssignedNodeListsPublished);
         self.projection.set_assigned_nodes(slot, nodes);
     }
 
     /// Record what a language atom spells, so `:lang()` can compare its ranges against the tag.
     pub(in crate::css::style) fn set_language_text(&mut self, language: StyleAtomID, text: &[u16]) {
-        self.projection.counters.bump(Counter::LanguageTextsPublished);
         self.projection.set_language_text(language, text);
     }
 
@@ -216,7 +191,6 @@ impl ProjectionWrites<'_> {
     ) {
         if relations.is_some() {
             self.stage_tree_neighbors(node, None, relations);
-            self.count(InputKey::TreeRelations(node));
         }
         let facts = ArrivalFacts {
             host_facts: HostFactSet {
@@ -240,18 +214,6 @@ impl ProjectionWrites<'_> {
             attributes: element.attributes,
             custom_states: StyleAtomID::slice_of_raw(custom_states),
         };
-        // NB: Each fact the arrival carries counts as a delta folded onto it, as each was once published apiece.
-        let folded = 2
-            + u64::from(!facts.id.is_none())
-            + u64::from(!facts.language.is_none())
-            + u64::from(!facts.directionality.is_none())
-            + u64::from(facts.heading_level != 0)
-            + u64::from(facts.folded_tag != facts.tag)
-            + (facts.custom_states.len() + facts.classes.len() + facts.attributes.len()) as u64
-            + u64::from(facts.states.0.count_ones());
-        self.projection.counters.add(Counter::ArrivingNodeFactsFolded, folded);
-        self.projection.counters.add(Counter::RawMutationRecords, folded);
-        self.projection.counters.add(Counter::LocalFeatureDeltas, folded);
         self.projection.write_arrival_facts(node, &facts);
     }
 
@@ -277,53 +239,20 @@ impl ProjectionWrites<'_> {
             != box_kind
     }
 
-    /// Record one local fact of `node` moving from `old` to `new`, which an arriving element's arrival says.
-    pub(in crate::css::style) fn record_feature(
-        &mut self,
-        node: StyleNodeID,
-        feature: LocalFeatureKey,
-        new: FeatureValue,
-        arriving_node: bool,
-    ) {
-        if arriving_node {
-            self.projection.counters.bump(Counter::ArrivingNodeFactsFolded);
-            self.projection.counters.bump(Counter::RawMutationRecords);
-            self.projection.counters.bump(Counter::LocalFeatureDeltas);
-        } else {
-            self.count(InputKey::LocalFeature(node, feature));
-        }
-        self.apply_feature(node, feature, new);
-    }
-
-    /// Record a state publication against the fact the projection holds, answering whether the state moved.
+    /// Record a state publication against the fact the projection holds.
     ///
     /// State invalidators may conservatively republish a related group of pseudo-classes when one
     /// member changes. The written fact is therefore the old side; assuming every publication is
     /// a Boolean toggle would invent transitions for the unchanged members of that group. Such a
     /// member is no input at all.
-    pub(in crate::css::style) fn record_state(
-        &mut self,
-        node: StyleNodeID,
-        fact: StateFact,
-        new_value: bool,
-        arriving_node: bool,
-    ) -> bool {
+    pub(in crate::css::style) fn record_state(&mut self, node: StyleNodeID, fact: StateFact, new_value: bool) {
         let old_value = self
             .projection
             .written_facts(node)
             .is_some_and(|facts| facts.states().contains(fact));
-        if old_value == new_value && !arriving_node {
-            return false;
+        if old_value != new_value {
+            self.projection.set_state(node, fact, new_value);
         }
-        if arriving_node {
-            self.projection.counters.bump(Counter::ArrivingNodeFactsFolded);
-            self.projection.counters.bump(Counter::RawMutationRecords);
-            self.projection.counters.bump(Counter::LocalFeatureDeltas);
-        } else {
-            self.count(InputKey::State(node, fact));
-        }
-        self.projection.set_state(node, fact, new_value);
-        true
     }
 
     /// Write one local fact of `node` into its row.
@@ -389,13 +318,6 @@ impl ProjectionWrites<'_> {
             .written_facts(node)
             .map_or(&[][..], |facts| facts.parts());
         if written != parts {
-            let previous: Vec<StyleAtomID> = written.to_vec();
-            for part in previous.iter().filter(|part| !parts.contains(part)) {
-                self.count(InputKey::LocalFeature(node, LocalFeatureKey::Part(*part)));
-            }
-            for part in parts.iter().filter(|part| !previous.contains(part)) {
-                self.count(InputKey::LocalFeature(node, LocalFeatureKey::Part(*part)));
-            }
             self.projection.set_parts(node, &parts);
         }
         self.projection.set_part_hosts(node, pairs);
@@ -412,7 +334,6 @@ impl ProjectionWrites<'_> {
         if previous == value {
             return;
         }
-        self.count(InputKey::LocalFeature(node, feature));
         let value = match value.is_none() {
             true => FeatureValue::Absent,
             false => FeatureValue::Atom(value),
@@ -452,12 +373,7 @@ impl ProjectionWrites<'_> {
         if previous == level {
             return;
         }
-        self.count(InputKey::LocalFeature(node, LocalFeatureKey::HeadingLevel));
-        self.apply_feature(
-            node,
-            LocalFeatureKey::HeadingLevel,
-            FeatureValue::Number(u32::from(level)),
-        );
+        self.projection.set_heading_level(node, level);
     }
 
     pub(in crate::css::style) fn set_element_language(&mut self, node: StyleNodeID, language: StyleAtomID) {
@@ -487,16 +403,8 @@ impl ProjectionWrites<'_> {
             .projection
             .written_facts(node)
             .map_or(&[][..], |facts| facts.custom_states());
-        if written == states {
-            return;
+        if written != states {
+            self.projection.set_custom_states(node, states);
         }
-        let previous: Vec<StyleAtomID> = written.to_vec();
-        for state in previous.iter().filter(|state| !states.contains(state)) {
-            self.count(InputKey::LocalFeature(node, LocalFeatureKey::CustomState(*state)));
-        }
-        for state in states.iter().filter(|state| !previous.contains(state)) {
-            self.count(InputKey::LocalFeature(node, LocalFeatureKey::CustomState(*state)));
-        }
-        self.projection.set_custom_states(node, states);
     }
 }
