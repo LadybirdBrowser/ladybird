@@ -17,15 +17,16 @@ asyncTest(async done => {
     }
     try {
         await play([track]);
-        // Fill the other 255 slots with paused playbacks, each of which can hold up to 64 tracks.
-        for (const count of [64, 64, 64, 63]) {
-            const tracks = Array.from({ length: count }, () => track.clone());
+        // Fill the other slots with paused playbacks, each of which can hold up to 64 tracks, until sources get refused.
+        // Earlier pages of this process may still hold some of its 256 slots.
+        let isFull = false;
+        for (let i = 0; i < 5 && !isFull; ++i) {
+            const tracks = Array.from({ length: 64 }, () => track.clone());
             const element = await play(tracks);
             element.pause();
+            isFull = element.audioTracks.length < tracks.length;
         }
-        println(`all sources added: ${elements.reduce((sum, element) => sum + element.audioTracks.length, 0) === 256}`);
-        const excess = await play([track.clone()]);
-        println(`excess source refused: ${excess.audioTracks.length === 0}`);
+        println(`excess sources refused: ${isFull}`);
         const samples = Float32Array.from({ length: 960 }, (_, i) => Math.sin(2 * Math.PI * 440 * i / 48000));
         const audible = await waitForCondition(() => {
             if (internals.tabIsHeardPlayingAudio())
