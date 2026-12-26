@@ -50,7 +50,7 @@ fn parse_number_percentage(input: Input<'_>) -> Option<NumberPercentage> {
 fn parse_number(input: Input<'_>) -> Option<f32> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
-    let value = parser.parse_css_number().ok()?;
+    let value = parser.parse_number().ok()?;
     parser.parse_whitespace();
     parser.done().then_some(value)
 }
@@ -60,13 +60,13 @@ fn parse_number(input: Input<'_>) -> Option<f32> {
 fn parse_number_optional_number(input: Input<'_>) -> Option<(f32, Option<f32>)> {
     let mut parser = Parser::new(input);
     parser.parse_whitespace();
-    let first = parser.parse_css_number().ok()?;
+    let first = parser.parse_number().ok()?;
     parser.parse_whitespace();
     if parser.done() {
         return Some((first, None));
     }
     parser.parse_optional_comma_whitespace();
-    let second = parser.parse_css_number().ok()?;
+    let second = parser.parse_number().ok()?;
     parser.parse_whitespace();
     parser.done().then_some((first, Some(second)))
 }
