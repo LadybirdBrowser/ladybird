@@ -3,8 +3,9 @@
 <script>
     // An extension with the history permission searches the history and hears of its changes. One without it has no
     // history API.
-    promiseTest(async () => {
-        // NB: Other tests may change the history at the same time, so this one names its pages with a prefix of its own.
+    promiseTest(() => httpTestServer().withLock("extension-history", runTest));
+
+    async function runTest() {
         const own = JSON.parse(await internals.loadTestExtension("history"));
         const none = JSON.parse(await internals.loadTestExtension("history-none"));
         const prefix = `h${uniqueID()}`.toLowerCase();
@@ -94,5 +95,5 @@
             println(`onVisitRemoved: all=${removed.allHistory} ${removed.urls.map(url => url.replace(prefix, "<prefix>")).join(" ")}`);
         }
         println(`after removal: ${await search(ownPage, { text: prefix, startTime: 0 })}`);
-    });
+    }
 </script>

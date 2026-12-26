@@ -800,7 +800,17 @@ TEST_CASE(persisted_history_entries_accessed_since_can_be_removed)
         auto store = create_persisted_store(*database);
         store->record_visit(older_url, "Older"_string, UnixDateTime::from_seconds_since_epoch(10));
         store->record_visit(newer_url, "Newer"_string, UnixDateTime::from_seconds_since_epoch(20));
-        store->remove_entries_accessed_since(UnixDateTime::from_seconds_since_epoch(15));
+        auto since = UnixDateTime::from_seconds_since_epoch(15);
+        store->record_omnibox_engagement({ .input = "new"_string, .destination = newer_url.serialize(), .was_explicit = true }, UnixDateTime::from_seconds_since_epoch(20));
+
+        // If removing omnibox choices fails, keep the visits too. The caller can retry the same removal.
+        TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER fail_clear BEFORE DELETE ON OmniboxEngagements BEGIN SELECT RAISE(ABORT, 'injected'); END;"sv));
+        EXPECT(!store->remove_entries_accessed_since(since));
+        EXPECT(store->entry_for_url(newer_url).has_value());
+        EXPECT_EQ(store->omnibox_engagements("new"sv, 10).size(), 1uz);
+        TRY_OR_FAIL(database->execute_raw("DROP TRIGGER fail_clear;"sv));
+        EXPECT(store->remove_entries_accessed_since(since));
+        EXPECT(store->omnibox_engagements("new"sv, 10).is_empty());
     }
 
     {

@@ -562,6 +562,7 @@ endpoint HubClient
     extension_history_search(WebView::ExtensionHistorySearch search) => async (Optional<Vector<WebView::ExtensionHistoryPage>> pages)
     extension_add_history_visit(WebView::ExtensionHistoryVisit visit) => async (bool recorded)
     extension_remove_history_entry(URL::URL url) => async (bool success)
+    extension_clear_history() => async (bool success)
     extension_bookmarks_read() => async (String items_json)
     extension_bookmarks_edit(String edit_json) => async (String result_json)
     extension_read_closed_tabs() => async (String closed_tabs_json)

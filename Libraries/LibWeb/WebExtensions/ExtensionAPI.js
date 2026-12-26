@@ -4384,10 +4384,14 @@
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history
         if (hasPermission("history")) {
-            const historyFunction = hubFunctions("history");
+            const invoke = hubFunctions("history");
+            const checkedCall = checkedCalls("history");
+            const historyFunction = (name, count, normalize, result) =>
+                checkedCall(name, count, true, invoke(name, normalize, result));
             api.history = {
                 search: historyFunction(
                     "search",
+                    1,
                     objectArgument(
                         "history.search",
                         ["text", "startTime", "endTime", "maxResults"],
@@ -4397,6 +4401,7 @@
                 ),
                 addUrl: historyFunction(
                     "addUrl",
+                    1,
                     objectArgument(
                         "history.addUrl",
                         ["url", "title", "transition", "visitTime"],
@@ -4408,8 +4413,10 @@
                     ),
                     nothing
                 ),
+                deleteAll: historyFunction("deleteAll", 0, atMostArguments("history.deleteAll", 0), nothing),
                 deleteUrl: historyFunction(
                     "deleteUrl",
+                    1,
                     objectArgument("history.deleteUrl", ["url"], "details", details => details.url),
                     nothing
                 ),
