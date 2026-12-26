@@ -988,12 +988,8 @@ impl XMLHttpRequest {
             && self.final_mime_type().essence().is_xml()
         {
             // then use the rules set forth in the XML specifications to determine the encoding. Let charset be the determined encoding. [XML] [XML-NAMES]
-            // NB: The encoding declaration names the encoding, which this finds the way the HTML Standard does when
-            //     sniffing an encoding. Without one, charset stays null and is set to UTF-8 below, as the XML
-            //     specification requires.
-            if let Some(xml_encoding) = libweb_rust::encoding_detection::get_an_xml_encoding(&received_bytes) {
-                charset = Encoding::for_label(xml_encoding.as_bytes());
-            }
+            let xml_encoding = libweb_rust::dom::document_loading::determine_xml_encoding(&received_bytes, None);
+            charset = Encoding::for_label(xml_encoding.as_bytes());
         }
 
         // 4. If charset is null, then set charset to UTF-8.
