@@ -66,6 +66,23 @@
         }
         await update("updateSessionRules", []);
         println(`server redirect: ${await width(a, `moz-extension://${uuid}/page.svg`)}`);
+
+        // The extension can block either host, but can only redirect the first. A winning
+        // redirect without host access doesn't give the lower priority block another turn.
+        const outside = "outside.dnr.localhost";
+        const block = { id: 1, condition: { urlFilter: token, resourceTypes: ["image"] }, action: { type: "block" } };
+        await update("updateSessionRules", [block]);
+        println(`block without host access: ${await width(outside)}`);
+        await update("updateSessionRules", [
+            block,
+            {
+                id: 2,
+                priority: 2,
+                condition: { regexFilter: token, resourceTypes: ["image"] },
+                action: { type: "redirect", redirect: { extensionPath: "/page.svg" } },
+            },
+        ]);
+        println(`higher priority regex redirect: permitted=${await width(a)}, outside=${await width(outside)}`);
         await unload();
     });
 </script>

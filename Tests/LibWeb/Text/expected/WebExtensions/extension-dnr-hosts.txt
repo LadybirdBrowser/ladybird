@@ -8,3 +8,5 @@ page.svg: 20
 image.svg: blocked
 private.svg: blocked
 server redirect: blocked
+block without host access: blocked
+higher priority regex redirect: permitted=20, outside=10
