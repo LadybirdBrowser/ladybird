@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const [index, syntax] of ["<length>", "'<length>'", '"<length>"', "'<length>", "'*'", "*"].entries()) {
+            const name = `--quoted-${index}`;
+            sheet.replaceSync(`@property ${name} { syntax: ${JSON.stringify(syntax)}; inherits: false; initial-value: 2px; }`);
+            let result = "valid";
+            try {
+                CSS.registerProperty({ name, syntax, inherits: false, initialValue: "2px" });
+            } catch (error) {
+                result = error.name;
+            }
+            println(`${syntax}: ${sheet.cssRules.length}, ${result}`);
+        }
+    });
+</script>

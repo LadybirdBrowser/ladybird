@@ -280,13 +280,14 @@ pub fn parse_syntax_values(values: &[ComponentValue], limit_ident_to_custom_iden
         return (position == values.len()).then_some(SyntaxNode::Universal);
     }
 
-    if let Some(string) = values.get(position).and_then(ComponentValue::string) {
+    // NB: The syntax descriptor and CSS.registerProperty() have already supplied the contents of a string.
+    if !limit_ident_to_custom_ident && let Some(string) = values.get(position).and_then(ComponentValue::string) {
         position += 1;
         discard_whitespace(values, &mut position);
         if position != values.len() {
             return None;
         }
-        return parse_syntax(string, limit_ident_to_custom_ident);
+        return parse_syntax(string, false);
     }
 
     let mut components = vec![parse_component(values, &mut position, limit_ident_to_custom_ident)?];

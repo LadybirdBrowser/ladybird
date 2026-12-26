@@ -1,0 +1,6 @@
+<length>: 1, valid
+'<length>': 0, SyntaxError
+"<length>": 0, SyntaxError
+'<length>: 0, SyntaxError
+'*': 0, SyntaxError
+*: 1, valid
