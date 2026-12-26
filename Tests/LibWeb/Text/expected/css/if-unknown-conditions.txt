@@ -1,0 +1,13 @@
+future() -> no
+not future() -> no
+not (something new) -> no
+future() or style(--present) -> yes
+(unknown) or style(--present) -> yes
+style() or style(--present) -> yes
+media() or style(--present) -> yes
+supports() or style(--present) -> yes
+future() and style(--present) -> no
+not (future() and style(--absent)) -> yes
+not (future() or style(--absent)) -> no
+not (style(--present) and future()) -> no
+(future() and style(--absent)) or style(--present) -> yes
