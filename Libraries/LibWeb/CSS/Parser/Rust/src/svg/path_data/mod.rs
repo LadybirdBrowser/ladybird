@@ -149,28 +149,31 @@ impl<'a, T: Unit, const SIMD: bool> Cursor<'a, T, SIMD> {
 
     fn extended_number(&mut self, start: &[T], value: u64, digits: usize, fraction: usize) -> Option<f32> {
         let mut exponent = 0i32;
-        if matches!(self.peek(), b'e' | b'E') {
-            let before = self.input;
+        // INTEROP: Chromium and WebKit start an exponent only if another character follows the e and
+        //          it isn't the m or x of an em or ex unit. Once started, the exponent needs a digit.
+        if matches!(self.peek(), b'e' | b'E')
+            && let Some(next) = self.input.get(1)
+            && !matches!(next.ascii(), b'm' | b'x')
+        {
             self.input = &self.input[1..];
             let negative = self.peek() == b'-';
             if negative || self.peek() == b'+' {
                 self.input = &self.input[1..];
             }
             if !self.peek().is_ascii_digit() {
-                self.input = before;
-            } else {
-                while let [first, rest @ ..] = self.input {
-                    let digit = first.ascii().wrapping_sub(b'0');
-                    if digit > 9 {
-                        break;
-                    }
-                    // Anything past this bound will use the original text below.
-                    exponent = (exponent * 10 + i32::from(digit)).min(100);
-                    self.input = rest;
+                return None;
+            }
+            while let [first, rest @ ..] = self.input {
+                let digit = first.ascii().wrapping_sub(b'0');
+                if digit > 9 {
+                    break;
                 }
-                if negative {
-                    exponent = -exponent;
-                }
+                // Anything past this bound will use the original text below.
+                exponent = (exponent * 10 + i32::from(digit)).min(100);
+                self.input = rest;
+            }
+            if negative {
+                exponent = -exponent;
             }
         }
         // Both operands are exact in binary64. A second rounding can change the

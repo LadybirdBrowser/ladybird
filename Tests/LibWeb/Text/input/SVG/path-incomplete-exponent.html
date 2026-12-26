@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+        for (const data of [
+            "M0 0 H4 H10e+",
+            "M0 0 H4 H10E-",
+            "M0 0 H4 L4 10eZ",
+            "M0 0 H4 H10e",
+            "M0 0 H4 H10em",
+            "M0 0 H4 H10ex",
+            "M0 0 H4 H10e+1",
+            "M0 0 H4 H10E-1",
+        ]) {
+            path.setAttribute("d", data);
+            println(data + " -> " + path.getTotalLength());
+        }
+    });
+</script>
