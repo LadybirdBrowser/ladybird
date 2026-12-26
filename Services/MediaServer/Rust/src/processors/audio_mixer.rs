@@ -111,6 +111,10 @@ impl AudioMixer {
         Ok(())
     }
 
+    pub fn has_input(&self, input: &Arc<dyn AudioProducer>) -> bool {
+        input_index(&self.state.lock().unwrap().inputs, input).is_some()
+    }
+
     pub fn disconnect_input(&self, input: &Arc<dyn AudioProducer>) {
         {
             let mut state = self.state.lock().unwrap();
