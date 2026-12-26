@@ -21,6 +21,7 @@
 #include <AK/Weakable.h>
 #include <LibCore/Forward.h>
 #include <LibHTTP/Cookie/Cookie.h>
+#include <LibHTTP/NetworkIsolationKey.h>
 #include <LibRequests/Forward.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibURL/URL.h>
@@ -125,7 +126,7 @@ public:
         No,
         Yes,
     };
-    u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {}, MayReplaceDestination = MayReplaceDestination::No);
+    u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, HTTP::Cookie::SameSiteContext, Optional<HTTP::NetworkIsolationKey>, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {}, MayReplaceDestination = MayReplaceDestination::No);
     u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No);
     // Lists a download that failed before any of it was received.
     u64 add_failed_download(DownloadSource const&, URL::URL const&, LexicalPath, String error);
@@ -178,6 +179,8 @@ private:
         // A transfer can outlive its private windows. Keep the original network context for redirects and ranges.
         RefPtr<BrowsingSession> detached_session;
         OwnPtr<UIRequestSession> request_session;
+        // That of the request that started a download in a page, unless it was a top-level navigation.
+        Optional<HTTP::NetworkIsolationKey> network_isolation_key;
         // NB: The one who adopted a response is told about the end of the download, not that of the response.
         ResponseFinished on_response_finished;
         Optional<Requests::RequestTimingInfo> response_timing;
