@@ -1,0 +1,19 @@
+In documentUrlPatterns, Ladybird accepts patterns for the URLs of
+extension pages. They match only the pages of the extension that made
+the item, as in tabs.query(). Patterns that name another extension are
+accepted too, but match nothing.
+
+Firefox 162.0.2 accepts moz-extension://*/*, the extension’s own host,
+the host of another extension, and those mixed with web patterns. It
+rejects chrome-extension://, abp:* and about:*. In its source,
+setProps() in ext-menus.js parses the list with parseMatchPatterns().
+
+Chrome for Testing 156.0.8078.4 accepts chrome-extension:// with any
+host, as well as abp:* and about:*, and rejects moz-extension://. In
+its source, MenuItem::PopulateURLPatterns() allows every scheme. Only
+creating the items was measured in the two browsers, and not which
+pages each item then shows on. WebKit wasn’t checked.
+
+With Search by Image 8.5.3 on macOS, a build without the change had
+one item in the menu of an image, and a build with it had twelve. The
+twelve were there again after a simulated browser restart.
