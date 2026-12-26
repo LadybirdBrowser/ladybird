@@ -16,6 +16,16 @@
                         "onconnect = async event => event.ports[0].postMessage(await (await fetch(location.href.replace('kind=worker', 'kind=from-worker'))).json());",
                         { headers: { "Content-Type": "text/javascript" } }));
                     break;
+                case "broken":
+                    event.respondWith(new Response(new ReadableStream({
+                        start(controller) {
+                            controller.enqueue(new TextEncoder().encode("onconnect = event => event.ports[0].postMessage('ran');"));
+                        },
+                        pull(controller) {
+                            controller.error(new Error("Body failed"));
+                        },
+                    }), { headers: { "Content-Type": "text/javascript" } }));
+                    break;
                 case "from-worker":
                     event.respondWith(Response.json(event.clientId === workerRequest.resultingClientId));
                     break;
@@ -50,6 +60,13 @@
         println(`Request destination and mode: ${request.destination}, ${request.mode}`);
         println(`clientId is the frame's: ${request.clientIdIsFrame}`);
         println(`resultingClientId is the worker's, which is controlled: ${workerIsResultingClient}`);
+
+        const broken = new frame.contentWindow.SharedWorker(`${frameURL}?kind=broken`, { name: "broken" });
+        const outcome = await new Promise(resolve => {
+            broken.port.onmessage = event => resolve(event.data);
+            broken.onerror = () => resolve("error");
+        });
+        println(`Failed response body: ${outcome}`);
 
         frame.remove();
         println(`unregister(): ${await registration.unregister()}`);

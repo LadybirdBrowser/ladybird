@@ -26,6 +26,7 @@ struct PageResponse {
     StringView headers {};
     StringView body {};
     bool hold { false };
+    bool hold_last_byte { false };
 };
 
 class PageServer {
@@ -62,6 +63,17 @@ public:
                 continue;
             MUST(connection->socket->write_until_depleted(connection->held_response->bytes()));
             connection->held_response.clear();
+        }
+    }
+
+    void drop_held_responses()
+    {
+        for (auto& connection : m_connections) {
+            if (!connection->held_response.has_value() || connection->closed)
+                continue;
+            connection->socket->on_ready_to_read = nullptr;
+            connection->socket->close();
+            connection->closed = true;
         }
     }
 
@@ -112,6 +124,13 @@ private:
         auto response = m_respond(path, data);
         auto response_text = ByteString::formatted("HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
             response.status, response.content_type, response.body.length(), response.headers, response.body);
+        if (response.hold_last_byte) {
+            VERIFY(!response.body.is_empty());
+            auto prefix_length = response_text.length() - 1;
+            connection.held_response = response_text.substring(prefix_length);
+            MUST(connection.socket->write_until_depleted(response_text.bytes().trim(prefix_length)));
+            return;
+        }
         if (response.hold) {
             connection.held_response = move(response_text);
             return;
