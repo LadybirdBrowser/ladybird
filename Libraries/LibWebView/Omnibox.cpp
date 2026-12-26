@@ -77,6 +77,7 @@ static Optional<String> decoded_form_of_suggestion(String const& suggestion_text
 static bool is_navigation(AutocompleteSuggestion const& suggestion)
 {
     return suggestion.source != AutocompleteSuggestionSource::Search
+        && suggestion.source != AutocompleteSuggestionSource::Extension
         && suggestion.source != AutocompleteSuggestionSource::ChooseSearchEngine;
 }
 
@@ -769,6 +770,10 @@ void Omnibox::display_suggestion(size_t suggestion_index)
 
 void Omnibox::commit_suggestion(AutocompleteSuggestion suggestion, bool should_record_engagement, bool was_explicit)
 {
+    if (suggestion.source == AutocompleteSuggestionSource::Extension) {
+        accept_extension_input(suggestion.text);
+        return;
+    }
     auto destination_kind = suggestion.source == AutocompleteSuggestionSource::Search
         ? OmniboxDestinationKind::Search
         : OmniboxDestinationKind::URL;
@@ -794,8 +799,20 @@ void Omnibox::commit_suggestion_text(String text, OmniboxDestinationKind destina
     commit(move(text), destination_kind);
 }
 
+bool Omnibox::accept_extension_input(String const& text)
+{
+    if (!m_provider->accept_extension_input(text))
+        return false;
+    close_popup();
+    if (on_extension_input_accepted)
+        on_extension_input_accepted();
+    return true;
+}
+
 void Omnibox::commit_verbatim(String text)
 {
+    if (accept_extension_input(text))
+        return;
     auto destination_kind = classify_user_input(text).classification != UserInputClassification::Search
         ? OmniboxDestinationKind::URL
         : OmniboxDestinationKind::Search;
@@ -840,6 +857,8 @@ Omnibox::EditingIcon Omnibox::editing_icon() const
         return search_icon;
 
     if (auto suggestion = suggestion_for_return(); suggestion.has_value()) {
+        if (suggestion->source == AutocompleteSuggestionSource::Extension)
+            return { .kind = EditingIcon::Kind::Extension, .favicon_png = {} };
         if (suggestion->source == AutocompleteSuggestionSource::Search || suggestion->source == AutocompleteSuggestionSource::ChooseSearchEngine)
             return search_icon;
         Optional<ByteBuffer const&> favicon_png;

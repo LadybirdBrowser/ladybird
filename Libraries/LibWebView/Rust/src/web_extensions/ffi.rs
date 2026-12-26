@@ -1242,6 +1242,7 @@ pub struct FfiExtensionInfo {
     pub name: FfiBytes,
     pub version: FfiBytes,
     pub content_security_policy: FfiBytes,
+    pub omnibox_keyword: FfiBytes,
     pub has_background: bool,
     pub background_page_url_path: FfiBytes,
     pub has_browser_action: bool,
@@ -1277,6 +1278,15 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             name: bytes(inner.display_name()),
             version: bytes(&inner.manifest.version),
             content_security_policy: bytes(inner.manifest.content_security_policy()),
+            omnibox_keyword: bytes(
+                inner
+                    .manifest_json
+                    .get("omnibox")
+                    .and_then(|entry| entry.get("keyword"))
+                    .and_then(Value::as_str)
+                    .filter(|keyword| !keyword.contains(|c: char| c.is_whitespace() || c.is_control()))
+                    .unwrap_or_default(),
+            ),
             has_background: extension.background_page_url_path.is_some(),
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
             has_browser_action: inner.manifest.browser_action.is_some(),

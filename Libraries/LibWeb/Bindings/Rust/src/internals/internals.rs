@@ -2601,6 +2601,20 @@ impl Internals {
         Ok(ask(cx, "click-action", id))
     }
 
+    pub(crate) fn extension_omnibox_for_testing<'w>(
+        &self,
+        cx: &mut BrandedCallContext<'w>,
+        action: Utf16String,
+        query: Utf16String,
+    ) -> WebIdlResult<world::Promise<'w>> {
+        let argument = Utf16String::from_units_concatenation([
+            action.as_units(),
+            ak::Utf16StringUnits::Ascii(b" "),
+            query.as_units(),
+        ]);
+        Ok(ask(cx, "omnibox", argument))
+    }
+
     pub(crate) fn extension_action_state<'w>(
         &self,
         cx: &mut BrandedCallContext<'w>,

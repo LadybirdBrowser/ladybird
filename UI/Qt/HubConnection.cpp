@@ -604,8 +604,9 @@ void HubConnection::new_tab_page_override_changed(Optional<URL::URL> url)
     }
 }
 
-void HubConnection::extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts)
+void HubConnection::extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts, Vector<Hub::ExtensionKeyword> keywords)
 {
+    m_extension_keywords = move(keywords);
     if (shortcuts == m_extension_shortcuts && private_shortcuts == m_private_extension_shortcuts)
         return;
     m_extension_shortcuts = move(shortcuts);

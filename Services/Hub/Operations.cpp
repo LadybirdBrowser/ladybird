@@ -24,6 +24,7 @@
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -596,6 +597,11 @@ void hub_request_platform_features_description(PendingReply* reply)
 void hub_extension_command_activated(View* view, Arguments::ExtensionCommandActivated& arguments)
 {
     WebView::ExtensionActions::dispatch_command(*view, arguments.shortcut);
+}
+
+void hub_view_extension_omnibox_entered(View* view, u64 load_serial, Arguments::ViewExtensionOmniboxEntered& arguments)
+{
+    WebView::ExtensionOmnibox::enter(*view, load_serial, arguments.query, arguments.disposition);
 }
 
 void hub_extension_action_clicked(View* view, Arguments::ExtensionActionClicked& arguments)

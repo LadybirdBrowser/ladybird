@@ -597,6 +597,13 @@ LocationEdit::LocationEdit(QWidget* parent, WebView::Settings& settings, Nonnull
         update_location_icon();
     };
 
+    m_omnibox.on_extension_input_accepted = [this] {
+        clearFocus();
+        setText(m_url.has_value() ? display_url() : QString {});
+        setCursorPosition(0);
+        emit focus_return_requested();
+    };
+
     m_omnibox.on_commit = [this](String const& committed_text) {
         auto destination_kind = m_omnibox.destination_kind_for_last_commit();
         auto input_text = qstring_from_ak_string(committed_text);
@@ -1508,6 +1515,11 @@ void LocationEdit::update_editing_icon()
     auto muted = Theme::chrome(*this).muted;
     if (icon.kind == WebView::Omnibox::EditingIcon::Kind::Search) {
         m_leading_icon_button->setIcon(create_chrome_icon(ChromeIcon::Search, muted));
+        return;
+    }
+
+    if (icon.kind == WebView::Omnibox::EditingIcon::Kind::Extension) {
+        m_leading_icon_button->setIcon(create_chrome_icon(ChromeIcon::Extensions, muted));
         return;
     }
 

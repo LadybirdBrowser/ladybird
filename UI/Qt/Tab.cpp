@@ -219,7 +219,7 @@ void Tab::initialize(Optional<u64> hub_view_id, InitialTabState state)
     m_page_prompts->on_open = [this] { leave_fullscreen_to_ask_user(); };
 
     // The window's toolbar holds the address field while it shows this tab.
-    m_location_edit = new LocationEdit(this, Application::settings(), make<SuggestionProvider>(m_window->is_private()));
+    m_location_edit = new LocationEdit(this, Application::settings(), make<SuggestionProvider>(*this, m_window->is_private()));
     m_location_edit->hide();
     m_location_edit->installEventFilter(this);
 

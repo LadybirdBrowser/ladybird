@@ -1,0 +1,10 @@
+Before Enter: unavailable
+"book" unclaimed: true
+"books" unclaimed: true
+"bookshelf lamp" unclaimed: true
+"my books" unclaimed: true
+"books\ttitle" unclaimed: true
+["A Study in Scarlet","currentTab"] in Library tab, same in chrome: true
+[" two spaces","newForegroundTab"] in Library tab, same in chrome: true
+["","newBackgroundTab"] in Library tab, same in chrome: true
+Unclaimed after unload: true

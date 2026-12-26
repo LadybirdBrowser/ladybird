@@ -1,0 +1,39 @@
+<!doctype html>
+<title>Library tab</title>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    // Only one installed extension at a time can own the keyword.
+    promiseTest(() => httpTestServer().withLock("extension-omnibox", run));
+
+    async function run() {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("omnibox"));
+        const { nextMessage } = messageQueue();
+        const input = (action, text) => internals.extensionOmniboxForTesting(action, text);
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(frame);
+            println(`Before Enter: ${(await nextMessage(m => m.initialTitle)).initialTitle}`);
+            for (const text of ["book", "books", "bookshelf lamp", "my books", "books\ttitle"]) {
+                println(`${JSON.stringify(text)} unclaimed: ${(await input("currentTab", text)) === ""}`);
+            }
+            for (const [disposition, text] of [
+                ["currentTab", "books A Study in Scarlet"],
+                ["newForegroundTab", "books  two spaces"],
+                ["newBackgroundTab", "books "],
+            ]) {
+                if ((await input(disposition, text)) !== id) {
+                    println("keyword not found");
+                    continue;
+                }
+                const { entered, title } = await nextMessage(m => m.entered);
+                const { chrome } = await nextMessage(m => m.chrome);
+                println(`${JSON.stringify(entered)} in ${title}, same in chrome: ${JSON.stringify(entered) === JSON.stringify(chrome)}`);
+            }
+        } finally {
+            await internals.unloadExtension(id);
+        }
+        println(`Unclaimed after unload: ${(await input("currentTab", "books more")) === ""}`);
+    }
+</script>

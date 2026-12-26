@@ -444,6 +444,7 @@ public:
     // <scheme>://<UUID>/, with the scheme of the extension's flavor.
     URL::URL const& base_url() const { return m_base_url; }
     String const& name() const { return m_name; }
+    String const& omnibox_keyword() const { return m_omnibox_keyword; }
     String const& version() const { return m_version; }
 
     // The manifest's, or the default one.
@@ -710,6 +711,7 @@ private:
     String m_uuid;
     URL::URL m_base_url;
     String m_name;
+    String m_omnibox_keyword;
     String m_version;
     String m_content_security_policy;
     bool m_uses_web_requests { false };

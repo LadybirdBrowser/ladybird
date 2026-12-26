@@ -227,6 +227,13 @@ struct Hub::DownloadState {
     Vector<WebView::FileDownloader::SegmentProgress> segments;
 }
 
+struct Hub::ExtensionKeyword {
+    u64 load_serial;
+    String keyword;
+    String display_name;
+    bool runs_in_private_windows;
+}
+
 // What the toolbar button of an extension shows, with its texts as the UI may show them.
 struct Hub::ExtensionActionState {
     // The tooltip of the button.
@@ -466,7 +473,7 @@ endpoint HubClient
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
     new_tab_page_override_changed(Optional<URL::URL> url) =|
-    extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts) =|
+    extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts, Vector<Hub::ExtensionKeyword> keywords) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
     extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|
     extension_sidebar_visibility(u64 view_id, bool visible) =|
