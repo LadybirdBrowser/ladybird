@@ -50,7 +50,7 @@ impl Wrappable for MediaStreamAudioDestinationNode {
     const FINALIZES: bool = true;
 
     fn finalize(node: Ref<Self>) {
-        // Drop the drain callback — and with it the GC root it holds on the track — on the
+        // Drop the drain callback — and with it its weak reference to the track — on the
         // control thread. Any drain the render node still has queued becomes a no-op.
         if let Some(shared_state) = &*node.shared_state.borrow() {
             unsafe { web_audio_media_destination_clear_drain(shared_state.pointer) };
