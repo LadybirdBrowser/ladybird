@@ -1111,6 +1111,7 @@ fn function_descriptor_blocks_retain_worker_parsed_values() {
         let parse = super::parse_shared_block(
             TokenizerInput::Utf16(&source),
             vec![super::RuleContext::AtFunction],
+            super::Nested::No,
             Some(&super::tests::parse_context()),
             false,
         );
@@ -1230,6 +1231,7 @@ fn fragments_of_functions_hold_function_declarations() {
     let block = super::parse_shared_block(
         TokenizerInput::Utf16(&utf16("result: 60px;")),
         vec![RuleContext::AtFunction],
+        super::Nested::No,
         Some(&context),
         false,
     );

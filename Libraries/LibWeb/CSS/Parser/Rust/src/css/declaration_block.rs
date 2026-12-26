@@ -1681,7 +1681,7 @@ pub enum CssomDeclarationContext {
 mod tests {
     use super::*;
     use crate::css::parser::syntax_parser::{
-        RuleContext, parse_shared_block, parse_shared_stylesheet, rust_css_syntax_parse_declaration_block,
+        Nested, RuleContext, parse_shared_block, parse_shared_stylesheet, rust_css_syntax_parse_declaration_block,
     };
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::property_metadata::property_id;
@@ -1860,6 +1860,7 @@ mod tests {
         let parsed = parse_shared_block(
             crate::css::css_tokenizer::TokenizerInput::Utf16(&units),
             vec![RuleContext::Style],
+            Nested::No,
             Some(&ParseContext::default()),
             false,
         );
