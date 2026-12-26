@@ -67,6 +67,7 @@
             await click();
             await run("other tab");
             await run("options");
+            await run("invalid changes");
 
             pageAction = JSON.parse(await internals.loadTestExtension("page-action"));
             const pageActionFrame = document.createElement("iframe");
