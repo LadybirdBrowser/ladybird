@@ -1,0 +1,15 @@
+stylesheet: 6px 12px, 6px 12px, 6px 12px, 6px 12px
+-webkit-border-radius: 1px 5% -> 1px / 5%
+corners: 1px 5%, 1px 5%, 1px 5%, 1px 5%
+-Webkit-Border-Radius: 0 1px -> 0px / 1px
+corners: 0px 1px, 0px 1px, 0px 1px, 0px 1px
+-webkit-border-radius: calc(1px + 1%) 4px -> calc(1% + 1px) / 4px
+corners: calc(1% + 1px) 4px, calc(1% + 1px) 4px, calc(1% + 1px) 4px, calc(1% + 1px) 4px
+-webkit-border-radius: 1px 2px 3px -> 1px 2px 3px
+corners: 1px, 2px, 3px, 2px
+-webkit-border-radius: 1px 2px / 4px -> 1px 2px / 4px
+corners: 1px 4px, 2px 4px, 1px 4px, 2px 4px
+-webkit-border-radius: var(--pair) -> var(--pair)
+corners: 1px, 5%, 1px, 5%
+border-radius: 1px 5% -> 1px 5%
+corners: 1px, 5%, 1px, 5%
