@@ -3,9 +3,12 @@ getTree: [{"id":"root________","title":"","index":0,"dateAdded":0,"type":"folder
 getSubTree: [{"id":"f1","title":"Folder","index":1,"dateAdded":5,"parentId":"toolbar_____","type":"folder","dateGroupModified":40,"children":[{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]}]
 getChildren: [{"id":"b1","title":"First page","index":0,"dateAdded":10,"parentId":"toolbar_____","type":"bookmark","url":"https://one.example/"},{"id":"f1","title":"Folder","index":1,"dateAdded":5,"parentId":"toolbar_____","type":"folder","dateGroupModified":40}]
 get: [{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"},{"id":"b1","title":"First page","index":0,"dateAdded":10,"parentId":"toolbar_____","type":"bookmark","url":"https://one.example/"}]
+get empty list: error: At least one bookmark ID is required
 get missing: error: Bookmark not found
 search: [{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]
 search in creation order: Folder, First page
 search title: [{"id":"f1","title":"Folder","index":1,"dateAdded":5,"parentId":"toolbar_____","type":"folder","dateGroupModified":40}]
+search empty URL: error: The URL is empty
+search unknown field: error: Unexpected property "text"
 getRecent: [{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]
 getRecent 0: error: numberOfItems must be an integer of at least 1
