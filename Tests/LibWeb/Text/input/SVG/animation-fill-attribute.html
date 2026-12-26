@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg fill="green">
+    <animate fill="blue" />
+    <animateMotion fill="blue" />
+    <animateTransform fill="blue" />
+    <set fill="blue" />
+    <rect fill="blue" />
+</svg>
+<script>
+    test(() => {
+        for (const element of document.querySelector("svg").children) {
+            const values = [getComputedStyle(element).fill];
+            element.setAttribute("fill", "red");
+            values.push(getComputedStyle(element).fill);
+            element.style.fill = "purple";
+            values.push(getComputedStyle(element).fill);
+            println(`${element.localName}: ${values.join(", ")}`);
+        }
+    });
+</script>

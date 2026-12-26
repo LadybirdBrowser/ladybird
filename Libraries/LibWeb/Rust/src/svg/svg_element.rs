@@ -89,9 +89,7 @@ pub(super) fn presentation_attribute_property(class: NodeClassId, name: usize) -
             | NodeClassId::SVGUseElement
     );
     let (property, applies) = match name {
-        // FIXME: The `fill` attribute and CSS `fill` property are not the same! But our support is limited enough that
-        //        they are equivalent for now.
-        ak::fly_string_raw!("fill") => (property_id::FILL, true),
+        ak::fly_string_raw!("fill") => (property_id::FILL, !class.is_a(NodeClassId::SVGAnimationElement)),
         ak::fly_string_raw!("alignment-baseline") => (property_id::ALIGNMENT_BASELINE, true),
         ak::fly_string_raw!("baseline-shift") => (property_id::BASELINE_SHIFT, true),
         ak::fly_string_raw!("clip-path") => (property_id::CLIP_PATH, true),
