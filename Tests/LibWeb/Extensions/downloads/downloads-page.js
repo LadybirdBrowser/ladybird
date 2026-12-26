@@ -18,6 +18,14 @@ addEventListener("message", async event => {
                 ...options,
                 url: URL.createObjectURL(new Blob([text], { type })),
             });
+        } else if (call === "searchWithoutIterator") {
+            const iterator = Array.prototype[Symbol.iterator];
+            delete Array.prototype[Symbol.iterator];
+            try {
+                result = (await browser.downloads.search(args)).length;
+            } finally {
+                Array.prototype[Symbol.iterator] = iterator;
+            }
         } else if (call === "eraseWithExtraArgument") {
             result = await browser.downloads.erase(args, {});
         } else {
