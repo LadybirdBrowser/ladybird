@@ -3,8 +3,8 @@ Duplicate rule ID: 1
 tabIds and excludedTabIds can only be specified in session rules
 retained: 1, priority: 1
 filtered: 3
-Dynamic: rejected 5, unchanged: true
-Session: rejected 5, unchanged: true
+Dynamic: rejected 11, unchanged: true
+Session: rejected 11, unchanged: true
 permitted: one, two, undefined
 response: one, two, null
 denied: undefined, en
