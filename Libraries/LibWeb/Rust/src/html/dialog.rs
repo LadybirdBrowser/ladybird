@@ -636,7 +636,7 @@ pub(crate) fn close_the_dialog(
                 main_thread,
                 Some(element),
                 None,
-                FocusTrigger::Other,
+                FocusTrigger::Script,
                 ScrollIntoViewOnFocus::No,
                 RequestedFocusVisibility::Unspecified,
             );

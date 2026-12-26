@@ -1000,7 +1000,7 @@ pub(crate) fn hide_popover(
                 main_thread,
                 Some(previously_focused_element),
                 None,
-                FocusTrigger::Other,
+                FocusTrigger::Script,
                 ScrollIntoViewOnFocus::No,
                 RequestedFocusVisibility::Unspecified,
             );

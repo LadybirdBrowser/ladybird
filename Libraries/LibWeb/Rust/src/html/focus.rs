@@ -958,7 +958,7 @@ pub(crate) fn should_indicate_focus(main_thread: &MainThread<'_>, element: NodeR
         //         focused element indicated it: It isn't indicated if the user last moved focus with a pointing device
         //         and hasn't used the keyboard since, even when the element clicked was a text control that indicated
         //         focus. But focus that a script moves before the user has moved focus at all (while a page loads) is
-        //         indicated.
+        //         indicated. Focus that a closed dialog or a hidden popover gives back follows the same rule.
         FocusTrigger::Script => !last_user_focus_was_by_pointer,
 
         // FIXME: * If a newly-displayed element automatically gains focus (such as an action button in a freshly opened
