@@ -1,0 +1,16 @@
+Ladybird measures the anchor’s border box in the containing block
+of the positioned box, including any relative offsets on the path
+between them. A fixed descendant can skip positioned ancestors on
+that path, even when another fixed box encloses it.
+
+Blink’s FragmentBuilder::PropagateChildAnchors() includes relative
+offsets when it passes anchor geometry to AnchorMap::SetFromChild().
+WebKit’s AnchorPositionEvaluator computes the bounds in the target
+containing block in computeAnchorRectRelativeToContainingBlock().
+Gecko’s AnchorPositioningUtils::GetAnchorPosRect() uses that block
+as the reference for the anchor fragments.
+
+Chrome 159.0.8154.113, WebKit 26.5 and Firefox 162.0.2 placed the
+inner fixed box at (93, 38) with an absolute, fixed or relative
+intermediate box, including a vertical absolute box. Changing the
+anchor’s margin and height moved the box to (104, 42).
