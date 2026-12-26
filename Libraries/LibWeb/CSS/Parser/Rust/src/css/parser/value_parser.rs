@@ -406,7 +406,6 @@ pub fn is_valid_custom_ident(identifier: &[u16], blacklist: &[&str]) -> bool {
 pub(crate) fn string_style_value(string: &[u16]) -> StyleValueData {
     StyleValueData::String {
         string: CssString::from_utf16(string),
-        is_valid_animation_name_custom_ident: is_valid_custom_ident(string, &["none"]),
         serialize_without_quotes: false,
     }
 }
@@ -1392,6 +1391,23 @@ fn parse_single_text_value_type(
     match value_type {
         VALUE_TYPE_CUSTOM_IDENT => parse_custom_ident_value(context, value, property_custom_ident_blacklist(property)),
         VALUE_TYPE_DASHED_IDENT => parse_dashed_ident_value(context, value),
+        // https://drafts.csswg.org/css-animations-1/#keyframes
+        // The <string> additionally excludes the empty string (but allows the string "none" and other excluded
+        // keywords). When serialized, the value is serialized as an <ident> unless it's a disallowed keyword,
+        // in which case it's serialized as a <string>.
+        VALUE_TYPE_STRING if property == property_id::ANIMATION_NAME => {
+            let name = value.string()?;
+            if name.is_empty() {
+                return None;
+            }
+            if is_valid_custom_ident(name, property_custom_ident_blacklist(property)) {
+                Some(StyleValueData::CustomIdent {
+                    custom_ident: CssString::from_utf16(name),
+                })
+            } else {
+                Some(string_style_value(name))
+            }
+        }
         VALUE_TYPE_STRING => parse_string_value(context, value),
         // NB: C++ tries <image> before <url>. A non-fragment url() accepted as
         //     an image captures the stylesheet base URL in ImageStyleValue.

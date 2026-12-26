@@ -1954,10 +1954,8 @@ pub enum StyleValueData {
     ScrollbarColor(StyleValueBox<ScrollbarColorPayload>),
     /// rect() with four retained edge style values.
     Rect(StyleValueBox<RectPayload>),
-    /// A CSS `<string>`, with its animation-name custom-ident classification captured when C++
-    /// creates the immutable value so computation does not read the string across FFI.
+    /// A CSS `<string>`.
     String {
-        is_valid_animation_name_custom_ident: bool,
         serialize_without_quotes: bool,
         string: CssString,
     },
