@@ -123,6 +123,9 @@ const SIZE_CLASS_INDICES: [u8; MAX_CELL_CAPACITY as usize + 1] = {
     indices
 };
 
+/// Compiled code reads the capacity of any storage as an int32.
+pub const MAX_CAPACITY: u32 = i32::MAX as u32;
+
 /// Where a ValueStorage cell keeps its capacity.
 pub const CAPACITY_OFFSET: usize = core::mem::offset_of!(ValueStorage, capacity);
 
@@ -184,6 +187,7 @@ pub fn allocate(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
 ///     checking that they stay dense as long as the storage has room, so more room would change what stays dense.
 #[cold]
 fn allocate_large(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
+    assert!(capacity <= MAX_CAPACITY);
     let size = libgc_api::capi::gc_large_cell_capacity(VALUES_OFFSET + capacity as usize * size_of::<Value>());
     let storage = heap.allocate_large_storage(
         size,
@@ -210,7 +214,7 @@ fn allocate_large(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
 ///
 /// `values` must be large indexed storage, exclusively held by the caller.
 pub unsafe fn try_resize_indexed(heap: &Heap, values: *mut Value, new_capacity: u32) -> bool {
-    assert!(new_capacity > MAX_CELL_CAPACITY);
+    assert!((MAX_CELL_CAPACITY + 1..=MAX_CAPACITY).contains(&new_capacity));
     // SAFETY: The caller owns the storage.
     let old_capacity = unsafe { capacity(values) };
     assert!(old_capacity > MAX_CELL_CAPACITY);
