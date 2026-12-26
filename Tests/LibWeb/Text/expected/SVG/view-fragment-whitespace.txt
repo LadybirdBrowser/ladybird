@@ -1,0 +1,11 @@
+svgView(viewBox(20,0,100,100)): x = 10
+svgView( viewBox(20,0,100,100)): x = 30
+svgView(viewBox(20,0,100,100) ): x = 30
+svgView(viewBox (20,0,100,100)): x = 30
+svgView(viewBox( 20 0 100 100)): x = 10
+svgView(viewBox(20 0 100 100 )): x = 30
+svgView(viewBox(20,0,100,100) ;zoomAndPan(magnify)): x = 30
+svgView(viewBox(20,0,100,100); zoomAndPan(magnify)): x = 30
+svgView(viewBox(20,0,100,100);zoomAndPan( magnify)): x = 30
+svgView(viewBox(20,0,100,100);zoomAndPan(magnify )): x = 30
+svgView(viewBox(20,0,100,100);preserveAspectRatio(xMidYMid meet)): x = 10

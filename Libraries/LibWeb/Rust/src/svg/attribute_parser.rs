@@ -509,20 +509,6 @@ pub fn parse_svg_transform(input: ak::Utf16StringUnits<'_>) -> Option<Vec<(u8, [
     })
 }
 
-fn trim_ascii_whitespace(mut units: &[u16]) -> &[u16] {
-    while let [first, rest @ ..] = units
-        && is_whitespace(*first)
-    {
-        units = rest;
-    }
-    while let [rest @ .., last] = units
-        && is_whitespace(*last)
-    {
-        units = rest;
-    }
-    units
-}
-
 /// The view box that an SVG view specification gives, if `fragment` is one: the fragment is no view specification at
 /// all when it doesn't follow the grammar, names an attribute more than once, or holds an attribute value that doesn't
 /// parse.
@@ -536,8 +522,8 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
     {
         return None;
     }
-    // "Spaces are allowed in fragment specifications."
-    let attributes = trim_ascii_whitespace(&fragment[prefix.len()..fragment.len() - 1]);
+    // INTEROP: Browsers require the view functions and their separators to be adjacent.
+    let attributes = &fragment[prefix.len()..fragment.len() - 1];
     if attributes.is_empty() {
         return None;
     }
@@ -547,14 +533,17 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
     let mut view_box = None;
     let mut seen = [false; 4];
     for attribute in attributes.split(|unit| *unit == u16::from(b';')) {
-        let attribute = trim_ascii_whitespace(attribute);
         let open_paren = attribute.iter().position(|unit| *unit == u16::from(b'('))?;
         if open_paren == 0 || attribute.last() != Some(&u16::from(b')')) {
             return None;
         }
-        let name = trim_ascii_whitespace(&attribute[..open_paren]);
+        let name = &attribute[..open_paren];
         let value = &attribute[open_paren + 1..attribute.len() - 1];
         let (index, value_parses) = if ascii_token_equals(name, b"viewBox") {
+            // INTEROP: Chromium and WebKit require the closing parenthesis immediately after the height.
+            if value.last().copied().is_some_and(is_whitespace) {
+                return None;
+            }
             view_box = parse_view_box(Input::Utf16(value));
             (0, view_box.is_some())
         } else if ascii_token_equals(name, b"preserveAspectRatio") {
@@ -562,10 +551,9 @@ pub(crate) fn parse_view_specification(fragment: &[u16]) -> Option<Option<[f64; 
         } else if ascii_token_equals(name, b"transform") {
             (2, parse_transform(Input::Utf16(value)).is_some())
         } else if ascii_token_equals(name, b"zoomAndPan") {
-            let keyword = trim_ascii_whitespace(value);
             (
                 3,
-                ascii_token_equals(keyword, b"disable") || ascii_token_equals(keyword, b"magnify"),
+                ascii_token_equals(value, b"disable") || ascii_token_equals(value, b"magnify"),
             )
         } else {
             return None;
