@@ -233,11 +233,7 @@ private:
 
 #    ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     bool create_page_surface();
-    enum class PageSurfaceContent {
-        Unchanged,
-        MayHaveChanged,
-    };
-    void update_page_surface(PageSurfaceContent);
+    void update_page_surface();
     void hide_page_surface();
     bool page_surface_can_show_frames() const;
     void give_up_on_page_surface();
