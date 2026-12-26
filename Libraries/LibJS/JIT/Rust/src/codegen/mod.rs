@@ -2303,6 +2303,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             } => self.emit_slow_path_call_on_values(node_id, *opcode, *executable, *pc)?,
         }
 
+        if node.repr == Some(Repr::Int32)
+            && let Some(Location::Register(register)) = allocation.output
+        {
+            self.extend_int32_output(node_id, Gpr(register));
+        }
         if let (Some(Location::Register(register)), Some(slot)) = (allocation.output, allocation.spill_slot) {
             self.emit_move(&Move {
                 from: Location::Register(register),
@@ -2310,6 +2315,20 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             });
         }
         Ok(())
+    }
+
+    /// Makes the high 32 bits of `output`, the `Repr::Int32` output of `node`, zero, as those of every value of this
+    /// representation are, unless its lowering does that (see `lowering_info::zero_extends_int32_output()`).
+    fn extend_int32_output(&mut self, node: NodeId, output: Gpr) {
+        if !lowering_info::zero_extends_int32_output(&self.graph.node(node).op) {
+            self.masm.move32(output, output);
+        } else if self.verify {
+            let (scratch, extended) = (self.pinned.scratch, self.masm.new_label());
+            self.masm.shr64_imm(scratch, output, 32);
+            self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, extended);
+            self.masm.unreachable();
+            self.masm.bind(extended);
+        }
     }
 
     /// Makes `leave_arguments` the slots of the compiled function's frame,

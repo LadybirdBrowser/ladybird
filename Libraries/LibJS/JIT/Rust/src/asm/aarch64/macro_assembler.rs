@@ -757,7 +757,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn load8_sign_extend(&mut self, dst: Gpr, address: &Address) {
-        self.load_store(MemOp::LdrsbX, dst.0, address);
+        self.load_store(MemOp::LdrsbW, dst.0, address);
     }
 
     fn load16(&mut self, dst: Gpr, address: &Address) {
@@ -765,7 +765,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn load16_sign_extend(&mut self, dst: Gpr, address: &Address) {
-        self.load_store(MemOp::LdrshX, dst.0, address);
+        self.load_store(MemOp::LdrshW, dst.0, address);
     }
 
     fn load32(&mut self, dst: Gpr, address: &Address) {
@@ -852,6 +852,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn address_with_index32(&mut self, base: Gpr, index: Gpr, temp: Gpr, scale: Scale, displacement: i32) -> Address {
         assert_ne!(temp, base, "x86-64 would overwrite the base with a copy of the index");
+        Self::address_with_extended_index32(base, index, scale, displacement)
+    }
+
+    fn address_with_extended_index32(base: Gpr, index: Gpr, scale: Scale, displacement: i32) -> Address {
         Address {
             base,
             index: Some(Index {

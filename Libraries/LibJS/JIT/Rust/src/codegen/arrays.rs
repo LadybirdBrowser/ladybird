@@ -271,17 +271,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// the new number the output.
     pub(in crate::codegen) fn emit_append_element_node(&mut self, node: NodeId) {
         let (object, index) = (self.input(node, 0), self.input(node, 1));
-        let (elements, output, scratch) = (self.temp(node, 0), self.output(node), self.pinned.scratch);
+        let (elements, output) = (self.temp(node, 0), self.output(node));
         let layout = self.runtime.layout;
         let size = StoreAddress::without_cells(Address::new(object, layout.object_indexed_array_like_size as i32));
-        self.masm.move32(output, index);
-        self.masm.add32_imm(output, output, 1);
+        self.masm.add32_imm(output, index, 1);
         self.masm.store32(&size, output);
         self.masm
             .load64(elements, &Address::new(object, layout.object_indexed_elements as i32));
-        let slot = self
-            .masm
-            .address_with_index32(elements, index, scratch, Scale::Eight, 0);
+        let slot = M::address_with_extended_index32(elements, index, Scale::Eight, 0);
         self.store_input_in_cell(&slot, node, 2);
     }
 
@@ -294,10 +291,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let layout = self.runtime.layout;
         self.masm
             .load64(element, &Address::new(object, layout.object_indexed_elements as i32));
-        // NB: The output, which is in no input, holds the zero-extended index.
-        self.masm.move32(output, new_size);
-        self.masm
-            .load_effective_address(element, &Address::indexed(element, output, Scale::Eight, 0));
+        let address = M::address_with_extended_index32(element, new_size, Scale::Eight, 0);
+        self.masm.load_effective_address(element, &address);
         self.masm.store32(
             &StoreAddress::without_cells(Address::new(object, layout.object_indexed_array_like_size as i32)),
             new_size,

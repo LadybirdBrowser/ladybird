@@ -614,7 +614,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn load8_sign_extend(&mut self, dst: Gpr, address: &Address) {
-        self.assembler.movsx8_rm(W64, dst, address);
+        self.assembler.movsx8_rm(W32, dst, address);
     }
 
     fn load16(&mut self, dst: Gpr, address: &Address) {
@@ -622,7 +622,7 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn load16_sign_extend(&mut self, dst: Gpr, address: &Address) {
-        self.assembler.movsx16_rm(W64, dst, address);
+        self.assembler.movsx16_rm(W32, dst, address);
     }
 
     fn load32(&mut self, dst: Gpr, address: &Address) {
@@ -715,6 +715,10 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         assert_ne!(temp, base, "the copy of the index would overwrite the base");
         self.move32(temp, index);
         Address::indexed(base, temp, scale, displacement)
+    }
+
+    fn address_with_extended_index32(base: Gpr, index: Gpr, scale: Scale, displacement: i32) -> Address {
+        Address::indexed(base, index, scale, displacement)
     }
 
     fn load_effective_address(&mut self, dst: Gpr, address: &Address) {
