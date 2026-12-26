@@ -1952,6 +1952,10 @@ impl DocumentCore {
             .set(self.style_sheet_set_generation.get() + 1);
     }
 
+    pub(crate) fn style_environment_version(&self) -> u64 {
+        self.style_environment_version.get()
+    }
+
     pub(crate) fn bump_style_environment_version(&self) {
         self.style_environment_version
             .set(self.style_environment_version.get() + 1);

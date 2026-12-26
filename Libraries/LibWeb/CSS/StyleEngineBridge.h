@@ -50,8 +50,6 @@ void style_engine_record_derived_element_style_input(DocumentHost const*, StyleN
 void style_engine_record_font_input_changes(DocumentHost const*, ReadonlySpan<u32> family_name_lengths, ReadonlySpan<u16> family_name_units, ReadonlySpan<u64> font_lists);
 void style_engine_fill_loaded_font_faces(DocumentHost const*, ReadonlySpan<u64> fills);
 void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleNodeID node, u8 kind, u8 present, u32 const* values);
-void style_engine_begin_style_record_view_epoch(DocumentHost const*);
-void style_engine_end_style_record_view_epoch(DocumentHost const*);
 void style_engine_note_size_container_needs_evaluation_after_layout(DocumentHost const*, StyleNodeID node);
 void style_engine_record_size_container_query_dependents(DocumentHost const*, StyleNodeID container);
 void style_engine_evaluate_size_containers_needing_evaluation_after_layout(DocumentHost const*);

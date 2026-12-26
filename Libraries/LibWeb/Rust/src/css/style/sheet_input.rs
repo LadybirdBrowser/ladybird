@@ -15,6 +15,7 @@ use super::pipeline::rule_store::SheetID;
 use super::scope_sheets::ScopeSheet;
 use super::sheet_owners::SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE;
 use super::tree::TreeScopeID;
+use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::media_list::MediaQueries;
 use crate::css::parser::query_parser::FfiMediaEnvironment;
 use crate::css::rule::compilation::{
@@ -183,6 +184,15 @@ fn with_media_environment(
     unsafe {
         web_css_lend_media_environment(document.cell(), readers, (&raw mut visit).cast(), call);
     }
+}
+
+/// The media features of the window of `document`, or none where it has no window.
+pub(super) fn media_features(document: NodeRef) -> Option<MediaFeatureEnvironment> {
+    let mut features = None;
+    with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
+        features = environment.features().copied();
+    });
+    features
 }
 
 /// Whether `queries` match `document`. A list of script's, which `is_of_script` says they are of, turns off the forced

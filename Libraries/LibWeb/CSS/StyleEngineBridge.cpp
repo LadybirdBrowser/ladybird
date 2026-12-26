@@ -541,8 +541,9 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
             .version = ++m_style_sheet_resource_contexts_version,
         };
     }
-    auto const viewport_rect = m_style_computer->viewport_rect_for_style_environment();
-    auto const& media_environment = *m_style_computer->ensure_media_environment_for_style_update();
+    CSSPixelRect viewport_rect;
+    StyleEngineFFI::style_engine_viewport_rect(host(), &viewport_rect);
+    auto const* media_features = StyleEngineFFI::style_engine_media_features_for_style_update(&document);
     // Each scope's @function rules, published after the media environment is settled: a media
     // change rebuilds the definitions. The style engine decides which of them a call names. Most
     // documents hold none, and then no scope is published.
@@ -587,7 +588,7 @@ void StyleEngine::gather_computation_inputs(LentComputationInputs& lent)
         .style_sheet_resource_contexts = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(m_style_sheet_resource_contexts->entries.data()),
         .style_sheet_resource_context_count = m_style_sheet_resource_contexts->entries.size(),
         .style_sheet_resource_contexts_version = m_style_sheet_resource_contexts->version,
-        .media_features = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_environment.features),
+        .media_features = reinterpret_cast<StyleEngineFFI::FfiHostHandle>(media_features),
         .custom_functions = lent.custom_functions ? reinterpret_cast<StyleEngineFFI::FfiHostHandle>(StyleEngineFFI::style_engine_lent_custom_functions_entries(lent.custom_functions)) : StyleEngineFFI::FfiHostHandle {},
         .custom_function_count = lent.custom_functions ? StyleEngineFFI::style_engine_lent_custom_functions_count(lent.custom_functions) : 0,
         .has_starting_style_rules = m_last_style_update_has_starting_style_rules,

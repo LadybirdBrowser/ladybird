@@ -81,6 +81,8 @@ use crate::css::style::engine_calls::may_have_styles_decided_by_size_containers;
 use crate::css::style::engine_calls::style_engine_has_pending_transaction;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
+use crate::css::style::style_computer::style_engine_begin_style_record_view_epoch;
+use crate::css::style::style_computer::style_engine_end_style_record_view_epoch;
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::body::body_element;
@@ -1560,8 +1562,6 @@ pub enum DocumentLayoutStep {
     CanKeepStyleForGeometryRead,
     BeginStyleStabilizationEpoch,
     EndStyleStabilizationEpoch,
-    BeginStyleRecordViewEpoch,
-    EndStyleRecordViewEpoch,
     RequestWantedFontFaces,
     /// Answers whether an image or a font face that the last layout update went without may be there by now.
     TakeOwedImageOrFontFace,
@@ -2332,7 +2332,7 @@ fn update_style_and_layout_once(
 
     // Keep shared style records alive across both style and layout, so temporary views
     // during layout tree construction and layout do not need individual record pins.
-    layout_step(main_thread, document, Step::BeginStyleRecordViewEpoch);
+    style_engine_begin_style_record_view_epoch(host);
 
     run_layout_update(
         &main_thread.with_host(host),
@@ -2351,7 +2351,7 @@ fn update_style_and_layout_once(
 
     layout_step(main_thread, document, Step::HandSvgRootNaturalSizeToContainer);
 
-    layout_step(main_thread, document, Step::EndStyleRecordViewEpoch);
+    style_engine_end_style_record_view_epoch(host);
     if pending_work(document).needs_scroll_container_resnap && is_active(document) {
         layout_step(main_thread, document, Step::ReSnapScrollContainers);
     }

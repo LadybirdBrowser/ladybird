@@ -306,8 +306,6 @@ style_boundary! {
         set_element_replaced_content_input => SetElementReplacedContentInput {
             node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
         } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
-        begin_style_record_view_epoch => BeginStyleRecordViewEpoch;
-        end_style_record_view_epoch => EndStyleRecordViewEpoch;
         note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
             node: StyleNodeID
         };
@@ -318,6 +316,8 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();
+        EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();
         RecordContainerQueryInput { node: StyleNodeID } => engine.record_container_query_input(node);
         RecordTransitionBaseline { node: StyleNodeID, pseudo_kind: u8, style_record: HeldHostRecord } =>
             engine.record_transition_baseline(node, pseudo_kind, style_record.0);

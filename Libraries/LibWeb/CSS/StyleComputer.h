@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -62,33 +61,12 @@ public:
 
     static CSSPixels default_user_font_size();
 
-    void set_viewport_rect(Badge<DOM::Document>, CSSPixelRect const& viewport_rect) { m_viewport_rect = viewport_rect; }
-    [[nodiscard]] CSSPixelRect const& viewport_rect_for_style_environment() const { return m_viewport_rect; }
-    // Moves with the viewport rect the environment resolves viewport units against.
-    void bump_viewport_environment_version() { ++m_viewport_environment_version; }
-    // The environment as a compositor animation request names it: the document's version and the viewport's.
-    [[nodiscard]] u64 style_environment_version_for_sharing() const;
-
-    void begin_style_update() const;
-    void end_style_update() const;
-    void note_style_change() const { m_style_change_generation = next_style_change_generation(); }
-    void begin_inheritance_chain_read() const
-    {
-        ++m_inheritance_chain_read_depth;
-        note_style_change();
-    }
-    void end_inheritance_chain_read() const { --m_inheritance_chain_read_depth; }
-    [[nodiscard]] bool is_reading_inheritance_chain() const { return m_inheritance_chain_read_depth > 0; }
-    // NB: Generations come from one counter for all documents, so equal generations imply the same document.
-    [[nodiscard]] u64 style_change_generation() const { return m_style_change_generation; }
-    [[nodiscard]] static u64 next_style_change_generation();
+    void begin_style_update() const { StyleEngineFFI::style_engine_begin_style_update_scope(m_style_engine.host()); }
+    void end_style_update() const { StyleEngineFFI::style_engine_end_style_update_scope(m_style_engine.host()); }
 
     [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
-    void begin_style_record_view_epoch() const;
-    void end_style_record_view_epoch() const;
-
-    // The media features of the current style update, which the style engine copies with each transaction.
-    [[nodiscard]] Parser::ValueParserFFI::FfiMediaEnvironment const* ensure_media_environment_for_style_update() const;
+    void begin_style_record_view_epoch() const { StyleEngineFFI::style_engine_begin_style_record_view_epoch(m_style_engine.host()); }
+    void end_style_record_view_epoch() const { StyleEngineFFI::style_engine_end_style_record_view_epoch(m_style_engine.host()); }
 
 private:
     virtual void visit_edges(Visitor&) override;
@@ -110,17 +88,7 @@ public:
 
 private:
     GC::Ref<DOM::Document> m_document;
-
-    mutable u64 m_style_update_depth { 0 };
-    mutable u64 m_inheritance_chain_read_depth { 0 };
-    mutable Optional<MediaEnvironmentSnapshot> m_style_update_media_environment;
-    mutable Optional<Parser::ValueParserFFI::FfiMediaEnvironment> m_style_update_ffi_media_environment;
-    u64 m_viewport_environment_version { 0 };
-    CSSPixelRect m_viewport_rect;
-
     mutable StyleEngine m_style_engine;
-    mutable u64 m_style_change_generation { 0 };
-    mutable u32 m_style_record_view_epoch_depth { 0 };
 };
 
 }
