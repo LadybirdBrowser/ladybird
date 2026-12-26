@@ -566,6 +566,47 @@ pub(crate) fn parse_percentage_value(value: &ComponentValue, accepted_range: Num
         .then_some(StyleValueData::Percentage { value })
 }
 
+pub(crate) fn parse_numeric_component(
+    context: &ParseContext,
+    property: u16,
+    value: &ComponentValue,
+    value_type: u8,
+    range: NumericRange,
+) -> Option<StyleValueData> {
+    if matches!(value_type, VALUE_TYPE_INTEGER | VALUE_TYPE_NUMBER)
+        && let Some(value) = parse_tree_counting_value(context, value, u8::from(value_type == VALUE_TYPE_INTEGER))
+    {
+        return Some(value);
+    }
+    if let Some((name, values)) = value.function()
+        && math_function_from_name(name).is_some()
+    {
+        return parse_calculated_numeric_value_with_ranges(context, property, value_type, None, range, name, values);
+    }
+    match value_type {
+        VALUE_TYPE_INTEGER => parse_integer_value(value, range),
+        VALUE_TYPE_NUMBER => parse_number_value(value, range),
+        VALUE_TYPE_PERCENTAGE => parse_percentage_value(value, range),
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_non_negative_number_or_percentage(
+    context: &ParseContext,
+    property: u16,
+    value: &ComponentValue,
+) -> Option<StyleValueData> {
+    parse_numeric_component(context, property, value, VALUE_TYPE_NUMBER, NumericRange::NON_NEGATIVE).or_else(|| {
+        parse_numeric_component(
+            context,
+            property,
+            value,
+            VALUE_TYPE_PERCENTAGE,
+            NumericRange::NON_NEGATIVE,
+        )
+    })
+}
+
 pub(crate) fn parse_number_percentage_value(
     value: &ComponentValue,
     accepted_number_range: NumericRange,
@@ -2600,33 +2641,7 @@ fn parse_border_image_slice_property(context: &ParseContext, property: u16, valu
         if slices.len() == 4 {
             return ParseOutcome::Invalid;
         }
-        let parsed = if let Some((name, arguments)) = value.function()
-            && math_function_from_name(name).is_some()
-        {
-            parse_calculated_numeric_value_with_ranges(
-                context,
-                property,
-                VALUE_TYPE_NUMBER,
-                None,
-                NumericRange::NON_NEGATIVE,
-                name,
-                arguments,
-            )
-            .or_else(|| {
-                parse_calculated_numeric_value_with_ranges(
-                    context,
-                    property,
-                    VALUE_TYPE_PERCENTAGE,
-                    None,
-                    NumericRange::NON_NEGATIVE,
-                    name,
-                    arguments,
-                )
-            })
-        } else {
-            parse_number_percentage_value(value, NumericRange::NON_NEGATIVE, NumericRange::NON_NEGATIVE)
-        };
-        let Some(parsed) = parsed else {
+        let Some(parsed) = parse_non_negative_number_or_percentage(context, property, value) else {
             return ParseOutcome::Invalid;
         };
         slices.push(parsed);

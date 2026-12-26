@@ -10,10 +10,9 @@ use super::component_value::{ComponentKind, ComponentValue};
 use super::token_stream::TokenStream;
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_angle_value,
-    parse_calculated_numeric_value_with_ranges, parse_integer_value, parse_legacy_perspective_length,
-    parse_length_from_stream, parse_length_percentage_from_stream, parse_number_from_stream,
-    parse_number_percentage_value, parse_number_value, parse_percentage_value, parse_tree_counting_value,
-    parse_url_value,
+    parse_calculated_numeric_value_with_ranges, parse_legacy_perspective_length, parse_length_from_stream,
+    parse_length_percentage_from_stream, parse_non_negative_number_or_percentage, parse_number_from_stream,
+    parse_numeric_component, parse_url_value,
 };
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_step_position, step_position};
 use crate::css::css_tokenizer::ParserTokenKind;
@@ -133,7 +132,8 @@ fn parse_number_percentage_argument(
     property: u16,
     value: &ComponentValue,
 ) -> Option<StyleValueData> {
-    parse_number_percentage_with_range(context, property, value, NumericRange::INFINITE)
+    parse_numeric_component(context, property, value, VALUE_TYPE_NUMBER, NumericRange::INFINITE)
+        .or_else(|| parse_numeric_component(context, property, value, VALUE_TYPE_PERCENTAGE, NumericRange::INFINITE))
 }
 
 fn parse_transform_argument(
@@ -373,31 +373,6 @@ fn easing(
     }))
 }
 
-fn parse_numeric_component(
-    context: &ParseContext,
-    property: u16,
-    value: &ComponentValue,
-    value_type: u8,
-    range: NumericRange,
-) -> Option<StyleValueData> {
-    if matches!(value_type, VALUE_TYPE_INTEGER | VALUE_TYPE_NUMBER)
-        && let Some(value) = parse_tree_counting_value(context, value, u8::from(value_type == VALUE_TYPE_INTEGER))
-    {
-        return Some(value);
-    }
-    if let Some((name, values)) = value.function()
-        && math_function_from_name(name).is_some()
-    {
-        return parse_calculated_numeric_value_with_ranges(context, property, value_type, None, range, name, values);
-    }
-    match value_type {
-        VALUE_TYPE_INTEGER => parse_integer_value(value, range),
-        VALUE_TYPE_NUMBER => parse_number_value(value, range),
-        VALUE_TYPE_PERCENTAGE => parse_percentage_value(value, range),
-        _ => None,
-    }
-}
-
 fn parse_linear_easing(context: &ParseContext, property: u16, values: &[ComponentValue]) -> Option<StyleValueData> {
     // INTEROP: Browsers require at least two comma-separated arguments, even if a single argument
     //          defines two control points.
@@ -590,42 +565,6 @@ fn filter(kind: u8, color_operation: u8, value: StyleValueData) -> StyleValueDat
     }
 }
 
-fn parse_number_percentage_with_range(
-    context: &ParseContext,
-    property: u16,
-    value: &ComponentValue,
-    range: NumericRange,
-) -> Option<StyleValueData> {
-    if let Some(value) = parse_tree_counting_value(context, value, 0) {
-        return Some(value);
-    }
-    if let Some((name, values)) = value.function()
-        && math_function_from_name(name).is_some()
-    {
-        return parse_calculated_numeric_value_with_ranges(
-            context,
-            property,
-            VALUE_TYPE_NUMBER,
-            None,
-            range,
-            name,
-            values,
-        )
-        .or_else(|| {
-            parse_calculated_numeric_value_with_ranges(
-                context,
-                property,
-                VALUE_TYPE_PERCENTAGE,
-                None,
-                range,
-                name,
-                values,
-            )
-        });
-    }
-    parse_number_percentage_value(value, range, range)
-}
-
 fn parse_drop_shadow(context: &ParseContext, property: u16, values: &[ComponentValue]) -> Option<StyleValueData> {
     let mut tokens = TokenStream::new(values);
     tokens.discard_whitespace();
@@ -741,12 +680,7 @@ fn parse_filter_function(context: &ParseContext, property: u16, value: &Componen
     let mut amount = if values_without_whitespace.is_empty() {
         StyleValueData::Number { value: 1.0 }
     } else if values_without_whitespace.len() == 1 {
-        parse_number_percentage_with_range(
-            context,
-            property,
-            values_without_whitespace[0],
-            NumericRange::NON_NEGATIVE,
-        )?
+        parse_non_negative_number_or_percentage(context, property, values_without_whitespace[0])?
     } else {
         return None;
     };
