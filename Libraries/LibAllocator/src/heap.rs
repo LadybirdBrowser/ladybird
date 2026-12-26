@@ -335,10 +335,12 @@ impl Shared {
 
     // The first PARTITIONS indices are the first shard of each partition.
     fn runs<R>(&self, index: usize, f: impl FnOnce(&mut runs::Runs, &runs::Region) -> R) -> Option<R> {
-        // SAFETY: The run regions follow the slabs in this reservation.
-        // Each is exclusively accessed under its own lock.
-        let region = unsafe { runs::Region::new(self, index) };
-        self.runs[index].with(|runs| f(runs, &region))
+        self.runs[index].with(|runs| {
+            // SAFETY: The run regions follow the slabs in this reservation.
+            // Each is exclusively accessed under its own lock.
+            let region = unsafe { runs.region(self, index) };
+            f(runs, &region)
+        })
     }
 
     // Threads get shards in order, so the others are still untouched.

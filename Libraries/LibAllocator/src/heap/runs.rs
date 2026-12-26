@@ -85,6 +85,7 @@ const MAX_DIRTY: usize = if cfg!(target_os = "macos") {
 const EPOCH_MS: usize = 50;
 
 pub(super) struct Runs {
+    place: Place,
     heads: [u32; BUCKETS],
     available: [u64; BUCKETS.div_ceil(64)],
     active: u64,
@@ -105,8 +106,11 @@ pub(super) struct Runs {
     frees: u8,
 }
 
-pub(super) struct Region<'a> {
-    state: &'a Shared,
+// Where a region and its metadata lie. This never changes, so each region
+// keeps it once it is used rather than derive it for every operation.
+#[derive(Clone, Copy)]
+pub(super) struct Place {
+    // Null before the first use.
     data: *mut u8,
     tags: *mut u8,
     bitmap: *mut u64,
@@ -119,11 +123,9 @@ pub(super) struct Region<'a> {
     page: usize,
 }
 
-impl<'a> Region<'a> {
-    /// # Safety
-    /// Only use this region under the matching partition lock for
-    /// the lifetime of the heap.
-    pub unsafe fn new(state: &'a Shared, index: usize) -> Self {
+impl Place {
+    #[cold]
+    fn new(state: &Shared, index: usize) -> Self {
         let (shard, partition) = (index / PARTITIONS, index % PARTITIONS);
         debug_assert!(shard < RUN_SHARDS);
         let layout = state.layout;
@@ -139,7 +141,6 @@ impl<'a> Region<'a> {
             let stride = layout.run_shard_stride();
             let offset = layout.first_run_shard_stride() + (shard - 1) * stride;
             return Self {
-                state,
                 data: data.wrapping_add(offset),
                 tags: tags.wrapping_add(offset / UNIT),
                 bitmap: bitmap.wrapping_add(offset / UNIT / 64),
@@ -152,7 +153,6 @@ impl<'a> Region<'a> {
             };
         }
         Self {
-            state,
             data,
             tags,
             bitmap,
@@ -165,6 +165,32 @@ impl<'a> Region<'a> {
             max_dirty: MAX_DIRTY,
             stride: layout.first_run_shard_stride() - stagger,
             page: state.page,
+        }
+    }
+}
+
+pub(super) struct Region<'a> {
+    state: &'a Shared,
+    place: Place,
+}
+
+impl core::ops::Deref for Region<'_> {
+    type Target = Place;
+
+    #[inline]
+    fn deref(&self) -> &Place {
+        &self.place
+    }
+}
+
+impl<'a> Region<'a> {
+    /// # Safety
+    /// Only use this region under the matching partition lock for
+    /// the lifetime of the heap.
+    pub unsafe fn new(state: &'a Shared, index: usize) -> Self {
+        Self {
+            state,
+            place: Place::new(state, index),
         }
     }
 
@@ -331,6 +357,20 @@ pub(super) unsafe fn size(r: &Region, p: *mut u8) -> usize {
 }
 
 impl Runs {
+    /// # Safety
+    /// These are the runs that `state` holds at `index`, and the caller
+    /// holds their lock for as long as it uses the region.
+    #[inline]
+    pub unsafe fn region<'a>(&mut self, state: &'a Shared, index: usize) -> Region<'a> {
+        if self.place.data.is_null() {
+            self.place = Place::new(state, index);
+        }
+        Region {
+            state,
+            place: self.place,
+        }
+    }
+
     fn insert(&mut self, r: &Region, start: u32, units: u32, dirty: u32, gone: bool) {
         // SAFETY: Both ends are in the free interval owned by this lock.
         unsafe { r.mark(start, units, true) };
