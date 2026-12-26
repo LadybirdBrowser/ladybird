@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const prefix = "a".repeat(2048);
+        const url = await server.createEcho("GET", "/parser-streams-embedded-bom", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: prefix + '\uFEFF<meta charset="UTF-8"><span>\uFEFF</span>',
+        });
+
+        const token = crypto.randomUUID();
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        frame.src = `${url}?chunks=${prefix.length}&chunk_unblock_tokens=${token}`;
+        document.body.appendChild(frame);
+
+        // Release the two U+FEFFs once the decoder has delivered the first chunk.
+        const visible = await waitForCondition(() => frame.contentDocument?.body?.textContent === prefix);
+        println("Prefix decoded: " + visible);
+        await fetch(new URL(`/unblock/${token}`, url));
+        await loaded;
+
+        const doc = frame.contentDocument;
+        const suffix = doc.body.textContent.slice(prefix.length);
+        println("Encoding: " + doc.characterSet);
+        println("Code points: " + Array.from(suffix, c => c.codePointAt(0).toString(16)).join(", "));
+        frame.remove();
+    });
+</script>
