@@ -1,0 +1,8 @@
+BackCompat
+insertRule: width=20px, color=rgb(170, 187, 204)
+replaceSync: width=25px, color=rgb(0, 1, 35)
+adopted: width=30px, color=rgb(255, 0, 0)
+shared rules: 40px, url("one/image.png")
+shared rules: 40px, url("two/image.png")
+detached: width=35px, color=rgb(170, 187, 204)
+CSS1Compat: width=, color=

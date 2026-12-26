@@ -302,9 +302,7 @@ void StyleSheetState::recalculate_rule_caches()
     m_import_rules.clear();
     auto previous_imports = move(m_imports);
 
-    auto document = owning_document();
-    if (!document)
-        document = m_parsing_document;
+    auto document = document_for_parsing();
 
     auto const& rules = m_native_sheet.rules();
     Vector<u64> import_identities;
@@ -417,10 +415,17 @@ void StyleSheetState::check_if_loading_completed()
     }
 }
 
+GC::Ptr<DOM::Document> StyleSheetState::document_for_parsing() const
+{
+    if (auto document = owning_document())
+        return document;
+    return m_parsing_document;
+}
+
 Parser::ParsingParams StyleSheetState::make_parsing_params() const
 {
     Parser::ParsingParams parsing_params;
-    if (auto document = owning_document())
+    if (auto document = document_for_parsing())
         parsing_params = Parser::ParsingParams { *document };
 
     parsing_params.declared_namespaces = declared_namespaces();
