@@ -1,0 +1,32 @@
+Ladybird offsets the original border contour for outlines and focus
+rings. Chrome 159.0.8154.113 followed the squircle, bevel and notch
+in the test page, and followed mixed shapes for an automatic outline.
+Blink uses ContouredBorderGeometry in BoxBorderPainter and passes
+the corner curvatures to PaintSingleFocusRing in PaintFocusRing.
+
+WebKit 26.5 and Firefox 151.0 both reported no support for corner-shape
+and drew round corners. In the WebKit source, OutlinePainter calls
+BorderShape::shapeForOffsetRect for author outlines and paintFocusRing
+for automatic outlines. In Gecko, nsCSSRendering constructs the border
+renderer for a non-themed outline from the radii GetBorderRadii returns.
+
+Ladybird clips dashed and dotted outlines to the same band as solid
+outlines at concave corners. On a 200px square with a 60px radius,
+a 10px outline and a -60px offset, Chrome 159.0.8154.113 painted
+nothing for a notch. For a scoop, the dots and dashes stayed within
+the band. Their spacing differed from the spacing in Ladybird.
+
+In Blink, BoxBorderPainter::Paint() clips the outer contour and
+excludes the inner contour before DrawCurvedDashedDottedBoxSide()
+strokes the centerline. Firefox 151.0 and WebKit 26.5 drew round
+corners for both outline styles.
+
+Ladybird omits a contour when one corner cuts away the entire inset
+rectangle. On a 200px square with a 100px top-right bevel and a 10px
+outline, Chrome 159.0.8154.113 painted nothing at a -100px offset.
+At -95px, it kept a small triangle for a solid outline and painted
+nothing for a dashed or dotted outline.
+
+In Blink, PathBuilder::AddContouredRect() subtracts each corner cut
+from the target rectangle. Firefox 151.0 and WebKit 26.5 ignored
+corner-shape and painted rounded corners.
