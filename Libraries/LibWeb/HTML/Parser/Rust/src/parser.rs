@@ -3324,20 +3324,17 @@ impl<'run> TreeBuilder<'run> {
         {
             return RustFfiHtmlQuirksMode::Yes;
         }
-        if doctype.missing_system_identifier
-            && (public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
-                || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//"))
+        if public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
+            || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//")
         {
-            return RustFfiHtmlQuirksMode::Yes;
+            return if system_identifier.is_empty() {
+                RustFfiHtmlQuirksMode::Yes
+            } else {
+                RustFfiHtmlQuirksMode::Limited
+            };
         }
         if public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD XHTML 1.0 Frameset//")
             || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD XHTML 1.0 Transitional//")
-        {
-            return RustFfiHtmlQuirksMode::Limited;
-        }
-        if !doctype.missing_system_identifier
-            && (public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Frameset//")
-                || public_identifier.starts_with_ignore_ascii_case("-//W3C//DTD HTML 4.01 Transitional//"))
         {
             return RustFfiHtmlQuirksMode::Limited;
         }
