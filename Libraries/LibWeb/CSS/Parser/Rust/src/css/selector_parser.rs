@@ -1205,31 +1205,56 @@ impl<'a> SelectorParser<'a> {
             return true;
         }
 
-        // INTEROP: Browsers only allow logical combinations of selectors that are themselves valid
-        //          in this position. :is() and :where() have forgiving lists.
-        !matches!(
-            pseudo_element,
+        match pseudo_element {
+            // INTEROP: Browsers only allow logical combinations of selectors that are themselves valid
+            //          in this position. :is() and :where() have forgiving lists.
             PseudoElementType::Before
-                | PseudoElementType::After
-                | PseudoElementType::FirstLetter
-                | PseudoElementType::FirstLine
-                | PseudoElementType::Marker
-                | PseudoElementType::Backdrop
-                | PseudoElementType::Slotted
-                | PseudoElementType::Highlight
-                | PseudoElementType::Selection
-                | PseudoElementType::SpellingError
-        )
+            | PseudoElementType::After
+            | PseudoElementType::FirstLetter
+            | PseudoElementType::FirstLine
+            | PseudoElementType::Marker
+            | PseudoElementType::Backdrop
+            | PseudoElementType::Slotted
+            | PseudoElementType::Highlight
+            | PseudoElementType::Selection
+            | PseudoElementType::SpellingError => false,
+            // https://drafts.csswg.org/css-pseudo-4/#element-like
+            // INTEROP: Reject selectors that depend on the part's position in the shadow tree.
+            // NB: Ladybird supports testing a part's children with :empty and :has().
+            PseudoElementType::Part => !matches!(
+                pseudo_class,
+                None | Some(
+                    PseudoClassType::Root
+                        | PseudoClassType::FirstChild
+                        | PseudoClassType::FirstOfType
+                        | PseudoClassType::LastChild
+                        | PseudoClassType::LastOfType
+                        | PseudoClassType::OnlyChild
+                        | PseudoClassType::OnlyOfType
+                        | PseudoClassType::NthChild
+                        | PseudoClassType::NthLastChild
+                        | PseudoClassType::NthLastOfType
+                        | PseudoClassType::NthOfType
+                        | PseudoClassType::Scope
+                        | PseudoClassType::Host
+                        | PseudoClassType::HostContext
+                )
+            ),
+            _ => true,
+        }
     }
 
     fn parse_compound_selector(&mut self, stream: &mut Values<'_>) -> Result<CompoundSelector, ()> {
         let outer_pseudo_element = self.compound_pseudo_element;
         // Note: The logical combination pseudo-classes pass any restrictions on validity of selectors at their
         //       position to their arguments.
-        if !matches!(
-            self.pseudo_class_context.last(),
-            Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not)
-        ) {
+        // NB: Selector lists on ::part() match against the exposed element itself.
+        if outer_pseudo_element == Some(PseudoElementType::Part)
+            || !matches!(
+                self.pseudo_class_context.last(),
+                Some(PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not)
+            )
+        {
             self.compound_pseudo_element = None;
         }
         let simple_selectors = self.parse_compound_simple_selectors(stream);
