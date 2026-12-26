@@ -332,6 +332,7 @@ impl TabAccess {
                     url: urls.into_iter().next(),
                     active: true,
                     muted: false,
+                    discarded_title: None,
                     source_tab: None,
                     opens_window: true,
                     placement: None,

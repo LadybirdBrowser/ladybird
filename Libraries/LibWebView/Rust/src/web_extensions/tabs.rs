@@ -23,6 +23,7 @@ use super::api::{self, MAX_ARGUMENTS_LENGTH};
 use super::cookies;
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
+use super::ui_text::sanitize_ui_text;
 use super::window_model::{Window, WindowState};
 use super::windows::{self, WINDOW_ID_CURRENT};
 
@@ -164,6 +165,7 @@ pub struct Tab<'a> {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub discarded: bool,
     pub auto_discardable: bool,
     pub mute_reason: Option<MuteReason<'a>>,
     pub camera: bool,
@@ -338,6 +340,8 @@ pub enum Action {
         active: bool,
         muted: bool,
         source_tab: Option<SourceTab>,
+        /// The title to show in place of loading the page until the tab is selected.
+        discarded_title: Option<String>,
         opens_window: bool,
         placement: Option<CreatedTabPlacement>,
     },
@@ -474,6 +478,7 @@ pub struct Changes {
     pub pinned: bool,
     pub audible: bool,
     pub muted: bool,
+    pub discarded: bool,
     pub auto_discardable: bool,
     pub opener: bool,
     pub sharing_state: bool,
@@ -844,6 +849,7 @@ impl TabAccess {
         object.insert("pinned".to_owned(), json!(tab.pinned));
         object.insert("audible".to_owned(), json!(tab.audible));
         object.insert("mutedInfo".to_owned(), tab.muted_info());
+        object.insert("discarded".to_owned(), json!(tab.discarded));
         object.insert("autoDiscardable".to_owned(), json!(tab.auto_discardable));
         object.insert("sharingState".to_owned(), tab.sharing_state());
         for (key, value) in SHARED_TAB_FLAGS {
@@ -893,6 +899,9 @@ impl TabAccess {
         }
         if changes.muted {
             change_info.insert("mutedInfo".to_owned(), tab.muted_info());
+        }
+        if changes.discarded {
+            change_info.insert("discarded".to_owned(), json!(tab.discarded));
         }
         if changes.auto_discardable {
             change_info.insert("autoDiscardable".to_owned(), json!(tab.auto_discardable));
@@ -1117,19 +1126,28 @@ impl TabAccess {
                 let pinned = optional_bool(object, "pinned")?.unwrap_or(false);
                 let discarded = optional_bool(object, "discarded")?.unwrap_or(false);
                 let title = optional_string(object, "title")?.filter(|title| !title.is_empty());
-                if discarded {
-                    if url.as_deref().is_none_or(|url| url.starts_with("about:")) {
+                let discarded_title = if discarded {
+                    let Some(url) = url.as_deref().filter(|url| !url.starts_with("about:")) else {
                         return Err(r#"Cannot create a discarded new tab or "about" urls."#.to_owned());
-                    }
+                    };
                     if active == Some(true) {
                         return Err("Active tabs cannot be created and discarded.".to_owned());
                     }
                     if pinned {
                         return Err("Pinned tabs cannot be created and discarded.".to_owned());
                     }
-                } else if title.is_some() {
-                    return Err("Title may only be set for discarded tabs.".to_owned());
-                }
+                    Some(
+                        title
+                            .map(|title| sanitize_ui_text(title, MAX_TITLE_LENGTH))
+                            .filter(|text| !text.is_empty())
+                            .unwrap_or_else(|| bounded_title(url).to_owned()),
+                    )
+                } else {
+                    if title.is_some() {
+                        return Err("Title may only be set for discarded tabs.".to_owned());
+                    }
+                    None
+                };
                 let opener = match object.get("openerTabId") {
                     None | Some(Value::Null) => None,
                     Some(id) => Some(find(tab_id_of(id)?)?),
@@ -1177,6 +1195,7 @@ impl TabAccess {
                     active: active.unwrap_or(!discarded),
                     muted: optional_bool(object, "muted")?.unwrap_or(false),
                     source_tab,
+                    discarded_title,
                     opens_window: false,
                     placement,
                 })
@@ -1436,7 +1455,14 @@ impl TabAccess {
             // FIXME: Unload the tabs once a tab that the browser unloaded keeps its ID, rather than being replaced by one
             //        that loads later as a new tab.
             ("discard", [ids]) => {
-                tab_ids_of(ids)?;
+                let ids = tab_ids_of(ids)?;
+                if !ids.is_empty()
+                    && ids
+                        .iter()
+                        .all(|id| tabs.iter().any(|tab| tab.id == *id && tab.discarded))
+                {
+                    return Ok(Action::Result("null".to_owned()));
+                }
                 Err("tabs.discard() is not supported".to_owned())
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/duplicate
@@ -1458,6 +1484,7 @@ impl TabAccess {
                     active: active.unwrap_or(true),
                     muted: tab.muted,
                     source_tab: Some(SourceTab::Related(tab.id)),
+                    discarded_title: None,
                     opens_window: false,
                     placement,
                 })
@@ -1592,6 +1619,7 @@ impl TabAccess {
         let pinned = optional_bool(query_info, "pinned")?;
         let audible = optional_bool(query_info, "audible")?;
         let muted = optional_bool(query_info, "muted")?;
+        let discarded = optional_bool(query_info, "discarded")?;
         let auto_discardable = optional_bool(query_info, "autoDiscardable")?;
         let opener_tab_id = query_id(query_info, "openerTabId")?;
         let stores = match query_info.get("cookieStoreId") {
@@ -1676,6 +1704,7 @@ impl TabAccess {
             .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
             .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
             .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
+            .filter(|tab| discarded.is_none_or(|value| tab.discarded == value))
             .filter(|tab| auto_discardable.is_none_or(|value| tab.auto_discardable == value))
             // A tab without an opener has no openerTabId, so even TAB_ID_NONE does not match it.
             .filter(|tab| {
@@ -1701,13 +1730,7 @@ impl TabAccess {
 }
 
 // These properties have the same value for every tab, both in Tab objects and in tabs.query().
-// FIXME: Tell extensions which tabs are discarded.
-const SHARED_TAB_FLAGS: [(&str, bool); 4] = [
-    ("attention", false),
-    ("discarded", false),
-    ("frozen", false),
-    ("hidden", false),
-];
+const SHARED_TAB_FLAGS: [(&str, bool); 3] = [("attention", false), ("frozen", false), ("hidden", false)];
 const UNASSIGNED_TAB_IDS: [&str; 2] = ["groupId", "splitViewId"];
 
 fn query_id(query: &Map<String, Value>, key: &str) -> Result<Option<i64>, String> {
@@ -2135,6 +2158,7 @@ mod tests {
                 active: false,
                 muted: false,
                 source_tab: Some(SourceTab::Related(2)),
+                discarded_title: None,
                 opens_window: false,
                 placement: None,
             })
@@ -2212,6 +2236,7 @@ mod tests {
                 active: true,
                 muted: false,
                 source_tab: None,
+                discarded_title: None,
                 opens_window: false,
                 placement: None,
             })
@@ -2223,6 +2248,7 @@ mod tests {
                 active: true,
                 muted: false,
                 source_tab: None,
+                discarded_title: None,
                 opens_window: false,
                 placement: None,
             })
@@ -2240,6 +2266,7 @@ mod tests {
                 active: false,
                 muted: false,
                 source_tab: None,
+                discarded_title: None,
                 opens_window: false,
                 placement: None,
             })
@@ -2473,6 +2500,7 @@ mod tests {
                 active: true,
                 muted: false,
                 source_tab: Some(source_tab),
+                discarded_title: None,
                 opens_window: false,
                 placement,
             })
