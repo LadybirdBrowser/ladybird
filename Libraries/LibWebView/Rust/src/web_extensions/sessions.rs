@@ -37,7 +37,12 @@ pub(super) struct Values {
 
 impl Values {
     pub(super) fn duplicate_tab(&mut self, source: u64, destination: u64) {
-        let Some(items) = self.items.get(&Target::Tab(source)) else {
+        // The UI can also duplicate a discarded tab, whose values it saved on unloading.
+        let Some(items) = self
+            .items
+            .get(&Target::Tab(source))
+            .or_else(|| self.items.get(&Target::ClosedTab(source)))
+        else {
             return;
         };
         // Do not partially copy an extension's values if the copy would put it over quota.

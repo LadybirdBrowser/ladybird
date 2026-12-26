@@ -21,6 +21,8 @@ closed tab: true
 after closing original: 456
 reopened: 123
 other extension after reopening: {"value":"other"}
+duplicate while saved: 123
+muted by same extension: true
 loaded again: 123
 after forgetting: 456
 closed window: true
