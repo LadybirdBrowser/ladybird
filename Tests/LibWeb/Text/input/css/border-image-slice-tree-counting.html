@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div>
+    <div></div>
+    <div id="target"></div>
+    <div></div>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const property of ["border-image-slice", "border-image"]) {
+            target.style.cssText = "";
+            target.style.setProperty(property, "sibling-index() 25% sibling-count() fill");
+            println(`${property}: ${target.style.borderImageSlice}`);
+            println(`computed: ${getComputedStyle(target).borderImageSlice}`);
+        }
+        target.parentElement.prepend(document.createElement("div"));
+        println(`after insertion: ${getComputedStyle(target).borderImageSlice}`);
+    });
+</script>
