@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const doctype = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "">';
+        const parser = new DOMParser();
+        for (const reference of ["&Tab;", "&NewLine;", "&#9;", "&#10;", "&nbsp;", "&amp;"]) {
+            const value = "a" + reference + "b";
+            const result = parser.parseFromString(
+                doctype + `<html xmlns="http://www.w3.org/1999/xhtml" title="${value}">${value}</html>`,
+                "application/xhtml+xml"
+            );
+            const root = result.documentElement;
+            println(reference + " " + JSON.stringify([root.getAttribute("title"), root.textContent]));
+        }
+    });
+</script>

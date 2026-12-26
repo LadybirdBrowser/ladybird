@@ -1,0 +1,6 @@
+&Tab; ["a b","a\tb"]
+&NewLine; ["a b","a\nb"]
+&#9; ["a\tb","a\tb"]
+&#10; ["a\nb","a\nb"]
+&nbsp; ["a b","a b"]
+&amp; ["a&b","a&b"]

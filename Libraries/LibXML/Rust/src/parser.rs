@@ -1167,7 +1167,13 @@ impl<'s, 'o> Parser<'s, 'o> {
             let mut text = Vec::new();
             if resolve(name, &mut text) {
                 match buffer {
-                    Some(buffer) => buffer.extend_from_slice(&text),
+                    // https://www.w3.org/TR/xml/#AVNormalize
+                    // For a white space character (#x20, #xD, #xA, #x9), append a space character (#x20) to the
+                    // normalized value.
+                    Some(buffer) => buffer.extend(
+                        text.into_iter()
+                            .map(|byte| if chars::is_space(byte) { b' ' } else { byte }),
+                    ),
                     None => {
                         let (offset, length) = self.arena_push(&text);
                         self.tape.push(kind::TEXT, offset, length);
