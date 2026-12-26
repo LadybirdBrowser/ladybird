@@ -2910,10 +2910,9 @@ fn evaluate_style_range(
 }
 
 fn has_comparison(values: &[ComponentValue]) -> bool {
-    values.iter().any(|value| match &value.kind {
-        ComponentKind::Token(_) => value.is_delim(b'<') || value.is_delim(b'>') || value.is_delim(b'='),
-        ComponentKind::Function { values, .. } | ComponentKind::SimpleBlock { values, .. } => has_comparison(values),
-    })
+    values
+        .iter()
+        .any(|value| value.is_delim(b'<') || value.is_delim(b'>') || value.is_delim(b'='))
 }
 
 fn validate_style_feature(tokens: &[ComponentValue]) -> bool {
