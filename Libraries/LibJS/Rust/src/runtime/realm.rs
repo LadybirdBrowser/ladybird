@@ -92,6 +92,7 @@ libgc_api::trace_fields!(unsafe Realm {
     global_object,
     global_environment,
     global_declarative_environment,
+    string_prototype,
     host_defined,
     array_iterator_next_watchpoint_set,
     array_iterator_return_watchpoint_set,
@@ -204,6 +205,7 @@ impl Realm {
             global_declarative_environment: RecordedCell::new(None),
             global_environment: RecordedCell::new(None),
             intrinsics: RecordedCell::new(None),
+            string_prototype: RecordedCell::new(None),
             host_defined: ForeignCellSlot::empty(),
             array_iterator_next_watchpoint_set: RecordedCell::new(None),
             array_iterator_return_watchpoint_set: RecordedCell::new(None),
@@ -426,7 +428,11 @@ impl Realm {
     }
 
     pub fn string_prototype(&self, vm: &Vm) -> Gc<Object> {
-        self.intrinsics().string_prototype(vm)
+        self.string_prototype.get().unwrap_or_else(|| {
+            let prototype = self.intrinsics().string_prototype(vm);
+            self.string_prototype.set(Some(prototype));
+            prototype
+        })
     }
 
     pub fn number_prototype(&self, vm: &Vm) -> Gc<Object> {

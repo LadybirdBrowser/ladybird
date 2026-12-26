@@ -21,6 +21,8 @@ pub struct Realm {
     pub global_declarative_environment: RecordedCell<Option<Gc<DeclarativeEnvironment>>>,
     pub global_environment: RecordedCell<Option<Gc<GlobalEnvironment>>>,
     pub intrinsics: RecordedCell<Option<Gc<Intrinsics>>>,
+    /// Cached from the intrinsics once something asks the realm for it.
+    pub string_prototype: RecordedCell<Option<Gc<Object>>>,
     /// [[HostDefined]]: a cell of the embedder, such as the settings object of a web realm.
     pub host_defined: ForeignCellSlot,
     /// Valid while %ArrayIteratorPrototype% has its original `next` (see `runtime::realm_watchpoints`).
