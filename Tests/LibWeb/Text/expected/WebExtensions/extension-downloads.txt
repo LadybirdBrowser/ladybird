@@ -36,6 +36,10 @@ positive terms: <token>-blob (1).txt
 negative term: <token>-blob.txt
 excluded by URL: <token>-data.txt
 bad terms: error: query is not a list of strings
+last match: <token>-blob (1).txt
+by filename: <token>-blob (1).txt, <token>-blob.txt, <token>-data.txt
+by size: <token>-blob (1).txt, <token>-blob.txt
+bad order: error: Invalid orderBy field size
 search with limit 0: 1
 erase: true
 onErased: true
