@@ -1,0 +1,21 @@
+While a transition of display keeps an element displayed over a style
+that says “display: none”, Ladybird keeps the styles of everything below
+the element, and restyles it as usual. The styles are cleared once the
+transition ends, so a @starting-style transition in there runs when the
+element is next shown, and not while it’s hiding.
+
+Chrome 159.0.8154.113 and WebKit 26.5 do the same in all 23 cases of the
+test, display-transition-keeps-descendants-styled.html. offsetParent,
+sizes and checkVisibility() answer as for a displayed element until the
+transition ends, and changes made meanwhile apply. A transition already
+running on a descendant goes on, and @starting-style isn’t applied again.
+
+Two cases outside the test differ from Chrome. First, Ladybird cancels
+the closing element’s own CSS animations as it gets “display: none”.
+WebKit does the same, and Chrome lets them run until the transition ends.
+
+Second, attaching a shadow root with a slot to the closing element’s
+parent ends the transition in Chrome, but not in Ladybird and WebKit.
+
+Firefox 162.0.2 runs no transition toward “display: none”, so the
+element is hidden at once.
