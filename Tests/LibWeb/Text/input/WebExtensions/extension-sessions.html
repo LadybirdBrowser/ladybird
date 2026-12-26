@@ -51,6 +51,9 @@
         }
         println(`none: ${JSON.stringify((await call("getRecentlyClosed", { maxResults: 0 })).result)}`);
         println(`too many: ${(await call("getRecentlyClosed", { maxResults: 26 })).error}`);
+        println(`unknown filter: ${(await call("getRecentlyClosed", { limit: 1 })).error}`);
+        println(`extra filter: ${(await call("getRecentlyClosed", {}, { maxResults: 1 })).error}`);
+        println(`extra restore id: ${(await call("restore", null, result[0].tab.sessionId)).error}`);
         println(`unknown id: ${(await call("restore", "1")).error}`);
         println(`empty id: ${(await call("restore", "")).error}`);
         println(`restore: ${(await call("restore", result[0].tab.sessionId)).error}`);
