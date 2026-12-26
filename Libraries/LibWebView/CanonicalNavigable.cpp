@@ -2376,11 +2376,13 @@ void CanonicalNavigable::cancel_uncommitted_navigation(CanonicalNavigation& navi
     end_navigation(navigation);
 }
 
-void CanonicalNavigable::did_cancel_navigation(Utf16String navigation_id)
+void CanonicalNavigable::did_cancel_navigation(Utf16String navigation_id, Optional<Utf16String> tracked_load_id)
 {
     auto navigation = navigation_with_id(navigation_id);
     auto canceled_uncommitted_navigation = navigation && !navigation->is_finalizing();
-    auto is_tracked_load = tracked_load_navigation_id() == navigation_id;
+    if (!tracked_load_id.has_value())
+        tracked_load_id = tracked_load_navigation_id();
+    auto is_tracked_load = tracked_load_id == navigation_id;
     if (canceled_uncommitted_navigation) {
         cancel_uncommitted_navigation(*navigation);
     } else if (is_tracked_load) {

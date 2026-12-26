@@ -412,6 +412,34 @@ TEST_CASE(renderer_javascript_url_initiator_origin_claims)
     outln("PASS: renderers cannot give a javascript: URL's document another type or precursor of its origin");
 }
 
+TEST_CASE(refused_javascript_url_result_ends_the_load)
+{
+    Test::HeadlessTestEnvironment environment { "TestRefusedJavaScriptURLResultEndsTheLoad"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto view = Test::create_view();
+    auto& traversable = view->traversable();
+    auto& stub = static_cast<WebContentClientStub&>(view->page().client());
+    auto active_entry = traversable.active_session_history_entry();
+    size_t loads_finished = 0;
+    view->on_load_finish = [&](auto const&) { ++loads_finished; };
+
+    auto other_origin = URL::Parser::basic_parse("https://other.example/"sv)->origin();
+    auto navigation = report_javascript_url_document(stub, view->page().id(), traversable,
+        javascript_url_history_entry(*view, other_origin, active_entry->identity()), new_renderer_id(*view), new_renderer_id(*view));
+    EXPECT(!navigation->history_entry);
+    EXPECT(!traversable.navigation_with_id(navigation->navigation_id));
+    EXPECT(!traversable.ongoing_navigation_id().has_value());
+    EXPECT(!view->is_loading());
+    wait_for_queued_history_steps(traversable);
+    EXPECT_EQ(loads_finished, 1u);
+    view->on_load_finish = nullptr;
+    EXPECT(traversable.active_session_history_entry() == active_entry);
+
+    auto next = report_javascript_url_document(stub, view->page().id(), traversable,
+        javascript_url_history_entry(*view, traversable.active_document().origin(), active_entry->identity()), new_renderer_id(*view), new_renderer_id(*view));
+    EXPECT(next->history_entry);
+}
+
 TEST_CASE(renderer_javascript_url_entry_to_replace_claims)
 {
     Test::HeadlessTestEnvironment environment { "TestRendererJavaScriptURLEntryToReplaceClaims"sv };
