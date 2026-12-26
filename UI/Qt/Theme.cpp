@@ -479,7 +479,6 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
     colors.field_edge = color("toolbar_field_border"sv, colors.field_edge);
     colors.separator = color("tab_background_separator"sv, colors.separator);
     colors.divider = color("toolbar_bottom_separator"sv, colors.divider);
-    colors.hover = color("button_background_hover"sv, colors.hover);
 
     colors.toolbar_text = readable(color("toolbar_text"sv, color("bookmark_text"sv, colors.text)), colors.toolbar);
     colors.tab_text = readable(color("tab_text"sv, colors.toolbar_text), colors.tab_selected);
@@ -490,6 +489,11 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
     if (contrast_ratio(colors.tab_background_text, colors.sidebar) < 4.5f)
         colors.tab_background = colors.strip;
     colors.icon = readable(color("icons"sv, colors.toolbar_text), colors.toolbar, 3.0f);
+    // The general hover fill is also drawn behind the URL and vertical tab titles.
+    // Only toolbar buttons should take the theme's button background.
+    auto button_hover = color("button_background_hover"sv, colors.hover);
+    if (contrast_ratio(colors.icon, ChromeStyle::over(button_hover, colors.toolbar)) >= 3.0f)
+        colors.toolbar_button_hover = button_hover;
     colors.disabled = readable(colors.disabled, colors.toolbar, 2.0f);
     colors.text = readable(color("toolbar_field_text"sv, colors.text), colors.field);
     colors.muted = readable(colors.muted, colors.field);

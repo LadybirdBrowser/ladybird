@@ -2453,13 +2453,16 @@ Optional<ControlFrameColors> control_frame_colors(QAbstractButton const& button,
     //     pointer is actually over the button.
     auto hovered = button.underMouse() && button.rect().contains(button.mapFromGlobal(QCursor::pos()));
 
-    if (frame_style == ControlFrameStyle::InteractionOnly) {
+    if (frame_style != ControlFrameStyle::ActiveTabOverlay) {
         // A frameless button can sit on the chrome or on a lighter tab, so its fills are translucent and deepen whatever
         // is below.
         if (pressed)
             return ControlFrameColors { Theme::panel().pressed, Qt::transparent };
-        if (hovered)
-            return ControlFrameColors { is_in_tab_strip_button_group(button) ? Theme::chrome(button.palette()).strip_hover : Theme::chrome(button.palette()).hover, Qt::transparent };
+        if (hovered) {
+            auto const& chrome = Theme::chrome(button);
+            auto hover = frame_style == ControlFrameStyle::ToolbarButton ? chrome.toolbar_button_hover : chrome.hover;
+            return ControlFrameColors { is_in_tab_strip_button_group(button) ? chrome.strip_hover : hover, Qt::transparent };
+        }
         return {};
     }
 

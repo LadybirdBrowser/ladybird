@@ -144,6 +144,7 @@ QString screenshot_viewer_style_sheet();
 
 enum class ControlFrameStyle {
     InteractionOnly,
+    ToolbarButton,
     ActiveTabOverlay,
 };
 struct ControlFrameColors {
