@@ -651,11 +651,15 @@ static Optional<double> collect_dimension_attribute(Vector<PresentationalHint>& 
         return {};
 
     double unclamped_value = 0;
-    auto parsed_value = HTML::parse_dimension_value(*attribute, unclamped_value);
+    bool has_asterisk_suffix = false;
+    auto parsed_value = HTML::parse_dimension_value(*attribute, unclamped_value, has_asterisk_suffix);
     if (!parsed_value)
         return {};
 
-    properties.append({ property_id, RustStyleValueHandle::retained(parsed_value->rust_style_value_data()) });
+    // INTEROP: Chromium and WebKit ignore a relative length like "2*" as a pixel size on img.
+    //          WebKit still uses the numeric part to compute the aspect ratio, as does Firefox.
+    if (!has_asterisk_suffix || !is<HTML::HTMLImageElement>(element))
+        properties.append({ property_id, RustStyleValueHandle::retained(parsed_value->rust_style_value_data()) });
     // NB: The ratio uses the parsed number, rather than the clamped layout dimension. Values beyond the numeric
     //     representation's range cannot form a finite ratio hint, but keep their ordinary dimension mapping.
     if (!parsed_value->is_length() || !__builtin_isfinite(unclamped_value))

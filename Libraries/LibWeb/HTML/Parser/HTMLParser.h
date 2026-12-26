@@ -93,7 +93,7 @@ public:
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
 // Also exposes the numeric value before layout clamping when parsing succeeds.
-RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View, double& unclamped_value);
+RefPtr<CSS::StyleValue const> parse_dimension_value(Utf16View, double& unclamped_value, bool& has_asterisk_suffix);
 Optional<Color> parse_legacy_color_value(Utf16View);
 
 }

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="width: 200px; height: 150px">
+    <img id="image" width="12*" src="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='30'/%3E">
+    <picture>
+        <source width="12*" srcset="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='40'%20height='30'/%3E">
+        <img id="picture">
+    </picture>
+    <video id="video" width="12*"></video>
+</div>
+<script>
+    asyncTest(done => {
+        window.addEventListener("load", () => {
+            const image = document.getElementById("image");
+            function printSize() {
+                const style = getComputedStyle(image);
+                println(`${image.getAttribute("width")} x ${image.getAttribute("height")} -> ${style.width} x ${style.height}`);
+            }
+            printSize();
+            image.height = 24;
+            printSize();
+            println(`Aspect ratio: ${getComputedStyle(image).aspectRatio}`);
+            image.removeAttribute("width");
+            image.setAttribute("height", " 12.5*");
+            printSize();
+            image.removeAttribute("height");
+            for (const width of ["12.*", "12*px", "12 *", "12px*", "12%*", "12"]) {
+                image.setAttribute("width", width);
+                printSize();
+            }
+            for (const id of ["picture", "video"])
+                println(`${id} width: ${getComputedStyle(document.getElementById(id)).width}`);
+            done();
+        });
+    });
+</script>
