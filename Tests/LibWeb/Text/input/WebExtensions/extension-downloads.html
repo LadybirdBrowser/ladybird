@@ -102,8 +102,14 @@
         println(`by URL, limit 0: ${await search({ filenameRegex, urlRegex: "^blob:", limit: 0 })}`);
         println(`by URL, no match: "${await search({ id: first, urlRegex: "^data:" })}"`);
         println(`invalid pattern: ${await search({ filenameRegex: "(" })}`);
+        println(`positive terms: ${await search({ query: [token, "BLOB:", "BLOB (1)"] })}`);
+        println(`negative term: ${await search({ query: [token, "-(1).txt", "blob"] })}`);
+        println(`excluded by URL: ${await search({ query: [token, "-BLOB:"] })}`);
+        println(`bad terms: ${await search({ query: [1] })}`);
         println(`search with limit 0: ${(await call(page, "search", { id: first, limit: 0 })).length}`);
-        println(`erase: ${JSON.stringify(await call(page, "erase", { id: first })) === JSON.stringify([first])}`);
+        const removed = await call(page, "erase", { query: [token, "blob", "-(1).txt"] });
+        println(`erase: ${JSON.stringify(removed) === JSON.stringify([first])}`);
+        if (!Array.isArray(removed) || !removed.includes(first)) return;
         const erased = await nextMessage(message => message.data.event === "onErased");
         println(`onErased: ${erased.data.argument === first}`);
         println(`search after erase: ${(await call(page, "search", { id: first })).length}`);

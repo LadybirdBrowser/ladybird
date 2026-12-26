@@ -32,6 +32,10 @@ by URL, limit 1: <token>-blob.txt
 by URL, limit 0: <token>-blob.txt, <token>-blob (1).txt
 by URL, no match: ""
 invalid pattern: error: Invalid filenameRegex
+positive terms: <token>-blob (1).txt
+negative term: <token>-blob.txt
+excluded by URL: <token>-data.txt
+bad terms: error: query is not a list of strings
 search with limit 0: 1
 erase: true
 onErased: true
