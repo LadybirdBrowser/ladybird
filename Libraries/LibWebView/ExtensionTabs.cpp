@@ -1724,31 +1724,39 @@ static ErrorOr<String> encode_tab_image(Gfx::Bitmap const& bitmap, Gfx::IntRect 
 // the image itself. The two can arrive in either order.
 struct PendingTabCapture : public RefCounted<PendingTabCapture>
     , public Weakable<PendingTabCapture> {
+    static RefPtr<PendingTabCapture> try_create(String const& extension_id)
+    {
+        auto& count = counts().ensure(extension_id);
+        if (count >= 4)
+            return {};
+        ++count;
+        return adopt_ref(*new PendingTabCapture(extension_id));
+    }
+
+    ~PendingTabCapture()
+    {
+        if (--counts().find(extension_id)->value == 0)
+            counts().remove(extension_id);
+    }
+
+    static constexpr auto timeout = AK::Duration::from_seconds(15);
+    String extension_id;
     IPC::ReplyScope request;
     Compositing::ScreenshotRequestId request_id { 0 };
-    NonnullRefPtr<Core::Timer> timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(15), {});
+    MonotonicTime deadline = MonotonicTime::now() + timeout;
+    NonnullRefPtr<Core::Timer> timer = Core::Timer::create_single_shot(timeout, {});
     Function<void(Optional<String>)> finish;
     Optional<Gfx::ShareableBitmap> frame;
     Optional<Gfx::IntRect> clip;
     Optional<u8> jpeg_quality;
     double scale { 1 };
 
-    // Keep ownership on the Hub's event loop. Only the bitmap and the encoding parameters
-    // go to the worker. A timeout can then release the call before the worker answers.
-    static auto& captures_being_encoded()
-    {
-        static NeverDestroyed<HashMap<Compositing::ScreenshotRequestId, NonnullRefPtr<PendingTabCapture>>> captures;
-        return *captures;
-    }
-
     void fail()
     {
         auto protect = NonnullRefPtr { *this };
-        timer->stop();
         request.close();
         Application::the().cancel_screenshot(request_id);
-        captures_being_encoded().remove(request_id);
-        finish({});
+        complete({});
     }
 
     void encode_if_ready()
@@ -1756,17 +1764,45 @@ struct PendingTabCapture : public RefCounted<PendingTabCapture>
         if (!frame.has_value() || !clip.has_value())
             return;
         captures_being_encoded().set(request_id, *this);
-        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, event_loop = Core::EventLoop::current_weak(), request_id = request_id] {
+        Threading::ThreadPool::the().submit([frame = frame.release_value(), clip = *clip, jpeg_quality = jpeg_quality, scale = scale, deadline = deadline, event_loop = Core::EventLoop::current_weak(), request_id = request_id] mutable {
             Optional<String> result;
-            if (auto encoded = encode_tab_image(*frame.bitmap(), clip, jpeg_quality, scale); !encoded.is_error())
-                result = encoded.release_value();
+            if (MonotonicTime::now() < deadline) {
+                if (auto encoded = encode_tab_image(*frame.bitmap(), clip, jpeg_quality, scale); !encoded.is_error())
+                    result = encoded.release_value();
+            }
+            frame = {};
             event_loop->deferred_invoke([request_id, result = move(result)] mutable {
-                if (auto capture = captures_being_encoded().take(request_id); capture.has_value()) {
-                    (*capture)->timer->stop();
-                    (*capture)->finish(move(result));
-                }
+                if (auto capture = captures_being_encoded().take(request_id); capture.has_value())
+                    (*capture)->complete(move(result));
             });
         });
+    }
+
+private:
+    explicit PendingTabCapture(String const& id)
+        : extension_id(id)
+    {
+    }
+
+    // Keep each bitmap charged to its extension even if the call times out or
+    // the extension reloads while the encoder still owns the bitmap.
+    static HashMap<String, size_t>& counts()
+    {
+        static NeverDestroyed<HashMap<String, size_t>> counts;
+        return *counts;
+    }
+
+    static HashMap<Compositing::ScreenshotRequestId, NonnullRefPtr<PendingTabCapture>>& captures_being_encoded()
+    {
+        static NeverDestroyed<HashMap<Compositing::ScreenshotRequestId, NonnullRefPtr<PendingTabCapture>>> captures;
+        return *captures;
+    }
+
+    void complete(Optional<String> result)
+    {
+        timer->stop();
+        if (auto callback = move(finish))
+            callback(move(result));
     }
 };
 
@@ -1784,19 +1820,13 @@ static void capture_tab(NonnullRefPtr<PendingCall> const& call, ViewImplementati
     }
 
     // Bound the number of framebuffers waiting for the compositor or the image encoder.
-    static NeverDestroyed<HashMap<u64, size_t>> pending;
-    auto& count = pending->ensure(call->extension->load_serial());
-    if (count >= 4) {
+    auto capture = PendingTabCapture::try_create(call->extension->id());
+    if (!capture) {
         call->respond("Too many pending tab captures"_string);
         return;
     }
-    ++count;
     auto document_id = tab.traversable().active_document().id();
-    auto capture = adopt_ref(*new PendingTabCapture);
     capture->finish = [call, tab = tab.make_weak_ptr(), document_id, visible_only](Optional<String> result) {
-        auto serial = call->extension->load_serial();
-        if (--pending->find(serial)->value == 0)
-            pending->remove(serial);
         // The tab, its document and the permissions may have changed while the frame was being encoded.
         if (!tab || !tab->has_traversable() || tab->traversable().active_document().id() != document_id
             || !call->extension->may_capture_tab(*tab, visible_only) || !result.has_value()) {
