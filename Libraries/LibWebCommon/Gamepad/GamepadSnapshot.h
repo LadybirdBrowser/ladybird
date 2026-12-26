@@ -11,7 +11,6 @@
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibGC/Forward.h>
-#include <LibIPC/Forward.h>
 #include <LibWebCommon/Export.h>
 
 namespace Web::Gamepad {
@@ -91,69 +90,7 @@ struct WEBCOMMON_API VirtualGamepad {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadInputDescriptor const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadInputDescriptor> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadDescription const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadDescription> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadState const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadState> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadDualRumbleEffect const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadDualRumbleEffect> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadTriggerRumbleEffect const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadTriggerRumbleEffect> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadConnectedEvent const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadConnectedEvent> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::GamepadDisconnectedEvent const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::GamepadDisconnectedEvent> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::ReceivedDualRumbleEffect const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::ReceivedDualRumbleEffect> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::ReceivedTriggerRumbleEffect const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::ReceivedTriggerRumbleEffect> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, Web::Gamepad::VirtualGamepad const&);
-
-template<>
-WEBCOMMON_API ErrorOr<Web::Gamepad::VirtualGamepad> decode(Decoder&);
-
-}
-
 GC_UNTRACED_CAPTURE(Web::Gamepad::GamepadDescription);
 GC_UNTRACED_CAPTURE(Web::Gamepad::GamepadState);
+
+#include <LibWebCommon/Gamepad/GamepadSnapshotCodecs.h>
