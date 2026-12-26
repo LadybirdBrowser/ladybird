@@ -1,0 +1,9 @@
+:-WEBKIT-ANY-LINK: true
+:-webkit-any-link(): false
+:-webkit-full-screen: true
+:-webkit-full-screen(): false
+:-webkit-fullscreen: false
+Not fullscreen: yes
+Without href: no
+With href: yes
+After removing href: no
