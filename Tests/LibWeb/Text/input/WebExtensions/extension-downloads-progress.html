@@ -38,7 +38,10 @@
         // A server that supplies a strong validator and accepts ranges lets the download resume.
         // Hold the body after the first chunk so that the extension has time to pause it.
         const pauseToken = uniqueID();
-        const text = "one chunk and another";
+        // Make this chunk larger than a single read. A burst ending between progress
+        // notifications must still be visible to search() while we hold the rest.
+        const firstChunk = "a".repeat(512 * 1024);
+        const text = firstChunk + " and another";
         const resumableURL = await server.createEcho("GET", `/resumable-${token}`, {
             status: 200,
             headers: {
@@ -50,7 +53,7 @@
             body: text,
         });
         const resumable = await call("download", {
-            url: `${resumableURL}?chunks=9&chunk_unblock_tokens=${pauseToken}`,
+            url: `${resumableURL}?chunks=${firstChunk.length}&chunk_unblock_tokens=${pauseToken}`,
             filename: `${token}-resumable.txt`,
         });
         const changed = key =>
@@ -58,11 +61,14 @@
         const headers = (await changed("totalBytes")).argument;
         println(`MIME from HTTP: "${headers.mime?.previous}" -> "${headers.mime?.current}"`);
         // bytesReceived is available in search results but does not produce change events.
+        let received;
         for (let i = 0; i < 100; ++i) {
             const [item] = await call("search", { id: resumable });
-            if (item.bytesReceived > 0) break;
+            received = item.bytesReceived;
+            if (received === firstChunk.length) break;
             await timeout(20);
         }
+        println(`received before pause: ${received}`);
         println(`extra pause argument: ${await call("pause", resumable, {})}`);
         println(`still running: ${!(await call("search", { id: resumable }))[0].paused}`);
         const pause = await call("pause", resumable);
