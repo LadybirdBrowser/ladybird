@@ -217,15 +217,17 @@ void NodeWithStyle::apply_style(CSS::InstalledStyle style, StyleImages images)
     auto const* element = as_if<DOM::Element>(dom_node());
     did_update_style_record(element);
     release_pinned_style_record();
-    set_flag(RustFFI::NodeFlag::HasAnimatedOpacityOrTransform, false);
-    // NB: The viewport propagation derives the new style of a source again first, so the relayout the reinherit
-    //     below decides compares it with the derived style it replaces, and not with the record the source publishes.
-    if (!installed_by_render_state && element && element->is_viewport_propagation_source())
-        RustFFI::render_state_propagate_root_styles_to_viewport(document_host());
-    // A style change can introduce the properties that make a node carry replaced-content facts,
-    // such as size containment arriving on a kept layout node.
-    if (!installed_by_render_state)
+    if (!installed_by_render_state) {
+        set_flag(RustFFI::NodeFlag::HasAnimatedOpacityOrTransform, false);
+        // NB: The viewport propagation derives the new style of a source again first, so the relayout the reinherit
+        //     below decides compares it with the derived style it replaces, and not with the record the source
+        //     publishes.
+        if (element && element->is_viewport_propagation_source())
+            RustFFI::render_state_propagate_root_styles_to_viewport(document_host());
+        // A style change can introduce the properties that make a node carry replaced-content facts,
+        // such as size containment arriving on a kept layout node.
         RustFFI::render_state_reinherit_anonymous_descendants(document_host(), slot_id(this), display().is_table_inside());
+    }
     // Viewport propagation and anonymous box inheritance can give the box a different record.
     if (images == StyleImages::Unchanged && !changes_published_record && !m_has_layout_derived_style && (!element || !element->is_viewport_propagation_source()))
         Painting::push_paint_facts_after_style_attach(*this);
