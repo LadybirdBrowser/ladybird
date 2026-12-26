@@ -2102,8 +2102,8 @@ impl Internals {
             "bookmarks-set",
             "bookmarks-change",
             "sessions-close",
-            "sessions-keep-tab",
-            "sessions-release-tab",
+            "sessions-keep-values",
+            "sessions-release-values",
         ]
         .iter()
         .any(|known| action == *known)

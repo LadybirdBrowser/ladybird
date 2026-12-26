@@ -255,8 +255,8 @@ endpoint HubServer
     history_page_visited(WebView::ExtensionHistoryPage page) =|
     history_pages_removed(bool all_history, Vector<String> urls) =|
     closed_tabs_changed() =|
-    extension_keep_tab_values(u64 source) =|
-    extension_release_tab_values(u64 source, Optional<u64> destination) =|
+    extension_keep_session_values(u64 source, bool is_window) =|
+    extension_release_session_values(u64 source, bool is_window, Optional<u64> destination) =|
     update_settings(u64 change_id, ByteString changes_json) =|
     set_private_force_dark_for_host(String host, Optional<bool> enabled) =|
     destroy_view(u64 view_id) =|

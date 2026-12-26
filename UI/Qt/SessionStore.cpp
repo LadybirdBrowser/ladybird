@@ -2065,6 +2065,7 @@ void SessionStore::append_closed_window_unit(PendingWindowClose const& pending)
         .origin = ClosedSessionUnit::Origin::CloseAction,
         .tabs = {},
         .geometry = pending.geometry,
+        .extension_values = pending.extension_values,
     };
     for (auto const& member : pending.members) {
         size_t mirror_step_index = member.tab.current_used_step_index;
@@ -2322,6 +2323,7 @@ ErrorOr<void> SessionStore::window_closing(WindowClosing closing)
             .restore_at_launch = restore_at_launch,
             .activation_sequence = window->activation_sequence,
             .geometry = window->geometry,
+            .extension_values = closing.extension_values,
         };
         for (auto member_id : window->tabs) {
             if (auto const* tab = m_transient_storage.find_tab(member_id))
@@ -2332,7 +2334,7 @@ ErrorOr<void> SessionStore::window_closing(WindowClosing closing)
                     .closed_at = closed_at,
                     .source_tab_index = {},
                     .discard = false,
-                    .extension_values = closing.extension_values.get(member_id).value_or(nullptr),
+                    .extension_values = closing.tab_extension_values.get(member_id).value_or(nullptr),
                 });
         }
         return close;
@@ -2520,6 +2522,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
         .source_tab_index = unit->source_tab_index,
         .origin = unit->origin,
         .geometry = unit->geometry,
+        .extension_values = unit->extension_values,
     };
 
     if (m_persisted_storage.has_value()) {
@@ -2528,7 +2531,7 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_closed_unit(SessionWindo
             m_units_being_reopened.set(unit_id, unit->closed_time);
 
         // Reading the saved rows can skip corrupt tabs. Match by ID, not position.
-        HashMap<SessionTabId, RefPtr<SavedTabValues>> values;
+        HashMap<SessionTabId, RefPtr<SavedSessionValues>> values;
         for (auto const& tab : unit->tabs) {
             if (tab.extension_values)
                 values.set(tab.tab_id, tab.extension_values);

@@ -670,6 +670,15 @@ impl WindowModel {
         }
     }
 
+    /// The UI can restore an empty window's session values before it adds the first tab.
+    /// The window already has its ID then, though an extension has not seen it yet.
+    pub(super) fn reported_window_id(&self, key: u64) -> Option<u64> {
+        self.ui_windows
+            .iter()
+            .find(|window| window.report.key == key)
+            .map(|window| window.id)
+    }
+
     pub fn window_with_key(&self, key: u64) -> Option<&Window> {
         self.derived.windows.iter().find(|window| window.key == Some(key))
     }

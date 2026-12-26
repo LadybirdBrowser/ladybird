@@ -1972,6 +1972,8 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
     if ((unit.was_window && reopen_closed_window == ReopenClosedWindow::InNewWindow) || !window) {
         auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
         window = &new_window({}, configuration, BrowserWindow::IsPopupWindow::No, is_private);
+        if (unit.extension_values)
+            window->restore_extension_values(*unit.extension_values);
     }
 
     Optional<int> next_insertion_index;
