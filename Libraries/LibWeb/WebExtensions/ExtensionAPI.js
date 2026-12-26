@@ -81,6 +81,7 @@
     const WeakSetPrototypeAdd = WeakSet.prototype.add;
     const WeakSetPrototypeHas = WeakSet.prototype.has;
     const consoleError = console.error;
+    const structuredCloneFunction = globalObject.structuredClone;
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
     const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
@@ -705,6 +706,12 @@
     for (let i = 0; i < webNavigationEventNames.length; ++i)
         webNavigationEvents[webNavigationEventNames[i]] = makeWebNavigationEvent(webNavigationEventNames[i]);
 
+    // The Hub groups webNavigation and webRequest listeners that receive the same details. Each gets
+    // an independent copy, including the bytes of a request body. A single listener needs no copy.
+    function detailsForListener(details, index, ids) {
+        return index + 1 === ids.length ? details : call(structuredCloneFunction, globalObject, details);
+    }
+
     // Calls each listener with the ID, of those that see the event, with its details. The listeners whose URL filters
     // have regular expressions see it if they match one of the strings.
     function dispatchWebNavigationEvent(ids, details, idsWithRegExps, strings) {
@@ -730,7 +737,7 @@
             const listener = call(MapPrototypeGet, webNavigationListeners, idsToCall[i]);
             if (listener === undefined) continue;
             try {
-                call(listener, undefined, details);
+                call(listener, undefined, detailsForListener(details, i, idsToCall));
             } catch (exception) {
                 report(exception);
             }
@@ -838,19 +845,20 @@
             if (listener === undefined) continue;
             let response;
             try {
+                const request = detailsForListener(details, i, ids);
                 if (call(MapPrototypeHas, asyncBlockingListenerIds, ids[i])) {
                     // NB: What the listener returns is not its answer, as in other browsers. An exception after the
                     //     listener answered keeps the answer.
                     response = new PromiseConstructor(resolve => {
                         try {
-                            call(listener, undefined, details, value => resolve(value));
+                            call(listener, undefined, request, value => resolve(value));
                         } catch (exception) {
                             report(exception);
                             resolve(undefined);
                         }
                     });
                 } else {
-                    response = call(listener, undefined, details);
+                    response = call(listener, undefined, request);
                 }
             } catch (exception) {
                 report(exception);
