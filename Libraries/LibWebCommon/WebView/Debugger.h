@@ -11,8 +11,6 @@
 #include <AK/Types.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
-#include <LibIPC/Forward.h>
-#include <LibWebCommon/Export.h>
 #include <LibWebCommon/HTML/Scripting/ScriptRegistryTypes.h>
 
 namespace WebView {
@@ -229,90 +227,4 @@ struct DebuggerPause {
 
 }
 
-namespace IPC {
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerConfiguration const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerConfiguration> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerValue const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerValue> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerBinding const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerBinding> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerProperty const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerProperty> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerObjectProperties const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerObjectProperties> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerEvaluationResult const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerEvaluationResult> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerEnvironment const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerEnvironment> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerBreakpointLocation const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerBreakpointLocation> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerBreakpointOptions const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerBreakpointOptions> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerSourcePosition const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerSourcePosition> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerBlackboxRange const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerBlackboxRange> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerLocation const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerLocation> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerFrame const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerFrame> decode(Decoder&);
-
-template<>
-WEBCOMMON_API ErrorOr<void> encode(Encoder&, WebView::DebuggerPause const&);
-
-template<>
-WEBCOMMON_API ErrorOr<WebView::DebuggerPause> decode(Decoder&);
-
-}
+#include <LibWebCommon/WebView/DebuggerCodecs.h>

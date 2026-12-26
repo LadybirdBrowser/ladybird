@@ -1,0 +1,113 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/WebView/Debugger.h>
+
+[ExistingCpp]
+struct WebView::DebuggerConfiguration {
+    bool ignore_caught_exceptions;
+    bool pause_on_exceptions;
+    bool should_pause_on_debugger_statement;
+    bool skip_breakpoints;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerValue {
+    WebView::DebuggerValueType type;
+    bool boolean_value;
+    double number_value;
+    Utf16String text;
+    u64 object_id;
+    String object_class;
+    JsonValue grip_fields;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerBinding {
+    Utf16String name;
+    WebView::DebuggerValue value;
+    bool writable;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerProperty {
+    Utf16String name;
+    Optional<WebView::DebuggerValue> value;
+    Optional<WebView::DebuggerValue> getter;
+    Optional<WebView::DebuggerValue> setter;
+    bool writable;
+    bool enumerable;
+    bool configurable;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerObjectProperties {
+    Optional<WebView::DebuggerValue> prototype;
+    Vector<WebView::DebuggerProperty> properties;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerEvaluationResult {
+    WebView::DebuggerValue value;
+    bool is_throw;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerEnvironment {
+    u64 id;
+    WebView::DebuggerEnvironmentType type;
+    Optional<u64> parent_id;
+    Optional<Utf16String> function_name;
+    Optional<WebView::DebuggerValue> object;
+    Vector<WebView::DebuggerBinding> bindings;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerBreakpointLocation {
+    Optional<Web::HTML::ScriptRegistryIdentifier> source_id;
+    Utf16String filename;
+    u32 line;
+    Optional<u32> column;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerBreakpointOptions {
+    Optional<Utf16String> condition;
+    Optional<Utf16String> log_value;
+    bool show_stacktrace;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerSourcePosition {
+    u32 line;
+    u32 column;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerBlackboxRange {
+    WebView::DebuggerSourcePosition start;
+    WebView::DebuggerSourcePosition end;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerLocation {
+    Web::HTML::ScriptRegistryDescription source;
+    u32 line;
+    u32 column;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerFrame {
+    u64 id;
+    Utf16String display_name;
+    WebView::DebuggerLocation location;
+    WebView::DebuggerValue this_value;
+    Vector<WebView::DebuggerValue> arguments;
+}
+
+[ExistingCpp]
+struct WebView::DebuggerPause {
+    WebView::DebuggerPauseReason reason;
+    Optional<Utf16String> reason_message;
+    Optional<WebView::DebuggerValue> exception;
+    Vector<WebView::DebuggerFrame> frames;
+}
