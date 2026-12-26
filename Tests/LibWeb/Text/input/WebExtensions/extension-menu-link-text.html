@@ -1,0 +1,39 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<style>
+    a { display: block; width: 200px; height: 30px; }
+</style>
+<a href="https://a.example/text" title="Ignored"> A <span>nested</span> <span hidden>hidden</span>label </a>
+<a href="https://a.example/image"><img width="24" height="24" alt="Image label" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24'%3E%3Crect width='24' height='24'/%3E%3C/svg%3E"></a>
+<a href="https://a.example/title" title="Title">  </a>
+<a href="https://a.example/empty"></a>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
+        const { nextMessage } = messageQueue();
+        try {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/menus-page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            for (const command of ["create", "watch"]) {
+                iframe.contentWindow.postMessage({ command }, "*");
+                await nextMessage(message => message.command === command);
+            }
+            await document.querySelector("img").decode();
+            for (const link of document.links) {
+                const { left, top } = link.getBoundingClientRect();
+                internals.click(left + 3, top + 5, 1, internals.BUTTON_RIGHT);
+                const { shown } = await nextMessage(message => message.shown);
+                const menu = JSON.parse(await internals.extensionMenuItemsForTesting(""));
+                const item = menu.find(item => item.extension === id && item.title.startsWith("Open"));
+                await internals.extensionMenuItemClickForTesting(item.id);
+                const { clicked } = await nextMessage(message => message.clicked);
+                println(`${link.pathname}: ${shown.linkText}, ${clicked.linkText}`);
+            }
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

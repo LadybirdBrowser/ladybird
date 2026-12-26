@@ -1,0 +1,4 @@
+/text: A nested label, A nested label
+/image: Image label, Image label
+/title: Title, Title
+/empty: https://a.example/empty, https://a.example/empty
