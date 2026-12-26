@@ -69,6 +69,24 @@
             await call("clear", "status");
             await event("onClosed");
 
+            const withIcon = { ...options, iconUrl: "test.svg" };
+            await call("create", "icon", withIcon);
+            await event("onShown");
+            const [withImage] = await call("shown");
+            println(`SVG: ${withImage.hasIcon}, ${withImage.iconWidth}x${withImage.iconHeight}`);
+            await call("update", "icon", { title: "Keep it" });
+            await event("onShown");
+            println(`icon retained: ${(await call("shown"))[0].hasIcon}, ${(await call("getAll")).icon.iconUrl}`);
+            await call("update", "icon", { iconUrl: "missing.svg" });
+            await event("onShown");
+            const [fallback] = await call("shown");
+            println(`missing icon: ${fallback.hasIcon}, ${fallback.title}`);
+            await call("clear", "icon");
+            await event("onClosed");
+            println(`cleared while loading: ${await call("createAndClear", withIcon)}`);
+            await event("onShown");
+            await event("onClosed");
+
             await call("hold");
             await call("create", "unavailable", options);
             await call("fail");

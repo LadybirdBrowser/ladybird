@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Hex.h>
 #include <AK/JsonArray.h>
 #include <AK/Random.h>
 #include <LibURL/Parser.h>
@@ -121,9 +122,31 @@ void NotificationManager::show(WebContentPage& page, u64 page_notification_id, W
     });
 }
 
+// ExtensionAPI.js sends the same scaled RGBA image as for action.setIcon().
+static RefPtr<Gfx::Bitmap const> notification_icon(JsonObject const& request)
+{
+    auto image = request.get_object("image"sv);
+    if (!image.has_value())
+        return {};
+    auto width = image->get_i32("width"sv).value_or(0);
+    auto height = image->get_i32("height"sv).value_or(0);
+    auto hex = image->get_string("data"sv);
+    if (width <= 0 || height <= 0 || width > NotificationManager::icon_maximum_side || height > NotificationManager::icon_maximum_side)
+        return {};
+    if (!hex.has_value() || hex->byte_count() != static_cast<size_t>(width * height) * 8)
+        return {};
+    auto pixels = decode_hex(*hex);
+    if (pixels.is_error())
+        return {};
+    return MUST(Gfx::Bitmap::create_with_raw_data(Gfx::BitmapFormat::RGBA8888, Gfx::AlphaType::Unpremultiplied, pixels.value().bytes(), { width, height }));
+}
+
 void NotificationManager::ExtensionRecord::apply(JsonObject const& request)
 {
-    request.get_object("options"sv)->for_each_member([&](String const& key, JsonValue const& value) {
+    auto const& changes = *request.get_object("options"sv);
+    if (changes.has_string("iconUrl"sv))
+        icon = notification_icon(request);
+    changes.for_each_member([&](String const& key, JsonValue const& value) {
         if (!value.is_null())
             options.set(key, value);
     });
@@ -200,10 +223,11 @@ void NotificationManager::handle_extension_request(Extension const& extension, W
             close_extension_notification(*oldest);
     }
 
-    auto record = updating ? m_extension_notifications.take(*replaces).release_value() : ExtensionRecord { extension, move(id), {}, {} };
+    auto record = updating ? m_extension_notifications.take(*replaces).release_value() : ExtensionRecord { extension, move(id), {}, {}, nullptr };
     record.apply(request);
     record.data.renotify = !updating;
     auto data = record.data;
+    auto icon = record.icon;
     auto platform_id = m_next_id++;
     m_extension_notifications.set(platform_id, move(record));
     backend().show(PlatformNotification {
@@ -212,7 +236,7 @@ void NotificationManager::handle_extension_request(Extension const& extension, W
         .replaces = replaces,
         .data = move(data),
         .attribution = MUST(String::formatted("Extension: {}", extension.name())),
-        .icon = nullptr,
+        .icon = move(icon),
     });
 }
 

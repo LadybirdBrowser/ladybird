@@ -241,6 +241,7 @@
     const onNotificationShown = makeEvent();
     const onNotificationClicked = makeEvent();
     const onNotificationClosed = makeEvent();
+    let pendingNotification = null;
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
@@ -2704,12 +2705,11 @@
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
         if (hasPermission("notifications")) {
-            const notification = hubFunctions("notifications");
             api.notifications = {
-                create: notification("create", args => (args.length === 1 ? [null, args[0]] : args)),
-                update: notification("update", args => args),
-                clear: notification("clear", args => args),
-                getAll: notification("getAll", atMostArguments("notifications.getAll", 0)),
+                create: notificationFunction("create", 2, args => (args.length === 1 ? [null, args[0]] : args)),
+                update: notificationFunction("update", 2),
+                clear: notificationFunction("clear", 1),
+                getAll: notificationFunction("getAll", 0),
                 onClicked: onNotificationClicked.event,
                 onButtonClicked: makeEvent().event,
                 onClosed: onNotificationClosed.event,
@@ -3439,6 +3439,36 @@
         let hex = "";
         for (let i = 0; i < data.length; ++i) hex += HEX_BYTES[data[i]];
         return { width, height, data: hex };
+    }
+
+    // A clear() or update() can immediately follow a create() whose icon is still loading. Send the
+    // calls of both namespaces in order, even when one fails. Take the arguments at the time of the call.
+    function notificationFunction(method, count, normalize) {
+        const check = atMostArguments(`notifications.${method}`, count, normalize);
+        return promiseFunction(takesCallbacks, args => {
+            const result = sendNotification(method, check(args));
+            pendingNotification = call(PromisePrototypeThen, result, nothing, nothing);
+            return result;
+        });
+    }
+
+    async function sendNotification(method, args) {
+        const requestArgs = JSONParse(serialize(args, true));
+        if (pendingNotification !== null) await pendingNotification;
+        if (method === "create" || method === "update") {
+            const icon = requestArgs[1]?.iconUrl;
+            let image = null;
+            if (typeof icon === "string" && icon !== "") {
+                try {
+                    const path = new URLConstructor(icon, bootstrap.baseURL).href;
+                    image = await iconImageForHub(path, true);
+                } catch {
+                    // Show the notification without an icon if the extension file cannot be loaded.
+                }
+            }
+            requestArgs[2] = image;
+        }
+        return request("notifications", method, requestArgs);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/setIcon
