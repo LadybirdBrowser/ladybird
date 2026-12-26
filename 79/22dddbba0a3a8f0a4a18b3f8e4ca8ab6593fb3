@@ -1,0 +1,19 @@
+When Ladybird looks up a role for an accessible-name computation, it
+decides if a region, form, section, or aside has a name from its
+aria-labelledby, aria-label, and title attributes alone. Blink always
+decides that way, in AXObject::IsNameFromAuthorAttribute(), which
+AXObject::DetermineAriaRole() calls for a region or form role. So does
+WebKit, in hasAccNameAttribute(), which its AccessibilityNodeObject::
+determineAriaRoleAttribute() calls. So, neither of those two engines
+computes a name to find a role.
+
+Outside a name computation, Ladybird computes the name, so a region that
+an empty element labels isn’t a region. Gecko does the same, with
+Accessible::NameIsEmpty() in HTMLSectionAccessible::NativeRole() and
+HTMLAsideAccessible::NativeRole(). WebKit also ignores an empty label,
+since it checks the text content of the elements that aria-labelledby
+refers to. But Blink takes any element that aria-labelledby refers to as
+a name, even an empty one.
+
+The roles and names of 51 elements were compared in Chrome 159 and in
+Firefox 162. The WebKit behavior is from reading its source.
