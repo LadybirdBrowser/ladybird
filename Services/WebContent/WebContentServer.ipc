@@ -253,7 +253,7 @@ endpoint WebContentServer routed by Web::PageId page_id
 
     // Has the compositor take the screenshot the Browser asked it for.
     take_document_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, bool from_the_viewport) =|
-    take_tab_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::HTML::CrossProcessId document_id) =|
+    take_tab_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::HTML::CrossProcessId document_id, Optional<Gfx::IntRect> rect) => async (Optional<Gfx::IntRect> clip)
     take_dom_node_screenshot(Web::PageId page_id, Compositing::ScreenshotRequestId request_id, Web::UniqueNodeID node_id) =|
     // The Browser has the screenshot, or no longer wants it, so a compositor that replaces a lost one isn't told of it.
     screenshot_finished(Web::PageId page_id, Compositing::ScreenshotRequestId request_id) =|

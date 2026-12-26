@@ -25,8 +25,9 @@ async function describe(dataURL, width, height) {
     const canvas = document.createElement("canvas");
     const context = canvas.getContext("2d");
     context.drawImage(image, 0, 0);
-    const [r, g, b] = context.getImageData(12, 12, 1, 1).data;
-    const color = r > 240 && g < 15 && b < 15 ? "red" : b > 240 && r < 15 && g < 15 ? "blue" : "other";
+    const [r, g, b, a] = context.getImageData(12, 12, 1, 1).data;
+    const color =
+        a === 0 ? "transparent" : r > 240 && g < 15 && b < 15 ? "red" : b > 240 && r < 15 && g < 15 ? "blue" : "other";
     const format = dataURL.split(";")[0];
     const size = image.naturalWidth === width && image.naturalHeight === height;
     return `${format}, size: ${size}, color: ${color}`;
@@ -57,6 +58,22 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         const permissions = { origins: ["<all_urls>"] };
         lines.push(`granted: ${await click(() => browser.permissions.request(permissions))}`);
         lines.push(`named tab: ${await describe(await named(tab.id), width, height)}`);
+
+        // The default capture starts at the scroll position. A rectangle is relative to the document.
+        const rect = { x: 55, y: 25, width: 93, height: 89 };
+        const top = await named(tab.id, { rect, scale: 1 });
+        lines.push(`document: ${await describe(top, 93, 89)}`);
+        const crop = await visible({ rect: { ...rect, y: 730 }, scale: 0.5 });
+        lines.push(`half-size crop: ${await describe(crop, 46, 44)}`);
+        const zoom = await named({ rect: { ...rect, x: 55.5 }, scale: 2 });
+        lines.push(`enlarged crop: ${await describe(zoom, 188, 178)}`);
+        const edge = await named(tab.id, { rect: { ...rect, x: -20 } });
+        lines.push(`outside document: ${await describe(edge, 93, 89)}`);
+        lines.push(`missing height: ${await rejected(() => named(tab.id, { rect: { x: 0, y: 0, width: 10 } }))}`);
+        lines.push(`empty crop: ${await rejected(() => visible({ rect: { ...rect, width: 0 } }))}`);
+        lines.push(`oversized crop: ${await rejected(() => visible({ rect: { ...rect, width: 100000 } }))}`);
+        lines.push(`invalid scale: ${await rejected(() => visible({ scale: "2" }))}`);
+        lines.push(`excessive scale: ${await rejected(() => visible({ scale: 1e9 }))}`);
         const open = async url => {
             const loaded = new Promise(resolve => {
                 const listener = (id, info, tab) => {
@@ -75,8 +92,12 @@ addEventListener("message", async ({ data: { width, height, otherURL } }) => {
         await tabs.remove(preview.id);
         other = null;
         const { width: otherWidth, height: otherHeight } = await open(otherURL);
-        const otherImage = await named(other.id, { format: "jpeg", quality: 25 });
-        lines.push(`other tab: ${await describe(otherImage, otherWidth, otherHeight)}`);
+        const otherImage = await named(other.id, {
+            format: browser.extensionTypes.ImageFormat.JPEG,
+            quality: 75,
+            scale: 0.5,
+        });
+        lines.push(`other tab: ${await describe(otherImage, Math.floor(otherWidth / 2), Math.floor(otherHeight / 2))}`);
         lines.push(`removed: ${await browser.permissions.remove(permissions)}`);
         lines.push(`after removal: ${await rejected(() => named(other.id))}`);
     } catch (error) {

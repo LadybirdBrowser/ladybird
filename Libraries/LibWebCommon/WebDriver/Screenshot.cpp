@@ -133,22 +133,10 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>, Error> render_document_to_a_canvas(Gf
 {
     // 14. Complete implementation specific steps equivalent to painting the region of document's framebuffer specified by
     //     source rectangle on the region of canvas context's output bitmap specified by destination rectangle.
-    // NB: The source rectangle is the framebuffer, and its pixels are scaled by picking the nearest one.
-    if (framebuffer.size() == canvas_size)
-        return NonnullRefPtr { const_cast<Gfx::Bitmap&>(framebuffer) };
-
-    auto canvas_or_error = Gfx::Bitmap::create(framebuffer.format(), framebuffer.alpha_type(), canvas_size);
-    if (canvas_or_error.is_error())
+    auto canvas = scale_screenshot(framebuffer, canvas_size);
+    if (canvas.is_error())
         return unable_to_capture_screen("Unable to scale the screenshot"sv);
-    auto canvas = canvas_or_error.release_value();
-    for (int y = 0; y < canvas_size.height(); y++) {
-        auto source_y = min(framebuffer.height() - 1, static_cast<int>((static_cast<double>(y) + 0.5) * framebuffer.height() / canvas_size.height()));
-        for (int x = 0; x < canvas_size.width(); x++) {
-            auto source_x = min(framebuffer.width() - 1, static_cast<int>((static_cast<double>(x) + 0.5) * framebuffer.width() / canvas_size.width()));
-            canvas->set_pixel(x, y, framebuffer.get_pixel(source_x, source_y));
-        }
-    }
-    return canvas;
+    return canvas.release_value();
 }
 
 // https://w3c.github.io/webdriver-bidi/#encode-a-canvas-as-base64
