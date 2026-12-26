@@ -46,6 +46,22 @@ void WebDriverBrowserConnection::close_session()
     Core::EventLoop::current().quit(0);
 }
 
+// Reacquire the view after prompt handling and make sure it has a page before arming
+// a navigation wait. A discarded tab may fail to start a new WebContent process.
+static Optional<ViewImplementation&> view_for_navigation(u64 view_id, IPC::Reply<Web::WebDriver::Response> const& reply)
+{
+    auto view = ViewImplementation::find_view_by_id(view_id);
+    if (!view.has_value()) {
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        return {};
+    }
+    if (!view->restore_discarded_page()) {
+        reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Could not restore the discarded tab"sv));
+        return {};
+    }
+    return view;
+}
+
 // 10.1 Navigate To, https://w3c.github.io/webdriver/#navigate-to
 void WebDriverBrowserConnection::navigate_to(String window_handle, URL::URL url, IPC::Reply<Web::WebDriver::Response> reply)
 {
@@ -63,11 +79,9 @@ void WebDriverBrowserConnection::navigate_to(String window_handle, URL::URL url,
             return;
         }
 
-        auto view = ViewImplementation::find_view_by_id(view_id);
-        if (!view.has_value()) {
-            reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        auto view = view_for_navigation(view_id, reply);
+        if (!view.has_value())
             return;
-        }
 
         // 5. Let current URL be the current top-level browsing context’s active document’s URL.
         // NB: The URL replica is ordered after every navigation report WebContent sent before it
@@ -111,11 +125,9 @@ void WebDriverBrowserConnection::refresh(String window_handle, IPC::Reply<Web::W
             return;
         }
 
-        auto view = ViewImplementation::find_view_by_id(view_id);
-        if (!view.has_value()) {
-            reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        auto view = view_for_navigation(view_id, reply);
+        if (!view.has_value())
             return;
-        }
 
         // 3. Initiate an overridden reload of the current top-level browsing context’s active document.
         view->did_start_webdriver_navigation();
@@ -150,11 +162,9 @@ void WebDriverBrowserConnection::load_url(String window_handle, URL::URL url, IP
     }
 
     Core::deferred_invoke([reply = move(reply), view_id = view->view_id(), url = move(url)]() {
-        auto view = ViewImplementation::find_view_by_id(view_id);
-        if (!view.has_value()) {
-            reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+        auto view = view_for_navigation(view_id, reply);
+        if (!view.has_value())
             return;
-        }
 
         // The wait is armed only as the load starts: The current document can finish loading before then, and its
         // completion would end a wait that was armed for the load.
@@ -278,11 +288,9 @@ void WebDriverBrowserConnection::traverse_history(String window_handle, i32 delt
         // Defer the traversal, so its cancelation checks can safely call back into the WebContent
         // process whose message dispatch we may currently be inside.
         Core::deferred_invoke([reply = move(reply), view_id, delta]() mutable {
-            auto view = ViewImplementation::find_view_by_id(view_id);
-            if (!view.has_value()) {
-                reply(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchWindow, "Window not found"sv));
+            auto view = view_for_navigation(view_id, reply);
+            if (!view.has_value())
                 return;
-            }
 
             view->traverse_the_history_by_delta(delta, [reply = move(reply)]() {
                 reply(JsonValue {});

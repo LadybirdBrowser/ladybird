@@ -6132,14 +6132,21 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
     load(move(navigation), move(source), retry.started_in_browser_ui);
 }
 
+bool ViewImplementation::restore_discarded_page()
+{
+    if (!m_document_discarded)
+        return true;
+    if (!create_page_for_lost_document())
+        return false;
+    m_document_discarded = false;
+    ExtensionTabs::view_did_change(*this);
+    return true;
+}
+
 bool ViewImplementation::prepare_for_navigation(Optional<NavigationToRetry> navigation_to_retry)
 {
-    if (m_document_discarded) {
-        if (!create_page_for_lost_document())
-            return false;
-        m_document_discarded = false;
-        ExtensionTabs::view_did_change(*this);
-    }
+    if (!restore_discarded_page())
+        return false;
     if (m_crash_state.has_value()) {
         m_crash_state->navigation_to_retry = move(navigation_to_retry);
         m_crash_state->recovery_started = true;
