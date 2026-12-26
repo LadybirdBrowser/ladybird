@@ -29,6 +29,8 @@ tabGroups.update(): rejects No group with id: 42
 tabGroups events: true
 omnibox suggestion: undefined
 missing description: TypeError
+omnibox extra field: TypeError
+omnibox extra argument: TypeError
 omnibox events: true
 omnibox disposition: newBackgroundTab
 notifications events: true

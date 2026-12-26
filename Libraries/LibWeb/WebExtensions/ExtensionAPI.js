@@ -3503,7 +3503,8 @@
         const keyword = manifest.omnibox?.keyword;
         if (typeof keyword === "string" && keyword.length > 0) {
             api.omnibox = {
-                setDefaultSuggestion(suggestion) {
+                setDefaultSuggestion(...args) {
+                    const suggestion = queryObject(args, "omnibox.setDefaultSuggestion", ["description"], "suggestion");
                     const description = suggestion?.description;
                     if (typeof description !== "string" || description.length === 0)
                         throw new TypeErrorConstructor("The suggestion needs a non-empty description");

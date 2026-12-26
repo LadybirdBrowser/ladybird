@@ -68,6 +68,17 @@
     } catch (error) {
         report(`missing description: ${error.name}`);
     }
+    for (const [label, args] of [
+        ["extra field", [{ description: "Search", content: "query" }]],
+        ["extra argument", [{ description: "Search" }, null]],
+    ]) {
+        try {
+            omnibox.setDefaultSuggestion(...args);
+            report(`omnibox ${label}: accepted`);
+        } catch (error) {
+            report(`omnibox ${label}: ${error.name}`);
+        }
+    }
     const inputEvents = [
         "onInputStarted",
         "onInputChanged",
