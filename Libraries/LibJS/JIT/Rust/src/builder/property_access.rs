@@ -35,6 +35,7 @@ use super::caches::CacheEntry;
 use super::caches::Holder;
 use super::inlining::InlineValue;
 use crate::CompileFailure;
+use crate::bytecode::ACCUMULATOR_REGISTER;
 use crate::bytecode::Instruction;
 use crate::bytecode::Operand;
 use crate::code::Dependency;
@@ -50,6 +51,7 @@ use crate::ir::Op;
 use crate::ir::ShapeCheck;
 use crate::ir::value;
 use crate::snapshot::CellId;
+use crate::snapshot::DirectCallTarget;
 use crate::snapshot::DirectGetter;
 use crate::snapshot::HelperOperand;
 use crate::snapshot::HelperResult;
@@ -486,23 +488,75 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         entries: &'a [CacheEntry],
         part: AccessorPart,
     ) -> Option<(&'a [CacheEntry], NativeCallTarget)> {
+        let target = entries[0].accessor_function?.native?;
+        self.call_one_checked_accessor(entries, part)
+            .then_some((entries, target))
+    }
+
+    /// Whether `entries` all call the `part` of the same accessor property (at one offset of the receiver, or of one
+    /// prototype) with the same function, which code may check for.
+    fn call_one_checked_accessor(&self, entries: &[CacheEntry], part: AccessorPart) -> bool {
         let first = entries[0];
-        let accessor = first.accessor_function?;
-        let target = accessor.native?;
-        let location = first.accessor_location(part)?;
+        let (Some(accessor), Some(location)) = (first.accessor_function, first.accessor_location(part)) else {
+            return false;
+        };
         let same_accessor = entries.iter().all(|entry| {
             entry.holds_accessor
                 && entry.accessor_location(part) == Some(location)
                 && entry.accessor_function.map(|accessor| accessor.function) == Some(accessor.function)
         });
         let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::UnexpectedValue];
-        if !same_accessor || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
-            return None;
-        }
-        Some((entries, target))
+        same_accessor && gates.into_iter().all(|kind| self.may_speculate(kind))
     }
 
-    /// For a native accessor call of the instruction being built, whose
+    /// The ECMAScript function `entries` all call as an accessor, if code may check for it and call it directly.
+    fn directly_callable_accessor(&self, entries: &[CacheEntry]) -> Option<DirectCallTarget> {
+        let target = entries[0].accessor_function?.direct_call?;
+        // NB: The runtime calls ECMAScript functions of another realm (see `RuntimeOffsets::vm_current_realm`).
+        (target.function.realm == self.runtime.realm && self.calls_known_accessor(entries)).then_some(target)
+    }
+
+    /// Builds `dst = base.property`, or `base.property = src` if there is a `src`, for a property that holds an
+    /// accessor whose function is an ECMAScript function that is not inlined, as a direct call of it, like
+    /// `try_build_native_getter()`.
+    pub(super) fn try_build_direct_accessor_call(
+        &mut self,
+        dst: Operand,
+        base: Operand,
+        src: Option<Operand>,
+        cache: u32,
+    ) -> Result<bool, CompileFailure> {
+        let part = match src {
+            None => AccessorPart::Getter,
+            Some(_) => AccessorPart::Setter,
+        };
+        let Some(entries) = self.cache_entries(cache) else {
+            return Ok(false);
+        };
+        let Some(target) = self.directly_callable_accessor(entries) else {
+            return Ok(false);
+        };
+        let inlined_frame_bytes = match src {
+            None => self.accessor_inlined_frame_bytes(&[base]),
+            Some(src) => self.accessor_inlined_frame_bytes(&[base, src]),
+        };
+        let Some(inlined_frame_bytes) = inlined_frame_bytes else {
+            return Ok(false);
+        };
+        if !self.call_one_checked_accessor(entries, part) {
+            return Ok(false);
+        }
+        let argument = src.map(|src| self.read(src)).transpose()?;
+        let (object, function) = self.check_accessor_call(base, entries, part)?;
+        assert!(function.is_none(), "all entries have the same checked function");
+        let result = self.emit_direct_accessor_call(target, object, argument, dst, inlined_frame_bytes);
+        if part == AccessorPart::Getter {
+            self.write(dst, result)?;
+        }
+        Ok(true)
+    }
+
+    /// For a direct or native accessor call of the instruction being built, whose
     /// operands `operands` are its `this` value and argument: 0 in the
     /// compiled function, and in an inlined callee, the bytes of the frames
     /// of the inlined calls it is in, which it runs without (see
@@ -512,7 +566,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// `inlined_frames_run_in_compiled_function_script()`). The legacy
     /// `arguments` of those that have them come from their frame states, so
     /// the operands must all be values.
-    pub(super) fn native_accessor_inlined_frame_bytes(&self, operands: &[Operand]) -> Option<u32> {
+    pub(super) fn accessor_inlined_frame_bytes(&self, operands: &[Operand]) -> Option<u32> {
         let Some(call) = self.function.inline.as_ref() else {
             return Some(0);
         };
@@ -579,7 +633,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, target)) = self.native_accessor_entries(cache, AccessorPart::Getter) else {
             return Ok(false);
         };
-        let Some(inlined_frame_bytes) = self.native_accessor_inlined_frame_bytes(&[base]) else {
+        let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[base]) else {
             return Ok(false);
         };
         let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
@@ -706,7 +760,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((entries, target)) = self.native_accessor_entries(cache, AccessorPart::Setter) else {
             return Ok(false);
         };
-        let Some(inlined_frame_bytes) = self.native_accessor_inlined_frame_bytes(&[base, src]) else {
+        let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[base, src]) else {
             return Ok(false);
         };
         let value = self.read(src)?;
@@ -822,9 +876,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// Builds `dst = base.property`, or `base.property = src` if there is a
-    /// `src`, for a polymorphic cache whose entries are inlinable accessors
-    /// (with different executables or holders) or a mix of inlinable accessors
-    /// and data/missing properties, switching on the receiver's shape.
+    /// `src`, for a polymorphic cache whose entries are accessors that are
+    /// inlined or called directly (with different executables or holders) or a
+    /// mix of such accessors and data/missing properties, switching on the
+    /// receiver's shape.
     pub(super) fn try_inline_polymorphic_accessor(
         &mut self,
         instruction: &Instruction,
@@ -856,19 +911,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if !gates.into_iter().all(|kind| self.may_speculate(kind)) {
             return Ok(None);
         }
-        let mut has_inlinable_accessor = false;
+        let inlined_frame_bytes = self.accessor_inlined_frame_bytes(&[]);
+        let mut has_callable_accessor = false;
         for entry in entries {
             if entry.calls_accessor(part) {
-                if let Some(index) = self.inlinable_accessor(core::slice::from_ref(entry))
-                    && self.may_inline_callee_case(index)
-                {
-                    has_inlinable_accessor = true;
-                }
+                let entries = core::slice::from_ref(entry);
+                has_callable_accessor |= self
+                    .inlinable_accessor(entries)
+                    .is_some_and(|index| self.may_inline_callee_case(index))
+                    || (inlined_frame_bytes.is_some() && self.directly_callable_accessor(entries).is_some());
             } else if !entry.is_data_access() {
                 return Ok(None);
             }
         }
-        if !has_inlinable_accessor {
+        if !has_callable_accessor {
             return Ok(None);
         }
 
@@ -963,6 +1019,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 return Ok(flow);
             }
         }
+        if let Some(target) = self.directly_callable_accessor(entries)
+            && let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[])
+        {
+            self.check_accessor(object, entries, AccessorPart::Getter);
+            let value = self.emit_direct_accessor_call(target, object, None, dst, inlined_frame_bytes);
+            self.write(dst, value)?;
+            return Ok(Flow::Continue);
+        }
         self.build_get_by_id(instruction)
     }
 
@@ -985,6 +1049,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             if let Some(flow) = self.try_inline_setter_call(index, setter, InlineValue::Node(object), src)? {
                 return Ok(flow);
             }
+        }
+        if let Some(target) = self.directly_callable_accessor(entries)
+            && let Some(inlined_frame_bytes) = self.accessor_inlined_frame_bytes(&[])
+        {
+            let value = self.read(src)?;
+            self.check_accessor(object, entries, AccessorPart::Setter);
+            // NB: A setter's result goes where nothing reads it.
+            let dst = Operand::from_raw(ACCUMULATOR_REGISTER);
+            self.emit_direct_accessor_call(target, object, Some(value), dst, inlined_frame_bytes);
+            return Ok(Flow::Continue);
         }
         self.build_put_by_id(instruction)
     }

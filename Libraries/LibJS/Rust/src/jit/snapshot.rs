@@ -573,6 +573,7 @@ impl SnapshotBuilder<'_> {
                         caller,
                     ),
                     native: self.native_accessor_target(function, cell),
+                    direct_call: self.method_direct_call(function.upcast::<Object>()),
                 }
             });
             let row = PropertyCacheEntrySnapshot {
@@ -600,8 +601,7 @@ impl SnapshotBuilder<'_> {
                 prototype_property_inline_executable: prototype_property.and_then(|object| {
                     self.inline_executable_index(Some(Value::from_object(object).as_cell()), caller)
                 }),
-                prototype_property_direct_call: prototype_property
-                    .and_then(|object| self.prototype_method_direct_call(object)),
+                prototype_property_direct_call: prototype_property.and_then(|object| self.method_direct_call(object)),
                 // NB: Watching a slot allocates, which collects no garbage while the snapshot is taken. Slots
                 //     replaced while watched are checked instead, as invalidated code learns nothing, while the
                 //     check learns from its exit.
@@ -1297,9 +1297,10 @@ impl SnapshotBuilder<'_> {
         }
     }
 
-    /// The target through which JIT code may call `object`, a method a prototype held, directly, if it can and its
-    /// calls need no function environment (whose template would belong to the executable of the call).
-    fn prototype_method_direct_call(&mut self, object: Gc<Object>) -> Option<DirectCallTarget> {
+    /// The target through which JIT code may call `object`, a method a prototype held or the function of an accessor,
+    /// directly, if it can and its calls need no function environment (whose template would belong to the executable
+    /// of the call).
+    fn method_direct_call(&mut self, object: Gc<Object>) -> Option<DirectCallTarget> {
         let function = as_ecmascript_function_object(object)?;
         if !function.can_inline_call() || function.function_environment_needed() {
             return None;

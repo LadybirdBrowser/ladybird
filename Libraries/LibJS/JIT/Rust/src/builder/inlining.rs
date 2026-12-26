@@ -1045,24 +1045,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if without_frames.is_some() && !constant_callee && !self.may_speculate(ExitKind::BadCallTarget) {
             return Ok(None);
         }
-        let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
-        let slot_count = u64::from(target.registers_and_locals_and_constants_count)
-            + u64::from((*argument_count).max(target.function.formal_parameter_count));
-        self.reserve_call_frame(slots_offset + 8 * slot_count);
-        // NB: Calls of closures check the callee's shared data. The code
-        //     must not keep the closure the site saw first alive, with all
-        //     its environment holds.
-        if target.closures {
-            self.embed(target.function.shared_data);
-        } else {
-            self.embed(target.function.function);
-            self.embed_frame_fields(target.function_fields);
-        }
-        self.embed(target.executable);
-        self.embed(target.function.realm);
-        if target.function.uses_this && !target.function.strict {
-            self.embed(target.function.global_this);
-        }
         if let Some(index) = target.environment {
             let snapshot = self.snapshot;
             let Some(template) = snapshot[self.function.executable.environment_templates].get(index as usize) else {
@@ -1072,8 +1054,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 self.embed(*cell);
             }
         }
-        let index = u32::try_from(self.graph.direct_call_targets.len()).expect("target count fits in u32");
-        self.graph.direct_call_targets.push(target);
+        let index = self.add_direct_call_target(target, *argument_count);
         if let Some(inlined_frame_bytes) = without_frames {
             if !constant_callee {
                 self.check_call_without_frames_target(*callee, target)?;
@@ -1102,6 +1083,62 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         self.build_generic_node_with_inputs(instruction, info, op, &inputs, None)
             .map(Some)
+    }
+
+    /// Adds `target` to the graph's `direct_call_targets`, for a direct call with `argument_count` arguments, and
+    /// returns its index there. Embeds what the call's code refers to, but for the cells of an environment template.
+    fn add_direct_call_target(&mut self, target: crate::snapshot::DirectCallTarget, argument_count: u32) -> u32 {
+        let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
+        let slot_count = u64::from(target.registers_and_locals_and_constants_count)
+            + u64::from(argument_count.max(target.function.formal_parameter_count));
+        self.reserve_call_frame(slots_offset + 8 * slot_count);
+        // NB: Calls of closures check the callee's shared data. The code
+        //     must not keep the closure the site saw first alive, with all
+        //     its environment holds.
+        if target.closures {
+            self.embed(target.function.shared_data);
+        } else {
+            self.embed(target.function.function);
+            self.embed_frame_fields(target.function_fields);
+        }
+        self.embed(target.executable);
+        self.embed(target.function.realm);
+        if target.function.uses_this && !target.function.strict {
+            self.embed(target.function.global_this);
+        }
+        let index = u32::try_from(self.graph.direct_call_targets.len()).expect("target count fits in u32");
+        self.graph.direct_call_targets.push(target);
+        index
+    }
+
+    /// A `CallDirect` node for the accessor function `target`, which checks established that the property access being
+    /// built calls, with the object `receiver` as its `this` value and `argument` as a setter's argument. Its frame
+    /// state resumes after the instruction with the result in `dst`. It runs without the frames of
+    /// `inlined_frame_bytes` of the inlined calls it is in (see `accessor_inlined_frame_bytes()`).
+    pub(super) fn emit_direct_accessor_call(
+        &mut self,
+        target: crate::snapshot::DirectCallTarget,
+        receiver: NodeId,
+        argument: Option<NodeId>,
+        dst: Operand,
+        inlined_frame_bytes: u32,
+    ) -> NodeId {
+        let function = self.boxed_object(target.function.function);
+        let function = self.constant(function);
+        let mut inputs = ZoneVec::with_capacity_in(3, self.work);
+        inputs.extend([function, receiver]);
+        inputs.extend(argument);
+        let op = Op::CallDirect {
+            executable: self.function.index,
+            pc: self.function.pc,
+            inlined_frame_bytes,
+            stores_operands: false,
+            target: self.add_direct_call_target(target, u32::from(argument.is_some())),
+        };
+        let node = self.emit(op, &inputs, Some(Repr::Tagged));
+        let frame_state = self.resume_after_frame_state(dst.raw());
+        self.graph.nodes[node.index()].frame_state = Some(frame_state);
+        node
     }
 
     /// Checks that the callee of a direct call of `target` that runs without

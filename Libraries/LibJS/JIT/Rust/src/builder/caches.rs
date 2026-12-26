@@ -246,12 +246,12 @@ impl CacheEntry {
     }
 
     /// Whether the entry calls the `part` of an accessor of a function the
-    /// compiler may inline.
+    /// compiler may inline or call directly.
     pub fn calls_accessor(&self, part: AccessorPart) -> bool {
         self.accessor_location(part).is_some()
             && self
                 .accessor_function
-                .is_some_and(|function| function.inline_executable.is_some())
+                .is_some_and(|function| function.inline_executable.is_some() || function.direct_call.is_some())
     }
 }
 

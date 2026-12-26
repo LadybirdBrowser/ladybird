@@ -1023,14 +1023,15 @@ pub unsafe extern "C" fn libjs_jit_call_forwarding_arguments(
 }
 
 /// `i64 libjs_jit_finish_direct_call(VM*, ExecutionContext* frame, u32 pc, u64 status)`: finishes a direct call made
-/// for the Call instruction at `pc` of `frame` that did not return to JIT code: `status` is the `EntryStatus` the
-/// callee's JIT code returned (Resume or ExitInterpreter), or Returned if JIT code did not enter the callee's frame,
-/// which is the running execution context. Runs the callee's frame to completion in the interpreter as needed, and
-/// returns a slow path control word for the call, whose result is in its destination slot.
+/// for the Call instruction (or for the accessor of the GetById or PutById) at `pc` of `frame` that did not return to
+/// JIT code: `status` is the `EntryStatus` the callee's JIT code returned (Resume or ExitInterpreter), or Returned if
+/// JIT code did not enter the callee's frame, which is the running execution context. Runs the callee's frame to
+/// completion in the interpreter as needed, and returns a slow path control word for the call, whose result is in its
+/// destination slot.
 ///
 /// # Safety
 ///
-/// JIT code calls this with its VM and frame, and the pc of the Call instruction.
+/// JIT code calls this with its VM and frame, and the pc of the instruction.
 #[jit_abi]
 pub unsafe extern "C" fn libjs_jit_finish_direct_call(
     vm: *const Vm,
@@ -1044,18 +1045,25 @@ pub unsafe extern "C" fn libjs_jit_finish_direct_call(
     let frame_ref = frame_of(frame);
     let executable = Executable::from_head(frame_ref.executable.get().expect("the frame runs an executable"));
     // NB: The call stub makes the calls of CallWithRestArguments instructions too.
-    let (length, dst) = if executable.bytecode()[pc as usize] == OpCode::CallWithRestArguments as u8 {
+    let opcode = executable.bytecode()[pc as usize];
+    let (length, dst) = if opcode == OpCode::CallWithRestArguments as u8 {
         let call = instruction_at::<op::CallWithRestArguments>(&executable, pc);
-        (op::CallWithRestArguments::LENGTH, call.dst)
+        (op::CallWithRestArguments::LENGTH, call.dst.0.into())
+    } else if opcode == OpCode::GetById as u8 {
+        let get = instruction_at::<op::GetById>(&executable, pc);
+        (op::GetById::LENGTH, get.dst.0.into())
+    } else if opcode == OpCode::PutById as u8 {
+        // NB: Nothing reads a setter's result.
+        (op::PutById::LENGTH, Register::ACCUMULATOR.0)
     } else {
         let call = instruction_at::<op::Call>(&executable, pc);
-        (call.length(), call.dst)
+        (call.length(), call.dst.0.into())
     };
     let site = JitCallSite {
         frame,
         pc,
         return_pc: pc + length,
-        dst: dst.0.into(),
+        dst,
     };
     finish_direct_call_frames(vm, frame, &site, status).to_bits()
 }

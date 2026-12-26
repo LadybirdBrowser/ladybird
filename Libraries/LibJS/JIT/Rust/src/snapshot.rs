@@ -978,6 +978,9 @@ pub struct AccessorFunctionSnapshot {
     /// The function as a raw native function that JIT code may call
     /// directly, if it is one.
     pub native: Option<NativeCallTarget>,
+    /// The function as an ECMAScript function that JIT code may call
+    /// directly, if it is one that needs no function environment.
+    pub direct_call: Option<DirectCallTarget>,
 }
 
 // NB: Positions and ends past the end of the string clamp to its length, like the ones absent arguments stand for.
