@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(() => httpTestServer().withLock("extension-theme", run));
+
+    async function run() {
+        const { nextMessage } = messageQueue();
+        const observer = document.createElement("iframe");
+        observer.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/theme-observer.html";
+        document.body.appendChild(observer);
+        for (const line of (await nextMessage(message => message.initial)).initial) println(line);
+
+        // The selected tab in a large window can be outside the report. The remaining
+        // tabs still identify the window for updates, reads and change events.
+        const other = JSON.parse(await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"] })));
+        const owner = JSON.parse(await internals.loadTestExtension("theme"));
+        const otherExtension = JSON.parse(await internals.loadTestExtension("theme"));
+        const connect = async extension => {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${extension.uuid}/page.html`;
+            await new Promise(resolve => {
+                frame.onload = resolve;
+                document.body.appendChild(frame);
+            });
+            return async step => {
+                frame.contentWindow.postMessage({ otherTab: other.tabs[0], step }, "*");
+                for (const line of (await nextMessage(message => message.lines)).lines) println(line);
+            };
+        };
+        try {
+            const runOwner = await connect(owner);
+            const runOther = await connect(otherExtension);
+            await runOwner("exercise");
+            await runOther("tryReset");
+            await runOwner("resetGlobal");
+        } finally {
+            await internals.unloadExtension(otherExtension.id);
+            await internals.unloadExtension(owner.id);
+            await internals.reportWindowForTesting(JSON.stringify({ window: other.window, tabs: [], closing: true }));
+        }
+        observer.contentWindow.postMessage("unloaded", "*");
+        for (const line of (await nextMessage(message => message.final)).final) println(line);
+    }
+</script>

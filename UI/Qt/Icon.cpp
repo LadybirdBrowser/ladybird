@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/GenericShorthands.h>
 #include <AK/HashMap.h>
 #include <AK/Math.h>
 #include <AK/QuickSort.h>
@@ -1038,6 +1039,12 @@ QPixmap create_chrome_icon_pixmap(ChromeIcon icon, QColor color, qreal device_pi
 static ChromeIconEngine::Colors chrome_icon_colors(ChromeIcon icon, QPalette const& palette, ChromeStyle::WindowActivity activity)
 {
     auto const& chrome = Theme::chrome(palette);
+
+    // An extension can give the strip a different background from the toolbar.
+    if (chrome.tab_background_text.isValid() && first_is_one_of(icon, ChromeIcon::NewTab, ChromeIcon::AllTabs, ChromeIcon::Bookmarks, ChromeIcon::WindowMinimize, ChromeIcon::WindowMaximize, ChromeIcon::WindowRestore, ChromeIcon::WindowClose)) {
+        auto color = chrome.tab_background_text;
+        return { color, color, chrome.disabled, color };
+    }
 
     // Toolbar buttons take the icon color. The controls inside the address field and the tabs are quieter.
     auto normal = chrome.icon;

@@ -56,7 +56,7 @@ QColor mix(QColor const& from, QColor const& to, double amount)
 }
 
 // The opaque color of a translucent color painted over an opaque one.
-static QColor over(QColor const& color, QColor const& background)
+QColor over(QColor const& color, QColor const& background)
 {
     return mix(background, color, static_cast<double>(color.alphaF()));
 }
@@ -137,7 +137,7 @@ QColor chrome_control_border(QPalette const&)
 
 QColor chrome_active_tab_surface(QPalette const& palette)
 {
-    return Theme::chrome(palette).toolbar;
+    return Theme::chrome(palette).selected_tab_background();
 }
 
 QColor chrome_border(QPalette const& palette)
@@ -749,7 +749,8 @@ QString bookmarks_bar_style_sheet(QPalette const& palette, int corner_radius)
     auto hover = style_sheet_color(Theme::chrome(palette).hover);
     auto pressed = style_sheet_color(Theme::panel().pressed);
     auto control_border = style_sheet_color(Qt::transparent);
-    auto text = style_sheet_color(Theme::chrome(palette).text);
+    auto const& chrome = Theme::chrome(palette);
+    auto text = style_sheet_color(chrome.toolbar_text.isValid() ? chrome.toolbar_text : chrome.text);
     auto background = style_sheet_color(chrome_background(palette));
     auto border = style_sheet_color(chrome_content_separator(palette));
 
@@ -1285,7 +1286,7 @@ QWidget#LadybirdVerticalTabBar[verticalTabsPosition="right"] {{
 #endif
         ,
         background, hover, pressed, control_border, text, close_hover, close_text, sidebar_separator, sidebar_separator_hover,
-        style_sheet_color(chrome_background(palette)));
+        style_sheet_color(Theme::chrome(palette).sidebar_background()));
 }
 
 QString autocomplete_popup_style_sheet(QPalette const& palette)

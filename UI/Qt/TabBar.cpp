@@ -1278,7 +1278,7 @@ void TabBar::paintEvent(QPaintEvent*)
 
     // In an inactive window, the tabs' titles drop to the muted color.
     auto const& chrome = Theme::chrome(*this);
-    auto tab_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
+    auto default_tab_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
 
     if (auto rect = closing_tab_rect(); !rect.isEmpty()) {
         painter.save();
@@ -1406,9 +1406,11 @@ void TabBar::paintEvent(QPaintEvent*)
         if (selection > 0.0) {
             painter.save();
             painter.setOpacity(selection);
-            painter.fillPath(tab_path, is_vertical ? chrome.sidebar_active_tab : chrome.toolbar);
+            painter.fillPath(tab_path, is_vertical ? chrome.sidebar_active_tab : chrome.selected_tab_background());
             if (Theme::has_increased_contrast())
                 painter.strokePath(is_vertical ? tab_path : tab_path.translated(0, -0.5), QPen(chrome.divider, 1));
+            else if (is_vertical && chrome.active_tab_edge.alpha() > 0)
+                painter.strokePath(tab_path, QPen(chrome.active_tab_edge, 1));
             painter.restore();
         }
 
@@ -1458,7 +1460,7 @@ void TabBar::paintEvent(QPaintEvent*)
                 painter.save();
                 painter.setRenderHint(QPainter::Antialiasing);
                 painter.setPen(Qt::NoPen);
-                auto backing = is_vertical ? ChromeStyle::chrome_background(Theme::chrome_palette(*this)) : ChromeStyle::chrome_tab_strip_background(Theme::chrome_palette(*this));
+                auto backing = is_vertical ? chrome.sidebar_background() : chrome.strip;
                 auto hover_surface = is_vertical ? vertical_tab_hover_surface(Theme::chrome_palette(*this), 1.0) : horizontal_tab_hover_surface(Theme::chrome_palette(*this), 1.0);
                 painter.setBrush(is_hovered ? hover_surface : backing);
                 painter.drawEllipse(dot_center, ATTENTION_DOT_RADIUS + 1.5, ATTENTION_DOT_RADIUS + 1.5);
@@ -1564,6 +1566,9 @@ void TabBar::paintEvent(QPaintEvent*)
             QPointF title_position(contents_rect.left(), contents_rect.top() + ((contents_rect.height() - title_line_height) / 2));
 
             painter.save();
+            auto tab_text_color = is_selected ? chrome.tab_text : chrome.tab_background_text;
+            if (!tab_text_color.isValid())
+                tab_text_color = default_tab_text_color;
             painter.setPen(tab_text_color);
             painter.setOpacity(is_vertical && m_tab_widget ? m_tab_widget->vertical_tab_title_opacity() : 1.0);
 
@@ -2419,7 +2424,7 @@ QPixmap TabBar::render_tab_drag_pixmap(int index)
         QPainterPath shape;
         shape.addRoundedRect(QRectF(QPointF(), tab_rect.size()), radius, radius);
         painter.setClipPath(shape);
-        painter.fillPath(shape, Theme::chrome(*this).toolbar);
+        painter.fillPath(shape, Theme::chrome(*this).selected_tab_background());
         render(&painter, QPoint(), QRegion(tab_rect), QWidget::DrawChildren);
         painter.setClipping(false);
         painter.setPen(QPen(dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 36), 1));
@@ -5696,7 +5701,7 @@ void TabWidget::update_vertical_tabs_content_separator()
     m_collapsed_sidebar_top_edge->setVisible(show_top_edge);
     if (show_top_edge) {
         auto palette = m_collapsed_sidebar_top_edge->palette();
-        palette.setColor(QPalette::Window, Theme::chrome(*this).toolbar);
+        palette.setColor(QPalette::Window, Theme::chrome(*this).sidebar_background());
         m_collapsed_sidebar_top_edge->setPalette(palette);
         auto sidebar_width = current_vertical_tabs_width();
         m_collapsed_sidebar_top_edge->setGeometry(vertical_tabs_are_on_right() ? width() - sidebar_width : 0, max(0, m_toolbar->height() - 1), sidebar_width, 1);
@@ -5907,7 +5912,7 @@ void TabWidget::update_chrome_style()
     if (m_window_controls_reveal)
         m_window_controls_reveal->setStyleSheet(style_sheet);
     auto reserved_space_palette = m_vertical_tabs_reserved_space->palette();
-    reserved_space_palette.setColor(QPalette::Window, ChromeStyle::chrome_background(Theme::chrome_palette(*this)));
+    reserved_space_palette.setColor(QPalette::Window, Theme::chrome(*this).sidebar_background());
     m_vertical_tabs_reserved_space->setPalette(reserved_space_palette);
     if (m_all_tabs_popover)
         m_all_tabs_popover->update_chrome_style(palette());

@@ -1,0 +1,25 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Function.h>
+#include <AK/String.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/theme
+namespace WebView::ExtensionTheme {
+
+using SetColors = Function<void(u64 window_key, String const& colors_json)>;
+WEBVIEW_API void set_ui(SetColors);
+
+ErrorOr<Optional<String>, String> handle_request(Extension const&, Optional<u64> current_window, StringView function, StringView arguments_json);
+void clear_themes_of(Extension const&);
+void window_created(u64 window_id);
+void window_removed(u64 window_id);
+
+}

@@ -28,8 +28,10 @@
 #include <UI/Qt/SessionStore.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/SuggestionProvider.h>
+#include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/SystemIdleTime.h>
 #include <UI/Qt/Tab.h>
+#include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WebUIPage.h>
 #include <UI/Qt/WindowToolbar.h>
@@ -659,6 +661,14 @@ void HubConnection::extension_default_suggestion_changed(u64 load_serial, String
             SuggestionProvider::default_suggestion_changed(load_serial, entry.description);
             return;
         }
+    }
+}
+
+void HubConnection::extension_theme_changed(u64 window_key, String colors_json)
+{
+    if (auto* window = as_if<BrowserWindow>(Application::window_with_hub_key(window_key))) {
+        if (Theme::set_extension_colors(*window, colors_json))
+            SystemAppearance::notify_widgets_of_palette_change(window);
     }
 }
 

@@ -46,11 +46,18 @@ SystemAppearance& SystemAppearance::the()
 
 // Widgets restyle themselves on palette changes, so a change to the chrome's colors that leaves the application palette
 // as it is tells them about one.
-static void notify_widgets_of_palette_change()
+static void notify_application_palette_change()
 {
     QEvent application_event(QEvent::ApplicationPaletteChange);
     QCoreApplication::sendEvent(qApp, &application_event);
+    SystemAppearance::notify_widgets_of_palette_change(nullptr);
+}
+
+void SystemAppearance::notify_widgets_of_palette_change(QWidget* window)
+{
     for (auto* widget : QApplication::allWidgets()) {
+        if (window && widget->window() != window)
+            continue;
         QEvent event(QEvent::PaletteChange);
         QCoreApplication::sendEvent(widget, &event);
     }
@@ -68,12 +75,12 @@ SystemAppearance::SystemAppearance()
         // While the interface theme is Light or Dark, our windows keep their appearance whatever Qt reports.
         if (m_interface_theme == WebView::ThemePreference::System) {
             // NB: Qt can deliver the palette before it reports the color scheme, so the chrome restyles again here.
-            notify_widgets_of_palette_change();
+            notify_application_palette_change();
             emit interface_appearance_changed();
         }
     });
     // The chrome's colors depend on the contrast preference, but changing it does not change the application palette.
-    QObject::connect(QGuiApplication::styleHints()->accessibility(), &QAccessibilityHints::contrastPreferenceChanged, this, notify_widgets_of_palette_change);
+    QObject::connect(QGuiApplication::styleHints()->accessibility(), &QAccessibilityHints::contrastPreferenceChanged, this, notify_application_palette_change);
     // Pages that follow the system's contrast preference learn of the change too.
     QObject::connect(QGuiApplication::styleHints()->accessibility(), &QAccessibilityHints::contrastPreferenceChanged, this, &SystemAppearance::contrast_changed);
     observe_platform_changes();
@@ -122,7 +129,7 @@ void SystemAppearance::update_interface_appearance(bool was_dark)
     // NB: Qt's color scheme can't tell whether Qt restyles the widgets: it is unchanged where the request was ignored
     //     but the system already had the requested scheme, and elsewhere it only changes once the theme change has
     //     been delivered.
-    notify_widgets_of_palette_change();
+    notify_application_palette_change();
     emit interface_appearance_changed();
 }
 
@@ -132,7 +139,7 @@ void SystemAppearance::apply_color_theme(WebView::ColorTheme theme)
         return;
     m_color_theme = theme;
     Theme::set_color_theme(theme);
-    notify_widgets_of_palette_change();
+    notify_application_palette_change();
 }
 
 #if !defined(AK_OS_MACOS)
@@ -431,14 +438,14 @@ void SystemAppearance::apply_portal_setting(QString const& namespace_, QString c
         if (accent == Theme::desktop_accent())
             return;
         Theme::set_desktop_accent(move(accent));
-        notify_widgets_of_palette_change();
+        notify_application_palette_change();
     } else if (namespace_ == GNOME_INTERFACE_NAMESPACE && key == FONT_NAME_KEY) {
         if (apply_desktop_font(value))
             emit interface_font_changed();
     } else if (namespace_ == GNOME_INTERFACE_NAMESPACE && key == ICON_THEME_KEY) {
         // The chrome recreates its icons when the palette changes.
         if (apply_desktop_icon_theme(value))
-            notify_widgets_of_palette_change();
+            notify_application_palette_change();
     } else if ((namespace_ == APPEARANCE_NAMESPACE && key == REDUCED_MOTION_KEY) || (namespace_ == GNOME_INTERFACE_NAMESPACE && key == ENABLE_ANIMATIONS_KEY) || (namespace_ == KDE_GLOBALS_NAMESPACE && key == ANIMATION_DURATION_FACTOR_KEY)) {
         auto prefers_reduced_motion = SystemAppearance::prefers_reduced_motion();
         if (key == REDUCED_MOTION_KEY) {

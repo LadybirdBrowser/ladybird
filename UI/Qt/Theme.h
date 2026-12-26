@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/StringView.h>
 #include <AK/Types.h>
 
 #include <QColor>
@@ -46,6 +47,17 @@ struct ChromeColors {
     // With increased contrast, the address field and the active tab are outlined. Otherwise these are transparent.
     QColor field_edge;
     QColor active_tab_edge;
+
+    // WebExtension themes can style the active tab separately from the toolbar, and the text
+    // on each surface separately from the text in the address field.
+    QColor selected_tab_background() const { return tab_selected.isValid() ? tab_selected : toolbar; }
+    QColor sidebar_background() const { return sidebar.isValid() ? sidebar : toolbar; }
+
+    QColor tab_selected {};
+    QColor sidebar {};
+    QColor toolbar_text {};
+    QColor tab_text {};
+    QColor tab_background_text {};
 };
 
 // The colors of menus, popovers, dialogs and the other surfaces that float over the chrome or the page.
@@ -88,6 +100,8 @@ ChromeColors const& chrome();
 // A private window's chrome is violet-dark in either appearance, so it never looks like a normal window. The chrome
 // inside a window marked as private takes its colors from a palette marked as private.
 void mark_private_window(QWidget& window);
+bool set_extension_colors(QWidget& window, StringView colors_json);
+void clear_extension_colors(QWidget& window);
 QPalette chrome_palette(QWidget const&);
 bool is_private(QPalette const&);
 ChromeColors const& chrome(QPalette const&);

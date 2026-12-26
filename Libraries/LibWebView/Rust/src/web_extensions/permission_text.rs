@@ -206,6 +206,7 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ("sidePanel", Rank::Other, "Show a side panel"),
     ("storage", Rank::Other, "Save its own data"),
     ("tabs", Rank::Sensitive, "See your open tabs"),
+    ("theme", Rank::Other, "Change the browser theme"),
     ("topSites", Rank::Sensitive, "See your most visited sites"),
     ("unlimitedStorage", Rank::Other, "Save unlimited data"),
     (

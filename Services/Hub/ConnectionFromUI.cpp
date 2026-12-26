@@ -13,6 +13,7 @@
 #include <LibWebView/ExtensionOmnibox.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionTheme.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/TabPerformanceMonitor.h>
@@ -41,6 +42,9 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
     WebView::ExtensionOmnibox::set_ui({
         .set_default_suggestion = [this](u64 serial, String const& description) { send<Messages::HubClient::ExtensionDefaultSuggestionChanged>(serial, description); },
         .show_suggestions = [this](u64 view_id, u64 serial, u64 query_id, auto suggestions) { send<Messages::HubClient::ExtensionSuggestionsChanged>(view_id, serial, query_id, move(suggestions)); },
+    });
+    WebView::ExtensionTheme::set_ui([this](u64 window_key, String const& colors) {
+        send<Messages::HubClient::ExtensionThemeChanged>(window_key, colors);
     });
     WebView::ExtensionPlaces::set_ui({
         .search_history = [this](auto const& search, auto on_done) { FFI::async_extension_history_search(m_service, search, m_extension_requests.track(move(on_done))); },
@@ -91,6 +95,7 @@ ConnectionFromUI::~ConnectionFromUI()
     WebView::ExtensionTabs::set_ui_window_request_handler({});
     WebView::ExtensionIdle::set_ui({});
     WebView::ExtensionOmnibox::set_ui({});
+    WebView::ExtensionTheme::set_ui({});
     WebView::ExtensionPlaces::set_ui({});
     m_extension_requests.cancel_all();
     s_the = nullptr;

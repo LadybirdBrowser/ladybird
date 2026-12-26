@@ -39,6 +39,7 @@
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionTheme.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
@@ -553,8 +554,12 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
             Application::the().close_extension_sidebar_for_tab(event.other_id, event.tab_id);
         if (event.kind == FFI::FfiPlacementEventKind::TabActivated)
             Application::the().refresh_extension_sidebar(event.window_id, true);
-        if (event.kind == FFI::FfiPlacementEventKind::WindowRemoved)
+        if (event.kind == FFI::FfiPlacementEventKind::WindowCreated)
+            ExtensionTheme::window_created(event.window_id);
+        if (event.kind == FFI::FfiPlacementEventKind::WindowRemoved) {
+            ExtensionTheme::window_removed(event.window_id);
             Application::the().close_extension_sidebars_in_window(event.window_id);
+        }
         if (event.kind == FFI::FfiPlacementEventKind::TabRemoved) {
             Application::the().close_extension_sidebar_for_tab(event.window_id, event.tab_id);
             tab_states().remove(event.tab_id);
@@ -1458,6 +1463,29 @@ Vector<u64> tab_ids_of(Extension const& extension)
     for (auto const& placed : placed_tab_views()) {
         if (extension.may_run_in(placed.view->is_private()))
             ids.append(placed.view->view_id());
+    }
+    return ids;
+}
+
+// All the tabs of a window agree on its privacy. The active tab may lie beyond
+// the number of tabs that fit in a window report.
+Optional<IsPrivate> window_privacy(u64 window_id)
+{
+    for (auto const& placed : placed_tab_views()) {
+        if (placed.placement.window_id == window_id)
+            return placed.view->is_private();
+    }
+    return {};
+}
+
+Vector<u64> window_ids(IsPrivate is_private)
+{
+    Vector<u64> ids;
+    // placed_tab_views() groups the tabs of each window together.
+    for (auto const& placed : placed_tab_views()) {
+        auto id = placed.placement.window_id;
+        if (placed.view->is_private() == is_private && (ids.is_empty() || ids.last() != id))
+            ids.append(id);
     }
     return ids;
 }

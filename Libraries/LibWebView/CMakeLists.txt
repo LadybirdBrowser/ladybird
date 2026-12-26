@@ -53,6 +53,7 @@ set(SOURCES
     ExtensionNativeApplication.cpp
     ExtensionOmnibox.cpp
     ExtensionTabs.cpp
+    ExtensionTheme.cpp
     ExtensionToolbarIcons.cpp
     ExtensionWebNavigation.cpp
     ExtensionWebRequests.cpp
