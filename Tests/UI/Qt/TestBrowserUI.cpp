@@ -876,6 +876,100 @@ TEST_CASE(menu_for_several_bookmarks_also_opens_the_ones_in_folders)
     store.remove_items(Array { folder, empty_folder });
 }
 
+TEST_CASE(bookmarks_bar_on_the_extension_new_tab_page)
+{
+    auto& settings = Application::settings();
+    auto appearance = settings.appearance();
+    auto configured = settings.new_tab_page_url();
+    ScopeGuard restore([&] {
+        set_new_tab_page(configured);
+        settings.set_appearance(appearance);
+    });
+    settings.set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::OnNewTabPage });
+    set_new_tab_page(URL::about_newtab());
+    auto& window = Application::the().open_new_window(WebView::IsPrivate::No);
+    auto close_window = delete_after_test(window);
+    auto& view = window.view();
+    auto& bar = window.bookmarks_bar();
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Extension new tab"_utf16 && !view.is_loading(); }));
+    EXPECT(bar.isVisible());
+
+    auto page = view.url();
+    HubClientStub& hub = HubConnection::the();
+    hub.new_tab_page_override_changed({});
+    EXPECT(!bar.isVisible());
+    hub.new_tab_page_override_changed(page);
+    EXPECT(bar.isVisible());
+
+    set_new_tab_page(URL::about_blank());
+    EXPECT(!bar.isVisible());
+    set_new_tab_page(URL::about_newtab());
+    EXPECT(bar.isVisible());
+
+    auto fragment = page;
+    fragment.set_fragment("section"sv);
+    view.load(fragment);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == fragment; }));
+    EXPECT(bar.isVisible());
+
+    auto query = page;
+    query.set_query("other"sv);
+    view.load(query);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == query && !view.is_loading(); }));
+    EXPECT(!bar.isVisible());
+
+    view.traverse_the_history_by_delta(-1);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == fragment && !view.is_loading(); }));
+    EXPECT(bar.isVisible());
+
+    fragment.set_fragment("move"sv);
+    view.load(fragment);
+    auto other = URL::Parser::basic_parse("other.html?state"sv, page).release_value();
+    VERIFY(QTest::qWaitFor([&] { return view.url() == other; }));
+    EXPECT(bar.isVisible());
+    set_new_tab_page(page);
+    EXPECT(bar.isVisible());
+    set_new_tab_page(URL::about_newtab());
+
+    view.reload(WebView::BypassCache::No);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Other page"_utf16 && !view.is_loading(); }));
+    EXPECT(!bar.isVisible());
+
+    set_new_tab_page(other);
+    EXPECT(bar.isVisible());
+    set_new_tab_page(URL::about_newtab());
+    EXPECT(!bar.isVisible());
+
+    other.set_fragment("disguise"sv);
+    view.load(other);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == page; }));
+    EXPECT(!bar.isVisible());
+    set_new_tab_page(page);
+    EXPECT(!bar.isVisible());
+    set_new_tab_page(URL::about_newtab());
+
+    view.load(URL::about_newtab());
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Extension new tab"_utf16 && !view.is_loading(); }));
+    EXPECT(bar.isVisible());
+
+    // The fragment of any other page may be what tells two of its views apart.
+    auto custom = URL::Parser::basic_parse("data:text/html,Custom#home"sv).release_value();
+    set_new_tab_page(custom);
+    view.load(custom);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == custom && !view.is_loading(); }));
+    EXPECT(bar.isVisible());
+    custom.set_fragment("editor"sv);
+    view.load(custom);
+    VERIFY(QTest::qWaitFor([&] { return view.url() == custom; }));
+    EXPECT(!bar.isVisible());
+    set_new_tab_page(URL::about_newtab());
+
+    auto& private_window = Application::the().open_new_window(WebView::IsPrivate::Yes);
+    auto close_private_window = delete_after_test(private_window);
+    VERIFY(QTest::qWaitFor([&] { return private_window.view().url() == URL::about_newtab(); }));
+    EXPECT(private_window.bookmarks_bar().isVisible());
+}
+
 TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)
 {
     Application::settings().set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::Always });
@@ -2781,6 +2875,25 @@ static void press_key_in_page(auto& window)
 {
     QKeyEvent press(QEvent::KeyPress, Qt::Key_A, Qt::NoModifier, "a");
     QApplication::sendEvent(&window.view(), &press);
+}
+
+TEST_CASE(restored_tabs_replace_only_a_new_tab_page_that_may_go)
+{
+    auto original = Application::settings().new_tab_page_url();
+    ScopeGuard restore([&] { set_new_tab_page(original); });
+    set_new_tab_page(URL::about_newtab());
+
+    auto& window = Application::the().open_new_window(WebView::IsPrivate::No);
+    auto close_window = delete_after_test(window);
+    VERIFY(QTest::qWaitFor([&] { return window.view().title() == "Extension new tab"_utf16 && !window.view().is_loading(); }));
+    EXPECT(QTest::qWaitFor([&] { return window.only_new_tab_page() == window.current_tab(); }));
+
+    press_key_in_page(window);
+    EXPECT(QTest::qWaitFor([&] { return window.only_new_tab_page() == nullptr; }));
+
+    auto& other_window = new_window_with_blank_tabs(1);
+    auto close_other_window = delete_after_test(other_window);
+    EXPECT_EQ(other_window.only_new_tab_page(), nullptr);
 }
 
 static constexpr auto page_that_asks_to_stay = R"~~~(

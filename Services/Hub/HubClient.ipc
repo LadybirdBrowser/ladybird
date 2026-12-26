@@ -321,6 +321,7 @@ struct Hub::UIInfo {
 
 // What the UI needs from the Hub before it can show anything.
 struct Hub::InitialState {
+    Optional<URL::URL> new_tab_page_override;
     ByteString settings_json;
     ByteString config_directory;
     ByteString data_directory;
@@ -408,6 +409,7 @@ struct Hub::ViewState {
     URL::URL url;
     URL::URL displayed_url;
     Optional<URL::URL> deferred_first_load;
+    Optional<URL::URL> extension_document_url;
     Utf16String title;
     String handle;
     bool is_loading;
@@ -452,6 +454,7 @@ endpoint HubClient
     pip_hide(u64 view_id) =|
     pip_set_video_size(u64 view_id, Gfx::IntSize video_size) =|
     pip_close(u64 view_id) =|
+    new_tab_page_override_changed(Optional<URL::URL> url) =|
     extension_shortcuts_changed(Vector<String> shortcuts, Vector<String> private_shortcuts) =|
     extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions) =|
     extension_sidebar_open(u64 view_id, u64 window_key, String extension_id) =|

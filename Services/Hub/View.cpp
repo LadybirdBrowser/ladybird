@@ -9,6 +9,7 @@
 #include <Hub/HubCalls.h>
 #include <Hub/HubRustFFI.h>
 #include <Hub/View.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/PageHost.h>
 #include <LibWebView/PageTranslation.h>
@@ -619,6 +620,11 @@ ViewState View::current_state() const
     state.can_navigate_forward = can_navigate_forward();
     state.is_node_picker_active = is_node_picker_active();
     if (has_traversable()) {
+        if (URL::is_extension_scheme(state.url.scheme())) {
+            auto const& creation_url = traversable().active_document().creation_url();
+            if (creation_url != state.url)
+                state.extension_document_url = creation_url;
+        }
         auto& translation = const_cast<View&>(*this).page_translation();
         state.is_translated = translation.is_translated();
         state.translation_offered = translation.is_offered();

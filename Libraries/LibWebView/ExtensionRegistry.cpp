@@ -522,15 +522,20 @@ void ExtensionRegistry::record_blocking_web_request_listeners(Extension const& e
 
 URL::URL ExtensionRegistry::resolve_new_tab_page_url(IsPrivate is_private, URL::URL const& url) const
 {
-    if (is_private == IsPrivate::Yes || url != Settings::default_new_tab_page_url())
+    if (!Settings::allows_new_tab_page_override(is_private, url))
         return url;
+    return new_tab_page_override().value_or(url);
+}
+
+Optional<URL::URL> ExtensionRegistry::new_tab_page_override() const
+{
     auto page = FFI::web_extensions_registry_new_tab_page(m_registry);
     if (page.length == 0)
-        return url;
-    auto page_url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(page.data), page.length });
-    if (!page_url.has_value() || !extension_for_url(*page_url))
-        return url;
-    return page_url.release_value();
+        return {};
+    auto url = URL::Parser::basic_parse(StringView { reinterpret_cast<char const*>(page.data), page.length });
+    if (!url.has_value() || !extension_for_url(*url))
+        return {};
+    return url;
 }
 
 RefPtr<Extension> ExtensionRegistry::find_by_id(StringView id) const

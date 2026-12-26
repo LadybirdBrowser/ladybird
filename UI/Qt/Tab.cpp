@@ -10,6 +10,7 @@
 #include <LibCore/BrowserVersion.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
+#include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWakeLock/DisplaySleepInhibitor.h>
@@ -429,7 +430,7 @@ void Tab::initialize(Optional<u64> hub_view_id)
     };
 
     view().on_state_change = [this](Hub::ViewState const& previous_state) {
-        if (previous_state.url != view().url())
+        if (previous_state.url != view().url() || previous_state.extension_document_url != view().extension_document_url())
             emit url_changed();
         if (previous_state.page_mute_state != view().page_mute_state())
             emit audio_state_changed(tab_index());
@@ -696,6 +697,23 @@ URL::URL Tab::url() const
     if (!is_loaded())
         return m_deferred_tab->url;
     return view().deferred_first_load().value_or(view().url());
+}
+
+bool Tab::is_new_tab_page() const
+{
+    auto const& configured = Application::settings().new_tab_page_url();
+    if (!URL::is_extension_scheme(configured.scheme()) && url() == configured)
+        return true;
+
+    auto page = configured;
+    if (auto* hub = HubConnection::the_if_connected(); hub && hub->new_tab_page_override().has_value() && WebView::Settings::allows_new_tab_page_override(m_window->is_private(), configured))
+        page = *hub->new_tab_page_override();
+    if (!URL::is_extension_scheme(page.scheme()))
+        return false;
+
+    if (is_loaded() && view().extension_document_url().has_value())
+        return view().extension_document_url()->equals(page, URL::ExcludeFragment::Yes);
+    return url().equals(page, URL::ExcludeFragment::Yes);
 }
 
 Optional<SessionTabId> Tab::session_tab_id() const

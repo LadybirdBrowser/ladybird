@@ -299,6 +299,11 @@ URL::URL const& Settings::default_new_tab_page_url()
     return URL::about_newtab();
 }
 
+bool Settings::allows_new_tab_page_override(IsPrivate is_private, URL::URL const& configured_url)
+{
+    return is_private == IsPrivate::No && configured_url == default_new_tab_page_url();
+}
+
 bool Settings::is_builtin_new_tab_page(URL::URL const& url) const
 {
     if (url.scheme() != "about"sv)

@@ -34,7 +34,8 @@ public:
     static HubConnection* the_if_connected();
 
     // The Hub has answered initialize(), so from now on the UI cannot go on without it.
-    void did_initialize();
+    void did_initialize(Optional<URL::URL> new_tab_page_override);
+    Optional<URL::URL> const& new_tab_page_override() const { return m_new_tab_page_override; }
     void release_download_path_quit_lock() { m_download_path_quit_lock.clear(); }
 
     // The UI has no network of its own. The Hub makes the few requests it needs, each of a kind the Hub knows and checks.
@@ -75,6 +76,8 @@ private:
     virtual void pip_hide(u64 view_id) override;
     virtual void pip_set_video_size(u64 view_id, Gfx::IntSize video_size) override;
     virtual void pip_close(u64 view_id) override;
+    Optional<URL::URL> m_new_tab_page_override;
+    virtual void new_tab_page_override_changed(Optional<URL::URL>) override;
     Vector<String> m_extension_shortcuts;
     Vector<String> m_private_extension_shortcuts;
     virtual void extension_shortcuts_changed(Vector<String>, Vector<String>) override;

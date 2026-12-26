@@ -184,6 +184,8 @@ void Application::extensions_did_change()
 {
     send_extension_actions_to_ui();
     send_extension_shortcuts_to_ui();
+    if (auto* ui = ConnectionFromUI::the(); ui && FFI::hub_ui_ready(&ui->service()))
+        ui->send<Messages::HubClient::NewTabPageOverrideChanged>(extension_registry().new_tab_page_override());
 }
 
 void Application::show_extension_install_prompt(WebView::ExtensionInstallPrompt const& prompt)

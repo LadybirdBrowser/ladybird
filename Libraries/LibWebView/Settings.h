@@ -266,6 +266,7 @@ public:
     void set_window_settings(WindowSettings const&);
 
     static URL::URL const& default_new_tab_page_url();
+    static bool allows_new_tab_page_override(IsPrivate, URL::URL const& configured_url);
     URL::URL const& new_tab_page_url() const { return m_new_tab_page_url; }
     bool is_builtin_new_tab_page(URL::URL const&) const;
 

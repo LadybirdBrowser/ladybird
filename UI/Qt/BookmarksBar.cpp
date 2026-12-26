@@ -1610,7 +1610,7 @@ void BookmarksBarContainer::update_geometry()
     auto visible = !m_suppressed && !window()->isFullScreen()
         && (show_bookmarks_bar == WebView::ShowBookmarksBar::Always
             || (on_hover && m_hover_expanded)
-            || (show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && m_tab && m_tab->url() == settings.new_tab_page_url()));
+            || (show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage && m_tab && m_tab->is_new_tab_page()));
 
     auto full_height = m_bar->sizeHint().height();
     auto height = on_hover

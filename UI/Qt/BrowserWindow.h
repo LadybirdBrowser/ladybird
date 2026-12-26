@@ -194,10 +194,13 @@ public:
     int tab_count() { return m_tabs_container->count(); }
     int tab_index(Tab*);
     Tab* tab_at(int index) const { return m_tabs_container->tab(index); }
+    // The tab of a window that still shows only the new tab page it opened with, unless that page asks before it's left.
+    Tab* only_new_tab_page() const;
     ExtensionSidePanel* extension_side_panel(u64 view_id) const { return m_extension_side_panels.get(view_id).value_or(nullptr); }
     ExtensionSidePanel& open_extension_side_panel(Optional<u64> hub_view_id, String extension_id);
     static QList<QKeySequence> window_shortcuts();
     void update_extension_shortcuts();
+    virtual void new_tab_page_url_changed() override;
     void activate_extension_command(String const&);
     void update_extension_side_panel_header();
     void set_extension_side_panel_visible(ExtensionSidePanel&, bool);
@@ -362,7 +365,6 @@ private:
     virtual void closeEvent(QCloseEvent*) override;
 
     virtual void appearance_changed() override;
-    virtual void new_tab_page_url_changed() override;
     virtual void config_variable_changed(WebView::ConfigVariableID) override;
 
     Tab& create_restored_tab(RestoredSessionTab const&, int index, bool defer);

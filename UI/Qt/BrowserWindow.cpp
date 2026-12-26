@@ -1957,6 +1957,16 @@ int BrowserWindow::tab_index(Tab* tab)
     return m_tabs_container->index_of(tab);
 }
 
+Tab* BrowserWindow::only_new_tab_page() const
+{
+    if (m_tabs_container->count() != 1)
+        return nullptr;
+    auto* tab = tab_at(0);
+    if (!tab->is_new_tab_page() || tab->view().can_navigate_back() || tab->view().needs_beforeunload_check())
+        return nullptr;
+    return tab;
+}
+
 void BrowserWindow::title_preface_changed()
 {
     if (m_current_tab)
