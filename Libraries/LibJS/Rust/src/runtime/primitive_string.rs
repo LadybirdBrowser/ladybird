@@ -389,6 +389,7 @@ impl PrimitiveString {
     }
 
     /// The caller has already handled the empty string and single ASCII characters.
+    #[inline]
     fn create_from_nontrivial_fly_string(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
         let cache_slot = Self::fly_string_cache_slot(vm, string);
         if let Some(cached_string) = cache_slot.get()
@@ -398,7 +399,15 @@ impl PrimitiveString {
         {
             return cached_string;
         }
+        Self::create_from_uncached_fly_string(vm, string, cache_slot)
+    }
 
+    #[inline(never)]
+    fn create_from_uncached_fly_string(
+        vm: &Vm,
+        string: &Utf16FlyString,
+        cache_slot: &Cell<Option<Gc<PrimitiveString>>>,
+    ) -> Gc<PrimitiveString> {
         // Prefer the interned string, so that comparisons with constants are pointer comparisons.
         let interned_string = vm.interned_strings().borrow().get(&string.raw_identity()).copied();
         if let Some(interned_string) = interned_string {
@@ -564,25 +573,39 @@ impl PrimitiveString {
             return string;
         }
 
-        if code_unit_length == 1 {
-            let code_unit = string.utf16_string_view().code_unit_at(code_unit_offset);
-            if is_ascii(code_unit) {
-                return vm.single_ascii_character_string(code_unit as u8);
-            }
-        }
-
         // OPTIMIZATION: A few ASCII characters are copied rather than kept in their source, which a substring would keep
         //               alive and copy out of when resolved.
         if code_unit_length <= INLINE_STRING_CAPACITY
             && let Some(characters) = string.flat_ascii_characters()
         {
             let characters = &characters[code_unit_offset..];
+            if code_unit_length == 1 {
+                return vm.single_ascii_character_string(characters[0]);
+            }
             if code_unit_length < size_of::<usize>() {
                 return Self::create_from_short_ascii(vm, characters, code_unit_length);
             }
             let mut copied_characters = [0; INLINE_STRING_CAPACITY];
             copy_few_bytes(&mut copied_characters, &characters[..code_unit_length]);
             return Self::create_from_inline_characters(vm, copied_characters, code_unit_length);
+        }
+
+        Self::create_from_part_of_string(vm, string, code_unit_offset, code_unit_length)
+    }
+
+    /// The part of `string` that create_from_substring() did not copy out of it. It is neither empty nor all of it.
+    #[inline(never)]
+    fn create_from_part_of_string(
+        vm: &Vm,
+        string: Gc<PrimitiveString>,
+        code_unit_offset: usize,
+        code_unit_length: usize,
+    ) -> Gc<PrimitiveString> {
+        if code_unit_length == 1 {
+            let code_unit = string.utf16_string_view().code_unit_at(code_unit_offset);
+            if is_ascii(code_unit) {
+                return vm.single_ascii_character_string(code_unit as u8);
+            }
         }
 
         if string.deferred_kind() == DeferredKind::Substring {
