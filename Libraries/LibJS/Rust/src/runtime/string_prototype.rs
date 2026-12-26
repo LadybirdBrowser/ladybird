@@ -2758,12 +2758,13 @@ fn create_html(vm: &Vm, string: Value, tag: &str, attribute: &str, value: Value)
     Ok(string_value(vm, builder.to_utf16_string()))
 }
 
-/// OPTIMIZATION: The strings that String.prototype.split and String.prototype.match answer, the first few of them on
-///               the stack, which the collector scans, and the others in a rooted list, made into an array in one step.
+/// OPTIMIZATION: The strings that String.prototype.split and String.prototype.match answer, made into an array in one
+///               step. The last few of them are on the stack, which the collector scans, and move to a rooted list
+///               together when there is no room for another.
 pub(super) struct SubstringList<'vm> {
-    first_substrings: [Value; SubstringList::STACK_CAPACITY],
-    length: usize,
-    other_substrings: MarkedVec<'vm, Value>,
+    earlier_substrings: MarkedVec<'vm, Value>,
+    last_substrings: [Value; SubstringList::STACK_CAPACITY],
+    last_substring_count: usize,
 }
 
 impl<'vm> SubstringList<'vm> {
@@ -2771,30 +2772,30 @@ impl<'vm> SubstringList<'vm> {
 
     pub(super) fn new(vm: &'vm Vm) -> Self {
         Self {
-            first_substrings: [Value::UNDEFINED; Self::STACK_CAPACITY],
-            length: 0,
-            other_substrings: MarkedVec::new(vm),
+            earlier_substrings: MarkedVec::new(vm),
+            last_substrings: [Value::UNDEFINED; Self::STACK_CAPACITY],
+            last_substring_count: 0,
         }
     }
 
     fn len(&self) -> usize {
-        self.length
+        self.earlier_substrings.len() + self.last_substring_count
     }
 
     pub(super) fn push(&mut self, substring: Gc<PrimitiveString>) {
-        if self.length < Self::STACK_CAPACITY {
-            self.first_substrings[self.length] = Value::from_string(substring);
-        } else {
-            self.other_substrings.push(Value::from_string(substring));
+        if self.last_substring_count == Self::STACK_CAPACITY {
+            self.earlier_substrings.extend_from_slice(&self.last_substrings);
+            self.last_substring_count = 0;
         }
-        self.length += 1;
+        self.last_substrings[self.last_substring_count] = Value::from_string(substring);
+        self.last_substring_count += 1;
     }
 
     // 7.3.16 CreateArrayFromList ( elements ), https://tc39.es/ecma262/#sec-createarrayfromlist
     pub(super) fn into_array(self, vm: &Vm, realm: Gc<Realm>) -> Value {
         let array = Array::create(vm, realm, 0, None).must();
-        let on_stack = &self.first_substrings[..self.length.min(Self::STACK_CAPACITY)];
-        array.set_packed_indexed_property_elements_from_parts(&[on_stack, &self.other_substrings.values()]);
+        let last_substrings = &self.last_substrings[..self.last_substring_count];
+        array.set_packed_indexed_property_elements_from_parts(&[&self.earlier_substrings.values(), last_substrings]);
         Value::from_object(array.upcast::<Object>())
     }
 }
