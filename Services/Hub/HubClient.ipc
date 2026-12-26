@@ -127,6 +127,7 @@ struct WebView::WindowRequest {
     Optional<i32> width;
     Optional<i32> height;
     bool draw_attention;
+    Optional<String> title_preface;
     bool is_private;
 }
 

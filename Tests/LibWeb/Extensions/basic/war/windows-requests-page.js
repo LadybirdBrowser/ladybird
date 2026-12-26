@@ -81,6 +81,7 @@ const answer = answer => {
         if (request.urls.length) fields.push(`urls ${request.urls}`);
         for (const key of ["state", "left", "top", "width", "height"])
             if (request[key] !== undefined) fields.push(`${key} ${request[key]}`);
+        if (request.titlePreface !== undefined) fields.push(`prefix ${JSON.stringify(request.titlePreface)}`);
         if (request.popup) fields.push("popup");
         if (request.drawAttention) fields.push("drawAttention");
         report(`request: ${fields.join(", ")}`);
@@ -149,7 +150,7 @@ const answer = answer => {
         `create with a tab: ${windowName(created.id)}, tabs ${describeTabs(created.tabs)}, focused ${created.focused}`
     );
     const popup = await play(
-        browser.windows.create({ url: "https://a.example/", type: "panel", width: 50, top: 20 }),
+        browser.windows.create({ url: "https://a.example/", type: "panel", width: 50, top: 20, titlePreface: "[1] " }),
         async () => {
             const opened = await openWindow(["new"], { popup: true });
             tabNames.set(opened.tabs[0], "D");
@@ -163,13 +164,14 @@ const answer = answer => {
 
     // A window changes and closes.
     const updated = await play(
-        browser.windows.update(secondId, { state: "maximized", drawAttention: true }),
+        browser.windows.update(secondId, { state: "maximized", drawAttention: true, titlePreface: "[2] " }),
         async () => {
             windows.get(second.window).state = "maximized";
             await reportWindow(second.window);
         }
     );
     report(`update: state ${updated.state}`);
+    await play(browser.windows.update(secondId, { titlePreface: "" }), () => {});
     report(`update with nothing to do: ${windowName((await browser.windows.update(secondId, { focused: false })).id)}`);
     const popupKey = [...windows.keys()].find(key => windows.get(key).popup);
     report(`remove: ${await play(browser.windows.remove(popup.id), () => reportWindow(popupKey, { closing: true }))}`);
