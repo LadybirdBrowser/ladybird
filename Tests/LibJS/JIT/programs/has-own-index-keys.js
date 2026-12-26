@@ -1,4 +1,4 @@
-// Object.hasOwn and hasOwnProperty with int32 keys, hot, of objects whose indexed properties live in different
+// Object.hasOwn and hasOwnProperty with int32 and string keys, hot, of objects whose indexed properties live in different
 // storage or come from elsewhere: elements of packed and holey arrays, holes whose prototype has the index, sparse
 // objects, typed arrays, String objects, arguments objects and proxies. Negative keys name no index.
 
@@ -43,7 +43,7 @@ const objects = [
     ["hidden", Object.defineProperty([1, 2, 3], 1, { enumerable: false })],
     ["frozen", Object.freeze([1, 2])],
 ];
-const keys = [0, 1, 2, 3, 4, 5, 6, 7, -1, 100000];
+const keys = [0, 1, 2, 3, 4, 5, 6, 7, -1, 100000, "0", "1", "2", "9", "00", "0\0", "-0", "length"];
 
 function hasOwn(object, key) {
     return Object.hasOwn(object, key);
