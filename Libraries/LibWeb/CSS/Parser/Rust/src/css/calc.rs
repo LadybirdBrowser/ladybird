@@ -1734,7 +1734,9 @@ impl CalcNode {
                 // The result of adding the types of its comma-separated calculations.
                 let numeric_type = maybe_a.numeric_type?.added_to(&maybe_b.numeric_type?)?;
                 let a = maybe_a.value;
-                let b = maybe_b.value;
+                // NB: The sign of B does not change its multiples. Use a positive step so
+                //     floor and ceil give the lower and upper multiples in that order.
+                let b = maybe_b.value.abs();
                 let result_with = |value: f64| {
                     Some(CalcResult {
                         value,
