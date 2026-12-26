@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<table cellspacing="3.5">
+    <tr><td>A</td><td>B</td></tr>
+</table>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        const report = () => println(JSON.stringify([table.getAttribute("cellspacing"), getComputedStyle(table).borderSpacing]));
+
+        report();
+        for (const value of ["4.5px", " 6.25", "0", "0%", "3%", "4 %", "-0", "+5", "4", ".5", ""]) {
+            table.setAttribute("cellspacing", value);
+            report();
+        }
+        table.removeAttribute("cellspacing");
+        report();
+    });
+</script>
