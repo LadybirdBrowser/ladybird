@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<table valign="top"><tr><td>Cell</td></tr></table>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        const style = getComputedStyle(table);
+        println(`Markup: ${style.verticalAlign}`);
+        for (const value of ["MiDdLe", " bottom ", "text-top", "10px", "20%", String.raw`to\70`, "invalid"]) {
+            table.setAttribute("valign", value);
+            println(`"${value}": ${style.verticalAlign}`);
+        }
+        table.setAttribute("valign", "top");
+        table.removeAttribute("valign");
+        println(`Removed: ${style.verticalAlign}`);
+    });
+</script>
