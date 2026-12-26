@@ -1388,6 +1388,21 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
     }
 
     fn branch_convert_double_to_int32_or_nan(&mut self, dst: Gpr, src: Fpr, fail: Label, nan: Label) {
+        if HAS_JSCVT {
+            // NB: This sets Z if the conversion was exact, which it is not for NaN and -0.
+            self.assembler.fjcvtzs(dst, src);
+            if nan == fail {
+                self.assembler.b_cond(Cond::Ne, fail);
+                return;
+            }
+            let done = self.assembler.new_label();
+            self.assembler.b_cond(Cond::Eq, done);
+            self.assembler.fcmp(src, src);
+            self.assembler.b_cond(Cond::Vc, fail);
+            self.assembler.b(nan);
+            self.assembler.bind(done);
+            return;
+        }
         // fcvtzs saturates and turns NaN into 0, so converting back and
         // comparing catches every inexact case ("ne" includes unordered).
         self.assembler.fcvtzs(W32, dst, src);

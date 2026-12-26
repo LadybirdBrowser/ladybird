@@ -971,16 +971,16 @@ mod macro_assembler {
             m.bind(large);
             assert_eq!(m.branch_double_to_int32_modular(X0, D1, large), !HAS_JSCVT);
         }
-        assert_encodings!(MacroAssembler, disassembler::aarch64, {
-            "mov x2, x3; fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.vs 0x0; b.ne 0x4; cbnz w0, 0x24; fmov x17, d1; tbnz x17, #0x3f, 0x4" => |m| exact_or_nan(&mut m);
-            "fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.ne 0x0; cbnz w0, 0x1c; fmov x17, d1; tbnz x17, #0x3f, 0x0" => |m| exact(&mut m);
-        });
         if HAS_JSCVT {
             assert_encodings!(MacroAssembler, disassembler::aarch64, {
+                "mov x2, x3; fjcvtzs w0, d1; b.eq 0x18; fcmp d1, d1; b.vc 0x4; b 0x0" => |m| exact_or_nan(&mut m);
+                "fjcvtzs w0, d1; b.ne 0x0" => |m| exact(&mut m);
                 "fjcvtzs w0, d1" => |m| modular(&mut m);
             });
         } else {
             assert_encodings!(MacroAssembler, disassembler::aarch64, {
+                "mov x2, x3; fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.vs 0x0; b.ne 0x4; cbnz w0, 0x24; fmov x17, d1; tbnz x17, #0x3f, 0x4" => |m| exact_or_nan(&mut m);
+                "fcvtzs w0, d1; scvtf d31, w0; fcmp d31, d1; b.ne 0x0; cbnz w0, 0x1c; fmov x17, d1; tbnz x17, #0x3f, 0x0" => |m| exact(&mut m);
                 "fcvtzs x0, d1; cmp x0, #0x1; ccmn x0, #0x1, #0x1, vc; b.vs 0x0; mov w0, w0" => |m| modular(&mut m);
             });
         }
