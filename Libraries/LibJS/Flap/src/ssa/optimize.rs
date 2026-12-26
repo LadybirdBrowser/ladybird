@@ -272,7 +272,7 @@ fn run_optimization_pipeline(
         "global-common-subexpression-elimination",
         eliminate_common_subexpressions_pass
     );
-    run_pass!("redundant-assertion-elimination", eliminate_redundant_assertions);
+    run_pass!("resolve-known-conditions", resolve_known_conditions);
     run_pass!("dead-code-elimination", eliminate_dead_code_pass);
     run_pass!("global-code-motion", schedule_global_code_motion_pass);
     run_pass!("rematerialize-cold-values", rematerialize_cold_values);
@@ -1538,39 +1538,71 @@ pub(super) fn rebuild_instruction_arena(
     );
 }
 
-fn eliminate_redundant_assertions(function: &mut Function, analyses: &mut AnalysisManager) -> bool {
+/// Drops the assertions and guards, and resolves the branches, whose condition is known from the way to them.
+///
+/// A successful guard or assertion proves its condition for what follows it, and an edge of a branch proves which way
+/// the condition went. A block with a single predecessor also knows everything that its predecessor does.
+fn resolve_known_conditions(function: &mut Function, _: &mut AnalysisManager) -> bool {
     let mut eliminated = HashSet::default();
-    // NB: A successful guard or assertion also proves its SSA condition for subsequent
-    //     instructions in the same block, even when the condition is not constant.
-    let cfg = analyses.cfg(function);
-    for (index, block) in function.blocks.iter().enumerate() {
-        let mut successful_conditions = crate::hash::HashSet::default();
-        if BlockId(index) != function.entry
-            && let [predecessor] = cfg.predecessors(BlockId(index))
-            && let Some(Terminator::Branch {
-                condition, then_edge, ..
-            }) = &function.blocks[predecessor.0].terminator
-            && then_edge.block == BlockId(index)
+    let mut resolved_a_branch = false;
+    // NB: A block that is named as a value can also be entered by an indirect jump, so those edges count here.
+    let cfg = ControlFlowGraph::compute_with_block_references(function);
+    let mut known_conditions = vec![HashMap::default(); function.blocks.len()];
+    for &block in cfg.reverse_postorder() {
+        let mut known = HashMap::default();
+        // NB: A guard leaves from the middle of its block, before the rest of the block has proven anything.
+        if block != function.entry
+            && let [predecessor] = cfg.predecessors(block)
+            && let Some(terminator) = &function.blocks[predecessor.0].terminator
+            && terminator.successors().any(|edge| edge.block == block)
         {
-            successful_conditions.insert(*condition);
+            known.clone_from(&known_conditions[predecessor.0]);
+            if let Terminator::Branch {
+                condition, then_edge, ..
+            } = terminator
+            {
+                known.insert(*condition, then_edge.block == block);
+            }
         }
-        for id in &block.instructions {
+        for id in &function.blocks[block.0].instructions {
             let instruction = &function.instructions[id.0];
-            let assertion = matches!(instruction.operation, Operation::Intrinsic(Intrinsic::Assertion(_)));
-            if assertion || instruction.operation.guard_failure().is_some() {
-                let condition = instruction.inputs[0];
-                if !successful_conditions.insert(condition) && assertion {
-                    eliminated.insert(*id);
+            if matches!(instruction.operation, Operation::Intrinsic(Intrinsic::Assertion(_)))
+                || instruction.operation.guard_failure().is_some()
+            {
+                match known.get(&instruction.inputs[0]) {
+                    Some(true) => {
+                        eliminated.insert(*id);
+                    }
+                    Some(false) => {}
+                    None => {
+                        known.insert(instruction.inputs[0], true);
+                    }
                 }
             }
         }
+        let terminator = function.blocks[block.0].terminator.as_mut().unwrap();
+        if let Terminator::Branch {
+            condition,
+            then_edge,
+            else_edge,
+        } = terminator
+            && let Some(outcome) = known.get(condition)
+        {
+            let edge = if *outcome { then_edge } else { else_edge };
+            *terminator = Terminator::Jump(edge.clone());
+            resolved_a_branch = true;
+        }
+        known_conditions[block.0] = known;
     }
 
-    if eliminated.is_empty() {
-        return false;
+    if !eliminated.is_empty() {
+        rebuild_instruction_arena(function, &eliminated, InstructionOrder::ByBlock);
     }
-    rebuild_instruction_arena(function, &eliminated, InstructionOrder::ByBlock);
-    true
+    if resolved_a_branch || !eliminated.is_empty() {
+        eliminate_unreachable_blocks(function);
+        return true;
+    }
+    false
 }
 
 #[cfg(test)]

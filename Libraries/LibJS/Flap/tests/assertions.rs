@@ -8,6 +8,10 @@ use flapc::{Architecture, CompilationUnit, CompileOptions, Compiler, ObjectForma
 
 fn compile(body: &str, architecture: Architecture, enabled: bool) -> String {
     let source = format!("handler Check(input: in Operand) {{ {body} dispatch_next; }}");
+    compile_source(&source, architecture, enabled)
+}
+
+fn compile_source(source: &str, architecture: Architecture, enabled: bool) -> String {
     Compiler::new(CompileOptions {
         target: Target {
             architecture,
@@ -24,7 +28,7 @@ fn compile(body: &str, architecture: Architecture, enabled: bool) -> String {
     .compile(CompilationUnit {
         source: SourceInput {
             name: "assertions.flap",
-            contents: &source,
+            contents: source,
         },
         constants: Some(SourceInput {
             name: "layout.conf",
@@ -55,9 +59,28 @@ fn removes_assertions_proven_by_constants_ranges_and_successful_guards() {
             "let number: u64 = 42; assert(number > 0);",
             "let number = unbox_i32(load(input)); let masked = number & 255; assert(u32(masked) < 256);",
             "let number = unbox_i32(load(input)); guard number < 10 else @cold { exit; }; assert(number < 10);",
+            "let number = unbox_i32(load(input)); let mut other: i32 = 1; if number < 10 { if number < 3 { other = 2; } else { assert(number < 10); } }",
         ] {
             let assembly = compile(body, architecture, true);
             assert_eq!(traps(&assembly, architecture), 0, "{body}\n{assembly}");
+        }
+    }
+}
+
+#[test]
+fn branches_once_on_a_condition_whose_outcome_is_known() {
+    for architecture in [Architecture::X86_64, Architecture::Aarch64] {
+        for body in [
+            "if number < 10 { if number < 10 { result = 1; } else { result = 2; } }",
+            "if number < 10 { result = 1; } else { if number < 10 { result = 2; } else { result = 3; } }",
+        ] {
+            let source = format!(
+                "handler Check(dst: out Operand, input: in Operand) {{ let number = unbox_i32(load(input)); \
+                 let mut result: i32 = 0; {body} store(dst, box_i32(result)); dispatch_next; }}"
+            );
+            let assembly = compile_source(&source, architecture, false);
+            let comparisons = assembly.lines().filter(|line| line.starts_with("    cmp ")).count();
+            assert_eq!(comparisons, 1, "{body}\n{assembly}");
         }
     }
 }
