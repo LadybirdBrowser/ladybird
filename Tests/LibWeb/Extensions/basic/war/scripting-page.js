@@ -57,6 +57,22 @@ addEventListener("message", async event => {
     lines.push(
         `document on error: ${thrown.error.message}, ${typeof thrown.documentId === "string" && thrown.documentId === documents[0].documentId}`
     );
+    const topId = documents[0].documentId;
+    const frameDocumentId = documents[1].documentId;
+    lines.push(
+        `frame document twice: ${await run({ func: () => location.hostname }, { documentIds: [frameDocumentId, frameDocumentId] })}`
+    );
+    lines.push(`no documents: ${await run({ func: () => 1 }, { documentIds: [] })}`);
+    lines.push(`bad document ID: ${await run({ func: () => 1 }, { documentIds: ["xyz"] })}`);
+    lines.push(
+        `missing document: ${await run(
+            { func: () => (document.title = "should not run") },
+            { documentIds: [topId, "1".repeat(32)] }
+        )}`
+    );
+    lines.push(`title after missing document: ${await run({ func: () => document.title }, { documentIds: [topId] })}`);
+    lines.push(`document and frame: ${await run({ func: () => 1 }, { documentIds: [topId], frameIds: [0] })}`);
+    lines.push(`document and all frames: ${await run({ func: () => 1 }, { documentIds: [topId], allFrames: true })}`);
     lines.push(`frame 0: ${await run({ func: () => location.hostname }, { frameIds: [0] })}`);
     lines.push(`no frames: ${await run({ func: () => 1 }, { frameIds: [] })}`);
     lines.push(`no such frame: ${await run({ func: () => 1 }, { frameIds: [0, 2 ** 53] })}`);
@@ -79,6 +95,10 @@ addEventListener("message", async event => {
     const css = { target: { tabId: tab.id }, css: "body { color: rgb(1, 2, 3) }" };
     lines.push(`insertCSS: ${await describe(browser.scripting.insertCSS(css))}, color ${await color()}`);
     lines.push(`removeCSS: ${await describe(browser.scripting.removeCSS(css))}, color ${await color()}`);
+    const frameCss = { ...css, target: { tabId: tab.id, documentIds: [frameDocumentId] } };
+    const colors = () => run({ func: () => getComputedStyle(document.body).color }, { allFrames: true });
+    lines.push(`insertCSS by document: ${await describe(browser.scripting.insertCSS(frameCss))}, ${await colors()}`);
+    lines.push(`removeCSS by document: ${await describe(browser.scripting.removeCSS(frameCss))}, ${await colors()}`);
     const userCss = { ...css, origin: "USER" };
     lines.push(
         `insertCSS of the user origin: ${await describe(browser.scripting.insertCSS(userCss))}, color ${await color()}`

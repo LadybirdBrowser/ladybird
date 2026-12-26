@@ -332,6 +332,9 @@ void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraver
     };
     Vector<Target> targets;
     HashTable<u64> found_frame_ids;
+    HashTable<Web::HTML::CrossProcessId> missing_document_ids;
+    for (auto document_id : action.document_ids)
+        missing_document_ids.set(document_id);
     bool may_inject_into_named_frames = true;
     auto tab = traversable.view();
     if (!tab.has_value()) {
@@ -342,10 +345,11 @@ void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraver
     for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
         if (&page.traversable() != &traversable)
             return;
-        auto is_named = action.frame_ids.contains_slow(navigable.extension_frame_id());
-        if (!is_named && !action.all_frames)
-            return;
         auto const& document = navigable.active_document();
+        auto names_document = missing_document_ids.remove(document.id());
+        auto is_named = action.frame_ids.contains_slow(navigable.extension_frame_id());
+        if (!is_named && !names_document && !action.all_frames)
+            return;
         auto may_inject = may_put_content_into(extension, page, document) && extension.may_inject_into(document.creation_url(), principal_url_of(navigable, document.origin()), action.match_about_blank, tab_id);
         if (is_named) {
             found_frame_ids.set(navigable.extension_frame_id());
@@ -356,6 +360,12 @@ void inject(Extension const& extension, ExtensionAPIReply reply, CanonicalTraver
     });
     if (action.is_of_scripting_api) {
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/InjectionTarget
+        for (auto document_id : action.document_ids) {
+            if (missing_document_ids.contains(document_id)) {
+                reject(MUST(String::formatted("Invalid documentId: {}", Web::WebExtensions::document_id_for_api(document_id))));
+                return;
+            }
+        }
         Vector<u64> missing_frame_ids;
         for (auto frame_id : action.frame_ids) {
             if (!found_frame_ids.contains(frame_id))

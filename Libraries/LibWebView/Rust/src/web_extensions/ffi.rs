@@ -4003,6 +4003,7 @@ pub struct FfiTabsAction {
     /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
     /// Pairs of namespace and local IDs. DeliverMessage and Connect may name one specific document.
+    /// An injection may name several.
     pub document_ids: *const u64,
     pub document_id_count: usize,
     /// The URL that Create and Update load, or empty.
@@ -4583,6 +4584,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.file_count = files.len();
                 action.frame_ids = injection.frame_ids.as_ptr();
                 action.frame_id_count = injection.frame_ids.len();
+                action.document_ids = injection.document_ids.as_flattened().as_ptr();
+                action.document_id_count = injection.document_ids.len();
                 action.all_frames = injection.all_frames;
                 action.match_about_blank = injection.match_about_blank;
                 action.run_at = match injection.run_at {

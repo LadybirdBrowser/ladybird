@@ -12,6 +12,13 @@ all frames: top "top.executescript.localhost", frame "frame.executescript.localh
 documents match senders: true
 distinct documents: true
 document on error: failed, true
+frame document twice: frame "frame.executescript.localhost"
+no documents: []
+bad document ID: error: Invalid documentId: xyz
+missing document: error: Invalid documentId: 11111111111111111111111111111111
+title after missing document: top "Scripting top"
+document and frame: error: Cannot specify both 'documentIds' and 'frameIds'.
+document and all frames: error: Cannot specify both 'allFrames' and 'documentIds'.
 frame 0: top "top.executescript.localhost"
 no frames: []
 no such frame: error: Invalid frame IDs: [9007199254740992].
@@ -25,6 +32,8 @@ main world API: top "undefined"
 injectImmediately: top 3
 insertCSS: undefined, color top "rgb(1, 2, 3)"
 removeCSS: undefined, color top "rgb(0, 0, 0)"
+insertCSS by document: undefined, top "rgb(0, 0, 0)", frame "rgb(1, 2, 3)"
+removeCSS by document: undefined, top "rgb(0, 0, 0)", frame "rgb(0, 0, 0)"
 insertCSS of the user origin: undefined, color top "rgb(1, 2, 3)"
 removeCSS of the author origin: undefined, color top "rgb(1, 2, 3)"
 removeCSS of the user origin: undefined, color top "rgb(0, 0, 0)"
