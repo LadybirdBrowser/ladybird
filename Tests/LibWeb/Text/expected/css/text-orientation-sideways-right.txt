@@ -1,0 +1,6 @@
+stylesheet: sideways
+sideways: true, sideways
+sideways-right: true, sideways
+SIDEWAYS-RIGHT: true, sideways
+sideways-left: false, upright
+var(--orientation): true, sideways
