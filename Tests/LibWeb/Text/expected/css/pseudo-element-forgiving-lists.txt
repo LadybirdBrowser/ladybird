@@ -1,0 +1,7 @@
+::slotted(*):is(:hover): 1 rules, supported false
+::slotted(*):not(:hover): 0 rules, supported false
+::selection:where(.active): 1 rules, supported false
+::selection.active: 0 rules, supported false
+::highlight(search):is(#hit): 1 rules, supported false
+::highlight(search)[title]: 0 rules, supported false
+::slotted(:is(.active)): 1 rules, supported true

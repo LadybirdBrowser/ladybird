@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const sheet = new CSSStyleSheet();
+        for (const selector of [
+            "::slotted(*):is(:hover)",
+            "::slotted(*):not(:hover)",
+            "::selection:where(.active)",
+            "::selection.active",
+            "::highlight(search):is(#hit)",
+            "::highlight(search)[title]",
+            "::slotted(:is(.active))",
+        ]) {
+            sheet.replaceSync(`${selector} { color: red }`);
+            const supported = CSS.supports(`selector(${selector})`);
+            println(`${selector}: ${sheet.cssRules.length} rules, supported ${supported}`);
+        }
+    });
+</script>
