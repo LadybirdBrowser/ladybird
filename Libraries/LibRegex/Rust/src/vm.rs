@@ -421,7 +421,7 @@ fn trailing_characters(program: &Program) -> Option<u128> {
         return None;
     }
     // NB: A loop that can be empty gives None here, as the match might not continue with a character.
-    let characters = CharactersAt::instructions(program, vec![last])?;
+    let characters = CharactersAt::instructions(program, vec![last], StartsAt::Elsewhere)?;
     (characters.ascii != u128::MAX).then_some(characters.ascii)
 }
 
@@ -596,9 +596,13 @@ pub(crate) fn matches_ascii_case_insensitive_u16_at<I: Input>(input: I, pos: usi
 }
 
 #[inline(always)]
-fn fails_required_literal_hint<I: Input>(input: I, start: usize, hints: &PatternHints) -> bool {
-    if hints.starts_with_anchor && !hints.anchor_multiline {
-        return false;
+fn fails_hints_from<I: Input>(input: I, start: usize, hints: &PatternHints) -> bool {
+    // NB: The start of the input settles most inputs of these patterns, without a search for the literal.
+    if hints.matches_only_at_input_start() {
+        return hints
+            .start_characters
+            .as_ref()
+            .is_some_and(|start_characters| !start_characters.can_start_at(input, start));
     }
     missing_required_literal(input, start, hints)
 }
@@ -741,7 +745,7 @@ pub fn execute_into_with_scratch<I: Input>(
     if fails_trailing_text_hints(input, hints) {
         return VmResult::NoMatch;
     }
-    if fails_required_literal_hint(input, start_pos, hints) {
+    if fails_hints_from(input, start_pos, hints) {
         return VmResult::NoMatch;
     }
 
@@ -791,7 +795,7 @@ pub(crate) fn find_all_with_scratch<I: Input>(
     if fails_trailing_text_hints(input, hints) {
         return Ok(());
     }
-    if fails_required_literal_hint(input, start_pos, hints) {
+    if fails_hints_from(input, start_pos, hints) {
         return Ok(());
     }
 
@@ -810,7 +814,7 @@ pub(crate) fn find_all_with_scratch<I: Input>(
     let mut vm = Vm::new(program, input, start_pos, scratch);
 
     // Anchored non-multiline: only try the requested start position.
-    if hints.starts_with_anchor && !hints.anchor_multiline {
+    if hints.matches_only_at_input_start() {
         return match vm.run_at_single_position(hints) {
             VmResult::Match => {
                 sink.push(vm.whole_match());
@@ -955,7 +959,7 @@ fn execute_into_impl<I: Input>(
     let mut vm = Vm::new(program, input, start_pos, scratch);
 
     // Anchored non-multiline: only try the requested start position.
-    if hints.starts_with_anchor && !hints.anchor_multiline {
+    if hints.matches_only_at_input_start() {
         let result = vm.run_at_single_position(hints);
         if result == VmResult::Match {
             copy_captures_to_out(vm.registers, program.capture_count, out);
@@ -1238,7 +1242,8 @@ pub struct PatternHints {
     start_position_hint: Option<StartPositionHint>,
     /// Four required ASCII characters or classes at the start of each alternative.
     alternative_prefixes: Option<Box<AlternativePrefixes>>,
-    /// The characters that a match can start with, if none of the hints above tells where a match can start.
+    /// The characters that a match can start with, if none of the hints above tells where a match can start, or if the
+    /// pattern only matches at the start of the input.
     start_characters: Option<StartCharacters>,
     /// Pattern starts with ^ (AssertStart) — only try at line starts (or input start).
     starts_with_anchor: bool,
@@ -1398,6 +1403,11 @@ impl CodeUnitSearch<'_> {
 }
 
 impl PatternHints {
+    #[inline(always)]
+    fn matches_only_at_input_start(&self) -> bool {
+        self.starts_with_anchor && !self.anchor_multiline
+    }
+
     #[inline]
     pub(crate) fn single_code_unit_search(&self) -> Option<CodeUnitSearch<'_>> {
         let SimpleScan::CodeUnitClass {
@@ -1418,18 +1428,29 @@ impl PatternHints {
     /// Not a part of `analyze_pattern()`, whose unit tests are not linked with the C++ LibUnicode that this calls.
     pub(crate) fn find_start_and_trailing_characters(&mut self, program: &Program) {
         self.trailing_characters = trailing_characters(program);
+        if self.matches_only_at_input_start() {
+            self.start_characters = StartCharacters::of(program, StartsAt::InputStart);
+            return;
+        }
         let has_start_hint = self.first_char.is_some()
             || self.first_filter.is_some()
             || self.start_position_hint.is_some()
             || self.alternative_prefixes.is_some()
             || self.starts_with_anchor;
         if !has_start_hint {
-            self.start_characters = StartCharacters::of(program);
+            self.start_characters = StartCharacters::of(program, StartsAt::Elsewhere);
         }
     }
 }
 
-/// The ASCII characters that a match can start with, other than at the start of the input, as a bitmap. A match can
+/// Where a match starts, or goes on, which tells whether `^` matches there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StartsAt {
+    InputStart,
+    Elsewhere,
+}
+
+/// The ASCII characters that a match can start with, at the start of the input or elsewhere, as a bitmap. A match can
 /// start with any other character too.
 struct StartCharacters {
     ascii: u128,
@@ -1439,9 +1460,9 @@ struct StartCharacters {
 
 impl StartCharacters {
     /// Returns None if a match might not start with a character, like an empty match or a lookaround.
-    fn of(program: &Program) -> Option<Self> {
-        let first = CharactersAt::instructions(program, vec![0])?;
-        let second = CharactersAt::instructions(program, first.next_instructions);
+    fn of(program: &Program, starts_at: StartsAt) -> Option<Self> {
+        let first = CharactersAt::instructions(program, vec![0], starts_at)?;
+        let second = CharactersAt::instructions(program, first.next_instructions, StartsAt::Elsewhere);
         let second_ascii = second
             .map(|second| second.ascii | first.next_ascii)
             .filter(|ascii| *ascii != u128::MAX);
@@ -1456,21 +1477,23 @@ impl StartCharacters {
         if start == 0 {
             return Some(0);
         }
+        (start..input.len()).find(|&pos| self.can_start_at(input, pos))
+    }
+
+    #[inline(always)]
+    fn can_start_at<I: Input>(&self, input: I, pos: usize) -> bool {
         let is_in = |ascii: u128, pos| {
-            let code_unit = input.code_unit(pos);
-            code_unit >= 0x80 || ascii & (1 << code_unit) != 0
+            pos < input.len() && {
+                let code_unit = input.code_unit(pos);
+                code_unit >= 0x80 || ascii & (1 << code_unit) != 0
+            }
         };
         // NB: If the first character is a surrogate pair, its second half passes for any second character.
-        (start..input.len()).find(|&pos| {
-            is_in(self.ascii, pos)
-                && self
-                    .second_ascii
-                    .is_none_or(|ascii| pos + 1 < input.len() && is_in(ascii, pos + 1))
-        })
+        is_in(self.ascii, pos) && self.second_ascii.is_none_or(|ascii| is_in(ascii, pos + 1))
     }
 }
 
-/// What a match can continue with at some instructions, other than at the start of the input.
+/// What a match can continue with at some instructions.
 struct CharactersAt {
     /// The ASCII characters that it can match next, as a bitmap.
     ascii: u128,
@@ -1482,7 +1505,7 @@ struct CharactersAt {
 
 impl CharactersAt {
     /// Returns None if the match might not continue with a character.
-    fn instructions(program: &Program, mut pending: Vec<usize>) -> Option<Self> {
+    fn instructions(program: &Program, mut pending: Vec<usize>, starts_at: StartsAt) -> Option<Self> {
         let modifiers = ActiveModifiers::of_flags(program);
         let ascii_characters_where =
             |matches: &dyn Fn(u32) -> bool| (0..0x80).fold(0, |ascii, cp| ascii | u128::from(matches(cp)) << cp);
@@ -1512,6 +1535,10 @@ impl CharactersAt {
                 }
                 Instruction::Split { prefer, other } => {
                     pending.extend([*prefer as usize, *other as usize]);
+                    continue;
+                }
+                Instruction::AssertStart { .. } if starts_at == StartsAt::InputStart => {
+                    pending.push(pc + 1);
                     continue;
                 }
                 Instruction::AssertStart { multiline: false } if !modifiers.multiline => continue,
@@ -3994,6 +4021,6 @@ mod tests {
             Instruction::Match,
         ];
         let hints = analyze_pattern(&program, None, None);
-        assert!(!fails_required_literal_hint(TemplateText, 0, &hints));
+        assert!(!fails_hints_from(TemplateText, 0, &hints));
     }
 }
