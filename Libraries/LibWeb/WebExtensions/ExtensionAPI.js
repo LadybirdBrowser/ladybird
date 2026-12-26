@@ -1662,7 +1662,7 @@
             return;
         }
         if (text === "downloads.onCreated") {
-            dispatchJSONEvent(onDownloadCreated, json);
+            callListeners(onDownloadCreated.snapshot(), () => withDownloadOwner(JSONParse(json)));
             return;
         }
         if (text === "downloads.onChanged") {
@@ -2098,6 +2098,17 @@
             clearAll: alarmsFunction("clearAll", atMostArguments("alarms.clearAll", 0)),
             onAlarm: onAlarm.event,
         };
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/downloads/DownloadItem
+    // The Hub only returns downloads started by this extension. Add its details here so the name and ID
+    // cross the process boundary once, instead of once per search result.
+    function withDownloadOwner(items) {
+        for (let i = 0; i < items.length; ++i) {
+            items[i].byExtensionId = bootstrap.id;
+            items[i].byExtensionName = bootstrap.manifest.name;
+        }
+        return items;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
@@ -3445,7 +3456,7 @@
             const downloadsNotSupported = name => notSupported(takesCallbacks, `downloads.${name}`);
             api.downloads = {
                 download: downloadsFunction("download"),
-                search: downloadsFunction("search"),
+                search: downloadsFunction("search", firstArgument, withDownloadOwner),
                 cancel: downloadsFunction("cancel"),
                 erase: downloadsFunction("erase"),
                 pause: downloadsNotSupported("pause"),
