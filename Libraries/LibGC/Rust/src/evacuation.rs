@@ -32,7 +32,7 @@ use liballocator::{Element, NativeBox, NativeObject, Vector};
 use crate::bitmap::CellBits;
 use crate::block::{
     BLOCK_SIZE, BlockAddress, BlockDescriptor, CELL_BITMAP_WORDS, CellIndex, MAX_CELLS_PER_BLOCK, descriptor_for,
-    descriptor_of_heap, set_evacuation_of_block,
+    descriptor_of_heap, note_hashed_cell_moved_to, set_evacuation_of_block,
 };
 use crate::identity_hash::{CompressedAddress, IDENTITY_HASH_STATE_OFFSET, identity_hashes_of};
 use crate::marker::COMPRESSED_POINTER_SHIFT;
@@ -695,6 +695,7 @@ pub unsafe extern "C" fn rust_gc_evacuation_move_cells(set: *mut EvacuationSet, 
                         CompressedAddress((from >> COMPRESSED_POINTER_SHIFT) as u32),
                         to,
                     ));
+                    note_hashed_cell_moved_to(set.layout.heap_region_base, destination.addr());
                 }
             }
         }

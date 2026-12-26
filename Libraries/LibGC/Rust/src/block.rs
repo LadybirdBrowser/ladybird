@@ -101,6 +101,9 @@ pub struct BlockDescriptor {
     /// A large cell can release its blocks before a collection. Where its first block is in either the young
     /// or pending sweep list, if on one. A large cell can never be on both lists.
     pub large_list_index: u32,
+    /// Whether a collection moved cells into the block that had been hashed, so that the side table of the heap may have
+    /// entries for cells of the block, see identity_hash(). Stays set until the block goes away.
+    pub received_hashed_cells: bool,
 }
 
 /// The kinds of block, see BlockDescriptor::kind. A block of cells of one size, or no block at all.
@@ -112,7 +115,7 @@ pub const BLOCK_KIND_LARGE_CELL_HEAD: u8 = 1;
 /// the cell from an address in the middle of it.
 pub const BLOCK_KIND_LARGE_CELL_TAIL: u8 = 2;
 
-const _: () = assert!(size_of::<BlockDescriptor>() == 312);
+const _: () = assert!(size_of::<BlockDescriptor>() == 320);
 
 impl BlockDescriptor {
     /// The bytes a cell contributes to the heap's allocation and old-generation budgets.
@@ -295,6 +298,24 @@ pub unsafe fn set_evacuation_of_block(heap_region_base: usize, address: usize, e
             .add((address - heap_region_base) / BLOCK_SIZE)
             .as_ptr();
         AtomicPtr::from_ptr(&raw mut (*descriptor).evacuation).store(evacuation, Ordering::Relaxed);
+    }
+}
+
+/// Notes that a collection moved a cell that had been hashed to `address`, see BlockDescriptor::received_hashed_cells.
+///
+/// NB: This writes through a pointer from the table, like set_evacuation_of_block().
+///
+/// # Safety
+///
+/// As for descriptor_for(), and the calling thread must own the heap of the block.
+pub unsafe fn note_hashed_cell_moved_to(heap_region_base: usize, address: usize) {
+    // SAFETY: The caller passes an address in a block, whose descriptor is in the table, and only the thread that owns
+    //         the heap accesses the field.
+    unsafe {
+        let descriptor = descriptor_table()
+            .add((address - heap_region_base) / BLOCK_SIZE)
+            .as_ptr();
+        (*descriptor).received_hashed_cells = true;
     }
 }
 
