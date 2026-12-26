@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        for (const base of ["-0.1", "0", "0.5", "0.9999999", "1", "1.1", "calc(-1)", "calc(1)", "calc(2)", "50%"]) {
+            const value = `random(fixed ${base}, 10px, 32px, 5px)`;
+            target.style.marginTop = "";
+            target.style.marginTop = value;
+            println(`${base}: ${CSS.supports("margin-top", value)}, ${getComputedStyle(target).marginTop}`);
+        }
+
+        target.style.marginLeft = "random(fixed 1, 10px, 32px, 30px)";
+        println(`step larger than range: ${getComputedStyle(target).marginLeft}`);
+        target.style.width = "random(fixed 1, 10px, 30px)";
+        println(`specified: ${target.style.width}`);
+    });
+</script>
