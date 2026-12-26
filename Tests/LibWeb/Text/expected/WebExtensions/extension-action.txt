@@ -6,8 +6,12 @@ title: "Action"
 page title: Page, shown: false
 invalid tab: error: A non-finite number cannot be sent
 invalid window: error: A non-finite number cannot be sent
+missing title: error: The title property is required
 title of the tab: "Tab"
 global title: "Global"
+missing background: error: The color property is required
+missing text color: error: The color property is required
+missing popup: error: The popup property is required
 badge: "7"
 badge colors: [255,0,0,255], [1,2,3,255]
 not a color: error: The color is not a color

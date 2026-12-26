@@ -38,11 +38,15 @@ const commands = {
         lines.push(
             `invalid window: ${await describe(browser.action.setTitle({ title: "Invalid", windowId: Infinity }))}`
         );
+        lines.push(`missing title: ${await describe(browser.action.setTitle({ tabId }))}`);
         lines.push(`title of the tab: ${await describe(browser.action.getTitle({ tabId }))}`);
         lines.push(`global title: ${await describe(browser.action.getTitle({}))}`);
         await browser.action.setBadgeText({ text: "7", tabId });
         await browser.action.setBadgeBackgroundColor({ color: "#ff0000", tabId });
         await browser.action.setBadgeTextColor({ color: [1, 2, 3, 255], tabId });
+        lines.push(`missing background: ${await describe(browser.action.setBadgeBackgroundColor({ tabId }))}`);
+        lines.push(`missing text color: ${await describe(browser.action.setBadgeTextColor({ tabId }))}`);
+        lines.push(`missing popup: ${await describe(browser.action.setPopup({ tabId }))}`);
         lines.push(`badge: ${await describe(browser.action.getBadgeText({ tabId }))}`);
         lines.push(
             `badge colors: ${await describe(browser.action.getBadgeBackgroundColor({ tabId }))}, ${await describe(browser.action.getBadgeTextColor({ tabId }))}`
