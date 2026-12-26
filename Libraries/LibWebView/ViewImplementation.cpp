@@ -5008,6 +5008,13 @@ void ViewImplementation::set_loading_state(bool is_loading)
 
 void ViewImplementation::run_webdriver_content_command(u64 command_id, Web::WebDriver::SessionBrowsingContext browsing_context, String const& name, JsonValue payload, Vector<String> arguments)
 {
+    // Discarding the document leaves the top-level traversable open. Get Window Handle
+    // can answer without waking the tab or consulting its closed page.
+    if (m_document_discarded && name == "ensure_top_level_browsing_context_is_open"sv) {
+        Application::the().complete_webdriver_content_command(command_id, JsonValue {});
+        return;
+    }
+
     Optional<Web::HTML::CrossProcessId> navigable_id;
     if (browsing_context == Web::WebDriver::SessionBrowsingContext::Current)
         navigable_id = m_webdriver_current_navigable_id;
@@ -6219,12 +6226,12 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
 
 bool ViewImplementation::restore_discarded_page()
 {
-    if (m_document_discarded) {
-        if (!create_page_for_lost_document())
-            return false;
-        m_document_discarded = false;
-        ExtensionTabs::view_did_change(*this);
-    }
+    if (!m_document_discarded)
+        return true;
+    if (!create_page_for_lost_document())
+        return false;
+    m_document_discarded = false;
+    ExtensionTabs::view_did_change(*this);
     return true;
 }
 
