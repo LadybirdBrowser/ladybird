@@ -2106,19 +2106,25 @@
         };
     }
 
-    // The keys of storage.*.get() and storage.*.getBytesInUse(): a key, a list of keys, an object of keys with their
-    // defaults, or nothing for every key.
-    function normalizeStorageKeysArguments(args) {
-        return [args.length === 0 || args[0] === undefined ? null : args[0]];
-    }
-
-    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/get
-    // NB: The keys of an object of defaults go to the Hub apart from the defaults, as JSON leaves out a default that
-    //     is undefined, but its key still names an item to get.
-    function normalizeStorageGetArguments(args) {
-        const keys = normalizeStorageKeysArguments(args)[0];
-        if (keys === null || typeof keys !== "object" || ArrayIsArray(keys)) return [keys];
-        return [ObjectKeys(keys), keys];
+    // A missing key selects every item for the two reads. Only get() takes an object of defaults.
+    function storageKeys(method, args) {
+        const keys = args[0];
+        if (args.length <= 1) {
+            if (keys == null && method !== "remove") return [null];
+            if (typeof keys === "string") return [keys];
+            if (ArrayIsArray(keys)) {
+                const names = [];
+                for (let i = 0, count = keys.length; i < count; ++i) {
+                    const key = keys[i];
+                    if (typeof key !== "string") throw new TypeErrorConstructor("A storage key must be a string");
+                    call(ArrayPrototypePush, names, key);
+                }
+                return [names];
+            }
+            // NB: Send the keys apart from the defaults, as undefined still names a key to get but JSON omits it.
+            if (method === "get" && keys !== null && typeof keys === "object") return [ObjectKeys(keys), keys];
+        }
+        throw new TypeErrorConstructor(`Incorrect argument types for storage.StorageArea.${method}.`);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/set
@@ -2142,11 +2148,11 @@
             const areaName = storageAreaNames[i];
             const hubFunction = hubFunctions(`storage.${areaName}`);
             const area = {
-                get: hubFunction("get", normalizeStorageGetArguments),
-                getBytesInUse: hubFunction("getBytesInUse", normalizeStorageKeysArguments),
+                get: hubFunction("get", args => storageKeys("get", args)),
+                getBytesInUse: hubFunction("getBytesInUse", args => storageKeys("getBytesInUse", args)),
                 getKeys: hubFunction("getKeys", () => []),
                 set: hubFunction("set", normalizeStorageSetArguments),
-                remove: hubFunction("remove"),
+                remove: hubFunction("remove", args => storageKeys("remove", args)),
                 clear: hubFunction("clear", () => []),
                 // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
                 // NB: The Hub keeps the level, and refuses the calls of content scripts to an area that is not open to
